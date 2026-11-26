@@ -1,0 +1,141 @@
+# Example alert rules. Rules run on SOURCE-LANGUAGE text, so they never depend on translation.
+# Alerts can be missed or wrong: never the only warning where life, health or property is at stake.
+# Keyword rules reference topics from config/keywords/<lang>.toml, picked by each station's language.
+# Copy to config/alerts.toml (gitignored) and adapt.
+#
+# Severity: low (stored and highlighted only), medium, high, critical. What each level does is
+# set in [actions]. `near` raises the severity one level when a place from that group is named in
+# the same utterance. Text heard as another language than the station's never goes above low.
+
+[delivery]
+notify_language = "en"         # notifications use this translation when it arrives in time
+translation_wait_s = 10        # wait this long for translations before delivering without them
+cooldown_minutes = 15          # repeats of a rule within this window add to one alert
+
+# Spoken alerts: a voice and a fixed phrase per language. The phrase is spoken when no checked
+# translation is available, so the alert is never silent. Voices come from macOS (System
+# Settings → Accessibility → Spoken Content → System voice → Manage voices).
+# intro is spoken before a checked translation of what was said.
+[speak.en]
+voice = "Daniel"
+intro = "Attention. The radio reports:"
+fallback = "Attention. An important announcement on the radio. Please check the screen."
+
+# Another language, as an example: add "speak:es" to the actions below to use it.
+# [speak.es]
+# voice = "Mónica"
+# intro = "Atención. La radio informa:"
+# fallback = "Atención. Un aviso importante en la radio. Mire la pantalla."
+
+# min_mentions: below this many mentions within the cooldown the alert stays low (stored, not
+# announced), unless a local place from `near` is named. A real event is repeated on every
+# bulletin; a passing reference ("o apagão" in a political debate) is said once.
+# Tune on what you actually hear: `uv run wavescribe alerts replay --alerts <draft.toml>` runs everything
+# stored through a draft and shows what it would have announced.
+
+[[rule]]
+id = "civil-protection"
+topics = ["civil_protection"]
+near = ["local"]
+severity = "critical"
+min_mentions = 2
+
+[[rule]]
+id = "civil-protection-mention"
+topics = ["civil_protection_weak"]
+near = ["local"]
+severity = "low"
+
+[[rule]]
+id = "water"
+topics = ["water"]
+near = ["local"]
+severity = "high"
+min_mentions = 2
+
+[[rule]]
+id = "water-mention"
+topics = ["water_weak"]
+near = ["local"]
+severity = "low"
+
+[[rule]]
+id = "power"
+topics = ["power"]
+near = ["local"]
+severity = "high"
+min_mentions = 3
+
+# Fires, storms and floods are in every national bulletin: announced when they are local.
+[[rule]]
+id = "hazards"
+topics = ["hazards"]
+near = ["local"]
+severity = "low"
+
+[[rule]]
+id = "weather-warning"
+topics = ["hazards_weak"]
+near = ["local"]
+severity = "low"
+
+[[rule]]
+id = "comms"
+topics = ["comms"]
+near = ["local"]
+severity = "medium"
+min_mentions = 2
+
+[[rule]]
+id = "infrastructure-attack"
+topics = ["infrastructure_attack"]
+severity = "medium"
+min_mentions = 2
+
+# "guerra" is in every international bulletin (and in songs): keep it quiet unless it's local.
+[[rule]]
+id = "conflict-mention"
+topics = ["conflict_weak"]
+near = ["local"]
+severity = "low"
+
+# Regular expressions, beside or instead of topics and terms: matched on the original text,
+# ignoring case, in any language (no accents folded, no plurals). Write them in 'single quotes'
+# so backslashes stay as they are. \b is the edge of a word; scripts written without spaces
+# (Chinese, Japanese, Thai) have none, so leave it out for them. Refused at load: invalid
+# patterns, over 200 characters, and repeats inside repeats such as (a+)+.
+# Here: a motorway named by its number, then closed, within a few words ("A1 cortada").
+[[rule]]
+id = "motorway-closed"
+regex = ['\bA\s?\d{1,2}\b.{0,30}\b(cortada|fechada|encerrada)\b']
+severity = "low"
+
+# A station gone silent: no audio (its stream or receiver is down or reconnecting), or only dead
+# air (every audio level read below level_db, in dBFS), for after_minutes. Once its audio is back
+# the alert says so, once (notification, log and webhooks, never spoken). Listen-only and
+# switched-off stations never alert, and a station that goes silent while the alert is open
+# joins it: a network outage that silences every stream is one alert. The text is Wavescribe's
+# own, in English, translated like a quote for notify_language and the voices.
+[[rule]]
+id = "station-silent"
+kind = "silence"
+after_minutes = 5
+level_db = -50
+severity = "medium"
+# stations = ["station-id"]   # only these stations; all of them when left out
+
+# An FM station starting a traffic announcement, from its RDS (receiver stations only). Opt-in:
+# uncomment it. Only the start alerts; more within cooldown_minutes join the same alert. It
+# works on listen-only stations too: RDS needs no model.
+# [[rule]]
+# id = "traffic"
+# kind = "traffic"
+# severity = "medium"
+# stations = ["station-id"]   # only these stations; every FM station when left out
+
+[actions]
+# speak:<lang> speaks a checked translation into <lang> (or that language's fallback phrase).
+critical = ["notify", "speak:en", "log"]
+high = ["notify", "speak:en", "log"]
+medium = ["notify", "log"]
+low = ["log"]
