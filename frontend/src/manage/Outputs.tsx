@@ -5,6 +5,7 @@ import {
   ActButton, Advanced, Button, Check, ChoiceChips, ConfirmButton, Field, Input, LangChips, Section, Segmented, Select, Table, Tag, act, toast,
 } from "../components/ui";
 import { type Any, ApiError, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useEvery, useLoad } from "./api";
+import { alertsLine, deliveryKey, maxAge } from "./deliveries";
 
 const SECRET_HEADER = /auth|token|key|secret|cookie|password/i; // values shown as dots
 
@@ -24,7 +25,7 @@ export function Outputs() {
                description="Send alerts, and optionally every utterance, to other programs: Home Assistant, Node-RED, n8n, a chat bot, ntfy, or a central Wavescribe. Text and metadata only; audio stays here."
                actions={!editing && <>
                  <Button variant="primary" icon="plus" onClick={() => setEditing({})}>New connection</Button>
-                 <Button icon="send" onClick={() => setEditing({ events: ["utterance", "alert"], batch_s: 5, name: "central", url: "http://central:8765/feed/v1/ingest", headers: { Authorization: "" } })}>
+                 <Button icon="send" onClick={() => setEditing({ events: ["utterance"], batch_s: 5, name: "central", url: "http://central:8765/feed/v1/ingest", headers: { Authorization: "" } })}>
                    Push to a central Wavescribe
                  </Button>
                </>}>
@@ -43,10 +44,13 @@ export function Outputs() {
         <Table caption="Deliveries" empty={log === "failed" ? "No failed deliveries." : "Nothing delivered yet."}
                cols={[{ label: "Time" }, { label: "Connection" }, { label: "Event" }, { label: "Result" }, { label: "Tries", num: true }, { label: "ms", num: true }, { label: "Error" }]}>
           {rows.map((d) => (
-            <tr key={d.id}>
+            <tr key={deliveryKey(d)}>
               <td className="num">{hms(d.t)}</td>
-              <td>{v.outputs.find((o: Any) => o.id === d.output_id)?.name || d.output_id || d.output}</td>
-              <td>{d.event}{d.ref ? ` ${d.ref}` : ""}</td>
+              <td>{v.outputs.find((o: Any) => o.id === (d.output_id ?? d.output))?.name || d.output_id || d.output}</td>
+              <td title={d.delivery ? `Delivery ${d.delivery} (X-Wavescribe-Delivery)` : undefined}>
+                {d.event}{d.ref ? ` ${d.ref}` : ""}
+                {d.after_restart && <span className="m-cell-note is-one">after a restart</span>}
+              </td>
               <td>{d.ok ? <Tag tone="good">{d.status ?? "ok"}</Tag> : <Tag tone="warn">{d.status ?? "failed"}</Tag>}</td>
               <td className="num">{d.attempts}</td>
               <td className="num">{d.ms ?? "–"}</td>
@@ -61,6 +65,7 @@ export function Outputs() {
 
 function OutputRow({ o, onEdit, reload }: { o: Any; onEdit: () => void; reload: () => Promise<void> }) {
   const st = o.status || {};
+  const waiting = alertsLine(st);
   return (
     <li className={`m-item${o.enabled ? "" : " is-off"}`}>
       <div className="m-item-head">
@@ -86,6 +91,7 @@ function OutputRow({ o, onEdit, reload }: { o: Any; onEdit: () => void; reload: 
       </p>
       <p className="m-item-sub num">
         {st.sent ?? 0} sent · {st.failed ?? 0} failed · {st.dropped ?? 0} dropped · {st.queued ?? 0} queued
+        {waiting && ` · ${waiting}`}
         {st.last_error && <span className="is-trouble"> · last error: {st.last_error}</span>}
       </p>
       {o.enabled && st.waiting && (
@@ -111,6 +117,9 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
   const [enabled, setEnabled] = useState(o.enabled ?? true);
   const [headers, setHeaders] = useState<[string, string][]>(Object.entries(o.headers || {}) as [string, string][]);
   const [why, setWhy] = useState<string | null>(null);
+  // A central Wavescribe's ingest takes utterances only: it runs its own rules (docs/FEED.md).
+  const central = /\/feed\/v1\/ingest\/?$/.test(url.trim());
+  const maxAgeText = maxAge(o.alert_max_age_hours);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, []);
   const save = async () => {
@@ -141,7 +150,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
       <div className="m-form">
         <Field id="o-name" label="Name" hint="Yours for it, shown in the delivery log."><Input id="o-name" value={name} placeholder="home-assistant" onChange={(e) => setName(e.target.value)} /></Field>
         <Field id="o-url" label="URL" hint="Where to send: the other program's webhook address."><Input id="o-url" type="url" value={url} placeholder="https://…" className="mono" onChange={(e) => setUrl(e.target.value)} /></Field>
-        <Field label="Send" hint="Every utterance too, if the other program wants all the text."><ChoiceChips label="Events" options={[["alert", "Alerts"], ["utterance", "Every utterance"]]} value={events} onChange={setEvents} /></Field>
+        <Field label="Send" hint={central ? "Every utterance: a central Wavescribe raises its own alerts from the text, with its own rules, and ignores alerts pushed to it." : "Every utterance too, if the other program wants all the text."}><ChoiceChips label="Events" options={[["alert", "Alerts"], ["utterance", "Every utterance"]]} value={events} onChange={setEvents} /></Field>
         <Field id="o-sev" label="Alerts from" hint="This severity and up.">
           <Select id="o-sev" value={sev} onChange={(e) => setSev(e.target.value)} options={[...SEVERITIES].reverse().map((s) => [s, SEV_WORD[s]] as [string, string])} />
         </Field>
@@ -168,6 +177,12 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
             <Field id="o-ctx" label="Context before an alert" hint="Utterances before the alert's, from the same station.">
               <Input id="o-ctx" type="number" min={0} max={10} value={ctx} onChange={(e) => setCtx(e.target.value)} className="input-short" />
             </Field>
+            {maxAgeText && events.includes("alert") && (
+              <p className="m-hint field-wide">
+                Alerts older than {maxAgeText} aren't sent: one that hasn't got there by then is given up, not sent late.
+                It is <code>alert_max_age_hours</code> in this output's <code>[[output]]</code> in config/ui.toml.
+              </p>
+            )}
             <Field id="o-secret" label="Signing secret" hint="Each request then carries X-Wavescribe-Signature: an HMAC-SHA256 of timestamp.body (docs/FEED.md).">
               <Input id="o-secret" type="password" value={secret} autoComplete="new-password" placeholder={o.secret ? "Set; leave empty to keep it" : "Optional"} onChange={(e) => setSecret(e.target.value)} />
               {o.secret && <Check checked={dropSecret} onChange={setDropSecret}>Remove the secret</Check>}

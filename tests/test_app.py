@@ -245,6 +245,49 @@ def test_rules_from_the_page(node: Running) -> None:
     assert node.call("POST", "/api/manage/rules", {"id": "x", "kind": "llm"})[0] == 400
 
 
+def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) -> None:
+    def kept() -> dict:
+        return node.app.settings.get("alerts") or {}
+
+    misspelt = {"id": "bridge", "terms": {"pt": ["ponte"]}, "min_mention": 2}
+    status, err = node.call("POST", "/api/manage/rules", misspelt)
+    assert status == 400
+    assert err["error"].startswith("rule bridge: unknown keys ['min_mention']; a keyword rule")
+    status, err = node.call("POST", "/api/manage/rules", {"id": "quiet", "kind": "silense"})
+    assert status == 400 and "kind is keyword, llm, silence or traffic" in err["error"]
+    assert not kept().get("rule")
+    # A rule sent back as the page was given it: what the page was told about it isn't kept.
+    rule = {"id": "bridge", "terms": {"pt": ["ponte fechada"]}}
+    status, view = node.call("POST", "/api/manage/rules", rule)
+    shown = next(r for r in view["rules"] if r["id"] == "bridge")
+    assert (shown["origin"], shown["enabled"], shown["kind"]) == ("page", True, "keyword")
+    # The page is told which keys each kind takes, so it can leave out any other before saving.
+    takes = view["rule_keys"]
+    assert "min_mentions" in takes["keyword"] and "min_mention" not in takes["keyword"]
+    assert takes["silence"] == ["after_minutes", "id", "kind", "level_db", "severity", "stations"]
+    status, view = node.call("POST", "/api/manage/rules", {**shown, "severity": "high"})
+    assert status == 200
+    assert kept()["rule"] == [
+        {"id": "bridge", "terms": {"pt": ["ponte fechada"]}, "kind": "keyword", "severity": "high"}
+    ]
+    for body, said in (
+        ({"delivery": {"cooldown_minuts": 5}}, "[delivery]: unknown keys ['cooldown_minuts']"),
+        ({"speak": {"en": {"voice": "Daniel", "fallback": "Attention.", "intros": "Hear:"}}},
+         "[speak.en]: unknown keys ['intros']"),
+    ):  # fmt: skip
+        status, err = node.call("POST", "/api/manage/alerts/settings", body)
+        assert status == 400 and said in err["error"], err
+    assert "delivery" not in kept() and "speak" not in kept()
+    # What the page's own form sends is taken.
+    sent = {
+        "delivery": {"notify_language": "en", "translation_wait_s": 5, "cooldown_minutes": 20},
+        "actions": {"critical": ["notify", "log"], "high": ["log"], "medium": [], "low": []},
+        "speak": {"en": {"voice": "Daniel", "intro": "Hear this:", "fallback": "Attention."}},
+    }
+    status, view = node.call("POST", "/api/manage/alerts/settings", sent)
+    assert status == 200 and view["delivery"]["cooldown_minutes"] == 20
+
+
 def test_regex_rules_from_the_page(node: Running, tmp_path: Path) -> None:
     rule = {"id": "lines", "severity": "medium", "regex": [r"\blinha \d+\b"]}
     status, view = node.call("POST", "/api/manage/rules", rule)
@@ -1182,6 +1225,29 @@ def test_a_new_output_with_a_name_in_use_is_refused_and_the_old_one_kept(tmp_pat
                      "headers": {"Authorization": "•••"}})  # fmt: skip
     assert app.settings.get("output")[0]["headers"] == {"Authorization": "Bearer abc"}
     assert app.settings.get("output")[0]["url"] == "http://hub.test/v2"
+
+
+def test_an_alert_its_webhook_has_not_got_outlives_an_edit_and_the_app(tmp_path: Path) -> None:
+    def away(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
+        raise OSError("connection refused")
+
+    hub = {"id": "hub", "name": "Hub", "url": "http://hub.test/in", "alert_max_age_hours": 2,
+           "timeout_s": 3}  # fmt: skip
+    app = make_app(tmp_path, transport=away, page={"output": [hub]})
+    now = time.time()
+    app.outputs.on_alert({"id": 1, "rule": "water", "stations": ["a"], "first_at": now,
+                          "last_at": now, "language": "pt-PT", "quote": "Corte de água"},
+                         "high", "Corte de água", {})  # fmt: skip
+    wait_for(lambda: app.store.outbox())
+    assert app.outputs_view()["outputs"][0]["status"]["alerts_waiting"] == 1
+    # The page's form has no field for the age limit or the timeout: an edit keeps them.
+    app.save_output({"id": "hub", "name": "Hub", "url": "http://hub.test/v2"})
+    saved = app.settings.get("output")[0]
+    assert saved["alert_max_age_hours"] == 2 and saved["timeout_s"] == 3
+    assert app.outputs_view()["outputs"][0]["status"]["alerts_waiting"] == 1
+    app.close()
+    assert [r["output_id"] for r in app.store.outbox()] == ["hub"]  # for the next run
+    app.store.close()
 
 
 @pytest.mark.parametrize("batch_s", [0, 5])

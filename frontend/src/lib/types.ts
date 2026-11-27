@@ -65,9 +65,12 @@ export interface Utterance {
   flags?: string[];
   hits?: Hit[];
   /** Where it was heard: the channel a watch caught it on, or a radio station's own frequency
-   * (null for a stream), and the band plan's name for it, with the channel number where the
-   * band has a list. */
+   * (null for a stream); the band plan's id for it (null off the plan) and its number in that
+   * band's channel list (null where the band has none); and the plan's name for it, said only
+   * where the page has none (reading/channels.ts). */
   freq_hz?: number | null;
+  band?: string | null;
+  channel?: number | null;
   label?: string | null;
 }
 
@@ -85,8 +88,14 @@ export interface Alert {
   segment_id: number | null;
   status: string;
   actions?: Record<string, string | number> & { covered_by?: number };
+  /** When its delivery last reached someone, once its actions (a voice among them) were done. */
+  delivered_at?: number | null;
   kind: string;
   reason: string | null;
+  /** A rule with a check by the LLM: true when it confirmed the match, false when it couldn't
+   * answer (the alert was raised without it, and `reason` says why and at what severity), null
+   * or absent when nothing was checked. */
+  checked?: boolean | null;
   summaries: Record<string, string>;
   /** What this event changed; live events only (lib/alerts.ts). */
   change?: "new" | "escalated" | "reminder" | "ended" | "update";
@@ -95,12 +104,29 @@ export interface Alert {
   lately?: "reminder" | "ended";
 }
 
+/** A receiver overloaded by a transmitter close by, as the server reports it: when it was last
+ * seen (epoch seconds), where the transmitter was, and what to do, in its own words. */
+export interface Overload {
+  t: number;
+  /** The channel it was caught on (`on_channel` true); off the channels, the transmitter's own
+   * frequency to the kHz, where nothing was caught; null where that isn't clear or known. */
+  freq_hz: number | null;
+  /** Whether the transmitter was on one of the watch's channels: true, false, or null where no
+   * one channel stood out, and for the hand tuner, which doesn't say. */
+  on_channel: boolean | null;
+  message: string;
+}
+
 /** One running station as the pipeline reports it. */
 export interface Live {
   connected: boolean;
   reconnects: number;
+  /** Seconds since audio last arrived from its source; null when none has yet. */
+  last_data_age?: number | null;
   in_speech: boolean;
+  /** The music gate dropped its last utterance as a song, and it is still playing or just ended. */
   music: boolean;
+  /** Seconds since an utterance last passed the gate (since it was started, when none has). */
   quiet_s: number;
   level: number;
   stopping: boolean;
@@ -111,6 +137,12 @@ export interface Live {
   rds?: { pi: string | null; ps: string | null; rt: string | null; pty_name: string | null; ta: boolean } | null;
   /** Walkie-talkie, aircraft and amateur channels: whether anyone is transmitting. */
   squelch_open?: boolean | null;
+  /** A watch deaf across its whole window for 3 s or more: what keeps it from catching, in the
+   * server's words, and why, a transmitter close by overloading the receiver or noise. */
+  warning?: string | null;
+  deaf?: "overload" | "interference" | null;
+  /** A watch's last overload, while it lasts and for 10 minutes after (lib/overload.ts). */
+  overload?: Overload | null;
   /** Why its capture failed, while it is down, and how soon it is tried again. */
   error?: string;
   retry_in_s?: number;
@@ -142,10 +174,19 @@ export interface PageState {
   ask: string | null;
   /** Why Ask is off, as a code: no_store, no_llm, not_set_up, remote_off, or unavailable. */
   ask_code?: string | null;
+  /** Why summaries (POST /api/digest) can't be had here, or null when they can, and why as a
+   * code: no_store, no_llm, not_set_up, remote_off, or unavailable. */
+  digest?: string | null;
+  digest_code?: string | null;
   noncommercial: string[];
   audio_rate: number;
   recent: Utterance[];
   alerts: Alert[];
+  /** The languages (primary subtags) in which a rule that listens for topics has a word list;
+   * null when no rule that is on listens for topics, or alerts are off (reading/rulesNote.ts). */
+  topic_languages?: string[] | null;
+  /** How a command is typed in this install: "uv run wavescribe" or "wavescribe". */
+  invocation?: string | null;
   status: Status;
   node: { name: string; url: string };
   manage: boolean;

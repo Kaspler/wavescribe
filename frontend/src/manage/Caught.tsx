@@ -9,7 +9,7 @@ import { isoTime, whenLabel } from "../lib/time";
 import { ActButton, Button, Check, Field, Input, Section, Segmented, Select, Tag, Textarea, act, toast } from "../components/ui";
 import { addedToast } from "./added";
 import { type Any, ApiError, docUrl, get, listenTo, post, secs, useEvery, useLoad } from "./api";
-import { type Band, and, bandWords, fmtMhz, labelWords } from "./bands";
+import { type Band, and, bandWords, fmtMhz, placeWords } from "./bands";
 import { type Catch, type Note, RANGES, type Spot, bandsIn, filterCatches, groupCatches, voiceWord, windowWords } from "./catches";
 import { Refusal } from "./Refusal";
 import { type Refused, refused } from "./refusals";
@@ -93,6 +93,9 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
   // The kind of radio to confirm: the band's, or the one the server names when it asks.
   const [ackFor, setAckFor] = useState<string | null>(needsAck ? band.privacy : null);
   const [trouble, setTrouble] = useState<Refused | null>(null);
+  // A watch of this window switched off on the page, whose start was refused for it, and how it
+  // was to start: "Switch it on" switches it on and starts it so.
+  const [off, setOff] = useState<{ id: string; want: Want } | null>(null);
   // The server's question before a move leaves stations out; nothing has changed while it is asked.
   const [asked, setAsked] = useState<(Want & { question: string; stops: string[] }) | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -110,6 +113,7 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
   const name = bandWords(band).name;
   const start = async ({ dev, spec }: Want, confirmed = false) => {
     setTrouble(null);
+    setOff(null);
     setAsked(null);
     const mine = watches.find((w) => w.device === dev && sameWindow(w.watch, spec));
     let made: Any = null;
@@ -129,6 +133,7 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
       if (no.code === "retune" && !confirmed) { setAsked({ dev, spec, question: no.text, stops: no.stops }); return; }
       if (no.privacy && no.privacy !== ackFor) { setAckFor(no.privacy); setAck(false); }
       setTrouble(no);
+      if (no.code === "switched_off" && mine) setOff({ id: mine.id, want: { dev, spec } });
       return;
     }
     if ((made || again)?.live_closed) liveClosed(dev);
@@ -174,7 +179,12 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
           </Refusal>
         ) : (
           <Refusal raw={trouble.text}>
-            {other && trouble.code !== "acknowledge" && (
+            {off && (
+              <ActButton size="sm" variant="secondary" icon="power" run={async () => { await post(`/stations/${off.id}`, { disabled: null }); await start(off.want); }}>
+                Switch it on
+              </ActButton>
+            )}
+            {other && trouble.code !== "acknowledge" && !off && (
               <ActButton size="sm" variant="secondary" disabled={unconfirmed} run={() => start({ dev: other, spec: band.id })}>Use Receiver {rxName(other)}</ActButton>
             )}
           </Refusal>
@@ -206,7 +216,7 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
   );
 }
 
-/** Find, On the air: what watches caught. `keptNothing` says why some of it isn't listed. */
+/** Find → On the air: what watches caught. `keptNothing` says why some of it isn't listed. */
 export function Caught({ bands, watches, keptNothing, onAdd, onChooseBand }: {
   bands: Band[];
   watches: Any[];
@@ -244,7 +254,7 @@ export function Caught({ bands, watches, keptNothing, onAdd, onChooseBand }: {
         <p className="m-loading">{error ? `Couldn't load what was caught: ${error}` : "Loading…"}</p>
       ) : spots.length ? (
         <ul className="m-list cg-list">
-          {spots.map((s) => <SpotRow key={s.freq_hz} s={s} label={labelWords(s, bands)} band={s.band ? name(s.band) : null} onAdd={onAdd} onNoted={reloadNotes} />)}
+          {spots.map((s) => <SpotRow key={s.freq_hz} s={s} label={placeWords(s, bands)} band={s.band ? name(s.band) : null} onAdd={onAdd} onNoted={reloadNotes} />)}
         </ul>
       ) : watches.length || all.length ? (
         <p className="m-empty">
@@ -319,7 +329,11 @@ function SpotRow({ s, label, band, onAdd, onNoted }: { s: Spot; label: string; b
   );
 }
 
-const REASONS: Record<string, string> = { carrier: "on for minutes, then taken as the channel's noise" };
+const REASONS: Record<string, string> = {
+  carrier: "on for minutes, then taken as the channel's noise",
+  stopped: "cut short where the watch or its receiver stopped",
+  overload: "very strong: the receiver was overloaded, so the words may be wrong",
+};
 
 function CatchRow({ c }: { c: Catch }) {
   return (

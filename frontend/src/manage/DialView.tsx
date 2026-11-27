@@ -4,14 +4,16 @@
 // on it (ReceiverMarks), and one tuned by hand shows what it sees live (LiveView). The geometry
 // lives in dial.ts.
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { OverloadNote, WatchNotes } from "../components/Overload";
+import { overloadOf } from "../lib/overload";
 import { ActButton, Advanced, Button, Lamp, cx } from "../components/ui";
 import { agoWords } from "../lib/time";
 import type { Any } from "./api";
 import { type Band, and, bandLabel, bandWords } from "./bands";
-import { type LiveReceiver, type Receiver, type Segment, type Span, bandOfWindow, dragCentre, kindOf, labelRows, makeScale, marks, onDial, segments, ticks, width as widthOf } from "./dial";
+import { type LiveReceiver, type Receiver, type Segment, type Span, bandOfWindow, dragCentre, kindOf, labelRows, makeScale, marks, onDial, segments, ticks, usable, width as widthOf } from "./dial";
 import { rxName } from "./Receivers";
 import { type Marker, Scope } from "./Scope";
-import { TuneControls, TunedHead, type Tuner, useLivePoll, useSteps } from "./tuner";
+import { TuneControls, TunedHead, type Tuner, useLivePoll, useSteps, useTuningKeys } from "./tuner";
 
 const NAME_FONT = 12; // px, as --t-sm
 const MIN_INNER_PX = 14; // a band inside another stays this wide
@@ -214,15 +216,23 @@ export function DialLegend() {
  * and the letter, and this is also where the lamps' meanings are learnt. */
 export function ReceiverWords({ rxs }: { rxs: RxStatus[] }) {
   return (
-    <p className="dl-legend dl-rx-words">
-      {rxs.map((r) => <span key={r.id}><Lamp state={r.lamp} />Receiver {rxName(r.id)}: {r.words}</span>)}
-    </p>
+    <>
+      <p className="dl-legend dl-rx-words">
+        {rxs.map((r) => <span key={r.id}><Lamp state={r.lamp} />Receiver {rxName(r.id)}: {r.words}</span>)}
+      </p>
+      {rxs.map((r) => r.watch && <WatchNotes key={r.id} id={r.watch} />)}
+    </>
   );
 }
 
 /** A chosen band, explained: what it is, what you would hear and when, the antenna it wants, and
  * what Wavescribe does with it; then what can be done there (`children`). */
-export function BandCard({ band, kept, policies, heard, children }: { band: Band; kept: string; policies: Any; heard: number; children?: ReactNode }) {
+export function BandCard({ band, kept, policies, heard, rx, children }: {
+  band: Band; kept: string; policies: Any; heard: number;
+  /** The receiver chosen, whose window the card draws to scale where it falls on the band. */
+  rx?: { name: string; span: Span } | null;
+  children?: ReactNode;
+}) {
   const w = bandWords(band);
   const ask = !!policies?.[band.privacy]?.needs_ack;
   return (
@@ -231,6 +241,7 @@ export function BandCard({ band, kept, policies, heard, children }: { band: Band
         {w.name}
         <span className="dl-card-tech">{band.name} · {+band.start_mhz.toFixed(3)}–{+band.stop_mhz.toFixed(3)} MHz{band.mode ? ` · ${band.mode.toUpperCase()}` : ""}</span>
       </h4>
+      {rx && <ToScale band={band} rx={rx} />}
       <p className="dl-card-text">{[w.what, w.when, w.antenna].filter(Boolean).join(" ")}</p>
       <p className="m-hint dl-card-who">
         {band.privacy === "broadcast" ? "Broadcast radio: meant for everyone." : kept}
@@ -242,6 +253,25 @@ export function BandCard({ band, kept, policies, heard, children }: { band: Band
   );
 }
 
+/** The band from end to end, to scale, and the part of it a receiver hears at once: the dial's
+ * own scale is pieced, so its windows don't show how much of a band they hold. Nothing where the
+ * receiver is elsewhere; the line above the card says it in words. */
+function ToScale({ band, rx }: { band: Band; rx: { name: string; span: Span } }) {
+  const [lo, hi] = usable(rx.span, band.mode);
+  const whole = band.stop_mhz - band.start_mhz;
+  if (hi <= band.start_mhz || lo >= band.stop_mhz || whole <= 0) return null;
+  const at = (mhz: number) => (Math.min(band.stop_mhz, Math.max(band.start_mhz, mhz)) - band.start_mhz) / whole * 100;
+  return (
+    <div className="dl-scale" aria-hidden="true" title={`What Receiver ${rx.name} hears at once, to scale on the band`}>
+      <span className="dl-scale-who" style={{ left: `${Math.min(97, Math.max(3, (at(lo) + at(hi)) / 2))}%` }}>{rx.name}</span>
+      <span className="dl-scale-bar">
+        <span className="dl-scale-win" style={{ left: `${at(lo)}%`, width: `${Math.max(0.6, at(hi) - at(lo))}%` }} />
+      </span>
+      <span className="dl-scale-ends"><span>{+band.start_mhz.toFixed(3)}</span><span>{+band.stop_mhz.toFixed(3)} MHz</span></span>
+    </div>
+  );
+}
+
 // -- receivers on the dial ---------------------------------------------------------------------
 
 /** What a receiver is doing, as the dial draws it and says it. */
@@ -249,15 +279,21 @@ export interface RxStatus {
   id: string;
   /** What it takes in, where it is tuned now. */
   span: Span;
-  /** Its window as drawn: its span, or, while it scans, the range it sweeps. */
+  /** Its window as drawn: its span; while it scans, the range it sweeps; while it watches, the
+   * first and last channel it listens on. */
   lo: number;
   hi: number;
+  /** While it watches: the channels it listens on, in words ("channels 1–16, 446.006 to 446.194
+   * MHz"), said in place of a frequency. */
+  on?: string;
   state: "idle" | "hand" | "stations" | "testing" | "scanning" | "trouble";
   lamp: "off" | "dim" | "on" | "wait" | "trouble";
   /** "following Valley and City News", "idle", … */
   words: string;
   /** Running stations a move would pause. */
   holders: string[];
+  /** The watch running on it, whose notes (an overload, deafness) its line carries. */
+  watch?: string | null;
 }
 
 
@@ -337,7 +373,8 @@ export function ReceiverMarks({ width, scale, rxs, chosen, bands, onChoose, onDr
                            top: rows * TAB_ROW + TO_TRACK - 3, height: TRACK + 6 }} />
             <button type="button" className="dl-rx-tab" style={{ left, top: m.row * TAB_ROW }}
                     aria-pressed={m.id === chosen}
-                    aria-label={`Receiver ${rxName(m.id)}, ${r.words}, ${r.state === "scanning" ? "over" : "taking in"} ${+r.lo.toFixed(2)} to ${+r.hi.toFixed(2)} MHz${band ? ` in ${bandWords(band).name}` : ""}`}
+                    aria-label={r.on ? `Receiver ${rxName(m.id)}, ${r.words}`
+                      : `Receiver ${rxName(m.id)}, ${r.words}, ${r.state === "scanning" ? "over" : "taking in"} ${+r.lo.toFixed(2)} to ${+r.hi.toFixed(2)} MHz${band ? ` in ${bandWords(band).name}` : ""}`}
                     title={centre != null ? `Look at ${mhzText(centre)} with Receiver ${rxName(m.id)}` : `Receiver ${rxName(m.id)}: ${r.words}. Drag along the dial to move it.`}
                     onClick={() => { if (!dragging) onChoose(m.id); }}
                     onPointerDown={(e) => {
@@ -392,9 +429,14 @@ export function LiveView({ t, heard, signals, onAdd }: { t: Tuner; heard: Any[];
   const steps = useSteps(t, null);
   const name = rxName(t.dev);
   const play = () => { t.stopPlayer(); t.startPlayer(st.audio); };
+  // A transmitter close by, as the server says it (the same note as a watch's), while it lasts
+  // and 10 minutes after; lighter clipping than it reports keeps the page's own line.
+  const ovl = overloadOf(st.overload);
   // Opened by a button that goes away with it (Look here, Pause and look): the focus goes on to
   // what can be done here, not back to the top of the page.
   const box = useRef<HTMLDivElement>(null);
+  // The arrow keys step while the focus is in this view; elsewhere they stay the page's.
+  useTuningKeys(steps, box);
   useEffect(() => {
     const a = document.activeElement;
     if (!a || a === document.body) box.current?.querySelector<HTMLElement>(".m-actions button")?.focus();
@@ -402,6 +444,7 @@ export function LiveView({ t, heard, signals, onAdd }: { t: Tuner; heard: Any[];
   return (
     <div className="dl-view" role="group" aria-label={`What Receiver ${name} hears now`} ref={box}>
       <TunedHead t={t} steps={steps} />
+      {ovl && <OverloadNote o={ovl} />}
       <div className="m-actions">
         {t.playing
           ? <Button variant="secondary" icon="mute" onClick={t.stopPlayer}>Mute</Button>
@@ -412,7 +455,7 @@ export function LiveView({ t, heard, signals, onAdd }: { t: Tuner; heard: Any[];
         <ActButton variant="ghost" run={t.close}>Let Receiver {name} go</ActButton>
       </div>
       {t.blocked && <p className="m-trouble">The browser held the sound back: press Listen.</p>}
-      {st.clipped > 0.001 && <p className="m-trouble">The receiver is overloaded (its converter clips): lower the gain under Tuning.</p>}
+      {!ovl && st.clipped > 0.001 && <p className="m-trouble">The receiver is overloaded (its converter clips): lower the gain under Tuning.</p>}
       {!st.connected && (st.error || st.reconnects > 0) && (
         <p className="m-trouble">{st.error ? `Receiver ${name} stopped: ${st.error}. Look here again to restart it.` : `Receiver ${name} has stopped sending: reconnecting…`}</p>
       )}
@@ -421,8 +464,8 @@ export function LiveView({ t, heard, signals, onAdd }: { t: Tuner; heard: Any[];
              onTune={(mhz) => t.tune(steps.keep({ mhz: +mhz.toFixed(5) }), true)} onStep={steps.step}
              inWords="The table below lists what has been found in this band, strongest first." />
       <p className="m-hint">
-        Receiver {name} hears {steps.heard[0].toFixed(2)} to {steps.heard[1].toFixed(2)} MHz. Click a signal, or anywhere, to listen there; the arrow
-        keys step. Nothing heard here is kept until you add it as a station.
+        Receiver {name} hears {steps.heard[0].toFixed(2)} to {steps.heard[1].toFixed(2)} MHz. Click a signal, or anywhere, to listen there; while you are
+        in this view, the arrow keys step (ten with Shift). Nothing heard here is kept until you add it as a station.
         {st.paused?.length > 0 && ` ${and(st.paused)} ${st.paused.length === 1 ? "waits" : "wait"} until you let the receiver go.`}
       </p>
       <Advanced id="dl-tune" label="Tuning">

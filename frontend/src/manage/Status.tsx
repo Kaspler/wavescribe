@@ -9,12 +9,18 @@ import { ago, day, hm } from "../lib/time";
 import { ActButton, Advanced, Field, Input, Lamp, LinkButton, Section, Table, Tag, cx } from "../components/ui";
 import { T } from "../reading/strings";
 import { type Any, bytes, get, mb, num, post, secs, useEvery, useLoad } from "./api";
+import { checksLine } from "./checks";
+import { alertsLine } from "./deliveries";
 
 const kept = (v: string, old: number | null) => (v.trim() === "" ? old : +v);
 
 export function Status() {
   const { data: s, error, reload } = useLoad(() => get("/status"));
   useEvery(5000, reload);
+  // Whether a rule that is on asks the model to confirm its matches: the checks' line is said
+  // then, even before the first check. Rules change on another page, so once is enough.
+  const { data: rules } = useLoad(() => get("/rules").then((v) => v.rules as Any[]).catch(() => [] as Any[]));
+  const verifyOn = !!rules?.some((r) => r.enabled && r.verify);
   if (!s) return <p className="m-loading">{error ? `Couldn't load the status: ${error}` : "Loading…"}</p>;
   return (
     <>
@@ -22,7 +28,7 @@ export function Status() {
       <Machine s={s} />
       {Object.keys(s.outputs || {}).length > 0 && <OutputHealth outs={s.outputs} />}
       <Advanced id="health-pipeline" label="Models and queues">
-        <Pipeline s={s} />
+        <Pipeline s={s} verifyOn={verifyOn} />
       </Advanced>
     </>
   );
@@ -195,12 +201,13 @@ function Trace({ values, times, max, unit, label }: { values: (number | null)[];
   );
 }
 
-function Pipeline({ s }: { s: Any }) {
+function Pipeline({ s, verifyOn }: { s: Any; verifyOn: boolean }) {
   const pl = s.pipeline || {};
   const models = pl.models || {};
   const errors = Object.entries(models.errors || {});
   const dropped = Object.entries(pl.dropped || {});
   const llm = s.llm_rules;
+  const checks = llm ? checksLine(llm.verify, verifyOn) : null;
   return (
     <Section id="st-pipe" title="What's loaded"
              description={`Speech: ${(models.asr || []).join(", ") || "none loaded"} · translation: ${models.mt || "loads when first needed"}`}>
@@ -213,6 +220,7 @@ function Pipeline({ s }: { s: Any }) {
       <p className="m-hint">
         {dropped.length ? `Dropped since start: ${dropped.map(([k, v]) => `${k} ${v}`).join(", ")}. ` : "Nothing dropped since start. "}
         {llm && `Described rules: ${llm.checks} checks, ${llm.matches} matches${llm.last_ms ? `, the last took ${(llm.last_ms / 1000).toFixed(1)} s` : ""}${llm.error ? `, error: ${llm.error}` : ""}. `}
+        {checks && `${checks} `}
         This node: {s.node?.name} ({s.node?.url || location.origin}).
       </p>
     </Section>
@@ -225,7 +233,10 @@ function OutputHealth({ outs }: { outs: Record<string, Any> }) {
       <Table caption="Connections" cols={[{ label: "Connection" }, { label: "Sent", num: true }, { label: "Failed", num: true }, { label: "Dropped", num: true }, { label: "Queued", num: true }, { label: "Last error" }]}>
         {Object.entries(outs).map(([id, o]) => (
           <tr key={id}>
-            <td>{id}{o.waiting && <> <Tag tone="warn">waiting</Tag></>}</td><td className="num">{o.sent}</td><td className="num">{o.failed}</td><td className="num">{o.dropped}</td><td className="num">{o.queued}</td>
+            <td>
+              {id}{o.waiting && <> <Tag tone="warn">waiting</Tag></>}
+              {alertsLine(o) && <span className="m-cell-note is-wide">{alertsLine(o)}</span>}
+            </td><td className="num">{o.sent}</td><td className="num">{o.failed}</td><td className="num">{o.dropped}</td><td className="num">{o.queued}</td>
             <td className={o.last_error ? "is-trouble" : "m-muted"}>{o.last_error || "–"}</td>
           </tr>
         ))}
@@ -257,7 +268,7 @@ function Retention({ s }: { s: Any }) {
         <Field id="ret-audio" label="Keep speech audio (days)" hint={recOff ? "Recording is off for this run (--audio-days 0)." : "0 stops recording. Each utterance's audio replays from its time in the transcript."}>
           <Input id="ret-audio" type="number" min={0} step={0.5} value={audioDays} disabled={recOff} onChange={(e) => setAudioDays(e.target.value)} />
         </Field>
-        <Field id="ret-text" label="Keep text (days)" hint="0 keeps text with no age limit. Four talk stations add roughly 11–14 GB a year.">
+        <Field id="ret-text" label="Keep text (days)" hint="0 keeps text with no age limit. Four talk stations add about 11 GB a year.">
           <Input id="ret-text" type="number" min={0} step={1} value={textDays} onChange={(e) => setTextDays(e.target.value)} />
         </Field>
       </div>

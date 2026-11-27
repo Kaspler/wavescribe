@@ -21,11 +21,15 @@ import logging
 import os
 import tempfile
 import tomllib
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
+
+from wavescribe.httpclient import trust_store
+from wavescribe.invocation import typed
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +41,10 @@ LOCAL_MODELS_PATH = Path("config/models.local.toml")
 # bring-your-own file, whose entries are all tier byo.
 CATALOG_MODELS_PATH = Path("config/models.catalog.toml")
 LEDGER_PATH = Path("data/licenses-accepted.json")
+PART_SUFFIX = ".part"  # a URL model while it downloads, next to where it will be
+# What a failed download tells the person to do. The page shows the same sentences and puts its
+# own words here (downloads.py), so every such sentence uses this constant.
+RETRY = "run the same command again"
 
 
 class ModelError(RuntimeError):
@@ -88,7 +96,7 @@ class ModelEntry:
 
 def accept_command(entry: ModelEntry) -> str:
     nc = " --non-commercial" if entry.tier == "restricted" else ""
-    return f"wavescribe models accept {entry.id} --license '{entry.license}'{nc}"
+    return typed(f"models accept {entry.id} --license '{entry.license}'{nc}")
 
 
 class Licenses:
@@ -107,7 +115,7 @@ class Licenses:
         if entry.tier in ("default", "byo"):
             return True
         record = self._read().get(entry.id)
-        # A licence change upstream (it happens: see LICENSING.md) voids the old acceptance.
+        # A licence change upstream voids the old acceptance.
         if not record or record.get("license") != entry.license:
             return False
         return entry.tier != "restricted" or bool(record.get("non_commercial"))
@@ -236,7 +244,7 @@ class ModelRegistry:
         ids = " ".join(e.id for e in candidates)
         raise ModelError(
             f"no {capability} model for {language!r} is installed; "
-            f"run: wavescribe models fetch {candidates[0].id}  (candidates: {ids})"
+            f"run: {typed('models fetch ' + candidates[0].id)}  (candidates: {ids})"
         )
 
     def installed(self, model_id: str, language: str = "*") -> tuple[ModelEntry, Path]:
@@ -248,7 +256,7 @@ class ModelRegistry:
         path = self.local_path(entry)
         if path is None:
             raise ModelError(
-                f"{model_id} is not installed; run: wavescribe models fetch {model_id}"
+                f"{model_id} is not installed; run: {typed('models fetch ' + model_id)}"
             )
         return entry, path
 
@@ -319,11 +327,15 @@ class ModelRegistry:
         if target.exists():
             return target
         target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        with tempfile.NamedTemporaryFile(
+            dir=target.parent, suffix=PART_SUFFIX, delete=False
+        ) as tmp:
             tmp_path = Path(tmp.name)
             try:
                 digest = hashlib.sha256()
-                with urllib.request.urlopen(entry.location, timeout=60) as resp:
+                with urllib.request.urlopen(
+                    entry.location, timeout=60, context=trust_store()
+                ) as resp:
                     while block := resp.read(1 << 20):
                         digest.update(block)
                         tmp.write(block)
@@ -332,8 +344,12 @@ class ModelRegistry:
                 raise
         if entry.sha256 and digest.hexdigest() != entry.sha256:
             tmp_path.unlink()
+            host = urllib.parse.urlsplit(entry.location).hostname
             raise ModelError(
-                f"{entry.id}: sha256 mismatch (got {digest.hexdigest()}, want {entry.sha256})"
+                f"couldn't download {entry.id}: what {host} sent isn't the model (sha256 mismatch: "
+                f"got {digest.hexdigest()}, want {entry.sha256}), as happens when a Wi-Fi sign-in "
+                "page or a proxy answers instead; nothing was installed: open a web page in a "
+                f"browser to check the connection, then {RETRY}."
             )
         tmp_path.replace(target)
         return target

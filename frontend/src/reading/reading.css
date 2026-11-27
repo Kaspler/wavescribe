@@ -278,7 +278,6 @@ a.playing-label:hover { text-decoration: underline; }
 .ch-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ch-sub > span:first-child { flex: none; max-width: 100%; }
 /* Why a station is in trouble, in its row: "Retrying (9 attempts so far)". */
-.ch-why { display: block; padding-left: 16px; font-size: var(--t-xs); line-height: 1.35; color: var(--band-lamp-trouble); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-sub > span + span::before { content: "·"; margin-right: 6px; }
 .ch-sub .is-trouble { color: var(--band-lamp-trouble); }
 .ch-actions {
@@ -356,6 +355,8 @@ a.playing-label:hover { text-decoration: underline; }
 
 /* -- reading area --------------------------------------------------------------------------- */
 .reading { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface); }
+.reading-area { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.reading.has-sum { flex-direction: row; }
 .reading-empty { margin: auto; padding: var(--s10); max-width: 44ch; color: var(--ink-3); font-size: var(--t-md); text-align: center; text-wrap: balance; }
 .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); }
 .cols.is-all { grid-template-columns: repeat(var(--n), minmax(calc(var(--read) * 22 + 64px), 1fr)); overflow-x: auto; }
@@ -383,6 +384,7 @@ a.playing-label:hover { text-decoration: underline; }
 .col-meta .col-rds { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-trouble { color: var(--trouble-ink); }
 /* Why its receiver doesn't hear it, and the move back (on the Wavescribe machine). */
+.col-head > .ovl { padding-left: 16px; }
 .col-reach { max-width: 72ch; margin-top: 4px; padding-left: 16px; font-size: var(--t-sm); line-height: 18px; color: var(--ink-2); text-wrap: pretty; }
 .col-reach [role="status"] { margin-top: var(--s3); }
 .col-reach .m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--s3); }
@@ -401,6 +403,16 @@ a.playing-label:hover { text-decoration: underline; }
 .col-empty { padding: var(--s8) 0 0 64px; max-width: calc(52ch + 64px); color: var(--ink-3); font-size: var(--t-md); text-wrap: pretty; }
 .col-empty-link { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); }
 .col-empty-link:hover { color: var(--ink); }
+/* Why no new line is coming, where the next line would be: the lamp in the margin the times
+   are in, the sentence in the text's own column, quieter than the text. */
+.col-note { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 12px; margin-top: var(--s7); font-size: var(--t-md); line-height: 1.5; color: var(--ink-2); }
+.col-note.is-alone { margin-top: var(--s8); }
+.col-note-lamp { display: flex; justify-content: flex-end; align-items: center; height: 21px; }
+.col-note-body { min-width: 0; max-width: 52ch; text-wrap: pretty; }
+.col-note-more { margin-top: var(--s3); font-size: var(--t-sm); color: var(--ink-3); }
+.col-note-more summary { width: fit-content; cursor: pointer; color: var(--ink-2); }
+.col-note-more summary:hover { color: var(--ink); }
+.col-note-more p { margin-top: var(--s2); overflow-wrap: anywhere; }
 
 /* Until the speech models are downloaded: said once, at the top of the reading area. */
 .firstrun {
@@ -480,8 +492,23 @@ button.ts:hover svg, button.ts:focus-visible svg { opacity: 1; }
 @keyframes u-flash { 0%, 55% { background: var(--accent-tint); } }
 @media (prefers-reduced-motion: reduce) { .u-flash { animation: none; background: var(--accent-tint); } }
 .u-untranslated { color: var(--ink-2); }
-/* Words said in another language are what was said, not a fallback: full contrast, chip too. */
+/* Words heard in another language are what was written down, not a fallback: full contrast,
+   chip too. Its chip is a button: what "heard as" means is said beside it. */
 .u-other .u-lang { color: var(--ink-2); }
+button.u-hint { font-family: inherit; background: none; cursor: help; text-decoration: underline dotted; text-decoration-color: var(--rule-strong); text-underline-offset: 2px; }
+button.u-hint:hover, button.u-hint:focus-visible { color: var(--ink); border-color: var(--ink-3); }
+.u-tip {
+  position: fixed;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-wrap: pretty;
+  pointer-events: none;
+  transform-origin: top left;
+}
 .is-linked { background: var(--accent-tint); }
 .para-text .u[data-k] { cursor: default; }
 .u-pending { color: var(--ink-3); }
@@ -541,6 +568,7 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
   background: transparent;
   color: var(--ink);
   text-align: left;
+  white-space: nowrap;
 }
 .menu > button:hover, .menu > button:focus-visible { background: var(--sunken); }
 .menu > button svg { color: var(--ink-3); }
@@ -571,6 +599,7 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
 .alerts-head .seg button { min-height: 22px; padding: 0 8px; font-size: var(--t-sm); }
 .alerts-none { padding: var(--s5) 0; color: var(--ink-3); }
 .alerts-none a { color: var(--ink-2); }
+.alerts-why { padding-top: 0; color: var(--ink-2); line-height: 1.5; text-wrap: pretty; }
 .alerts-more { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .alerts-foot { margin-top: var(--s4); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
 .alerts-foot.is-trouble { color: var(--trouble-ink); }
@@ -599,6 +628,8 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
 .sev-medium i { border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--alert); }
 .sev-low { color: var(--ink-3); font-weight: 600; }
 .sev-low i { width: 5px; height: 5px; margin: 0 1.5px; border-radius: 50%; background: var(--ink-3); }
+/* Raised without the LLM's check: said beside the severity, in words, never in an alert's red. */
+.alert-unchecked { flex: none; color: var(--ink-2); font-weight: 600; }
 .alert-rule { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); font-weight: 600; }
 .alert-time { margin-left: auto; color: var(--ink-3); flex: none; }
 .alert-text {
@@ -730,6 +761,124 @@ button.cite:hover { border-color: var(--accent); color: var(--ink); }
 .composer textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); }
 .composer .btn { height: 36px; }
 
+/* -- summaries ------------------------------------------------------------------------------ */
+/* The header's control: a word beside the icon, and while one is being written, how long so far. */
+.hdr-sum .sum-elapsed { color: var(--ink-3); font-size: var(--t-sm); font-weight: 500; }
+.sum-pop { right: 0; top: 38px; width: 340px; }
+.sum-pick { display: grid; gap: var(--s4); padding: var(--s6); }
+.sum-pick-h { font-size: var(--t-md); font-weight: 650; overflow-wrap: anywhere; }
+.sum-pick-what { margin-top: calc(-1 * var(--s2)); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.sum-pick-for { font-size: var(--t-ui); font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+/* Which stations: said in a line, with the choice of fewer folded under it. */
+.sum-pick-who { display: grid; gap: var(--s2); justify-items: start; }
+.sum-pick-change { padding: 0; border: 0; background: none; color: var(--ink-2); font-size: var(--t-sm); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); }
+.sum-pick-change:hover { color: var(--ink); }
+.sum-pick-chips { display: grid; gap: var(--s3); padding-top: var(--s2); }
+.sum-pick-chips .chip { max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; overflow-wrap: anywhere; text-align: left; }
+.sum-pick-job { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; border-block: 1px solid var(--rule); font-size: var(--t-sm); color: var(--ink-2); }
+.sum-pick-acts { display: flex; gap: 4px; margin-left: auto; }
+.sum-pick-list { display: grid; border-top: 1px solid var(--rule); }
+.sum-pick-list > button {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  transition: background-color var(--fast) var(--ease);
+}
+.sum-pick-list > button svg { margin-left: auto; color: var(--ink-3); }
+.sum-pick-two { display: grid; gap: 1px; padding: 7px 0; }
+.sum-pick-at { margin-left: 4px; color: var(--ink-2); }
+.sum-pick-sub { font-size: var(--t-sm); color: var(--ink-3); }
+.sum-pick-list > button:hover:not(:disabled) { background: var(--sunken); }
+.sum-pick-list > button:hover:not(:disabled) svg { color: var(--accent); }
+.sum-pick-list > button:disabled { color: var(--ink-3); }
+.sum-pick-list > button:focus-visible { outline-offset: -2px; }
+.sum-pick-since { display: grid; gap: 6px; padding: 8px 0 8px 8px; border-bottom: 1px solid var(--rule); }
+.sum-pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.sum-pick-row .sum-pick-sub { flex: 1; min-width: 10em; }
+.sum-pick-since .input { width: auto; height: 28px; }
+.sum-pick-why { font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.sum-off { display: grid; gap: var(--s4); justify-items: start; }
+
+/* The answer: a column of its own at the left of the reading area, in hairlines like the others. */
+.sum {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: clamp(320px, 28vw, 420px);
+  min-height: 0;
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+  animation: sum-in var(--med) var(--ease);
+}
+@keyframes sum-in { from { opacity: 0; transform: translateX(-8px); } }
+.sum.is-phone { flex: 1; width: auto; border-right: 0; animation: none; }
+.sum-head { padding: 10px var(--s7) 9px; border-bottom: 1px solid var(--rule); }
+.sum-title { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.sum-title h2 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.sum-title .btn { margin-left: auto; }
+.sum-meta { display: flex; flex-wrap: wrap; column-gap: 6px; font-size: var(--t-sm); line-height: 18px; color: var(--ink-3); }
+.sum-meta > span + span::before { content: "·"; margin-right: 6px; }
+.sum-stations { display: block; overflow-wrap: anywhere; text-wrap: pretty; }
+details.sum-stations > summary { cursor: pointer; }
+details.sum-stations > p { padding: 2px 0 2px 14px; }
+.sum-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s5) var(--s7) var(--s10); }
+.sum-notice { padding-bottom: var(--s5); border-bottom: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.sum-late { padding: var(--s4) 0; border-bottom: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.sum-aloud { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); }
+.sum-aloud > p { flex: 1 1 14em; text-wrap: pretty; }
+.sum-aloud a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.sum-aloud.is-compact { margin-top: 2px; padding: 0; border: 0; gap: 0 var(--s3); }
+.sum-aloud.is-compact > p { flex-basis: auto; max-width: var(--measure); color: var(--ink-3); }
+.sum-pick .check { padding: var(--s1) 0 0 8px; font-size: var(--t-ui); }
+.sum-point { padding: var(--s5) 0; border-bottom: 1px solid var(--rule); }
+.sum-who { margin-bottom: 2px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sum-text { font-size: calc(var(--read) * 0.9); line-height: 1.5; color: var(--ink); text-wrap: pretty; overflow-wrap: break-word; }
+.sum-lines { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-top: 4px; font-size: var(--t-sm); color: var(--ink-3); }
+.sum-line { padding: 3px 0; border: 0; background: none; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+button.sum-line:hover { color: var(--ink); text-decoration-color: currentColor; }
+.sum-line.is-static { text-decoration: none; }
+.sum-said { font-size: var(--t-md); line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+.sum-outcome { padding: var(--s5) 0; }
+.sum-unread { margin-top: var(--s4); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); }
+.sum-srcs { margin-top: var(--s6); }
+.sum-srcs .hit-text { font-size: var(--t-md); }
+.sum-srcs .hit-other { font-size: var(--t-ui); }
+.sum-foot { margin-top: var(--s5); font-size: var(--t-sm); color: var(--ink-3); }
+.sum-working, .sum-failed { display: grid; gap: var(--s3); justify-items: start; padding: var(--s3) 0; }
+.sum-working-line { display: flex; align-items: baseline; gap: 8px; font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+.sum-working-line .sum-elapsed { color: var(--ink-3); font-weight: 500; }
+.sum-cost { font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.sum-working .btn, .sum-failed .btn { margin-top: var(--s2); }
+/* Alerts announced in the window: listed in ink, as facts. The alerts list is where they ring. */
+.sum-alerts { padding: var(--s4) 0; border-bottom: 1px solid var(--rule); }
+.sum-label { margin-bottom: 2px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-3); }
+.sum-alert { display: grid; gap: 2px; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink-2); font-size: var(--t-sm); text-align: left; }
+button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.sum-alert-words { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-2); font-size: var(--t-ui); line-height: 1.45; }
+.menu-pick { top: 32px; }
+/* What a station is talking about now, under its column's head. */
+.col-now { margin-top: 8px; padding: 8px 0 0 16px; border-top: 1px solid var(--rule); animation: u-in var(--med) var(--ease); }
+.col-now-row { display: flex; align-items: flex-start; gap: 8px; }
+.col-now-row > .btn { flex: none; margin-top: -3px; }
+.col-now-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.col-now-wait { flex: 1; display: flex; align-items: baseline; gap: 8px; font-size: var(--t-ui); color: var(--ink-2); }
+.col-now-wait .sum-elapsed { color: var(--ink-3); font-size: var(--t-sm); }
+.col-now-text { max-width: var(--measure); font-size: var(--t-md); line-height: 1.45; color: var(--ink); text-wrap: pretty; overflow-wrap: break-word; }
+.col-now-said { flex: 1; min-width: 0; max-width: var(--measure); font-size: var(--t-ui); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.col-now .sum-lines { margin-top: 0; }
+.col-now-notice { margin-top: 4px; max-width: var(--measure); font-size: var(--t-sm); line-height: 1.4; color: var(--ink-3); text-wrap: pretty; }
+@media (pointer: coarse) {
+  .sum-line { padding: 10px 2px; }
+  .sum-pick-list > button { min-height: 44px; }
+  .sum-pick-since .input { height: 40px; }
+}
+
 /* -- keyboard shortcuts --------------------------------------------------------------------- */
 .scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgb(20 18 15 / 0.32); animation: toast-in var(--med) var(--ease); }
 .keys { position: static; width: min(400px, calc(100vw - 32px)); padding: var(--s7); }
@@ -738,6 +887,7 @@ button.cite:hover { border-color: var(--accent); color: var(--ink); }
 .keys dl div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .keys dt { display: flex; align-items: center; gap: 3px; color: var(--ink-3); }
 .keys dd { margin: 0; color: var(--ink-2); text-align: right; }
+.keys h3 { font-size: var(--t-sm); font-weight: 650; color: var(--ink-3); margin-bottom: var(--s4); }
 
 /* -- phones --------------------------------------------------------------------------------- */
 .phone { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s5) var(--s6) var(--s9); }
@@ -858,13 +1008,22 @@ button.cite:hover { border-color: var(--accent); color: var(--ink); }
   .ts { justify-content: flex-start; height: auto; margin-bottom: 2px; }
   button.ts svg { opacity: 1; }
   .col-empty { padding-left: 0; }
+  .col-note { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; }
   .firstrun { flex-wrap: wrap; padding: var(--s5) var(--s6); }
+  /* The text takes the row and the button goes under it: beside it, a banner that names the
+     stations and the model would be a narrow column of short lines. */
+  .firstrun-text { flex-basis: calc(100% - 16px - var(--s6)); }
   .firstrun .btn { margin-left: calc(16px + var(--s6)); }
   .panel-head { padding: var(--s5) var(--s6) var(--s4); }
   .panel-body { padding: var(--s4) var(--s6) var(--s9); }
   .composer { padding: var(--s4) var(--s6) var(--s5); }
-  .settings { position: fixed; left: 8px; right: 8px; top: calc(var(--header-h) + 4px); width: auto; max-height: calc(100dvh - var(--header-h) - 16px); overflow-y: auto; }
+  .settings, .sum-pop { position: fixed; left: 8px; right: 8px; top: calc(var(--header-h) + 4px); width: auto; max-height: calc(100dvh - var(--header-h) - 16px); overflow-y: auto; }
   .menu { right: -40px; }
+  .hdr-sum-label { display: none; }
+  .hdr-sum:not(:has(.sum-elapsed)) { width: 30px; padding: 0; }
+  @media (pointer: coarse) { .hdr-sum:not(:has(.sum-elapsed)) { width: 40px; } }
+  .sum-head { padding: 10px var(--s6) 9px; }
+  .sum-body { padding: var(--s4) var(--s6) var(--s9); }
 }
 
 /* The read token screen: one question where the page would otherwise fail in every part. */

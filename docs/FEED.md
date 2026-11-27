@@ -37,7 +37,11 @@ Utterance fields:
 - `flags`: notes from the ASR checks. For example, `lang:es` means it sounded like Spanish,
   `repetition` that a phrase was repeated four or more times inside a longer message, and
   `rechecked` that Whisper listened again to a line heard in another language: without `lang:`
-  beside it, Whisper heard the station's language and the text is its transcript.
+  beside it, Whisper heard the station's language and the text is its transcript. A
+  translation that was left out says so too: `untranslated:<language>:<why>`, where why is
+  `declined` (the model said it can't translate the line), `remark` (it wrote about the text
+  instead), `too_long`, `empty` or `failed`; the line then comes without a translation into that
+  language.
 - `rules`: the alert rules this utterance tripped.
 - `node.id`: the sending machine's id, random, made at its first start and kept in its
   `config/ui.toml`. It says nothing about the machine. The commands' `--json` carry it too,
@@ -67,7 +71,7 @@ Utterance fields:
   "type": "alert", "version": 1, "id": 77, "node": {"name": "kitchen-mac", "url": "…"},
   "rule": "water", "kind": "keyword", "severity": "high", "status": "delivered",
   "time": "2026-11-26T14:05:40Z", "first_at": 1795701740.0, "last_at": 1795701940.2,
-  "mentions": 3, "terms": ["corte de água"], "reason": null,
+  "mentions": 3, "terms": ["corte de água"], "reason": null, "checked": null,
   "station": {"id": "antena1", "name": "Antena 1", "language": "pt-PT", "privacy": "broadcast"},
   "stations": [{"id": "antena1", "name": "Antena 1", "language": "pt-PT", "privacy": "broadcast"}],
   "language": "pt-PT", "text": "…what was said…", "translations": {"en": "…"},
@@ -101,6 +105,16 @@ Alert fields:
   `en`), with no words heard and no `terms`; when a silent station's audio is back, a second
   event for the same alert carries "Audio is back on …" as its `text` and `reason`.
 - `reason`: the LLM's one-line reason, when it was involved.
+- `checked`: for a keyword rule whose matches the LLM confirms (`verify`), whether it did.
+  `true`: the LLM confirmed the match the alert's `severity` comes from. `false`: that match
+  was raised without the LLM's answer (none loaded, too busy, a failure, no answer in time),
+  `reason` starts with "not checked by the LLM" and says why, and `severity` is one step below
+  what a confirmed match gets, unless the rule has `unverified = "announce"`. `null`: nothing
+  was to be checked (any other rule), or the answer hasn't come yet. It can change during an
+  alert, with an `update` or an `escalated` event: a later match the LLM confirms makes it
+  `true`, and one that raises the severity unchecked makes it `false`. The alert's CAP document
+  (`cap_url`) has it as the parameter `checked`, and a `text` output's first line says "not
+  checked" after the severity.
 - `text`: what was announced, in the source language.
 - `translations`: only translations checked to be in their target language.
 - `context`: up to two utterances stored just before its first mention (`segment_id`), on
@@ -112,7 +126,8 @@ Alert fields:
   reached someone), `failed` (none did) or `logged` (it had no action but the log);
   `covered` when another alert announced the same sentence. An alert seen as `pending` comes
   again with its new status; only the feed sends those (`change`: `update`).
-- `cap_url`: the same alert as a CAP 1.2 document.
+- `cap_url`: the same alert as a CAP 1.2 document. On the Wavescribe machine,
+  `uv run wavescribe alerts cap <id>` prints it, with the number `wavescribe alerts` shows.
 
 A batch, used by pushes that batch utterances, is
 `{"type": "batch", "version": 1, "node": {…}, "events": [ … ]}`.
@@ -127,7 +142,7 @@ checks it like a real one and keeps nothing.
 |---|---|
 | `GET /feed/v1/events` | Server-Sent Events: `utterance` and `alert` by default. Filters: `?events=utterance,alert,status`, `?stations=a,b`, `?langs=en`. |
 | `GET /feed/v1/utterances` | What was said, in the order it was stored (by `id`): `?since=<epoch>&until=<epoch>` or `?since_id=<id>` (a segment id, or a live stream's event id), `?stations=`, `?langs=`, `?limit=` (500 by default, up to 10,000; counts only what this machine may give), `?format=json\|ndjson\|csv`. A page cut at the limit goes on with `?since_id=<its last id>`, with nothing skipped. A line still being translated is there without its translations. |
-| `GET /feed/v1/alerts` | Recent alerts (`?since=<epoch>`). |
+| `GET /feed/v1/alerts` | The 30 newest alerts, newest first; with `?since=<epoch>`, those raised or repeated since then (the newest 500 at most). |
 | `GET /feed/v1/catches` | What band watches caught, newest first, each with the words heard in it, in the shape `wavescribe radio catches --json` gives ([AGENT_TOOLS.md](AGENT_TOOLS.md)) but without your notes: `?hours=` (24; 0 for everything kept), `?mhz=` with `?width_khz=` either side, `?stations=`, `?limit=` (100 by default, up to 500). Only catches on radio whose text may leave this machine ([RADIO.md](RADIO.md)). |
 | `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag. |
 | `GET /feed/v1/node` | This machine: `name`, `url`, `id`, `version`, `feed_version`, `stations` (how many it shows you), `translation_languages`, `store` (whether history is kept) and `ask` (whether Ask works). |
@@ -181,7 +196,7 @@ an EventSource on such a page.
 
 `serve` prints one line when it starts saying which of these holds.
 
-| Who | The page's data: what was said, alerts, catches, audio, live events | The feed: `/feed/v1`, `/metrics` | Asking questions (`/api/ask`) | Controls (`/api/manage/…`, start and stop) |
+| Who | The page's data: what was said, alerts, catches, audio, live events | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`) |
 |---|---|---|---|---|
 | This machine | yes, no token; behind a proxy as through it, unless the request carries the control key (`wavescribe token`, the agent tools) | yes, no token; behind a proxy likewise | yes; behind a proxy likewise | yes; behind a proxy only with the control key (`wavescribe token`, the agent tools) |
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
@@ -202,7 +217,13 @@ an EventSource on such a page.
   trust. Feed tokens guard the feed there, not the page.
 - **Asking** runs this machine's LLM, which is then busy for everything else, so another machine
   may ask only when `serve --allow-remote-ask` lets it. Otherwise the page there shows Ask as
-  unavailable (`ask` in `/api/state` says why) and `POST /api/ask` is 403.
+  unavailable (`ask` in `/api/state` says why, `ask_code` is `remote_off`) and `POST /api/ask`
+  is 403; digests likewise (`digest` and `digest_code`).
+- **The `X-Wavescribe` header.** Every request that asks, makes or cancels a digest, or uses a
+  control must carry the header `X-Wavescribe: 1`, from this machine too. Without it the answer
+  is 403 with `{"error": "missing X-Wavescribe header"}`. A form on another website can't set
+  it, so a page open in your browser can't spend the model or press a control. The feed
+  (`/feed/v1`) doesn't need it.
 - **Through a proxy.** A request carrying `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via`
   came through a proxy, so it is another machine's even when it connects from this one: it is
   read-only, counts against the limits for other machines, and needs a token as in the table.
@@ -232,6 +253,7 @@ an EventSource on such a page.
 
   ```sh
   uv run wavescribe token make --label "kitchen screen"   # prints the token once
+  uv run wavescribe token make --scope push --label "valley node"   # one that may send events here
   uv run wavescribe token list                            # ids, scopes, labels
   uv run wavescribe token revoke 3f9c0a1b                 # by the id the list shows
   ```
@@ -279,6 +301,7 @@ refused (400), so it never replaces that one and its secret or headers:
 | `headers` | extra headers, e.g. `Authorization` for the receiving end |
 | `secret` | signs each request, see below |
 | `context` | how many utterances before an alert's to include (2) |
+| `alert_max_age_hours` | how long an alert that hasn't got there is still sent, counted from when it was raised: 24 by default, more than 0 and at most 168 (a week). The page's form has no field for it: it is read from the output's `[[output]]` in `config/ui.toml`, stays when the output is edited on the page, and is said under the output's *Advanced* ("Alerts older than 24 h aren't sent") |
 
 **Delivery:**
 
@@ -287,18 +310,58 @@ refused (400), so it never replaces that one and its secret or headers:
   alert, is over (`ended`); never for each mention. In `cap` format the first is a CAP `Alert`
   and the others are an `Update` with an identifier of their own, all in the same `incidents`.
   In `text` format the first line says "(more serious now)", "(still being mentioned)" or
-  "(over)".
+  "(over)", and "not checked" after the severity when the model couldn't check the match; in
+  `cap` format that is the parameter `checked`.
 - On a network error, 408, 425, 429 or 5xx, an alert gets six tries, 2, 4, 8, 16 and 32 s
   apart (about a minute), and utterances three (2 and 4 s apart).
 - If the other end is still away after those, nothing is dropped: the events wait at the head
   of the output's queue and go again after 5 s, then 10, 20, 40 and every 60 s, until it is
-  back (a central server restarting, a router rebooting). The page shows the output as waiting.
-  Any other answer (400, 401, 404, a redirect) fails the delivery and is not tried again.
+  back (a central server restarting, a router rebooting) or, for an alert, until it is too old
+  (below). The page shows the output as waiting. Any other answer (400, 401, 404, a redirect)
+  fails the delivery and is not tried again.
 - Each output has its own queue (2,000 events, waiting ones included; when it is full the
-  oldest utterances go first, alerts are kept), so a dead endpoint never slows anything else.
-  An alert goes before any utterances waiting. The queue is in memory: a restart empties it.
-- Every request is logged, with its status, attempts and time. The page shows the log; it is
-  also in the store's `deliveries` table.
+  oldest utterances go first, and the oldest alert only when nothing but alerts waits), so a
+  dead endpoint never slows anything else. An alert goes before any utterances waiting.
+- **Alerts wait through a restart, utterances don't.** An alert that hasn't got there is also
+  a row in the store (the `outbox` table of `data/wavescribe.db`), written before the first
+  try and removed once the other end answered 2xx or refused it for good. When Wavescribe is
+  restarted, or crashes, in between, the next run sends what is left: it counts on from the
+  tries so far and doesn't try sooner than the next one was planned. Utterances wait in memory
+  only: a restart empties them. With `--no-store` alerts wait in memory only as well, and
+  those that hadn't got there are lost with the run.
+- **At least once.** An alert can arrive twice: when the other end got it and its answer was
+  lost (a timeout, a crash straight after), it is sent again. Each alert delivery has an id,
+  32 hex digits, in the `X-Wavescribe-Delivery` header and, in `json` format, in the event's
+  `delivery_id`. It is the same on every try of that alert to that output, also after a
+  restart: keep the ids you have handled and ignore one you have seen. A new message has a
+  new id: every output has its own, and so has each time an alert is announced (`new`,
+  `escalated`, `reminder`, `ended`). The id is random; it says nothing about the alert or
+  this machine. A *Test* alert has one too; utterances have none.
+- **Not as news a day later.** An alert that still hasn't got there 24 hours after it was
+  raised (`alert_max_age_hours`) is given up, not sent late. The delivery log says so (`not
+  delivered within 24 h of the alert: given up`) and the output's status counts it. There is
+  no "never": with the queue's 2,000 this bounds what waits. The page says, for each output
+  under *Settings → Connections* and *Health*, how many alerts wait and how long the oldest
+  has ("2 alerts waiting, oldest 3 min"), and, since the output started or was changed, how
+  many were given up as too old or dropped from a full queue (`alerts_waiting`,
+  `alerts_oldest_age_s`, `alerts_expired`, `alerts_dropped` in its status).
+- **Outputs that change.** An output that is edited goes on with the alerts that waited for
+  it, at its new URL and in its new format, when it still asks for them (rules, stations,
+  severity), without translations or context it no longer includes; its waiting utterances
+  are dropped. One that is switched off sends nothing and keeps its alerts until they are too
+  old. What waited for an output that was removed is dropped, at once or at the next start.
+- **What is on disk.** A row holds the event as it is sent and nothing more, so no words
+  from radio that isn't exported. Words the store itself doesn't keep never go there: an
+  alert quoting radio whose class keeps no text waits in memory only, and a waiting row is
+  removed when its words pass their class's days or the text retention (the output goes on
+  trying from memory). At a start, words whose station was removed or is no longer exported
+  are taken out before the alert is sent. The store commits as the rest of it does: a crash
+  of Wavescribe loses nothing, a power cut or a system crash can lose the last moments.
+- Every request is logged, with its status, attempts and time, and for an alert its delivery
+  id and whether it had waited through a restart (`after_restart`). An alert that was given
+  up or dropped is logged as a failure with the reason. The page shows the log, an alert that
+  waited through a restart marked "after a restart" and its delivery id on hover; it is also
+  in the store's `deliveries` table.
 - A redirect (any 3xx) is never followed: it is a failed delivery, not tried again, logged
   with its status and where it pointed (`HTTP 302: redirected to …; not followed`). The
   `Authorization` header, other headers you set and the signature go only to the URL you
@@ -311,8 +374,8 @@ refused (400), so it never replaces that one and its secret or headers:
 **Headers.** Each request is a `POST` with `Content-Type` (`application/json`,
 `application/xml; charset=utf-8` for CAP, `text/plain; charset=utf-8` for text),
 `User-Agent: wavescribe/<version>`, `X-Wavescribe-Event` (`alert`, `utterance` or `batch`),
-the output's own `headers` (which can replace the three before), and the signature headers
-below when a secret is set.
+the output's own `headers` (which can replace the three before), `X-Wavescribe-Delivery` on
+an alert, and the signature headers below when a secret is set.
 
 **Signatures.** With a secret, each request carries `X-Wavescribe-Timestamp` (Unix seconds)
 and `X-Wavescribe-Signature: sha256=<hex>`, the HMAC-SHA256 of `"<timestamp>.<body>"` keyed
@@ -325,7 +388,13 @@ expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha25
 ok = hmac.compare_digest(expected, request.headers["X-Wavescribe-Signature"])
 ```
 
-Reject timestamps older than a few minutes, to stop replays.
+Reject timestamps older than a few minutes, to stop replays. A later round of tries, or one
+after a restart, is signed again with the time it is sent at.
+
+The signature covers the body, not the headers. In `json` format an alert's delivery id is
+in the body (`delivery_id`), so it is signed: dedupe on that one. In `cap` format the body's
+`<identifier>` is the same on every try and signed too. In `text` format the id is in the
+`X-Wavescribe-Delivery` header only, which the signature doesn't cover.
 
 ## Many places, one central server
 
@@ -356,7 +425,9 @@ privacy = "amateur"         # optional: handle its text at least this strictly
 - On a lost connection it reconnects, backing off from 2 s to 60 s.
 
 **The places push.** Use this when they sit behind NAT. On the central server, make a token
-with the `push` scope. On each place, add an output:
+with the `push` scope. On each place, add an output (Settings → **Connections** → **Webhooks
+and live pushes** → **Push to a central Wavescribe** starts one, for you to give the address
+and the token):
 
 - URL: `http://central:8765/feed/v1/ingest`
 - events: `utterance` (the central server runs its own rules; pushed alerts are ignored)
@@ -370,8 +441,7 @@ an event whose id would land on any other station here is refused. One place can
 stations and all places together 100. The answer is `{"accepted": n, "rejected": m}` with status
 200; the log says why events were refused. When the push held test events (the *Test* button),
 it is `{"accepted": 0, "rejected": m, "test": k}`, with `k` the test events that would have been
-taken. Those make no station and store nothing (an older central server takes them as real, as
-a station named `<place>-test`). An event is refused whole if a value is out of
+taken. Those make no station and store nothing. An event is refused whole if a value is out of
 bounds: `t_start` older than 7 days or more than 10 minutes ahead of this machine's clock,
 `duration` outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 tag. A
 `t_start` up to 10 minutes ahead is taken as a clock that runs fast and stored as the time the

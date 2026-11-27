@@ -33,6 +33,14 @@ frequency heard here. Each receiver stands on the dial as the window it hears, w
 and a lamp; the line under the dial says in words what each one is doing: idle, tuned by hand,
 following stations, scanning, or not answering.
 
+The dial is stretched so that small bands stay legible, so a window's width on it says little:
+2.4 MHz looks wide on FM and thin on TV. The line under it says it in MHz for the chosen
+receiver, against the band it is on: "Receiver A hears about 2.2 MHz at once: about a tenth of
+the FM radio band (87.5–108 MHz)", all of a band, the part of one at its edge and how far past,
+or outside every band. The band's card draws the band to scale, with that window on it. Another
+line says whose band plan names the bands, "Bands for Europe (CEPT), from this Mac's region",
+with **Change** to set it (see [Band plans and regions](#band-plans-and-regions)).
+
 Choose a band to read what it is, when it is busy and the antenna it wants. Then:
 
 - **Find stations here** sweeps the band with the receiver chosen under *Receiver*: once for
@@ -40,7 +48,8 @@ Choose a band to read what it is, when it is busy and the antenna it wants. Then
   is listed under the dial, strongest first, and kept under *Heard here*.
 - **Look here with Receiver A** tunes the receiver by hand to the strongest station heard in the
   band (with nothing heard yet, a channel at its middle) and shows the slice of the band around
-  it, about 2.4 MHz wide (what one receiver hears at once; a wider band takes several looks),
+  it that the receiver takes in, 2.4 MHz wide (it hears stations in the middle 2.2 MHz of it,
+  see [Known limits](#known-limits); a wider band takes several looks),
   as spectrum and waterfall live, with what was heard marked by name. Click a signal, or
   **Listen** in the list, to hear it there. You can also drag a receiver's letter along the dial.
   A receiver that is following stations and has to move for it asks first, says which would
@@ -58,8 +67,10 @@ One receiver is live at a time. For a band without it, the page shows the band f
 scan that covered it, with how long ago that was. With nothing found yet, the page offers one
 button: FM, the easiest radio to hear; after that it suggests a band to try next. On a phone the
 dial is a list of bands, with the receivers on their rows. Another range, and how long to watch,
-are under *Advanced*; while a receiver is live, its frequency, mode, step and gain are under
-*Tuning*. From a terminal:
+are under *Advanced*. While a receiver is live, its frequency has the step and the up and down
+buttons beside it, and the arrow keys step while you are in that view (see
+[Listening by hand](#listening-by-hand)); its mode, squelch and gain are under *Tuning*. From a
+terminal:
 
 ```sh
 uv run wavescribe radio bands                 # the band plan for your region
@@ -75,14 +86,14 @@ A scan works like this:
 
 1. `rtl_power` sweeps the range and gives one power spectrum. The resolution follows the band:
    about a twentieth of an FM channel and a fifth of a narrow channel. The dongle sees a spike
-   at the centre of each 2 MHz it tunes, which hides whatever is right there; for narrow
+   at the centre of each stretch it tunes, which hides whatever is right there; for narrow
    channels a second, shorter sweep with the dongle tuned elsewhere fills those spots in (about
    2 s more).
 2. Signals are the peaks a margin (8 dB by default) above the local noise floor. Each is snapped
    to its band's channel raster (100 kHz for FM, 8.33 kHz in the airband, the PMR446 channel
    list), and the band plan says what it is.
-3. For FM, a few seconds of the band are recorded per 2 MHz and every station in it is
-   demodulated at once. Its **RDS** gives the station's name, programme type and radiotext.
+3. For FM, a few seconds are recorded of each stretch of the band one receiver hears at once
+   (about 2.2 MHz), and every station in it is demodulated at once. Its **RDS** gives the station's name, programme type and radiotext.
 4. Everything found goes to `data/radio/heard.json`, merged with earlier scans. A station not
    heard in a later scan is kept, marked with when it was last heard.
 
@@ -106,9 +117,8 @@ antenna, then run `uv run wavescribe radio spurs a --learn` (or *Learn* under
 *Each receiver's own signals* on the Receivers page). It sweeps in steps of about 5 kHz, fine
 enough to see narrow lines, in about a minute for the whole range. Lines seen in
 both of two sweeps are kept for that receiver's serial (`data/radio/spurs.json`), and later
-scans mark them and leave them out. Spurs learnt with versions up to 0.1.0a1 were learnt in
-steps of about 87 kHz, which hide narrow lines (their entries in `spurs.json` have no
-`bin_hz`): learn them again. A signal that disappears when only the antenna is
+scans mark them and leave them out. Entries in `spurs.json` without a `bin_hz` were learnt in
+steps of about 87 kHz, which hide narrow lines, and `radio spurs a` says so: learn them again. A signal that disappears when only the antenna is
 disconnected comes in through the antenna: it is either real or interference near it. Narrow
 lines that sit on multiples of 2.4 MHz are another receiver's clock; the scan marks them and
 keeps them under Show more, and `radio scan` lists them marked but counts them, and spurs,
@@ -127,14 +137,31 @@ an error too: it never reports a band it didn't hear.
 
 **Listen** → **Tune by hand** is a receiver you tune yourself, like a hand-held scanner:
 nothing is written down, stored or checked for alerts. Pick a receiver and type a frequency,
-press a band (FM, airband, marine, amateur, PMR446...) or **Listen** beside anything on
-**Find**. Then:
+press one of the **Bands where you are** or **Listen** beside anything on **Find**. Each band
+there says what is heard on it, the kind of radio it is (broadcast, amateur, utility or private)
+and whether it asks you to confirm first; the line under them says whose band plan they come
+from. Then:
 
+- **The step**, beside the frequency, starts at the band's raster: 100 kHz on FM, 12.5 kHz on
+  most narrow channels, 8.33 kHz in the airband. Where the band plan lists the band's channels
+  (PMR446, FRS) it starts at **Channels**: each step goes to the next channel of the list, round
+  from the last to the first, and the frequency reads "Channel 8 · 446.09375 MHz". The list has
+  other steps from 5 to 100 kHz. A run of steps past a band's edge keeps its raster.
+- **The up and down buttons** beside it step once per press and go on stepping while held; with
+  Shift, ten steps. On a phone they are a fingertip wide.
+- **The keys** step too, wherever the focus is: ↑ or → up, ↓ or ← down, ten steps with Shift;
+  Page Up and Page Down go to the next or previous channel where the band lists its channels,
+  else ten steps (Fn+↑ and Fn+↓ on a Mac keyboard without those keys). A text field, a radio
+  button, and a slider or list you reached with Tab keep the arrow keys; a slider or button you
+  used with the mouse gives them back to the tuning. On the dial's live view under **Find** they
+  step while you are in that view. A line under the frequency and the shortcuts list (`?`) say
+  the same. Steps in quick succession retune a few times a second, to the last one, and the new
+  frequency is announced to a screen reader once it settles.
 - **The spectrum and waterfall** show what the dongle hears; the orange line is where you are
-  tuned and the shaded band the channel you hear. Click a signal to tune it, scroll or use the
-  arrow keys to step, and zoom to 400, 100 or 25 kHz to see narrow channels. The waterfall shows
-  radio that comes and goes: walkie-talkies and aircraft are short bursts.
-- **‹ and ›** seek to the next signal down or up the band; **−** and **+** step one channel.
+  tuned and the shaded band the channel you hear. Click a signal to tune it, scroll to step, and
+  zoom to 400, 100 or 25 kHz to see narrow channels. The waterfall shows radio that comes and
+  goes: walkie-talkies and aircraft are short bursts.
+- **Seek** (‹ and ›) goes to the next signal down or up the band.
 - **Squelch** silences the channel between transmissions. Left at *auto*, it opens on any
   carrier by itself; move it to set a level. **Gain** changes the dongle's amplification (try
   lower if strong stations bleed into others).
@@ -182,7 +209,7 @@ under Settings → **Stations** on a receiver tuned elsewhere. On the dial, the 
 such stations, and the card of each one's band names it with **Move Receiver A there** (so does
 Settings → **Stations**), which moves the receiver back and starts it, asking first if that
 leaves others out. A station that is switched off is never in the way. A receiver can't hear a
-station when the frequency is outside the 2.4 MHz or so it hears, or (narrowband) on its very
+station when the frequency is outside the 2.2 MHz or so it hears, or (narrowband) on its very
 centre, where every dongle has a spike of its own; for a watch, when any channel of its window
 is outside.
 
@@ -203,12 +230,15 @@ language = "de-DE"
 device = "a"
 mhz = 145.6            # any frequency; `fm_mhz` is for broadcast FM
 # mode = "nfm"         # wfm, nfm or am; by default from the band plan
-# channel_khz = 12.5   # the channel width; 12.5 for NFM and 8.33 for AM unless set
+# channel_khz = 12.5   # the channel width, 2.5 to 30; 12.5 for NFM and 8.33 for AM unless set
 # squelch_db = -40     # a fixed squelch level; by default it opens on a carrier by itself
 ```
 
-`ppm = 52` on a `[[device]]` corrects a dongle's crystal error (`rtl_test -p` measures it);
-`--ppm` does the same for the `radio` commands and `?ppm=` in an `sdr:` source.
+`ppm = 52` on a `[[device]]` corrects a dongle's crystal error (`rtl_test -p` measures it; a
+whole number from -500 to 500); `--ppm` does the same for the `radio` commands and `?ppm=` in
+an `sdr:` source ([COMMANDS.md](COMMANDS.md#wavescribe-listen) lists what such a source takes).
+A `[[device]]` also takes `sample_rate` (2400000 by default: 240000, or a multiple of 240000
+from 960000 to 3120000), which sets how wide a window the receiver hears.
 
 The demodulators are Wavescribe's own (numpy and scipy, `dsp/`):
 
@@ -218,8 +248,8 @@ The demodulators are Wavescribe's own (numpy and scipy, `dsp/`):
 - **NFM** for walkie-talkies, marine and amateur radio: a 12.5 or 25 kHz channel, de-emphasis,
   CTCSS tones removed, a noise squelch that opens when someone transmits whatever their level
   and shuts with the carrier.
-- **AM** for aircraft (and for medium wave once it can be tuned): an envelope detector with automatic gain, and a carrier
-  squelch.
+- **AM** for aircraft: an envelope detector with automatic gain, and a carrier squelch. Medium
+  wave, which is AM too, is below what the receiver tunes ([Known limits](#known-limits)).
 
 When a channel's squelch is closed the page shows "channel quiet" instead of silence.
 
@@ -265,7 +295,7 @@ watch = "pmr446"         # a band id from `radio bands`, or a range: [446.0, 446
 language = "auto"
 languages = ["es-ES", "en"]   # optional: the languages it may be
 acknowledge = true
-# threshold_db = 8       # how far above a channel's noise counts as a transmission
+# threshold_db = 8       # dB above a channel's noise that counts as a transmission, 3 to 40
 ```
 
 A watch doesn't hold its receiver where it is. If the receiver is tuned where it doesn't hear
@@ -284,14 +314,22 @@ How it works:
 - Whatever is always there (the dongle's spike at its centre, its own signals learnt with
   `radio spurs --learn`, a beacon) becomes part of the floor. A channel busy for two minutes
   ends as one catch and is then taken as noise.
-- Noise rising on half the channels or more at once is interference, not traffic: nothing is
-  caught while it lasts. If it stays for ten seconds (a charger switched on nearby), it is taken
+- Noise rising on half the channels or more at once, with the receiver not overloaded, is
+  interference, not traffic: nothing is caught while it lasts. If it stays for ten seconds (a charger switched on nearby), it is taken
   as the new floor. The station's status says the watch is deaf while it lasts, and
   `radio watch` prints a line when that starts and when it ends.
 - Unless one channel stands 15 dB or more over all the others beyond its neighbours: that is a
   transmitter close by overloading the receiver, and the rest of the window rising is what it
   does to the receiver. That channel is caught and marked as overloaded, and nothing else is
   caught while it lasts (see [Testing with a walkie-talkie](#testing-with-a-walkie-talkie)).
+- A transmitter close by on none of the band's channels (on another frequency the receiver
+  hears, or at its centre) is said, not caught: the channels hear only its products, and the
+  strongest of them is no transmission. The status says where it was, when that is clear.
+- The receiver's converter clipping (1% of its samples or more at their limits) with no channel
+  standing out is an overload too, not interference, though there is nothing to catch: a
+  transmitter on none of the channels, or beyond what the receiver hears. It is said the same
+  way, with no frequency. Lasting ten seconds, it is taken as the new floor, as interference is,
+  so the watch hears again; the overload stays noted while the receiver clips.
 - Up to four transmissions are demodulated at once. Transmissions on different channels at the
   same moment are transcribed one after the other, never mixed.
 
@@ -317,8 +355,8 @@ what a watch hears most of the time.
 
 Limits:
 
-- **A watch covers what one receiver hears at once**, about 2.25 MHz from the first channel to
-  the last (at 2.4 MS/s). A wider band is refused with a slice that fits: the one with the most
+- **A watch covers what one receiver hears at once**, about 2.2 MHz (2.25 MHz from the first
+  channel to the last, at 2.4 MS/s). A wider band is refused with a slice that fits: the one with the most
   of the band's own channels, so marine VHF's slice is the ships' channels, not the business and
   public-service radio in its middle. The refusal also says which parts of the band are another kind of radio:
   a watch is kept as the strictest kind in it.
@@ -342,24 +380,35 @@ Limits:
 - **While a transmitter close by overloads the receiver, only its channel is caught.** A weaker
   transmission elsewhere in the window at the same moment is missed; one already being caught
   goes on, marked as overloaded too. Two transmitters that close at once, a few dB apart, leave
-  no channel on top, and the watch is deaf while they last, as with interference. A single
+  no channel on top, and the watch is deaf while they last: an overload with no frequency, said
+  after 3 s, and not said to be off the channels. A single
   strong carrier that comes with noise across the window looks the same as a transmitter close
-  by, and is caught as one.
+  by, and is caught as one, or said as one if it is on none of the channels.
+- **One overload is one transmitter.** Its channel is fixed when the watch is first sure of it, and
+  a second transmitter close by, keyed on another channel before the first one's overload is over
+  (half a second after it), isn't caught. Replies on the same channel are.
+- **A transmitter close by on none of the band's channels is said, not caught**, even where it
+  is a transmission someone meant to send (a handheld on a frequency next to the band). One that
+  stays on for ten seconds is taken as the new floor, as interference is, and the watch hears
+  through it.
 - **Tried on the air only briefly**, with an indoor whip on 2 m, where short transmissions on an
-  amateur channel were caught and logged; before that on synthetic signals and with no antenna
-  (no false catches in 10 minutes on PMR446 and on 2 m). A first try with a walkie-talkie a few
-  metres from the antenna overloaded the receiver, and the watch, taking it for interference,
-  caught nothing; it now catches such a transmission, as tried on synthetic signals, and says
-  the receiver was overloaded. Speech from a walkie-talkie at a sensible distance hasn't been
-  tried yet.
+  amateur channel were caught and logged; also on synthetic signals and with no antenna (no
+  false catches in 10 minutes on PMR446 and on 2 m). How the watch handles a transmitter close by,
+  on a channel or on none of them, is tried on synthetic signals only. Speech from a
+  walkie-talkie at a sensible distance hasn't been tried.
 
 ### Testing with a walkie-talkie
 
 A walkie-talkie keyed in the same room as the antenna is far stronger than anything the
 receiver is meant to hear, even at its lowest power. It overloads the receiver: the waterfall
 lights up across the whole window, Settings → **Receivers** marks the receiver *overload*, and
-copies of the signal show on other channels. To test a watch:
+copies of the signal show on other channels. That is the receiver overloading, not the
+walkie-talkie's own emissions: the same radio a few rooms away shows as one channel. To test a
+watch:
 
+- transmit only with a radio you may use on that band: on PMR446 that is a licence-free PMR446
+  set (low power, fixed antenna), not a general handheld tuned to its channels; on amateur bands,
+  a licence;
 - keep the walkie-talkie a few metres from the antenna or more (another room is better), never
   touching the antenna or its cable;
 - use its low-power setting, if it has one;
@@ -367,12 +416,27 @@ copies of the signal show on other channels. To test a watch:
   keeps nothing).
 
 If the receiver is overloaded anyway, the watch still catches the transmission on its channel
-and marks it as overloaded (`overload`). The watch's status says "A very strong signal nearby
+and marks it as overloaded (`overload`). From another room its words come out close to what was
+said; in the same room it is caught, but its words may be missing: an overloaded receiver
+distorts what it hears. The watch's status says "A very strong signal nearby
 overloaded Receiver A. Move the radio further away, or lower the gain in Settings → Receivers.",
 and the log has `watch_deaf` with `reason=overload` for an overload of 3 s or more (noise is
 `reason=interference`). `radio watch` prints the same sentence in the terminal, with `--gain` for
-the gain. Distance helps more than gain: a walkie-talkie in the same room can overload the
+the gain. Listening by hand (**Listen**) says it too, while the receiver clips and for ten minutes
+after. Distance helps more than gain: a walkie-talkie in the same room can overload the
 receiver even at a low gain, and a lower gain makes weak, distant transmissions harder to catch.
+
+A radio keyed close by on none of the band's channels (tuned elsewhere in the window, or near
+the receiver's centre) overloads the receiver the same way, but there is nothing to catch: the
+channels hear only its products. The watch catches nothing, and the sentence says where it was,
+for example "It was at about 445.906 MHz, not on one of the channels of PMR446 walkie-talkies
+(446.00625 to 446.19375 MHz), so nothing was caught.", before what to do. Where the frequency
+isn't clear (at the very edges of what the receiver hears, or with the receiver clipping on a
+signal it can't see) it says "It wasn't on one of the channels of …". With no catch to carry
+it, this is said at once, however short the key-up: in the status, in the log (`watch_deaf`
+with `reason=overload` and `on_channel=false`, then `watch_hearing`) and by `radio watch`. A
+key-up that lasts is taken as the new floor after ten seconds, and the watch hears again
+(`watch_hearing` with `learnt=true`); the status keeps the overload while the receiver clips.
 
 ## What Wavescribe does with each kind of radio
 
@@ -423,6 +487,10 @@ export = false          # let the text leave this machine (feed, webhooks, follo
 quote_in_alerts = true  # alerts carry the words heard
 ```
 
+`text_days = 0` here means the text is never kept. For broadcast stations it is the other way
+round: `--text-days 0`, and 0 under *How long it's kept* on the page, keep text with no age
+limit.
+
 The page's changes are laid over the file's. They apply at once, also to what is already kept:
 a shorter time removes older text, and the words kept in alerts, within a minute, also while
 nothing is being received.
@@ -468,7 +536,10 @@ band says so: CB is narrowband FM in the CEPT countries and AM elsewhere. Region
 Until you choose a region, the band list follows this computer's region setting, but each
 frequency takes the strictest class any region gives it (FM broadcast excepted): a computer set
 to US English may well be in Europe, where 446 MHz is walkie-talkies rather than amateur radio.
-Set your region with `[radio] region = "2"` in the stations file, or on the page. Where a region
+Set your region with `[radio] region = "2"` in the stations file, or on the page (Settings →
+**Receivers** → **Your region** → **Band plan**). The dial and Listen's **Bands where you are**
+end with a line naming the region they show, and where it came from when it wasn't chosen on the
+page; its **Change** leads to that setting. Where a region
 has its own version of a band, the usual name finds it: `airband` is the Americas' `airband-25`
 (a 25 kHz raster), `fm` their `fm-americas`, `2m` their `2m-wide`. To add a band,
 add a `[[band]]` to `bands.toml`: it's data, not code. A frequency that no plan for your region
@@ -512,6 +583,11 @@ Corrections and pull requests on any of these are welcome.
   TETRA or other digital voice.
 - **Speech recognition on aircraft and handheld radio audio is likely poor:** the models were
   trained on cleaner speech.
+- **About 2.2 MHz per receiver.** A dongle takes in 2.4 MHz at a time (2.4 million samples a
+  second) and its filter fades the edges, so Wavescribe follows stations in the middle of it:
+  broadcast FM up to 1.08 MHz either side of the receiver's centre (2.16 MHz), narrow channels
+  up to 1.14 MHz (2.28 MHz; a watch, 2.25 MHz from its first channel to its last). Stations
+  further apart need another receiver.
 - **24-1766 MHz only.** Medium wave and shortwave (below 24 MHz) need the V4's built-in HF
   upconverter and a long wire antenna; Wavescribe doesn't support them (nor the V3's direct
   sampling).

@@ -4,6 +4,7 @@ import { takeAlert } from "./alerts";
 import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
 import { sameLang } from "./lang";
 import { P, setPrefs } from "./prefs";
+import { switchOnFor } from "./startRefusal";
 import { emit } from "./store";
 import { type Conn, type Env, type Shared, type Sink, share } from "./tabs";
 import type { Alert, Live, PageState, Station, Status, Utterance } from "./types";
@@ -22,6 +23,9 @@ export const S = {
   stations: [] as Station[],
   byId: {} as Record<string, Station>,
   live: {} as Record<string, Live>,
+  /** Since when this page has seen each running station connected without a break (seconds
+   * since 1970): a column says that nothing was written down only for the time it watched. */
+  upSince: {} as Record<string, number>,
   status: null as Status | null,
   canControl: false,
   audioRate: 16000,
@@ -29,7 +33,13 @@ export const S = {
   manage: false,
   ask: null as string | null,
   askCode: null as string | null,
+  digest: null as string | null,
+  digestCode: null as string | null,
   mtModel: null as string | null,
+  /** /api/state's topic_languages: where the rules that listen for topics have a word list. */
+  topicLanguages: null as string[] | null,
+  /** /api/state's invocation: how a command is typed in this install, for hints. */
+  invocation: null as string | null,
   noncommercial: [] as string[],
   node: { name: "", url: "" },
   utts: {} as Record<string, Utterance[]>,
@@ -41,6 +51,9 @@ export const S = {
   fresh: new Set<string>(), // utterance keys that just arrived, for a brief highlight
   reading: new Set<string>(), // stations whose column is scrolled back: don't trim them
   notice: "" as string, // one line of trouble shown under the header
+  /** The station whose Start the notice says was refused because it is switched off on the page
+   * (code switched_off): the notice offers to switch it on. */
+  switchOn: null as string | null,
   /** A station whose Start was pressed in a station list while its receiver is tuned where it
    * doesn't hear it (`startThere`). */
   startThere: null as string | null,
@@ -48,8 +61,9 @@ export const S = {
 
 export const running = (id: string) => !!S.live[id] && !S.live[id].stopping;
 
-export function setNotice(text: string) {
+export function setNotice(text: string, switchOn: string | null = null) {
   S.notice = text;
+  S.switchOn = switchOn;
   emit("notice");
 }
 
@@ -61,7 +75,10 @@ export async function post(url: string, body?: unknown): Promise<boolean> {
       headers: { "X-Wavescribe": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (!r.ok) setNotice((await r.json().catch(() => ({}))).error || r.statusText);
+    if (!r.ok) {
+      const data = await r.json().catch(() => ({}));
+      setNotice(data.error || r.statusText, switchOnFor(url, data));
+    }
     return r.ok;
   } catch {
     setNotice("Couldn't reach Wavescribe: is it still running?");
@@ -96,7 +113,11 @@ export async function loadState() {
   S.manage = !!state.manage;
   S.ask = state.ask;
   S.askCode = state.ask_code ?? null;
+  S.digest = state.digest ?? null;
+  S.digestCode = state.digest_code ?? null;
   S.mtModel = state.mt_model;
+  S.topicLanguages = Array.isArray(state.topic_languages) ? state.topic_languages : null;
+  S.invocation = typeof state.invocation === "string" ? state.invocation : null;
   S.noncommercial = state.noncommercial || [];
   S.node = state.node;
   if (P.lang === null) {
@@ -125,6 +146,9 @@ const lookedUp = new Set<string>();
 function applyStatus(status: Status) {
   S.status = status;
   S.live = status.stations || {};
+  const now = Date.now() / 1000;
+  S.upSince = Object.fromEntries(Object.entries(S.live).filter(([, s]) => s?.connected && !s.stopping)
+    .map(([id]) => [id, S.upSince[id] ?? now]));
   // Stations added or removed elsewhere (another tab, a phone, the command line) reach the page
   // without a reload: by the server's count of station changes where it sends one, else by a
   // running station this page doesn't know, looked up once.
@@ -328,6 +352,13 @@ export function connect() {
 /** Starts a station in its own mode: one started only to play is written down from now on. */
 export async function startStation(id: string) {
   if (await post(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
+}
+
+/** "Switch it on", where Start was refused because the station is switched off on the page: on,
+ * then started, as Start was pressed for. */
+export async function switchOnAndStart(id: string) {
+  setNotice("");
+  if (await post(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null })) await startStation(id);
 }
 
 /** Start, pressed in a station list on a station its receiver doesn't hear where it is tuned:

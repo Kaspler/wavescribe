@@ -1,6 +1,6 @@
 # Architecture
 
-How Wavescribe works today. When the code changes, this file changes in the same commit. Measured
+How Wavescribe works. When the code changes, this file changes in the same commit. Measured
 results are in [MEASUREMENTS.md](MEASUREMENTS.md).
 
 ## Pipeline
@@ -33,31 +33,33 @@ Each interface is a Python protocol with one or more implementations:
 
 | Interface | Responsibility | Implementations |
 |---|---|---|
-| `AudioSource` | PCM 16 kHz mono chunks with timestamps for one station, and its health (connected, reconnects, last data; for radio also signal level and ADC clipping) | `StreamSource` (an ffmpeg subprocess; it reconnects http(s) streams with a backoff that resets after 30 s of audio, logging one warning per try with ffmpeg's reason, which its health keeps as `error` with what to check until audio comes; it paces streams to real time and reads a file once), `SdrChannelSource` (fed by a shared `RtlSdrDevice`, demodulated in `dsp/`); `open_source()` picks the station's dongle when it has one, else its stream |
+| `AudioSource` | PCM 16 kHz mono chunks with timestamps for one station, and its health (connected, reconnects, last data; for radio also signal level and ADC clipping) | `StreamSource` (an ffmpeg subprocess; it reconnects http(s) streams with a backoff that resets after 30 s of audio, logging one warning per try with ffmpeg's reason, which its health keeps as `error` with what to check until audio comes; it reads a file once, and paces a stream to real time: it reads ffmpeg as fast as it writes and releases 0.512 s chunks at real time; audio that comes late moves the schedule on, and audio held longer than needed (at least 6 s in hand all through a 30 s window, or over 60 s at all) is let go at once, so a burst adds no lasting delay and nothing is dropped; on the example stations the hold settles at 2–3 s for Icecast and one segment for HLS, and `source_pace` logs each let-go), `SdrChannelSource` (fed by a shared `RtlSdrDevice`, demodulated in `dsp/`); `open_source()` picks the station's dongle when it has one, else its stream |
 | SDR device | Owns one dongle: tuning, manual gain, sample rate; fans IQ out to its channels | `RtlSdrDevice` (an `rtl_sdr` subprocess pipe, shared per serial), `SpectrumMonitor` (a dongle running with no station, for its spectrum) |
 | `Gate` | Whether a finished utterance is speech worth transcribing or music | `YamnetGate` (YAMNet on LiteRT, CPU) |
 | `Segmenter` | Turns speech into utterances of about 2–20 s | `VadSegmenter` driven by `SileroVad` (Silero's ONNX model on onnxruntime; no torch) |
 | `Transcriber` | utterance → text + language + confidence | `ParakeetMlx` (default for European languages), `MlxAudioTranscriber` (Whisper, Qwen3-ASR, Voxtral, Nemotron through mlx-audio) |
-| Filter | Checks ASR output before anything else sees it (`check_transcript()` in `asr/checks.py`). **Drops** what can't be speech: over 35 chars/s, a zlib ratio above 2.4, or a phrase repeated 4+ times over 40% of the words with fewer than three other words beside it; and a line that is nothing but what models write over silence and music, subtitle credits and video sign-offs ("Thanks for watching!", "Untertitel im Auftrag des ZDF", "字幕由Amara.org社区提供"), from `asr/junk.toml`, which lists them for many languages and applies every one to every station (ignoring case, accents and punctuation; anything else said keeps the line). A repeated phrase inside a message ("Atención, atención, atención, atención. Evacuen…") is kept and flagged `repetition`. A dropped loop is still read by the keyword rules; a hit is kept as a low alert and never announced. **Flags** text clearly in another language than the station's (py3langid, ≥ 20 characters, p(station language) < 0.05): kept, stored with the flag, shown dimmed. **Re-check** (`asr/recheck.py`): when a Whisper model that covers the station's language is installed and the station isn't transcribed by Whisper already, Whisper's language identification listens to a flagged line's audio again. If it hears the station's language, Whisper transcribes the line in that language and, if its text passes these checks, it replaces the flagged text (model: the Whisper's id, flags: `rechecked`); if it hears another language, the line stays as it was, with `rechecked` added. Re-checks run on the ASR thread behind every live utterance; at most 3 per station and 8 in all wait, one that waited over 60 s is skipped, and a line that finds no room stays flagged (`recheck_skipped` in the log). With no such Whisper installed nothing changes, and one log line at start names the model that would do it. **The alert watchlist never goes into the ASR prompt** (bandwatch's lesson) | — |
+| Filter | Checks ASR output before anything else sees it (`check_transcript()` in `asr/checks.py`). **Drops** what can't be speech: over 35 chars/s, a zlib ratio above 2.4, or a phrase repeated 4+ times over 40% of the words with fewer than three other words beside it; and a line that is nothing but what models write over silence and music, subtitle credits and video sign-offs ("Thanks for watching!", "Untertitel im Auftrag des ZDF", "字幕由Amara.org社区提供"), from `asr/junk.toml`, which lists them for many languages and applies every one to every station (ignoring case, accents and punctuation; anything else said keeps the line). A repeated phrase inside a message ("Atención, atención, atención, atención. Evacuen…") is kept and flagged `repetition`. A dropped loop is still read by the keyword rules; a hit is kept as a low alert and never announced. **Flags** text clearly in another language than the station's (py3langid, ≥ 20 characters, p(station language) < 0.05): kept, stored with the flag, shown dimmed. **Re-check** (`asr/recheck.py`): when a Whisper model that covers the station's language is installed and the station isn't transcribed by Whisper already, Whisper's language identification listens to a flagged line's audio again. If it hears the station's language, Whisper transcribes the line in that language and, if its text passes these checks, it replaces the flagged text (model: the Whisper's id, flags: `rechecked`); if it hears another language, the line stays as it was, with `rechecked` added. Re-checks run on the ASR thread behind every live utterance; at most 3 per station and 8 in all wait, one that waited over 60 s is skipped, and a line that finds no room stays flagged (`recheck_skipped` in the log). With no such Whisper installed nothing changes, and one log line at start names the model that would do it. **The alert watchlist never goes into the ASR prompt** | — |
 | `Translator` | text → text in a target language | `LlmTranslator` (Qwen3.5 through mlx-lm, the default; TranslateGemma opt-in), `MadladTranslator` (MADLAD-400 through CTranslate2, CPU, the fallback) |
-| Rules | Evaluate source-language text and emit hits (`rules/`) | `KeywordRule` in a `RuleSet` (per-language packs or the rule's own terms per language, regular expressions, a station filter, `verify`); `LlmRule` checked by `LlmRuleChecker` (below); `SilenceRule` and `TrafficRule`, about a station rather than its words, checked by `StationWatch` (`alerts/watch.py`) on `Pipeline.status` |
+| Reply check | Keeps only a reply that translates the line (`check_reply()` in `translate/checks.py`), for station lines and alert translations alike. The prompt gives the model one fixed reply for text it can't translate, `[[untranslatable]]`; a reply that carries it is no translation (`declined`). Shape, in any language: a reply of several lines to a line of one keeps the one line that translates, after a heading ("Here is the translation:") and notes are cut, and is no translation when none or two are left (`remark`); a reply that is only a bracketed note, to a line without brackets, is a `remark`; a reply longer than 3 times its original plus 30 characters (a character of a script written without spaces counting 3) is `too_long`. Wording, only in the languages of `translate/remarks.toml` (German, English, Spanish, French, Portuguese, Ukrainian): a reply that talks about recognition errors, the source text or translating it is a `remark`, unless the line itself says such things; and a bracketed part worded as a note ("[missing word]", "(possibly a misrecognition)") is cut out and the rest kept. Other brackets stay: they are mostly the speaker's aside, an abbreviation, or a word the translator filled in. A reply that fails is never re-asked or repaired: the line keeps its words alone, with the flag `untranslated:<target>:<why>` (`declined`, `remark`, `too_long`, `empty`, or `failed` when the model raised), and it counts in `dropped` (not as the machine falling behind) | — |
+| Rules | Evaluate source-language text and emit hits (`rules/`) | `KeywordRule` in a `RuleSet` (per-language packs or the rule's own terms per language, regular expressions, a station filter, `verify` and `unverified`); `LlmRule` checked by `LlmRuleChecker` (below); `SilenceRule` and `TrafficRule`, about a station rather than its words, checked by `StationWatch` (`alerts/watch.py`) on `Pipeline.status` |
 | `Actions` | Deliver an alert (`alerts/actions.py`) | `MacActions`: `notify` (a macOS notification through `osascript`, with the sound `[delivery] notify_sound` names, Glass by default, or none for ""), `speak:<lang>` (macOS `say`, one voice per language), `log` (an `alert` line at info level: an alert is the program working, a warning is something to fix; the console shows it with `-v`); `LogOnlyActions` elsewhere. Webhooks go through `Outputs` |
-| `Outputs` | Push events to URLs the user configured (`outputs.py`) | Webhooks and live pushes, filtered by event (alert, utterance), rule, minimum severity and station, with the translations chosen; JSON (`events.py`, the same shape as the pull feed), CAP 1.2 or plain text; utterances batched per `batch_s`; alerts at once with six tries over about a minute, utterances three (network errors, 408/425/429, 5xx), then they wait at the head of the bounded queue and go again every 5 to 60 s until the other end is back; an HMAC-SHA256 signature when a secret is set; never a redirect followed (`httpclient.py`, as for remote stations and `follow`: a 3xx is a failed delivery, so headers and signature go nowhere else); one thread and a bounded queue per output; every request logged to the `deliveries` table |
+| `Outputs` | Push events to URLs the user configured (`outputs.py`) | Webhooks and live pushes, filtered by event (alert, utterance), rule, minimum severity and station, with the translations chosen; JSON (`events.py`, the same shape as the pull feed), CAP 1.2 or plain text; utterances batched per `batch_s`; alerts at once with six tries over about a minute, utterances three (network errors, 408/425/429, 5xx), then they wait at the head of the bounded queue and go again every 5 to 60 s until the other end is back; an alert that hasn't got there is also a row in the store's `outbox`, written before the first try and deleted after the delivery, so the next run sends what a restart or crash left (at least once: each alert delivery carries the same random id on every try, `X-Wavescribe-Delivery` and the JSON's `delivery_id`), and it is given up when older than the output's `alert_max_age_hours` (24, at most 168); utterances, and everything under `--no-store`, wait in memory only; an HMAC-SHA256 signature when a secret is set; never a redirect followed (`httpclient.py`, as for remote stations and `follow`: a 3xx is a failed delivery, so headers and signature go nowhere else); one thread and a bounded queue per output; every request logged to the `deliveries` table |
 | `Store` | Persistence, search and the speech audio archive | `Store` (`store.py`: SQLite with FTS5 trigram search) and `AudioArchive` (Opus through an ffmpeg subprocess) |
 | `Asker` | Answers a question about what was said (`ask.py`) | The translation LLM plans a search (stations, time range, words in the translation and station languages), FTS5 finds excerpts, and the LLM answers in the question's language citing them as [n]. Runs on the translation thread through `Pipeline.request_llm` |
-| `Digester` | A few points the local model picked out of what some stations said over a time, or what one is on about now (`digest/`) | Selects what was said (no songs, idents or repeats; a fair share per station), the translation LLM writes points citing [n], at the lowest priority of `Pipeline.request_llm`, giving way between tokens to alerts and questions; `Speaker` reads them aloud through the alerts' `Actions`, stopped at once by an alert; `Scheduler` makes them on the clock (`[digest]` in `alerts.toml`) |
-| `ModelRegistry` | Merges the tracked `models.toml` (default, opt-in and restricted tiers) with the private `config/models.local.toml` (bring-your-own). Downloads only through `models fetch`, with licence acceptance. **Licence gate:** chains skip an opt-in or restricted model with no acceptance record in `data/licenses-accepted.json` (licence id, URL, tier, revision, non-commercial acknowledgement, timestamp), and naming one explicitly (`--asr`, `--translator`) fails with the command that accepts it. A licence change upstream voids the record. Restricted models in use are announced at start and on the page. `models fetch` writes `data/THIRD_PARTY_MODELS.md` | `ModelRegistry` (`registry.py`) |
-| Languages | A station's BCP-47 code picks its ASR model (the registry's chain), keyword pack (`config/keywords/<lang>.toml`), voice and translation targets; LLM prompts name languages from CLDR (`language_name()` in `languages.py`), never bare codes | — |
+| `Digester` | A few points the local model picked out of what some stations said over a time, or what one is on about now (`digest/`) | Selects what was said (no songs, idents or repeats; a fair share per station), the translation LLM writes points citing [n], one call at a time through `Pipeline.request_llm`, behind live translation (for two minutes at most, then in turns with it) and ahead of the LLM rules' passes, giving way between tokens to alerts and questions; digests asked for meanwhile wait in line; `Speaker` reads them aloud through the alerts' `Actions`, stopped at once by an alert or Stop; `Scheduler` makes them on the clock (`[digest]` in `alerts.toml`, or the page's in its place); a digest is cancelled by its request id through the same give-way path |
+| `ModelRegistry` | Merges the tracked `models.toml` (default, opt-in and restricted tiers) with the private `config/models.local.toml` (bring-your-own). Downloads only through `models fetch`, with licence acceptance. **Licence gate:** chains skip an opt-in or restricted model with no acceptance record in `data/licenses-accepted.json` (licence id, URL, tier, revision, non-commercial acknowledgement, timestamp), and naming one explicitly (`--asr`, `--translator`) fails with the command that accepts it. A licence change upstream voids the record. Restricted models in use are announced at start and on the page. `models fetch` writes `data/THIRD_PARTY_MODELS.md`. Around each download (`modelfetch.py`): the total and a free-disk check first; the download in a thread of its own, so Ctrl-C and SIGTERM stop the command at once (the library's worker threads can't be interrupted, so the process leaves without them and removes the part-files they were writing); a failure as one sentence. The downloads Wavescribe makes itself check certificates against the system trust store (`httpclient.trust_store`, the truststore package), as the Hugging Face library's client does. `models remove` (`modelremove.py`) deletes what a model put on disk through the library's own cache code (`scan_cache_dir` and its deletion plans), so a file in the cache-wide shared store goes only when nothing else links to it; it touches only the repository and revision the registry pins, and of that revision only the files the registry asks for when another program added others; a model from a URL goes with its folder under `models/`, and a `local:` model is never removed | `ModelRegistry` (`registry.py`) |
+| Languages | A station's BCP-47 code picks its ASR model (the registry's chain), keyword pack (`config/keywords/<lang>.toml`), voice and translation targets; LLM prompts name languages from CLDR (`language_name()` in `languages.py`), never bare codes, which are ambiguous | — |
 
 ## Process model
 
 One process with threads. Each station has a source thread (an ffmpeg subprocess, or a channel
 of a dongle's shared `rtl_sdr` pipe, plus the VAD), one ASR thread owns the MLX speech model and
 works through a priority queue (station priority, then arrival; Whisper's re-checks of lines heard in another language after all of them), and one translation thread
-owns the translator and the LLM jobs (alert translations first, then LLM rules, then questions,
-then the continuous backlog). Each thread loads its model itself, because MLX arrays are bound
+owns the translator and the LLM jobs (alert translations first, then the checks of keyword
+matches, then questions, then the continuous backlog, then a digest's calls, then the LLM
+rules' passes; the last two wait a bounded time, see Overload). Each thread loads its model itself, because MLX arrays are bound
 to the thread that created them. The translation thread waits until the ASR models are loaded:
-loading two backends at once raced on shared imports (mlx-audio and mlx-lm both import
+loading two backends at once races on shared imports (mlx-audio and mlx-lm both import
 transformers). Utterances from a station that is already in every target language skip the
 translation queue, and a run in which no station needs translating loads no translator.
 
@@ -114,9 +116,29 @@ queues capped at 200 entries, so memory stays bounded and a slow stage never blo
 readers.
 
 **Overload.** Keyword rules run on the ASR thread as soon as a line is written down, so they are
-never behind translation. On the shared LLM thread the order is: model changes, alert translations
-(0), LLM rule checks and verifications (0.3), questions (0.5), then station lines by station
-priority. When a queue is full, more urgent work takes the place of the least urgent station
+never behind translation. The one LLM does one thing at a time, in this order (the priority
+each sorts at; equals in the order they came):
+
+| | Work | Waits at most |
+|---|---|---|
+| -1 | model loads and swaps | |
+| 0 | an alert's translation | |
+| 0.3 | the check of a keyword match (`verify`): an alert on its way | |
+| 0.4 | word suggestions for a rule being written on the page | |
+| 0.5 | a question (Ask) | |
+| 1 and up | station lines to translate, by station priority | 5 minutes, then shown untranslated |
+| after every line | a digest's call | 2 minutes for all its calls together, then 10 s a call; from then on it sorts at 0.8 |
+| last | an LLM rule's pass over a station's recent speech | 60 s; from then on it sorts at 0.7 |
+
+So live translation goes before a digest, and a digest someone waits for before the rules'
+passes, which read the same lines a little later. Neither is put off for ever: the queue
+moves an entry up when its time is up (`LlmJob.urgent_at`, `_WorkQueue._age`), so a rule's
+pass takes its turn between two calls of a digest, a minute late at most plus the call under
+way, and with a translation backlog that never ends a digest's calls and the station lines
+take turns. A pass carries its lines from the moment it is queued, and the next lines collect
+for the next pass, so none are dropped because a digest ran. Only a digest's call is ever
+stopped once begun (see Digests): for what sorts under 0.6, never for a rule's pass. When a
+queue is full, more urgent work takes the place of the least urgent station
 entry (on the ASR queue: the least important station's newest utterance; on the translation
 queue: the least important station's newest line, which is stored untranslated) instead of being
 turned away; jobs are never displaced, and a station entry that is no more urgent than everything
@@ -134,13 +156,21 @@ stations), never one per item. `status()` shows it:
 - per station, `dropped: {"asr": n, "mt": n, "rules": n}`: utterances never written down, lines
   left untranslated and LLM rule checks that couldn't run, over the last ten minutes (any reason,
   a model that raised included);
-- per watch (`sources/watch.py`), while it has been deaf for 3 s or more, `warning` (a sentence)
-  and `deaf: "overload"|"interference"`; and from the moment a transmitter close by overloads its
+- per watch (`sources/watch.py`), while it has been deaf for 3 s or more (at once for an
+  overload on none of its channels), `warning` (a sentence) and
+  `deaf: "overload"|"interference"`; and from the moment a transmitter close by overloads its
   receiver until 10 minutes after the overload ended, `overload: {"t": epoch seconds of its last
-  moment, "freq_hz": the channel it was caught on, "message": "A very strong signal nearby
-  overloaded Receiver A. Move the radio further away, or lower the gain in Settings →
-  Receivers."}`, for the page to show in the watch's column and under Caught here (a kind of
-  radio that keeps nothing lists no catch there);
+  moment, "freq_hz": the channel it was caught on, or, on none of the channels, where it was to
+  the kHz (null where that isn't clear), "on_channel": true|false (null listening by hand, and
+  for a watch overloaded with no one channel standing out though its strongest signal was on
+  one, as two transmitters close by at once; `freq_hz` null too),
+  "message": "A very strong signal nearby overloaded Receiver A. Move the radio further away, or
+  lower the gain in Settings → Receivers."}`, for the page to show in the watch's column and
+  under Caught here (a kind of radio that keeps nothing lists no catch there). With
+  `on_channel` false, nothing was caught, and `message` and `warning` say so before what to do:
+  "It was at about 445.906 MHz, not on one of the channels of PMR446 walkie-talkies (446.00625
+  to 446.19375 MHz), so nothing was caught." (`radio/watch.py`, `off_channels`; "It wasn't on
+  one of the channels of …" without a frequency; "the channels watched" for a range);
 - overall, `load: {"state": "ok"|"behind"|"overloaded", "reason": sentence|null}`. `overloaded`
   when an LLM rule check or an utterance was lost for lack of room in the last ten minutes, text
   is 2 minutes behind, an LLM rule check has waited 2 minutes, translation is 5 minutes behind,
@@ -171,9 +201,8 @@ output doesn't depend on block boundaries; the first block after a restart start
 demodulator and is marked as a discontinuity. A station whose demodulator or RDS decoder raises
 is restarted by the pipeline like any failed source; the dongle and its other stations go on.
 Health adds the station's power in dBFS and the
-share of 8-bit samples at the ADC's limits (overload), logged as `sdr_level` every 30 s. A
-separate process per dongle isn't needed: demodulation costs about 6% of one core per station
-([MEASUREMENTS.md](MEASUREMENTS.md)). The rtl tools read `-d` as a device index before a serial (C `strtol`,
+share of 8-bit samples at the ADC's limits (overload), logged as `sdr_level` every 30 s. Demodulation
+costs about 6% of one core per station ([MEASUREMENTS.md](MEASUREMENTS.md)). The rtl tools read `-d` as a device index before a serial (C `strtol`,
 base 0), so a serial like the factory `00000001` is replaced by the dongle's index from the USB
 listing each time a dongle is opened (`device_arg()`).
 
@@ -186,9 +215,7 @@ serves `index.html`, the hashed files under `/assets/` (cached for a year, since
 change with their content), the icon and the bundle's licence notices, and nothing else.
 Stations can be started and stopped at runtime. **Listen** streams the station's decoded 16 kHz
 PCM over a plain `fetch`, and the page plays it with the Web Audio API, so you hear exactly what
-is transcribed. A first version re-encoded to MP3 for an `<audio>` element, but embedded WebKit
-views wouldn't play the endless stream; raw PCM (32 KB/s) avoids the browsers' media players and
-needs no encoder. It costs nothing when nobody listens and works unchanged for SDR sources.
+is transcribed. Raw PCM (32 KB/s) avoids the browsers' media players and needs no encoder. It costs nothing when nobody listens and works unchanged for SDR sources.
 
 The reading view has three parts. **The station list** down the left lists every station like
 the panel of a receiver: a lamp (filled green for speech, a ring when quiet, amber for trouble,
@@ -207,8 +234,7 @@ right on wide screens (1600px and up) and float over the columns on narrower one
 reader has them open; a new alert raises a short notice when the rail is closed, and *Show in
 the transcript* opens the alert's station at its line (paging back if it is older than what is
 loaded) and marks it for a moment. Phones show a list of stations with the last two lines of
-each (Start on those that are off), and open one transcript at a time. The design tokens are in `frontend/src/styles/tokens.css`. Continuous text was chosen over a ticker because moving
-text at speech pace is hard to read and whatever the reader misses is gone. Each viewer picks a
+each (Start on those that are off), and open one transcript at a time. The design tokens are in `frontend/src/styles/tokens.css`. Each viewer picks a
 display language, text size, theme, and which stations to show; these live in that browser
 only. A station not translated into the viewer's language falls back to its first
 translation, and the settings say so.
@@ -278,12 +304,13 @@ words; catches and scan rows carry `channel` beside their `band` and `label` too
 **Ask.** Above the search box, a question in any language goes to
 `POST /api/ask`, which streams Server-Sent Events back: `plan` (stations, time range, search
 words), `sources` (the numbered excerpts), `text` (the answer as the model writes it), then
-`done` with timings, or `error`. LAN viewers may ask too: asking only reads. Steps (`ask.py`):
+`done` with timings, or `error`. Another machine may ask only when `serve` runs with
+`--allow-remote-ask` (above); without it the answer is 403. Steps (`ask.py`):
 
 1. **Plan.** The translation LLM (Qwen3.5-9B) turns the question into one line of JSON:
    stations, from/to, 3–8 search words, and whether it is an overview with no topic. The prompt
    lists each station with its language and when it was last heard, plus ready-made reference
-   times ("30 min ago …", "yesterday …"), because the model got clock arithmetic wrong without
+   times ("30 min ago …", "yesterday …"), because the model gets clock arithmetic wrong without
    them. Search words are asked for in the translation languages, since every translated
    utterance is stored in them too, plus the languages of any stations named. A reply cut off
    mid-way is parsed field by field; one that lists (nearly) every station means all of them.
@@ -297,12 +324,18 @@ words), `sources` (the numbered excerpts), `text` (the answer as the model write
    model answers in the question's language and cites `[n]`; follow-ups carry the previous two
    turns.
 
-The job waits behind alert translations and runs ahead of the continuous backlog, which pauses
-for the few seconds an answer takes. Alerts never wait for it: they don't use translation.
+The job waits behind alert translations and the checks of keyword matches, and runs ahead of
+the continuous backlog, which pauses for the few seconds an answer takes; a digest's call
+under way stops for it, and an LLM rule's pass waits for it. The plan and the answer are one
+job that nothing stops once it has begun, so a question is never crowded out by work that
+keeps coming. Alerts never wait for it: they don't use
+translation.
 
 **Digests.** `POST /api/digest` (`wavescribe digest`, the agent tools `digest` and `now`) takes
-stations, a time and a language, and answers once the digest is written; it isn't stored.
-Steps (`digest/__init__.py`):
+stations, a time and a language, and answers once the digest is written; it isn't stored. The
+time is `minutes` or `since`, and `until` (seconds since 1970, by default now) for a window that
+ended earlier: never in the future, and the window no longer than for `minutes` (a day, six
+hours for another machine); `now` takes none. Steps (`digest/__init__.py`):
 
 1. **Select.** What was said in the window, as its translation into the reader's language where
    there is one, without songs (flagged as another language), utterances of under three words
@@ -311,40 +344,157 @@ Steps (`digest/__init__.py`):
    over the window when one said more. Without stations named, those heard in the window,
    watches left out. Another machine's request sees only what may leave this one.
 2. **Write.** The excerpts go to the translation LLM in prompts of about 12,000 characters
-   (about 10 s each on a recent Mac), each station whole in one of them. A prompt asks for a
-   few one-line points in the reader's language, the most important first, each citing the
-   excerpts it rests on as `[n]`; the stations a point names come from those excerpts, never
-   from the model's words. A range (`[1-23]`) is read whole. A point that cites none of them is
+   (about 10 s each on a recent Mac), each station whole in one of them, and each prompt in
+   parts of the window of about 4,000 characters, as many as it fills, rounded: asked for five
+   points from fifty excerpts, oldest first, a small model writes about the first stories it
+   reads, and reading a prompt in three calls costs about what one does. A part asks for a
+   few one-line points (notes) in the reader's language, the most important first, each
+   citing the excerpts it rests on as `[n]`; the stations a point names come from those
+   excerpts, never from the model's words. It is told to leave out advertising and sponsorship
+   and the station's promotion of itself (programmes and when they are on, trailers, jingles,
+   contests), which fill much of a station's airtime and read like news to a small model, and
+   to answer `NONE` when that is all there was; the choice below is told so too. The model
+   can still write ad notes for a part that holds an ad break, which the choice then leaves
+   out. Nothing checks it: no cheap test tells an advert from news. A range (`[1-23]`) is read whole. A point that cites none of them is
    dropped and counted, and so is one that shares no word with any of those it cites (`sourced`:
    folded words of four letters or more, compared by their first six, numbers, and pairs of
    characters in scripts written without spaces; checked only when one of the lines has text in
-   the reader's language). A point keeps three of its excerpts at most, those that share a word
-   with it first, spread over all it cited; two points citing the same excerpts are one. A point
+   the reader's language). Sharing a word lets through what a small model most often gets
+   wrong: a name from another story or from what it knows, a figure no one said. So every name
+   and number a point states (`stated`) must also be in one of the excerpts it keeps, in any
+   of its texts or in the station's name and time it was shown with. A name is a word with a
+   capital within a sentence or after its first letter (EU), compared as words are; numbers
+   are digits, compared by value, "2,300" being 2300 or 2.3 and "2,9" 2.9. Names are checked
+   only when one of the lines is in the reader's language (place names change with the
+   language), numbers always. Whether a capital makes a name is told from the text, as no code
+   knows languages: when over a fifth of the words within the sentences given start with a
+   capital (German writes its nouns so), only acronyms count; a point written mostly in
+   capitals states no name. Known limits: a detail taken from another story told in the same
+   excerpt, a relation turned round, a number in words, and a name whose stem changes when it
+   is inflected, which leaves a good point out. A point keeps three of its excerpts at most:
+   first those that say what it states, as few as say it all, then those that share a word
+   with it, spread over all it cited; two points citing the same excerpts are one. A prompt
+   rule asks for one story per point, its details from the excerpts about it. A point
    is cut at a sentence's end to 300 characters, and a reply of `NONE` is never shown: only when
-   every prompt said so does the digest say, in Wavescribe's words, that nothing stood out in
-   the lines read. When the shares fill one and a half prompts or more, they are spread
-   over two or three, and a short second call picks the five points that matter most, by
-   number, from the notes shown a station at a time, since a small model favours what it reads
-   first.
-3. **Queue.** Each call is a job of its own at the lowest priority, behind every station's
-   translation, so live translation runs between them; an hour of two busy stations takes
-   about a minute while they are translated. While a call generates, it checks between tokens
-   whether a job of priority under 1 waits (an alert's translation, a rule check, a question,
-   a model load) and stops, to start again from scratch behind it; after three times the
-   digest gives up and says so. Reading a prompt can't be stopped, so an alert's translation
-   can still wait that long: about 10 s for a full prompt on a recent Mac. When the queue is
-   full, a digest's call is the first thing any other work takes the place of, and it takes
-   nobody's; the digest then says that live translation needed the room. A digest waiting,
-   however long, is neither a station behind nor dropped work in the status. At most two
-   digests are made at once; a digest takes its turn before reading the store, and a third
-   is refused at once (503 with `Retry-After`).
+   every part said so does the digest say, in Wavescribe's words, that nothing stood out in
+   the lines read. A window that fills one part is the digest, in one call (so is `now`,
+   which is about the last excerpts); otherwise a short last call picks the five points that
+   matter most, by number, from the notes shown one from each part in turn, the latest part
+   first, each with the time of what it rests on, since a small model favours what it reads
+   first; of two that matter as much, it is asked for the later. When it picks fewer than
+   five, the digest has fewer points: the notes it left out, it left out on purpose, so
+   nothing makes the number up. Only a reply
+   that names no note is replaced, by the notes in the order shown. A part keeps six notes at
+   most, twice those asked for, spread over the model's list from its first to its last: that
+   bounds the choice's prompt when a model lists every excerpt, and filters nothing. When a
+   model lists more points than asked in a digest of one call, each station's share is spread
+   over its list, first and last, never its first few. When the model read a sample, the
+   notice says it was spread evenly. Each call logs a line, `digest_call`, with the request's
+   id, its `stage` ("part 2 of 3", "choice"), the points the model gave (`given`) and those
+   kept (`kept`), those dropped by why (`uncited`: citing nothing given; `no_word`, `no_name`,
+   `no_number`: nothing cited says it; `same_sources`: the sources of a point before it;
+   `over`: beyond the bound), the span of time the kept ones cite (`cited_since`,
+   `cited_until`) and the `seconds` it took; never a word of what was said. It is how a digest
+   whose points all come from one end of its window is traced to the model or to the checks.
+3. **Queue.** Each call is a job of its own, queued once the one before is done, behind
+   every station's translation and ahead of the LLM rules' passes (the order is under
+   Overload), so live translation runs between the calls. A digest of busy stations is ten
+   calls at most (nine parts and the choice), each a prompt of about 1,000 tokens and a reply
+   of up to 500; how long that takes depends on the Mac and on how much is being translated
+   meanwhile.
+   Live translation doesn't hold a digest up for ever: its calls wait 2 minutes behind the
+   station lines in all (`PUT_OFF_S`, less the time it stood in line), and from then on each
+   call waits 10 s at most (`BETWEEN_S`) and goes ahead of them, so with a backlog that never
+   ends the two take turns. While a call generates, it checks between tokens whether a job
+   that sorts under 0.6 waits (an alert's translation, the check of a keyword match, a
+   question, a model load) and stops, to start again from scratch behind it; a call that has
+   stopped three times isn't started a fourth, and the digest is refused. It never stops for
+   an LLM rule's pass: one is queued for each station every 45 s, about as often as a call
+   ends, and stopping for them, a digest of three stations with one LLM rule on would never
+   be made. A pass waits for the call under way and goes before the next. Reading a prompt
+   can't be stopped, so an alert's translation can still wait that long: about 10 s for a full
+   prompt on a recent Mac. When the queue is full, a digest's call that still waits behind
+   the station lines takes nobody's place, is the first thing other work takes the place of,
+   and is queued again by whoever waits for the digest (every 0.25 s) until there is room;
+   one that has waited its time takes the place of the least urgent station line, as a rule
+   check does. A digest waiting, however long, is neither a station behind nor dropped work
+   in the status.
+4. **Line.** Two digests are made at once; four more wait in line in the order they came,
+   each taking its turn before it reads the store, and a seventh is refused at once (503,
+   with about when a place comes free). A digest is refused as not made in time 10 minutes
+   after it was asked for (`TIMEOUT_S`), wherever it stands. Scheduled digests stand in the
+   same line and wait the same way.
+
+While a digest isn't made yet, the `status` this machine's page gets (in `/api/state` and in
+each `status` event) lists it under `digests` (`Digester.status`), in the order asked:
+`{"id", "kind", "here", "state", "waited_s", "behind", "behind_what", "turn_in_s", "call",
+"calls", "gives_up_in_s"}`. `state` is `in_line` (`behind` digests must be made before its
+turn), `waiting` (its call is queued: `behind` units of the model's work sort before it as
+things are, of the kinds in `behind_what`, most frequent first: `translation`, `alert`,
+`check`, `rules`, `question`, `digest`, `model`, `other`; `turn_in_s` is how long at most
+until it goes ahead of the station lines) or `writing` (the model is on its call); `call` of
+`calls` is the one it waits for or is on, null until it has read the store. Another machine
+sees only the digests other machines asked for, without their ids.
+
+A refusal for lack of the model's time is 503 with `code: "busy"`, `retry_after_s` (also the
+`Retry-After` header) and, when the digest waited, `waited_s` and `busy_with`: what the model
+spent that wait on, from the last 2,000 units of its work (`Pipeline.llm_spent`), as
+`[{"kind", "names", "seconds"}]`, the most first, at most three kinds, each a tenth of the
+time or more; `names` are the stations translated or the alert rules read for, and empty for
+another machine. The sentence says the same: "live translation of A and B and the alert rule
+'x' kept the model busy for 10 minutes, so no digest was made in time; try again in a
+minute", or, for a call that stopped too often, "checks of what the alert rule 'x' matched
+kept the model busy; try again in a minute". The time is a true one: for 15 minutes after
+such a refusal (`OWED_S`), or until a digest is made, the next digest is owed its turn. Its
+calls wait 10 s at most behind the station lines from the first, and stop only for an alert's
+translation, a model load or the stop (what sorts under 0.3); a check or a question then
+waits for the call under way, as a rule's pass does. The log has `digest_crowded` with the
+seconds per kind, and each `digest_call` says how long the call `waited` for the model and
+how often it `gave_way`.
+
+In simulated time (`tests/test_llm_turns.py`: a fake model that reads 380 tokens a second and
+writes 40, three stations saying a line every 8 s, a digest of the last 20 minutes in ten
+calls), the digest takes 126 s with no LLM rule and 139 s with one, whose passes are then
+read up to 68 s after they were queued; with translation falling ever further behind (4 s a
+line) it takes 306 s, of which the first 124 s waiting.
+
+**Cancelling and reading again.** Each request has an `id`, the asker's (8 to 64 letters,
+digits, `-` and `_`: the page sends a random UUID) or one made for it, which the answer
+carries; a second request with the id of one being made is refused (`id_in_use`). The request
+blocks until the answer, so the page cancels by the id it chose: `POST
+/api/digest/<id>/cancel`, past the same gate as asking, sets the digest's cancel event. That is
+the event the give-way path already checks, so no second path stops the model: a call still
+queued is skipped when its turn comes, without touching the model; a call being written
+raises at the next token, as when it gives way, and isn't queued again, so the model goes back
+to live translation at once (a prompt being read still can't be stopped). The waiting request
+answers 409 `cancelled`. Another machine cancels only what other machines asked for. The last
+eight digests are kept in memory by id (`Digester.kept`), so that the page can have one read
+aloud again (`POST /api/digest/speak`) without spending the model; `POST
+/api/digest/speech/stop` stops the one being read (`Speech.stop`). Both are controls.
 
 The answer says what became of the digest (`outcome`: `points`, `nothing_said`, `not_read` with
 the stations and why in `unread`, `nothing_stood_out` or `unsourced`; with nothing kept from a
 station whose songs the gate dropped in the window, `nothing_said` says it played music, from
 `Pipeline.music_heard`) and who wrote it from how
-much (`notice`: the local model, lines read of those said, the window, and when Wavescribe
-started if that was within it: before then only an earlier run heard anything). The alerts
+much (`notice`: the local model, lines read of those said, the window, and the stretches of
+it in which nothing was heard). Those are judged from the store (`Digester.gaps`, `unheard`),
+not from when this run started, since a run started a minute ago reads what an earlier one
+wrote down. The store keeps no record of when a station was listened to, only the lines
+(`Store.heard`), and a stretch without lines is a station playing music as often as Wavescribe
+not running. So the lines of every station the asker may see count, whichever
+the digest is about, and only a stretch with none from any of them can be one nobody listened
+in. It is one when it lasts longer than the shortest limit of the stations heard until it
+began; a station's limit (`quiet_limits`) is half as long again as its longest pause of the
+last day that another station's lines, one every five minutes at least, show Wavescribe
+listened through, ten minutes at least and an hour at most, and thirty minutes for a station
+with fewer than twenty such pauses (a new one, or the only one, whose pauses show nothing). A
+stretch that no line came before in the hour before the window always is one. This run's
+start is used one way only: it has listened since, so a stretch ends there at the latest.
+Each is cut to the window and named when it takes over ten minutes of it ("Nothing was heard
+between 16:50 and 17:05", "before", "after"; more than three are counted). Known limits: a
+restart shorter than the limit isn't named; with one station, an earlier run's hour of music
+is; and a stretch of this run in which a station dropped or the machine slept isn't, as
+nothing in the store tells it from silence. The alerts
 announced in the window come with it in the words they were announced in: each incident once,
 at the time it was announced (first, or when it got more serious; the first mention of one
 whose delivery reached nobody, which the store keeps no time for), about what was said, medium
@@ -361,14 +511,20 @@ it opens with a fixed sentence (`summary` in `[speak.<lang>]`, built in for Engl
 is a Wavescribe summary, of which stations and hours, written by the local model from how many
 lines; names the earlier alerts about what was said only by time and rule (`earlier`); then
 reads its points. A digest without points is shown, never read. Each sentence is a `say` of
-its own, which an alert or the app closing stops at once; a reminder, never spoken, leaves
-it. A digest that comes while an alert is being spoken waits for the voice, a minute at most
-(`ALERT_WAIT_S`); then it isn't read, and the log says so.
+its own, which an alert, the page's Stop or the app closing stops at once; a reminder, never
+spoken, leaves it. A digest that comes while an alert is being spoken waits for the voice, a
+minute at most (`ALERT_WAIT_S`); then it isn't read, and the log says so.
 
 Scheduled digests run at the first real minute whose local time is on a period, so a change of
 the clocks neither skips nor repeats one, at least a minute apart; each covers the time since
 the one before, and each is shown as a notification without the alerts' sound, whatever became
-of it.
+of it. The page sets the schedule too (`/api/manage/digest/schedule`, local only like every
+control): checked as `[digest]` is, with a coded refusal naming the field, saved as
+`[alerts.digest]` in `config/ui.toml`, which takes the place of alerts.toml's whole table
+(`off = true`: none), and applied at once: the running `Scheduler` is stopped (its own closed
+event; a digest it is making is dropped) and a new one started. A page schedule that no longer
+loads at start (a station it names was deleted) is logged and skipped; a broken file table
+still stops the start.
 
 ### Settings, Find and Listen; feed and receivers
 
@@ -379,7 +535,9 @@ written by the program (mode 0600, replaced atomically) and laid over the hand-e
 stations and dongles; `[run] stations`, the stations to start next time; `[models]`, the chain
 order per capability; `[retention]`; `[node]` (name, public URL); `[[output]]`; `[[feed_token]]`
 (SHA-256 hashes only); `[alerts]` (delivery, actions, voices, rules added on the page, rules
-switched off). A broken override is reported and skipped, never fatal: the station keeps its
+switched off, and `[alerts.digest]`, the digest schedule in place of the file's); `[radio]`
+(the band plan's region, and `[radio.policy.<class>]`, what is kept of each kind of radio);
+`[remote_privacy]` (the class another machine gave each remote station). A broken override is reported and skipped, never fatal: the station keeps its
 file settings. An override that leaves the station as the file has it (a language added and
 removed again, a form that sends unchanged fields) is not saved, and the page's "changed here"
 (`overridden`) lists only the keys that make the station differ from the file; confirmations
@@ -390,8 +548,8 @@ swapped in place; retention applies at once: a change to retention or to a class
 checks every minute).
 
 **Listen, Find and Settings.** Beside Read, the page's `#/listen`, `#/add/<page>` and
-`#/settings/<page>` views (older `#/manage/<tab>` and `#/radio/<page>` links are redirected to
-their new homes), a separate chunk of the built page that loads only when it's opened (still no
+`#/settings/<page>` views (`#/manage/<tab>` and `#/radio/<page>` links are redirected to
+them), a separate chunk of the built page that loads only when it's opened (still no
 CDNs). Each control has one home; where a second entry point helps, it is a link to that home.
 
 **Listen** plays every station, from the internet or a receiver, from one list with one volume
@@ -420,6 +578,16 @@ reads a playlist or follows another Wavescribe.
   licence, reorder the chains; search Hugging Face; the translation languages.
 - **Alerts:** keyword and LLM rules ("Words to listen for", "Describe it in your words"), a
   try-it box, term suggestions in each station language, actions per severity, voices.
+  Suggestions (`POST /api/manage/rules/suggest`, `rules/suggest.py`) ask the LLM one language
+  at a time, each a job in its queue where questions go (priority 0.4), with a reply budget of
+  40 + 16 tokens per word asked for (3 per term, 6 to 20) and two minutes for the whole
+  request; the words of a cut reply that are whole are kept, and a word not in its language's
+  script (that of the language's own name in CLDR, or of any script CLDR has it in) is left
+  out. The answer has `terms` ({language: words}), `languages` ({language: {words,
+  why, dropped, message}}, `why` one of `cut`, `unreadable`, `busy`, `timeout`, `no_llm`,
+  `none`, `script`, or null), `count`, `empty`, `message`, `note` and `at`; with no word at all
+  it is a 400 whose `error` says why: `code` `no_suggestions` with the same fields beside it,
+  or `no_llm` when the run has no LLM to ask.
 - **Receivers:** dongles, centre and gain; sample rate, ppm and a spectrum and waterfall under
   *Advanced*; the region whose band plan names each frequency; each receiver's own signals.
 - **Storage and privacy:** how long text and audio are kept, the audio cap, and what is kept
@@ -467,7 +635,16 @@ per event (`events.py`, version 1: `utterance`, `alert`, `batch`) serves all thr
   (`WebHub.store_transcript`) and queues each final line with where things stood
   (`feed.Mark`); a resuming stream replays the lines final by then and gets the rest live, each
   once. Clients skip a line a resume sends again by its id (`events.Seen`).
-- `Output`s push it to webhooks.
+- `Output`s push it to webhooks. Alerts on their way are kept in the store until they are
+  delivered (`Outputs` and the `outbox` table): `Outputs` reads the outbox once, at start,
+  and from then on each output's thread holds its waiting alerts in memory (`_Worker._alerts`,
+  which `Outputs.status()` reports as `alerts_waiting` and `alerts_oldest_age_s`, with
+  `alerts_expired` and `alerts_dropped` counted since the output started) and writes through:
+  a row before the first try, its tries and next try after a failed round, its removal after
+  the request. A crash between the request and the removal sends the alert again with the same
+  delivery id; nothing in between loses it. The store's writes are serialised by its own lock
+  on its one connection, as every other writer's. Closing stops the threads, waits up to 2 s
+  for requests on their way, and leaves the rows.
 - A remote station follows another Wavescribe's feed (`remote.py`), or is created by that
   machine's pushes to `/feed/v1/ingest`. Each machine has a random id (`App.node_id`, kept in
   ui.toml) in its events' `node.id`; a line passed on carries the ids it passed through
@@ -490,15 +667,55 @@ station's config gives it), so it is stored, searched, asked about and checked b
 are added only for languages it didn't arrive with. The feed carries no audio: `audio_url`
 (`/api/segments/<id>/audio.wav`) points back to the machine that recorded it.
 
+**Unknown keys are refused.** `alerts.toml` takes `[delivery]`, `[speak.<lang>]`, `[[rule]]`,
+`[actions]` and `[digest]`, and each takes only its own keys; a rule takes those of its `kind`
+(`RULE_KEYS` in `rules/__init__.py`). Anything else, a misspelt `kind` included, stops the load
+with the key and where it is ("rule water: unknown keys ['min_mention']; a keyword rule takes
+[…]"), as the stations file does: a misspelt key would otherwise run as its default without a
+word. `serve`, `listen`, `doctor` and `alerts check` all say it. Rules and settings saved from
+the page are checked the same way (a 400 that names the key); what the server adds to a rule
+for the page (`origin`, `enabled`) is dropped when the rule comes back.
+
 **Rules from the page.** A keyword rule is the same as in `alerts.toml`, with terms per
 language. A rule with `verify = true` has each hit held at low severity until the LLM confirms
-it in context. If the LLM can't judge it (none loaded, its queue full, a failure, an unreadable
-reply, or no verdict within 90 s), the hit is announced anyway at its own severity, with "not
-checked by the LLM" as its reason, and counted in the status (`unchecked`): a rule never goes
-silent because its check couldn't run. An LLM rule (`kind = "llm"`, `rules/llm.py`) is a sentence ("people are told to
+it in context; a hit the LLM says isn't real stays there. A rule never goes silent because its
+check couldn't run: when the check doesn't answer (no LLM loaded, its queue full, a failure,
+an unreadable reply, or no verdict within 90 s), the hit is raised all the same, marked as not
+checked, with "not checked by the LLM: …" as its reason. The rule's `unverified` says how:
+
+- `lower` (the default): one severity below the hit's own (critical → high → medium → low).
+  Whoever switched `verify` on asked for matches to be confirmed, so an unconfirmed one is
+  worth less to them, and it still reaches them.
+- `announce`: at the hit's own severity.
+- `hold`: not until the check answers. It is asked again 30 s after the try that didn't
+  answer, then twice as long each time, which is five tries at most: a model that fails every
+  time isn't asked for ever. 10 minutes after the hit was heard it is raised as `lower` would
+  raise it, so a held hit can't be lost: that is time for a model to load or a digest to
+  finish, and inside the default cooldown, so the hit joins the alert it opened (with a
+  `cooldown_minutes` under 10 it opens another). At most 32 hits are held, each with its
+  utterance; one more raises the oldest, and stopping Wavescribe raises them all.
+
+The alert says so in `checked` (`Alert.checked`, the store's `alerts.checked`, the event,
+CAP's `checked` parameter): true when the LLM confirmed the match the alert's severity comes
+from, false when that match was raised without its answer, null otherwise (a rule without
+`verify`, or no answer yet). A later match changes it only when it asks for a higher severity,
+or was confirmed at the same one. A notification's title says ", not checked" after the
+severity ("MEDIUM, not checked · water · …"), as do the `log` action's line (`checked`) and
+the first line of a `text` output; nothing is added to what is spoken. `LlmRuleChecker.status()`
+(`llm_rules` in `/api/manage/status`) counts since the start, under `verify`: `confirmed` and
+`rejected` (checks that answered), `not_run` by why (`timeout`, `failed`, `queue_full`,
+`no_model`; a held hit counts once for each try) and `held` (now); `unchecked` is the hits
+raised without an answer. `listen` and `alerts replay` have no LLM: there `verify` isn't in
+force, a hit is raised at its rule's severity, and `checked` stays null.
+
+An LLM rule (`kind = "llm"`, `rules/llm.py`) is a sentence ("people are told to
 leave their homes"). Each station's source text is collected and checked against every LLM
-rule about every 45 s (or at 1,500 characters), as one prompt at priority 0.3, behind alert
-translations and ahead of Ask; a backlog of station lines makes way for it (see Overload). A
+rule about every 45 s (or at 1,500 characters), as one prompt. The pass is queued behind
+everything else the model does, so it runs when nothing else wants the model; after 60 s
+(`RULES_PUT_OFF_S`) it goes ahead of the station lines and of a digest's next call (see
+Overload). Its lines are in the job from the start, so a pass that waits reads the same lines
+later and skips none. A backlog of station lines makes way for it: when the queue is full it
+is queued ahead of them at once. A
 check that still can't be queued is counted against its station (`dropped.rules`) and makes the
 load `overloaded`: alerts may be missed. A match comes back with a one-line reason and the utterance it
 rests on, and goes through the same Alerter as keyword hits (cooldown, `min_mentions`,
@@ -530,6 +747,8 @@ per-user launchd LaunchAgent, `~/Library/LaunchAgents/io.github.kaspler.wavescri
 `caffeinate -i <the environment's python> -m wavescribe serve <options>` in the Wavescribe
 folder, at login and at install:
 
+- The project environment's Python runs directly, not `uv run`, so a restart never syncs or
+  reaches the network.
 - `caffeinate -i` holds an idle-sleep assertion while serve runs. It passes SIGTERM on to serve
   and exits with serve's exit code (checked), so launchd stops it cleanly and still sees a
   crash. It doesn't prevent clamshell sleep.
@@ -559,9 +778,12 @@ warn, fail (exit code 1) or skip, with a next step for each problem, as text or 
 - receivers: RTL2832U dongles from macOS's USB registry (`ioreg -p IOUSB`, never opened) against
   each `[[device]]` serial; duplicate serials are flagged;
 - free disk against the retention limits (speech audio cap, text at about 7.75 MB a day per
-  station from the soak, models still to download), and whether `data/` is writable;
+  station, models still to download), and whether `data/` is writable;
 - the port: its listener from `lsof` and `ps` (this machine's service, another Wavescribe, or
-  another program), then serve's own probe bind;
+  another program), then serve's own probe bind. `serve` and `service install` word a taken
+  port the same way (`doctor.port_taken`): a Wavescribe already running, with its page's
+  address; another program, named; or, where lsof can't see the listener, only that the port
+  is in use;
 - the voices of spoken alerts from `say -v ?`;
 - the background service (`launchctl print`) and sleep (`pmset -g`).
 
@@ -637,11 +859,10 @@ a group is demodulated at once from that recording, until each has a stable name
 A **watch** repeats the sweep, keeps the maximum per bin and counts the sweeps each channel was
 busy in. **Spurs** are learnt per serial with the antenna disconnected: lines in both of two
 sweeps at bins of at most 6 kHz (`SPUR_BIN_HZ`: 512-bin FFTs, 5.47 kHz over a whole-range hop).
-The default 86.8 kHz bins of a whole-range sweep buried narrow lines under 12 dB more noise.
+The default 86.8 kHz bins of a whole-range sweep bury narrow lines under 12 dB more noise.
 rtl_power reads 16 384 bytes per hop whatever the bin, so the finer sweep takes no longer, and
-still averages 16 FFTs per bin; at 2048 bins it would average 4, and on synthetic noise a 6 dB
-margin then finds thousands of lines over the whole range. Each entry in `spurs.json` records its
-`bin_hz`; entries without one are from earlier versions and should be learnt again.
+still averages 16 FFTs per bin. Each entry in `spurs.json` records its `bin_hz`; entries
+without one should be learnt again.
 
 **Band plans and privacy** (`radio/bands.toml`, `radio/bandplan.py`). Each band has edges,
 regions (`cept`, ITU 1-3, `jp`), a mode (and `region_mode` where a region's differs: CB is NFM
@@ -667,6 +888,7 @@ change at once. The policies are enforced where text goes:
 | `config.radio_policy()` | utility, private and digital need `acknowledge` (the user confirms they may receive it); what the page saves is the classes confirmed (`config.confirmed()`; `App._pin_acknowledgements()` turns a plain `true` into the current class), so a move to a class never confirmed asks again, while a class kept stricter after a change of region (`privacy_floor`) runs on the confirmation it had; digital is tuned with the analogue demodulators only: there is no digital decoder and no decryption |
 | `Store.add_transcript()` | `text_days = 0`: nothing written; `audio` false: no clip; every row carries the class it was heard under (`segments.privacy`, `broadcast` included; NULL only in rows from before schema 6); with `text_days` > 0, `prune_short_lived()` removes it and its audio past the class's current retention, after a restart, a retune or the station's deletion, and also when the user shortens it later. Alerts of such classes lose quote, terms, reason and translations at the same age. The `log` alert action leaves such alerts' words out |
 | `Outputs`, `/feed/v1`, remote followers | text only where `export`; alerts from the other stations go out as `redact_alert()` (rule, time, station; no words, terms or audio) |
+| The `outbox` (alerts waiting for an output) | a row holds the event as it is sent, so nothing that doesn't leave anyway. Words go to disk only while the store would keep them: an alert quoting a class with `text_days = 0`, or past its class's days, waits in memory only, and `Store.prune_outbox()` removes a waiting row when its words pass their class's days (from the alert's first mention, as for the alert's own quote) or the store's text retention; the output goes on trying from memory. At start, a row whose words may no longer leave (the station is gone, or its class stopped exporting) is rewritten without them before it is sent |
 | The page, for other machines (`--lan`) | stations without `export` don't exist for them: `WebHub.exports()` (`bandplan.Exports`) decides for every read path, from the row's stored class and the stations configured now (a deleted station's rows stay here), and leaves them out of the state, history, search, live events, live and archived audio and Ask, and their alerts arrive redacted. The Listen tab's receivers and spectrum monitors never reach another machine |
 | `Alerter` | without `quote_in_alerts`, the quote and the spoken text are replaced by a fixed phrase |
 
@@ -676,7 +898,7 @@ digital signals are not kept. The last 20 scans' spectra are in `data/radio/scan
 its time, the receiver that made it (`device` id and `serial`), `what` it was asked to scan (the
 band's name, "the whole tuner range", or "88 to 108 MHz"; `wavescribe radio scan` labels its
 scans the same way), its length and the signals found. The page gets the latest as
-`last_scan` in `GET /api/manage/radio`; one saved before scans recorded `device` and `what` has
+`last_scan` in `GET /api/manage/radio`; one saved without `device` and `what` has
 them as null, and its `device` is filled in from its serial while a receiver has that serial.
 
 **The page** (`radio/service.py`, `/api/manage/radio…`): one background scan at a time. A
@@ -790,7 +1012,7 @@ dongle's thread, each block goes to an
 the middle 80 % of its width against a noise floor kept per bin, which follows the bin only while
 its channel is quiet (down in about 2 s, up in about 20 s). The centre's bins (±1.5 kHz) are left
 out, and so are a learnt spur's, as far again as half the bin it was learnt at (a list without
-`bin_hz`, from an earlier version, isn't used). Two frames 8 dB over the floor start a transmission; 1.2 s under it less 3 dB end it;
+`bin_hz` isn't used). Two frames 8 dB over the floor start a transmission; 1.2 s under it less 3 dB end it;
 under 0.3 s it is counted, not kept; after 120 s it ends with reason `carrier` and its bins' floors
 jump to its level. A start 20 dB under a busy channel within three channels, or under its own mirror
 about the centre (a receiver shows a weaker mirror of strong signals), is suppressed. While half the
@@ -801,18 +1023,55 @@ reach (three channels either side, those overlapping it, and those about its mir
 third-order copy its I/Q clipping makes at −3 times its offset, folded into the band): that is
 `overload`, a transmitter close by. That channel may start and nothing else does, the floors hold,
 and once it has started the time doesn't count towards learning them afresh. The same holds while
-1 % or more of a block's 8-bit samples are at the converter's limits (`CLIPPING`) with a channel on
-top and no rise: the copies then land on a few channels of their own. A catch busy during an
+1 % or more of a frame's 8-bit samples are at the converter's limits (`CLIPPING`; counted per FFT,
+so the frames before a key-up in the same block don't clip) with a channel on top and no rise: the
+copies then land on a few channels of their own. A catch busy during an
 overload has `reason` `overload`, which wins over `carrier` and `stopped`. The margin is measured on
 synthetic IQ: a walkie-talkie overloading the receiver stands 26 to 48 dB over the rest where the
 converter clips (17.5 dB at worst without clipping); white, sloped and comb noise, USB clicks and a
-carrier clipping from outside the window never more than 12 dB in a frame. Deafness of 3 s or more
-is logged once (`watch_deaf` with `reason`, `overload` or `interference`, and the `clipped` share;
-`watch_hearing` with the same `reason`), shown as the station's `warning` (a sentence) and `deaf`
-(the reason) in the status, and published as a `Hearing` (with `reason`) each way, which
-`radio watch` prints; for an overload it prints what to do, with `--gain`, and an overloaded catch
-too short to make the watch deaf prints it with the catch. The status also carries `overload`
-(see `status()`, above). A start opens a `NarrowbandDemodulator` for its channel fed
+carrier clipping from outside the window never more than 12 dB in a frame. A transmitter close by on
+none of the channels leaves only its products on them, and one of those can stand over the rest. So
+in every frame overloaded in that sense (the window risen, or clipping), the frame's FFT is searched
+for the strongest signal in the whole window (`_strongest`): the power over 8 dB (the busy
+threshold) above each bin's floor (so the dongle's spike at the centre, always there, and a signal
+learnt into the floor are no signal) summed over a channel's width about each bin, its frequency the
+power-weighted middle of the strongest such window. When that is more than a
+quarter of a channel's width from every channel, stands 6 dB (`OFF_CHANNEL_DB`) over every other
+signal in the window beyond its reach (its splatter, its mirror and its third-order copy: one
+transmitter, not a comb of lines), and, with no channel on top beyond that reach, 15 dB over every
+channel beyond it, nothing starts. Two such frames in a row make it the overload's transmitter, off
+the channels, named to the kHz, or not named within 60 kHz of the window's edges, where signals from
+beyond fold in. The converter clipping with no channel on top is an overload too, not
+interference: when the strongest signal isn't on a channel, or isn't clear of the
+rest, it is an overload off the channels with no frequency (a transmitter beyond the window, where
+it isn't seen, clips the converter all the same); when it is on a channel but stands over nothing
+(two transmitters close by at once), it is an overload with neither (`on_channel` null), and that
+channel may still start if it comes to stand over the rest. A window rising without clipping and
+with no channel on top stays `interference`. An overload nothing is caught from (off the channels,
+or with neither) is learnt into the floors after 10 s without a break, as interference is, so a
+transmitter that stays doesn't leave the watch deaf; learnt while the converter clips, the overload
+stays noted (`overloaded_at`, so the status's `overload`) until it has stopped clipping for 0.5 s,
+and starts nothing new as off the channels meanwhile.
+Measured on synthetic IQ at 2.4 MS/s: such a transmitter stands 10 to 14 dB over every other signal
+with a product 10 dB under it on a channel, and 25 to 33 dB without; the same noise, slopes, combs,
+USB clicks and carrier clipping from outside the window never more than 2 dB (those that clip are
+overloads off the channels with no frequency, by the rule above); on-channel overloads, with the
+radio up to 3 kHz off its channel, never a frame off the channels. It costs 30 to 60 µs per
+overloaded frame (20 a second), a few per cent of the detector, and nothing otherwise; counting the
+clipping per FFT costs nothing while the converter doesn't clip (16 ms per second of IQ for 16
+channels, with it and without). One overload is one transmitter: its channel
+(when it starts) or its frequency off the channels (when sure) is fixed until the overload is over,
+no other channel starts in it, and `deaf_reason` stays `overload` from then on, though a frame may
+have no channel on top. Deafness of 3 s or more, and an overload off the channels at once (no catch
+says it), is logged once (`watch_deaf` with `reason`, `overload` or `interference`, the `clipped`
+share, and for an overload `on_channel` and its `mhz` where the class keeps text; `watch_hearing`
+with the same `reason`), shown as the station's `warning` (a sentence) and `deaf` (the reason) in
+the status, and published as a `Hearing` (with `reason`, and `off_channels`, the sentence saying
+where it was) each way, which `radio watch` prints; for an overload it prints what to do, with
+`--gain`, and an overloaded catch too short to make the watch deaf prints it with the catch. The
+status also carries `overload` (see `status()`, above). Listening by hand (`radio/live.py`) gives the same `overload` object in
+its view while the dongle's converter clips 1% or more of the samples, and for 10 minutes after,
+with `freq_hz` and `on_channel` null: it doesn't tell which signal on the window clipped it. A start opens a `NarrowbandDemodulator` for its channel fed
 from the history 0.3 s before the first frame above the floor (but never before the previous catch's
 audio on that channel ended), at most four at once (`watch_missed` otherwise); an end gives a
 `Catch` with the audio up to 0.3 s after. The dongle's thread queues catches for the station's (16
@@ -860,8 +1119,7 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   matches as written, without stemming, for words whose stem a common word shares (Snowball
   stems *tornado* like *torna*, "becomes"). `near = ["local"]` raises a rule's severity one level
   when a place from the pack is named in the same utterance. Text the ASR checks flagged as
-  another language never rises above `low` (Parakeet answering in English turned cured ham into
-  "nuclear sabotage", and Snowball stems *sabotage* like *sabotagem*). The `repetition` flag
+  another language never rises above `low`. The `repetition` flag
   doesn't cap severity. A flagged line Whisper is about to re-check (`Result.rechecking`) is
   read by the keyword and LLM rules once, when the verdict is in (`Pipeline(on_rechecked=…)`):
   replaced by Whisper's text in the station's language, it can raise an alert at full
@@ -878,8 +1136,7 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   group or possessive repeat is allowed). Each reads one utterance, at most 2,000 characters,
   and a pattern that takes over 50 ms of CPU on one is named in the log. The cost is this
   thread's CPU time (`time.thread_time()`), not the clock: on a loaded machine the clock also
-  counts the wait for a CPU, and the example pattern, a few microseconds of work, was named as
-  taking 139 ms. Overlapping alternatives inside a repeat (`(a|ab)+`) are not detected.
+  counts the wait for a CPU. Overlapping alternatives inside a repeat (`(a|ab)+`) are not detected.
 - **Station alerts** (`kind = "silence"` or `"traffic"`, `alerts/watch.py`): no second monitor. Every 5 s
   `StationWatch` reads `Pipeline.status()`, the snapshot the page shows, and a running, transcribed
   station is silent while its source is down or reconnecting, has sent nothing for 15 s, or its
@@ -916,7 +1173,9 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   log and webhooks, never spoken, and the alert's delivery state is left as it was. One
   utterance that trips several rules is announced once, by its most severe alert; the others are
   marked `covered` (the page shows them as "+ water, hazards" on the lead card). This also holds
-  when an alert escalates while its previous delivery is still in flight, and for reminders.
+  when an alert escalates while its previous delivery is still in flight, and for reminders. An
+  escalation that comes just as a delivery has recorded its outcome is announced once, by
+  itself: the finishing delivery sees the alert pending again and leaves it alone.
   Every alert event handed on (the page, `/feed/v1/events`, webhooks, the agent tools) carries
   `change`: `new` (its first announcement), `escalated` (announced again, more serious),
   `reminder`, `ended` (a station alert is over), or `update` (a mention folded in, a
@@ -927,8 +1186,7 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   announces it. One whose actions ran but reached nobody (every notify and speak failed: a
   notification that times out, a voice that isn't installed) is tried again at a mention 5
   minutes later, then 10, 20, 40 and 60, as `change: update`, without sending its webhooks
-  again. Until 0.1.0a1 it was tried at every mention: in testing, notifications that timed out
-  announced one story 19 times in ten minutes, webhooks included.
+  again.
 - **Delivery:** the severity's actions come from `[actions]` in `config/alerts.toml`. Translations
   for the notification language and each `speak:<lang>` are requested ahead of the station
   backlog (`Pipeline.request_translation`, queue priority 0), and delivery waits at most
@@ -937,13 +1195,16 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   inventing content for in `unsafe_targets` (MADLAD: `uk`), and those are never requested. A
   spoken alert says `intro` plus the checked translation (or the words as said, when they are in
   the voice's language), or the language's fixed `fallback` phrase, so nothing unchecked is
-  spoken and no alert is silent. The voice must be installed
-  (`say -v Unknown` silently uses the default voice, which would read Ukrainian in English).
+  spoken and a voice always has words to say. The voice must be installed
+  (`say -v Unknown` silently uses the default voice, which would read one language as
+  another): with a voice that isn't, that `speak` action fails, nothing is spoken in that
+  language, and the alert shows as partly delivered, or as failed when nothing else reached
+  anyone (a warning at start, `alerts test` and `doctor` name the missing voice).
   Actions run one at a time on one thread, so speech never overlaps. Once an alert is above
   low, its quote is also translated into its stations' `alert_languages` (`stations.toml`),
   asked for after the delivery's own translations and never waited for, so the page, CAP and
   webhooks carry it in those languages whoever is notified in them.
-- **Delivery state** (bandwatch's lesson): `pending`, then `delivered`, `partial`, `failed`,
+- **Delivery state:** `pending`, then `delivered`, `partial`, `failed`,
   `logged` (log only) or `covered`. `delivered_at` is set only when an action that reaches a
   person confirmed it, and each action's outcome is stored (`actions`).
 - **CAP 1.2:** `wavescribe alerts cap <id>` and `GET /api/alerts/<id>.cap` render an alert as a
@@ -975,7 +1236,7 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
 
 - `stations(id, name, language)`
 - `segments(id, station_id, t_start, t_end, kind DEFAULT 'speech', audio_path NULL, audio_bytes)`
-- `transcripts(segment_id, lang, text, model, confidence, latency_ms, flags)`; `flags` holds the ASR checks' verdicts, e.g. `lang:es`, and `rechecked` once Whisper listened again (schema 2; schema 1 is migrated on open). A re-check that replaced the text updates the row in place (`Store.update_transcript`: text, model, flags), and the FTS triggers follow
+- `transcripts(segment_id, lang, text, model, confidence, latency_ms, flags)`; `flags` holds the ASR checks' verdicts, e.g. `lang:es`, `rechecked` once Whisper listened again (schema 2; schema 1 is migrated on open), and `untranslated:<target>:<why>` for each translation the reply check left out, written with the line's translations (`Store.add_translations`). A re-check that replaced the text updates the row in place (`Store.update_transcript`: text, model, flags), and the FTS triggers follow
 - `translations(id, segment_id, lang, text, model, latency_ms)`, unique per (segment, language)
 - `transcripts_fts`, `translations_fts`: FTS5 external-content indexes kept in step by triggers
 
@@ -983,9 +1244,11 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
 - `alert_mentions(alert_id, segment_id, severity, terms, spans)`: each utterance's hit, with character spans for highlighting; deleted with the utterance
 - `alert_summaries(alert_id, lang, text, model)`: checked translations of the quote, one row per language, so no language is hard-coded in the schema
 - `alerts.kind` (`keyword` or `llm`) and `alerts.reason` (the LLM's one-line reason), schema 4. A station alert has kind `silence` or `traffic`, Wavescribe's own words as its quote (language `en`), no mentions rows, and "audio is back …" as its reason once it ended
-- `deliveries(id, output_id, event, ref, t, ok, status, error, attempts, ms)`: one row per output request, capped at 10,000 rows (schema 4)
+- `deliveries(id, output_id, event, ref, t, ok, status, error, attempts, ms, delivery, after_restart)`: one row per output request, capped at 10,000 rows (schema 4); `delivery` is an alert's delivery id and `after_restart` says the alert had waited through a restart (schema 8). An alert given up as too old, or dropped from a full queue, is a row too, failed, with the reason
+- `outbox(id, output_id, delivery_id, event, raised_at, attempts, next_at, privacy, first_at)`: one row per alert on its way to an output, until it is delivered, refused for good, older than the output's `alert_max_age_hours`, or its output is removed; at most 2,000 per output. `event` is the JSON as it is sent, `privacy` the classes of radio its words were heard on (NULL: no words), and `first_at` the alert's first mention, which `Store.prune_outbox()` counts a class's days from (schema 8)
 - `segments.privacy` (the class the row was heard under), `alerts.privacy` (the classes of the alert's stations when heard, comma-separated), index `segments_class`, schema 6; at start, older rows take their station's current class if it isn't broadcast
 - `catches(id, station_id, freq_hz, t_start, t_end, mode, band, label, snr_db, peak_db, voice, reason, privacy)`: one row per transmission a watch caught, kept and pruned like text of its class (not written at all where the class keeps no text); its words are the segments of the same station and frequency over the same moments, read with their translations under the same rules (`Store.catches`). `segments.freq_hz` (where radio was heard), schema 7
+- `alerts.checked` (1 the LLM confirmed the match of a rule with `verify`, 0 the match was raised without its answer, NULL otherwise and in rows from before), schema 9
 
 The schema version lives in `PRAGMA user_version`. The database runs in WAL mode, so `wavescribe
 search` can read while `listen` or `serve` writes. Searches read through a second, read-only
@@ -997,7 +1260,7 @@ boundaries, so search works the same in languages written without spaces (Japane
 Thai). It ignores case and accents, and it needs no per-language stemmer, which keeps the store
 language-agnostic. Words shorter than 3 characters can't use a trigram index, so a query
 containing one falls back to `LIKE`. Query text is always quoted, so FTS operators in a query are
-searched as plain text. The index finds each word as a substring, which alone made "eau" find
+searched as plain text. The index finds each word as a substring, which alone makes "eau" find
 "niveau"; `search.py` then keeps the rows where every word starts a word (after a space,
 punctuation or the start), so a word also finds its inflections that add letters at the end
 ("agua" finds "águas"). It folds case and accents as the keyword rules do (`rules/text.py`):
@@ -1016,15 +1279,17 @@ it back to 16 kHz PCM with ffmpeg.
 
 **Retention.** Text, translations and their
 index cost about 5.5 bytes per character (measured on real transcripts), so four talk stations
-with one translation add roughly 11–14 GB a year. Forever would break the bounded-disk rule, so
+with one translation add about 11 GB a year. Forever would break the bounded-disk rule, so
 text is kept for `--text-days` (default 365). Speech can't arrive faster than real time, so an age
-limit is also a hard size limit, with no feedback loop. A byte cap was tried first and dropped:
+limit is also a hard size limit, with no feedback loop. Text has no byte cap:
 FTS5 frees index pages only when it merges segments (even with `secure-delete`, which is on),
 so the file size lags behind deletions and a "delete until under N GB" loop over-deletes. Speech
 audio is kept for `--audio-days` (default 7) and capped at `--audio-max-gb` (default 2 GB), oldest
 first. Both are checked every ten minutes, as utterances arrive and in the background. Settings →
-Storage on the page changes all three while running (saved in `config/ui.toml`): 0 audio days stops
-recording; 0 text days keeps text with no age limit, so watch the disk figure next to it. Alerts are
+Storage and privacy on the page changes all three while running (saved in `config/ui.toml`): 0 audio days stops
+recording; 0 text days keeps text with no age limit, so watch the disk figure next to it. That is
+the opposite of `text_days = 0` in `[radio.policy.<class>]`, which keeps no text at all
+([RADIO.md](RADIO.md), *You decide what is kept*). Alerts are
 kept with their quote (at most one per rule per cooldown, so they stay small). Music is never stored: the gate drops it before ASR.
 
 ## Key decisions (with rationale)
@@ -1034,29 +1299,31 @@ kept with their quote (at most one per rule per cooldown, so they stay small). M
 | Python 3.12 via uv | ML wheels (MLX, onnxruntime, LiteRT, CTranslate2) lag new Pythons | Deps support 3.13+ |
 | An `rtl_sdr` pipe, **never pyrtlsdr** | pyrtlsdr is GPL-3.0 (an import would bind us), and ≥0.4 fails against Homebrew librtlsdr | — |
 | ffmpeg as a subprocess only | The Homebrew build is GPL-3.0-or-later | — |
-| Own channelizer (numpy/scipy), not SDR++ multi-VFO or GNU Radio | SDR++ multi-VFO with audio sinks hangs on macOS (#1702); GNU Radio's Homebrew formula is deprecated | — |
-| An **ASR chain per language** (MODELS.md), with Parakeet-TDT-0.6B-v3 first for European languages | CC-BY-4.0; ~60× real time on Apple Silicon; its training data includes European Portuguese. Whisper large-v3-turbo (MIT, about 100 languages) covers the rest, and other registered models can be put in the chain. | Bake-off results per language |
+| Own channelizer (numpy/scipy) | Every channel of a dongle is cut from its one `rtl_sdr` pipe, in-process | — |
+| An **ASR chain per language** (MODELS.md), with Parakeet-TDT-0.6B-v3 first for European languages | Parakeet is CC-BY-4.0 and ~60× real time on Apple Silicon; Whisper large-v3-turbo (MIT, about 100 languages) covers the rest | Another recogniser measures better on a language |
 | Alerts on **source-language** text | Translation is the slowest and least reliable stage, so alerts mustn't wait for it or depend on it | Never |
-| **Qwen3.5-9B** (4-bit, mlx-lm, GPU) for continuous translation, alerts and secondary languages; **MADLAD-400** (CTranslate2, CPU) as the fallback | MADLAD was the plan because CPU translation would leave the GPU to ASR, but Qwen3.5 measured 2.2× faster and better, and Parakeet keeps the GPU 95% idle anyway. Apache-2.0, 201 / 419 languages. The prompt names languages from CLDR, because bare codes are ambiguous. TranslateGemma is opt-in only (Gemma Terms of Use). | Power measured on battery; a better small model |
+| **Qwen3.5-9B** (4-bit, mlx-lm, GPU) for continuous translation, alerts and secondary languages; **MADLAD-400** (CTranslate2, CPU) as the fallback | Qwen3.5 measured 2.2× faster than MADLAD and better (MEASUREMENTS.md), and Parakeet leaves the GPU 95% idle | Its power draw on battery is too high; a smaller model translates as well |
 | Avoid **Hunyuan-MT, NLLB, SeamlessM4T, MMS** and unlicensed fine-tunes | Their licences exclude the EU, forbid commercial use, or don't exist (LICENSING.md) | — |
-| Silero VAD, then **YAMNet** on each utterance | Silero alone treats singing as speech. inaSpeechSegmenter was the plan, but 0.7.6 no longer runs on current TensorFlow, Keras 3 or NumPy 2 (three separate breakages), and TensorFlow alone is a 1.6 GB install. YAMNet (Apache-2.0) on LiteRT is a 4 MB model and a ~60 MB install, classifies 3 minutes of audio in 0.16 s of one CPU core, and separated songs from talk on Portuguese radio (MODELS.md). Gating whole utterances after the VAD, instead of frames before it, keeps the segmenter unchanged and costs ~2–6 ms per utterance | Lyrics leak too often (the soak test logs every verdict) |
+| Silero VAD, then **YAMNet** on each utterance | Silero alone treats singing as speech; YAMNet (Apache-2.0) on LiteRT is a 4 MB model and costs ~2–6 ms per utterance | Lyrics leak too often (every verdict is logged) |
 | SQLite FTS5 | Zero-ops, offline, searchable | — |
-| **Live streams paced in the source**, not by ffmpeg's `-re` | An HLS stream arrives a whole segment (6–10 s) at a time, and HLS and Icecast servers send 10–20 s at once on connect. Passed on as it came, the page's player dropped most of each burst and utterances shared one time. `StreamSource` reads ffmpeg as fast as it writes and releases 0.512 s chunks at real time: audio that comes late moves the schedule on, and audio held longer than needed (at least 6 s in hand all through a 30 s window, or over 60 s at all) is let go at once, so a burst adds no lasting delay and nothing is dropped. With `-re` the backlog would sit in the socket, where it can't be bounded or logged and a server with a faster clock eventually drops the reader. On the example stations the hold settles at 2–3 s for Icecast and one segment for HLS (`source_pace` logs each let-go) | The delay matters more than smooth listening, or a stream needs more than 6 s of slack |
-| **GPL tools only as separate processes** (ffmpeg's Homebrew build, `rtl_sdr`, `rtl_power`, `rtl_test`) | Keeps the code Apache-2.0. They run as subprocesses over pipes; never link or vendor them. | — |
+| **Live streams paced in the source** | An HLS stream arrives a whole segment (6–10 s) at a time, and HLS and Icecast servers send 10–20 s at once on connect: passed on as it comes, the page's player drops most of each burst and utterances share one time | The delay matters more than smooth listening, or a stream needs more than 6 s of slack |
+| **GPL tools only as separate processes** (ffmpeg's Homebrew build, `rtl_sdr`, `rtl_power`, `rtl_test`) | Keeps the code Apache-2.0 | — |
 | **Alerts as CAP 1.2** (Common Alerting Protocol) events | The standard emergency-alert format, so Wavescribe plugs into alert hubs, dashboards and any other CAP consumer | — |
-| **One announcement per sentence; one alert per incident** | A real bulletin sentence tripped four rules and would have spoken four times. Repeats of a story fold into one alert; only a rise in severity speaks again, an hourly reminder notifies without speaking, and a quiet `cooldown_minutes` ends the incident. A delivery that reached nobody is retried with a growing wait, not at every mention (2026-11-27: 19 announcements of one story in ten minutes while notifications timed out) | The soak shows missed escalations or too much noise |
-| **Confirm before announcing: `min_mentions`, weak topics, `=` terms** | From the soak: the first rules would have spoken 17 false critical alerts a day. A real event is repeated on every bulletin and names places; a passing reference is said once. Tuned with `alerts replay` on 35.6 h of four stations: 0 spoken, ~4 notifications a day, and synthetic emergencies still escalate | A real event is announced late or missed (replay it) |
+| **One announcement per sentence; one alert per incident** | One bulletin sentence can trip several rules, and every repeat of a story would announce it again | Missed escalations or too much noise |
+| **Confirm before announcing: `min_mentions`, weak topics, `=` terms** | A real event is repeated on every bulletin and names places; a passing reference is said once | A real event is announced late or missed (replay it) |
 | **Speak only checked translations, else a fixed phrase** | A translator that answers in the wrong language, or invents content (MADLAD into Ukrainian), must never be read aloud | — |
-| **Page changes in a separate, machine-written `config/ui.toml`** | Rewriting the hand-edited TOML would drop its comments and layout; an overlay keeps both, and a broken change can be skipped without losing the file's station | — |
-| **Network only on a click on this machine, or to destinations the user entered** | Keeps the offline promise while letting the page download models, search catalogues and check streams. LAN viewers can't make the machine reach out | — |
+| **A fixed reply for "can't translate"; a remark is never stored as a translation** | Given garbled recognition, the LLM can write about the text instead, which would read as if the station had said it | A real translation is left out (the flag counts them per reason) |
+| **Page changes in a separate, machine-written `config/ui.toml`** | Rewriting the hand-edited TOML would drop its comments and layout | — |
+| **Network only on a click on this machine, or to destinations the user entered** | Keeps the offline promise while letting the page download models, search catalogues and check streams | — |
 | **The feed is text and metadata only; audio stays where it was recorded** | Broadcast audio is copyrighted, and text is ~1,000× smaller over a constrained uplink | — |
-| **LLM rules batch per station every ~45 s, on source text** | One prompt per batch rather than per utterance keeps the LLM's share of the GPU small (not yet measured on a soak), and the alert path stays independent of translation | Missed or late events in the soak |
-| **Overload is shown and shed, never hidden: urgent work displaces station backlog, translations over 5 minutes late are skipped** | Seen in testing with five translated stations on a loaded machine: the translation queue stayed full of station lines, LLM rule checks were turned away and logged once each, and nothing on the page said so. Displacing the least urgent station entry keeps rule checks and alert translations running whatever the backlog; skipping stale translations stops one slow model from pushing every line later; `behind_s`, `dropped` and `load` say what is happening, counted per station over ten minutes and logged once a minute | Pausing translation while text is behind, if displacement and skipping aren't enough on a soak |
-| **The page is React + TypeScript + Vite, and the built page is committed** | A framework with a build was chosen over keeping plain JS or vendoring Preact + htm, and React because most contributors already know it; at this size its overhead doesn't matter if the transcript list is virtualised. Committing `src/wavescribe/web/dist/` keeps Node off the running machine. The build works offline from `package-lock.json` and a cache, bundles every asset (no CDN or web fonts), and every dependency is in LICENSING.md first. `scripts/commit_checks.py` enforces the built page and the licence entries on every commit | — |
-| **Own NFM/AM demodulators and RDS decoder** (`dsp/`), not rtl_airband and redsea | A dongle opens in one process at a time: rtl_airband would own a whole dongle, while our channels share one `rtl_sdr` pipe with the FM stations. redsea has no Homebrew formula and pulls in liquid-dsp and LGPL libsndfile. Each part is a few hundred lines of numpy/scipy, tested on synthetic IQ; broadcast FM and RDS also on air, NFM and AM not yet | A band needs a demodulator we don't have (digital voice is out of scope) |
-| **`rtl_power` for scans**, as a subprocess | GPL-2.0 like the other rtl tools, already installed with librtlsdr, and fast: the FM band in 3 s, the tuner's whole range in about 30 s | A device without rtl tools (Airspy) |
-| **Privacy classes from the band plan, enforced in the store, feed, outputs and alerts; the user sets what is kept** | Laws on radio that isn't broadcast differ by country, and Wavescribe can't know which apply. The defaults are cautious (private channels live only; airband, marine and amateur text kept a few days; no audio, no words exported); any frequency can be tuned once the user confirms they may receive it, and what is kept is theirs to set and their responsibility (README, RADIO.md). There is no digital decoder and no decryption | A default turns out wrong for most users |
-| **The station list comes from your own scans**, not a downloaded register | National registers and community lists mostly forbid redistribution or derived works (LICENSING.md, *Radio data*); a scan describes what this antenna actually receives | An openly licensed register worth importing |
-| **The background service is a per-user LaunchAgent running serve through `caffeinate -i`** | An agent runs in the user's session, so notifications, `say` and the user's model cache work, and it needs no root; a LaunchDaemon has neither. `caffeinate` with serve as its child holds the idle-sleep assertion exactly as long as serve runs, passes SIGTERM on and returns serve's exit code. The project environment's Python runs directly, not `uv run`, so a restart never syncs or reaches the network | A Mac app (it would register itself as a login item) |
-| **Doctor never opens a receiver and never uses the network** | Opening a dongle disturbs the Wavescribe using it, and the self-check must be safe to run at any time, offline. Dongles are read from the USB registry; models from the caches | — |
+| **LLM rules batch per station every ~45 s, on source text** | One prompt per batch keeps the LLM's share of the GPU small (not measured on a long run) | Missed or late events |
+| **Overload is shown and shed, never hidden: urgent work displaces station backlog, translations over 5 minutes late are skipped** | Displacing the least urgent station entry keeps rule checks and alert translations running whatever the backlog | Displacement and skipping aren't enough |
+| **The page is React + TypeScript + Vite, and the built page is committed** | Most contributors already know React; committing `src/wavescribe/web/dist/` keeps Node off the running machine | — |
+| **Own NFM/AM demodulators and RDS decoder** (`dsp/`) | A dongle opens in one process at a time, so its channels share one `rtl_sdr` pipe with the FM stations | A band needs a demodulator we don't have (digital voice is out of scope) |
+| **`rtl_power` for scans**, as a subprocess | Already installed with librtlsdr, and fast: the FM band in 3 s, the tuner's whole range in about 30 s | A device without rtl tools (Airspy) |
+| **Privacy classes from the band plan, enforced in the store, feed, outputs and alerts; the user sets what is kept** | Laws on radio that isn't broadcast differ by country, and Wavescribe can't know which apply | A default turns out wrong for most users |
+| **The station list comes from your own scans**, not a downloaded register | National registers and community lists mostly forbid redistribution or derived works (LICENSING.md, *Radio data*) | An openly licensed station register exists |
+| **The background service is a per-user LaunchAgent running serve through `caffeinate -i`** | An agent runs in the user's session, so notifications, `say` and the user's model cache work, and it needs no root | — |
+| **Doctor never opens a receiver and never uses the network** | Opening a dongle disturbs the Wavescribe using it, and the self-check must be safe to run at any time, offline | — |
+| **Alerts on their way to an output are kept in the store (the `outbox` table), delivered at least once with a delivery id, and given up after `alert_max_age_hours`** | In the store, an undelivered alert survives a restart: one file, one writer, pruned with the rest | A receiver needs order or exactly-once delivery |
 | Build the glue, reuse components | No existing project covers the use case | A project appears that does |

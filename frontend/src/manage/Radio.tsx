@@ -1,5 +1,5 @@
 // Radio: find what's on the air with an idle receiver, see what was heard here and turn a frequency
-// into a station (Find stations, On the air); what was found, to play (Listen, On the air here); set
+// into a station (Find → On the air); what was found, to play (Listen → On the air here); set
 // up the receivers and the region, and decide what is kept of radio that isn't broadcast (Settings)
 // (src/wavescribe/radio/service.py).
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -9,12 +9,13 @@ import { Icon } from "../components/Icon";
 import { agoWords } from "../lib/time";
 import { ActButton, Advanced, Button, Check, ConfirmButton, Field, Fold, Input, LangChips, Section, Segmented, Select, Switch, Table, Tag, act, cx, toast } from "../components/ui";
 import { type Any, ApiError, docUrl, del, get, knownLangs, listenTo, post, readerLang, refreshPage, useEvery, useLoad } from "./api";
-import { type Band, and, bandLabel, bandLine, bandWords, fmtMhz, labelWords } from "./bands";
+import { type Band, and, bandLabel, bandLine, bandWords, fmtMhz, listeningWords, placeWords, watchListening, watchListensWords } from "./bands";
+import { forgetBandPlan } from "./bandplan";
 import { Caught, WatchBand, useWatchesHere, watchWords } from "./Caught";
 import { talksNowAndThen } from "./catches";
 import { BandCard, DialBar, DialLegend, LiveView, ReceiverChip, ReceiverMarks, ReceiverWords, type RxStatus, heardIn, mhzText, rxStatus } from "./DialView";
-import { type Receiver, bandAt as narrowestAt, bandOfWindow, hears, kindOf, lookAt, lookTune, onDial, onRaster } from "./dial";
-import { Receivers, RxSwitch, UseDongle, makeReceiver, rxName } from "./Receivers";
+import { type Receiver, bandAt as narrowestAt, bandOfWindow, hears, kindOf, lookAt, lookTune, onDial, onRaster, windowWords } from "./dial";
+import { Receivers, RxSwitch, UseDongle, makeReceiver, rxName, watchOf } from "./Receivers";
 import { MODE_HINT } from "./Stations";
 import { addedToast } from "./added";
 import { type AddResult, addOnAir } from "./onair";
@@ -37,6 +38,28 @@ const REGION_SOURCE: Record<string, string> = {
   config: "from the stations file",
   locale: "guessed from this computer's language settings: until you choose, each frequency counts as the strictest kind any region gives it",
 };
+/** Where the region came from, said after it on the pages that list bands. */
+const REGION_FROM: Record<string, string> = {
+  config: ", from the stations file",
+  locale: ", from this Mac's region",
+};
+// Set by a region line's "Change": Settings → Receivers then puts the focus on the region.
+let toRegion = false;
+
+/** The region whose band plan names the bands listed, in one quiet line, and the way to its
+ * setting under Settings → Receivers. */
+export function RegionLine({ v }: { v: { region: string; region_source: string } | null | undefined }) {
+  if (!v?.region) return null;
+  const name = (REGION_NAMES[v.region] || v.region).replace(/^The /, "the ");
+  return (
+    <p className="m-hint rd-region-line">
+      Bands for {name}{REGION_FROM[v.region_source] || ""}.{" "}
+      <a className="rd-link" href="#/settings/receivers" onClick={() => { toRegion = true; }}
+         aria-label="Change the region, under Settings → Receivers">Change</a>
+    </p>
+  );
+}
+
 const CLASS_WORD: Record<string, string> = {
   broadcast: "broadcast",
   amateur: "amateur",
@@ -68,7 +91,7 @@ function policyLine(cls: string, policies: Any): string {
     p.export ? "it may leave this machine" : "it stays on this machine",
   ];
   if (!p.quote_in_alerts) parts.push("alerts don't quote it");
-  return `${what}${cls === "digital" ? " like private radio" : ""}: ${parts.join(", ")}. Settings, Storage and privacy changes this.`;
+  return `${what}${cls === "digital" ? " like private radio" : ""}: ${parts.join(", ")}. Settings → Storage and privacy changes this.`;
 }
 
 /** The nearest channel of the band at `mhz` (its channel list or raster), else `mhz` to the kHz. */
@@ -81,6 +104,10 @@ const bandAt = (bands: Any[], mhz: number): Any | null => narrowestAt(bands as B
 export interface RadioView {
   receivers: Receiver[];
   bands: Band[];
+  /** The region whose band plan applies (the Mac's own where none was chosen), and where it came
+   * from: "page", "config" or "locale". */
+  region: string;
+  region_source: string;
   [field: string]: Any;
 }
 
@@ -126,7 +153,7 @@ const real = (s: Signal) => !s.spur && s.privacy !== "digital";
 
 const loading = (error: string | null) => <p className="m-loading">{error ? `Couldn't load the radio: ${error}` : "Loading…"}</p>;
 
-/** Find stations, On the air: sweep a band, keep a frequency as a station, and what was heard here. */
+/** Find → On the air: sweep a band, keep a frequency as a station, and what was heard here. */
 export function OnTheAir() {
   const { v, error, reload, job, setJob, running } = useRadio();
   const tuner = useTuner("find");
@@ -162,7 +189,7 @@ export function OnTheAir() {
     <>
       {[...new Set(bare.map((w) => w.privacy))].map((c) => CLASSES[c]?.name || c).join(" and ")} radio is shown as it's caught and not kept,
       so what {and(bare.map((w) => watchWords(w, v.bands)))} {bare.length === 1 ? "catches" : "catch"} shows only in Read while it runs.
-      Change what's kept under <a className="rd-link" href="#/settings/storage">Settings, Storage and privacy</a>.
+      Change what's kept under <a className="rd-link" href="#/settings/storage">Settings → Storage and privacy</a>.
     </>
   );
   return (
@@ -181,7 +208,7 @@ export function OnTheAir() {
   );
 }
 
-/** Settings, Receivers: the dongles, set up and tuned, the region whose band plan names what they
+/** Settings → Receivers: the dongles, set up and tuned, the region whose band plan names what they
  * hear, and the signals each makes itself. */
 export function ReceiversPage() {
   const { v, error, job, setJob, running, reload } = useRadio();
@@ -190,8 +217,8 @@ export function ReceiversPage() {
   const held = ((st?.stations || []) as Any[]).filter((s) => s.privacy_region && s.privacy && s.privacy_region !== s.privacy);
   return (
     <>
-      <Receivers onChange={reload} />
-      <Region v={v} reload={async () => { await reload(); await reloadStations(); }} held={held.length} />
+      <Receivers onChange={reload} bands={v.bands} />
+      <Region v={v} reload={async () => { forgetBandPlan(); await reload(); await reloadStations(); }} held={held.length} />
       {v.receivers.length > 0 && (
         <Advanced id="rd-spurs" label="Each receiver's own signals">
           <Spurs v={v} job={job} running={running} onJob={setJob} />
@@ -201,7 +228,7 @@ export function ReceiversPage() {
   );
 }
 
-/** Settings, Storage and privacy: what's kept of each kind of radio. */
+/** Settings → Storage and privacy: what's kept of each kind of radio. */
 export function RadioKept() {
   const { v, error, reload } = useRadio();
   if (!v) return loading(error);
@@ -300,12 +327,20 @@ function Finder({ v, job, running, onJob, onAdd, reload, tuner, watches, want, o
   const rxs: RxStatus[] = v.receivers.map((r: Any) => {
     const s = rxStatus(r, tuner.receivers.find((l) => l.id === r.id), scanJob);
     const w = watchOn(r.id);
-    const t = w && s.state === "stations" ? { ...s, words: `watching ${watchWords(w, v.bands)}` } : s;
+    // A watch hears its channels, not where the receiver is tuned: its window is those, drawn and
+    // said, and the tuning is left to Settings → Receivers.
+    const heard = w && s.state === "stations" ? watchListening(w.watch, v.bands) : null;
+    const t = w && s.state === "stations"
+      ? { ...s, ...(heard ? { lo: heard.lo, hi: heard.hi, on: listeningWords(heard) } : {}), words: `watching ${watchListensWords(w.watch, v.bands)}`, watch: w.id }
+      : s;
     // Its stations it doesn't hear where it is tuned now are counted here, and named with what
     // fixes it on their band's card.
     const lost = unheard.filter((x) => x.rx.id === r.id);
     return lost.length ? { ...t, words: `${t.words}; ${lost.length === 1 ? lost[0].s.name : `${lost.length} of its stations`} can't run where it is tuned now` } : t;
   });
+  // The receiver chosen, whose window is said in MHz and drawn to scale in the band's card: not
+  // while it sweeps or watches, when its window on the dial is the sweep or the channels.
+  const sized = rxs.find((r) => r.id === device && r.state !== "scanning" && !r.on);
   const me = rxs.find((r) => r.id === device);
   const [moving, setMoving] = useState<{ id: string; mhz: number; mode: string | null; play: boolean } | null>(null);
   const question = useRef<HTMLDivElement>(null);
@@ -512,7 +547,7 @@ function Finder({ v, job, running, onJob, onAdd, reload, tuner, watches, want, o
                  <p className="dl-outside">
                    Outside the bands:
                    {rxs.filter((r) => !bandOfWindow(v.bands, r.lo, r.hi)).map((r) => (
-                     <span key={r.id}><ReceiverChip r={r} chosen={r.id === device} onChoose={setDevice} /> {mhzText((r.lo + r.hi) / 2)}</span>
+                     <span key={r.id}><ReceiverChip r={r} chosen={r.id === device} onChoose={setDevice} /> {r.on ?? mhzText((r.lo + r.hi) / 2)}</span>
                    ))}
                  </p>
                )}
@@ -531,9 +566,16 @@ function Finder({ v, job, running, onJob, onAdd, reload, tuner, watches, want, o
                                 }} />
                )} />
       <DialLegend />
+      <RegionLine v={v} />
       {rxs.length > 0 && <ReceiverWords rxs={rxs} />}
+      {sized && (
+        <p className="m-hint dl-rx-width">
+          {windowWords(rxName(sized.id), sized.span, v.bands, bandLabel)}.<span className="dl-drag"> Drag its letter along the dial to move it.</span>
+        </p>
+      )}
       {onTheDial && chosen ? (
-        <BandCard band={chosen} kept={policyLine(chosen.privacy, v.policies)} policies={v.policies} heard={heardIn(v.heard, chosen).length}>
+        <BandCard band={chosen} kept={policyLine(chosen.privacy, v.policies)} policies={v.policies} heard={heardIn(v.heard, chosen).length}
+                  rx={sized && { name: rxName(sized.id), span: sized.span }}>
           {actions}
         </BandCard>
       ) : (
@@ -658,8 +700,22 @@ function BandView({ v, band, me, live, tuner, still, sweeping, rows, onAdd, onLi
 }
 
 /** `held`: radio stations the region change would make less strict, waiting for the operator's
- * word in Settings, Stations, where each station is managed. */
+ * word in Settings → Stations, where each station is managed. */
 function Region({ v, reload, held }: { v: Any; reload: () => Promise<void>; held: number }) {
+  useEffect(() => {
+    if (!toRegion) return;
+    toRegion = false;
+    const el = document.getElementById("rd-region");
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    // The receivers above load on their own and push it down: it stays in view while they do.
+    const centre = () => { if (document.activeElement === el) el.scrollIntoView({ block: "center" }); };
+    centre();
+    const grows = new ResizeObserver(centre);
+    for (const part of el.closest("main")?.children ?? [document.body]) grows.observe(part);
+    const done = setTimeout(() => grows.disconnect(), 2000);
+    return () => { clearTimeout(done); grows.disconnect(); };
+  }, []);
   return (
     <Section id="rd-region-h" title="Your region"
              description="Decides which band plan names each frequency and what kind of radio it counts as, so what is kept of it and whether it asks first.">
@@ -674,7 +730,7 @@ function Region({ v, reload, held }: { v: Any; reload: () => Promise<void>; held
         <div className="m-note" role="status">
           <p>
             {held === 1 ? "One radio station keeps its" : `${held} radio stations keep their`} earlier, stricter kind of radio
-            until you confirm the change under <a className="rd-link" href="#/settings/stations">Settings, Stations</a>.
+            until you confirm the change under <a className="rd-link" href="#/settings/stations">Settings → Stations</a>.
           </p>
         </div>
       )}
@@ -684,8 +740,9 @@ function Region({ v, reload, held }: { v: Any; reload: () => Promise<void>; held
 
 function ScanProgress({ job, bands }: { job: Any; bands: Band[] }) {
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-  // A band scanned is called as the page calls it; a range is said as the server says it.
-  const what = labelWords({ band: job.band, label: job.what }, bands);
+  // A band scanned (the job names its band) is called as the page calls it; a range is said as
+  // the server says it.
+  const what = placeWords({ band: job.band, channel: null, label: job.what }, bands);
   let text: string;
   switch (job.phase) {
     case "starting": text = "Starting…"; break;
@@ -719,8 +776,8 @@ function NothingHeard({ v, result, onTry }: { v: Any; result: Any; onTry: (devic
       <p>
         {result.phase === "error"
           ? <>{who} couldn't scan: {result.error}.</>
-          : <>{who} heard nothing {result.what ? `on ${labelWords({ band: result.band, label: result.what }, v.bands)}` : "in its last scan"}. Is its antenna connected?</>}
-        {choices ? " Try another receiver:" : " Check the antenna and its cable, or raise the gain under Settings, Receivers."}
+          : <>{who} heard nothing {result.what ? `on ${placeWords({ band: result.band, channel: null, label: result.what }, v.bands)}` : "in its last scan"}. Is its antenna connected?</>}
+        {choices ? " Try another receiver:" : " Check the antenna and its cable, or raise the gain under Settings → Receivers."}
       </p>
       {choices && (
         <div className="m-actions">
@@ -743,8 +800,10 @@ function NothingHeard({ v, result, onTry }: { v: Any; result: Any; onTry: (devic
 
 /** One signal a scan found, as far as this page decides on it; its other fields pass through. */
 interface Signal {
-  /** The band plan's id of its band, and what it is in the plan's words (labelWords). */
+  /** The band plan's id of its band, its number in the band's channel list, and what it is in
+   * the plan's words (placeWords). */
   band?: string | null;
+  channel?: number | null;
   label?: string | null;
   spur?: boolean;
   /** Set with `spur` on a narrow line at a multiple of 2.4 MHz: another receiver's clock. */
@@ -771,7 +830,7 @@ function SignalRow({ s, bands, station, onAdd, common, onListen = listenTo }: {
 }) {
   const rds = s.rds || {};
   const name = s.user_name || rds.ps || "";
-  const what = [s.label !== common && (labelWords(s, bands) || "Unlisted"), rds.pty && rds.pty_name].filter(Boolean).join(" · ");
+  const what = [s.label !== common && (placeWords(s, bands) || "Unlisted"), rds.pty && rds.pty_name].filter(Boolean).join(" · ");
   const clock = s.spur && s.clock_hz != null;
   return (
     <tr>
@@ -1019,7 +1078,9 @@ function AddFromAir({ v, pre, tuner, onDone }: { v: RadioView; pre: Any; tuner: 
                       options={v.receivers.map((r) => {
                         const by = tuner.receivers.find((l) => l.id === r.id);
                         const doing = by?.open ? ["tuned by hand"] : (by?.holders || []);
-                        return [r.id, `${rxName(r.id)} · ${tunedNow(r).center_mhz.toFixed(2)} MHz${doing.length ? ` · ${doing.join(", ")}` : ""}`];
+                        const w = by?.open ? null : watchOf(r);
+                        return [r.id, w != null ? `${rxName(r.id)} · watching ${watchListensWords(w, v.bands)}`
+                          : `${rxName(r.id)} · ${tunedNow(r).center_mhz.toFixed(2)} MHz${doing.length ? ` · ${doing.join(", ")}` : ""}`];
                       })} />
             </Field>
           )}
@@ -1070,7 +1131,7 @@ const byInterest = (a: Any, b: Any) =>
 
 const FIRST_ROWS = 12;
 
-/** Listen, On the air here: what scans found from this place, broadcast first, each one press from
+/** Listen → On the air here: what scans found from this place, broadcast first, each one press from
  * playing through a receiver (the tuner below). Before the first scan, that scan in one press; with
  * no receiver yet, a plugged-in dongle put to use for it. */
 export function OnAirHere({ radio, playingMhz, onPlay, onStop, onReceiver }: {
@@ -1113,7 +1174,7 @@ export function OnAirHere({ radio, playingMhz, onPlay, onStop, onReceiver }: {
               const playing = playingMhz != null && Math.abs(playingMhz - e.mhz) < 0.003;
               const f = fmtMhz(e.mhz, e.mode);
               const name = e.user_name || e.name;
-              const label = labelWords(e, v.bands) || "Unlisted";
+              const label = placeWords(e, v.bands) || "Unlisted";
               const kind = e.privacy !== "broadcast" && (CLASS_WORD[e.privacy] || e.privacy);
               return (
                 <li key={e.freq_hz} className={cx("ls-row", playing && "is-playing")}>
@@ -1139,12 +1200,12 @@ export function OnAirHere({ radio, playingMhz, onPlay, onStop, onReceiver }: {
             {heard.length > shown.length && (
               <><button type="button" className="rd-link" onClick={() => setAll(true)}>Show all {heard.length}</button>. </>
             )}
-            Other bands, and adding any of these as a station, under <a className="rd-link" href="#/add/air">Find, On the air</a>.
+            Other bands, and adding any of these as a station, under <a className="rd-link" href="#/add/air">Find → On the air</a>.
           </p>
         </>
       ) : v.heard.length ? (
         <p className="m-line">
-          Everything found here so far is under My stations. <a className="rd-link" href="#/add/air">Find, On the air</a> scans
+          Everything found here so far is under My stations. <a className="rd-link" href="#/add/air">Find → On the air</a> scans
           other bands.
         </p>
       ) : (
@@ -1202,7 +1263,7 @@ function Heard({ v, onAdd, reload }: { v: Any; onAdd: (t: Any) => void; reload: 
               )}
             </td>
             <td>
-              <span className="rd-what">{[labelWords(e, v.bands) || "Unlisted", e.rds?.pty && e.rds?.pty_name].filter(Boolean).join(" · ")}</span>
+              <span className="rd-what">{[placeWords(e, v.bands) || "Unlisted", e.rds?.pty && e.rds?.pty_name].filter(Boolean).join(" · ")}</span>
               {e.privacy !== "broadcast" && <Tag tone="muted">{CLASS_WORD[e.privacy] || e.privacy}</Tag>}
               {bandLine(e.band) && <span className="rd-sub">{bandLine(e.band)}</span>}
             </td>

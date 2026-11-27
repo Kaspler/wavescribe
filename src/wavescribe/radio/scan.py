@@ -32,6 +32,7 @@ from typing import Any
 import numpy as np
 from scipy.ndimage import percentile_filter, uniform_filter1d
 
+from wavescribe.invocation import typed
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
     TUNER_RANGE_HZ,
@@ -178,7 +179,7 @@ def fit_range(start_hz: float, stop_hz: float) -> tuple[int, int, str]:
     asked, not a clamped one, which could read "24 to 1.611 MHz"."""
     lo, hi = SWEEP_LIMITS_HZ
     asked = f"{_mhz(start_hz)} to {_mhz(stop_hz)} MHz"
-    below = f"below {_mhz(lo)} MHz isn't supported yet"
+    below = f"below {_mhz(lo)} MHz isn't received"
     above = f"above {_mhz(hi)} MHz is out of the tuner's reach"
     if start_hz >= stop_hz:
         raise ScanError(f"scan {asked}: give the lower frequency first")
@@ -880,7 +881,7 @@ def band_range(band_id: str, region: str) -> tuple[int, int]:
     b = region_band(band_id, region)
     if b is None:
         raise ScanError(
-            f"no band {band_id!r} in {region_text(region)}: `wavescribe radio bands` lists those "
+            f"no band {band_id!r} in {region_text(region)}: `{typed('radio bands')}` lists those "
             'there, and [radio] region in the stations file (e.g. region = "2") or the page\'s '
             "Radio tab sets the region"
         )

@@ -3,17 +3,20 @@
 // alerts; "Keep as a station" makes it one (radio/live.py).
 import { useEffect, useRef, useState } from "react";
 import { S } from "../lib/live";
-import { ActButton, Button, Field, Input, Lamp, Section, Segmented, Select, Table, act, cx, toast } from "../components/ui";
+import { overloadOf } from "../lib/overload";
+import { OverloadNote } from "../components/Overload";
+import { ActButton, Button, Field, Input, Lamp, Section, Segmented, Select, Table, Tag, act, cx, toast } from "../components/ui";
 import { ApiError, type Any, HANDOFF, del, knownLangs, post, refreshPage } from "./api";
 import { addedToast } from "./added";
-import { and, bandLabel, fmtMhz } from "./bands";
+import { and, bandLabel, bandLine, bandWords, fmtMhz, kindWords } from "./bands";
 import { type LiveReceiver, bandAt, hears, usable } from "./dial";
-import { OnAirHere, Responsibility, useRadio } from "./Radio";
+import { OnAirHere, RegionLine, Responsibility, useRadio } from "./Radio";
 import { RxSwitch, rxName } from "./Receivers";
-import { Scope, snap } from "./Scope";
+import { Scope } from "./Scope";
 import { SpokenField } from "./SpokenField";
 import { spokenFields, spokenLang, stationsOnAir } from "./spokenLang";
-import { Ask, TuneControls, TunedHead, type Tuner, remember, useLivePoll, useSteps, useTuner } from "./tuner";
+import { Ask, TuneControls, TunedHead, type Tuner, TuningKeys, remember, useLivePoll, useSteps, useTuner, useTuningKeys } from "./tuner";
+import { snap } from "./tuning";
 
 const ZOOMS = [
   { value: "full", label: "Whole band" },
@@ -36,7 +39,7 @@ function raster(lo: number, hi: number, stepKhz: number, band: Any | null): numb
 
 // -- the tab ---------------------------------------------------------------------------------
 
-/** A frequency handed over from Find, On the air (`listenTo`), read once. */
+/** A frequency handed over from Find → On the air (`listenTo`), read once. */
 function handedOver(): Any | null {
   try {
     const hand = JSON.parse(sessionStorage.getItem(HANDOFF) || "null");
@@ -113,19 +116,29 @@ function Start({ receivers, dev, onRx, tune }: { receivers: Any[]; dev: string; 
   );
 }
 
-/** The bands where you are, one press to the start of each: before listening and while. */
+/** The bands where you are, one press to the start of each: before listening and while. Each
+ * says what is heard there, the kind of radio it is, and whether it asks first. */
 function BandChips({ radio, onBand }: { radio: Any; onBand: (mhz: number, mode: string) => unknown }) {
   const bands: Any[] = (radio?.bands || []).filter((b: Any) => b.mode && b.tunable && b.privacy !== "digital");
   if (!bands.length) return null;
   return (
     <Section id="lv-bands" title="Bands where you are" description="Start at a band, then seek or scan through it.">
-      <div className="lv-chips">
+      <ul className="lv-bands">
         {bands.map((b) => (
-          <Button key={b.id} size="sm" variant="secondary" onClick={() => onBand(b.channels_mhz?.[0] ?? +(b.mode === "wfm" ? b.start_mhz + 0.1 : b.start_mhz).toFixed(5), b.mode)}>
-            {bandLabel(b)}
-          </Button>
+          <li key={b.id}>
+            <button type="button" className="lv-band"
+                    onClick={() => onBand(b.channels_mhz?.[0] ?? +(b.mode === "wfm" ? b.start_mhz + 0.1 : b.start_mhz).toFixed(5), b.mode)}>
+              <span className="lv-band-top">
+                <strong>{bandLabel(b)}</strong>
+                <span className="lv-band-kind">{kindWords(b.privacy)}</span>
+                {radio.policies?.[b.privacy]?.needs_ack && <Tag tone="muted">asks first</Tag>}
+              </span>
+              <span className="lv-band-line">{bandLine(b.id) || bandWords(b).what}</span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
+      <RegionLine v={radio} />
     </Section>
   );
 }
@@ -160,17 +173,23 @@ function Tuned({ t, radio, ids, onRx, play, onKept }: TunedProps) {
   useLivePoll(t, view);
 
   const steps = useSteps(t, view);
+  useTuningKeys(steps);
   const markers: Any[] = (radio?.receivers || []).find((r: Any) => r.id === dev)?.stations || [];
   const isNarrow = st.mode !== "wfm";
+  // A transmitter close by, as the server says it, while it lasts and 10 minutes after; lighter
+  // clipping than it reports keeps the page's own line.
+  const ovl = overloadOf(st.overload);
   return (
     <>
       <Section id="lv-tuned" title="Tune by hand" actions={<Button icon="stop" onClick={close}>Stop listening</Button>}>
         <RxSwitch ids={ids} value={dev} onChange={onRx}
                   note={st.holders?.length ? `Shared with ${st.holders.join(", ")}: a frequency outside its band, or another gain, needs it to itself.` : null} />
         <TunedHead t={t} steps={steps} />
+        <TuningKeys steps={steps} />
+        {ovl && <OverloadNote o={ovl} />}
         <TuneControls t={t} steps={steps} play={play} />
         {blocked && <p className="m-trouble">The browser held the sound back: press Play.</p>}
-        {st.clipped > 0.001 && <p className="m-trouble">The receiver is overloaded (its converter clips): lower the gain.</p>}
+        {!ovl && st.clipped > 0.001 && <p className="m-trouble">The receiver is overloaded (its converter clips): lower the gain.</p>}
         {!st.connected && (st.error || st.reconnects > 0) && (
           <p className="m-trouble">{st.error ? `Receiver ${rxName(dev)} stopped: ${st.error}. Tune again to restart it.` : `Receiver ${rxName(dev)} has stopped sending: reconnecting…`}</p>
         )}
@@ -179,7 +198,7 @@ function Tuned({ t, radio, ids, onRx, play, onKept }: TunedProps) {
                channelKhz={st.channel_khz} stepKhz={steps.stepKhz} band={band} markers={markers} onTune={steps.to} onStep={steps.step} />
         <div className="lv-under">
           <Segmented label="Zoom" value={zoom} onChange={setZoom} options={[...ZOOMS]} />
-          <span className="m-hint">Click to tune, scroll or use the arrow keys to step. Receiver {rxName(dev)} hears {steps.heard[0].toFixed(2)} to {steps.heard[1].toFixed(2)} MHz.</span>
+          <span className="m-hint">Click to tune, scroll to step. Receiver {rxName(dev)} hears {steps.heard[0].toFixed(2)} to {steps.heard[1].toFixed(2)} MHz.</span>
         </div>
         {st.paused?.length > 0 && (
           <p className="m-hint">

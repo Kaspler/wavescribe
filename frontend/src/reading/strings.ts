@@ -1,5 +1,36 @@
 // Everything the reading view says, in one place, so the reader's language can be added
 // as a translation of this table rather than a change to every component.
+/** "A", "A and B", "A, B and C". */
+const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] ?? "");
+/** ", about 1.5 GB", ", a few megabytes", or nothing while the size isn't known. */
+const about = (gb: number | null) => (gb == null ? "" : gb >= 0.1 ? `, about ${gb.toFixed(1)} GB` : ", a few megabytes");
+/** What the model's work ahead of a summary is, by its kind (pipeline.work_kind). */
+const WORK: Record<string, string> = {
+  translation: "live translation",
+  alert: "alerts",
+  check: "checks of alert matches",
+  rules: "alert rules",
+  question: "questions",
+  digest: "another summary",
+  model: "a model loading",
+  other: "other work",
+};
+/** "40 s", "2 min": about how long, for a wait that is only a guess. */
+const roughly = (s: number) => (s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`);
+/** A command as it is typed in this install (/api/state's `invocation`): "uv run wavescribe" in a
+ * Wavescribe folder, "wavescribe" where it is installed as a package; a server that doesn't say
+ * runs from a folder. */
+const typed = (invocation: string | null | undefined, rest: string) =>
+  `${(typeof invocation === "string" && invocation.trim()) || "uv run wavescribe"} ${rest}`;
+/** Why a line has no translation, by the reason its flag gives (T.noTranslationWhy). */
+const NO_TRANSLATION: Record<string, string> = {
+  declined: "No translation: the model couldn't translate this line.",
+  remark: "No translation: the model couldn't translate this line.",
+  too_long: "No translation: the model's reply was far longer than the line, so it was left out.",
+  empty: "No translation: the model's reply was empty.",
+  failed: "No translation: translating this line failed.",
+};
+
 export const T = {
   search: "Search or ask",
   searchHint: "Search everything heard, or ask a question about it",
@@ -23,6 +54,13 @@ export const T = {
   alertsNone: "Nothing serious in the last 12 hours.",
   alertsOnlyLow: (n: number) => `Nothing serious in the last 12 hours; ${n} low ${n === 1 ? "alert is" : "alerts are"} under All.`,
   alertsNoneAtAll: "No alerts yet.",
+  // None of the stations being written down is in a language the topic rules have a word list
+  // for (rulesNote.ts). `lists`: the languages that have one, if any.
+  alertsNoWordList: (langs: string[], lists: string[]) =>
+    `The rules that listen for topics can't match on the stations running now: they need a word list in the station's language, and there is none for ${T.oneOf(langs)}` +
+    `${lists.length ? ` (only for ${and(lists)})` : ""}.`,
+  alertsAnyLanguage: "Two kinds of rule work in any language: one with your own words, and one that describes in plain language what to listen for.",
+  alertsAddUnder: "Add one under",
   notTranslated: (lang: string) => `${lang}, not translated`,
   wordsStayThere: "The words stay on the Wavescribe machine.",
   mentions: (n: number) => `${n} mentions`,
@@ -33,6 +71,10 @@ export const T = {
   lineGone: "That line is no longer kept: the transcript shows what is.",
   original: "Original",
   notDelivered: "not delivered",
+  // An alert whose rule asks the LLM to check a match, raised without its answer: why is in the
+  // alert's reason, in the server's words; this is said when it gives none.
+  notChecked: "not checked",
+  notCheckedWhy: "The model that checks this rule's matches didn't answer in time, so it was raised without that check.",
   partlyDelivered: "partly delivered",
   listen: "Listen",
   stopListening: "Stop listening",
@@ -43,18 +85,39 @@ export const T = {
   live: "Live",
   backToLive: "Back to live",
   waiting: "Waiting for speech…",
+  // The foot of a column while no new line is coming (colNote.ts): what is happening, since when.
+  colMusic: (since: string) => `Music is playing, and music is skipped. No speech since ${since}; the text goes on when speech does.`,
+  colQuiet: (since: string) => `No speech since ${since}: silence, or music without a voice. The text goes on when speech does.`,
+  colUnwritten: (since: string) => `Nothing written down since ${since}. Singing, jingles and sound that isn't clear speech are left out; the text goes on when speech does.`,
+  colConnecting: "Connecting to the station…",
+  colDown: {
+    stream: "This station's stream can't be reached.",
+    receiver: "This station's receiver isn't answering.",
+    remote: "The Wavescribe this station comes from can't be reached.",
+  },
+  colKeepsTrying: "Wavescribe keeps trying.",
+  colNothingSince: (since: string) => `Nothing has been heard from it since ${since}.`,
+  details: "Details",
   listenOnly: "Listen only: this station isn't written down. Turn transcription on in Settings.",
   noText: "no text yet",
   noTextYet: "No text yet: this station plays now, and is written down once its speech model is downloaded.",
   getModels: "Get the models",
   firstRunTitle: "No text yet: Wavescribe needs its speech models",
   firstRunBody: (gb: number | null) =>
-    `They are downloaded once${gb == null ? "" : gb >= 0.1 ? `, about ${gb.toFixed(1)} GB` : ", a few megabytes"}; ` +
+    `They are downloaded once${about(gb)}; ` +
     "after that everything runs on this Mac without the internet. Meanwhile every station plays " +
     "under Listen.",
+  // Only some stations wait: they are named (counted past three), with the model they wait for.
+  firstRunSome: (names: string[]) => `No text yet for ${names.length > 3 ? `${names.length} stations` : and(names)}`,
+  speechModelFor: (langs: string[], id: string) => `the speech model for ${and(langs)} (${id})`,
+  firstRunSomeBody: (waiting: number, models: string[], gb: number | null, ready: number) =>
+    `${waiting === 1 ? "It waits" : "They wait"} for ${models.length ? and(models) : waiting === 1 ? "its speech model" : "their speech models"}` +
+    `, downloaded once${about(gb)}; meanwhile ${waiting === 1 ? "it plays" : "they play"} under Listen. ` +
+    `The other ${ready === 1 ? "station is" : `${ready} stations are`} ready.`,
   stationOff: "This station is stopped.",
   start: "Start",
   startStation: (name: string) => `Start ${name}`,
+  switchOn: "Switch it on",
   startAndListenHint: "Plays it without writing it down; Start writes it down",
   playingOnly: "playing only; Start to write it down",
   startWriting: (name: string) => `Start writing down ${name}`,
@@ -69,7 +132,17 @@ export const T = {
   stopStationConfirm: "Stop it for everyone",
   translating: "translating",
   inaudible: "inaudible",
-  saidIn: (lang: string) => `said in ${lang}`,
+  // A line the speech model wrote in another language than the station's. The page can't tell
+  // a guest speaking that language from the model slipping into it, so the words are true of both.
+  heardAs: (lang: string) => `heard as ${lang}`,
+  heardAsWhy: (lang: string, station: string | null) =>
+    `Speech recognition wrote this in ${lang}, not ${station ?? "the station's language"}. Either ${lang} was spoken here (a guest, a clip, a song), or it misheard, and these words may be wrong.`,
+  // A line whose translation into the reader's language was left out (lib/lang's leftOut): the
+  // model said it can't translate it or wrote about it instead, or its reply was far too long or
+  // empty, or translating failed. The line keeps its words as heard.
+  noTranslation: "no translation",
+  noTranslationWhy: (why: string, lang: string) =>
+    `${NO_TRANSLATION[why] ?? "No translation."} These are the words as heard, in ${lang}.`,
   thinking: "Thinking… usually under a minute",
   thinkingHere: "Thinking… usually under a minute on this Mac",
   lastText: (ago: string) => `last text ${ago} ago`,
@@ -92,7 +165,7 @@ export const T = {
   alertsCanFail: "Alerts can be missed or wrong. For anything that matters, follow official warnings.",
   byMachine: "Transcripts and translations are made by machine and can be wrong. Wavescribe is not a safety system and comes without warranty.",
   alertRulesHint: "Alerts come from the rules under",
-  alertRules: "Settings, Alerts",
+  alertRules: "Settings → Alerts",
   connecting: "Connecting…",
   connected: "Live",
   behindBy: (min: number | null) => (min ? `Behind by ${min} min` : "Behind"),
@@ -115,7 +188,7 @@ export const T = {
   // on the Wavescribe machine, so the command comes first.
   tokenBody: {
     ask: "Ask its owner for a read token. They make one on the Wavescribe machine with",
-    command: "wavescribe token make",
+    command: (invocation?: string | null) => typed(invocation, "token make"),
     or: "(or under Settings → Connections when it isn't behind a proxy). This browser keeps the token, so it is asked for once.",
   },
   tokenLabel: "Read token",
@@ -137,4 +210,102 @@ export const T = {
   noStationsReader: "No station is running right now.",
   chooseStation: "Choose a station in the list to read it.",
   shortcuts: "Keyboard shortcuts",
+  // Summaries: the server's "digest". Its own sentences (the notice, why there are no points,
+  // why it failed) are shown as it gives them.
+  summary: "Summary",
+  summaryHint: "Summary: a few points from what was said while you weren't reading",
+  summaryOf: (name: string) => `Summary of ${name}`,
+  summaryWhat: "A few points from what was said, each with the lines it rests on. Up to a minute on the translation model; live translation goes first.",
+  // Of every running station in the reader's list: by name while they are few, else counted.
+  summaryFor: (names: string[], of: number) => {
+    const few = and(names);
+    if (names.length === of) return of > 4 ? `Of all ${of} running stations` : `Of ${few}`;
+    return names.length > 4 ? `Of ${names.length} of the ${of} running stations` : `Of ${few} (${names.length} of the ${of} running)`;
+  },
+  summaryNone: "No station is chosen: choose at least one.",
+  summaryNoStation: "No station is running, so there is nothing to summarise.",
+  chooseStations: "Choose stations",
+  summaryStations: "Stations to summarise",
+  summaryStationsWhat: "Every running station in your list is covered, whether or not its column is on screen. A station left out here stays out until this page is loaded again.",
+  summaryCovers: (names: string[]) => `Covers ${and(names)}`,
+  summaryCoversCount: (n: number) => `Covers ${n} stations`,
+  summaryOutOf: (n: number, of: number) => `${n} of the ${of} running`,
+  summaryWindow: "What to summarise",
+  lastMinutes: (n: number) => (n === 60 ? "The last hour" : `The last ${n} minutes`),
+  sinceLooked: "Since you last looked",
+  sinceLookedAt: (t: string) => `Since you last looked, ${t}`,
+  sinceLookedWhat: "When this browser last showed Wavescribe",
+  sinceTime: "Since",
+  sinceLabel: (t: string) => `Since ${t}`,
+  untilTime: "until",
+  untilHint: "Leave “until” empty for up to now.",
+  betweenLabel: (from: string, to: string) => `From ${from} to ${to}`,
+  lastNight: "Last night",
+  lastNightLabel: (from: string, to: string) => `Last night, ${from}–${to}`,
+  summarise: "Summarise",
+  windowSoon: "That is less than a minute ago.",
+  windowLater: "That end is still to come: leave “until” empty for up to now.",
+  windowFar: (hours: number, here: boolean) => `A summary goes back ${hours} hours at most${here ? "" : " from another device"}.`,
+  oneAtATime: "One summary at a time: cancel this one to ask for another.",
+  lastSummary: (what: string, at: string) => `${what}, asked at ${at}`,
+  writing: "Writing the summary…",
+  writingCost: "Live translation goes first, so it can take a few minutes.",
+  // Where a summary being made stands (digest.ts, waitOf), in place of "Writing the summary…".
+  summaryInLine: (behind: number) =>
+    behind > 0 ? `Waiting for its turn, behind ${behind} other ${behind === 1 ? "summary" : "summaries"}` : "Waiting for its turn",
+  summaryBehind: (what: string[], turnIn: number | null) =>
+    `${what.length ? `Waiting behind ${and(what.map((k) => WORK[k] || k.replace(/_/g, " ")))}` : "Waiting for the model"}` +
+    `${turnIn ? `; its turn within about ${roughly(turnIn)}` : ""}`,
+  summaryPart: (call: number, calls: number) => `Writing: part ${call} of ${calls}`,
+  cancel: "Cancel",
+  show: "Show",
+  cancelling: "Cancelling…",
+  cancelled: {
+    stopped: "Cancelled. Wavescribe stopped making it, and the model's time goes back to live translation.",
+    unreached: "Stopped waiting: Wavescribe couldn't be reached to cancel it.",
+  },
+  cancelledLate: "It was already written when the cancel reached Wavescribe, so here it is.",
+  closeSummary: "Close the summary",
+  summaryOff: (why: string) => `Summaries aren't available: ${why}.`,
+  summaryOffWhat: {
+    no_llm_here: "Summaries are written by the translation model: download it in Settings.",
+    no_llm: "Whoever runs this Wavescribe can download the translation model it needs.",
+    no_store_here: "Summaries are made from what Wavescribe keeps: start it without --no-store.",
+    no_store: "Whoever runs this Wavescribe can start it so that it keeps what it hears.",
+    remote_off: "Whoever runs this Wavescribe can allow it.",
+  },
+  languagesAndModels: "Languages and models",
+  notRead: (list: string) => `Not read: ${list}.`,
+  from: "From",
+  lineAt: (who: string, t: string) => `${who}, ${t}: show in the transcript`,
+  linesItRests: (n: number) => `The ${n} line${n === 1 ? "" : "s"} it rests on`,
+  alertsInWindow: "Alerts announced in this time",
+  took: (s: number) => `Took ${s} s`,
+  tryAgain: "Try again",
+  tryAgainAt: (t: string) => `Try again at ${t}`,
+  cantReach: "Couldn't reach Wavescribe: is it still running?",
+  answerUnreadable: "The answer couldn't be read.",
+  summaryReady: (n: number) => `Summary ready: ${n} point${n === 1 ? "" : "s"}.`,
+  readAloudWhenReady: "Read it aloud on this Mac when it's ready",
+  readAloud: "Read it aloud",
+  readAloudAgain: "Read it aloud again",
+  readAloudTitle: "Read it aloud on this Mac",
+  stopReading: "Stop",
+  stopReadingTitle: "Stop reading it aloud",
+  aloudStarting: "Asking this Mac to read it aloud…",
+  readingAloud: (s: number) => `Being read aloud on this Mac, about ${s} s. An alert's voice goes first and cuts it short.`,
+  readAloudAt: (t: string) => `Reading it aloud began on this Mac at ${t}.`,
+  readAloudCut: (t: string) => `Cut short: an alert was read aloud, ending at ${t}.`,
+  aloudStopping: "Stopping…",
+  aloudStopped: (t: string) => `Stopped reading it aloud at ${t}.`,
+  aloudOtherStopped: "The other summary stopped, so this one can be read now.",
+  aloudEnded: "Reading it aloud had already ended.",
+  aloudGone: "No longer available to read aloud: ask for the summary again.",
+  aloudSpeaking: "Another summary is being read aloud on this Mac.",
+  aloudNoVoice: (lang: string) => `No voice reads ${lang} on this Mac yet: give it one under Voices for spoken alerts, in`,
+  notReadAloud: (why: string) => `Not read aloud. ${why}`,
+  summaryOfThis: "Summary of this station…",
+  nowAsk: "What are they talking about now?",
+  nowWorking: "Reading the last few minutes…",
+  nowClose: "Put this away",
 };

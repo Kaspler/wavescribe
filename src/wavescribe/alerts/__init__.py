@@ -6,7 +6,8 @@ Translation is only for the people reading or hearing the alert: delivery asks f
 the station backlog and waits at most ``translation_wait_s``, then goes out with whatever it has.
 A translation that comes back in the wrong language is discarded, and a spoken alert without a
 checked translation says the language's fixed fallback phrase instead, so nothing invented is
-ever spoken and no alert is silent.
+ever spoken and a voice always has words to say (one that isn't installed speaks nothing: its
+action fails, and the delivery is marked partial or failed).
 
 Alert fatigue: an alert is one incident. Repeats of its rule (on any station) fold into it as
 mentions and are not announced again, unless the severity rises; once nobody has mentioned it for
@@ -117,13 +118,36 @@ def resolve_alerts_path(explicit: Path | None = None) -> Path | None:
     return None
 
 
+DELIVERY_KEYS = {
+    "notify_language", "notify_sound", "translation_wait_s", "cooldown_minutes", "remind_minutes",
+}  # fmt: skip
+VOICE_KEYS = {"voice", "fallback", "intro", "summary", "earlier"}
+
+
+def _check_keys(table: dict[str, Any], allowed: set[str], where: str) -> None:
+    """Refuses a key the table doesn't take, naming it: a misspelt setting is otherwise read
+    as one left out, and its default runs without a word."""
+    unknown = set(table) - allowed
+    if unknown:
+        raise ConfigError(f"{where}: unknown keys {sorted(unknown)}; it takes {sorted(allowed)}")
+
+
 def read_alerts(path: Path) -> dict[str, Any]:
+    """alerts.toml as written. Its ``[digest]`` keys are checked here, not in ``parse_alerts``:
+    by then the page's schedule may stand in its place, and only a serve session with a model
+    reads the table (``digest/schedule.py``), so ``alerts check`` would pass a misspelt key."""
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as e:
         raise ConfigError(f"{path}: not found") from e
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path}: {e}") from e
+    digest = raw.get("digest")
+    if isinstance(digest, dict):
+        from wavescribe.digest.schedule import KEYS
+
+        _check_keys(digest, KEYS, f"{path} [digest]")
+    return raw
 
 
 _SAID_MISSING: set[tuple[str, str, str]] = set()  # missing-pack warnings already logged
@@ -146,12 +170,18 @@ def load_alerts(path: Path, keywords_dir: Path = DEFAULT_KEYWORDS_DIR) -> AlertC
 
 def merge_page(raw: dict[str, Any], page: dict[str, Any]) -> tuple[dict[str, Any], list, tuple]:
     """alerts.toml with the page's changes (``[alerts]`` in config/ui.toml) laid over it: its
-    delivery settings, actions and voices per key, its own rules, and file rules it switched
-    off. Returns (raw, page rules, disabled rule ids)."""
+    delivery settings, actions and voices per key, its own rules, file rules it switched off,
+    and its digest schedule in place of the file's whole (``off = true``: none). Returns (raw,
+    page rules, disabled rule ids)."""
     out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in raw.items()}
     for key in ("delivery", "actions", "speak"):
         if page.get(key):
             out[key] = {**out.get(key, {}), **page[key]}
+    digest = page.get("digest")
+    if isinstance(digest, dict):  # digest/schedule.py
+        out.pop("digest", None)
+        if not digest.get("off"):
+            out["digest"] = {k: v for k, v in digest.items() if k != "off"}
     return out, list(page.get("rule", [])), tuple(page.get("disabled_rules", ()))
 
 
@@ -173,6 +203,7 @@ def parse_alerts(
     for key in ("delivery", "speak", "actions"):
         if not isinstance(raw.get(key, {}), dict):
             raise ConfigError(f"{where}: [{key}] must be a table")
+    _check_keys(raw.get("delivery", {}), DELIVERY_KEYS, f"{where} [delivery]")
     looked = _packs_dirs(path, keywords_dir)
     keywords_dir = next((d for d in looked if d.is_dir()), looked[-1])
     try:
@@ -183,6 +214,7 @@ def parse_alerts(
     for lang, v in raw.get("speak", {}).items():
         if not isinstance(v, dict) or "voice" not in v or "fallback" not in v:
             raise ConfigError(f"{where} [speak.{lang}]: needs 'voice' and 'fallback'")
+        _check_keys(v, VOICE_KEYS, f"{where} [speak.{lang}]")
         voices[lang] = Voice(
             v["voice"],
             v["fallback"],
@@ -276,6 +308,10 @@ class Alert:
     confirmed: bool = True
     kind: str = "keyword"  # or "llm", or a station rule's kind ("silence", "traffic")
     reason: str | None = None  # the LLM's reason, when an LLM rule or check was involved
+    # A rule with `verify`: whether the LLM confirmed the match the alert's severity comes
+    # from (True), or that match was raised without its answer (False). None: nothing was
+    # checked (the rule has no `verify`), or no answer has come yet.
+    checked: bool | None = None
     ended: bool = False  # a station alert whose cause is over (the station is back)
     languages: list[str] = field(default_factory=list)  # its stations' alert_languages
     # Deliveries (kept in memory only): the highest severity one ran at, whether or not it
@@ -311,6 +347,7 @@ class Alert:
             "summaries_model": self.summaries_model,
             "kind": self.kind,
             "reason": self.reason,
+            "checked": self.checked,
         }
 
 
@@ -347,6 +384,21 @@ def _rank(severity: str | None) -> int:
     return -1 if severity is None else SEVERITIES.index(severity)
 
 
+def _checked(alert: Alert, severity: str) -> bool | None:
+    """``alert.checked`` for an announcement at ``severity``. It is about the highest severity
+    the alert's matches asked for, so an announcement below that says nothing either way: an
+    alert the LLM confirmed, then raised higher by a match it didn't check, may still be
+    announcing the confirmed one, and a low alert may be on its way out while its check
+    comes back."""
+    return alert.checked if _rank(severity) >= _rank(alert.wanted) else None
+
+
+def _unchecked(alert: Alert, severity: str) -> str:
+    """What a notification's title says after the severity of an alert whose rule asked for
+    the LLM's check and didn't get its answer ("HIGH, not checked")."""
+    return ", not checked" if _checked(alert, severity) is False else ""
+
+
 class Alerter:
     """Pipeline observer: evaluates rules on each transcript and delivers alerts."""
 
@@ -370,7 +422,8 @@ class Alerter:
         # webhooks and feed pushes (wavescribe.outputs).
         self.on_delivered: Callable[[dict[str, Any], str, str, dict[str, str]], None] | None = None
         # verify(result, hit, rule): ask the LLM whether a keyword hit is real; it answers by
-        # calling on_hits with a confirmed copy (wavescribe.rules.llm).
+        # calling on_hits with a confirmed copy, or with one marked as not checked when the
+        # check didn't answer (wavescribe.rules.llm).
         self.verify: Callable[[Any, Hit, Any], None] | None = None
         self._clock = clock
         self._lock = threading.Lock()
@@ -705,6 +758,12 @@ class Alerter:
 
     def _confirm(self, alert: Alert, hit: Hit) -> None:
         """Count a hit towards its rule's min_mentions (caller holds the lock)."""
+        if hit.checked is not None:
+            # ``checked`` is about the match the alert's severity comes from: a hit that asks
+            # for more brings its own, and at the same severity one the LLM confirmed counts.
+            rank, top = _rank(hit.severity), _rank(alert.wanted)
+            if alert.checked is None or rank > top or (hit.checked and rank == top):
+                alert.checked = hit.checked
         if _rank(hit.severity) > _rank(alert.wanted):
             alert.wanted = hit.severity
         if hit.capped is not None:  # another language, a loop, unverified: never confirms
@@ -873,7 +932,7 @@ class Alerter:
                     lang_ = self.config.notify_language
                     body = checked.get(lang_, "") if lang_ else ""
                     rules = alert.rule_id + (f" + {', '.join(covers)}" if covers else "")
-                    label = "BACK" if back else severity.upper()
+                    label = "BACK" if back else severity.upper() + _unchecked(alert, severity)
                     title = f"{label} · {rules} · {', '.join(names)}"
                     self.actions.notify(title, body or text, sound=self.config.notify_sound)
                 elif kind == "speak":
@@ -882,7 +941,7 @@ class Alerter:
                     # The log is kept longer than such radio's text: its words stay out.
                     words = "(not logged: kept only for days)" if alert.short_lived else text
                     event(log, "alert", alert=alert.id,
-                          rule=alert.rule_id, severity=severity,
+                          rule=alert.rule_id, severity=severity, checked=_checked(alert, severity),
                           covers=",".join(covers), stations=",".join(alert.station_ids),
                           text=words[:200])  # fmt: skip
                 outcomes[action] = "ok"
@@ -928,7 +987,9 @@ class Alerter:
                 log.exception("alert outputs failed")
         with self._lock:  # it got more serious while this delivery was in flight
             done = max(_rank(severity), _rank(alert.covered_severity))
-            again = not back and _rank(alert.severity) > done
+            # Pending again already: the mention that made it more serious came after this
+            # delivery's outcome was recorded above, and was sent to be announced itself.
+            again = not back and _rank(alert.severity) > done and alert.status != "pending"
             if again:
                 alert.status = "pending"
         if again:
@@ -947,12 +1008,14 @@ class Alerter:
         for action in self.config.actions.get(severity, ()):
             try:
                 if action == "notify":
-                    title = f"STILL {severity.upper()} · {alert.rule_id} · {', '.join(names)}"
+                    label = f"STILL {severity.upper()}{_unchecked(alert, severity)}"
+                    title = f"{label} · {alert.rule_id} · {', '.join(names)}"
                     self.actions.notify(title, body, sound=self.config.notify_sound)
                 elif action == "log":
                     words = "(not logged: kept only for days)" if alert.short_lived else said
                     event(log, "alert", alert=alert.id,
-                          rule=alert.rule_id, severity=severity, change="reminder",
+                          rule=alert.rule_id, severity=severity, checked=_checked(alert, severity),
+                          change="reminder",
                           mentions=alert.mentions, stations=",".join(alert.station_ids),
                           text=words[:200])  # fmt: skip
             except Exception as e:  # as for an announcement: a failed action is logged

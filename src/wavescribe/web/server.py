@@ -39,6 +39,7 @@ from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.config import Station, StationsConfig, transcribed_languages
 from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json
+from wavescribe.invocation import typed
 from wavescribe.pipeline import Pipeline, Plan, Result
 from wavescribe.web import digest, feed
 from wavescribe.web.audio import AudioTap
@@ -67,6 +68,8 @@ INFLIGHT_MAX_S = 900.0
 REVOKED_MAX = 1024  # feed token ids remembered as revoked (ids are random, never reused)
 MAX_LISTENERS = 8  # audio listeners per station
 CONTROL_HEADER = "X-Wavescribe"  # required on changes: a cross-site form can't set it
+# A write without the header the page sends: refused, so another site's form can't make one.
+NO_HEADER = {"error": f"missing {CONTROL_HEADER} header", "code": "no_header"}
 
 # On every response. The page has no inline script or style, so the policy needs no exceptions;
 # frame-ancestors and X-Frame-Options stop another site from framing the control centre.
@@ -227,11 +230,13 @@ class WebHub:
                 self._alerts.popitem(last=False)
         self.publish("alert", alert)
 
-    def alerts(self, exports: Exports | None = None) -> list[dict[str, Any]]:
-        """Recent alerts, newest first; as they may leave this machine when ``exports`` is
-        given."""
+    def alerts(
+        self, exports: Exports | None = None, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Recent alerts, newest first, ``limit`` at most (without a store, those in memory);
+        as they may leave this machine when ``exports`` is given."""
         if self.store is not None:
-            alerts = self.store.alerts(limit=RECENT_ALERTS)
+            alerts = self.store.alerts(limit=limit or RECENT_ALERTS)
         else:
             with self._lock:
                 alerts = list(reversed(self._alerts.values()))
@@ -404,6 +409,11 @@ class WebHub:
             out["stations"] = {k: {f: v for f, v in s.items() if f not in ("remote", "error")}
                                if isinstance(s, dict) else s
                                for k, s in out["stations"].items()}  # fmt: skip
+        if isinstance(out.get("digests"), list):
+            # A digest's id cancels it: another machine sees those other machines asked for,
+            # without their ids, and nothing of this machine's.
+            out["digests"] = [{k: v for k, v in d.items() if k != "id"}
+                              for d in out["digests"] if not d.get("here")]  # fmt: skip
         return out
 
     def tap(self, station_id: str) -> AudioTap:
@@ -455,11 +465,13 @@ class WebHub:
             "store": self.store is not None,
             "mt_model": self.plan.mt[0].id if self.plan.mt else None,
             **_ask_fields(self.ask_unavailable()),
-            "digest": digest.unavailable(self),
+            **digest.digest_fields(digest.unavailable(self)),
             "noncommercial": self.plan.noncommercial(),
             "audio_rate": SAMPLE_RATE,
             "recent": recent,
             "alerts": self.alerts(exports),
+            "topic_languages": _topic_languages(self.app),
+            "invocation": typed(),  # how a command is typed here, for hints on the page
             "status": status,
             "node": self.app.node() if self.app else None,
             "manage": can_control and self.app is not None,
@@ -513,6 +525,8 @@ class WebHub:
         if self.app is not None:
             status["stations"].update(self.app.remote_status())
         status["listeners"] = {sid: t.listeners for sid, t in list(self._taps.items())}
+        # The digests asked for and not made yet, and where each stands (Digester.status).
+        status["digests"] = self.digester.status() if self.digester is not None else []
         return status
 
     def start_station(self, station_id: str) -> None:
@@ -725,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
             hub = self.server.hub
             state = hub.state(can_control=self._is_local(), exports=self._exports())
             state.update(_ask_fields(self._ask_unavailable()))
-            state["digest"] = self._model_unavailable(state["digest"])
+            state.update(digest.digest_fields(self._model_unavailable(state["digest"])))
             self._json(state)
         elif path == "/api/events":
             self._events()
@@ -771,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
             return
         if self.headers.get(CONTROL_HEADER) != "1":
-            self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
+            self._json(NO_HEADER, HTTPStatus.FORBIDDEN)
             return
         if hub.app is None:
             self._json({"error": "this run has no page controls"}, HTTPStatus.CONFLICT)
@@ -795,10 +809,11 @@ class Handler(BaseHTTPRequestHandler):
             self._manage("POST", url.path, query)
             return
         # From another machine only with --allow-remote-ask. A digest spends the model as a
-        # question does, so it passes the same gate.
-        if url.path in ("/api/ask", digest.PATH):
+        # question does, so it passes the same gate, and so does cancelling one.
+        cancelled = digest.cancel_id(url.path)
+        if url.path in ("/api/ask", digest.PATH) or cancelled is not None:
             if self.headers.get(CONTROL_HEADER) != "1":
-                self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
+                self._json(NO_HEADER, HTTPStatus.FORBIDDEN)
                 return
             if not self._is_local() and not getattr(self.server, "remote_ask", False):
                 self._json({"error": REMOTE_ASK_OFF}, HTTPStatus.FORBIDDEN)
@@ -806,7 +821,9 @@ class Handler(BaseHTTPRequestHandler):
             if feed.page_grant(self, query) is None:  # an answer quotes what was said
                 self._unauthorised()
                 return
-            if url.path == digest.PATH:
+            if cancelled is not None:
+                digest.cancel(self, cancelled)
+            elif url.path == digest.PATH:
                 digest.handle(self)
             else:
                 self._ask()
@@ -815,7 +832,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
             return
         if self.headers.get(CONTROL_HEADER) != "1":
-            self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
+            self._json(NO_HEADER, HTTPStatus.FORBIDDEN)
+            return
+        if url.path == digest.SPEAK_PATH:  # the speakers are in this machine's room
+            digest.speak(self)
+            return
+        if url.path == digest.STOP_PATH:
+            digest.stop_speech(self)
             return
         parts = self.path.strip("/").split("/")
         if len(parts) == 4 and parts[:2] == ["api", "stations"] and parts[3] in ("start", "stop"):
@@ -906,7 +929,7 @@ class Handler(BaseHTTPRequestHandler):
         """Why this request may not change anything, as true for a proxy as for the LAN."""
         if self._proxied():
             return ("through a proxy the page's controls are off, also on the Wavescribe machine; "
-                    "there, `wavescribe token` and the agent tools still reach them")  # fmt: skip
+                    f"there, `{typed('token')}` and the agent tools still reach them")  # fmt: skip
         return "read-only from the LAN: change things on the Wavescribe machine"
 
     def _holds_key(self) -> bool:
@@ -1234,6 +1257,21 @@ def _row_id(text: str) -> int | None:
     return int(text) if text.isascii() and text.isdigit() else None
 
 
+def _topic_languages(app: Any) -> list[str] | None:
+    """``topic_languages`` in ``/api/state``: the languages (primary subtags) in which a rule
+    that listens for topics has a word list, so the page can say when none of the running
+    stations is in one of them and such rules can't match. None when no rule that is on
+    listens for topics, or alerts are off."""
+    alerter = getattr(app, "alerter", None)
+    if alerter is None:
+        return None
+    rules = alerter.config.rules
+    topics = {topic for rule in rules.rules for topic in rule.topics}
+    if not topics:
+        return None
+    return sorted(lang for lang, pack in rules.packs.items() if topics & set(pack.topics))
+
+
 def _ask_fields(reason: str | None) -> dict[str, str | None]:
     """``ask`` (why questions can't be asked here, None when they can) and its ``ask_code``."""
     return {
@@ -1255,11 +1293,12 @@ def _own_names() -> frozenset[str]:
 
 
 class PortInUseError(OSError):
-    """Another program already listens on the port."""
+    """Something already listens on the port: another program, or a Wavescribe already running
+    (``doctor.port_taken`` tells which)."""
 
 
 def check_port(host: str, port: int) -> None:
-    """Fail early if another program owns the port on this machine.
+    """Fail early if something else owns the port on this machine.
 
     On macOS a wildcard bind (``--lan``) succeeds even when another program holds
     127.0.0.1:<port>, and then "localhost" reaches that program instead of us. A probe bind to
@@ -1274,8 +1313,7 @@ def check_port(host: str, port: int) -> None:
                 s.bind((addr, port))
             except OSError as e:
                 raise PortInUseError(
-                    f"port {port} is already in use on {addr} by another program; "
-                    "choose another with --port"
+                    f"port {port} is already in use on {addr}; choose another with --port"
                 ) from e
 
 

@@ -1,12 +1,20 @@
 // Alerts: the rules that listen for what matters, and what happens when one fires.
 import { useEffect, useRef, useState } from "react";
-import { S } from "../lib/live";
+import { S, running } from "../lib/live";
 import { langNameEn } from "../lib/lang";
+import { noText } from "../lib/station";
+import { useTopics } from "../lib/store";
+import { withoutWordLists } from "../reading/rulesNote";
+import { T } from "../reading/strings";
 import {
   ActButton, Advanced, Button, Check, ChoiceChips, ConfirmButton, Field, Input, LangPicker, LinkButton, Section, Segmented, Select, Switch, Table, Tag, Textarea, act, toast,
 } from "../components/ui";
-import { type Any, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useLoad } from "./api";
+import { type Any, ApiError, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useLoad } from "./api";
+import { and } from "./bands";
 import { lines, ruleBody } from "./drafts";
+import { takeSuggestions } from "./suggest";
+import { SummarySchedule } from "./SummarySchedule";
+import { topicLanguages } from "./wordLists";
 
 /** Said under the page's heading, whatever follows: what an alert can and can't be relied on for. */
 const NOT_A_WARNING_SYSTEM = (
@@ -30,9 +38,12 @@ function RulesPage() {
   if (!v) return <p className="m-loading">{error ? `Couldn't load the rules: ${error}` : "Loading…"}</p>;
   if (!v.enabled) {
     return (
-      <Section id="al-off" title="Alerts are off">
-        <p className="m-line">This run was started with --no-alerts. Without config/alerts.toml the example rules in config/alerts.example.toml apply; copy it to make your own.</p>
-      </Section>
+      <>
+        <Section id="al-off" title="Alerts are off">
+          <p className="m-line">This run was started with --no-alerts. Without config/alerts.toml the example rules in config/alerts.example.toml apply; copy it to make your own.</p>
+        </Section>
+        <SummarySchedule stations={v.stations} />
+      </>
     );
   }
   const redraw = (fresh: Any) => setData({ ...fresh, stations: v.stations });
@@ -44,6 +55,7 @@ function RulesPage() {
                  <Button icon="plus" onClick={() => setEditing({ kind: "keyword" })}>Words to listen for</Button>
                  <Button icon="plus" onClick={() => setEditing({ kind: "llm" })}>Describe it in your words</Button>
                </>}>
+        <WordListNote rules={v.rules} packs={v.packs} />
         {editing && <RuleEditor key={editing.id || editing.kind} r={editing} v={v} onSaved={(fresh) => { redraw(fresh); setEditing(null); }} onCancel={() => setEditing(null)} />}
         <ul className="m-list">
           {v.rules.map((r: Any) => <RuleRow key={r.id} r={r} packs={v.packs} redraw={redraw} onEdit={() => setEditing(r)} />)}
@@ -56,7 +68,25 @@ function RulesPage() {
       </Section>
       <TryRules stations={v.stations} />
       <Delivery v={v} reload={reload} />
+      <SummarySchedule stations={v.stations} />
     </>
+  );
+}
+
+/** Above the rules, in the words of the reading page's bell: none of the stations being written
+ * down now is in a language with a word list for the topics of the rules that are on, so those
+ * rules can't match there; words of your own and a rule in plain language can. */
+function WordListNote({ rules, packs }: { rules: Any[]; packs: Any }) {
+  useTopics("state", "status");
+  const lists = topicLanguages(rules, packs);
+  // The stations being written down here now, as the bell counts them.
+  const heard = S.stations.filter((s) => running(s.id) && s.transcribe && !noText(s) && !s.listen_only_run && s.kind !== "remote");
+  const without = withoutWordLists(lists, heard);
+  if (!without) return null;
+  return (
+    <div className="m-note">
+      <p>{T.alertsNoWordList(without.map(langNameEn), (lists || []).map(langNameEn))} {T.alertsAnyLanguage}</p>
+    </div>
   );
 }
 
@@ -96,6 +126,13 @@ const KINDS: Record<string, { tag: string; title: string }> = {
   silence: { tag: "station silent", title: "New rule: a station goes silent" },
   traffic: { tag: "traffic", title: "New rule: a traffic announcement" },
 };
+/** What becomes of a match the model couldn't check (no model, too busy, no answer in 90 s): a
+ * keyword rule's `unverified`, with `verify`. "lower" is the server's default. */
+const UNVERIFIED = [
+  { value: "lower", label: "One step lower", hint: "Raised at once, one severity lower than it would have been, and marked “not checked”. The default." },
+  { value: "announce", label: "Its own severity", hint: "Raised at once at the severity it would have had, marked “not checked”." },
+  { value: "hold", label: "Wait for the check", hint: "Shown as Low while the model is asked again, then raised if it confirms the match. With no answer within 10 minutes, raised one severity lower." },
+] as const;
 const SILENCE_MINUTES = [0.5, 1440] as const; // the server's limits (rules/__init__.py)
 const SILENCE_DB = [-120, 0] as const;
 
@@ -157,11 +194,15 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
   const [topics, setTopics] = useState<string[]>(r.topics || []);
   const [near, setNear] = useState<string[]>(r.near || []);
   const [verify, setVerify] = useState(!!r.verify);
+  const [unverified, setUnverified] = useState<string>(UNVERIFIED.some((u) => u.value === r.unverified) ? r.unverified : "lower");
+  const takesUnverified = !!v.rule_keys?.keyword?.includes("unverified"); // a server from before it doesn't
   const [regex, setRegex] = useState<string>((r.regex || []).join("\n"));
   const [regexErr, setRegexErr] = useState<string | null>(null);
   const [after, setAfter] = useState(String(r.after_minutes ?? 5));
   const [level, setLevel] = useState(String(r.level_db ?? -50));
   const [mine, setMine] = useState("");
+  // What the last suggestions said beside the lists: per language, and once for all.
+  const [said, setSaid] = useState<{ notes: Record<string, string>; note: string | null }>({ notes: {}, note: null });
   const [saving, setSaving] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, []);
@@ -183,6 +224,7 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
         if (ws.length) t[l] = ws;
       }
       Object.assign(f, { terms: t, topics, near, verify, regex: lines(regex) });
+      if (takesUnverified) f.unverified = unverified; // left out with verify off (ruleBody)
     }
     return f;
   };
@@ -192,8 +234,11 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
     setSaving(true);
     setRegexErr(null);
     try {
-      onSaved(await post("/rules", ruleBody(r.id ? r : null, fields())));
-      toast("Rule saved");
+      const { body, dropped } = ruleBody(r.id ? r : null, fields(), v.rule_keys?.[kind]);
+      onSaved(await post("/rules", body));
+      toast(dropped.length
+        ? `Rule saved without ${dropped.length === 1 ? "the key" : "the keys"} ${and(dropped)} from alerts.toml, which this version doesn't take`
+        : "Rule saved");
     } catch (e) {
       const msg = (e as Error).message;
       if (words && /: regex /.test(msg)) setRegexErr(msg.replace(/^rule [^:]+: /, ""));
@@ -202,15 +247,21 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
       setSaving(false);
     }
   };
+  // The answer says per language the words or why none came; when none came at all it is a
+  // refusal with the same fields beside it (code no_suggestions), so nothing reads as added.
   const suggest = async () => {
-    const s = await post("/rules/suggest", { terms: mine.split(","), languages: langs });
-    const next = { ...terms };
-    for (const [l, ws] of Object.entries(s.terms || {}) as [string, string[]][]) {
-      const have = new Set((next[l] || "").split("\n").filter(Boolean));
-      ws.forEach((w) => have.add(w));
-      next[l] = [...have].join("\n");
+    const asked = langs;
+    let answer: Any;
+    try {
+      answer = await post("/rules/suggest", { terms: mine.split(","), languages: asked });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== "no_suggestions") throw e;
+      answer = { ...e.data, error: e.message };
     }
-    setTerms(next);
+    const s = takeSuggestions(terms, asked, answer, langNameEn);
+    setTerms((cur) => takeSuggestions(cur, asked, answer).terms); // over what was typed meanwhile
+    setSaid({ notes: s.notes, note: s.note });
+    toast(s.toast, s.bad);
   };
   return (
     <div ref={box} className="m-panel">
@@ -251,12 +302,13 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
               <span className="field-label">Words and phrases</span>
               <div className="m-row">
                 <Input value={mine} placeholder="Words in your language, comma-separated" aria-label="Words to suggest from" className="m-grow" onChange={(e) => setMine(e.target.value)} />
-                <ActButton icon="ask" disabled={!mine.trim()} run={suggest} done="Suggestions added: check them before saving">Suggest in each language</ActButton>
+                <ActButton icon="ask" disabled={!mine.trim()} run={suggest}>Suggest in each language</ActButton>
               </div>
-              <p className="field-hint">The model proposes how broadcasters say it in each station's language. Check them before saving; matching itself never translates.</p>
+              <p className="field-hint">{said.note || "The model proposes how broadcasters say it in each station's language, one language at a time, in up to two minutes. Its words can be wrong: check each one before saving. Matching itself never translates."}</p>
             </div>
             {langs.map((l) => (
-              <Field key={l} id={`ru-t-${l}`} label={`In ${langNameEn(l)}`} hint="As the radio says it, one per line.">
+              <Field key={l} id={`ru-t-${l}`} label={`In ${langNameEn(l)}`}
+                     hint={said.notes[l] ? <>{said.notes[l]} As the radio says it, one per line.</> : "As the radio says it, one per line."}>
                 <Textarea id={`ru-t-${l}`} rows={3} lang={l} value={terms[l] || ""} placeholder="One word or phrase per line"
                           onChange={(e) => setTerms({ ...terms, [l]: e.target.value })} />
               </Field>
@@ -267,7 +319,7 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
             </Field>
             {topicOpts.length > 0 && (
               <Field label="Ready-made word lists" wide
-                     hint={`Topics with words per language, from config/keywords. Lists exist in ${Object.keys(v.packs || {}).map(langNameEn).join(", ") || "no language yet"}; other stations need words of your own.`}>
+                     hint={`Topics with a word list for each language, from config/keywords. Wavescribe ships one list, for one language, as an example; here there are lists in ${Object.keys(v.packs || {}).map(langNameEn).join(", ") || "no language yet"}. Words of your own and a rule described in plain language work in any language.`}>
                 <ChoiceChips label="Topics" options={topicOpts.map((t) => [t, t.replace(/_/g, " ")] as [string, string])} value={topics} onChange={setTopics} />
               </Field>
             )}
@@ -299,6 +351,13 @@ function RuleEditor({ r, v, onSaved, onCancel }: { r: Any; v: Any; onSaved: (v: 
               <Check checked={verify} onChange={setVerify}>Let the model confirm each match in context before raising it above Low</Check>
               <p className="field-hint">Fewer false alarms, a few seconds later.</p>
             </div>
+          )}
+          {words && verify && takesUnverified && (
+            <Field label="When a match can't be checked" wide
+                   hint={<>{UNVERIFIED.find((u) => u.value === unverified)?.hint} The model may not answer: none is loaded, it is busy, or 90 s pass.</>}>
+              <Segmented label="When a match can't be checked" value={unverified} onChange={setUnverified}
+                         options={UNVERIFIED.map(({ value, label }) => ({ value, label }))} />
+            </Field>
           )}
           {words && (
             <Field id="ru-regex" wide label="Patterns (regular expressions)"

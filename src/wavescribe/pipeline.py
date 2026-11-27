@@ -26,9 +26,10 @@ import sys
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -40,6 +41,7 @@ from wavescribe.audio import AudioChunk
 from wavescribe.config import Station
 from wavescribe.gate import Gate, Verdict
 from wavescribe.gate.yamnet import YamnetGate
+from wavescribe.invocation import typed
 from wavescribe.languages import same_language
 from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_text
@@ -48,6 +50,7 @@ from wavescribe.segment import Utterance
 from wavescribe.segment.vad import FrameVad, SileroVad, VadSegmenter
 from wavescribe.sources import AudioSource, open_source
 from wavescribe.translate import Translator, load_translator, unsupported_targets
+from wavescribe.translate.checks import FAILED, check_reply, left_out_flag, without_flag
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +118,9 @@ class Result:
     asr_done_at: float = 0.0
     translations_model: str | None = None
     segment_id: int | None = None  # set by the store when it keeps the utterance
-    flags: tuple[str, ...] = ()  # from the ASR checks, e.g. ("lang:es",)
+    # From the ASR checks, e.g. ("lang:es",), and one per translation that was left out and
+    # why, e.g. "untranslated:en:remark" (translate/checks.py).
+    flags: tuple[str, ...] = ()
     # Whisper is to listen again (asr/recheck.py): what judges the words waits for on_rechecked.
     rechecking: bool = False
 
@@ -164,6 +169,13 @@ class LlmJob:
     # A job that may make way for any other work when the queue is full (a digest): told here,
     # instead of being counted as dropped work.
     given_up: Callable[[], None] | None = None
+    # What it is about, for whoever is told what the model was busy with: the ids of the alert
+    # rules a check reads for, a digest's id.
+    about: tuple[str, ...] = ()
+    # A job that can be put off, but not for ever (an LLM rule's pass, a digest's call): it
+    # waits at its own priority until ``urgent_at``, and sorts at ``urgent`` from then on.
+    urgent_at: float | None = None
+    urgent: float | None = None
 
 
 class _WorkQueue:
@@ -175,19 +187,25 @@ class _WorkQueue:
     being turned away, and ``on_evict`` is told, outside the lock. Otherwise it is refused
     (``queue.Full``), as is an entry no more urgent than everything there: among equals the
     newest goes. An LLM rule check or an alert's translation must not be refused because the
-    station backlog filled the queue."""
+    station backlog filled the queue.
+
+    An item with ``urgent_at`` and ``urgent`` (an ``LlmJob`` that can be put off) sorts at its
+    ``urgent`` priority once ``clock`` passes ``urgent_at``, among the entries of that priority
+    in the order they came: what is put off still gets its turn."""
 
     def __init__(
         self,
         maxsize: int,
         evictable: Callable[[object], bool],
         on_evict: Callable[[tuple], None],
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.maxsize = maxsize
         self._heap: list[tuple] = []
         self._cond = threading.Condition()
         self._evictable = evictable
         self._on_evict = on_evict
+        self._clock = clock
 
     def qsize(self) -> int:
         with self._cond:
@@ -197,6 +215,7 @@ class _WorkQueue:
         evicted = None
         with self._cond:
             if len(self._heap) >= self.maxsize:
+                self._age()  # what is due makes way as what it now is
                 least = max((e for e in self._heap if self._evictable(e[2])),
                             key=lambda e: e[:2], default=None)  # fmt: skip
                 if least is None or entry[:2] >= least[:2]:
@@ -228,12 +247,31 @@ class _WorkQueue:
                 if left is not None and left <= 0:
                     raise queue.Empty
                 self._cond.wait(left)
+            self._age()
             entry = heapq.heappop(self._heap)
             self._cond.notify_all()  # room for a waiting put
             return entry
 
+    def _age(self) -> None:
+        """Entries put off until now sort at their ``urgent`` priority from here on (the caller
+        holds the lock)."""
+        now: float | None = None
+        aged = False
+        for i, (priority, tiebreak, item) in enumerate(self._heap):
+            at = getattr(item, "urgent_at", None)
+            if at is None or item.urgent is None or item.urgent >= priority:
+                continue
+            now = self._clock() if now is None else now
+            if at <= now:
+                self._heap[i] = (item.urgent, tiebreak, item)
+                aged = True
+        if aged:
+            heapq.heapify(self._heap)
+
     def snapshot(self) -> list[tuple]:
+        """The entries as they sort now, in no order."""
         with self._cond:
+            self._age()
             return list(self._heap)
 
     def take(self, which: Callable[[tuple], bool]) -> list[tuple]:
@@ -278,7 +316,39 @@ class _Recent:
         return out
 
 
-LLM_JOB_PRIORITY = 0.5  # alert translations are 0, stations start at 1
+# The one LLM's work, in the order it is taken (lowest first; equals in the order they came):
+#   -1    model loads and swaps
+#   0     an alert's translation (``request_translation``)
+#   0.3   the check of a keyword match (rules/llm.py, VERIFY_PRIORITY): an alert on its way
+#   0.4   word suggestions for a rule being written on the page
+#   0.5   a question (``LLM_JOB_PRIORITY``)
+#   0.7   an LLM rule's pass that has been put off a minute (rules/llm.py, RULES_DUE_PRIORITY)
+#   0.8   a call of a digest that has waited its two minutes (digest, DIGEST_DUE_PRIORITY)
+#   1...  station lines to translate, by the station's priority
+#   big   a digest's call (digest, DIGEST_PRIORITY)
+#   max   an LLM rule's pass (rules/llm.py, RULES_PRIORITY)
+# So live translation goes before a digest and a digest before the rule passes, and neither a
+# digest nor a rule pass waits for ever: the queue moves them up when their time is up
+# (``LlmJob.urgent_at``). A digest's call stops between tokens only for what sorts under 0.6
+# (digest, GIVE_WAY_BELOW).
+LLM_JOB_PRIORITY = 0.5
+SPENT_KEPT = 2000  # units of the LLM's work remembered, for saying what kept it busy
+# What a job of the translation queue is, in the words the status and a refusal use.
+JOB_KINDS = {"llm": "question", "ask": "question", "llm-rules": "rules", "verify": "check",
+             "digest": "digest"}  # fmt: skip
+
+
+def work_kind(item: object) -> str:
+    """What a unit of the LLM's work is: "translation" (a station's line), "alert" (an alert's
+    translation), "check" (of a keyword match), "rules" (an LLM rule's pass), "question",
+    "digest", "model" (a load or a swap) or "other"."""
+    if isinstance(item, Result):
+        return "translation"
+    if isinstance(item, TranslationJob):
+        return "alert"
+    if isinstance(item, LlmJob):
+        return JOB_KINDS.get(item.name, "other")
+    return "model"
 
 
 @dataclass
@@ -373,8 +443,8 @@ def plan_available(
 MT_IDLE_UNLOAD_S = 900.0  # a station's own translator is dropped after 15 min unused
 
 NO_VAD = ("transcribing needs the speech detector (Silero VAD): download it under Settings → "
-          "Languages and models (or wavescribe models fetch); listening works without "
-          "it")  # fmt: skip
+          f"Languages and models (or {typed('models fetch silero-vad-v6')}); listening works "
+          "without it")  # fmt: skip
 
 
 def plan_station(
@@ -451,6 +521,7 @@ class Pipeline:
         transcriber_factory: Callable[[ModelEntry, Path], Transcriber] = load_transcriber,
         translator_factory: Callable[[ModelEntry, Path], Translator] | None = None,
         mt_threads: int = 4,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         """
         Args:
@@ -464,7 +535,10 @@ class Pipeline:
                 set, once Whisper has listened again (asr/recheck.py): its text may be new.
                 Then it goes on to translation and ``on_result``.
             on_audio: called with every audio chunk, from the station's source thread.
+            clock: seconds since 1970, for the LLM's queue: when a job was queued, when one
+                that was put off is due, and how long each unit of its work took.
         """
+        self._clock = clock or (lambda: time.time())
         self._stations = stations
         self._plan = plan
         self._on_result = on_result
@@ -494,7 +568,12 @@ class Pipeline:
             MT_QUEUE_MAX,
             lambda item: isinstance(item, Result) or getattr(item, "given_up", None) is not None,
             self._made_way,
+            self._clock,
         )
+        # What the LLM is on, and what it did lately as (when it ended, seconds, kind, about):
+        # for a digest that waits, and for one that wasn't made in time (``llm_spent``).
+        self._llm_doing: tuple[str, tuple[str, ...]] | None = None
+        self._spent: deque[tuple[float, float, str, tuple[str, ...]]] = deque(maxlen=SPENT_KEPT)
         self._tiebreak = itertools.count()
         self._lock = threading.Lock()
         self._live: dict[str, _Live] = {}
@@ -706,11 +785,11 @@ class Pipeline:
         for live in list(self._live.values()):
             live.stopping = True  # also ends a station's wait to restart after a failure
             live.source.close()
-        for t in list(self._threads):
+        for t in self._listed():
             if t.name.startswith("source-"):
                 t.join(timeout=10)
         self._put_sentinel(self._asr_q, wait=self._alive("asr"))  # a dead one's never empties
-        for t in list(self._threads):
+        for t in self._listed():
             t.join(timeout=None if drain else 10)
         self._stop.set()
 
@@ -842,7 +921,7 @@ class Pipeline:
 
         text_s, text_where = worst(text_since)
         mt_s, _ = worst(mt_since)
-        rules_s = now - rules_since if rules_since is not None else 0.0
+        rules_s = self._clock() - rules_since if rules_since is not None else 0.0
         machine = "this Mac" if sys.platform == "darwin" else "this computer"
         many = f"Too many stations for {machine}: "
         if n := lost("rules"):
@@ -1008,28 +1087,49 @@ class Pipeline:
         priority: float = LLM_JOB_PRIORITY,
         station: str | None = None,
         given_up: Callable[[], None] | None = None,
+        *,
+        about: Iterable[str] = (),
+        put_off_s: float | None = None,
+        urgent: float | None = None,
     ) -> bool:
         """Queue ``run(translator)`` on the translation thread. False if there is no translator
         or its queue is full of other jobs (station lines make way for it). An LLM rule check
         (``name`` "llm-rules") that can't be queued is counted against its ``station``: it is
         a possibly missed alert. A job with ``given_up`` makes way for any other work when the
-        queue is full, and is told so."""
+        queue is full, and is told so.
+
+        With ``put_off_s`` and ``urgent``, the job waits at ``priority`` for at most that long
+        and sorts at ``urgent`` from then on; with nothing left to wait, it is queued at
+        ``urgent``, where it takes the place of a station line when the queue is full. A rule
+        check that finds the queue full at its own priority is queued at ``urgent`` at once:
+        it is never refused for a backlog of station lines. ``about`` names what the job is
+        for (rule ids, a digest's id), for ``llm_spent``."""
         rules = name == "llm-rules"
         if self._plan.mt is None:
             if rules:
                 self._drop("rules", station, "no_llm")
             return False
         self._start_mt()
-        try:
-            job = LlmJob(run, name, station, given_up=given_up)
-            self._mt_q.put_nowait((priority, next(self._tiebreak), job))
-        except queue.Full:
-            if rules:
-                self._drop("rules", station, "full")
-            else:
-                event(log, "drop", level=logging.WARNING, stage="mt", station=name)
-            return False
-        return True
+        now = self._clock()
+        due = None if put_off_s is None or urgent is None else now + max(0.0, put_off_s)
+        job = LlmJob(run, name, station, now, given_up, tuple(about), due, urgent)
+        if due is not None and due <= now:
+            tries = [urgent]
+        elif rules and due is not None:
+            tries = [priority, urgent]
+        else:
+            tries = [priority]
+        for at in tries:
+            try:
+                self._mt_q.put_nowait((at, next(self._tiebreak), job))
+                return True
+            except queue.Full:
+                continue
+        if rules:
+            self._drop("rules", station, "full")
+        elif given_up is None:  # a job that makes way says so itself to whoever waits for it
+            event(log, "drop", level=logging.WARNING, stage="mt", station=name)
+        return False
 
     def music_heard(self) -> dict[str, float]:
         """When the gate last dropped an utterance of each station as music in this run (epoch
@@ -1040,6 +1140,38 @@ class Pipeline:
         """Whether a job of priority under ``below`` waits for the translation thread: what a
         long job of lower priority gives way to (a digest's call)."""
         return any(entry[0] < below for entry in self._mt_q.snapshot())
+
+    def llm_line(self, run: Callable[[Translator], None]) -> dict[str, Any] | None:
+        """Where the queued job whose ``run`` this is stands: ``behind``, how many units of
+        work go before it as things are (the one the LLM is on included), and ``kinds``, what
+        they are (``work_kind``), the most frequent first. None when it isn't queued: it is
+        being run, or was never queued. Lines said meanwhile still go before a digest."""
+        entries = self._mt_q.snapshot()
+        mine = next((e for e in entries if isinstance(e[2], LlmJob) and e[2].run is run), None)
+        if mine is None:
+            return None
+        kinds = Counter(work_kind(e[2]) for e in entries if e[:2] < mine[:2] and e[2] is not None)
+        doing = self._llm_doing
+        if doing is not None:
+            kinds[doing[0]] += 1
+        return {"behind": sum(kinds.values()), "kinds": [k for k, _ in kinds.most_common()]}
+
+    def llm_spent(self, last_s: float) -> dict[tuple[str, tuple[str, ...]], float]:
+        """What the LLM spent the last ``last_s`` seconds on, in seconds per kind of work
+        (``work_kind``) and what it was about: a station's name for its lines, the ids of the
+        alert rules for a pass or a check, a digest's id."""
+        now = self._clock()
+        out: dict[tuple[str, tuple[str, ...]], float] = {}
+        for ended, seconds, kind, about in list(self._spent):
+            if ended > now - last_s:
+                out[kind, about] = out.get((kind, about), 0.0) + seconds
+        return out
+
+    def _did(self, kind: str, about: tuple[str, ...], since: float) -> None:
+        """A unit of the LLM's work is done (translation thread)."""
+        now = self._clock()
+        self._spent.append((now, max(0.0, now - since), kind, about))
+        self._llm_doing = None
 
     def _busy_fraction(self, stage: str, now: float, window: float = 60.0) -> float:
         return min(1.0, sum(d for t, d in list(self._busy[stage]) if t > now - window) / window)
@@ -1059,6 +1191,10 @@ class Pipeline:
             with contextlib.suppress(queue.Full):  # a busy worker sees _stop after this item
                 q.put_nowait((_STOP_NOW, 0, None))
 
+    def _listed(self) -> list[threading.Thread]:
+        with self._lock:
+            return list(self._threads)
+
     def _spawn(self, name: str, target: Callable, *args: object) -> None:
         def guarded() -> None:
             try:
@@ -1068,9 +1204,11 @@ class Pipeline:
                 self._errors.append(e)
 
         t = threading.Thread(target=guarded, name=name, daemon=True)
-        with self._lock:  # add_station replaces the list while it drops finished threads
+        # Started before it is listed, and both under the lock: add_station drops the threads
+        # that aren't alive, and stop joins the listed ones, which one not started yet refuses.
+        with self._lock:
+            t.start()
             self._threads.append(t)
-        t.start()
 
     def _notify(self, callback: Callable | None, *args: object) -> None:
         # Observers (views) must never take a worker down with them.
@@ -1496,8 +1634,12 @@ class Pipeline:
                 elif isinstance(result, Result):
                     self._finish(result)
                 continue
+            began = self._clock()
+            about = (current.name,) if current is not None else getattr(result, "about", ())
+            self._llm_doing = (work_kind(result), about)
             if isinstance(result, TranslationJob):
                 self._run_job(translator, result)
+                self._did("alert", about, began)
                 continue
             if isinstance(result, LlmJob):
                 t0 = time.perf_counter()
@@ -1506,6 +1648,7 @@ class Pipeline:
                 except Exception:
                     log.exception("%s job failed", result.name)
                 self._busy["mt"].append((time.time(), _ms(t0) / 1000))
+                self._did(work_kind(result), about, began)
                 continue
             queued_ms = (time.time() - result.asr_done_at) * 1000
             t0 = time.perf_counter()
@@ -1514,13 +1657,22 @@ class Pipeline:
                 for target in current.translation_targets:
                     if target in result.translations:  # it came with this one (another node's)
                         continue
-                    text = self._translate(
-                        translator, result.transcript.text, result.station.language, target
+                    text, why = self._translate(
+                        translator,
+                        result.transcript.text,
+                        result.station.language,
+                        target,
+                        result.station.id,
                     )
+                    # A flag of the machine the line came from is replaced by ours.
+                    result.flags = without_flag(result.flags, target)
                     if text is not None:
                         result.translations[target] = text
+                    else:  # the line keeps its words alone, and says why
+                        result.flags = (*result.flags, left_out_flag(target, why))
             finally:
                 self._mt_doing = None
+                self._did("translation", about, began)
             mt_ms = _ms(t0)
             result.translations_model = translator.model_id
             result.timings.update(mt_queue_ms=queued_ms, mt_ms=mt_ms)
@@ -1528,24 +1680,37 @@ class Pipeline:
             self._finish(result)
             unload_idle()
 
-    def _translate(self, translator: Translator, text: str, source: str, target: str) -> str | None:
-        """One translation, or None when the model raised: the utterance or alert then goes
-        on without this language."""
+    def _translate(
+        self,
+        translator: Translator,
+        text: str,
+        source: str,
+        target: str,
+        station_id: str | None = None,
+    ) -> tuple[str | None, str]:
+        """One translation, or None and why there is none: the model raised, or its reply
+        wasn't a translation (the model's own remark about the text, its fixed reply for text
+        it can't translate: translate/checks.py). The utterance or alert then goes on without
+        this language; the model is never asked again."""
         try:
             out = translator.translate(text, source, target)
         except Exception as e:
             with self._drop_lock:
                 self._dropped["mt"] += 1
             self._failed("mt", translator.model_id, f"into {target}", e)
-            return None
+            return None, FAILED
         self._worked(translator.model_id, f"into {target}")
-        return out
+        reply = check_reply(out, text)
+        if reply.text is None:
+            self._drop("mt", station_id, reply.why or FAILED)
+            return None, reply.why or FAILED
+        return reply.text, ""
 
     def _run_job(self, translator: Translator, job: TranslationJob) -> None:
         t0 = time.perf_counter()
         out: dict[str, str] = {}
         for target in job.targets:
-            text = self._translate(translator, job.text, job.source, target)
+            text, _ = self._translate(translator, job.text, job.source, target)
             if text is not None:
                 out[target] = text
         self._busy["mt"].append((time.time(), _ms(t0) / 1000))

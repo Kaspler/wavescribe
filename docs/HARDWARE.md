@@ -41,7 +41,7 @@ Numbers from other Macs are welcome: open an issue with the figures from Setting
 | Setup | What it does | Rough cost |
 |---|---|---|
 | **Nothing** | Internet radio stations only | €0 |
-| **One dongle and its antenna** | Two to five FM stations that sit within about 2 MHz of each other, or finding stations and listening to any frequency by hand | €40–60 |
+| **One dongle and its antenna** | Two to five FM stations that sit within about 2.2 MHz of each other, or finding stations and listening to any frequency by hand | €40–60 |
 | **Three dongles in one box** (the reference kit, experimental) | Two windows of FM stations around the clock, plus a third receiver for scanning, walkie-talkies, aircraft or radio amateurs. One antenna, one cable to the Mac | €150–250 |
 
 The one-dongle setup is the place to start: everything else is the same dongle, more times.
@@ -117,8 +117,10 @@ an **SMA-male to F-male pigtail** for each dongle and an adapter for the antenna
 
 - **Macs with Apple Silicon only.** Not Linux, Intel Macs or Windows.
 - **RTL-SDR dongles only.** Airspy, HackRF and SoapySDR devices aren't supported.
-- **A 2 MHz window per dongle.** At 2.4 million samples a second (above that, RTL-SDR dongles tend
-  to drop samples), one dongle hears about 2 MHz at once: stations further apart need more dongles.
+- **A window of about 2.2 MHz per dongle.** At 2.4 million samples a second (above that, RTL-SDR
+  dongles tend to drop samples) a dongle takes in 2.4 MHz, and its filter fades the edges.
+  Wavescribe follows FM stations up to 1.08 MHz either side of the dongle's centre (2.16 MHz)
+  and narrow channels up to 1.14 MHz (2.28 MHz): stations further apart need more dongles.
 - **24–1766 MHz.** Medium wave and shortwave (below 24 MHz) aren't received.
 - **No digital radio:** DAB, DMR and other digital voice aren't implemented, and protected
   services (TETRA) are never decoded or decrypted.
@@ -160,7 +162,7 @@ you are; add an outdoor antenna only if measurements show weak signals.
 
 | Item | Role |
 |---|---|
-| **3 × RTL-SDR Blog V4L** (R828S, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one ~2 MHz FM cluster. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from rtl-sdr.com's official reseller list: **most marketplace "RTL-SDR Blog" units are fakes.** |
+| **3 × RTL-SDR Blog V4L** (R828S, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one FM cluster about 2.2 MHz wide. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from rtl-sdr.com's official reseller list: **most marketplace "RTL-SDR Blog" units are fakes.** |
 | Bus-powered USB hub, USB-C upstream, 4 × USB-A, over-current protection | One cable to the computer |
 | 3 × short USB-A extensions (~15 cm) | The dongles are too wide for adjacent hub ports; the extensions also space them apart for heat and USB noise |
 | 4-way splitter, 5–2400 MHz, F connectors | One antenna feeds all three receivers. ~6.7 dB insertion loss at 40–1000 MHz, harmless for strong FM. Doesn't pass MW |
@@ -196,18 +198,17 @@ Roughly €150–250 in total (2026 prices; they vary a lot by shop and country)
 strong transmitter even with manual gain, lower the gain or add the band-stop filter for the
 other bands. A 12-bit receiver such as the Airspy R2 handles it much better
 ([comparison](https://www.rtl-sdr.com/comparison-several-sdrs-degradation-broadcast-fm-frequencies/)),
-but Wavescribe supports only RTL-SDR dongles. HackRF is 8-bit, with no front-end filtering and
-images around FM, so it's a poor fit.
+but Wavescribe supports only RTL-SDR dongles.
 
 ## Planning frequencies
 
-An RTL-SDR at 2.4 MS/s hears a window of ~2 MHz, so group the stations you care about into ~2 MHz
-clusters and give each cluster a receiver:
+An RTL-SDR at 2.4 MS/s hears a window of about 2.2 MHz, so group the stations you care about into
+clusters that wide and give each cluster a receiver:
 
 1. List your priority stations and their local FM frequencies: scan the band
    (`uv run wavescribe radio scan a fm`, or Find → On the air; [RADIO.md](RADIO.md)), or look them up on
    the broadcasters' sites.
-2. Find the windows of ~2 MHz that hold the most priority stations; park receiver A and B on
+2. Find the windows of about 2.2 MHz that hold the most priority stations; park receiver A and B on
    their centres.
 3. Give receiver C whatever is left: a third cluster, PMR446 (446.0–446.2 MHz) or the amateur
    bands.
@@ -222,21 +223,20 @@ clusters and give each cluster a receiver:
 ## RF and driver notes
 
 - Use **manual gain, not AGC**: strong FM overloads 8-bit dongles.
-- An RTL-SDR at **2.4 MS/s** gives ~2.0–2.2 MHz usable, which is 2–5 real stations per dongle.
-- **librtlsdr 2.0.3 or newer** is needed for the V4L/V4Lc's R828S. Osmocom added V4L support in
-  May 2026 and released it in 2.0.3 (August 2026); the Homebrew bottle is 2.0.3, so no source build
-  is needed on macOS (rtl-sdr.com's V4L guide still describes one; it predates the release).
+- An RTL-SDR at **2.4 MS/s** gives about 2.2 MHz usable ([Limits today](#limits-today)), which is 2–5 real stations per dongle.
+- **librtlsdr 2.0.3 or newer** is needed for the V4L/V4Lc's R828S. The Homebrew bottle is 2.0.3,
+  so no source build is needed on macOS (rtl-sdr.com's V4L guide describes one; it predates that
+  release).
   radioconda bundles 2.0.2, which doesn't know the V4L. The driver recognises the V4L by its
   EEPROM strings `RTLSDRBlog` / `Blog V4L` (an exact match): never change them.
 - **pyrtlsdr ≥0.4 won't import against Homebrew librtlsdr** (missing `rtlsdr_set_dithering`), and it's GPL-3.0 anyway: never import it.
-- **SDR++** (nightly arm64) is fine for surveying, but multi-VFO with audio sinks hangs on macOS ([#1702](https://github.com/AlexandreRouma/SDRPlusPlus/issues/1702)). Don't use it as the engine. Its macOS app bundles its own librtlsdr, and rtl-sdr.com's V4L guide listed it as not supporting the V4L yet, so the first checks use the command-line tools instead (`rtl_power` plus `scripts/fm_survey.py` for a band survey).
+- **SDR++** (nightly arm64) is fine for surveying, but multi-VFO with audio sinks hangs on macOS ([#1702](https://github.com/AlexandreRouma/SDRPlusPlus/issues/1702)). Its macOS app bundles its own librtlsdr, and rtl-sdr.com's V4L guide listed it as not supporting the V4L yet, so the first checks use the command-line tools instead (`rtl_power` plus `scripts/fm_survey.py` for a band survey).
 - **GQRX** 2.17.7 (Homebrew cask) bundles a librtlsdr that knows the V4 but not the V4L (no
   `Blog V4L` in `Gqrx.app/Contents/Frameworks/librtlsdr.0.dylib`), despite the datasheet saying
   GQRX ships current drivers. Opened directly, a V4L is driven as a plain R820T: the V4L guide says
   that gets no signal. Let Homebrew's driver own the dongle and feed GQRX over loopback instead:
   `rtl_tcp -d 00001234 -a 127.0.0.1 -p 1234`, then the GQRX device string
   `rtl_tcp=127.0.0.1:1234,psize=16384`. Only one program can hold a dongle at a time.
-- **SDRplay on macOS:** closed-source API service, started by hand, with ARM library-discovery problems ([#1431](https://github.com/AlexandreRouma/SDRPlusPlus/issues/1431)). That's one reason we didn't pick it.
 - **De-emphasis is 50 µs in Europe** (75 µs in the Americas).
 
 ## First steps with the dongles
@@ -262,10 +262,9 @@ check that an approved dongle reconnects with no prompt after a replug or a rebo
    identifies itself as an R820T) and `RTL-SDR Blog V4 Lite Detected`. `-t` is a benchmark for an
    older tuner, so it ends with `No E4000 tuner found, aborting.`: that's expected.
 
-   SoapySDR (`brew install soapysdr soapyrtlsdr`) can wait. Homebrew builds its Python bindings
-   for Homebrew's own Python, not for Wavescribe's 3.12 environment, so using it means building
-   the bindings yourself. Wavescribe uses an `rtl_sdr` pipe instead: it needs nothing but
-   librtlsdr, and a subprocess is the cleanest licence boundary (librtlsdr is GPL).
+   SoapySDR (`brew install soapysdr soapyrtlsdr`) isn't needed. Wavescribe uses an `rtl_sdr`
+   pipe: it needs nothing but librtlsdr, and a subprocess is the cleanest licence boundary
+   (librtlsdr is GPL).
 
 2. **A unique serial per dongle.** They usually ship with the same serial (`00000001`), and with
    three plugged in there's no telling A from B. Plug in **one at a time**:

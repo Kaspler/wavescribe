@@ -9,7 +9,7 @@ This page explains the defaults.
 1. A station declares its source language (BCP-47, e.g. `pt-PT`).
 2. The registry (`registry.py`) picks the **first model in the ASR chain** below that supports that language and is installed.
 3. Keyword matching folds case and accents the same way for every script, and stems with Snowball where it has the language; scripts written without spaces match as substrings ([ARCHITECTURE.md](ARCHITECTURE.md), *Alerts*).
-4. Keyword packs come from `config/keywords/<lang>.toml`. A language without a pack still gets the LLM rules, which are language-agnostic.
+4. Keyword packs come from `config/keywords/<lang>.toml`. One is shipped, as an example, for one language (`pt.example.toml`). A language without a pack gets no topic rules; it still gets rules with their own words in that language, and the LLM rules, which are language-agnostic ([GETTING_STARTED.md](GETTING_STARTED.md#7-get-alerts)).
 5. Translation goes to the primary language continuously and to secondary languages for alerts.
 6. TTS uses the voice configured for each target language.
 
@@ -23,16 +23,22 @@ This page explains the defaults.
 Also registered, used only when chosen for a station or put in the chain under Settings → Languages and models:
 Whisper large-v3 (Apache-2.0), Nemotron 3.5 ASR streaming 0.6B (OpenMDW-1.1), Qwen3-ASR 1.7B
 (Apache-2.0, strong on Asian languages and Arabic) and Voxtral Mini 4B Realtime (Apache-2.0), all
-through mlx-audio. Omnilingual ASR (Apache-2.0, 1,600+ languages) would cover the long tail; it
-isn't registered (PyTorch, untested on macOS).
+through mlx-audio.
 
-The pt-PT bake-off measured speed and failure modes ([MEASUREMENTS.md](MEASUREMENTS.md)); WER
-waits for reference transcripts. Whisper large-v3-turbo is the chain's fallback for languages
-Parakeet doesn't cover (Hebrew in the world stations).
-The order for other languages should be decided by their own bake-offs, recorded here.
+The pt-PT bake-off measured speed and failure modes ([MEASUREMENTS.md](MEASUREMENTS.md)), not
+word error rate: there are no reference transcripts. Whisper large-v3-turbo is the chain's
+fallback for languages Parakeet doesn't cover (Hebrew in the world stations).
+The order rests on that one language; the models weren't compared on any other.
+To compare them on another: `uv run wavescribe record <station id> --minutes 15` saves a clip of an internet
+station under `data/bakeoff/` (broadcast audio is copyrighted: keep it to yourself), and
+`uv run wavescribe bakeoff data/bakeoff/*.wav --models parakeet-tdt-0.6b-v3,whisper-large-v3-turbo
+--language es-ES` runs each model over the same utterances and reports their speed and how far
+they agree, and the word error rate once a speaker of the language has corrected the reference
+file it writes.
 
 **Language identification:** Whisper's built-in language ID identifies a new stream's language
-when a station is added (its **Check**). It also gives a second opinion on lines the ASR checks
+when a station is added by its address, if **Also identify the language** is ticked beside
+**Check** (it listens for 20 seconds; off by default). It also gives a second opinion on lines the ASR checks
 flagged as another language than the station's (`asr/recheck.py`): Parakeet can't be told the
 language and sometimes renders the station's speech in English. Whisper's language ID (one
 encoder pass and one decoder step, `MlxAudioTranscriber.identify_language`) listens to the
@@ -40,8 +46,8 @@ line again; if it hears the station's language, Whisper transcribes it with that
 given and its text replaces the flagged one when it passes the checks. Any installed Whisper
 that covers the station's language does it, the ASR chain's first (large-v3-turbo by default);
 none is downloaded for it, and without one a log line at start names the model to fetch. The
-Whisper stays loaded while the stations it serves run (about 1.6 GB). Cost: see
-[MEASUREMENTS.md](MEASUREMENTS.md) (to be measured).
+Whisper stays loaded while the stations it serves run (about 1.6 GB). What a re-check costs in
+time and GPU wasn't measured ([MEASUREMENTS.md](MEASUREMENTS.md)).
 
 ## Translation
 
@@ -49,9 +55,6 @@ Whisper stays loaded while the stations it serves run (about 1.6 GB). Cost: see
 |---|---|---|---|---|
 | **Continuous, alerts, secondary languages, LLM rules and questions** | **Qwen3.5 9B** 4-bit | Apache-2.0 | 201 | mlx-lm (GPU). Beat MADLAD on speed and quality ([MEASUREMENTS.md](MEASUREMENTS.md)) |
 | **CPU fallback** | **MADLAD-400 3B** int8 | Apache-2.0 | 419 | CTranslate2 (CPU). Unsafe for Ukrainian: it invented content |
-
-Not registered, but candidates: TranslateGemma 4B/12B/27B (opt-in: Gemma Terms of Use), Opus-MT / Tatoeba (CC-BY-4.0 or Apache-2.0, small per-pair
-models for CTranslate2) and EuroLLM-9B-Instruct (Apache-2.0, 35 languages, mlx-lm).
 
 NLLB-200 and SeamlessM4T are **restricted** (non-commercial; see below). Hunyuan-MT is not listed (its licence excludes the EU).
 
@@ -63,14 +66,10 @@ Not used: search is FTS5 trigram matching, and rules are keywords or LLM checks.
 
 **Silero VAD finds speech, then YAMNet checks each utterance** (`gate/yamnet.py`). Silero treats
 singing as speech, so without the gate every song reaches ASR and comes back as lyrics or
-invented text (one funk track came back partly as made-up Cyrillic).
+invented text.
 
-| Option | Result (2026-11-22) |
-|---|---|
-| **YAMNet** (Google, Apache-2.0), MediaPipe's LiteRT build | **Chosen.** 4 MB model, ~60 MB install with LiteRT, 0.16 s of one CPU core for 3 minutes of audio, 80 MB RAM |
-| inaSpeechSegmenter (MIT) | Dropped: 0.7.6 breaks on NumPy 2 (twice) and its Keras 2 model won't load in Keras 3; TensorFlow is a 1.6 GB install |
-| Apple SoundAnalysis | Not needed so far; it could take over on battery if power measurements call for it |
-| PANNs (CC-BY-4.0 weights) | Heavier (torch); not tried |
+**YAMNet** (Google, Apache-2.0) runs as MediaPipe's LiteRT build: a 4 MB model, ~60 MB install
+with LiteRT, 0.16 s of one CPU core for 3 minutes of audio, 80 MB RAM (2026-11-22).
 
 **Measurements** on 14 minutes from four Portuguese stations (news, a documentary over a music
 bed, fado, funk and pop), YAMNet's scores per 0.975 s window, checked against ASR text per
@@ -95,17 +94,25 @@ retune the thresholds.
 ## Text language identification (ASR checks)
 
 **py3langid** (BSD-3-Clause, 97 languages, a 4.4 MB model, numpy only) flags transcripts that
-are clearly not in the station's language. lingua (Apache-2.0) was compared: similar on long
-text, better on some short Spanish lines, but 305 MB. On 101 real transcripts from Portuguese
+are clearly not in the station's language. On 101 real transcripts from Portuguese
 radio, every Portuguese sentence of 20+ characters scored p(pt) ≥ 0.14, and lyrics and English
 clips mostly ≤ 0.013, so the flag fires below 0.05. Shorter texts get no verdict ("Foi preso."
 reads as Romanian). Languages py3langid doesn't know get no verdict either.
 
-**Alert translations.** On a synthetic civil-protection bulletin, Qwen3.5-9B's English and
-Ukrainian were accurate except for one idiom: *Última hora* ("breaking news") came out as "Last
-hour" / "Остання година". A prompt line asking to translate idioms by meaning made it worse
-("Final bulletin", and the Ukrainian changed a present-tense water cut into a future one), so the
-prompt stays as it is.
+**Alert translations.** On a synthetic civil-protection bulletin, Qwen3.5-9B's translation was
+accurate except for one idiom: *Última hora* ("breaking news") came out as "Last hour".
+
+**Remarks instead of translations.** Given recognition gone wrong, Qwen3.5-9B sometimes writes
+about the text instead of translating it ("I cannot translate this word…", "the meaning is
+unclear due to recognition errors") or adds a note in brackets. The prompt gives it a fixed
+reply for that, `[[untranslatable]]`, and every reply is checked before it is kept
+(`translate/checks.py`, [ARCHITECTURE.md](ARCHITECTURE.md)). On 32 invented garbled lines and
+fragments in ten languages, greedy, it gave the fixed reply 2 times and an apology once (left
+out by the check), and translated the other 29 as best it could, word for word or with an
+invented meaning, which no check can tell from a translation; 36 invented short ordinary lines
+in 12 languages ("Ja.", "Bonsoir.", a name) were all translated, none refused. Over 25,000
+stored translations, the check left out 3, all such remarks (from Portuguese and
+Hebrew), and cut a note out of 8 more.
 
 ## TTS for spoken alerts
 
@@ -116,15 +123,15 @@ prompt stays as it is.
 
 ## Opt-in and restricted models
 
-None is registered today; the tiers and the licence gate are there for when one earns a place. Such models are never the default. The user unlocks them per model with `wavescribe models fetch <id> --accept-license <license-id>` (or `wavescribe models accept <id> --license <license-id>` for weights already on disk); restricted models also need `--non-commercial`. Until then, chains skip them. `wavescribe models list` shows which are accepted.
+None is registered: the tiers and the licence gate exist, and no model uses them. Such models are never the default. The user unlocks them per model with `wavescribe models fetch <id> --accept-license <license-id>` (or `wavescribe models accept <id> --license <license-id>` for weights already on disk); restricted models also need `--non-commercial`. Until then, chains skip them. `wavescribe models list` shows which are accepted.
 
 | Model | Tier | Licence | Why someone might want it |
 |---|---|---|---|
-| TranslateGemma 4B/12B/27B | opt-in | Gemma Terms of Use | Possibly better MT quality (to be measured against MADLAD/Qwen3.5) |
+| TranslateGemma 4B/12B/27B | opt-in | Gemma Terms of Use | Possibly better MT quality (not compared with MADLAD or Qwen3.5 here) |
 | Gemma 3 / 3n | opt-in | Gemma Terms of Use | 140+ languages, small sizes |
 | NLLB-200 (600M–3.3B) | **restricted ⚠ NC** | CC-BY-NC-4.0 | Direct translation between 200 languages, no pivot |
 | SeamlessM4T v2 | **restricted ⚠ NC** | CC-BY-NC-4.0 | Speech → text translation for ~100 languages |
-| Meta MMS (ASR + LID) | **restricted ⚠ NC** | CC-BY-NC-4.0 | 1,100+ languages, though Omnilingual ASR (Apache-2.0) covers this now |
+| Meta MMS (ASR + LID) | **restricted ⚠ NC** | CC-BY-NC-4.0 | 1,100+ languages |
 
 ## Will it fit? (Settings → Languages and models)
 
@@ -161,7 +168,7 @@ backend supports its format. These models (tier `byo`) never join the chains: na
 `--asr <id>` or `--translator <id>`. The app warns about unknown licences and unpinned
 revisions, and complying with the licence is your responsibility.
 
-## Languages used so far
+## Languages measured
 
 Portuguese stations (pt-PT) and world news stations in several languages, translated into
 English and other languages.

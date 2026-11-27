@@ -7,6 +7,7 @@ real receiver is opened, and no model is loaded."""
 from __future__ import annotations
 
 import logging
+import re
 import stat
 import sys
 import threading
@@ -89,7 +90,7 @@ def test_a_receiver_another_program_holds_is_refused_before_anything_starts(
     assert main(argv) == 1
     err = capsys.readouterr().err
     assert err.splitlines() == [
-        "wavescribe: receiver A is busy: Wavescribe itself has it open (`wavescribe serve`, "
+        "wavescribe: receiver A is busy: Wavescribe itself has it open (serve, "
         "process 4000). Stop serve, or use another receiver"
     ]
     assert starts(spawns) == 0
@@ -105,7 +106,7 @@ def test_a_receiver_rtl_sdr_finds_busy_ends_the_watch_at_once_with_no_count(
     assert time.monotonic() - t0 < 10  # not the minute asked for
     err = capsys.readouterr().err
     assert err.splitlines()[-1] == (
-        "wavescribe: receiver A is busy: another program has it open (`wavescribe serve`, an "
+        "wavescribe: receiver A is busy: another program has it open (Wavescribe's serve, an "
         "SDR program, or another rtl_ tool). Close it, or use another receiver; if it is "
         "serve, stop it"
     )
@@ -150,8 +151,12 @@ def test_a_receiver_that_stops_sending_for_a_while_is_said_and_fails(
     assert main([*argv, "--minutes", "0.06"]) == 1
     err = capsys.readouterr().err
     assert "] receiver A stopped sending; trying again" in err
-    assert "] receiver A is sending again, after 1 s" in err
-    assert err.splitlines()[-1] == "# 0 caught, 0 with speech; receiver A wasn't heard for 1 s"
+    # A second or two: how long the gap is seen as depends on how busy the machine is.
+    again = re.search(r"\] receiver A is sending again, after ([1-3]) s", err)
+    assert again, err
+    assert err.splitlines()[-1] == (
+        f"# 0 caught, 0 with speech; receiver A wasn't heard for {again[1]} s"
+    )
 
 
 @pytest.mark.parametrize("value", ["-3", "nan", "inf", "soon"])

@@ -48,6 +48,7 @@ from typing import IO, Any
 from wavescribe import __version__
 from wavescribe.agent.client import STREAM_TIMEOUT_S, Client, Refused, Unreachable, live
 from wavescribe.events import alert_event, utterance_event
+from wavescribe.invocation import typed
 from wavescribe.remote import feed_lines, sse_events
 
 log = logging.getLogger(__name__)
@@ -110,8 +111,9 @@ DIGEST = (
     "unsourced (no point cited what the model read, or anything there that backs it, so "
     "nothing is shown), and text then says which in "
     "Wavescribe's own words; notice says that the local model wrote it and from how much of "
-    "what was said, and when Wavescribe started if that was within the window (text says it "
-    "when there is no notice). The points come from a small model reading a sample of speech "
+    "what was said, and the stretches of the window in which nothing was heard, when the "
+    "stored lines show any (text says it when there is no notice). The points come from a "
+    "small model reading a sample of speech "
     "recognition: check the sources before relying on them; a digest without points doesn't "
     "mean that nothing happened. " + NOT_A_WARNING + "It covers all radio kept on this "
     "machine, including radio that isn't broadcast. Fails with the reason when no language "
@@ -855,7 +857,7 @@ class Server:
                 if key in args:
                     raise BadParams(
                         f"{key} needs control, which this server was started without "
-                        "(wavescribe mcp --allow-control)"
+                        f"({typed('mcp --allow-control')})"
                     )
         check(args, tool.schema)
         if not self._slots.acquire(blocking=False):

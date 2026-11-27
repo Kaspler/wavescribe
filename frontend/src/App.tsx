@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { wanted } from "./lib/auth";
-import { S, running, setNotice } from "./lib/live";
+import { S, loadState, running, setNotice, switchOnAndStart } from "./lib/live";
 import { visible } from "./lib/prefs";
 import { MAX_COLS, go, movedHash, parse, setCols, useHash } from "./lib/router";
 import { useTopics } from "./lib/store";
@@ -29,6 +29,12 @@ export function App() {
   // as the start.
   const elsewhere = route.kind === "listen" || route.kind === "add" || route.kind === "settings";
   const area = elsewhere && S.manage ? route : null;
+  // Back from Settings: what was changed there (a rule, a language) is in what the page loads.
+  const was = useRef(area?.kind);
+  useEffect(() => {
+    if (was.current === "settings" && !area) loadState().catch(() => {});
+    was.current = area?.kind;
+  }, [area?.kind]);
   const [keys, setKeys] = useState(false);
   useShortcuts(elsewhere, setKeys);
   const rail = !area && railShown();
@@ -76,11 +82,13 @@ function Notice() {
   useTopics("notice", "conn");
   const lost = S.conn === "reconnecting" || S.conn === "blocked";
   const text = S.conn === "blocked" ? T.tooManyTabs : lost ? T.connectionLost : S.notice;
+  const off = lost ? null : S.switchOn;
   if (!text) return null;
   return (
     <div className={`notice${lost ? " is-lost" : ""}`} role="status">
       <Icon name={S.conn === "reconnecting" ? "refresh" : "info"} />
       <span>{text}</span>
+      {off && S.manage && <Button size="sm" variant="secondary" icon="power" onClick={() => switchOnAndStart(off)}>{T.switchOn}</Button>}
       {!lost && <Button size="sm" variant="ghost" icon="close" aria-label="Dismiss" onClick={() => setNotice("")} />}
     </div>
   );
@@ -147,11 +155,20 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     [<Kbd>Esc</Kbd>, "Close the alerts, search, Ask, Listen, Find or Settings"],
     [<Kbd>?</Kbd>, "This list"],
   ];
+  // Listen's tuner takes these while a receiver is tuned by hand (manage/tuner.tsx, useTuningKeys).
+  const tuning: [React.ReactNode, string][] = [
+    [<><Kbd>↑</Kbd><Kbd>→</Kbd></>, "Step the frequency up"],
+    [<><Kbd>↓</Kbd><Kbd>←</Kbd></>, "Step it down"],
+    [<><Kbd>⇧</Kbd> with them</>, "Ten steps at once"],
+    [<><Kbd>Page Up</Kbd><Kbd>Page Down</Kbd></>, "Next or previous channel, else ten steps"],
+  ];
   return (
     <div className="scrim" onPointerDown={onClose}>
       <div ref={box} className="pop keys" role="dialog" aria-modal="true" aria-labelledby="keys-h" onPointerDown={(e) => e.stopPropagation()}>
         <h2 id="keys-h">{T.shortcuts}</h2>
         <dl>{rows.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        <h3>Listen, tuning by hand</h3>
+        <dl>{tuning.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         <Button variant="secondary" size="sm" onClick={onClose} autoFocus>Close</Button>
       </div>
     </div>

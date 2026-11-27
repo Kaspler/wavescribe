@@ -22,7 +22,10 @@
 .m-nav a.is-current { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.06); }
 .m-nav a.is-current svg { color: var(--accent); }
 
-.m-body { min-height: 0; overflow-y: auto; background: var(--surface); outline: none; }
+/* Positioned, so that what is hidden inside it (a box's real input, a table's caption) belongs to
+   the pane that scrolls. Placed against the page instead, it lengthens the page itself, and
+   focusing a box low in the pane scrolls the whole page, the header out of the window. */
+.m-body { position: relative; min-height: 0; overflow-y: auto; background: var(--surface); outline: none; }
 .m-page { max-width: 1040px; padding: var(--s8) var(--s10) 96px; }
 /* The notices of what the page is built from: there when wanted, quieter than any page. */
 .m-nav a.m-nav-foot { display: inline-block; height: auto; margin-top: var(--s6); padding: 0 10px; background: none; box-shadow: none; color: var(--ink-3); font-size: var(--t-sm); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
@@ -96,6 +99,9 @@
 .m-hint { margin-top: 6px; font-size: var(--t-sm); color: var(--ink-3); max-width: 66ch; line-height: 1.45; text-wrap: pretty; }
 .m-trouble { margin-top: 4px; font-size: var(--t-sm); color: var(--trouble-ink); }
 .m-muted { color: var(--ink-3); }
+.m-cell-note { display: block; margin-top: 2px; font-size: var(--t-sm); color: var(--ink-3); }
+.m-cell-note.is-wide { min-width: 22ch; }
+.m-cell-note.is-one { white-space: nowrap; }
 .m-empty { padding: var(--s6) 0 var(--s2); max-width: 64ch; color: var(--ink-3); }
 .m-break { overflow-wrap: anywhere; }
 .mono { font-family: var(--mono); font-size: 0.92em; }
@@ -193,6 +199,7 @@
 .rd-act { white-space: nowrap; text-align: right; }
 .rd-link { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); cursor: pointer; }
 .rd-link:hover { color: var(--ink); }
+.rd-region-line { margin-top: var(--s4); }
 .rd-missing td { color: var(--ink-3); }
 .rd-name-cell { display: inline-flex; align-items: center; gap: 4px; }
 .rd-name-cell .btn { opacity: 0; transition: opacity var(--fast) var(--ease); }
@@ -246,7 +253,22 @@ div.m-trouble > p { margin: 0; }
 /* Listen: a receiver tuned by hand. The readout and the scope are the instrument; the rest is
    the quiet settings around it. */
 .lv-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s5) var(--s8); margin-top: var(--s4); }
+.lv-tune { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
+.lv-chan { font-size: var(--t-lg); font-weight: 650; color: var(--ink-2); white-space: nowrap; }
 .lv-freq { display: inline-flex; align-items: baseline; gap: var(--s3); }
+/* The step buttons: one above the other beside the readout with a mouse; side by side and a
+   fingertip wide on a touch screen or a phone. Held down, they go on stepping: no callout. */
+.lv-steppers { display: inline-grid; grid-template-rows: 1fr 1fr; gap: 2px; }
+.lv-steppers .btn { width: 32px; height: 21px; padding: 0; touch-action: manipulation; -webkit-touch-callout: none; }
+.lv-step { display: inline-flex; align-items: center; gap: var(--s3); font-size: var(--t-ui); color: var(--ink-2); }
+.lv-step .select { width: auto; }
+.lv-seek { padding: 0 var(--s2); font-size: var(--t-ui); color: var(--ink-2); }
+.lv-keys { margin-top: var(--s3); }
+@media (hover: none) and (pointer: coarse) { .lv-keys { display: none; } }
+@media (pointer: coarse), (max-width: 720px) {
+  .lv-steppers { grid-template-rows: none; grid-auto-flow: column; gap: var(--s3); }
+  .lv-steppers .btn { width: 44px; height: 44px; }
+}
 .lv-freq-input {
   min-width: 5ch; padding: 0 2px; border: 0; border-bottom: 1px solid transparent; background: none;
   font: 600 40px/1.1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--ink);
@@ -258,6 +280,7 @@ div.m-trouble > p { margin: 0; }
 .lv-what strong { font-size: var(--t-lg); font-weight: 650; }
 .lv-ps { font-family: var(--mono); letter-spacing: 0.04em; }
 .lv-rt { font-size: var(--t-sm); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--t-sm); color: var(--ink-3); text-wrap: pretty; }
 .lv-meter-wrap { display: inline-flex; align-items: center; gap: var(--s4); }
 .lv-meter { position: relative; width: 140px; height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
 .lv-meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--ink-2); transition: width 200ms linear; }
@@ -277,7 +300,19 @@ div.m-trouble > p { margin: 0; }
 .lv-fall { height: 200px; border-radius: 0 0 8px 8px; image-rendering: pixelated; }
 .lv-readout { min-height: 1.45em; }
 .lv-under { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s6); margin-top: var(--s4); }
-.lv-chips { display: flex; flex-wrap: wrap; gap: var(--s3); }
+/* The bands where you are: a row each, the whole row the button; two columns where there's room,
+   one on a phone, so the list stays within a screen. */
+.lv-bands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); column-gap: var(--s8); border-top: 1px solid var(--rule); }
+.lv-band {
+  display: grid; gap: 2px; width: 100%; min-height: 48px; padding: 7px var(--s3);
+  border: 0; border-bottom: 1px solid var(--rule); background: transparent; color: var(--ink); text-align: left;
+}
+.lv-band:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.lv-band-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s4); }
+.lv-band-top strong { font-weight: 600; }
+.lv-band-kind, .lv-band-line { font-size: var(--t-sm); color: var(--ink-3); }
+.lv-band-top .tag { align-self: center; }
+.lv-band-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lv-ask { border-left: 0; }
 .lv-scan-state { display: flex; align-items: center; gap: var(--s4); max-width: none; }
 .lv-bar { display: block; width: 120px; height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
@@ -288,6 +323,8 @@ tr.is-off td { color: var(--ink-3); }
 @media (max-width: 720px) {
   .lv-head { grid-template-columns: 1fr; }
   .lv-freq-input { font-size: 32px; }
+  .lv-chan { flex-basis: 100%; }
+  .lv-dot { display: none; }
 }
 
 /* Listen: the stations as one list to play. A whole row is the button; the one playing shows its
@@ -378,6 +415,14 @@ tr.is-off td { color: var(--ink-3); }
 .dl-card-tech { font-size: var(--t-sm); font-weight: 400; color: var(--ink-3); }
 .dl-card-text { max-width: 66ch; margin-top: var(--s3); font-size: var(--t-md); line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
 .dl-card-who { margin-bottom: var(--s5); }
+/* A band to scale in its card, and what the chosen receiver hears of it at once. */
+.dl-scale { position: relative; display: grid; gap: 3px; max-width: 66ch; margin-top: var(--s4); padding-top: 16px; font-size: var(--t-xs); color: var(--ink-3); }
+.dl-scale-bar { position: relative; height: 8px; border-radius: 2px; background: var(--rule); }
+.dl-scale-win { position: absolute; top: -2px; bottom: -2px; border: 1px solid var(--ink-2); border-radius: 2px; background: color-mix(in oklab, var(--ink) 20%, transparent); }
+.dl-scale-who { position: absolute; top: 0; transform: translateX(-50%); font-weight: 650; color: var(--ink-2); line-height: 1; }
+.dl-scale-ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.dl-rx-width { margin-top: var(--s2); }
+.dl.is-list ~ .dl-rx-width .dl-drag { display: none; } /* the list has no letters to drag */
 /* Receivers on the dial: a tab with the receiver's lamp and letter on a stem down to its window,
    a pale box on the bar. The receiver in view below has the pointer's edge. */
 .dl-rxs { position: relative; }

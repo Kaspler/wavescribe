@@ -19,6 +19,7 @@ from tests.test_agent import CATCH_KEYS
 from tests.test_radio_watch import watch_station
 from tests.test_radio_watch_detect import PMR
 from tests.test_store import result
+from wavescribe.invocation import typed
 from wavescribe.radio import cli as radio_cli
 from wavescribe.radio.bandplan import apply_policies, exports
 from wavescribe.radio.catalog import Catalog
@@ -148,7 +149,7 @@ def test_opens_a_version_6_database_and_adds_the_catch_log(tmp_path: Path) -> No
     assert len(store.catches()) == 1
     store.close()
     db = sqlite3.connect(tmp_path / "w.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
     assert db.execute("SELECT freq_hz FROM segments").fetchall() == [(None,)]
     db.close()
 
@@ -326,7 +327,7 @@ def test_radio_watch_says_when_the_receivers_spur_list_is_too_coarse_to_use(
     argv = ["radio", "watch", "a", "pmr446", "--region", "cept", "--acknowledge"]
     args = build_parser().parse_args(argv)
     assert args.func(args) == 0
-    assert "learn them again with `wavescribe radio spurs a --learn`" in capsys.readouterr().err
+    assert f"learn them again with `{typed('radio spurs a --learn')}`" in capsys.readouterr().err
 
 
 def test_radio_watch_says_when_the_watch_goes_deaf_and_hears_again(
@@ -381,6 +382,16 @@ def test_radio_watch_says_what_to_do_when_a_walkie_talkie_overloads_the_receiver
     printer.hearing(Hearing("watch", 1_014.0, None, 4.4, reason="overload"))
     err = capsys.readouterr().err
     assert err.count(said) == 1 and "] hearing again after 4 s\n" in err
+    # On none of the channels: where it was, and that nothing was caught.
+    where = ("It was at about 445.906 MHz, not on one of the channels of PMR446 walkie-talkies "
+             "(446.00625 to 446.19375 MHz), so nothing was caught.")  # fmt: skip
+    printer.hearing(Hearing("watch", 1_020.0, overloaded("Receiver A", also=where),
+                            reason="overload", off_channels=where))  # fmt: skip
+    assert capsys.readouterr().err.endswith(
+        "] A very strong signal nearby overloaded receiver A. It was at about 445.906 MHz, not on "
+        "one of the channels of PMR446 walkie-talkies (446.00625 to 446.19375 MHz), so nothing "
+        "was caught. Move the radio further away, or lower the gain with --gain.\n"
+    )
 
 
 # -- the routes --------------------------------------------------------------------------------
