@@ -27,6 +27,12 @@
 /* The notices of what the page is built from: there when wanted, quieter than any page. */
 .m-nav a.m-nav-foot { display: inline-block; height: auto; margin-top: var(--s6); padding: 0 10px; background: none; box-shadow: none; color: var(--ink-3); font-size: var(--t-sm); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
 .m-nav a.m-nav-foot:hover { background: none; color: var(--ink); }
+.m-nav-note { max-width: 30ch; margin-top: var(--s6); padding: 0 10px; color: var(--ink-3); font-size: var(--t-sm); line-height: 1.45; text-wrap: pretty; }
+.m-nav-note + .m-nav-foot { margin-top: var(--s3); }
+/* On a phone the list of pages sits at the top, so the note goes to the page's foot instead. */
+.m-page-foot { display: none; max-width: 72ch; margin-top: var(--s9); color: var(--ink-3); font-size: var(--t-sm); line-height: 1.45; }
+/* A standing note under a page's heading: quiet, always there, read as ordinary text. */
+.m-standing { max-width: 72ch; margin: calc(-1 * var(--s4)) 0 var(--s7); color: var(--ink-3); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
 .m-nav-h { margin: 0 10px var(--s4); color: var(--ink-3); font-size: var(--t-sm); font-weight: 600; }
 .m-title { margin-bottom: var(--s7); font-size: var(--t-xl); font-weight: 650; letter-spacing: -0.015em; }
 .m-loading { padding: var(--s8) 0; color: var(--ink-3); }
@@ -75,6 +81,9 @@
 .m-form-4 { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .m-form .input, .m-form .select { width: 100%; }
 .m-form .input-short { width: 96px; }
+/* The language spoken, and Detect it beside it. */
+.m-spoken { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
+.m-spoken .lang-pick { flex: 1 1 14ch; }
 .m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--s6); }
 .m-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .m-row-end { align-items: flex-end; }
@@ -202,6 +211,8 @@ tr:hover .rd-name-cell .btn, .rd-name-cell .btn:focus-visible { opacity: 1; }
   .m-nav-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .m-nav ul { display: flex; flex-wrap: wrap; gap: 4px; }
   .m-nav a { white-space: nowrap; height: 34px; }
+  .m-nav-note { display: none; }
+  .m-page-foot { display: block; }
   .m-page { padding: var(--s6) var(--s6) 80px; }
   .meter { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
   .trace, .meter-detail { grid-column: 1 / -1; }
@@ -282,7 +293,8 @@ tr.is-off td { color: var(--ink-3); }
 /* Listen: the stations as one list to play. A whole row is the button; the one playing shows its
    stop in the pointer colour, as the station list's speaker does. */
 .ls-list { border-top: 1px solid var(--rule); }
-.ls-row { border-bottom: 1px solid var(--rule); }
+.ls-row { display: flex; align-items: center; gap: var(--s2); border-bottom: 1px solid var(--rule); }
+.ls-start { flex: none; margin-right: var(--s3); }
 .ls-main {
   display: flex;
   align-items: center;
@@ -313,3 +325,182 @@ tr.is-off td { color: var(--ink-3); }
 .rd-nothing .m-actions { margin-top: 0; }
 .ls-volume { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-sm); color: var(--ink-2); }
 .ls-volume input { width: 128px; accent-color: var(--accent); }
+
+/* The dial: everything a receiver tunes on one bar, printed on the dark band like a radio's
+   scale. Voice bands are filled, digital ones outlined, the bare scale is outside any band; what
+   was heard is a fine tick under it. The chosen band carries the pointer's ring. */
+.dl { padding: var(--s4) var(--s5) var(--s3); border-radius: 8px; background: var(--band); color: var(--band-ink-2); }
+.dl-in { position: relative; min-height: 86px; }
+.dl-names { position: relative; height: 34px; }
+.dl-name { position: absolute; z-index: 2; margin-inline: -3px; padding-inline: 3px; background: var(--band); line-height: 16px; font-size: var(--t-sm); font-weight: 600; white-space: nowrap; cursor: pointer; transition: color var(--fast) var(--ease); }
+.dl-name.is-row0 { bottom: 1px; }
+.dl-name.is-row1 { bottom: 17px; }
+.dl-name:hover, .dl-name.is-chosen { color: var(--band-ink); }
+.dl-name.is-chosen { text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
+.dl-track { position: relative; height: 26px; margin-top: var(--s2); border-bottom: 1px solid var(--band-tick); }
+.dl-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  transition: background-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+.dl-band.is-text { background: color-mix(in oklab, var(--band-ink-2) 58%, var(--band)); }
+.dl-band.is-shown { box-shadow: inset 0 0 0 1px var(--band-ink-2); }
+.dl-band.is-text:hover { background: var(--band-ink-2); }
+.dl-band.is-shown:hover { background: var(--band-hover); box-shadow: inset 0 0 0 1px var(--band-ink); }
+/* A band inside another (433 MHz gadgets in the 70 cm band) sits over it, set off by the band's
+   own black. */
+.dl-band.is-inner { top: 5px; bottom: 5px; box-shadow: 0 0 0 2px var(--band); }
+.dl-band.is-inner.is-text { background: var(--band-ink-2); }
+.dl-band.is-chosen.is-text { background: var(--band-ink); }
+.dl-band.is-chosen { box-shadow: 0 0 0 2px var(--band), 0 0 0 4px var(--accent); }
+.dl-band.is-chosen.is-shown { box-shadow: inset 0 0 0 1px var(--band-ink), 0 0 0 2px var(--band), 0 0 0 4px var(--accent); }
+.dl-band:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--band), 0 0 0 4px var(--accent); }
+.dl-scale { display: block; overflow: visible; }
+.dl-heard { fill: var(--band-ink); }
+.dl-tick { fill: var(--band-ink-2); }
+.dl-mhz { fill: var(--band-ink-2); font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.dl-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s6); margin-top: var(--s4); font-size: var(--t-sm); color: var(--ink-3); }
+.dl-legend span { display: inline-flex; align-items: center; gap: var(--s3); }
+.dl-unheard { margin-top: var(--s4); }
+.dl-key { display: inline-block; width: 18px; height: 10px; border-radius: 2px; }
+.dl-key.is-text { background: var(--ink-3); }
+.dl-key.is-shown { box-shadow: inset 0 0 0 1px var(--ink-3); }
+.dl-key.is-none { height: 1px; border-radius: 0; background: var(--ink-3); }
+.dl-key.is-heard { width: 1px; height: 9px; border-radius: 0; background: var(--ink-2); }
+.dl-card { max-width: 76ch; margin-top: var(--s7); }
+.dl-card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); font-size: var(--t-md); font-weight: 650; }
+.dl-card-tech { font-size: var(--t-sm); font-weight: 400; color: var(--ink-3); }
+.dl-card-text { max-width: 66ch; margin-top: var(--s3); font-size: var(--t-md); line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.dl-card-who { margin-bottom: var(--s5); }
+/* Receivers on the dial: a tab with the receiver's lamp and letter on a stem down to its window,
+   a pale box on the bar. The receiver in view below has the pointer's edge. */
+.dl-rxs { position: relative; }
+/* A dark edge on either side of the light one keeps the window visible on a chosen, light band. */
+.dl-rx-win { position: absolute; z-index: 1; border: 1px solid var(--band-ink); border-radius: 2px; background: color-mix(in oklab, var(--band-ink) 22%, transparent); box-shadow: 0 0 0 1px var(--band), inset 0 0 0 1px var(--band); pointer-events: none; }
+.dl-rx-stem { position: absolute; z-index: 1; width: 1px; background: var(--band-ink-2); pointer-events: none; }
+.dl-rx-tab {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--band-ink-2);
+  border-radius: 4px;
+  background: var(--band);
+  color: var(--band-ink);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  transform: translateX(-50%);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: border-color var(--fast) var(--ease);
+}
+.dl-rx-tab:hover { border-color: var(--band-ink); }
+.dl-rx.is-chosen .dl-rx-tab { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dl-rx.is-scanning .dl-rx-win { border-style: dashed; background: color-mix(in oklab, var(--band-ink) 7%, transparent); }
+.dl-rx.is-dragging .dl-rx-tab { cursor: grabbing; }
+.dl-rx.is-dragging .dl-rx-win { border-color: var(--accent); background: var(--accent-tint); }
+.dl-rx.is-dragging .dl-rx-stem { background: var(--accent); }
+.dl-rx-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The first step, while nothing has been found: one sentence and one button above the dial. */
+.dl-first { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-bottom: var(--s6); }
+.dl-first-line { max-width: 60ch; font-size: var(--t-md); color: var(--ink); text-wrap: pretty; }
+/* The dial as a list, on a narrow screen: a row per band, its kind's swatch, name and range, and
+   the receivers on it at the row's end. */
+.dl.is-list { padding: var(--s3); }
+.dl.is-list + .dl-legend .is-bar { display: none; } /* the list has no bare stretches or ticks */
+.dl.is-list .dl-in { min-height: 0; }
+.dl-list { display: grid; gap: 2px; }
+.dl-row { display: flex; align-items: center; gap: var(--s2); }
+.dl-row-band {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--band-ink-2);
+  font-size: var(--t-sm);
+  text-align: left;
+  transition: background-color var(--fast) var(--ease);
+}
+.dl-row-band:hover { background: var(--band-hover); }
+.dl-row-band.is-chosen { box-shadow: inset 0 0 0 2px var(--accent); }
+.dl-row-band:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.dl-row-band .dl-key.is-text { background: var(--band-ink-2); }
+.dl-row-band .dl-key.is-shown { box-shadow: inset 0 0 0 1px var(--band-ink-2); }
+.dl-row-name { overflow: hidden; color: var(--band-ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.dl-row-range, .dl-row-count { flex: none; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.dl-row-count { margin-left: auto; }
+.dl-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 10px 0 9px;
+  border: 1px solid var(--band-ink-2);
+  border-radius: 4px;
+  background: var(--band);
+  color: var(--band-ink);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  transition: border-color var(--fast) var(--ease);
+}
+.dl-chip:hover { border-color: var(--band-ink); }
+.dl-chip.is-chosen { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dl-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dl-outside { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); padding: 0 var(--s3); font-size: var(--t-xs); color: var(--band-ink-2); }
+/* What each receiver is doing, in words: a second legend line, the lamps on the page's own colours. */
+.dl-rx-words { margin-top: var(--s2); }
+.dl-rx-words span { gap: var(--s2); }
+/* The card comes into view under the page's header when a band is tapped in the list. */
+.dl-card { scroll-margin-top: var(--s5); }
+/* A band's finds on a narrow screen: the frequency, the name and the two actions stay in view;
+   what it is and how strong are left to the wider screen, stacked actions take less room. */
+.dl-found { container-type: inline-size; }
+@container (max-width: 559px) {
+  .dl-found .table th:nth-child(3), .dl-found .table td:nth-child(3),
+  .dl-found .table th:nth-child(4), .dl-found .table td:nth-child(4) { display: none; }
+  .dl-found .rd-act { white-space: normal; }
+  .dl-found .rd-act .btn { margin: 0 0 var(--s2) var(--s2); }
+}
+
+/* Caught here: each frequency's catches under it, with when, how strong, and the words said. */
+.cg-filters { gap: 8px 16px; }
+.cg-about { margin-top: 6px; max-width: 72ch; font-size: var(--t-sm); color: var(--ink-2); text-wrap: pretty; }
+.cg-catches { display: grid; gap: 10px; margin-top: 10px; }
+.cg-catch { padding-left: 12px; border-left: 2px solid var(--rule); }
+.cg-when { font-size: var(--t-sm); color: var(--ink-3); }
+.cg-said { margin-top: 3px; max-width: 72ch; text-wrap: pretty; overflow-wrap: anywhere; }
+.cg-tr { margin-top: 2px; color: var(--ink-2); }
+.cg-more { margin-top: 8px; font-size: var(--t-sm); }
+.cg-note { margin: var(--s4) 0 0; }
+.m-lang-filter { width: 16ch; flex: none; }
+/* The raw reason under a plain one, for whoever wants it. */
+.m-why { margin-top: 4px; color: var(--ink-2); }
+.m-why summary { cursor: pointer; width: fit-content; }
+.m-why p { margin-top: 4px; font-size: var(--t-sm); overflow-wrap: anywhere; }
+/* On a phone each kind of radio is a short list of its settings, named, rather than five columns. */
+@media (max-width: 719px) {
+  .rd-kept-table thead { display: none; }
+  .rd-kept-table table, .rd-kept-table tbody, .rd-kept-table tr, .rd-kept-table td { display: block; width: auto; }
+  .rd-kept-table tr { padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+  .rd-kept-table td { padding: 4px 0; border: 0; }
+  .rd-kept-table td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+  .rd-kept-table td[data-label]::before { content: attr(data-label); color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
+  .rd-kept-table td[data-label] .select { flex: 0 1 auto; min-width: 0; }
+}

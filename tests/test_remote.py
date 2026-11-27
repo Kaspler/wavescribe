@@ -203,8 +203,11 @@ class Status(io.BytesIO):
     status = 200
 
 
-def sse(data: object, event_id: int | None = None) -> bytes:
+def sse(data: object, event_id: int | str | None = None) -> bytes:
+    """An utterance event as a feed writes it; a dict gets the segment id as its own ``id``."""
     head = f"id: {event_id}\n" if event_id is not None else ""
+    if isinstance(data, dict) and isinstance(event_id, int):
+        data = {**data, "id": event_id}
     payload = data if isinstance(data, str) else json.dumps(data)
     return f"{head}event: utterance\ndata: {payload}\n\n".encode()
 
@@ -229,6 +232,18 @@ def test_a_follower_skips_what_isnt_an_utterance_and_keeps_following() -> None:
     # The token goes in a header only: URLs end up in logs, here and on the way.
     assert all(r.get_header("Authorization") == "Bearer wst_s3cret" for r in feed.requests)
     assert not any("s3cret" in r.full_url for r in feed.requests)
+
+
+def test_a_follower_resumes_from_the_feeds_id_and_takes_each_line_once() -> None:
+    """The feed's id is a resume point ("low,sent,sent"): sent back as it came. A line sent
+    again on a resume (past the ids it lists) is taken once, by its own id."""
+    got: list[str] = []
+    first = sse({**said("cinco"), "id": 5}, "3,5")  # line 4 was still being translated
+    again = sse({**said("quatro"), "id": 4}, "3,5") + sse({**said("cinco"), "id": 5}, "5")
+    feed = Feed(Status(first), Status(again))
+    follower = feed.follow(lambda result: got.append(result.transcript.text))
+    assert got == ["cinco", "quatro"] and follower.repeated == 1
+    assert feed.requests[1].get_header("Last-event-id") == "3,5"
 
 
 def test_a_restarted_follower_skips_what_a_fast_clock_replays_of_what_is_stored() -> None:
@@ -290,3 +305,33 @@ def test_a_follower_outlives_errors_nobody_expected(caplog) -> None:
     assert got == ["dois"] and follower.received == 1
     assert "the store is on fire" in caplog.text
     assert feed.waits == [2.0, 4.0, 2.0]
+
+
+@pytest.mark.parametrize("code", [302, 307])
+def test_a_follower_and_follow_never_take_their_token_where_a_redirect_points(code: int) -> None:
+    from tests.test_outputs import Endpoint
+    from wavescribe.agent.client import Client, Refused
+
+    elsewhere = Endpoint()
+    far = Endpoint(code, f"{elsewhere.url}/feed/v1/events")
+    try:
+        done = threading.Event()
+        node = dataclasses.replace(station("far"), remote=far.url, remote_station="tsf",
+                                   remote_token="wst_s3cret")  # fmt: skip
+        follower = RemoteFollower(node, lambda r: None, sleep=lambda s: done.set() or True)
+        assert done.wait(5)
+        follower._thread.join(5)
+        assert far.got[0][2]["Authorization"] == "Bearer wst_s3cret"
+        assert f"redirected to {elsewhere.url}/feed/v1/events" in (follower.error or "")
+
+        with pytest.raises(Refused) as refused:
+            Client(far.url, token="wst_s3cret").get("/feed/v1/node")
+        assert refused.value.status == code and "not followed" in refused.value.message
+        from wavescribe.admin import AdminError, remote_stations  # the page's "look up"
+
+        with pytest.raises(AdminError, match="not followed"):
+            remote_stations(far.url, "wst_s3cret")
+        assert elsewhere.got == []
+    finally:
+        far.close()
+        elsewhere.close()

@@ -1,8 +1,14 @@
 // Receivers: the RTL-SDR dongles, their tuning, and what they hear; and the pieces the pages that
 // use a receiver share: its name, the switch between receivers, and a dongle put to use in one step.
-import { useEffect, useRef, useState } from "react";
-import { ActButton, Advanced, Button, ConfirmButton, Field, Fold, Input, LinkButton, Section, Segmented, Select, Table, Tag, act } from "../components/ui";
-import { type Any, del, get, post, useLoad } from "./api";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { S } from "../lib/live";
+import { ActButton, Advanced, Button, ConfirmButton, Field, Fold, Input, LinkButton, Section, Segmented, Select, Table, Tag, act, toast } from "../components/ui";
+import { type Any, ApiError, del, docUrl, get, post, useLoad } from "./api";
+import { and } from "./bands";
+import { type Receiver, type RxStation, type Span, usable } from "./dial";
+
+// The reading view loads it on its own when a column offers the move: it stays its own piece.
+const MoveThere = lazy(() => import("./MoveStation"));
 
 /** A receiver as the page names it: receiver "c" is Receiver C, as on a front panel. */
 export const rxName = (id: string) => (id.length === 1 ? id.toUpperCase() : id);
@@ -39,9 +45,9 @@ export function UseDongle({ dongles, tools, what, then, look }: { dongles: Any[]
   if (!tools || !dongles.length) {
     return (
       <>
-        <p className="m-line">{PLUG_IN}</p>
+        <p className="m-line">{tools ? PLUG_IN : NO_TOOLS}</p>
         <div className="m-actions"><ActButton icon="refresh" run={async () => { await look(); }}>Look again</ActButton></div>
-        <NotWorking tools={tools} />
+        <NotWorking tools />
       </>
     );
   }
@@ -64,7 +70,11 @@ export function UseDongle({ dongles, tools, what, then, look }: { dongles: Any[]
 
 /** What to plug in, when no dongle is in sight. The tools behind it wait under "Not working?". */
 const PLUG_IN = (
-  <>Plug in an RTL-SDR dongle with an antenna; the hardware guide (<code>docs/HARDWARE.md</code> in the Wavescribe folder) says which to buy.</>
+  <>Plug in an RTL-SDR dongle with an antenna; the hardware guide (<a className="rd-link" href={docUrl("HARDWARE.md")} target="_blank" rel="noreferrer">docs/HARDWARE.md</a>) says which to buy.</>
+);
+/** Without the rtl-sdr tools no dongle can be seen, plugged in or not: that comes first. */
+const NO_TOOLS = (
+  <>Wavescribe can't see dongles yet: the rtl-sdr tools it uses aren't installed. Install them with <code>brew install librtlsdr</code>, then look again.</>
 );
 
 /** Why a plugged-in dongle may not show, and the tools Wavescribe needs to see one. */
@@ -103,7 +113,10 @@ export function FirstReceiver({ dongles, tools, taken, look, onAdded }: { dongle
       <Table caption="Dongles on USB" cols={[{ label: "Dongle" }, { label: "Serial" }, { label: "", width: "1%" }]}>
         {dongles.map((d) => (
           <tr key={d.serial}>
-            <td>{d.vendor || d.maker || ""} {d.product || d.model || ""}</td>
+            <td>
+              {d.vendor || d.maker || ""} {d.product || d.model || ""}
+              {d.held_elsewhere?.reason && <span className="rd-sub">In use: {d.held_elsewhere.reason}</span>}
+            </td>
             <td className="mono">{d.serial}</td>
             <td className="rd-act">
               <ActButton size="sm" icon="plus" done="Receiver added"
@@ -200,15 +213,62 @@ function DeviceForm({ pre, onDone, onCancel }: { pre: Any; onDone: () => Promise
 
 const RATES: [string, string][] = [["960000", "0.96 MS/s"], ["1200000", "1.2 MS/s"], ["1440000", "1.44 MS/s"], ["1920000", "1.92 MS/s"], ["2400000", "2.4 MS/s"]];
 
-function Device({ d, reload }: { d: Any; reload: () => Promise<void> }) {
+/** How far either side of its centre a receiver hears a channel, in MHz, for saying so. */
+const reach = ([lo, hi]: Span) => +((hi - lo) / 2).toFixed(2);
+
+function Device({ d, reload }: { d: Receiver; reload: () => Promise<void> }) {
   const [center, setCenter] = useState(String(d.center_mhz));
   const [gain, setGain] = useState(String(d.gain_db));
   const [rate, setRate] = useState(String(d.sample_rate));
   const [ppm, setPpm] = useState(String(d.ppm ?? 0));
+  // Tuned elsewhere meanwhile (a move back to a station, from here or another page): the fields
+  // follow, so Apply doesn't undo it.
+  useEffect(() => { setCenter(String(d.center_mhz)); }, [d.center_mhz]);
+  useEffect(() => { setGain(String(d.gain_db)); }, [d.gain_db]);
+  // Its stations it doesn't hear where it is tuned, each with the move back where a centre hears
+  // it (a switched-off one is left as it is: the move would start it).
+  const outOfReach = (s: RxStation) => !!s.out_of_reach && !S.byId[s.id]?.disabled;
+  const away = d.stations.filter(outOfReach);
+  // The server's question before a retune leaves stations out; nothing has changed while it is asked.
+  const [asked, setAsked] = useState<{ question: string; stops: string[] } | null>(null);
+  // The question replaces Apply, and Apply the question: the focus goes along.
+  const actions = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || asked) actions.current?.querySelector<HTMLElement>("button")?.focus();
+    opened.current = true;
+  }, [!!asked]);
+  const apply = async (confirmed = false) => {
+    setAsked(null);
+    let after: Any;
+    try {
+      after = await post(`/receivers/${d.id}`, { center_mhz: +center, gain_db: +gain, sample_rate: +rate, ppm: Math.round(+ppm) || 0, retune: confirmed });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "retune" && !confirmed) { setAsked({ question: e.message, stops: e.data.holders || [] }); return; }
+      throw e;
+    }
+    const was = new Set(away.map((s) => s.id));
+    const left = ((after?.stations || []) as RxStation[]).filter((s) => outOfReach(s) && !was.has(s.id)).map((s) => s.name);
+    toast(left.length ? `Receiver ${rxName(d.id)} retuned; out of its reach now: ${and(left)}` : "Receiver retuned; its stations restarted");
+    await reload();
+  };
+  // The move replaces its own button: the focus goes to Apply.
+  const moved = async () => {
+    await reload();
+    requestAnimationFrame(() => actions.current?.querySelector<HTMLElement>("button")?.focus());
+  };
+  // No to the question: the fields go back to how the receiver is tuned.
+  const keep = () => {
+    setAsked(null);
+    setCenter(String(d.center_mhz));
+    setGain(String(d.gain_db));
+    setRate(String(d.sample_rate));
+    setPpm(String(d.ppm ?? 0));
+  };
   const over = d.clipped > 0.001;
   return (
     <Section id={`dv-${d.id}`} title={`Receiver ${rxName(d.id)}`}
-             description={`Hears ${d.span_mhz[0]}–${d.span_mhz[1]} MHz around its centre.`}
+             description={`Takes in ${+d.span_mhz[0].toFixed(3)}–${+d.span_mhz[1].toFixed(3)} MHz around its centre.`}
              actions={<>
                {d.running ? <Tag tone="good">running</Tag> : <Tag tone="muted">idle</Tag>}
                {over && <Tag tone="warn">overload {(d.clipped * 100).toFixed(2)}%</Tag>}
@@ -216,7 +276,8 @@ function Device({ d, reload }: { d: Any; reload: () => Promise<void> }) {
                {d.origin === "page" && <Tag tone="accent">added here</Tag>}
              </>}>
       <div className="m-form m-form-4">
-        <Field id={`c-${d.id}`} label="Centre (MHz)" hint="The middle of what it hears: stations up to about 1 MHz either side are heard.">
+        <Field id={`c-${d.id}`} label="Centre (MHz)"
+               hint={`The middle of what it takes in: FM stations up to ${reach(usable(d.span_mhz, "wfm"))} MHz either side are heard, narrow channels up to ${reach(usable(d.span_mhz, "nfm"))} MHz.`}>
           <Input id={`c-${d.id}`} type="number" step={0.05} value={center} onChange={(e) => setCenter(e.target.value)} />
         </Field>
         <Field id={`g-${d.id}`} label="Gain (dB)" hint="How much it amplifies, 0–49.6. Too much overloads it and adds false signals; too little loses weak stations.">
@@ -261,11 +322,23 @@ function Device({ d, reload }: { d: Any; reload: () => Promise<void> }) {
           </>
         )}
       </Advanced>
-      <div className="m-actions">
-        <ActButton variant="primary" done="Receiver retuned; its stations restarted"
-                   run={async () => { await post(`/receivers/${d.id}`, { center_mhz: +center, gain_db: +gain, sample_rate: +rate, ppm: Math.round(+ppm) || 0 }); await reload(); }}>
-          Apply
-        </ActButton>
+      {away.map((s) => (
+        <div key={s.id} className="m-trouble">
+          <p>{s.out_of_reach}</p>
+          {s.reach_center_mhz != null && <Suspense fallback={null}><MoveThere s={s} device={d.id} onDone={moved} /></Suspense>}
+        </div>
+      ))}
+      {asked && <p className="m-line" role="status">{asked.question}</p>}
+      <div ref={actions} className="m-actions">
+        {asked ? (
+          <>
+            <ActButton key="yes" variant="primary" run={() => apply(true)}>{asked.stops.length ? `Stop ${and(asked.stops)} and apply` : "Apply all the same"}</ActButton>
+            <Button variant="ghost" onClick={keep}>Keep it as it is</Button>
+          </>
+        ) : (
+          // Its own button, not the yes still busy with the retune: that one can't take the focus.
+          <ActButton key="apply" variant="primary" run={() => apply()}>Apply</ActButton>
+        )}
       </div>
     </Section>
   );

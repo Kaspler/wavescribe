@@ -10,10 +10,11 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 from wavescribe.dsp import (
+    DEFAULT_CHANNEL_HZ,
     MAX_CHANNEL_HZ,
     MIN_CHANNEL_HZ,
     MODES,
@@ -27,6 +28,10 @@ from wavescribe.dsp import (
     supported_rate,
 )
 from wavescribe.languages import translation_targets
+from wavescribe.refusal import Refusal
+
+if TYPE_CHECKING:
+    from wavescribe.radio.watch import Watch
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +44,7 @@ _STATION_KEYS = _DEFAULT_KEYS | {
     "id", "name", "fm_mhz", "mw_khz", "stream", "stream_hls", "device",
     "remote", "remote_station", "remote_token", "privacy",
     "mhz", "mode", "channel_khz", "squelch_db", "acknowledge", "transcribe", "translate",
-    "privacy_floor",
+    "privacy_floor", "watch", "languages", "threshold_db",
 }  # fmt: skip
 _RADIO_KEYS = {"region", "policy"}
 _DEVICE_KEYS = {"id", "serial", "center_mhz", "gain_db", "sample_rate", "ppm"}
@@ -52,8 +57,12 @@ DEFAULT_STATIONS_PATH = Path("config/stations.toml")
 EXAMPLE_STATIONS_PATH = Path("config/stations.example.toml")
 
 
-class ConfigError(ValueError):
-    """The configuration file is missing, malformed or inconsistent."""
+class ConfigError(Refusal):
+    """The configuration file is missing, malformed or inconsistent. A technical refusal of a
+    radio station or watch has a ``code`` beside the sentence (wavescribe/refusal.py):
+    ``bad_frequency``, ``out_of_band``, ``bad_mode``, ``bad_channel``, ``bad_squelch``,
+    ``no_receiver``, ``acknowledge`` (with ``privacy``), and for a watch ``unknown_band``,
+    ``bad_window``, ``no_channels``, ``bad_threshold`` and ``too_wide`` (with ``slice_mhz``)."""
 
 
 @dataclass(frozen=True)
@@ -81,13 +90,24 @@ class SdrTuning:
     mode: str = "wfm"  # wfm (broadcast FM), nfm (narrowband FM), am
     channel_hz: float | None = None  # narrowband channel width; None: the mode's default
     squelch_db: float | None = None  # narrowband: a fixed squelch level (dBFS); None: automatic
+    # A watch listens to every channel of a window instead (radio/watch.py); freq_hz is then
+    # the window's middle, which is what lists of a receiver's stations show.
+    watch: Watch | None = None
+
+    def policed(self, region: str | None) -> tuple[int, float | None]:
+        """Where the station's privacy class comes from under ``region``, for ``radio_policy``:
+        its own frequency, or a watch's strictest channel at the width its channels are heard
+        in, since a watch's middle may be in a looser band than its edge."""
+        if self.watch is None:
+            return self.freq_hz, None
+        return self.watch.strictest_in(region, self.channel_hz), self.channel_hz
 
 
 @dataclass(frozen=True)
 class Station:
     id: str
     name: str
-    language: str  # BCP-47 source language, e.g. "pt-PT"
+    language: str  # BCP-47 source language, e.g. "pt-PT"; a watch's may be "auto"
     translate_to: tuple[str, ...]  # continuous translation targets (primary first)
     alert_languages: tuple[str, ...]
     priority: int = 5  # 1 = most important; drives the ASR queue order
@@ -116,6 +136,11 @@ class Station:
     # A remote station's class from its config: the other machine may make it stricter, never
     # looser (remote.py).
     privacy_set: str | None = None
+    languages: tuple[str, ...] = ()  # language "auto": the ones it may be (none: any)
+    # Why its receiver can't hear it where that is tuned (a sentence naming both), or None. Such
+    # a station stays listed, unavailable, and never stops the rest from starting: tuning the
+    # receiver where it hears the station brings it back (``heard_by``).
+    out_of_reach: str | None = None
 
     @property
     def translation_targets(self) -> tuple[str, ...]:
@@ -264,7 +289,7 @@ def _frequencies(d: Mapping[str, Any], key: str, where: str) -> tuple[float, ...
     several = value if isinstance(value, list | tuple) else [value]
     if not all(_is_number(f) for f in several):
         raise ConfigError(f"{where}: '{key}' must be a frequency in MHz or a list of them, "
-                          "e.g. 99.0 or [99.0, 94.4]")  # fmt: skip
+                          "e.g. 99.0 or [99.0, 94.4]", "bad_frequency")  # fmt: skip
     return tuple(float(f) for f in several)
 
 
@@ -323,10 +348,13 @@ def _check_serial(serial: str, where: str) -> None:
 def _check_mhz(mhz: object, where: str, tunable: bool = False) -> None:
     try:
         hz = frequency_hz(mhz)
-        if tunable:
-            check_tunable(hz)
     except ValueError as e:
-        raise ConfigError(f"{where}: {e}") from e
+        raise ConfigError(f"{where}: {e}", "bad_frequency") from e
+    if tunable:
+        try:
+            check_tunable(hz)
+        except ValueError as e:
+            raise ConfigError(f"{where}: {e}", "out_of_band") from e
 
 
 def _pick_frequency(fm_mhz: tuple[float, ...], device: SdrDevice, mode: str = "wfm") -> int | None:
@@ -338,8 +366,67 @@ def _pick_frequency(fm_mhz: tuple[float, ...], device: SdrDevice, mode: str = "w
     return min(heard, key=lambda f: abs(f - device.center_hz)) if heard else None
 
 
-def _reach_mhz(device: SdrDevice, mode: str = "wfm") -> float:
-    return (device.sample_rate / 2 - margin_hz(mode)) / 1e6
+def hears(device: SdrDevice, freq_hz: float, mode: str, channel_hz: float | None = None) -> bool:
+    """Whether a device, where it is tuned, hears a channel: inside its window, and for a
+    narrow channel clear of the spike at its centre (``off_centre``)."""
+    return in_band(freq_hz, device.center_hz, device.sample_rate, mode) and off_centre(
+        freq_hz, device.center_hz, mode, channel_hz
+    )
+
+
+def transcribed_languages(station: Station) -> list[str] | None:
+    """The languages a station in language ``auto`` or a watch transcribes, as the page is told
+    them: those ``auto`` is narrowed to (empty: any Whisper tells), a watch's one language;
+    None for any other station, which speaks its ``language``."""
+    from wavescribe.asr.language import AUTO
+
+    if station.language == AUTO:
+        return list(station.languages)
+    watching = station.sdr is not None and station.sdr.watch is not None
+    return [station.language] if watching else None
+
+
+def heard_by(station: Station, device: SdrDevice) -> bool:
+    """Whether ``device``, tuned as it is, hears ``station``: one of its frequencies
+    (``hears``), or every channel of a watch. The rule ``build_station`` applies when it says a
+    station is out of reach, for every kind of station; a retune asks it of each candidate
+    centre (radio/service.py)."""
+    t = station.sdr
+    if t is None:
+        return False
+    if t.watch is not None:
+        from wavescribe.radio.watch import outside
+
+        width = t.channel_hz or DEFAULT_CHANNEL_HZ[t.mode]
+        return not outside(t.watch, device.center_hz, device.sample_rate, width)
+    freqs = [round(f * 1e6) for f in station.mhz or station.fm_mhz] or [t.freq_hz]
+    return any(hears(device, f, t.mode, t.channel_hz) for f in freqs)
+
+
+def _receiver_tip(centre_hz: float, instead: bool = False) -> str:
+    from wavescribe.radio.bandplan import mhz_text
+
+    return (f"Centre it on {mhz_text(round(centre_hz) / 1e6)} MHz{' instead' * instead} "
+            "(Settings → Receivers, or center_mhz in the stations file)")  # fmt: skip
+
+
+def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str,
+             freqs: list[int]) -> str:  # fmt: skip
+    """Why ``device`` doesn't hear the station ``name`` where it is tuned, and where to tune it."""
+    from wavescribe.radio.bandplan import mhz_text
+    from wavescribe.radio.words import receiver_name
+
+    rx, mhz = receiver_name(device.id), mhz_text(freq_hz / 1e6)
+    centre = freq_hz - OFF_CENTRE_HZ[mode]
+    if any(in_band(f, device.center_hz, device.sample_rate, mode) for f in freqs):
+        return (f"Receiver {rx} is tuned right onto {name} ({mhz} MHz), where every dongle has a "
+                f"spike of its own that would hold the squelch open. "
+                f"{_receiver_tip(centre, instead=True)}.")  # fmt: skip
+    reach = device.sample_rate / 2 - margin_hz(mode)
+    lo, hi = (device.center_hz - reach) / 1e6, (device.center_hz + reach) / 1e6
+    return (f"Receiver {rx} doesn't hear {name} where it is tuned now: {mhz} MHz is outside "
+            f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(centre)}, or give {name} another "
+            "receiver.")  # fmt: skip
 
 
 def default_mode(freq_hz: float, region: str | None) -> str:
@@ -352,21 +439,22 @@ def default_mode(freq_hz: float, region: str | None) -> str:
 
 
 def radio_policy(freq_hz: float, mode: str, region: str | None, acknowledge: object,
-                 where: str, width_hz: float | None = None) -> tuple[str, str | None]:  # fmt: skip
+                 where: str, width_hz: float | None = None,
+                 confirm: str = "") -> tuple[str, str | None]:  # fmt: skip
     """The privacy class and band of an SDR frequency, and an acknowledgement where the band
-    plan wants one: the user confirms they may receive it where they are (docs/RADIO.md).
-    ``acknowledge`` is true (confirmed now) or the class confirmed before, so a station that
-    moves to another class is asked again (``acknowledged``). ``width_hz`` is the channel's
-    width, when it's known: the class is the strictest of the bands its edges reach
-    (``bandplan.lookup``). Digital services can be tuned too, but only analogue demodulators
-    exist: no digital decoder, no decryption."""
+    plan wants one: the user confirms they may receive it where they are (docs/RADIO.md), as
+    ``confirm`` says to where it isn't the stations file. ``acknowledge`` is true (confirmed
+    now) or the class confirmed before, so a station that moves to another class is asked
+    again (``acknowledged``). ``width_hz`` is the channel's width, when it's known: the class
+    is the strictest of the bands its edges reach (``bandplan.lookup``). Digital services can
+    be tuned too, but only analogue demodulators exist: no digital decoder, no decryption."""
     from wavescribe.radio.bandplan import AUTO, POLICIES, lookup
 
     band = lookup(freq_hz, region or AUTO, width_hz)
     privacy = band.privacy if band else "private"
     what = band.name if band else "a frequency no band plan lists"
     if mode not in MODES:
-        raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}")
+        raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}", "bad_mode")
     if POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy):
         extra = (" It carries a digital service: Wavescribe has no digital decoder, so you will "
                  "hear noise.") if privacy == "digital" else ""  # fmt: skip
@@ -375,8 +463,10 @@ def radio_policy(freq_hz: float, mode: str, region: str | None, acknowledge: obj
         mhz = f"{freq_hz / 1e6:.5f}".rstrip("0").rstrip(".")
         raise ConfigError(
             f"{where}: {mhz} MHz is {what} ({privacy} radio). Laws on receiving it "
-            f"differ by country.{extra} Set acknowledge = true to confirm you may receive it "
-            "where you are (docs/RADIO.md)"
+            f"differ by country.{extra} {confirm or 'Set acknowledge = true'} to confirm you "
+            "may receive it where you are (docs/RADIO.md)",
+            "acknowledge",
+            privacy=privacy,
         )
     return privacy, band.id if band else None
 
@@ -486,7 +576,13 @@ def build_station(
     language = d.get("language")
     if language is None:
         raise ConfigError(f"{where}: 'language' is required (here or in [defaults])")
-    _check_language(language, where)
+    from wavescribe.asr.language import AUTO
+
+    if language != AUTO:  # auto: each utterance in the language heard (asr/language.py)
+        _check_language(language, where)
+    languages = _languages(d, "languages", where)
+    if languages and language != AUTO:
+        raise ConfigError(f"{where}: 'languages' narrows language 'auto' to the ones it may be")
     translate_to = _languages(d, "translate_to", where)
     alert_languages = _languages(d, "alert_languages", where)
 
@@ -506,21 +602,16 @@ def build_station(
     # fm_mhz is broadcast FM; a bare mhz is demodulated as its band plan says.
     mode = d.get("mode") or ("wfm" if not mhz else default_mode(freqs[0] * 1e6, region))
 
-    sdr, privacy, band, privacy_region = None, "broadcast", None, None
+    name = str(d.get("name", station_id))
+    sdr, privacy, band, privacy_region, out_of_reach = None, "broadcast", None, None, None
     if (device_id := d.get("device")) is not None:
         device = (devices or {}).get(device_id)
         if device is None:
             known = ", ".join(devices or {}) or "none"
-            raise ConfigError(f"{where}: unknown device {device_id!r} (known: {known})")
+            raise ConfigError(f"{where}: unknown device {device_id!r} (known: {known})",
+                              "no_receiver")  # fmt: skip
         if mode not in MODES:
-            raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}")
-        freq = _pick_frequency(freqs, device, mode)
-        if freq is None:
-            key = "mhz" if mhz else "fm_mhz"
-            raise ConfigError(
-                f"{where}: none of {key} {list(freqs)} is within device {device_id!r}'s band "
-                f"({device.center_hz / 1e6:.2f} MHz ± {_reach_mhz(device, mode):.2f})"
-            )
+            raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}", "bad_mode")
         deemphasis = d.get("deemphasis_us", 50.0)
         if not isinstance(deemphasis, int | float) or deemphasis <= 0:
             raise ConfigError(f"{where}: 'deemphasis_us' must be a positive number (50 or 75)")
@@ -528,13 +619,32 @@ def build_station(
         squelch = d.get("squelch_db")
         for key, value in (("channel_khz", channel), ("squelch_db", squelch)):
             if value is not None and not isinstance(value, int | float):
-                raise ConfigError(f"{where}: '{key}' must be a number")
+                code = "bad_channel" if key == "channel_khz" else "bad_squelch"
+                raise ConfigError(f"{where}: '{key}' must be a number", code)
         if channel and not MIN_CHANNEL_HZ <= channel * 1e3 <= MAX_CHANNEL_HZ:
             raise ConfigError(f"{where}: 'channel_khz' must be {MIN_CHANNEL_HZ / 1e3:g} to "
-                              f"{MAX_CHANNEL_HZ / 1e3:g}, e.g. 12.5 or 25")  # fmt: skip
+                              f"{MAX_CHANNEL_HZ / 1e3:g}, e.g. 12.5 or 25",
+                              "bad_channel")  # fmt: skip
+        watch, watch_width = None, None
+        if d.get("watch") is not None:
+            watch, mode, watch_width, out_of_reach = _plan_watch(d, device, region, where, name)
+            freq = watch.middle_hz
+        elif not freqs:
+            raise ConfigError(f"{where}: give the frequency it is on: mhz, or fm_mhz for "
+                              "broadcast FM", "bad_frequency")  # fmt: skip
+        else:
+            # The frequency nearest the centre among those the device hears. None heard: the
+            # station is kept, out of reach, until the device is tuned where it hears one.
+            every = [round(f * 1e6) for f in freqs]
+            heard = [f for f in every if hears(device, f, mode, channel and channel * 1e3)]
+            freq = min(heard or every, key=lambda f: abs(f - device.center_hz))
+            if not heard:
+                out_of_reach = _unheard(name, device, freq, mode, every)
         from wavescribe.radio.bandplan import STRICTNESS, stricter
 
-        width = WFM_CHANNEL_HZ if mode == "wfm" else channel * 1e3 if channel else None
+        width = WFM_CHANNEL_HZ if mode == "wfm" else channel * 1e3 if channel else watch_width
+        # A watch takes the strictest class of any channel in its window.
+        policed = watch.strictest_in(region, width) if watch else freq
 
         acknowledge, floor = d.get("acknowledge", False), d.get("privacy_floor")
         _check_acknowledge(acknowledge, where)
@@ -544,20 +654,15 @@ def build_station(
         if floor is not None and acknowledge is not True and acknowledged(acknowledge, floor):
             # Kept in the class it was confirmed for after a change of region, while that one
             # is the stricter: it runs as that class, so the confirmation still holds.
-            heard_as, _ = radio_policy(freq, mode, region, True, where, width)
+            heard_as, _ = radio_policy(policed, mode, region, True, where, width)
             acknowledge = True if stricter(floor, heard_as) else acknowledge
-        privacy, band = radio_policy(freq, mode, region, acknowledge, where, width)
+        privacy, band = radio_policy(policed, mode, region, acknowledge, where, width)
+        if watch and isinstance(watch.spec, str):
+            band = watch.spec
         if floor is not None and stricter(floor, privacy):
             privacy_region, privacy = privacy, floor
-        if not off_centre(freq, device.center_hz, mode, channel and channel * 1e3):
-            raise ConfigError(
-                f"{where}: {freq / 1e6:.5f} MHz is at the centre of device {device_id!r}, where "
-                "every dongle has a spike of its own that would hold this channel's squelch "
-                f"open. Give the device another center_mhz, e.g. "
-                f"{(freq - OFF_CENTRE_HZ[mode]) / 1e6:.5f}"
-            )
         sdr = SdrTuning(device, freq, float(deemphasis), mode,
-                        channel * 1e3 if channel else None, squelch)  # fmt: skip
+                        channel * 1e3 if channel else watch_width, squelch, watch)  # fmt: skip
 
     remote, remote_station = d.get("remote"), d.get("remote_station")
     if remote is not None:
@@ -589,7 +694,7 @@ def build_station(
 
     return Station(
         id=station_id,
-        name=str(d.get("name", station_id)),
+        name=name,
         language=language,
         translate_to=translate_to,
         alert_languages=alert_languages,
@@ -609,7 +714,47 @@ def build_station(
         privacy_set=stated,
         transcribe=d.get("transcribe", True),
         translate=d.get("translate", True),
+        languages=languages,
+        out_of_reach=out_of_reach,
     )
+
+
+def _plan_watch(
+    d: Mapping[str, Any], device: SdrDevice, region: str | None, where: str, name: str
+) -> tuple[Watch, str, float, str | None]:
+    """A watch's window (radio/watch.py), and why its device doesn't hear all of it where it
+    is tuned, if it doesn't (``heard_by``)."""
+    from wavescribe.dsp.activity import THRESHOLD_DB
+    from wavescribe.radio.bandplan import AUTO
+    from wavescribe.radio.watch import WatchError, outside, plan_centre, plan_window
+
+    spec, channel = d["watch"], d.get("channel_khz")
+    threshold = d.get("threshold_db", THRESHOLD_DB)
+    if not _is_number(threshold) or not 3 <= threshold <= 40:
+        raise ConfigError(f"{where}: 'threshold_db' must be 3 to 40 (dB over the noise floor)",
+                          "bad_threshold")  # fmt: skip
+    try:
+        watch, mode, width = plan_window(
+            tuple(spec) if isinstance(spec, list) else spec,
+            region or AUTO,
+            rate=device.sample_rate,
+            mode=d.get("mode"),
+            channel_hz=channel * 1e3 if _is_number(channel) else None,
+            threshold_db=threshold,
+        )
+    except WatchError as e:
+        raise ConfigError(f"{where}: {e}", e.code, **e.extra) from None
+    unheard = None
+    if missing := outside(watch, device.center_hz, device.sample_rate, width):
+        from wavescribe.radio.words import receiver_name
+
+        tip = _receiver_tip(plan_centre(watch, width, device.sample_rate))
+        unheard = (
+            f"Receiver {receiver_name(device.id)} doesn't hear all of {watch.label} where it is "
+            f"tuned now: {len(missing)} of the {len(watch.channels)} channels {name} watches are "
+            f"outside what it hears. {tip}, or have {name} watch the part it hears."
+        )
+    return watch, mode, width, unheard
 
 
 def _check_language(tag: object, where: str) -> None:

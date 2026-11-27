@@ -7,13 +7,17 @@ it works with no internet).
 
 Binds to 127.0.0.1 unless told otherwise. With ``--lan`` phones and tablets on the network can
 read along and listen, but the page is read-only for them: starting and stopping stations only
-works from the machine itself. There is no login, so only expose it on a LAN you trust.
+works from the machine itself. There is no login, so only expose it on a LAN you trust. Through a
+proxy (``--behind-proxy``) the page's reads need a feed token (``feed.page_grant``), unless
+``--public-read``; asking the local model from another machine needs ``--allow-remote-ask``.
+``access_line`` says which holds, once, when ``serve`` starts.
 """
 
 from __future__ import annotations
 
 import contextlib
 import functools
+import hmac
 import io
 import ipaddress
 import json
@@ -32,15 +36,18 @@ from urllib.parse import parse_qs, urlsplit
 
 from wavescribe import jsonsafe
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
-from wavescribe.config import StationsConfig
+from wavescribe.config import Station, StationsConfig, transcribed_languages
+from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json
 from wavescribe.pipeline import Pipeline, Plan, Result
-from wavescribe.web import feed
+from wavescribe.web import digest, feed
 from wavescribe.web.audio import AudioTap
 
 if TYPE_CHECKING:
     from wavescribe.app import App
     from wavescribe.ask import Asker
+    from wavescribe.digest import Digester
+    from wavescribe.digest.speech import Speaker
     from wavescribe.radio.bandplan import Exports
     from wavescribe.store import Store
 
@@ -49,9 +56,15 @@ log = logging.getLogger(__name__)
 # Utterances kept in memory per station for page loads, in front of the SQLite store. Per
 # station, so a chatty station never pushes a quiet one's history out.
 RECENT_PER_STATION = 300
+AROUND_DEFAULT = 50  # utterances in a /api/history?around_id= window unless limit says
 RECENT_ALERTS = 30
 CLIENT_BACKLOG = 1000  # events per browser before we drop
 STATUS_INTERVAL_S = 1.0
+# Utterances transcribed and not final yet (waiting for a translation or a re-check), which the
+# feed's event ids wait for (feed.Mark). One waiting longer, or past the count, isn't waited for.
+INFLIGHT_MAX = 1024
+INFLIGHT_MAX_S = 900.0
+REVOKED_MAX = 1024  # feed token ids remembered as revoked (ids are random, never reused)
 MAX_LISTENERS = 8  # audio listeners per station
 CONTROL_HEADER = "X-Wavescribe"  # required on changes: a cross-site form can't set it
 
@@ -69,6 +82,19 @@ SECURITY_HEADERS = (
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Via")
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 ASK_TIMEOUT_S = 180.0  # a question waits at most this long for its answer
+REMOTE_ASK_OFF = ("asking from another machine is off: it spends this machine's model, so the "
+                  "Wavescribe machine turns it on with serve --allow-remote-ask")  # fmt: skip
+ASK_NO_STORE = "asking needs the store (this run was started with --no-store)"
+ASK_NO_LLM = "asking needs an LLM translator such as qwen3.5-9b (none is loaded)"
+ASK_NOT_SET_UP = "asking isn't set up in this run"
+# Why Ask is off, as a code beside its sentence in /api/state (ask_code), so the page needn't
+# read the words; "unavailable" for a reason this list doesn't know.
+ASK_CODES = {ASK_NO_STORE: "no_store", ASK_NO_LLM: "no_llm", ASK_NOT_SET_UP: "not_set_up",
+             REMOTE_ASK_OFF: "remote_off"}  # fmt: skip
+# The page's own reads: every GET under these (what was said, alerts, catches, audio, the live
+# events), so a new one is covered without being listed. Through a proxy they need a feed token,
+# as /feed/v1 does (feed.page_grant). /api/manage/ is this machine's alone, before this.
+PAGE_READ_PREFIXES = ("/api/", "/audio/")
 MAX_ASKS = 3  # questions queued or being answered at once
 MAX_BODY = 16_384
 LOAD_FAILED = "could not be loaded; the log on the Wavescribe machine says why"
@@ -108,16 +134,29 @@ class WebHub:
         self.pipeline: Pipeline | None = None
         self.app: App | None = None  # set by App: page changes, outputs, feed tokens
         self.asker: Asker | None = None
+        self.digester: Digester | None = None
+        self.speaker: Speaker | None = None  # reads digests aloud
         self.final_hooks: list[Any] = []  # called with each finished utterance's payload
         self.counts: dict[str, int] = {}  # finished utterances per station since start
         self.asks = threading.BoundedSemaphore(MAX_ASKS)
         self.decodes = threading.BoundedSemaphore(MAX_REMOTE_DECODES)
         self.tickets = feed.Tickets()  # one-time ?ticket= for clients that can't send headers
         self._lock = threading.Lock()
+        # Taken around giving a segment id and noting it in flight, around a final utterance
+        # leaving the in-flight set and being queued, and by a feed stream reading where things
+        # stand (``mark``): so every queue sees finals in the order they left, and a mark never
+        # misses an id the store has given.
+        self._order = threading.RLock()
+        self._inflight: OrderedDict[int, tuple[str, float]] = OrderedDict()  # id -> station, since
+        self._highest = store.last_id() if store is not None else 0  # highest segment id known
         self._recent: dict[str, OrderedDict[str, dict[str, Any]]] = {}
-        self._clients: set[queue.Queue[tuple[str, str] | None]] = set()
-        self._lan_clients: set[queue.Queue[tuple[str, str] | None]] = set()  # other machines
+        self._clients: set[queue.Queue[Any]] = set()
+        self._lan_clients: set[queue.Queue[Any]] = set()  # other machines
+        self._marked: set[queue.Queue[Any]] = set()  # feed streams: a final utterance has a Mark
         self._taps: dict[str, AudioTap] = {}
+        # Streams let in by a feed token: its id -> each stream's queue -> set when it is revoked
+        self._held: dict[str, dict[queue.Queue[Any], threading.Event]] = {}
+        self._revoked: OrderedDict[str, None] = OrderedDict()
         self._alerts: OrderedDict[int, dict[str, Any]] = OrderedDict()  # without a store
         self._closed = threading.Event()
 
@@ -127,15 +166,34 @@ class WebHub:
 
     # -- pipeline callbacks -------------------------------------------------------------------
 
+    def store_transcript(self, result: Result) -> None:
+        """The store's ``add_transcript`` as a pipeline observer, with the id it gives noted as
+        in flight in the same step: a feed stream that reads where things stand meanwhile
+        (``mark``) can't take an id the store has given for one that is final."""
+        assert self.store is not None
+        with self._order:
+            self.store.add_transcript(result, prune=False)
+            self._note(result)
+        self.store.prune_due()
+
     def on_transcript(self, result: Result) -> None:
         if result.transcript.text:  # silence the ASR heard nothing in: nothing to show
+            with self._order:
+                self._note(result)
             self._remember(self._payload(result, final=False))
 
     def on_result(self, result: Result) -> None:
+        seg = result.segment_id
         if not result.transcript.text:
+            if seg is not None:  # a re-check that heard nothing: it won't come
+                with self._order:
+                    self._inflight.pop(seg, None)
             return
         payload = self._payload(result, final=True)
-        self._remember(payload)
+        with self._order:  # out of flight and queued in one step (``publish``)
+            if seg is not None:
+                self._inflight.pop(seg, None)
+            self._remember(payload)
         sid = result.station.id
         self.counts[sid] = self.counts.get(sid, 0) + 1
         for hook in list(self.final_hooks):
@@ -146,7 +204,19 @@ class WebHub:
 
     def _payload(self, result: Result, *, final: bool) -> dict[str, Any]:
         archived = self.store is not None and self.store.archive is not None
-        return _payload(result, final=final, mt=self.plan.mt is not None, audio=archived)
+        payload = _payload(result, final=final, mt=self.plan.mt is not None, audio=archived)
+        return self.labelled([payload])[0]
+
+    def labelled(self, utterances: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Utterances with the ``label`` of where each was heard (``freq_hz``), as the band plan
+        in effect names it (``bandplan.channel_label``, as a watch's catches have it), and that
+        band's id (``band``) and channel number (``channel``), so the page needn't read words."""
+        from wavescribe.radio.bandplan import AUTO, channel_place
+
+        region = self.config.radio_region or AUTO
+        for u in utterances:
+            u["label"], u["band"], u["channel"] = channel_place(u.get("freq_hz"), region)
+        return utterances
 
     def on_alert(self, alert: dict[str, Any]) -> None:
         """Alerter observer: a new alert, a new mention, a translation or a delivery outcome."""
@@ -181,39 +251,119 @@ class WebHub:
                 recent.popitem(last=False)
         self.publish("utterance", payload)
 
+    def _note(self, result: Result) -> None:
+        """A transcribed utterance with a segment id is in flight until ``on_result``. Called
+        with ``_order`` held."""
+        seg = result.segment_id
+        if seg is None or not result.transcript.text:
+            return
+        if seg not in self._inflight:
+            self._inflight[seg] = (result.station.id, time.monotonic())
+        self._highest = max(self._highest, seg)
+        while len(self._inflight) > INFLIGHT_MAX:
+            self._inflight.popitem(last=False)
+
+    def mark(self, *, sync: bool = False) -> feed.Mark:
+        """Where the utterances stand now: the highest segment id given, and those in flight.
+        ``sync`` also asks the store, which knows of rows written past the hub (another program
+        on the same database): a stream starting replays those too."""
+        with self._order:
+            if sync and self.store is not None:
+                self._highest = max(self._highest, self.store.last_id())
+            cutoff = time.monotonic() - INFLIGHT_MAX_S
+            while self._inflight and next(iter(self._inflight.values()))[1] < cutoff:
+                self._inflight.popitem(last=False)
+            return feed.Mark(self._highest, tuple((i, s) for i, (s, _) in self._inflight.items()))
+
     # -- browsers -----------------------------------------------------------------------------
 
-    def subscribe(self, *, lan: bool = False) -> queue.Queue[tuple[str, str] | None]:
-        """A queue of live events. For another machine (``lan``) it raises TooManyViewers when
-        as many of them follow along as may."""
-        q: queue.Queue[tuple[str, str] | None] = queue.Queue(maxsize=CLIENT_BACKLOG)
+    def subscribe(self, *, lan: bool = False, marked: bool = False) -> queue.Queue[Any]:
+        """A queue of live events, ``(event, text)``; for a feed stream (``marked``), ``(event,
+        text, mark)``, the mark (``feed.Mark``) on a final utterance with a segment id. For
+        another machine (``lan``) it raises TooManyViewers when as many of them follow along as
+        may. None comes when the stream should end."""
+        q: queue.Queue[Any] = queue.Queue(maxsize=CLIENT_BACKLOG)
         with self._lock:
             if lan and len(self._lan_clients) >= MAX_REMOTE_SUBSCRIBERS:
                 raise TooManyViewers
             (self._lan_clients if lan else self._clients).add(q)
+            if marked:
+                self._marked.add(q)
         return q
 
-    def unsubscribe(self, q: queue.Queue[tuple[str, str] | None]) -> None:
+    def unsubscribe(self, q: queue.Queue[Any]) -> None:
         with self._lock:
             self._clients.discard(q)
             self._lan_clients.discard(q)
+            self._marked.discard(q)
+
+    # -- feed tokens --------------------------------------------------------------------------
+
+    def hold(self, token: str | None, q: queue.Queue[Any]) -> threading.Event | None:
+        """Tie a stream, which reads ``q``, to the feed token it was let in by (None: it needed
+        none). Revoking the token sets the event returned and wakes ``q`` with None; the stream
+        checks the event before each write, so it sends nothing more. None when the token was
+        revoked already: the stream must not start. ``let_go`` when it ends."""
+        ended = threading.Event()
+        if token is None:
+            return ended
+        with self._lock:
+            if token in self._revoked:
+                return None
+            self._held.setdefault(token, {})[q] = ended
+        return ended
+
+    def let_go(self, token: str | None, q: queue.Queue[Any]) -> None:
+        if token is None:
+            return
+        with self._lock:
+            held = self._held.get(token, {})
+            held.pop(q, None)
+            if not held:
+                self._held.pop(token, None)
+
+    def revoke(self, token_id: str) -> None:
+        """A feed token was deleted: end the streams opened with it at once, and void the
+        tickets made from it."""
+        with self._lock:
+            self._revoked[token_id] = None
+            while len(self._revoked) > REVOKED_MAX:
+                self._revoked.popitem(last=False)
+            held = self._held.pop(token_id, {})
+        self.tickets.void(token_id)
+        for q, ended in held.items():
+            ended.set()
+            _wake(q)
+        if held:
+            log.info("feed token %s revoked: %d stream(s) ended", token_id, len(held))
+
+    def revoked(self, token_id: str) -> bool:
+        with self._lock:
+            return token_id in self._revoked
 
     def publish(self, event: str, data: dict[str, Any]) -> None:
         text = to_json(data)
-        with self._lock:
-            clients, lan = list(self._clients), list(self._lan_clients)
-        for q in clients:
-            with contextlib.suppress(queue.Full):
-                q.put_nowait((event, text))
-        if not lan:
-            return
-        shown = self.for_lan(event, data)
-        if shown is None:
-            return
-        lan_text = text if shown is data else to_json(shown)
-        for q in lan:
-            with contextlib.suppress(queue.Full):
-                q.put_nowait((event, lan_text))
+        with self._order:  # queued in the order finals leave the in-flight set
+            mark = None
+            seg = data.get("id")
+            if event == "utterance" and data.get("final") and type(seg) is int:
+                self._highest = max(self._highest, seg)
+                mark = self.mark()
+            with self._lock:
+                clients, lan = list(self._clients), list(self._lan_clients)
+                marked = set(self._marked)
+            for q in clients:
+                with contextlib.suppress(queue.Full):
+                    q.put_nowait((event, text, mark) if q in marked else (event, text))
+            if not lan:
+                return
+            shown = self.for_lan(event, data)
+            if shown is None:
+                return
+            lan_text = text if shown is data else to_json(shown)
+            for q in lan:
+                with contextlib.suppress(queue.Full):
+                    q.put_nowait((event, lan_text, mark) if q in marked else (event, lan_text))
 
     # -- what other machines see --------------------------------------------------------------
 
@@ -270,6 +420,7 @@ class WebHub:
             if exports is not None and s.id not in exports.stations:
                 continue
             entry = self.plan.asr.get(s.id)
+            listen_only = getattr(self.app, "listen_only", None) or {}
             stations.append(
                 {
                     "id": s.id,
@@ -279,13 +430,18 @@ class WebHub:
                         list(s.translation_targets) if self.plan.translator_for(s) else []
                     ),
                     "transcribe": s.transcribe or bool(s.remote),
+                    # Started listen-only for this run; ``transcribe`` is its saved mode.
+                    "listen_only_run": s.id in getattr(self.app, "listen_only_run", ()),
                     "priority": s.priority,
                     "available": s.id not in self.unavailable,
-                    "reason": self.unavailable.get(s.id),
+                    # Why not, or why it plays without text until its model is there.
+                    "reason": self.unavailable.get(s.id) or listen_only.get(s.id),
+                    "listen_only": s.id in listen_only,
                     "running": s.id in running,
                     "asr_model": entry[0].id if entry else ("remote" if s.remote else None),
                     "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
                     "disabled": s.disabled,
+                    **_radio_fields(s, self.config.stations, running),
                 }
             )
         recent = self.history(exports=exports)
@@ -298,7 +454,8 @@ class WebHub:
             "can_control": can_control,
             "store": self.store is not None,
             "mt_model": self.plan.mt[0].id if self.plan.mt else None,
-            "ask": self.ask_unavailable(),
+            **_ask_fields(self.ask_unavailable()),
+            "digest": digest.unavailable(self),
             "noncommercial": self.plan.noncommercial(),
             "audio_rate": SAMPLE_RATE,
             "recent": recent,
@@ -311,11 +468,11 @@ class WebHub:
     def ask_unavailable(self) -> str | None:
         """Why questions can't be asked in this run, or None when they can."""
         if self.store is None:
-            return "asking needs the store (this run was started with --no-store)"
+            return ASK_NO_STORE
         if self.plan.mt is None or self.plan.mt[0].backend != "mlx-lm":
-            return "asking needs an LLM translator such as qwen3.5-9b (none is loaded)"
+            return ASK_NO_LLM
         if self.asker is None:
-            return "asking isn't set up in this run"
+            return ASK_NOT_SET_UP
         return None
 
     def history(
@@ -323,25 +480,31 @@ class WebHub:
         station_id: str | None = None,
         *,
         before_id: int | None = None,
+        around_id: int | None = None,
+        limit: int = RECENT_PER_STATION,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
-        """Recent utterances (oldest first): from the store when there is one, else memory.
-        For another machine, only what ``exports`` lets leave."""
+        """Recent utterances (oldest first), at most ``limit`` per station: from the store when
+        there is one, else memory. ``around_id``: one station's window around that segment
+        instead (``Store.around``). For another machine, only what ``exports`` lets leave."""
         ids = [station_id] if station_id else [s.id for s in self.config.stations]
         if self.store is not None:
-            return [
+            if around_id is not None and station_id:
+                rows = self.store.around(station_id, around_id, limit=limit, exports=exports)
+                return self.labelled(rows)
+            return self.labelled([
                 u
                 for sid in ids
-                for u in self.store.recent(
-                    sid, limit=RECENT_PER_STATION, before_id=before_id, exports=exports
-                )
-            ]
+                for u in self.store.recent(sid, limit=limit, before_id=before_id, exports=exports)
+            ])  # fmt: skip
         with self._lock:
             return [
                 u
                 for sid in ids
-                for u in self._recent.get(sid, {}).values()
-                if before_id is None  # without a store there is nothing older to page to
+                for u in list(self._recent.get(sid, {}).values())[-limit:]
+                # without a store there is nothing older to page to, nor ids to look around
+                if before_id is None
+                and around_id is None
                 and (exports is None or exports.utterance(u))
             ]
 
@@ -382,6 +545,32 @@ class WebHub:
             self.publish("status", self.status())
 
 
+def _radio_fields(s: Station, stations: Any = (), running: Any = ()) -> dict[str, Any]:
+    """What ``/api/state`` says of a station's radio: its receiver (``device``), the band id or
+    ``[lo_mhz, hi_mhz]`` it watches (``watch``) and the languages a watch or a station in
+    language ``auto`` transcribes (an empty list: any it tells), its privacy class, why its
+    receiver doesn't hear it where that is tuned (``out_of_reach``) and the centre that brings it
+    back (``reach_center_mhz``, radio/service.py ``reach_centre``: ``stations`` and the
+    ``running`` ids are what that planner tries to keep). None where they don't apply (a
+    stream, a fixed frequency, a station in one language)."""
+    from wavescribe.radio.service import reach_center_mhz
+
+    t = s.sdr
+    watch = t.watch if t is not None else None
+    spec = None
+    if watch is not None:
+        spec = watch.spec if isinstance(watch.spec, str) else list(watch.spec)
+    return {
+        "device": t.device.id if t is not None else None,
+        "watch": spec,
+        "languages": transcribed_languages(s),
+        "privacy": s.privacy,
+        # A station switched off is in nobody's way, and its reach says nothing until it is on.
+        "out_of_reach": None if s.disabled else s.out_of_reach,
+        "reach_center_mhz": reach_center_mhz(s, stations, running),
+    }
+
+
 def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> dict[str, Any]:
     from wavescribe.radio.bandplan import class_of
 
@@ -405,6 +594,7 @@ def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> d
         "pending": [] if final or not mt else targets,
         "final": final,
         "latency_ms": round(result.timings["total_ms"]) if "total_ms" in result.timings else None,
+        "freq_hz": result.freq_hz,  # where it was heard (radio); the hub adds its ``label``
     }
 
 
@@ -428,6 +618,7 @@ PAGE_ROOT_FILES = frozenset({
 class Handler(BaseHTTPRequestHandler):
     server: WebServer
     server_version = "wavescribe"
+    token_id: str | None = None  # the feed token this request was let in by (``_let_in``)
 
     def setup(self) -> None:
         # The base class applies it to every read and write on the connection. The streams (live
@@ -503,7 +694,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.MISDIRECTED_REQUEST, b"unknown host name", "text/plain")
             return False
         app = self.server.hub.app
-        public = urlsplit(app.node()["url"]).hostname if app is not None else None
+        url = app.node()["url"] if app is not None else None
+        public = urlsplit(url).hostname if url else None
         if name.endswith(".local") or name == public:
             return True
         log.warning("refused a request for host %r (DNS rebinding?)", host)
@@ -525,27 +717,36 @@ class Handler(BaseHTTPRequestHandler):
             self._page(path[1:])
         elif path.startswith("/api/manage/"):
             self._manage("GET", path, query)
-        elif feed.handle_get(self, path, query):
+        elif feed.handle_get(self, path, query) or self._refused_read(path, query):
             pass
         elif path.startswith("/api/segments/") and path.endswith("/audio.wav"):
             self._wav(path[len("/api/segments/") : -len("/audio.wav")])
         elif path == "/api/state":
             hub = self.server.hub
-            self._json(hub.state(can_control=self._is_local(), exports=self._exports()))
+            state = hub.state(can_control=self._is_local(), exports=self._exports())
+            state.update(_ask_fields(self._ask_unavailable()))
+            state["digest"] = self._model_unavailable(state["digest"])
+            self._json(state)
         elif path == "/api/events":
             self._events()
         elif path.startswith("/audio/") and path.endswith(".pcm"):
             self._audio(path[len("/audio/") : -len(".pcm")])
         elif path == "/api/history" and query.get("station"):
             before_id = _row_id(query.get("before_id", ""))
+            around_id = _row_id(query.get("around_id", ""))
+            default = RECENT_PER_STATION if around_id is None else AROUND_DEFAULT
+            limit = min(_row_id(query.get("limit", "")) or default, RECENT_PER_STATION)
             hub = self.server.hub
-            self._json(hub.history(query["station"], before_id=before_id, exports=self._exports()))
+            self._json(hub.history(query["station"], before_id=before_id, around_id=around_id,
+                                   limit=limit, exports=self._exports()))  # fmt: skip
         elif path == "/api/search":
             self._search(query.get("q", ""), query.get("station"))
         elif path.startswith("/api/segments/") and path.endswith("/audio.pcm"):
             self._replay(path[len("/api/segments/") : -len("/audio.pcm")])
         elif path == "/api/alerts":
             self._json(self.server.hub.alerts(self._exports()))
+        elif path == "/api/catches":
+            self._catches(query)
         elif path.startswith("/api/alerts/") and path.endswith(".cap"):
             self._cap(path[len("/api/alerts/") : -len(".cap")])
         else:
@@ -567,8 +768,7 @@ class Handler(BaseHTTPRequestHandler):
 
         hub = self.server.hub
         if not self._is_local():
-            self._json({"error": "the page's controls only work on the Wavescribe machine"},
-                       HTTPStatus.FORBIDDEN)  # fmt: skip
+            self._json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
             return
         if self.headers.get(CONTROL_HEADER) != "1":
             self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
@@ -594,15 +794,25 @@ class Handler(BaseHTTPRequestHandler):
         if url.path.startswith("/api/manage/"):
             self._manage("POST", url.path, query)
             return
-        if self.path == "/api/ask":  # reads only, so LAN viewers may ask too
+        # From another machine only with --allow-remote-ask. A digest spends the model as a
+        # question does, so it passes the same gate.
+        if url.path in ("/api/ask", digest.PATH):
             if self.headers.get(CONTROL_HEADER) != "1":
                 self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
                 return
-            self._ask()
+            if not self._is_local() and not getattr(self.server, "remote_ask", False):
+                self._json({"error": REMOTE_ASK_OFF}, HTTPStatus.FORBIDDEN)
+                return
+            if feed.page_grant(self, query) is None:  # an answer quotes what was said
+                self._unauthorised()
+                return
+            if url.path == digest.PATH:
+                digest.handle(self)
+            else:
+                self._ask()
             return
         if not self._is_local():
-            msg = "read-only from the LAN: start and stop stations on the Wavescribe machine"
-            self._json({"error": msg}, HTTPStatus.FORBIDDEN)
+            self._json({"error": self._controls_off()}, HTTPStatus.FORBIDDEN)
             return
         if self.headers.get(CONTROL_HEADER) != "1":
             self._json({"error": f"missing {CONTROL_HEADER} header"}, HTTPStatus.FORBIDDEN)
@@ -630,6 +840,48 @@ class Handler(BaseHTTPRequestHandler):
         so none decides for itself what another machine sees."""
         return None if self._is_local() else self.server.hub.exports()
 
+    def _proxied(self) -> bool:
+        """The request came through a proxy: ``serve --behind-proxy``, or it carries a header
+        a proxy adds. Its sender may be anyone who reaches that proxy."""
+        if getattr(self.server, "behind_proxy", False):
+            return True
+        return any(h in self.headers for h in PROXY_HEADERS)
+
+    def _unauthorised(self, why: str = "a feed token is needed (Authorization: Bearer …)") -> None:
+        """401, with what the page needs to ask for a token: ``token_required``."""
+        body = to_json({"error": why, "token_required": True}).encode()
+        self.send_response(HTTPStatus.UNAUTHORIZED)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("WWW-Authenticate", 'Bearer realm="wavescribe"')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _refused_read(self, path: str, query: dict[str, str]) -> bool:
+        """For the page's data: whether this request was refused (and answered 401)."""
+        if not path.startswith(PAGE_READ_PREFIXES) or path.startswith("/api/manage/"):
+            return False
+        return not self._let_in(feed.page_grant(self, query))
+
+    def _let_in(self, grant: feed.Grant | None) -> bool:
+        """Whether ``grant`` lets this request go on (401 when not). A stream it opens is held
+        by the token it came with (``token_id``), and ends when that token is revoked."""
+        self.token_id = grant.token if grant is not None else None
+        if grant is None:
+            self._unauthorised()
+        return grant is not None
+
+    def _ask_unavailable(self) -> str | None:
+        """Why this request can't ask questions, or None when it can."""
+        return self._model_unavailable(self.server.hub.ask_unavailable())
+
+    def _model_unavailable(self, reason: str | None) -> str | None:
+        """Why this request can't have the model work for it (a question, a digest), given why
+        that can't be done in this run (``reason``), or None when it can."""
+        allowed = self._is_local() or getattr(self.server, "remote_ask", False)
+        return reason if reason is not None or allowed else REMOTE_ASK_OFF
+
     def _hidden_here(self, station_id: str) -> bool:
         """A station another machine may not see (its radio stays here); never for this one."""
         leaving = self._exports()
@@ -644,12 +896,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def _is_local(self) -> bool:
         """The request comes from this machine (only it may start and stop stations). Behind a
-        proxy, even one on this machine, every request is another machine's."""
-        if getattr(self.server, "behind_proxy", False):
+        proxy, even one on this machine, every request is another machine's, unless it also
+        carries this machine's control key (``wavescribe.control``: ``wavescribe token``)."""
+        if not _loopback(self.client_address[0]):
             return False
-        if any(h in self.headers for h in PROXY_HEADERS):
+        return not self._proxied() or self._holds_key()
+
+    def _controls_off(self) -> str:
+        """Why this request may not change anything, as true for a proxy as for the LAN."""
+        if self._proxied():
+            return ("through a proxy the page's controls are off, also on the Wavescribe machine; "
+                    "there, `wavescribe token` and the agent tools still reach them")  # fmt: skip
+        return "read-only from the LAN: change things on the Wavescribe machine"
+
+    def _holds_key(self) -> bool:
+        key, given = getattr(self.server, "control_key", None), self.headers.get(KEY_HEADER)
+        if not key or not given:
             return False
-        return _loopback(self.client_address[0])
+        return hmac.compare_digest(key.encode(), given.encode("latin-1", "replace"))
 
     def _page(self, name: str) -> None:
         """The built page: frontend/ builds into web/dist/, which ships with the package, so
@@ -685,6 +949,12 @@ class Handler(BaseHTTPRequestHandler):
         except TooManyViewers:
             self._busy("too many pages on other machines are following along; try again later")
             return
+        token = self.token_id
+        ended = hub.hold(token, q)  # revoking the token it came with ends it
+        if ended is None:
+            hub.unsubscribe(q)
+            self._unauthorised()
+            return
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -699,7 +969,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b": keepalive\n\n")
                     self.wfile.flush()
                     continue
-                if item is None:
+                if item is None or ended.is_set():
                     break
                 event, data = item
                 self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode())
@@ -708,6 +978,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             hub.unsubscribe(q)
+            hub.let_go(token, q)
 
     def _read_json(self) -> Any:
         length = int(self.headers.get("Content-Length") or 0)
@@ -781,7 +1052,27 @@ class Handler(BaseHTTPRequestHandler):
         if store is None:
             self._json({"error": "search needs the store (started with --no-store)"}, 409)
             return
-        self._json(store.search(q[:200], station_id=station_id, limit=60, exports=self._exports()))
+        found = store.search(q[:200], station_id=station_id, limit=60, exports=self._exports())
+        self._json(self.server.hub.labelled(found))
+
+    def _catches(self, query: dict[str, str]) -> None:
+        """What watches caught and kept (radio/watch.py), newest first, with their words. For
+        another machine only what may leave this one, and none of the user's notes."""
+        hub = self.server.hub
+        try:
+            args = feed.catch_filter(query)
+        except ValueError as e:
+            self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            return
+        if hub.store is None:
+            self._json({"catches": []})
+            return
+        rows = hub.store.catches(**args, exports=self._exports())
+        if self._is_local() and hub.app is not None:
+            from wavescribe.radio.watch import with_notes
+
+            with_notes(rows, hub.app.radio.catalog.notes())
+        self._json({"catches": rows})
 
     def _cap(self, alert_id: str) -> None:
         from wavescribe.alerts.cap import to_cap
@@ -862,6 +1153,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"too many listeners", "text/plain")
             return
         q = tap.add_listener()
+        token = self.token_id
+        ended = hub.hold(token, q)  # revoking the token it came with ends it
+        if ended is None:
+            tap.remove_listener(q)
+            self._unauthorised()
+            return
         log.info("audio %s: listener joined (%s)", station_id, agent)
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", f"audio/L16;rate={SAMPLE_RATE};channels=1")
@@ -875,8 +1172,8 @@ class Handler(BaseHTTPRequestHandler):
                     block = q.get(timeout=30)
                 except queue.Empty:
                     break  # no audio for 30 s: the station stalled; the page can retry
-                if block is None or self._hidden_here(station_id):
-                    break  # stopped, or retuned meanwhile to radio that stays on this machine
+                if block is None or ended.is_set() or self._hidden_here(station_id):
+                    break  # stopped, revoked, or retuned to radio that stays on this machine
                 self.wfile.write(block)
                 self.wfile.flush()
                 sent += len(block)
@@ -884,6 +1181,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             tap.remove_listener(q)
+            hub.let_go(token, q)
             log.info("audio %s: listener left after %.0f s", station_id, sent / 2 / SAMPLE_RATE)
 
 
@@ -919,10 +1217,29 @@ class _Deadline(io.RawIOBase):
         super().close()
 
 
+def _wake(q: queue.Queue[Any]) -> None:
+    """Put None on a stream's queue, making room if it is full, so its reader stops waiting."""
+    while True:
+        try:
+            q.put_nowait(None)
+            return
+        except queue.Full:
+            with contextlib.suppress(queue.Empty):
+                q.get_nowait()
+
+
 def _row_id(text: str) -> int | None:
     """A row id from a URL, or None when it isn't one. ASCII digits only: str.isdigit() alone
     also passes characters such as "²", which int() then refuses."""
     return int(text) if text.isascii() and text.isdigit() else None
+
+
+def _ask_fields(reason: str | None) -> dict[str, str | None]:
+    """``ask`` (why questions can't be asked here, None when they can) and its ``ask_code``."""
+    return {
+        "ask": reason,
+        "ask_code": None if reason is None else ASK_CODES.get(reason, "unavailable"),
+    }
 
 
 def _loopback(host: str) -> bool:
@@ -965,10 +1282,22 @@ def check_port(host: str, port: int) -> None:
 class WebServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], hub: WebHub, behind_proxy: bool = False) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        hub: WebHub,
+        behind_proxy: bool = False,
+        *,
+        public_read: bool = False,
+        remote_ask: bool = False,
+        control_key: str | None = None,
+    ) -> None:
         super().__init__(address, Handler)
         self.hub = hub
         self.behind_proxy = behind_proxy
+        self.control_key = control_key  # this machine's commands carry it (wavescribe.control)
+        self.public_read = public_read  # through a proxy, the page's reads need no token
+        self.remote_ask = remote_ask  # other machines may ask the local model
         self._remote_lock = threading.Lock()
         # Open connections from other machines; True for those past the limit.
         self._remote: dict[socket.socket, bool] = {}
@@ -1008,11 +1337,20 @@ class WebServer(ThreadingHTTPServer):
 
 
 def serve(
-    app: App, *, host: str, port: int, on_ready: Any = None, behind_proxy: bool = False
+    app: App,
+    *,
+    host: str,
+    port: int,
+    on_ready: Any = None,
+    behind_proxy: bool = False,
+    public_read: bool = False,
+    remote_ask: bool = False,
+    control_key: str | None = None,
 ) -> None:
     """Run ``app`` (``wavescribe.app.App``) with its page until Ctrl-C."""
     check_port(host, port)
-    server = WebServer((host, port), app.hub, behind_proxy)
+    server = WebServer((host, port), app.hub, behind_proxy, public_read=public_read,
+                       remote_ask=remote_ask, control_key=control_key)  # fmt: skip
     threading.Thread(target=server.serve_forever, daemon=True, name="web").start()
     app.start_sampling()
     if on_ready is not None:
@@ -1023,6 +1361,33 @@ def serve(
     finally:
         server.shutdown()
         time.sleep(0.1)
+
+
+def access_line(
+    host: str, *, behind_proxy: bool = False, public_read: bool = False, remote_ask: bool = False
+) -> str:
+    """One line for ``serve`` to print at start: who can read what, and who can ask."""
+    if behind_proxy:
+        who = (
+            "through the proxy, anyone can read the page (what was said, alerts, audio) without "
+            "a token (--public-read); the feed needs a token"
+            if public_read
+            else "through the proxy, reading the page (what was said, alerts, audio) and the feed "
+            "needs a feed token with the read scope"
+        )
+    elif host in LOOPBACK_NAMES or host == "localhost":
+        return "Access: only this machine can open the page."
+    else:
+        who = (
+            "devices on the network read the page (what was said, alerts, audio) without a "
+            "token; the feed needs one once a token exists"
+        )
+    ask = (
+        "other machines may ask the local model (--allow-remote-ask)"
+        if remote_ask
+        else "only this machine may ask questions (--allow-remote-ask lets others)"
+    )
+    return f"Access: {who}; {ask}."
 
 
 def lan_urls(port: int) -> list[str]:

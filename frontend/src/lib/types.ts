@@ -1,4 +1,5 @@
 // The shapes /api/state and /api/events send (src/wavescribe/web/server.py, events.py).
+import type { Drops, Lag, Load } from "./behind";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -14,14 +15,30 @@ export interface Station {
   running: boolean;
   asr_model: string | null;
   transcribe: boolean; // false: listened to, not written down
+  /** Started only to play, for this run: not written down until started again without it. Absent
+   * from servers that can't start a station that way. */
+  listen_only_run?: boolean;
   kind: string;
   disabled: boolean;
   fm_mhz?: number[];
-  /** Radio stations: the kind of radio it counts as (broadcast, amateur, utility, private…). */
+  /** The kind of radio it counts as (broadcast, amateur, utility, private…); streams are
+   * broadcast. */
   privacy?: string;
   /** Set after a change of region would make the station's kind of radio less strict: it keeps
    * `privacy` until the operator confirms, and this is what the region says. */
   privacy_region?: string;
+  /** Its receiver's id; null for a stream or another machine's station. */
+  device?: string | null;
+  /** A watch: every channel of a band (its id) or of a range in MHz, each line with its own. */
+  watch?: string | [number, number] | null;
+  /** The languages a watch or a station in language "auto" expects ([]: any the model tells);
+   * null for a station in one language. */
+  languages?: string[] | null;
+  /** Why its receiver doesn't hear it where that is tuned now, as a sentence; null when it does. */
+  out_of_reach?: string | null;
+  /** Where starting it moves its receiver, while it is out of reach; null when no centre hears
+   * it, or it isn't out of reach. */
+  reach_center_mhz?: number | null;
 }
 
 export interface Hit {
@@ -47,6 +64,11 @@ export interface Utterance {
   audio: boolean;
   flags?: string[];
   hits?: Hit[];
+  /** Where it was heard: the channel a watch caught it on, or a radio station's own frequency
+   * (null for a stream), and the band plan's name for it, with the channel number where the
+   * band has a list. */
+  freq_hz?: number | null;
+  label?: string | null;
 }
 
 export interface Alert {
@@ -66,6 +88,11 @@ export interface Alert {
   kind: string;
   reason: string | null;
   summaries: Record<string, string>;
+  /** What this event changed; live events only (lib/alerts.ts). */
+  change?: "new" | "escalated" | "reminder" | "ended" | "update";
+  /** The page's own note of a quiet change since the alert was announced: still being
+   * mentioned, or over. */
+  lately?: "reminder" | "ended";
 }
 
 /** One running station as the pipeline reports it. */
@@ -87,6 +114,10 @@ export interface Live {
   /** Why its capture failed, while it is down, and how soon it is tried again. */
   error?: string;
   retry_in_s?: number;
+  /** How far its text and translation are behind the radio, and what was skipped in the last
+   * 10 minutes to keep up (lib/behind.ts). */
+  behind_s?: Partial<Lag> | null;
+  dropped?: Partial<Drops> | null;
 }
 
 export interface Status {
@@ -96,6 +127,10 @@ export interface Status {
   asr_busy?: number;
   mt_busy?: number;
   dropped?: Record<string, number>;
+  /** Whether this machine keeps up with every running station. */
+  load?: Load | null;
+  /** Changes whenever a station is added, changed or removed. */
+  stations_rev?: number | string;
   stations: Record<string, Live>;
 }
 
@@ -105,6 +140,8 @@ export interface PageState {
   store: boolean;
   mt_model: string | null;
   ask: string | null;
+  /** Why Ask is off, as a code: no_store, no_llm, not_set_up, remote_off, or unavailable. */
+  ask_code?: string | null;
   noncommercial: string[];
   audio_rate: number;
   recent: Utterance[];

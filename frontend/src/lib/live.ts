@@ -1,7 +1,11 @@
-// The page's live data: /api/state once per connection, then /api/events.
+// The page's live data: /api/state once per connection, then /api/events, shared by the tabs
+// open in this browser (tabs.ts).
+import { takeAlert } from "./alerts";
+import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
 import { sameLang } from "./lang";
 import { P, setPrefs } from "./prefs";
 import { emit } from "./store";
+import { type Conn, type Env, type Shared, type Sink, share } from "./tabs";
 import type { Alert, Live, PageState, Station, Status, Utterance } from "./types";
 
 const MAX_ALERTS = 500;
@@ -10,7 +14,7 @@ const MAX_PER_STATION = 600; // utterances kept per station, so a page left open
 const HARD_MAX_PER_STATION = 3000; // even while someone reads old text, never more than this
 const FRESH_MS = 2400;
 
-export type Conn = "connecting" | "live" | "reconnecting";
+export type { Conn };
 
 export const S = {
   loaded: false,
@@ -24,6 +28,7 @@ export const S = {
   hasStore: false,
   manage: false,
   ask: null as string | null,
+  askCode: null as string | null,
   mtModel: null as string | null,
   noncommercial: [] as string[],
   node: { name: "", url: "" },
@@ -31,9 +36,14 @@ export const S = {
   index: new Map<string, Utterance>(),
   alerts: new Map<number, Alert>(),
   freshAlert: null as number | null,
+  /** Counts the alerts that rang (new, or more serious), so the same alert can ring again. */
+  rang: 0,
   fresh: new Set<string>(), // utterance keys that just arrived, for a brief highlight
   reading: new Set<string>(), // stations whose column is scrolled back: don't trim them
   notice: "" as string, // one line of trouble shown under the header
+  /** A station whose Start was pressed in a station list while its receiver is tuned where it
+   * doesn't hear it (`startThere`). */
+  startThere: null as string | null,
 };
 
 export const running = (id: string) => !!S.live[id] && !S.live[id].stopping;
@@ -44,9 +54,13 @@ export function setNotice(text: string) {
 }
 
 /** POSTs a station action; shows the server's reason when it refuses. True when it was done. */
-export async function post(url: string): Promise<boolean> {
+export async function post(url: string, body?: unknown): Promise<boolean> {
   try {
-    const r = await fetch(url, { method: "POST", headers: { "X-Wavescribe": "1" } });
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "X-Wavescribe": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
     if (!r.ok) setNotice((await r.json().catch(() => ({}))).error || r.statusText);
     return r.ok;
   } catch {
@@ -71,7 +85,7 @@ function firstLanguage(stations: Station[]): string | null {
 }
 
 export async function loadState() {
-  const r = await fetch("/api/state");
+  const r = await fetchRead("/api/state");
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   const state: PageState = await r.json();
   S.stations = state.stations;
@@ -81,6 +95,7 @@ export async function loadState() {
   S.hasStore = !!state.store;
   S.manage = !!state.manage;
   S.ask = state.ask;
+  S.askCode = state.ask_code ?? null;
   S.mtModel = state.mt_model;
   S.noncommercial = state.noncommercial || [];
   S.node = state.node;
@@ -88,7 +103,8 @@ export async function loadState() {
     const lang = firstLanguage(state.stations);
     if (lang) setPrefs({ lang });
   }
-  S.alerts = new Map((state.alerts || []).map((a) => [a.id, a]));
+  // Stored alerts don't say what changed lately; what this page heard of that is kept.
+  S.alerts = new Map((state.alerts || []).map((a) => [a.id, { ...a, lately: S.alerts.get(a.id)?.lately }]));
   S.utts = {};
   S.index.clear();
   for (const u of state.recent) {
@@ -96,15 +112,31 @@ export async function loadState() {
     (S.utts[u.station] ||= []).push(u);
   }
   S.loaded = true;
+  heldBack = false;
+  showConn();
   applyStatus(state.status);
   emit("state", "alerts", ...state.stations.map((s) => `utt:${s.id}`));
 }
 
 const LOADING = "Loading models… stations start once they're ready.";
 let lastReady: boolean | null = null;
+let seenRev: unknown = undefined;
+const lookedUp = new Set<string>();
 function applyStatus(status: Status) {
   S.status = status;
   S.live = status.stations || {};
+  // Stations added or removed elsewhere (another tab, a phone, the command line) reach the page
+  // without a reload: by the server's count of station changes where it sends one, else by a
+  // running station this page doesn't know, looked up once.
+  if (S.loaded) {
+    const rev = status.stations_rev;
+    const unknown = Object.keys(S.live).filter((id) => !Object.hasOwn(S.byId, id) && !lookedUp.has(id));
+    if ((rev !== undefined && seenRev !== undefined && rev !== seenRev) || unknown.length) {
+      unknown.forEach((id) => lookedUp.add(id));
+      loadState().catch(() => {});
+    }
+    seenRev = rev;
+  }
   if (status.ready !== lastReady) {
     lastReady = status.ready;
     if (!status.ready) setNotice(LOADING);
@@ -132,9 +164,12 @@ function upsert(u: Utterance) {
 }
 
 function upsertAlert(a: Alert) {
-  const isNew = !S.alerts.has(a.id);
-  S.alerts.set(a.id, a);
-  if (isNew) S.freshAlert = a.id;
+  const { alert, rings } = takeAlert(S.alerts.get(a.id), a);
+  S.alerts.set(a.id, alert);
+  if (rings) {
+    S.freshAlert = a.id;
+    S.rang++;
+  }
   if (S.alerts.size > MAX_ALERTS) {
     // a page left open for weeks: keep the newest (ids grow in arrival order)
     const ids = [...S.alerts.keys()].sort((x, y) => x - y);
@@ -149,7 +184,7 @@ export async function loadEarlier(id: string): Promise<number> {
   const list = S.utts[id] || [];
   const oldest = list.find((u) => u.id != null);
   if (!oldest) return 0;
-  const r = await fetch(`/api/history?station=${encodeURIComponent(id)}&before_id=${oldest.id}`);
+  const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&before_id=${oldest.id}`);
   if (!r.ok) throw new Error(`the server answered ${r.status}`);
   const older: Utterance[] = await r.json();
   if (!older.length) return 0;
@@ -159,33 +194,153 @@ export async function loadEarlier(id: string): Promise<number> {
   return older.length;
 }
 
-export function connect() {
-  const es = new EventSource("/api/events");
+// A browser holds back a request it has no free connection for, without an error; this long
+// without an answer means that is what happened.
+const STUCK_MS = 10000;
+
+const RETRY_MS = 3000;
+
+/** The events stream, reopened after the browser gives up on it. */
+function openStream(sink: Sink) {
+  ticketed("/api/events").then((url) => stream(sink, url), () => {
+    sink.conn("reconnecting");
+    setTimeout(() => openStream(sink), RETRY_MS);
+  });
+}
+
+function stream(sink: Sink, url: string) {
+  const es = new EventSource(url);
+  // A ticket works once: the browser reconnecting with the same address would be refused.
+  const spent = url.includes("ticket=");
+  let stuck = 0;
+  const arm = () => {
+    clearTimeout(stuck);
+    stuck = window.setTimeout(() => { if (es.readyState === EventSource.CONNECTING) sink.conn("blocked"); }, STUCK_MS);
+  };
+  arm();
   es.onopen = () => {
-    S.conn = "live";
-    emit("conn");
-    loadState().catch((e) => setNotice(`Couldn't load the stations: ${e.message}`));
+    clearTimeout(stuck);
+    sink.conn("live");
+    sink.opened();
   };
   es.onerror = () => {
-    S.conn = "reconnecting";
-    emit("conn");
-    if (es.readyState === EventSource.CLOSED) {
-      // the browser gave up (e.g. the server answered with an error): try again ourselves
+    sink.conn("reconnecting");
+    if (es.readyState === EventSource.CLOSED || spent) {
+      // the browser gave up (the server answered with an error), or can't reconnect with a spent
+      // ticket: try again ourselves, unless reading now needs a token
+      clearTimeout(stuck);
       es.close();
-      setTimeout(connect, 3000);
-    }
+      streamWantsToken().then((wants) => { if (!wants) setTimeout(() => openStream(sink), RETRY_MS); });
+    } else arm();
   };
-  const on = (name: string, f: (data: never) => void) =>
-    es.addEventListener(name, (e) => {
-      let data;
+  for (const name of ["utterance", "status", "alert"])
+    es.addEventListener(name, (e) => sink.event(name, (e as MessageEvent).data));
+}
+
+const LOCK = "wavescribe-events";
+
+/** Locks exist only where the page is served securely (localhost counts); elsewhere, every tab
+ * keeps its own stream. */
+function browserEnv(): Env {
+  const locks = navigator.locks;
+  let bc: BroadcastChannel | null = null;
+  try {
+    bc = new BroadcastChannel(LOCK);
+  } catch {
+    bc = null;
+  }
+  const holdForGood = () => new Promise<void>(() => {});
+  return {
+    acquire: locks
+      ? (lead, follow) => {
+          locks.request(LOCK, { ifAvailable: true }, (lock) => {
+            if (lock) {
+              lead();
+              return holdForGood();
+            }
+            follow();
+            locks.request(LOCK, () => { lead(); return holdForGood(); });
+            return undefined;
+          });
+        }
+      : null,
+    channel: bc && {
+      post: (m) => bc.postMessage(m),
+      listen: (f) => { bc.onmessage = (e) => f(e.data); },
+    },
+    open: openStream,
+  };
+}
+
+// What the header shows: the stream's state, unless this tab's own requests are held back.
+let streamConn: Conn = "connecting";
+let heldBack = false;
+function showConn() {
+  const c = heldBack ? "blocked" : streamConn;
+  if (c !== S.conn) {
+    S.conn = c;
+    emit("conn");
+  }
+}
+
+let shared: Shared | null = null;
+
+/** The lines around one stored segment, for showing a line that is no longer loaded; null where
+ * the server doesn't serve them (an older one ignores around_id and sends the newest instead). */
+export async function linesAround(id: string, seg: number, limit = 60): Promise<Utterance[] | null> {
+  const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&around_id=${seg}&limit=${limit}`);
+  if (!r.ok) return null;
+  const list: Utterance[] = await r.json();
+  return Array.isArray(list) && list.some((u) => u.id === seg) ? list : null;
+}
+
+export function connect() {
+  onWanted(() => emit("auth"));
+  const reload = () => loadState().catch((e) => { if (!wanted()) setNotice(`Couldn't load the stations: ${e.message}`); });
+  shared = share(browserEnv(), {
+    event(name, data) {
+      let parsed;
       try {
-        data = JSON.parse((e as MessageEvent).data);
+        parsed = JSON.parse(data);
       } catch {
         return; // a malformed event: skip it, keep the stream
       }
-      f(data as never);
-    });
-  on("utterance", upsert);
-  on("status", applyStatus);
-  on("alert", upsertAlert);
+      if (name === "utterance") upsert(parsed);
+      else if (name === "status") applyStatus(parsed);
+      else if (name === "alert") upsertAlert(parsed);
+    },
+    conn(c) {
+      streamConn = c;
+      showConn();
+    },
+    opened: reload,
+    stations: reload,
+  });
+  addEventListener("pagehide", () => shared?.leave());
+  setTimeout(() => {
+    if (!S.loaded && !wanted() && streamConn !== "reconnecting") {
+      heldBack = true;
+      showConn();
+    }
+  }, STUCK_MS);
+}
+
+/** Starts a station in its own mode: one started only to play is written down from now on. */
+export async function startStation(id: string) {
+  if (await post(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
+}
+
+/** Start, pressed in a station list on a station its receiver doesn't hear where it is tuned:
+ * the move that brings it back (MoveThere, in its column, which the caller opens) is pressed
+ * there, where the server's question fits when the move leaves other stations out. Only this
+ * machine's page moves a receiver: the reading route refuses such a start. */
+export function startThere(id: string) {
+  S.startThere = id;
+  emit("startThere");
+}
+
+/** After this tab changed the stations: reloads them here and in the other tabs. */
+export function stationsChanged() {
+  shared?.changed();
+  return loadState();
 }

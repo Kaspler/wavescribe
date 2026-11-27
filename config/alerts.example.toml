@@ -9,13 +9,21 @@
 
 [delivery]
 notify_language = "en"         # notifications use this translation when it arrives in time
-translation_wait_s = 10        # wait this long for translations before delivering without them
-cooldown_minutes = 15          # repeats of a rule within this window add to one alert
+notify_sound = "Glass"         # the sound a notification plays, from /System/Library/Sounds
+                               # (Basso, Funk, Ping, Submarine...); "" for silent notifications
+translation_wait_s = 10       # wait this long for translations before delivering without them
+cooldown_minutes = 15          # repeats of a rule within this window add to one alert; this
+                               # long without a mention ends it, and the next one is new
+remind_minutes = 60            # still mentioned this long after it was announced: one
+                               # reminder, notified but never spoken (0: never)
 
 # Spoken alerts: a voice and a fixed phrase per language. The phrase is spoken when no checked
 # translation is available, so the alert is never silent. Voices come from macOS (System
 # Settings → Accessibility → Spoken Content → System voice → Manage voices).
-# intro is spoken before a checked translation of what was said.
+# intro is spoken before what was said: its checked translation, or the words as said when
+# they are in the voice's language already. summary and earlier open a digest read aloud
+# ([digest] below), so that it never sounds like an alert; English has its own by default,
+# other languages give theirs as the [speak.es] example shows.
 [speak.en]
 voice = "Daniel"
 intro = "Attention. The radio reports:"
@@ -26,6 +34,8 @@ fallback = "Attention. An important announcement on the radio. Please check the 
 # voice = "Mónica"
 # intro = "Atención. La radio informa:"
 # fallback = "Atención. Un aviso importante en la radio. Mire la pantalla."
+# summary = "Resumen de Wavescribe de {stations}, de {start} a {end}. Escrito por el modelo local a partir de {read} de {said} líneas; puede omitir cosas o equivocarse."
+# earlier = "Alertas anteriores, {count} en total: {alerts}."
 
 # min_mentions: below this many mentions within the cooldown the alert stays low (stored, not
 # announced), unless a local place from `near` is named. A real event is repeated on every
@@ -99,15 +109,25 @@ topics = ["conflict_weak"]
 near = ["local"]
 severity = "low"
 
+# A rule's own words, per language (the station's language, its first part: "es" for es-MX),
+# beside or instead of topics from a pack. They match as pack terms do: case and accents ignored,
+# plurals found, a phrase word by word, "=" for only as written. A station whose language has no
+# terms here and no pack isn't matched by this rule.
+# [[rule]]
+# id = "water-cut"
+# terms = { es = ["corte de agua", "sin agua"], de = ["Wasser abgestellt"] }
+# severity = "medium"
+
 # Regular expressions, beside or instead of topics and terms: matched on the original text,
 # ignoring case, in any language (no accents folded, no plurals). Write them in 'single quotes'
 # so backslashes stay as they are. \b is the edge of a word; scripts written without spaces
 # (Chinese, Japanese, Thai) have none, so leave it out for them. Refused at load: invalid
 # patterns, over 200 characters, and repeats inside repeats such as (a+)+.
-# Here: a motorway named by its number, then closed, within a few words ("A1 cortada").
+# Here: a motorway named by its number, then closed, a few words later in the same sentence
+# ("A1 cortada"). [^.]{0,30}? looks at most 30 characters ahead and stops at a full stop.
 [[rule]]
 id = "motorway-closed"
-regex = ['\bA\s?\d{1,2}\b.{0,30}\b(cortada|fechada|encerrada)\b']
+regex = ['\bA ?\d{1,2}\b[^.]{0,30}?\b(?:cortada|fechada|encerrada)\b']
 severity = "low"
 
 # A station gone silent: no audio (its stream or receiver is down or reconnecting), or only dead
@@ -139,3 +159,17 @@ critical = ["notify", "speak:en", "log"]
 high = ["notify", "speak:en", "log"]
 medium = ["notify", "log"]
 low = ["log"]
+
+# A digest of what was said since the last one, at whole periods of the clock: a few points the
+# local model picked out, each with the lines it rests on. It can miss things or get them wrong,
+# and it is no warning. It is always shown as a quiet notification, whatever became of it
+# (nothing stood out, nothing was said, or why none could be made); speak = true also reads its
+# points aloud in the [speak.<language>] voice, and an alert stops it at once (one being spoken
+# is waited for). It covers only radio that may leave this machine.
+# [digest]
+# every_minutes = 60            # 30 is on the hour and half past; any number from 5 to 1440
+#                               # that divides a day evenly (10, 15, 45, 90, 120, 180...)
+# stations = ["tsf"]            # leave out for every station
+# language = "en"               # default: notify_language
+# speak = true
+# quiet_hours = ["22:00", "07:00"]

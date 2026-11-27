@@ -8,6 +8,8 @@
                               ?until=, ?stations=, ?langs=, ?limit=, ?format=), in the order
                               stored: a page goes on with ?since_id=<its last id>
     GET  /feed/v1/alerts      recent alerts
+    GET  /feed/v1/catches     what band watches caught, newest first (?hours=, ?mhz=,
+                              ?width_khz=, ?stations=, ?limit=)
     GET  /feed/v1/stations    stations, whether they run, lag
     GET  /feed/v1/node        this machine: name, URL, version, languages
     POST /feed/v1/ingest      another Wavescribe pushes its events here (a "push" token)
@@ -17,9 +19,12 @@
 
 From this machine, no token is needed. From elsewhere (``serve --lan``), the feed is open
 until the first feed token is made on the page; from then on every request from another
-machine needs one, as ``Authorization: Bearer <token>``. A client that can't set headers (a
-browser's EventSource) trades it for a ticket and sends ``?ticket=``. ``?token=`` still works,
-but is logged as a warning: a URL ends up in logs. docs/FEED.md is the reference.
+machine needs one, as ``Authorization: Bearer <token>``. Through a proxy (``serve
+--behind-proxy``, or a request that carries a proxy's header) a token is always needed, for
+the page's own reads too (``page_grant``) unless ``serve --public-read``. A client that can't
+set headers (a browser's EventSource) trades it for a ticket and sends ``?ticket=``.
+``?token=`` still works, but is logged as a warning: a URL ends up in logs. docs/FEED.md, "Who
+can read what", is the reference.
 """
 
 from __future__ import annotations
@@ -33,11 +38,22 @@ import queue
 import secrets
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import __version__, jsonsafe
-from wavescribe.events import FEED_VERSION, alert_event, to_json, utterance_event
+from wavescribe.asr.language import AUTO
+from wavescribe.events import (
+    FEED_VERSION,
+    MAX_AHEAD,
+    alert_event,
+    resume_id,
+    resume_point,
+    to_json,
+    utterance_event,
+)
 
 if TYPE_CHECKING:
     from wavescribe.web.server import Handler
@@ -45,6 +61,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 REPLAY_MAX = 1000  # utterances replayed on (re)connect
+CONTEXT = 2  # utterances before an alert's, in its feed event (as an output's default)
 MAX_INGEST = 2 * 1024 * 1024
 KEEPALIVE_S = 15.0  # a comment line on a live stream after this long without a write
 TICKET_TTL_S = 60.0  # a ticket is for the request it was got for, made straight away
@@ -61,29 +78,85 @@ class Tickets:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._open: dict[str, float] = {}  # a ticket's SHA-256 -> when it expires
+        # a ticket's SHA-256 -> (when it expires, the id of the token it was made from)
+        self._open: dict[str, tuple[float, str]] = {}
 
-    def issue(self) -> str:
+    def issue(self, token_id: str) -> str:
         ticket = "wsk_" + secrets.token_urlsafe(24)
         now = time.monotonic()
         with self._lock:
-            self._open = {k: t for k, t in self._open.items() if t > now}
+            self._open = {k: t for k, t in self._open.items() if t[0] > now}
             while len(self._open) >= MAX_TICKETS:
                 del self._open[next(iter(self._open))]
-            self._open[_digest(ticket)] = now + TICKET_TTL_S
+            self._open[_digest(ticket)] = (now + TICKET_TTL_S, token_id)
         return ticket
 
-    def take(self, ticket: str | None) -> bool:
-        """Whether ``ticket`` was issued and is neither used nor expired; it is used up."""
+    def take(self, ticket: str | None) -> str | None:
+        """The id of the token ``ticket`` was made from, if it was issued and is neither used
+        nor expired; it is used up."""
         if not ticket:
-            return False
+            return None
         with self._lock:
-            expires = self._open.pop(_digest(ticket), None)
-        return expires is not None and expires > time.monotonic()
+            got = self._open.pop(_digest(ticket), None)
+        return got[1] if got is not None and got[0] > time.monotonic() else None
+
+    def void(self, token_id: str) -> None:
+        """Drop the tickets made from a token, unused: it was revoked."""
+        with self._lock:
+            self._open = {k: t for k, t in self._open.items() if t[1] != token_id}
 
 
 def _digest(ticket: str) -> str:
     return hashlib.sha256(ticket.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Mark:
+    """Where the utterances stood when a final one was queued (``WebHub.mark``): the highest
+    segment id given so far, and the ids transcribed but not final yet, with their stations.
+    Those finish later, out of order: a translation that waited, a line Whisper re-checked."""
+
+    highest: int
+    inflight: tuple[tuple[int, str], ...] = ()
+
+
+class Cursor:
+    """What one live stream has sent, as its event ids say it (``events.resume_point``): every
+    utterance up to ``low`` that this stream may send has gone or never will, and ``ahead`` holds
+    the ids above ``low`` that went too, at most ``MAX_AHEAD``. ``low`` sits just below the
+    oldest utterance still in flight on the stations the client follows, so a client resuming
+    from the last id it had gets each line it hadn't, once."""
+
+    def __init__(self, start: tuple[int, frozenset[int]] | None, follows: Callable[[str], bool]):
+        self.low = start[0] if start else 0
+        self.ahead: set[int] = set(start[1]) if start else set()
+        self.cap: int | None = None  # a replay cut at REPLAY_MAX: what lies past it wasn't sent
+        self._follows = follows
+
+    def sent(self, seg: int, mark: Mark | None) -> str:
+        """``seg`` went out, queued at ``mark``: the event id to send with it."""
+        if mark is not None:
+            waiting = [i for i, station in mark.inflight if self._follows(station)]
+            self.low = min(waiting) - 1 if waiting else mark.highest
+            if self.cap is not None:
+                self.low = min(self.low, self.cap)
+        self.ahead = {i for i in self.ahead if i > self.low}
+        if seg > self.low:
+            self.ahead.add(seg)
+        while len(self.ahead) > MAX_AHEAD:  # a resume sends these again: clients dedupe by id
+            self.ahead.remove(min(self.ahead))
+        return resume_id(self.low, self.ahead)
+
+
+def _start(h: Handler, query: dict[str, str]) -> tuple[int, frozenset[int]] | None:
+    """Where a stream resumes: ``Last-Event-ID`` (an EventSource sends back the last id it had),
+    else ``?since_id=``. A ``since_id`` that isn't an event id is a 400 (``ValueError``); a
+    header that isn't one is ignored, and the stream starts from now."""
+    raw = query.get("since_id")
+    asked = resume_point(raw) if raw else None
+    if raw and asked is None:
+        raise ValueError("since_id must be an event id or a segment id")
+    return resume_point(h.headers.get("Last-Event-ID")) or asked
 
 
 def _list(value: str | None) -> list[str]:
@@ -100,12 +173,6 @@ def _epoch(query: dict[str, str], key: str) -> float | None:
         return float(raw)
     except ValueError:
         raise ValueError(f"{key} must be a number of seconds since 1970") from None
-
-
-def _segment_id(text: str | None) -> int | None:
-    """A segment id as a client sends it back (Last-Event-ID, since_id); None for anything
-    else. ``str.isdigit`` alone also takes digits ``int`` refuses, such as "²"."""
-    return int(text) if text and text.isascii() and text.isdigit() and len(text) < 19 else None
 
 
 def _cell(value: Any) -> Any:
@@ -129,20 +196,55 @@ def token_of(h: Handler, query: dict[str, str]) -> str | None:
     return token
 
 
-def authorised(h: Handler, query: dict[str, str], scope: str) -> bool:
+@dataclass(frozen=True)
+class Grant:
+    """Why a request may go on: ``token`` is the id of the feed token it was let in by (sent
+    itself, or a ticket made from it), or None when it needed none."""
+
+    token: str | None = None
+
+
+OPEN = Grant()
+
+
+def _read_token(h: Handler, query: dict[str, str]) -> Grant | None:
+    """A read token in the request, or a ticket made from one."""
+    app = h.server.hub.app
+    if app is None:
+        return None
+    token_id = app.token_id(token_of(h, query), "read")
+    if token_id is None:
+        token_id = h.server.hub.tickets.take(query.get("ticket"))
+        if token_id is not None and h.server.hub.revoked(token_id):
+            token_id = None  # made just before its token went
+    return Grant(token_id) if token_id is not None else None
+
+
+def grant(h: Handler, query: dict[str, str], scope: str) -> Grant | None:
+    """Whether a feed request may go on (None: it may not)."""
     # Pushing always needs a token, even from this machine: any web page open here could
     # otherwise post events (a plain-text form needs no permission) and set off alerts.
     if h._is_local() and scope != "push":
-        return True
+        return OPEN
     app = h.server.hub.app
-    proxied = getattr(h.server, "behind_proxy", False)  # whoever reaches the proxy: always a token
+    proxied = h._proxied()  # whoever reaches the proxy: always a token
     if app is None:
-        return scope == "read" and not proxied
-    if scope == "push" or proxied or app.tokens_required():
-        if app.check_token(token_of(h, query), scope):
-            return True
-        return scope == "read" and h.server.hub.tickets.take(query.get("ticket"))
-    return True  # serve --lan with no tokens made: the LAN reads, as it reads the page
+        return OPEN if scope == "read" and not proxied else None
+    if scope == "push":
+        token_id = app.token_id(token_of(h, query), "push")
+        return Grant(token_id) if token_id is not None else None
+    if proxied or app.tokens_required():
+        return _read_token(h, query)
+    return OPEN  # serve --lan with no tokens made: the LAN reads, as it reads the page
+
+
+def page_grant(h: Handler, query: dict[str, str]) -> Grant | None:
+    """Whether a request may read the page's own data: what was said, alerts, audio, the live
+    events (None: it may not). This machine and the LAN may; a request through a proxy needs a
+    read token, as the feed does, unless the server was started with ``--public-read``."""
+    if not h._proxied() or getattr(h.server, "public_read", False):
+        return OPEN
+    return _read_token(h, query)
 
 
 def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
@@ -154,9 +256,7 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
         return True
     if path != "/metrics" and not path.startswith("/feed/v1/"):
         return False
-    if not authorised(h, query, "read"):
-        h._json({"error": "a feed token is needed (Authorization: Bearer …)"},
-                HTTPStatus.UNAUTHORIZED)  # fmt: skip
+    if not h._let_in(grant(h, query, "read")):
         return True
     if path == "/metrics":
         body = metrics(h).encode()
@@ -167,6 +267,8 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
         utterances(h, query)
     elif path == "/feed/v1/alerts":
         alerts(h, query)
+    elif path == "/feed/v1/catches":
+        catches(h, query)
     elif path == "/feed/v1/stations":
         h._json(stations(h))
     elif path == "/feed/v1/node":
@@ -186,9 +288,8 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
     if app is None:
         h._json({"error": "this run can't take pushed events"}, HTTPStatus.CONFLICT)
         return True
-    if not authorised(h, query, "push"):
-        h._json({"error": "pushing needs a feed token with the push scope"},
-                HTTPStatus.UNAUTHORIZED)  # fmt: skip
+    if grant(h, query, "push") is None:
+        h._unauthorised("pushing needs a feed token with the push scope")
         return True
     ctype = (h.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     if ctype != "application/json":  # a page can't send this cross-site without asking first
@@ -228,11 +329,11 @@ def ticket(h: Handler) -> None:
     never one in the URL, which is what tickets keep out of logs, and never without a token, even
     from this machine (which reads without one: it has no need of a ticket)."""
     app = h.server.hub.app
-    if app is None or not app.check_token(token_of(h, {}), "read"):
-        h._json({"error": "a ticket is had for a read token, sent as Authorization: Bearer …"},
-                HTTPStatus.UNAUTHORIZED)  # fmt: skip
+    token_id = app.token_id(token_of(h, {}), "read") if app is not None else None
+    if token_id is None:
+        h._unauthorised("a ticket is had for a read token, sent as Authorization: Bearer …")
         return
-    h._json({"ticket": h.server.hub.tickets.issue(), "expires_in": TICKET_TTL_S})
+    h._json({"ticket": h.server.hub.tickets.issue(token_id), "expires_in": TICKET_TTL_S})
 
 
 def _context(h: Handler) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -240,6 +341,12 @@ def _context(h: Handler) -> tuple[dict[str, Any], dict[str, Any]]:
     stations = {s.id: s for s in hub.config.stations}
     node_ = hub.app.node() if hub.app else {"name": "wavescribe", "url": None}
     return stations, node_
+
+
+def _via(h: Handler) -> Callable[[str], list[str]]:
+    """Where a station's lines from another machine passed through (``App.via``)."""
+    app = h.server.hub.app
+    return app.via if app is not None else lambda _station: []
 
 
 def node(h: Handler) -> dict[str, Any]:
@@ -255,7 +362,7 @@ def node(h: Handler) -> dict[str, Any]:
         "stations": len(shown),
         "translation_languages": langs,
         "store": hub.store is not None,
-        "ask": hub.ask_unavailable() is None,
+        "ask": h._ask_unavailable() is None,
     }
 
 
@@ -269,7 +376,7 @@ def stations(h: Handler) -> list[dict[str, Any]]:
     lag = status.get("lag", {})
     heard = hub.store.last_heard() if hub.store is not None else {}
     return [{
-        "id": s.id, "name": s.name, "language": s.language,
+        "id": s.id, "name": s.name, "language": None if s.language == AUTO else s.language,
         "translate_to": list(s.translation_targets),
         "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
         "running": s.id in running,
@@ -295,9 +402,13 @@ def _select(h: Handler, query: dict[str, str]) -> list[dict[str, Any]]:
         rows.sort(key=lambda r: r["t_start"])
         return rows[-limit:]
     if query.get("since_id"):
+        start = resume_point(query["since_id"])  # a segment id, or a live stream's event id
+        if start is None:
+            raise ValueError("since_id must be a segment id or an event id")
         until = float(query["until"]) if query.get("until") else None
-        return hub.store.after(int(query["since_id"]), station_ids=ids, until=until, limit=limit,
+        rows = hub.store.after(start[0], station_ids=ids, until=until, limit=limit,
                                exports=leaving)  # fmt: skip
+        return [r for r in rows if r["id"] not in start[1]]
     now = time.time()
     since = float(query.get("since") or now - 3600)
     until = float(query.get("until") or now + 60)
@@ -312,7 +423,9 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
         return
     stations_, node_ = _context(h)
     langs = _list(query.get("langs"))
-    events_ = [utterance_event(r, stations_, node_, languages=langs) for r in rows]
+    via = _via(h)
+    events_ = [utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
+               for r in rows]  # fmt: skip
     fmt = query.get("format", "json")
     if fmt == "ndjson":
         body = "".join(to_json(e) + "\n" for e in events_)
@@ -347,60 +460,122 @@ def alerts(h: Handler, query: dict[str, str]) -> None:
     except ValueError as e:
         h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
-    rows = [a for a in hub.alerts(hub.exports()) if (a.get("last_at") or 0) >= since]
-    h._json([alert_event(a, stations_, node_, languages=_list(query.get("langs"))) for a in rows])
+    leaving = hub.exports()
+    rows = [a for a in hub.alerts(leaving) if (a.get("last_at") or 0) >= since]
+    langs = _list(query.get("langs"))
+    h._json([alert_event(a, stations_, node_, languages=langs,
+                         context=_before(hub, a, leaving)) for a in rows])  # fmt: skip
+
+
+def catch_filter(query: dict[str, str]) -> dict[str, Any]:
+    """The arguments of ``Store.catches`` from a request's query, for the page's /api/catches
+    and for /feed/v1/catches alike. ValueError says what a valid query is."""
+    from wavescribe.dsp import tunable_hz
+    from wavescribe.radio.watch import CATCHES, catch_hours, catch_limit, catch_width
+
+    try:  # in the words `radio catches --mhz` uses
+        freq = tunable_hz(query["mhz"]) if query.get("mhz") else None
+    except ValueError as e:
+        raise ValueError(f"mhz: {e}") from None
+    got: dict[str, Any] = {"hours": 24.0, "width_khz": 0.0, "limit": CATCHES}
+    for key, check in (("hours", catch_hours), ("width_khz", catch_width), ("limit", catch_limit)):
+        if query.get(key):  # the same rule as `radio catches` (radio/watch.py)
+            try:
+                got[key] = check(query[key])
+            except ValueError as e:
+                raise ValueError(f"{key} {e}") from None
+    return {
+        "freq_hz": freq,
+        "width_hz": got["width_khz"] * 1e3,
+        "station_ids": _list(query.get("stations")) or None,
+        "since": time.time() - got["hours"] * 3600 if got["hours"] else None,
+        "limit": got["limit"],
+    }
+
+
+def catches(h: Handler, query: dict[str, str]) -> None:
+    """What band watches caught, as the page lists them, but only what may leave this machine
+    (``WebHub.exports``), also when a program on this machine reads it, and without the user's
+    notes about each frequency: those are the user's own, not something heard."""
+    hub = h.server.hub
+    try:
+        args = catch_filter(query)
+    except ValueError as e:
+        h._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+        return
+    h._json(hub.store.catches(**args, exports=hub.exports()) if hub.store else [])
+
+
+def _before(hub: Any, alert: dict[str, Any], leaving: Any) -> list[dict[str, Any]]:
+    """The utterances just before an alert's on its station, as far as they may leave."""
+    seg = alert.get("segment_id")
+    if hub.store is None or seg is None:
+        return []
+    rows = hub.store.context(seg, before=CONTEXT, after=0, exports=leaving)
+    return [r for r in rows if r["id"] != seg]
 
 
 def events(h: Handler, query: dict[str, str]) -> None:
-    """Live events. Subscribes first, then replays what the client missed, so nothing falls
-    in between; an utterance replayed is skipped when it also arrives live."""
+    """Live events. Subscribes first, then reads where things stand (``WebHub.mark``) and
+    replays what the client missed: the utterances final by then, up to that mark. Those still
+    in flight, and everything after the mark, come live, each once (docs/FEED.md, Resuming)."""
     hub = h.server.hub
     want = set(_list(query.get("events")) or ["utterance", "alert"])
     only = set(_list(query.get("stations")))
     langs = _list(query.get("langs"))
     try:
         since = _epoch(query, "since")
+        start = _start(h, query)
     except ValueError as e:
         h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
     from wavescribe.web.server import TooManyViewers
 
     try:  # followers on other machines count towards the same cap as the page's
-        q = hub.subscribe(lan=not h._is_local())
+        q = hub.subscribe(lan=not h._is_local(), marked=True)
     except TooManyViewers:
         h._busy("too many programs on other machines are following along; try again later")
         return
+    token = h.token_id
+    ended = hub.hold(token, q)  # revoking the token it came with ends it
+    if ended is None:
+        hub.unsubscribe(q)
+        h._unauthorised()
+        return
     leaving = hub.exports()
     try:
-        last = _segment_id(h.headers.get("Last-Event-ID") or query.get("since_id"))
+        mark = hub.mark(sync=True)
+        waiting = {i for i, _ in mark.inflight}
+        cursor = Cursor(start, lambda station: not only or station in only)
         replay: list[dict[str, Any]] = []
-        if "utterance" in want and hub.store is not None:
+        if "utterance" in want and hub.store is not None and (start or since is not None):
             ids = sorted(only) or None
-            if last is not None:
-                replay = hub.store.after(last, station_ids=ids, limit=REPLAY_MAX,
-                                         exports=leaving)  # fmt: skip
-            elif since is not None:
-                replay = hub.store.between(since, time.time() + 60, station_ids=ids,
-                                           limit=REPLAY_MAX, exports=leaving)  # fmt: skip
+            if start is not None:
+                rows = hub.store.after(start[0], station_ids=ids, limit=REPLAY_MAX,
+                                       exports=leaving)  # fmt: skip
+            else:
+                assert since is not None
+                rows = hub.store.between(since, time.time() + 60, station_ids=ids,
+                                         limit=REPLAY_MAX, exports=leaving)  # fmt: skip
+            if len(rows) >= REPLAY_MAX:
+                cursor.cap = rows[-1]["id"]  # the rest is replayed on the next resume
+            have = start[1] if start else frozenset()
+            # Final ones only: one in flight would go out unfinished, and comes live when done.
+            replay = [r for r in rows if r["id"] <= mark.highest and r["id"] not in waiting
+                      and r["id"] not in have and r.get("text")]  # fmt: skip
         h.send_response(HTTPStatus.OK)
         h.send_header("Content-Type", "text/event-stream")
         h.send_header("Cache-Control", "no-store")
         h.send_header("X-Accel-Buffering", "no")  # behind nginx: don't buffer the stream
         h.end_headers()
         h.wfile.write(b"retry: 3000\n\n")
-        sent_id = last or 0
-        # Utterances finish out of order (a translation queue by priority, a line Whisper
-        # re-checks), so a live one is skipped only when the replay sent it, and the event id
-        # never goes back: a client resuming from it misses nothing it hadn't seen.
-        replayed: set[int] = set()
         stations_, node_ = _context(h)
         for row in replay:
             if not leaving.utterance(row):
                 continue
-            _write(h, "utterance", utterance_event(row, stations_, node_, languages=langs),
-                   row["id"])  # fmt: skip
-            sent_id = max(sent_id, row["id"] or 0)
-            replayed.add(row["id"])
+            _write(h, "utterance", utterance_event(row, stations_, node_, languages=langs,
+                                                   via=_via(h)(row["station"])),
+                   cursor.sent(row["id"], mark))  # fmt: skip
         h.wfile.flush()
         next_status = wrote = time.monotonic()
         while True:
@@ -421,9 +596,9 @@ def events(h: Handler, query: dict[str, str]) -> None:
                 item = q.get(timeout=max(0.1, min(5.0, wrote + KEEPALIVE_S - now)))
             except queue.Empty:
                 continue
-            if item is None:
+            if item is None or ended.is_set():
                 break
-            name, text = item
+            name, text, queued_at = item
             if name == "utterance" and "utterance" in want:
                 data = json.loads(text)
                 if not data.get("final") or not data.get("text"):
@@ -433,20 +608,23 @@ def events(h: Handler, query: dict[str, str]) -> None:
                 if not hub.exports().utterance(data):
                     continue
                 seg = data.get("id")
-                if seg is not None and seg in replayed:
-                    continue  # already replayed
-                if seg is not None:
-                    sent_id = max(sent_id, seg)
+                if type(seg) is int and seg <= mark.highest and seg not in waiting:
+                    continue  # final before this stream began: replayed, or not asked for
                 stations_, node_ = _context(h)
-                _write(h, "utterance", utterance_event(data, stations_, node_, languages=langs),
-                       sent_id if seg is not None else None)  # fmt: skip
+                _write(h, "utterance", utterance_event(data, stations_, node_, languages=langs,
+                                                       via=_via(h)(data["station"])),
+                       cursor.sent(seg, queued_at) if type(seg) is int else None)  # fmt: skip
             elif name == "alert" and "alert" in want:
                 data = json.loads(text)
                 if only and not only & set(data.get("stations") or []):
                     continue
-                data = hub.exports().alert(data)
+                leaving_now = hub.exports()
+                data = leaving_now.alert(data)
                 stations_, node_ = _context(h)
-                _write(h, "alert", alert_event(data, stations_, node_, languages=langs))
+                before = _before(hub, data, leaving_now)
+                _write(
+                    h, "alert", alert_event(data, stations_, node_, languages=langs, context=before)
+                )
             else:
                 continue
             h.wfile.flush()
@@ -455,9 +633,10 @@ def events(h: Handler, query: dict[str, str]) -> None:
         pass
     finally:
         hub.unsubscribe(q)
+        hub.let_go(token, q)
 
 
-def _write(h: Handler, name: str, data: dict[str, Any], event_id: int | None = None) -> None:
+def _write(h: Handler, name: str, data: dict[str, Any], event_id: str | None = None) -> None:
     head = f"id: {event_id}\n" if event_id is not None else ""
     payload = to_json(data)
     h.wfile.write(f"{head}event: {name}\ndata: {payload}\n\n".encode())

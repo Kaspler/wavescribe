@@ -36,6 +36,7 @@ class AdminError(ValueError):
 
 
 def models_view(app: App) -> dict[str, Any]:
+    from wavescribe.asr.language import detects_languages
     from wavescribe.catalog import models as cat
 
     reg = app.registry
@@ -66,6 +67,8 @@ def models_view(app: App) -> dict[str, Any]:
             "origin": e.origin, "upstream": e.upstream, "revision": e.revision,
             "gated": e.gated, "unsafe_targets": list(e.unsafe_targets),
             "installed": path is not None, "size_gb": size,
+            # Whether it can be the speech model of a station in language "auto" (asr only).
+            "detects_languages": detects_languages(e, path),
             "accepted": reg.licenses.accepted(e),
             "fit": dataclasses.asdict(f),
             "speed": cat.speed_hint(e.capability, size, m, backend=e.backend) if size else None,
@@ -321,6 +324,7 @@ _monitors: dict[str, Any] = {}
 
 
 def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
+    from wavescribe.radio.service import reach_center_mhz, span_mhz
     from wavescribe.sources import sdr
 
     status = app.pipeline.status()["stations"]
@@ -334,8 +338,7 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
             **device_dict(d),
             "origin": "page" if d.id in page_devices else "file",
             "overridden": sorted(overrides.get(d.id, {})),
-            "span_mhz": [round((d.center_hz - d.sample_rate * 0.45) / 1e6, 3),
-                         round((d.center_hz + d.sample_rate * 0.45) / 1e6, 3)],
+            "span_mhz": span_mhz(d),  # what it takes in, [lo, hi], as every view gives it
             "running": dev is not None and dev.connected,
             "reconnects": dev.reconnects if dev else 0,
             "clipped": dev.clipped if dev else None,
@@ -345,6 +348,9 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
                 "running": s.id in status,
                 "signal_db": status.get(s.id, {}).get("signal_db"),
                 "clipped": status.get(s.id, {}).get("clipped"),
+                # Why the receiver, tuned as it is, doesn't hear it; None when it does.
+                "out_of_reach": None if s.disabled else s.out_of_reach,  # as /api/state
+                "reach_center_mhz": reach_center_mhz(s, app.config.stations, status),
             } for s in stations],
         })  # fmt: skip
     out: dict[str, Any] = {"devices": devices, "rtl_sdr": _which("rtl_sdr")}
@@ -397,9 +403,16 @@ def monitor(app: App, device_id: str, on: bool) -> None:
             mon.close()
 
 
-def update_device(app: App, device_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+def update_device(app: App, device_id: str, changes: dict[str, Any], *,
+                  retune: bool = False) -> dict[str, Any]:  # fmt: skip
     """New centre, gain, sample rate or frequency correction for a dongle: its stations stop,
-    the dongle reopens with the new settings, and the stations that were running start again."""
+    the dongle reopens with the new settings, and the stations that were running start again.
+
+    Stations the new tuning doesn't hear (``heard_by``) are left out: they stay listed,
+    unavailable with the reason, and those running stop for good. Before it does that it asks
+    (``retune_question``, code ``retune``), naming them, running or not; ``retune`` is the
+    yes. A switched-off station, or one already out of reach, is never asked about."""
+    from wavescribe.radio.service import retune_question
     from wavescribe.settings import DEVICE_OVERRIDE_KEYS
     from wavescribe.sources import sdr
 
@@ -422,13 +435,19 @@ def update_device(app: App, device_id: str, changes: dict[str, Any]) -> dict[str
 
     draft = app.settings.snapshot()
     mutate(draft)
-    _, errors = effective_config(app.base, draft)
+    config, errors = effective_config(app.base, draft)
+    on_device = [s for s in app.config.stations if s.sdr and s.sdr.device.id == device_id]
     bad_stations = {k: v for k, v in errors.items() if k == f"device:{device_id}" or (
-        any(s.id == k and s.sdr for s in app.base.stations))}  # fmt: skip
+        any(s.id == k for s in on_device) and k not in app.config_errors)}  # fmt: skip
     if bad_stations:
         raise AdminError(next(iter(bad_stations.values())))
-    on_device = [s.id for s in app.config.stations if s.sdr and s.sdr.device.id == device_id]
-    running = [s for s in on_device if s in app.running()]
+    after = {s.id: s for s in config.stations}
+    unfit = [s for s in on_device if not s.disabled and not s.out_of_reach
+             and s.id in after and after[s.id].out_of_reach]  # fmt: skip
+    running = [s.id for s in on_device if s.id in app.running()]
+    if unfit and not retune:
+        moved = next(x for x in config.devices if x.id == device_id)
+        raise retune_question(device_id, moved.center_hz, unfit, set(running))
     watching = device_id in _monitors
     for sid in running:
         app.pipeline.remove_station(sid, wait=10)
@@ -442,10 +461,12 @@ def update_device(app: App, device_id: str, changes: dict[str, Any]) -> dict[str
         app._reload()
     except ConfigError as e:
         raise AdminError(str(e)) from e
-    still = {s.id for s in app.config.stations}
     for sid in running:
-        if sid in still:  # a page station the new tuning can't hear is left off, with its reason
-            app.pipeline.add_station(app._runtime(app.config.get(sid)))
+        s = next((x for x in app.config.stations if x.id == sid), None)
+        if s is not None and sid not in app.unavailable:
+            app.pipeline.add_station(app._runtime(s))
+        else:  # left out by the new tuning: stopped, and not started again by the next serve
+            app.stop_station(sid)
     if watching:
         monitor(app, device_id, True)
     return next(x for x in receivers_view(app)["devices"] if x["id"] == device_id)
@@ -489,6 +510,8 @@ def remote_stations(url: str, token: str | None) -> dict[str, Any]:
     import urllib.error
     import urllib.request
 
+    from wavescribe import httpclient
+
     url = url.strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
         raise AdminError("the address starts with http:// or https://")
@@ -499,7 +522,8 @@ def remote_stations(url: str, token: str | None) -> dict[str, Any]:
     for key in ("node", "stations"):
         req = urllib.request.Request(f"{url}/feed/v1/{key}", headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            # A redirect isn't followed: the token would go wherever it points.
+            with httpclient.opener().open(req, timeout=10) as resp:
                 out[key] = json.loads(resp.read(2_000_000))
         except urllib.error.HTTPError as e:
             if e.code == 401:

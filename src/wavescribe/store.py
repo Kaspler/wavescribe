@@ -9,8 +9,9 @@ Alerts, their mentions (for highlighting) and their translated summaries live he
 
 Search uses FTS5 with the trigram tokenizer, which matches substrings in any script (languages
 written without spaces included), ignoring case and accents: "agua" finds "águas". Queries with a
-word shorter than three characters fall back to a LIKE scan. ``wavescribe.search`` then keeps
-the hits where each word starts a word, unless it was written ``*word``.
+word shorter than three characters fall back to a LIKE scan (in a phrase, only when all its words
+are that short). ``wavescribe.search`` then keeps the hits where each word starts a word, unless
+it was written ``*word``, and where each phrase has its words in order.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,21 +35,36 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.config import Station
 from wavescribe.log import event
 from wavescribe.pipeline import Result
+from wavescribe.search import lookups as search_lookups
 from wavescribe.search import match as search_match
 from wavescribe.search import parse as search_terms
 from wavescribe.search import snippet as search_snippet
+from wavescribe.search import spellings as search_spellings
 
 if TYPE_CHECKING:
     from wavescribe.alerts import Alert
     from wavescribe.radio.bandplan import Exports
+    from wavescribe.radio.watch import Catch
     from wavescribe.rules import Hit
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 6  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
-# 5: segments.privacy; 6: the class on every row, alerts.privacy
+SCHEMA_VERSION = 7  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
+# 5: segments.privacy; 6: the class on every row, alerts.privacy; 7: catches, segments.freq_hz
 # Snippet markers around matches; the page turns them into <mark>.
 HIT_START, HIT_END = "\x02", "\x03"
+
+
+@dataclass(frozen=True)
+class KeptStation:
+    """A station as the store keeps it (``Store.stations``), read as ``events.station_ref``
+    reads a configured one."""
+
+    id: str
+    name: str
+    language: str
+    privacy: str | None
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS stations (
@@ -63,8 +80,9 @@ CREATE TABLE IF NOT EXISTS segments (
     kind TEXT NOT NULL DEFAULT 'speech',
     audio_path TEXT,                    -- relative to the audio archive; NULL once pruned
     audio_bytes INTEGER NOT NULL DEFAULT 0,
-    privacy TEXT                        -- the station's privacy class when this was heard;
+    privacy TEXT,                       -- the station's privacy class when this was heard;
                                         -- NULL in rows from before every row carried it
+    freq_hz INTEGER                     -- where it was heard, for radio; NULL otherwise
 );
 CREATE INDEX IF NOT EXISTS segments_station_time ON segments (station_id, t_start);
 CREATE INDEX IF NOT EXISTS segments_audio ON segments (t_start) WHERE audio_path IS NOT NULL;
@@ -142,6 +160,25 @@ CREATE TABLE IF NOT EXISTS alert_summaries (
     model TEXT NOT NULL,
     PRIMARY KEY (alert_id, lang)
 );
+-- What watches caught (radio/watch.py): one row per transmission, words or none. Its words are
+-- the segments of the same station and frequency over the same moments.
+CREATE TABLE IF NOT EXISTS catches (
+    id INTEGER PRIMARY KEY,
+    station_id TEXT NOT NULL,
+    freq_hz INTEGER NOT NULL,
+    t_start REAL NOT NULL,              -- the transmission's first moment above the noise
+    t_end REAL NOT NULL,
+    mode TEXT NOT NULL,
+    band TEXT,
+    label TEXT NOT NULL DEFAULT '',
+    snr_db REAL,
+    peak_db REAL,
+    voice INTEGER,                      -- 1 someone spoke, 0 nobody did, NULL not checked
+    reason TEXT,                        -- 'carrier': on for minutes; 'overload': too close
+    privacy TEXT NOT NULL               -- the watch's class, which decides how long it stays
+);
+CREATE INDEX IF NOT EXISTS catches_time ON catches (t_start);
+CREATE INDEX IF NOT EXISTS catches_freq ON catches (freq_hz, t_start);
 CREATE VIRTUAL TABLE IF NOT EXISTS transcripts_fts USING fts5 (
     text, content='transcripts', content_rowid='segment_id',
     tokenize='trigram remove_diacritics 1'
@@ -225,6 +262,8 @@ class Store:
         columns = {r[1] for r in self._db.execute("PRAGMA table_info(segments)")}
         if "privacy" not in columns:  # 4 -> 5: each row's class, so its retention outlives the run
             self._db.execute("ALTER TABLE segments ADD COLUMN privacy TEXT")
+        if "freq_hz" not in columns:  # 6 -> 7: the frequency, for a watch's many (catches is new)
+            self._db.execute("ALTER TABLE segments ADD COLUMN freq_hz INTEGER")
         columns = {r[1] for r in self._db.execute("PRAGMA table_info(alerts)")}
         if "privacy" not in columns:  # 5 -> 6: alerts carry their stations' classes too
             self._db.execute("ALTER TABLE alerts ADD COLUMN privacy TEXT")
@@ -517,11 +556,24 @@ class Store:
                 (station.id, station.name, station.language),
             )
 
-    def add_transcript(self, result: Result) -> int | None:
+    def stations(self) -> dict[str, KeptStation]:
+        """The stations as Wavescribe last started them here (``add_station``), each with the
+        class its newest stored line was heard under (None before rows carried one, or with
+        nothing stored): what names a station when no stations file has it."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, name, language, (SELECT s.privacy FROM segments s "
+                "WHERE s.station_id = stations.id ORDER BY s.t_start DESC LIMIT 1) AS privacy "
+                "FROM stations"
+            ).fetchall()
+        return {r["id"]: KeptStation(r["id"], r["name"], r["language"], r["privacy"]) for r in rows}
+
+    def add_transcript(self, result: Result, *, prune: bool = True) -> int | None:
         """Store an utterance and its source-language text; sets ``result.segment_id``.
 
         Utterances the ASR heard nothing in are not stored. Pipeline observer: call it before any
-        observer that needs the segment id (the web view does).
+        observer that needs the segment id (the web view does). ``prune=False`` leaves what is due
+        to ``prune_due``, for a caller that holds a lock of its own around this write.
         """
         u, t = result.utterance, result.transcript
         if not t.text:
@@ -530,15 +582,23 @@ class Store:
 
         policy = policy_of(result.station)
         if policy is not None and policy.text_days == 0:
-            self._prune_due()
+            if prune:
+                self._prune_due()
             return None  # live only: shown on the page as it's heard, never written down
         with self._tx() as db:
             # The class goes on every row. How long the words are kept and whether they may
             # leave the machine is decided by the class they were heard under, whatever the
             # station's id means after a restart, a retune or its deletion.
             cur = db.execute(
-                "INSERT INTO segments (station_id, t_start, t_end, privacy) VALUES (?, ?, ?, ?)",
-                (result.station.id, u.t_start, u.t_start + u.duration, class_of(result.station)),
+                "INSERT INTO segments (station_id, t_start, t_end, privacy, freq_hz) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    result.station.id,
+                    u.t_start,
+                    u.t_start + u.duration,
+                    class_of(result.station),
+                    result.freq_hz,
+                ),
             )
             segment_id = int(cur.lastrowid or 0)
             db.execute(
@@ -552,8 +612,13 @@ class Store:
         audio_ok = policy is None or policy.audio
         if self.archive is not None and self.archive.enabled and u.samples.size and audio_ok:
             self.archive.submit(segment_id, result.station.id, u.t_start, u.samples, self._saved)
-        self._prune_due()
+        if prune:
+            self._prune_due()
         return segment_id
+
+    def prune_due(self) -> None:
+        """What ``add_transcript`` prunes after a write, when it was told not to."""
+        self._prune_due()
 
     def _prune_due(self) -> None:
         """Everything whose time is up, at most once per ``prune_text_every_s``: text past the
@@ -566,6 +631,7 @@ class Store:
         if self.max_text_age_s is not None:
             self.prune_text(max_age_s=self.max_text_age_s)
         self.prune_short_lived()
+        self.prune_catches()
         if self.archive is not None:
             self.archive.maybe_prune(self)
 
@@ -759,6 +825,29 @@ class Store:
             ).fetchall()
             return self._payloads([r["id"] for r in reversed(rows)])
 
+    def around(
+        self,
+        station_id: str,
+        segment_id: int,
+        *,
+        limit: int = 50,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """A station's utterances around one segment (oldest first): that segment if it is
+        still kept, about half of ``limit`` before it and the rest after; near either end of
+        what is kept, the other side fills the window."""
+        leaving, leaving_args = _exports_sql(exports)
+        args = (station_id, segment_id, *leaving_args, limit)
+        with self._lock:
+            before = [r["id"] for r in self._db.execute(
+                f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id <= ?{leaving} "
+                "ORDER BY s.id DESC LIMIT ?", args)]  # fmt: skip
+            after = [r["id"] for r in self._db.execute(
+                f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id > ?{leaving} "
+                "ORDER BY s.id LIMIT ?", args)]  # fmt: skip
+            n_before = min(len(before), max(limit - limit // 2, limit - len(after)))
+            return self._payloads(before[:n_before][::-1] + after[: limit - n_before])
+
     def alerts(self, *, limit: int = 50, before_id: int | None = None) -> list[dict[str, Any]]:
         """The latest alerts, newest first."""
         with self._lock:
@@ -822,7 +911,8 @@ class Store:
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
         """Utterances whose source text or any translation has every word of ``query`` at the
-        start of a word, or anywhere for a word written ``*word`` (``wavescribe.search``).
+        start of a word, or anywhere for a word written ``*word``, and every phrase in double
+        quotes with its words in order (``wavescribe.search``).
 
         Newest first. Each hit carries ``snippet`` (the matching text with HIT_START/HIT_END
         around matches), ``field`` ("source" or "translation") and ``field_lang``.
@@ -830,13 +920,18 @@ class Store:
         terms = search_terms(query)
         if not terms:
             return []
-        words = [t.text for t in terms]
+        words = search_lookups(terms)
         where, where_args = _exports_sql(exports)
         if station_id:
             where += " AND s.station_id = ?"
             where_args.append(station_id)
+        # Each word as the text may write it: an apostrophe typed one way finds the others.
+        spelt = [search_spellings(w) for w in words]
         if all(len(w) >= 3 for w in words):
-            match = " ".join('"' + w.replace('"', '""') + '"' for w in words)
+            match = " AND ".join(  # FTS5 ANDs bare phrases, but not groups in brackets
+                "(" + " OR ".join('"' + v.replace('"', '""') + '"' for v in vs) + ")"
+                for vs in spelt
+            )
             sql = f"""
                 SELECT s.id, 'source' AS field, t.lang AS lang, s.t_start, t.text AS text
                 FROM transcripts_fts
@@ -852,8 +947,11 @@ class Store:
                 ORDER BY t_start DESC"""
             args: list[Any] = [match, *where_args, match, *where_args]
         else:  # trigrams can't index words under 3 characters: scan instead
-            like = " AND ".join(["text LIKE ?"] * len(words))
-            pats = [f"%{w}%" for w in words]
+            # % and _ are LIKE's wildcards: escaped, they are only themselves.
+            like = " AND ".join(
+                "(" + " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(vs)) + ")" for vs in spelt
+            )
+            pats = [f"%{_like_literal(v)}%" for vs in spelt for v in vs]
             sql = f"""
                 SELECT s.id, 'source' AS field, t.lang AS lang, s.t_start, t.text AS text
                 FROM transcripts t JOIN segments s ON s.id = t.segment_id
@@ -982,6 +1080,25 @@ class Store:
                 ids = [ids[int(i * step)] for i in range(limit)]
             return self._payloads(ids, self._reader)
 
+    def count(
+        self,
+        *,
+        station_ids: list[str] | None = None,
+        since: float | None = None,
+        until: float | None = None,
+        exports: Exports | None = None,
+    ) -> dict[str, int]:
+        """How many utterances each station has in a time range; stations with none are left
+        out."""
+        where, args = _window_sql(station_ids, since, until, exports)
+        with self._read_lock:
+            rows = self._reader.execute(
+                "SELECT s.station_id, COUNT(*) FROM segments s JOIN transcripts t "
+                f"ON t.segment_id = s.id WHERE 1 = 1{where} GROUP BY s.station_id",
+                args,
+            ).fetchall()
+        return {r[0]: r[1] for r in rows}
+
     def last_heard(self) -> dict[str, float]:
         """When each station last had something stored."""
         with self._lock:
@@ -1093,8 +1210,8 @@ class Store:
         db = db or self._db
         marks = ",".join("?" * len(ids))
         rows = db.execute(
-            f"SELECT s.id, s.station_id, s.t_start, s.t_end, s.audio_path, s.privacy, t.lang, "
-            f"t.text, t.latency_ms, t.flags FROM segments s "
+            f"SELECT s.id, s.station_id, s.t_start, s.t_end, s.audio_path, s.privacy, s.freq_hz, "
+            f"t.lang, t.text, t.latency_ms, t.flags FROM segments s "
             f"JOIN transcripts t ON t.segment_id = s.id WHERE s.id IN ({marks})",
             ids,
         ).fetchall()
@@ -1134,12 +1251,170 @@ class Store:
                 "audio": r["audio_path"] is not None,
                 "flags": [f for f in r["flags"].split(",") if f],
                 "hits": hits.get(r["id"], []),
+                "freq_hz": r["freq_hz"],  # the hub adds its label (``WebHub.history``)
             }
             for r in rows
         }
         return [by_id[i] for i in ids if i in by_id]
 
     # -- audio retention --------------------------------------------------------------------
+
+    # -- catches (radio/watch.py) -----------------------------------------------------------
+
+    def add_catch(self, catch: Catch) -> int | None:
+        """Keep what a watch caught; sets ``catch.id``. Catch listener (``watch.subscribe``).
+
+        A catch stays exactly as long as text of its class. So a class that keeps no text
+        (private and digital radio, by default) keeps no catch either: when a channel was busy
+        is part of what was heard there, as the words are."""
+        from wavescribe.radio.bandplan import POLICIES
+
+        policy = POLICIES.get(catch.privacy)
+        if policy is None or policy.text_days == 0:
+            return None  # shown as it's caught, never written down
+        with self._tx() as db:
+            cur = db.execute(
+                "INSERT INTO catches (station_id, freq_hz, t_start, t_end, mode, band, label, "
+                "snr_db, peak_db, voice, reason, privacy) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    catch.station_id,
+                    catch.freq_hz,
+                    catch.t_start,
+                    catch.t_end,
+                    catch.mode,
+                    catch.band,
+                    catch.label,
+                    catch.snr_db,
+                    catch.peak_db,
+                    None if catch.voice is None else int(catch.voice),
+                    catch.reason,
+                    catch.privacy,
+                ),
+            )
+        catch.id = int(cur.lastrowid or 0)
+        self._prune_due()
+        return catch.id
+
+    def catches(
+        self,
+        *,
+        freq_hz: int | None = None,
+        width_hz: float = 0,
+        station_ids: list[str] | None = None,
+        since: float | None = None,
+        until: float | None = None,
+        limit: int = 100,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """Catches, newest first, each with the words heard in it. ``freq_hz`` picks one
+        channel, or with ``width_hz`` everything that far either side. With ``exports``, only
+        what may leave this machine, words included."""
+        from wavescribe.radio.bandplan import channel_of
+
+        where, args = _exports_sql(exports, "c")
+        if freq_hz is not None:
+            where += " AND c.freq_hz BETWEEN ? AND ?"
+            args += [freq_hz - width_hz, freq_hz + width_hz]
+        if since is not None:
+            where += " AND c.t_start >= ?"
+            args.append(since)
+        if until is not None:
+            where += " AND c.t_start <= ?"
+            args.append(until)
+        if station_ids:
+            where += f" AND c.station_id IN ({','.join('?' * len(station_ids))})"
+            args.extend(station_ids)
+        words_where, words_args = _exports_sql(exports)
+        out = []
+        with self._read_lock:
+            rows = self._reader.execute(
+                f"SELECT * FROM catches c WHERE 1 = 1{where} ORDER BY c.t_start DESC LIMIT ?",
+                [*args, limit],
+            ).fetchall()
+            for r in rows:
+                # Its words: what the same station transcribed on the same frequency, starting
+                # within the catch (its audio begins a moment before, and ends a moment after).
+                said = self._reader.execute(
+                    "SELECT s.id, s.t_start, t.lang, t.text FROM segments s "
+                    "JOIN transcripts t ON t.segment_id = s.id WHERE s.station_id = ? "
+                    f"AND s.freq_hz = ? AND s.t_start BETWEEN ? AND ?{words_where} "
+                    "ORDER BY s.t_start",
+                    [
+                        r["station_id"],
+                        r["freq_hz"],
+                        r["t_start"] - CATCH_SLACK_S,
+                        r["t_end"] + CATCH_SLACK_S,
+                        *words_args,
+                    ],
+                ).fetchall()
+                out.append(
+                    {
+                        "id": r["id"],
+                        "station": r["station_id"],
+                        "freq_hz": r["freq_hz"],
+                        "mhz": r["freq_hz"] / 1e6,
+                        "t_start": r["t_start"],
+                        "t_end": r["t_end"],
+                        "duration": round(r["t_end"] - r["t_start"], 2),
+                        "mode": r["mode"],
+                        "band": r["band"],
+                        "label": r["label"],
+                        "channel": channel_of(r["band"], r["freq_hz"]),
+                        "snr_db": r["snr_db"],
+                        "peak_db": r["peak_db"],
+                        "voice": None if r["voice"] is None else bool(r["voice"]),
+                        "reason": r["reason"],
+                        "privacy": r["privacy"],
+                        "utterances": [
+                            {
+                                "id": u["id"],
+                                "t": u["t_start"],
+                                "language": u["lang"],
+                                "text": u["text"],
+                                "translations": {},
+                            }
+                            for u in said
+                        ],
+                    }
+                )
+            # Their translations: of the rows just read, so under the same rules as the words
+            # (a class that keeps no text has none; with ``exports``, only what may leave).
+            said_by_id: dict[int, list[dict[str, Any]]] = {}
+            for c in out:  # one utterance may fall in two catches close together
+                for u in c["utterances"]:
+                    said_by_id.setdefault(u["id"], []).append(u)
+            ids = list(said_by_id)
+            for start in range(0, len(ids), 500):  # under SQLite's limit of bound values
+                chunk = ids[start : start + 500]
+                for tr in self._reader.execute(
+                    "SELECT segment_id, lang, text FROM translations "
+                    f"WHERE segment_id IN ({','.join('?' * len(chunk))})",
+                    chunk,
+                ):
+                    for u in said_by_id[tr["segment_id"]]:
+                        u["translations"][tr["lang"]] = tr["text"]
+        return out
+
+    def prune_catches(self) -> int:
+        """Catches past their class's text retention, or past the store's own: the same ages
+        as the words they hold."""
+        from wavescribe.radio.bandplan import POLICIES
+
+        now, deleted = time.time(), 0
+        with self._tx() as db:
+            for privacy, policy in POLICIES.items():
+                if policy.text_days is not None:
+                    cutoff = now - policy.text_days * 86400
+                    deleted += db.execute(
+                        "DELETE FROM catches WHERE privacy = ? AND t_start < ?", (privacy, cutoff)
+                    ).rowcount
+            if self.max_text_age_s is not None:
+                cutoff = now - self.max_text_age_s
+                deleted += db.execute("DELETE FROM catches WHERE t_start < ?", (cutoff,)).rowcount
+        if deleted:
+            event(log, "catches_pruned", catches=deleted)
+        return deleted
 
     def prune_audio(self, *, max_bytes: int, max_age_s: float) -> int:
         """Delete archived audio older than ``max_age_s`` or beyond ``max_bytes`` (oldest first).
@@ -1185,17 +1460,23 @@ class Store:
 
 # The condition of the segments_class index, spelled the same in every query that should use it.
 _PRUNED_BY_CLASS = "privacy <> 'broadcast'"
+CATCH_SLACK_S = 0.5  # a catch's audio runs this far either side of its time above the noise
 
 
-def _exports_sql(exports: Exports | None) -> tuple[str, list[Any]]:
-    """SQL conditions on ``s`` (segments) for rows that may leave this machine
-    (``Exports.heard``); none for None, which is this machine reading its own store."""
+def _like_literal(text: str) -> str:
+    """``text`` for a LIKE pattern with ``ESCAPE '\\'``, its wildcards (% and _) escaped."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _exports_sql(exports: Exports | None, table: str = "s") -> tuple[str, list[Any]]:
+    """SQL conditions on ``table`` (segments as ``s``, or catches) for rows that may leave this
+    machine (``Exports.heard``); none for None, which is this machine reading its own store."""
     if exports is None:
         return "", []
     stations, classes = sorted(exports.stations), sorted(exports.classes)
     return (
-        f" AND s.station_id IN ({','.join('?' * len(stations))})"
-        f" AND (s.privacy IS NULL OR s.privacy IN ({','.join('?' * len(classes))}))",
+        f" AND {table}.station_id IN ({','.join('?' * len(stations))})"
+        f" AND ({table}.privacy IS NULL OR {table}.privacy IN ({','.join('?' * len(classes))}))",
         [*stations, *classes],
     )
 

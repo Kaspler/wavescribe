@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from wavescribe.store import Store
 
 DATA_DIR = Path("data")
+DEFAULT_SETTINGS = Path("config/ui.toml")  # settings.DEFAULT_SETTINGS_PATH, without its imports
 NC_HELP = "acknowledge that a restricted model is for non-commercial use only"
 
 
@@ -193,6 +194,8 @@ def cmd_listen(args: argparse.Namespace) -> int:
                 f"station {s.id!r} is only listened to (transcribe = false), so there is no "
                 "text to print; hear it on the page (wavescribe serve) or set transcribe = true"
             )
+        if s.out_of_reach and not args.source:  # before the models load, which takes a while
+            raise ValueError(f"station {s.id!r}: {s.out_of_reach}")
     tuning = None
     if args.source and args.source.startswith("sdr:"):
         from dataclasses import replace
@@ -263,14 +266,30 @@ def cmd_listen(args: argparse.Namespace) -> int:
     if alerter is not None:
         alerter.attach(pipeline.request_translation)
         alerter.watch(pipeline.status, lambda: stations)
+    from wavescribe.radio.watch import subscribe
+
+    keep_catches = subscribe(store.add_catch) if store is not None else None  # a watch's
     try:
         pipeline.run(duration=args.duration)
     finally:
         if alerter is not None:
             alerter.close()
+        if keep_catches is not None:
+            keep_catches()
         if store is not None:
             store.close()
     return 0
+
+
+def port_number(value: str) -> int:
+    """A TCP port for ``--port``: 1 to 65535."""
+    try:
+        port = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} isn't a port number") from None
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"{port} isn't a port: ports are 1 to 65535")
+    return port
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -282,7 +301,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from wavescribe.log import setup_logging
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings
-    from wavescribe.web.server import PortInUseError, check_port, lan_urls, serve
+    from wavescribe.web.server import PortInUseError, access_line, check_port, lan_urls, serve
 
     setup_logging(
         DATA_DIR / "logs", console_level=logging.INFO if args.verbose else logging.WARNING
@@ -315,20 +334,24 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print(f"# page change to {sid} not applied: {reason}", file=sys.stderr)
     warn_noncommercial(app.plan)
     if app.alerter is not None:
-        rules = app.alerter.config.rules
-        print(f"# alerts: {len(rules.rules)} keyword, {len(rules.llm_rules)} LLM and "
-              f"{len(rules.station_rules)} station rules", file=sys.stderr)  # fmt: skip
+        print(f"# alerts: {rule_counts(app.alerter.config.rules)}", file=sys.stderr)
 
     def ready(url: str) -> None:
         print(f"Wavescribe is running at {url}  (Ctrl-C to stop)", file=sys.stderr)
         if host not in ("127.0.0.1", "::1", "localhost"):
             for lan in lan_urls(args.port):
                 print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
+        print(access_line(host, behind_proxy=args.behind_proxy, public_read=args.public_read,
+                          remote_ask=args.allow_remote_ask), file=sys.stderr)  # fmt: skip
         if args.open:
             webbrowser.open(url)
 
+    from wavescribe.control import load_key
+
     try:
-        serve(app, host=host, port=args.port, on_ready=ready, behind_proxy=args.behind_proxy)
+        serve(app, host=host, port=args.port, on_ready=ready, behind_proxy=args.behind_proxy,
+              public_read=args.public_read, remote_ask=args.allow_remote_ask,
+              control_key=load_key(DATA_DIR, create=True))  # fmt: skip
     finally:
         if app.alerter is not None:
             app.alerter.close()
@@ -354,16 +377,24 @@ def open_alerter(
               file=sys.stderr)  # fmt: skip
         return None
     lists = ", ".join(sorted(config.rules.packs)) or "none"
-    print(f"# alerts: {len(config.rules.rules)} rules ({path or 'the page'}, with the page's "
-          f"changes); topic word lists: {lists}", file=sys.stderr)  # fmt: skip
+    # Only serve runs the LLM that reads the text for LLM rules.
+    unchecked = "; LLM rules are checked under serve only" if config.rules.llm_rules else ""
+    print(f"# alerts: {rule_counts(config.rules)} ({path or 'the page'}, with the page's "
+          f"changes){unchecked}; topic word lists: {lists}", file=sys.stderr)  # fmt: skip
     return Alerter(config, store=store, station_names=station_names, on_alert=on_alert)
+
+
+def rule_counts(rules: Any) -> str:
+    """How many rules there are of each kind, as serve and listen say when they start."""
+    return (f"{len(rules.rules)} keyword, {len(rules.llm_rules)} LLM and "
+            f"{len(rules.station_rules)} station rules")  # fmt: skip
 
 
 def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
     from wavescribe.alerts.replay import replay
     from wavescribe.store import Store
 
-    config, path = _alert_config(args.alerts)
+    config, path = _alert_config(args.alerts, args.settings)
     if config is None:
         print("wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
               file=sys.stderr)  # fmt: skip
@@ -380,10 +411,9 @@ def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
     )
     per_day = 24 / report.hours if report.hours else 0.0
     sev = report.by_severity()
-    loud = sum(n for s, n in sev.items() if s != "low")
-    print("alerts: " + (", ".join(f"{n} {s}" for s, n in sev.items() if n) or "none")
-          + (f"; above low (what [actions] can announce): {loud * per_day:.1f} a day"
-             if per_day else ""))  # fmt: skip
+    print("alerts: " + (", ".join(f"{n} {s}" for s, n in sev.items() if n) or "none"))
+    if per_day:
+        print(_announced_per_day(config.actions, sev, per_day))
     for (s, rule), n in sorted(report.announced.items(), key=lambda kv: -kv[1]):
         terms = report.terms.get(rule, {})
         top = ", ".join(f"{t} x{c}" for t, c in terms.most_common(5))
@@ -396,10 +426,27 @@ def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
     return 0
 
 
-def _alert_config(explicit: Path | None) -> tuple[Any, Path | None]:
+def _announced_per_day(
+    actions: dict[str, tuple[str, ...]], by_severity: dict[str, int], per_day: float
+) -> str:
+    """How many alerts a day would reach someone (a notification, a voice, a webhook), as the
+    rules' severities are set to deliver them; the rest are only logged."""
+    loud = [s for s, n in by_severity.items() if n and set(actions.get(s, ())) - {"log"}]
+    quiet = [s for s, n in by_severity.items() if n and s not in loud]
+    out = f"announced: {sum(by_severity[s] for s in loud) * per_day:.1f} alerts a day"
+    if loud:
+        out += f" ({', '.join(loud)})"
+    if quiet:
+        out += f"; only logged: {', '.join(quiet)}"
+    return out
+
+
+def _alert_config(
+    explicit: Path | None, settings: Path = DEFAULT_SETTINGS
+) -> tuple[Any, Path | None]:
     """The rules `wavescribe serve` runs: alerts.toml (or its example) with the page's changes
-    from config/ui.toml laid over it (its own rules, file rules it switched off, its delivery
-    settings). (None, None) when there is neither."""
+    from ``settings`` (config/ui.toml) laid over it (its own rules, file rules it switched off,
+    its delivery settings). (None, None) when there is neither."""
     from wavescribe.alerts import (
         DEFAULT_KEYWORDS_DIR,
         merge_page,
@@ -410,7 +457,7 @@ def _alert_config(explicit: Path | None) -> tuple[Any, Path | None]:
     from wavescribe.settings import Settings
 
     path = resolve_alerts_path(explicit)
-    page = Settings().get("alerts") or {}
+    page = Settings(settings).get("alerts") or {}
     if path is None and not page.get("rule"):
         return None, None
     merged, rules, disabled = merge_page(read_alerts(path) if path else {}, page)
@@ -421,7 +468,7 @@ def cmd_alerts(args: argparse.Namespace) -> int:
     from wavescribe.store import Store
 
     if args.alerts_command == "check":
-        config, _ = _alert_config(args.alerts)
+        config, _ = _alert_config(args.alerts, args.settings)
         if config is None:
             print("wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
                   file=sys.stderr)  # fmt: skip
@@ -448,11 +495,13 @@ def cmd_alerts(args: argparse.Namespace) -> int:
     if args.alerts_command == "test":
         from wavescribe.alerts.actions import platform_actions
 
-        config, _ = _alert_config(args.alerts)  # with the voices chosen on the page
+        config, _ = _alert_config(args.alerts, args.settings)  # with the page's voices
         actions = platform_actions()
         installed = actions.voices()
-        actions.notify("Wavescribe test", "Alerts can reach this screen.")
-        print("notification sent (check the top right of the screen)")
+        sound = config.notify_sound if config else None
+        actions.notify("Wavescribe test", "Alerts can reach this screen.", sound=sound)
+        quiet = " (without a sound: notify_sound is empty)" if sound == "" else ""
+        print(f"notification sent{quiet} (check the top right of the screen)")
         for lang, voice in config.voices.items() if config else []:
             if args.language and lang != args.language:
                 continue
@@ -481,11 +530,19 @@ def cmd_alerts(args: argparse.Namespace) -> int:
                 return 1
             print(to_cap(alert))
             return 0
+        context = event_context(store, args.config) if args.json else None
         alerts = store.alerts(limit=args.limit)
-        if args.json:
+        if context is not None:
             from wavescribe.events import alert_event
+            from wavescribe.web.feed import CONTEXT
 
-            print_events(reversed(alerts), alert_event)
+            def event(a: dict[str, Any], *named: Any) -> dict[str, Any]:
+                # With the utterances just before it on its station, as the feed has it.
+                seg = a.get("segment_id")
+                before = store.context(seg, before=CONTEXT, after=0) if seg is not None else []
+                return alert_event(a, *named, context=[u for u in before if u["id"] != seg])
+
+            print_events(reversed(alerts), event, context)
             return 0
         for a in reversed(alerts):
             stamp = local_time(a["first_at"], "%Y-%m-%d %H:%M")
@@ -524,44 +581,70 @@ def open_store(args: argparse.Namespace) -> Store | None:
     )
 
 
-def print_events(rows: Iterable[dict[str, Any]], event: Callable[..., dict[str, Any]]) -> None:
-    """Stored utterances or alerts (``--json``) as the feed sends them, one JSON object a line.
+def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, Any], dict]:
+    """The stations and node that stored utterances and alerts are printed with (``--json``),
+    as the feed sends them.
 
-    Stations are named as a running server names them: the stations file with the page's
-    changes. There is no URL, so no audio links: nothing here knows the address a server would
-    be reached at."""
+    Stations are named as a running server names them: the stations file (``stations_file``,
+    else the one serve reads by default) with the page's changes. One that file doesn't have,
+    because there is none here or the station has gone from it, is named as the store kept it
+    when Wavescribe last started it, with the class its newest line was heard under; one the
+    store doesn't know either, by its id, as the feed names one it doesn't know. A stations
+    file asked for by name that can't be read is an error. There is no URL, so no audio links:
+    nothing here knows the address a server would be reached at."""
     from wavescribe.config import ConfigError, load_stations, resolve_stations_path
-    from wavescribe.events import to_json
+    from wavescribe.events import NODE_ID
     from wavescribe.settings import Settings, effective_config
 
-    stations: dict[str, Any] = {}
-    node = {"name": "wavescribe", "url": None}
     try:
-        settings = Settings()
-        config, _ = effective_config(load_stations(resolve_stations_path()), settings.data)
+        page = Settings().data
+    except ConfigError:  # a broken config/ui.toml: no page changes
+        page = {}
+    stations: dict[str, Any] = dict(store.stations())
+    try:
+        config, _ = effective_config(load_stations(resolve_stations_path(stations_file)), page)
     except ConfigError:
-        pass  # each station is then named by its id, as the feed names one it doesn't know
+        if stations_file is not None:
+            raise
     else:
-        stations = {s.id: s for s in config.stations}
-        node["name"] = (settings.get("node") or {}).get("name") or node["name"]
+        stations.update({s.id: s for s in config.stations})
+    node = page.get("node") or {}
+    sender = {"name": node.get("name") or "wavescribe", "url": None}
+    if isinstance(node.get("id"), str) and NODE_ID.fullmatch(node["id"]):
+        sender["id"] = node["id"]  # as the running Wavescribe sends it; none before its first start
+    return stations, sender
+
+
+def print_events(rows: Iterable[dict[str, Any]], event: Callable[..., dict[str, Any]],
+                 context: tuple[dict[str, Any], dict]) -> None:  # fmt: skip
+    """Stored utterances or alerts as the feed sends them, one JSON object a line, with the
+    stations and node of ``event_context``."""
+    from wavescribe.events import to_json
+
     for row in rows:
-        print(to_json(event(row, stations, node)))
+        print(to_json(event(row, *context)))
 
 
 def cmd_search(args: argparse.Namespace) -> int:
     from wavescribe.store import HIT_END, HIT_START, Store
 
+    if not " ".join(args.query).strip(' "\u201c\u201d\u201e\u00ab\u00bb*'):
+        print("wavescribe: give words to search for, e.g. wavescribe search flood", file=sys.stderr)
+        return 2
     path = DATA_DIR / "wavescribe.db"
     if not path.exists():
         print(f"wavescribe: nothing stored yet ({path} doesn't exist)", file=sys.stderr)
         return 1
     store = Store(path)
-    hits = store.search(" ".join(args.query), station_id=args.station, limit=args.limit)
-    if args.json:
+    try:
+        context = event_context(store, args.config) if args.json else None
+        hits = store.search(" ".join(args.query), station_id=args.station, limit=args.limit)
+    finally:
+        store.close()
+    if context is not None:
         from wavescribe.events import utterance_event
 
-        print_events(reversed(hits), utterance_event)
-        store.close()
+        print_events(reversed(hits), utterance_event, context)
         return 0 if hits else 1
     bold, plain = ("\033[1m", "\033[0m") if sys.stdout.isatty() else ("[", "]")
     for h in reversed(hits):  # oldest first, so the newest ends up next to the prompt
@@ -570,7 +653,6 @@ def cmd_search(args: argparse.Namespace) -> int:
         print(f"[{stamp}] {h['station']:<10} {_lang(h['field_lang'])}  {snippet}")
     if not hits:
         print("no matches", file=sys.stderr)
-    store.close()
     return 0 if hits else 1
 
 
@@ -649,7 +731,12 @@ class ResultPrinter:
         if not text:
             return
         stamp = time.strftime("%H:%M:%S", time.localtime(result.utterance.t_start))
-        head = f"[{stamp}] {result.station.id:<10}"
+        who = result.station.id
+        if result.utterance.freq_hz:  # a watch's: the channel it was caught on
+            from wavescribe.radio.bandplan import mhz_text
+
+            who = mhz_text(result.utterance.freq_hz / 1e6)
+        head = f"[{stamp}] {who:<10}"
         shown = self._marked(text, result.hits) if result.hits else text
         lines = [f"{head} {_lang(result.transcript.language)}  {shown}"]
         lines += [
@@ -712,6 +799,35 @@ def add_json_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
+def add_names_arg(p: argparse.ArgumentParser, default: Any = None) -> None:
+    """--config for the commands that print stored lines with ``--json``: the stations file
+    whose names, languages and classes they carry."""
+    p.add_argument(
+        "--config", type=Path, default=default,
+        help="stations TOML that --json names stations from, as serve's --config (default: the "
+        "one serve reads; a station not in it goes by the name it was stored with)",
+    )  # fmt: skip
+
+
+def add_settings_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--settings", type=Path, default=DEFAULT_SETTINGS,
+        help=f"where the page keeps its changes, as serve's --settings (default: "
+        f"{DEFAULT_SETTINGS})",
+    )  # fmt: skip
+
+
+def at_least_one(text: str) -> int:
+    """An argparse type: a whole number from 1 up."""
+    try:
+        n = int(text)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"give a whole number from 1 up, not {text!r}")
+    return n
+
+
 def add_alert_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--alerts", type=Path, help="alert rules TOML (default: config/alerts.toml)")
     p.add_argument("--no-alerts", action="store_true", help="no keyword alerts")
@@ -737,7 +853,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--non-commercial", action="store_true", help=NC_HELP)
     p.set_defaults(func=cmd_models_fetch, network=True)
     p = models_sub.add_parser("accept", help="accept an opt-in or restricted model's licence")
-    p.add_argument("id")
+    p.add_argument("id", help="the model's id, as `models list` shows it")
     p.add_argument("--license", required=True, help="the licence id, as `models list` shows it")
     p.add_argument("--non-commercial", action="store_true", help=NC_HELP)
     p.set_defaults(func=cmd_models_accept)
@@ -770,17 +886,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--lan", action="store_true", help="let other devices on the LAN read along (read-only)"
     )
-    p.add_argument("--port", type=int, default=8765, help="port for the page (default 8765)")
+    p.add_argument("--port", type=port_number, default=8765, help="port for the page (default "
+                   "8765)")  # fmt: skip
     p.add_argument(
         "--behind-proxy", action="store_true",
         help="a reverse proxy or tunnel forwards to this server: treat every request as another "
         "machine's (read-only, feed tokens required)",
     )  # fmt: skip
-    p.add_argument("--open", action="store_true", help="open the page in the default browser")
     p.add_argument(
-        "--settings", type=Path, default=Path("config/ui.toml"),
-        help="where the page keeps its changes (default: config/ui.toml)",
+        "--public-read", action="store_true",
+        help="through a proxy, let anyone read the page (what was said, alerts, audio) without a "
+        "feed token",
     )  # fmt: skip
+    p.add_argument(
+        "--allow-remote-ask", action="store_true",
+        help="let other machines ask the local model questions (it is busy meanwhile)",
+    )  # fmt: skip
+    p.add_argument("--open", action="store_true", help="open the page in the default browser")
+    add_settings_arg(p)
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--asr", metavar="MODEL", help="ASR model id (default: first in the chain)")
     p.add_argument("--translator", metavar="MODEL", help="translation model id")
@@ -796,27 +919,33 @@ def build_parser() -> argparse.ArgumentParser:
         description="Recent alerts, CAP export, rule and voice checks. Alerts can be missed, "
         "late or wrong: they are a help, never the only warning where safety is at stake.",
     )
-    alerts.set_defaults(func=cmd_alerts, alerts_command="list", limit=20, alerts=None)
+    alerts.set_defaults(func=cmd_alerts, alerts_command="list", limit=20, alerts=None,
+                        settings=DEFAULT_SETTINGS)  # fmt: skip
     add_json_arg(alerts)
+    add_names_arg(alerts)
     alerts_sub = alerts.add_subparsers(dest="alerts_command", metavar="ACTION")
     p = alerts_sub.add_parser("list", help="the latest alerts (default)")
-    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--limit", type=at_least_one, default=20, help="at most this many (20)")
     add_json_arg(p)
+    add_names_arg(p, default=argparse.SUPPRESS)  # `alerts --config X list` keeps X
     p = alerts_sub.add_parser("cap", help="one alert as a CAP 1.2 XML document")
-    p.add_argument("id", type=int)
+    p.add_argument("id", type=int, help="the alert's number, as `alerts list` shows it (#12)")
     p = alerts_sub.add_parser("check", help="which rules a sentence would trigger (dry run)")
-    p.add_argument("text", nargs="+")
+    p.add_argument("text", nargs="+", help="the sentence, as it would be said on the radio")
     p.add_argument("--language", required=True, help="BCP-47 tag of the text, e.g. pt-PT")
-    p.add_argument("--alerts", type=Path, help="alert rules TOML")
+    p.add_argument("--alerts", type=Path, help="alert rules TOML (default: config/alerts.toml)")
+    add_settings_arg(p)
     p = alerts_sub.add_parser(
         "replay", help="run stored transcripts through the rules: what would have been announced"
     )
     p.add_argument("--alerts", type=Path, help="alert rules TOML (try a draft before using it)")
+    add_settings_arg(p)
     p.add_argument("--hours", type=float, help="only the last HOURS (default: everything)")
     p.add_argument("--examples", type=int, default=0, help="also show the last N announcements")
     p = alerts_sub.add_parser("test", help="send a test notification and speak each voice")
     p.add_argument("--language", help="only this voice's language")
-    p.add_argument("--alerts", type=Path, help="alert rules TOML")
+    p.add_argument("--alerts", type=Path, help="alert rules TOML (default: config/alerts.toml)")
+    add_settings_arg(p)
 
     from wavescribe.radio.cli import add_parser as add_radio_parser
 
@@ -831,18 +960,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("search", help="search everything heard so far, in any language")
     p.add_argument(
-        "query", nargs="+", help="words to find, at the start of a word (*word: anywhere in one)"
-    )
-    p.add_argument("--station", help="only this station")
-    p.add_argument("--limit", type=int, default=30)
+        "query", nargs="+",
+        help="words to find, at the start of a word (*word: anywhere in one); words in double "
+        """quotes are a phrase, quoted again for the shell: '"boil water"'""",
+    )  # fmt: skip
+    p.add_argument("--station", help="only this station (its id)")
+    p.add_argument("--limit", type=at_least_one, default=30, help="at most this many (30)")
     add_json_arg(p)
+    add_names_arg(p)
     p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("record", help="save a station's stream to a local WAV clip")
-    p.add_argument("station")
-    p.add_argument("--minutes", type=float, default=15.0)
+    p.add_argument("station", help="station id from the config")
+    p.add_argument("--minutes", type=float, default=15.0, help="how long to record (15)")
     p.add_argument("--out", type=Path, help="default: data/bakeoff/<station>-<time>.wav")
-    p.add_argument("--config", type=Path)
+    p.add_argument("--config", type=Path, help="stations TOML (default: config/stations.toml)")
     p.set_defaults(func=cmd_record)
 
     p = sub.add_parser("bakeoff", help="compare ASR models on recorded clips")
@@ -852,9 +984,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_bakeoff)
 
     from wavescribe.agent.cli import add_parser as add_agent_parser
+    from wavescribe.token_cli import add_parser as add_token_parser
 
     add_agent_parser(sub)
+    add_token_parser(sub)
+    _describe(parser)
     return parser
+
+
+def _describe(parser: argparse.ArgumentParser) -> None:
+    """Every command's own --help opens with what it does: its line in the list above it, where
+    it has no longer description."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            helps = {a.dest: a.help for a in action._choices_actions}
+            for name, child in action.choices.items():
+                if not child.description and helps.get(name):
+                    text = str(helps[name])
+                    child.description = text[0].upper() + text[1:] + "."
+                _describe(child)
 
 
 def install_stop_signals() -> None:

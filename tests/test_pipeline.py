@@ -219,9 +219,12 @@ def test_gate_keeps_songs_away_from_asr() -> None:
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=lambda _e, _p: FakeTranslator(),
     )
+    t0 = time.time()
     pipeline.run(duration=30)
     assert [r.transcript.text for r in results] == ["2s"]
     assert pipeline.status()["music_skipped_s"] == 3
+    # When, for a digest of a window with nothing written down (digest/).
+    assert t0 <= pipeline.music_heard()["a"] <= time.time()
 
 
 class ScriptedTranscriber:
@@ -589,6 +592,26 @@ def test_a_station_that_keeps_failing_is_retried_while_the_others_go_on(monkeypa
     assert not b["connected"] and b["reconnects"] >= 3
 
 
+def test_a_source_that_retries_on_its_own_says_why_it_is_down() -> None:
+    class Retrying(HeldSource):
+        """Connects to nothing: a stream retrying in its own loop, as StreamSource does."""
+
+        def __iter__(self) -> Iterator[AudioChunk]:
+            self.health.error = "Connection refused; check the address"
+            self.health.retry_at = time.monotonic() + 30
+            self._closed.wait()
+            yield from ()
+
+    pipeline = fake_pipeline([station("a")], PLAN, lambda _r: None,
+                             lambda st: Retrying(st.id, silence(1)))  # fmt: skip
+    crashed = run_in_background(pipeline)
+    assert wait_for(lambda: "error" in pipeline.status()["stations"].get("a", {}))
+    a = pipeline.status()["stations"]["a"]
+    pipeline.stop()
+    assert crashed == [] and not a["connected"]
+    assert a["error"] == "Connection refused; check the address" and 25 < a["retry_in_s"] <= 30
+
+
 class BrokenVad(EnergyVad):
     def __call__(self, frame: np.ndarray) -> float:
         raise IndexError("index 512 is out of bounds for axis 0 with size 448")
@@ -660,6 +683,51 @@ def test_a_station_waiting_to_restart_stops_at_once(monkeypatch) -> None:
     assert time.monotonic() - t0 < 2 and sources["b"].opened == 1
 
 
+class SlowToClose(HeldSource):
+    """Like a stream whose ffmpeg takes a moment to exit once it is told to."""
+
+    def __init__(self, station_id: str, linger_s: float) -> None:
+        super().__init__(station_id, silence(1))
+        self.linger_s = linger_s
+
+    def __iter__(self) -> Iterator[AudioChunk]:
+        yield from super().__iter__()
+        time.sleep(self.linger_s)
+
+
+def test_a_station_started_again_while_it_stops_runs_once_the_stop_is_done() -> None:
+    opened: list[SlowToClose] = []
+
+    def source(st: Station) -> SlowToClose:
+        opened.append(SlowToClose(st.id, 0.4))
+        return opened[-1]
+
+    pipeline = fake_pipeline([station("a")], PLAN, lambda _r: None, source)
+    pipeline.start()
+    assert wait_for(lambda: len(opened) == 1 and "a" in pipeline.status()["stations"])
+    pipeline.remove_station("a")  # as the page's Stop does: it doesn't wait
+    pipeline.add_station(station("a"))  # Start, at once
+    time.sleep(0.6)  # the first source has let go by now
+    a = pipeline.status()["stations"].get("a")
+    pipeline.stop()
+    assert len(opened) == 2 and a is not None and not a["stopping"]
+
+
+def test_a_station_that_takes_too_long_to_stop_says_so_when_started(monkeypatch) -> None:
+    from wavescribe.pipeline import StationStopping
+
+    monkeypatch.setattr("wavescribe.pipeline.STOP_WAIT_S", 0.1)
+    pipeline = fake_pipeline(
+        [station("a")], PLAN, lambda _r: None, lambda st: SlowToClose(st.id, 2.0)
+    )
+    pipeline.start()
+    assert wait_for(lambda: "a" in pipeline.status()["stations"])
+    pipeline.remove_station("a")
+    with pytest.raises(StationStopping, match="a is still stopping: try again in a few seconds"):
+        pipeline.add_station(station("a"))
+    pipeline.stop()
+
+
 def test_a_source_that_exits_still_ends_the_run() -> None:
     class Exits(ListSource):
         def __iter__(self) -> Iterator[AudioChunk]:
@@ -699,15 +767,207 @@ def test_a_drained_stop_ends_even_when_the_asr_worker_crashed(monkeypatch) -> No
                 raise RuntimeError("a bug in the ASR worker")
         return real(self, *args, **kwargs)
 
+    def load_after_the_crash(_e, _p) -> FakeTranslator:
+        # The first line still waits for translation when the ASR worker has ended: it must
+        # be translated and kept all the same, not lost behind an immediate stop marker.
+        wait_for(lambda: len(calls) == 2 and not pipeline._alive("asr"))
+        return FakeTranslator()
+
     monkeypatch.setattr(Pipeline, "_worked", crash_on_the_second_line)
     results: list[Result] = []
     audio = np.concatenate([tone(2), silence(1), tone(3), silence(1)])
     pipeline = fake_pipeline(
-        [station("a")], PLAN, results.append, lambda st: HeldSource(st.id, audio)
-    )
+        [station("a")], PLAN, results.append, lambda st: HeldSource(st.id, audio),
+        translator_factory=load_after_the_crash,
+    )  # fmt: skip
     pipeline.start()
     assert wait_for(lambda: len(calls) == 2)  # the first line went to translation, then a crash
     done = threading.Event()
     threading.Thread(target=lambda: (pipeline.stop(drain=True), done.set()), daemon=True).start()
     assert done.wait(15), "stop(drain=True) waited forever on the translation worker"
     assert [r.transcript.text for r in results] == ["2s"]
+
+
+# -- overload: what falls behind, what is dropped, and what is checked first --------------------
+
+
+class GatedTranslator(FakeTranslator):
+    """Translates once ``go`` is set, so the translation worker stays busy until then."""
+
+    def __init__(self, go: threading.Event, done: list) -> None:
+        self.go, self.done = go, done
+
+    def translate(self, text: str, source: str, target: str) -> str:
+        self.go.wait(10)
+        self.done.append(text)
+        return f"{target}:{text}"
+
+
+def line(st: Station, text: str, waited_s: float = 0.0) -> Result:
+    """A transcript as ``Pipeline.ingest`` takes it, its text ready ``waited_s`` ago."""
+    now = time.time()
+    u = Utterance(st.id, 1, np.zeros(1, np.float32), now - 2, now - 1, now - 1 - waited_s)
+    r = Result(st, u, Transcript(text, st.language, "remote-asr"))
+    r.asr_done_at = now - waited_s
+    return r
+
+
+def busy(monkeypatch, size: int, results: list, *stations: Station):
+    """A running pipeline with room for ``size`` jobs and a translator that waits for ``go``."""
+    monkeypatch.setattr("wavescribe.pipeline.MT_QUEUE_MAX", size)
+    go, done = threading.Event(), []
+    pipeline = fake_pipeline(
+        list(stations), PLAN, results.append, lambda st: HeldSource(st.id, silence(0.5)),
+        translator_factory=lambda _e, _p: GatedTranslator(go, done),
+    )  # fmt: skip
+    run_in_background(pipeline)
+    assert wait_for(lambda: pipeline.ready and set(pipeline.status()["stations"]) >= {
+        s.id for s in stations})  # fmt: skip
+    return pipeline, go, done
+
+
+def test_rule_checks_and_alert_translations_get_in_ahead_of_a_full_backlog(monkeypatch) -> None:
+    # Seen in testing: with five stations translated on a loaded machine the queue stayed full
+    # of station lines, and LLM rule checks were turned away: possibly missed alerts.
+    a = station("a")
+    results: list[Result] = []
+    pipeline, go, done = busy(monkeypatch, 4, results, a)
+    pipeline.ingest(line(a, "first"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)  # being translated, held
+    for i in range(5):
+        pipeline.ingest(line(a, f"queued {i}"))  # the fifth finds no room
+    order: list[str] = []
+    assert pipeline.request_llm(lambda _t: order.append("rules"), "llm-rules", 0.3, station="a")
+    got = threading.Event()
+    pipeline.request_translation("Olá", "pt-PT", ["en"],
+                                 lambda t, _m: (order.append(t["en"]), got.set()))  # fmt: skip
+    status = pipeline.status()
+    # Two station lines made room; with the one turned away, three went untranslated.
+    assert status["stations"]["a"]["dropped"] == {"asr": 0, "mt": 3, "rules": 0}
+    assert status["dropped"]["mt"] == 3 and status["dropped"]["rules"] == 0
+    assert status["load"]["state"] == "behind"
+    assert "untranslated" in status["load"]["reason"]
+    untranslated = [r.transcript.text for r in results if not r.translations]
+    assert untranslated == ["queued 4", "queued 3", "queued 2"]  # the newest go first
+    go.set()
+    assert got.wait(10) and wait_for(lambda: len(results) == 6)
+    pipeline.stop()
+    assert order == ["en:Olá", "rules"]  # the alert's translation first, then the rule check
+    assert done[:2] == ["first", "Olá"] and done[2:] == ["queued 0", "queued 1"]
+
+
+def test_rule_checks_that_cannot_run_are_counted_and_logged_once(monkeypatch, caplog) -> None:
+    a = station("a")
+    pipeline, go, _ = busy(monkeypatch, 2, [], a)
+    pipeline.ingest(line(a, "first"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
+    with caplog.at_level("WARNING", logger="wavescribe.pipeline"):
+        queued = [pipeline.request_llm(lambda _t: None, "llm-rules", 0.3, station="a")
+                  for _ in range(12)]  # fmt: skip
+    assert queued == [True, True] + [False] * 10  # other rule checks fill the queue: no room
+    status = pipeline.status()
+    assert status["stations"]["a"]["dropped"]["rules"] == 10 and status["dropped"]["rules"] == 10
+    assert status["load"]["state"] == "overloaded"
+    assert "10 LLM rule checks" in status["load"]["reason"]
+    assert "alerts may be missed" in status["load"]["reason"]
+    # The first is logged at once, the next ones a minute later, all in one line. (Another
+    # test's pipeline may still be logging its own drops as it ends.)
+    drops = [r.fields for r in caplog.records
+             if r.getMessage() == "drop" and r.fields["stage"] == "rules"]  # fmt: skip
+    assert len(drops) == 1 and drops[0]["n"] == 1 and drops[0]["stations"] == "a:1"
+    go.set()
+    pipeline.stop()
+
+
+def test_translations_too_late_to_be_useful_are_skipped_and_counted(monkeypatch) -> None:
+    a, b = station("a", priority=1), station("b", priority=9)
+    results: list[Result] = []
+    pipeline, go, done = busy(monkeypatch, 10, results, a, b)
+    pipeline.ingest(line(a, "busy"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
+    pipeline.ingest(line(b, "six minutes old", waited_s=360))
+    pipeline.ingest(line(b, "two minutes old", waited_s=130))
+    status = pipeline.status()
+    assert status["stations"]["b"]["behind_s"]["translation"] >= 360
+    assert status["stations"]["b"]["behind_s"]["text"] is None  # no speech waits for text
+    assert status["stations"]["a"]["behind_s"]["translation"] < 5  # the one being translated
+    assert status["load"]["state"] == "overloaded"
+    assert status["load"]["reason"].startswith("Too many stations for this ")
+    assert "translation is 6 minutes behind" in status["load"]["reason"]
+    go.set()
+    assert wait_for(lambda: len(results) == 3)
+    pipeline.stop()
+    assert "six minutes old" not in done and "two minutes old" in done
+    stale = next(r for r in results if r.transcript.text == "six minutes old")
+    assert stale.translations == {}  # stored and shown untranslated
+    assert pipeline.status()["dropped"]["mt"] == 1
+
+
+def test_text_that_falls_behind_shows_in_the_status(monkeypatch) -> None:
+    monkeypatch.setattr("wavescribe.pipeline.TEXT_BEHIND_S", 0.2)
+    go = threading.Event()
+
+    class Held(FakeTranscriber):
+        def transcribe(self, samples, language):
+            go.wait(10)
+            return super().transcribe(samples, language)
+
+    audio = np.concatenate([tone(2), silence(1), tone(2), silence(1)])
+    pipeline = fake_pipeline([station("a")], PLAN, lambda _r: None,
+                             lambda st: HeldSource(st.id, audio),
+                             transcriber_factory=lambda _e, _p: Held())  # fmt: skip
+    run_in_background(pipeline)
+    assert wait_for(lambda: pipeline.status()["asr_queue"] == 1)  # one held, one waiting
+    time.sleep(0.3)
+    status = pipeline.status()
+    assert status["stations"]["a"]["behind_s"]["text"] >= 0.3
+    assert status["load"] == {"state": "behind", "reason": status["load"]["reason"]}
+    assert status["load"]["reason"].startswith("Text is ") and "behind on a" in status["load"][
+        "reason"]  # fmt: skip
+    go.set()
+    assert wait_for(lambda: pipeline.status()["load"]["state"] == "ok")
+    assert pipeline.status()["stations"]["a"]["behind_s"] == {"text": None, "translation": None}
+    pipeline.stop()
+
+
+def test_lines_waiting_for_translation_follow_a_change_of_languages(monkeypatch) -> None:
+    # Lines queued before a translation language is removed are translated into what the
+    # station still wants: not into the removed one, and not left without any.
+    import dataclasses
+
+    a, b = station("a", translate_to=("en", "fr")), station("b", translate_to=("en", "de"))
+    results: list[Result] = []
+    pipeline, go, done = busy(monkeypatch, 10, results, a, b)
+    pipeline.ingest(line(a, "busy"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
+    pipeline.ingest(line(a, "queued a"))
+    pipeline.ingest(line(b, "queued b"))
+    pipeline.update_station(dataclasses.replace(a, translate_to=("en",)))
+    pipeline.update_station(dataclasses.replace(b, translate=False))  # text only, from now on
+    go.set()
+    assert wait_for(lambda: len(results) == 3)
+    pipeline.stop()
+    got = {r.transcript.text: r.translations for r in results}
+    assert got["busy"] == {"en": "en:busy", "fr": "fr:busy"}  # already being translated
+    assert got["queued a"] == {"en": "en:queued a"}
+    assert got["queued b"] == {}
+    assert done == ["busy", "busy", "queued a"]
+    assert pipeline.status()["dropped"]["mt"] == 0  # nothing was dropped: nothing was wanted
+
+
+def test_a_line_of_a_station_that_hears_any_language_keeps_the_language_heard(monkeypatch):
+    # Such a station's lines carry the language each was heard in; translated as the station
+    # is now, a line already in a wanted language must not be translated into it again.
+    import dataclasses
+
+    auto = station("a", language="auto", translate_to=("en", "fr"))
+    results: list[Result] = []
+    pipeline, go, _ = busy(monkeypatch, 10, results, auto)
+    pipeline.ingest(line(dataclasses.replace(auto, language="es"), "busy"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
+    pipeline.ingest(line(dataclasses.replace(auto, language="en"), "already English"))
+    go.set()
+    assert wait_for(lambda: len(results) == 2)
+    pipeline.stop()
+    english = next(r for r in results if r.transcript.text == "already English")
+    assert english.translations == {"fr": "fr:already English"}

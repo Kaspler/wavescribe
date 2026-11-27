@@ -77,12 +77,14 @@ def test_cb_is_fm_in_the_cept_countries_and_am_elsewhere(monkeypatch) -> None:
     assert bandplan.find("cb").mode == "am"  # the plan's own entry is unchanged
 
 
-def test_the_gap_in_marine_vhf_is_land_mobile_radio(monkeypatch) -> None:
+def test_the_gap_in_marine_vhf_is_business_and_public_service_radio(monkeypatch) -> None:
     from wavescribe.radio import bandplan
     from wavescribe.radio.scan import band_range, scanned_band
 
     for region in ("cept", "1", "2", "3"):
-        assert lookup(158_000_000, region).id == "land-mobile-vhf"
+        assert lookup(158_000_000, region).id == "land-mobile-vhf"  # the id stays technical
+        # The name is what the page, the command line and a station made there show.
+        assert lookup(158_000_000, region).name == "Business and public-service radio (VHF)"
         assert privacy_of(158_000_000, region) == "private"
         assert lookup(156_800_000, region).privacy == "utility"  # channel 16
         assert lookup(157_425_000, region).id == "marine"  # channel 88, the ships' last
@@ -163,6 +165,25 @@ def test_out_of_range_frequencies_say_which_way() -> None:
     assert "medium wave" not in str(above.value)
 
 
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ("1e303", "the receiver tunes 24 to 1766 MHz, no higher"),  # was an OverflowError
+        ("9999", "the receiver tunes 24 to 1766 MHz, no higher"),
+        ("5", "the receiver tunes 24 to 1766 MHz; medium wave and shortwave aren't supported yet"),
+        ("99999", "99999 looks like kHz; frequencies are in MHz: 99.999"),
+        ("x", "'x' isn't one: give a frequency in MHz, e.g. 99.5 or 446.00625"),
+    ],
+)
+def test_a_frequency_no_receiver_tunes_is_refused_in_words(given: str, said: str) -> None:
+    from wavescribe.dsp import tunable_hz
+
+    with pytest.raises(ValueError) as e:
+        tunable_hz(given)
+    assert str(e.value) == said
+    assert tunable_hz("446.00625") == 446_006_250
+
+
 def test_radio_bands_marks_what_the_receiver_cannot_reach(capsys) -> None:
     from wavescribe.cli import main
 
@@ -170,3 +191,29 @@ def test_radio_bands_marks_what_the_receiver_cannot_reach(capsys) -> None:
     rows = {r.split()[0]: r for r in capsys.readouterr().out.splitlines() if r[:1] != "#"}
     assert rows["mw"].endswith("(outside the receiver's range)")
     assert "outside" not in rows["fm"]
+
+
+def test_a_band_named_as_another_region_names_it_finds_this_regions(monkeypatch) -> None:
+    """On a computer set to the US, `radio scan a airband` said "no band 'airband' in region
+    auto": the Americas' airband, FM, medium wave and amateur bands have ids of their own."""
+    from wavescribe.radio import bandplan
+    from wavescribe.radio.bandplan import region_band, region_text
+    from wavescribe.radio.scan import ScanError, band_range
+
+    pairs = (("airband", "airband-25"), ("fm", "fm-americas"), ("mw", "mw-americas"),
+             ("2m", "2m-wide"), ("70cm", "70cm-wide"), ("marine", "marine"))  # fmt: skip
+    for asked, there in pairs:
+        assert region_band(asked, "2").id == there, asked
+        assert region_band(there, "2").id == there
+    assert region_band("airband-25", "cept").id == "airband"  # and the other way round
+    assert region_band("fm", "jp").id == "fm-japan"
+    assert region_band("pmr446", "2") is None and region_band("nonsense", "1") is None
+    monkeypatch.setattr(bandplan, "system_country", lambda: "US")
+    bandplan.default_region.cache_clear()
+    assert band_range("airband", bandplan.AUTO)[0] < 118_000_000  # padded half a channel
+    with pytest.raises(ScanError) as refused:
+        band_range("pmr446", bandplan.AUTO)
+    said = str(refused.value)
+    assert "ITU Region 2 (the Americas), from this computer's region setting (US)" in said
+    assert "region auto" not in said and "wavescribe radio bands" in said
+    assert region_text("cept") == "the CEPT countries (Europe)"

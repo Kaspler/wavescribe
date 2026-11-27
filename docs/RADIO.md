@@ -13,17 +13,53 @@ from your own receptions: no station list is downloaded.
 
 ## Your first receiver
 
-Plug in an RTL-SDR dongle with an antenna and open **Radio** → **Receivers**. Dongles on USB
+Plug in an RTL-SDR dongle with an antenna and open **Settings** → **Receivers**. Dongles on USB
 that no receiver uses yet are listed there (once a receiver is set up, under **Look for
 dongles**): **Use it** makes one a receiver (gain 30 dB; the same page changes its centre and
 gain, and its sample rate under *Advanced*, where *Test the antenna* shows its live spectrum).
 Listing the dongles opens none of them, so a running station is never disturbed. In a stations file, a
 receiver is a `[[device]]` with an `id` and the dongle's `serial` (docs/HARDWARE.md).
+Messages and the `radio` commands' output name a receiver by its id (`receiver A`), never by
+its serial, so you can paste them anywhere; a dongle no receiver uses, and a scan while it
+runs, show only the last digits of its serial (`…1234`). The full serials are under Settings → **Receivers**, in
+`wavescribe doctor` and in the logs.
 
 ## Finding stations
 
-On the page: **Find** → **On the air**, then **Find FM stations**. Another band or range,
-and how long to watch, are under *Advanced*. From a terminal:
+On the page: **Find** → **On the air**. At the top is the dial: everything a receiver can tune,
+24 to 1766 MHz, with the bands named in everyday words. A filled band carries voices Wavescribe
+can turn into text, an outlined one is digital (shown, not decoded), and a fine tick marks each
+frequency heard here. Each receiver stands on the dial as the window it hears, with its letter
+and a lamp; the line under the dial says in words what each one is doing: idle, tuned by hand,
+following stations, scanning, or not answering.
+
+Choose a band to read what it is, when it is busy and the antenna it wants. Then:
+
+- **Find stations here** sweeps the band with the receiver chosen under *Receiver*: once for
+  broadcast, again and again for a few minutes where channels talk now and then. What it finds
+  is listed under the dial, strongest first, and kept under *Heard here*.
+- **Look here with Receiver A** tunes the receiver by hand to the strongest station heard in the
+  band (with nothing heard yet, a channel at its middle) and shows the slice of the band around
+  it, about 2.4 MHz wide (what one receiver hears at once; a wider band takes several looks),
+  as spectrum and waterfall live, with what was heard marked by name. Click a signal, or
+  **Listen** in the list, to hear it there. You can also drag a receiver's letter along the dial.
+  A receiver that is following stations and has to move for it asks first, says which would
+  pause, and offers a free receiver instead.
+- **Add as a station** makes what you are hearing a station that runs all the time, in one step:
+  the receiver is let go from tuning by hand and stays where it hears the new station and the
+  stations it already has, moving if it must; then the station starts. If no place hears them
+  all, nothing changes until you answer: the page names the stations that would be left out
+  (see [Keeping a frequency as a station](#keeping-a-frequency-as-a-station)).
+- **Watch this band with Receiver A**, on a band whose channels talk now and then
+  (walkie-talkies, 2 m, aircraft), turns whatever is said on any of its channels into text; see
+  [Catching radio that only talks now and then](#catching-radio-that-only-talks-now-and-then).
+
+One receiver is live at a time. For a band without it, the page shows the band from the newest
+scan that covered it, with how long ago that was. With nothing found yet, the page offers one
+button: FM, the easiest radio to hear; after that it suggests a band to try next. On a phone the
+dial is a list of bands, with the receivers on their rows. Another range, and how long to watch,
+are under *Advanced*; while a receiver is live, its frequency, mode, step and gain are under
+*Tuning*. From a terminal:
 
 ```sh
 uv run wavescribe radio bands                 # the band plan for your region
@@ -54,7 +90,8 @@ A scan works like this:
 catches them. `--watch MINUTES` (or *How long* on the page) sweeps again and again, keeps the
 strongest level each frequency reached, and counts how many sweeps each channel was busy in.
 Real traffic comes and goes. A channel busy in every sweep is a beacon, a recorded weather
-loop, or interference.
+loop, or interference. To hear what is said as well, see
+[Catching radio that only talks now and then](#catching-radio-that-only-talks-now-and-then).
 
 **When the tuner can't tune.** Now and then a dongle's tuner fails to lock onto a frequency
 (`[R82XX] PLL not locked!` from `rtl_power`), and what it reports there comes from somewhere
@@ -74,19 +111,24 @@ steps of about 87 kHz, which hide narrow lines (their entries in `spurs.json` ha
 `bin_hz`): learn them again. A signal that disappears when only the antenna is
 disconnected comes in through the antenna: it is either real or interference near it. Narrow
 lines that sit on multiples of 2.4 MHz are another receiver's clock; the scan marks them and
-keeps them under Show more.
+keeps them under Show more, and `radio scan` lists them marked but counts them, and spurs,
+apart from the signals it found.
 
 **One program per dongle.** A dongle opens in one process at a time. A scan with a receiver
 that is running stations (or the spectrum monitor) pauses them for the scan and starts them again
 when it ends; the page says which before you start the scan. From a terminal,
-`wavescribe radio scan` needs the receiver free: stop `serve`, or scan with another dongle.
+`wavescribe radio scan` and `radio watch` need the receiver free. When `serve` or another program
+has it open, the command says so at once, names the program where it can tell, and exits with an
+error: scan from the page instead (Find → On the air), stop `serve`, or use another dongle. A
+watch whose receiver stops sending says so when it stops and when it is back, and then exits with
+an error too: it never reports a band it didn't hear.
 
 ## Listening by hand
 
-**Radio** → **Tune by hand** is a receiver you tune yourself, like a hand-held scanner:
+**Listen** → **Tune by hand** is a receiver you tune yourself, like a hand-held scanner:
 nothing is written down, stored or checked for alerts. Pick a receiver and type a frequency,
-press a band (FM, airband, marine, amateur, PMR446...) or **Listen** beside anything on **Find
-stations**. Then:
+press a band (FM, airband, marine, amateur, PMR446...) or **Listen** beside anything on
+**Find**. Then:
 
 - **The spectrum and waterfall** show what the dongle hears; the orange line is where you are
   tuned and the shaded band the channel you hear. Click a signal to tune it, scroll or use the
@@ -100,7 +142,8 @@ stations**. Then:
   or every step in view) and stops on the strongest that comes alive, then moves on a moment after
   it goes quiet. **Skip** locks out a channel that is always busy (interference, a beacon).
 - **Keep it as a station** makes what you hear a station that runs all the time: listen-only,
-  transcribed, or transcribed and translated.
+  transcribed, or transcribed and translated. As with Add as a station on Find, the receiver is
+  let go once the station is made, and what it paused starts again where it is still heard.
 
 A frequency the dongle can't hear from where it is tuned moves the dongle, if it is idle. If it
 is running stations, the page asks first and pauses them while you listen; they start again when
@@ -122,12 +165,28 @@ installed model that fits its language, and the shared translator. In a stations
 
 ## Keeping a frequency as a station
 
-On the page: **Add as a station** beside a scan result or a heard station, or click anywhere on
-the scan's spectrum (the nearest channel of the band there). For a frequency you type, tune it
-under **Listen** → **Tune by hand** and press **Keep it as a station**. The receiver is
-retuned if the frequency is outside what it hears; if it is running other stations, the page asks
-first. An FM station tuned by its frequency alone takes its RDS name once RDS has it. From a
-terminal:
+On the page: **Add as a station** beside a scan result or a heard station, under a receiver
+tuned by hand on the dial, or click anywhere on the scan's spectrum (the nearest channel of the
+band there). For a frequency you type, tune it under **Listen** → **Tune by hand** and press
+**Keep it as a station**. An FM station tuned by its frequency alone takes its RDS name once RDS
+has it.
+
+**When the receiver has to move.** A receiver stays where it is if it hears the new frequency
+there. If not, it moves to where it hears the new station and every station it already has
+(running ones restart within seconds). If no place hears them all, nothing changes until you
+answer: the page names the stations that would be left out, running or not, and says which would
+stop. A station left out isn't deleted: it stays in your stations, unavailable, with a reason
+that says where to tune the receiver to hear it again. Settings → **Receivers** asks the same
+question when you change a receiver's centre by hand, and so does adding a station or a watch
+under Settings → **Stations** on a receiver tuned elsewhere. On the dial, the receiver's line counts
+such stations, and the card of each one's band names it with **Move Receiver A there** (so does
+Settings → **Stations**), which moves the receiver back and starts it, asking first if that
+leaves others out. A station that is switched off is never in the way. A receiver can't hear a
+station when the frequency is outside the 2.4 MHz or so it hears, or (narrowband) on its very
+centre, where every dongle has a spike of its own; for a watch, when any channel of its window
+is outside.
+
+From a terminal:
 
 ```sh
 uv run wavescribe radio tune a 446.00625 --language es-ES --acknowledge
@@ -164,6 +223,157 @@ The demodulators are Wavescribe's own (numpy and scipy, `dsp/`):
 
 When a channel's squelch is closed the page shows "channel quiet" instead of silence.
 
+## Catching radio that only talks now and then
+
+*Experimental.* Walkie-talkies, repeaters and aircraft are quiet most of the time, and when
+someone speaks you rarely know on which channel. A **watch** listens to every channel of a band
+at once and transcribes whatever is said on any of them, though weak, very short or overlapping
+transmissions can be missed (see Limits, below). Each transmission is caught on its own, from its
+first syllable, with the channel it was on.
+
+On the page: choose the band on the dial and press **Watch this band with Receiver A**. It asks
+for the confirmation the band's kind of radio needs. A receiver that hears the band keeps its
+stations running beside the watch; one that doesn't is moved where it does, and if that leaves
+stations out the page asks first, as when adding a station. A band wider than one receiver hears
+is refused with a slice that fits, offered as a button. The receiver's line under the dial then
+says what it watches, and **Stop watching** frees it. What is caught and kept is listed under
+**Caught here**, by frequency, newest first: when, how long, how far above the noise, and
+whether anyone spoke, with the words underneath. Give a frequency a name, tags and a note there,
+**Listen there**, or **Add as a station**; the list can be narrowed to the last hour, day or
+week, to one band, or to catches with speech. A kind of radio that keeps nothing
+(walkie-talkies, by default) shows only in Read while the watch runs, and Caught here says so.
+From a terminal:
+
+```sh
+uv run wavescribe radio watch a pmr446 --acknowledge     # all 16 PMR446 channels
+uv run wavescribe radio watch a 2m --languages de en      # the 2 m band, German or English
+uv run wavescribe radio watch a 446.0:446.1 --acknowledge --minutes 30   # a range in MHz
+uv run wavescribe radio catches                           # what was caught and kept, with its words
+uv run wavescribe radio note 446.00625 --name "Family" --tag home
+```
+
+`radio watch` prints a line for each transmission as it ends: when, the channel, how long and how
+far above the noise it was, and whether anyone spoke in it. What was said comes underneath. In a
+stations file, a watch is a station with `watch` in place of `mhz`:
+
+```toml
+[[station]]
+id = "walkies"
+name = "PMR446"
+device = "a"             # tuned where it hears the whole band, or the watch can't run
+watch = "pmr446"         # a band id from `radio bands`, or a range: [446.0, 446.1]
+language = "auto"
+languages = ["es-ES", "en"]   # optional: the languages it may be
+acknowledge = true
+# threshold_db = 8       # how far above a channel's noise counts as a transmission
+```
+
+A watch doesn't hold its receiver where it is. If the receiver is tuned where it doesn't hear
+the whole window, from the stations file or because it was moved on the page later, Wavescribe
+starts as usual and lists the watch as unavailable, with where to centre the receiver (as
+`wavescribe serve` prints and `wavescribe doctor` warns). A move on the page that would leave a
+watch out asks first, as for any station ([When the receiver has to move](#keeping-a-frequency-as-a-station)).
+
+How it works:
+
+- Every channel has a noise floor of its own, learnt while it is quiet. A channel 8 dB above
+  its floor for a tenth of a second is a transmission. A pause shorter than 1.2 s (a breath, the
+  reply on the same channel) stays in the same catch.
+- The receiver's last two seconds are kept, so each catch is demodulated from a moment before
+  it was noticed: the first word isn't lost to the time it takes to notice.
+- Whatever is always there (the dongle's spike at its centre, its own signals learnt with
+  `radio spurs --learn`, a beacon) becomes part of the floor. A channel busy for two minutes
+  ends as one catch and is then taken as noise.
+- Noise rising on half the channels or more at once is interference, not traffic: nothing is
+  caught while it lasts. If it stays for ten seconds (a charger switched on nearby), it is taken
+  as the new floor. The station's status says the watch is deaf while it lasts, and
+  `radio watch` prints a line when that starts and when it ends.
+- Unless one channel stands 15 dB or more over all the others beyond its neighbours: that is a
+  transmitter close by overloading the receiver, and the rest of the window rising is what it
+  does to the receiver. That channel is caught and marked as overloaded, and nothing else is
+  caught while it lasts (see [Testing with a walkie-talkie](#testing-with-a-walkie-talkie)).
+- Up to four transmissions are demodulated at once. Transmissions on different channels at the
+  same moment are transcribed one after the other, never mixed.
+
+**Language `auto`** (the default for `radio watch`, and a choice for any station whose language
+you don't know) lets Whisper tell the language of each utterance: not everyone on a band speaks
+the same one. `languages` narrows the choice to the
+ones you expect, which helps with short and noisy utterances. Speech clearly in none of them is
+still taken as the language heard, because told the wrong language Whisper translates instead of
+transcribing. Language `auto` needs a Whisper model (`uv run wavescribe models fetch
+whisper-large-v3-turbo`). A watch with one language works with any model.
+
+**What is kept.** A watch takes the strictest class of any channel in its window, with the same
+confirmation. Its catches are kept as long as text of that class, with the words heard in each
+and their translations, and leave this machine only where that class's text may: `/feed/v1/catches` ([FEED.md](FEED.md)) and the agent tool
+`catches` ([AGENT_TOOLS.md](AGENT_TOOLS.md)) give no others. With the defaults, a PMR446 watch keeps nothing: its catches and
+words are shown while `radio watch` runs and never written down, so `radio catches` stays empty.
+A 2 m watch keeps both for 7 days, on this machine only. Notes on frequencies (`radio note`) stay
+on this machine and are its heard list's names too.
+
+**Alerts.** Alert rules read a watch's words like any station's. A silence alert
+(`kind = "silence"`) on a watch goes off only when the receiver stops sending: a quiet band is
+what a watch hears most of the time.
+
+Limits:
+
+- **A watch covers what one receiver hears at once**, about 2.25 MHz from the first channel to
+  the last (at 2.4 MS/s). A wider band is refused with a slice that fits: the one with the most
+  of the band's own channels, so marine VHF's slice is the ships' channels, not the business and
+  public-service radio in its middle. The refusal also says which parts of the band are another kind of radio:
+  a watch is kept as the strictest kind in it.
+- **NFM and AM only**: no broadcast FM, which talks all the time anyway.
+- **Up to four transmissions at once.** A fifth while four are running isn't caught; the log
+  (`data/logs`) counts it as `watch_missed`, without its frequency for a class that keeps
+  nothing.
+- **Shorter than 0.3 s isn't kept** (data bursts, key clicks).
+- **A weak signal next to a strong one can be missed:** a channel 20 dB weaker than a busy one
+  within three channels is taken for that signal's splatter. The receiver also shows a weaker
+  mirror of strong signals about its centre, which the watch ignores, so a channel 20 dB weaker
+  than the one opposite it about the centre is missed too.
+- **In a window centred between two channels** (a band wider than about 0.9 MHz), the two
+  channels next to the centre lie close to the dongle's spike and are the least sensitive.
+- **Started from a terminal (`radio watch`), a receiver that sends nothing when the watch starts
+  ends it with an error.** Once it has sent data, a receiver that drops out and comes back (an
+  unplugged or reset dongle) is picked up again by itself, as under `serve`.
+- **Busy bands queue up.** Catches go through speech recognition one after another, so on a band
+  with many transmissions their words come later. Beyond 16 waiting, more are counted in the log
+  (`watch_behind`) and not kept.
+- **While a transmitter close by overloads the receiver, only its channel is caught.** A weaker
+  transmission elsewhere in the window at the same moment is missed; one already being caught
+  goes on, marked as overloaded too. Two transmitters that close at once, a few dB apart, leave
+  no channel on top, and the watch is deaf while they last, as with interference. A single
+  strong carrier that comes with noise across the window looks the same as a transmitter close
+  by, and is caught as one.
+- **Tried on the air only briefly**, with an indoor whip on 2 m, where short transmissions on an
+  amateur channel were caught and logged; before that on synthetic signals and with no antenna
+  (no false catches in 10 minutes on PMR446 and on 2 m). A first try with a walkie-talkie a few
+  metres from the antenna overloaded the receiver, and the watch, taking it for interference,
+  caught nothing; it now catches such a transmission, as tried on synthetic signals, and says
+  the receiver was overloaded. Speech from a walkie-talkie at a sensible distance hasn't been
+  tried yet.
+
+### Testing with a walkie-talkie
+
+A walkie-talkie keyed in the same room as the antenna is far stronger than anything the
+receiver is meant to hear, even at its lowest power. It overloads the receiver: the waterfall
+lights up across the whole window, Settings → **Receivers** marks the receiver *overload*, and
+copies of the signal show on other channels. To test a watch:
+
+- keep the walkie-talkie a few metres from the antenna or more (another room is better), never
+  touching the antenna or its cable;
+- use its low-power setting, if it has one;
+- talk for a few seconds, then look under **Caught here** (or in Read, for a kind of radio that
+  keeps nothing).
+
+If the receiver is overloaded anyway, the watch still catches the transmission on its channel
+and marks it as overloaded (`overload`). The watch's status says "A very strong signal nearby
+overloaded Receiver A. Move the radio further away, or lower the gain in Settings → Receivers.",
+and the log has `watch_deaf` with `reason=overload` for an overload of 3 s or more (noise is
+`reason=interference`). `radio watch` prints the same sentence in the terminal, with `--gain` for
+the gain. Distance helps more than gain: a walkie-talkie in the same room can overload the
+receiver even at a low gain, and a lower gain makes weak, distant transmissions harder to catch.
+
 ## What Wavescribe does with each kind of radio
 
 The band plan gives every frequency a class. The class's rules apply everywhere Wavescribe
@@ -175,7 +385,7 @@ defaults:
 | broadcast | FM, medium wave, weather radio | no | like any station | yes | yes | yes |
 | amateur | 2 m, 70 cm | no | 7 days | no | no | yes |
 | utility | airband, marine VHF | yes | 3 days | no | no | yes |
-| private | PMR446, FRS, CB, 433 MHz, VHF land mobile (157.45-160.6 MHz, between the marine channels), anything no plan lists | yes | never (shown live only) | no | no | no |
+| private | PMR446, FRS, CB, 433 MHz, business and public-service radio on VHF (157.45-160.6 MHz, between the marine channels), anything no plan lists | yes | never (shown live only) | no | no | no |
 | digital | DAB, DVB-T, digital emergency networks, mobile networks, ADS-B, satellite navigation | yes | never (shown live only) | no | no | no |
 
 - **Asks you first**: before a station on such a frequency is created, you confirm that you may
@@ -258,7 +468,9 @@ band says so: CB is narrowband FM in the CEPT countries and AM elsewhere. Region
 Until you choose a region, the band list follows this computer's region setting, but each
 frequency takes the strictest class any region gives it (FM broadcast excepted): a computer set
 to US English may well be in Europe, where 446 MHz is walkie-talkies rather than amateur radio.
-Set your region with `[radio] region = "2"` in the stations file, or on the page. To add a band,
+Set your region with `[radio] region = "2"` in the stations file, or on the page. Where a region
+has its own version of a band, the usual name finds it: `airband` is the Americas' `airband-25`
+(a 25 kHz raster), `fm` their `fm-americas`, `2m` their `2m-wide`. To add a band,
 add a `[[band]]` to `bands.toml`: it's data, not code. A frequency that no plan for your region
 lists counts as private. One that any region marks as digital counts as digital everywhere. A
 channel is as wide as its station's `channel_khz`, or the width chosen under Listen, or else its

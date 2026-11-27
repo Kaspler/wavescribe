@@ -20,6 +20,15 @@ from wavescribe.radio.scan import SPUR_BIN_HZ, Signal, Sweep
 
 DEFAULT_DIR = Path("data/radio")
 KEEP_SCANS = 20
+MAX_NAME, MAX_NOTE, MAX_TAGS = 80, 2000, 20
+MAX_NOTES = 5_000  # frequencies with a note: the file is read whole, so it stays small
+
+
+def _set(d: dict[str, Any], key: str, value: object) -> None:
+    if value:
+        d[key] = value
+    else:
+        d.pop(key, None)
 
 
 class Catalog:
@@ -56,9 +65,12 @@ class Catalog:
         stop_hz: float,
         sweep: Sweep | None = None,
         now: float | None = None,
+        device: str | None = None,
+        what: str | None = None,
     ) -> dict[str, Any]:
         """Merge a scan's findings. Entries inside the scanned range that weren't heard this time
-        are kept, marked with when they were last heard."""
+        are kept, marked with when they were last heard. ``device`` is the receiver's id and
+        ``what`` the band or range the scan was asked for, kept with the scan."""
         now = now or time.time()
         with self._lock:
             data = self._read()
@@ -84,15 +96,18 @@ class Catalog:
             for key, e in entries.items():
                 if start_hz <= e["freq_hz"] <= stop_hz:
                     e["missing"] = key not in heard
-            data["last_scan"] = {"t": now, "serial": serial, "start_hz": start_hz,
-                                 "stop_hz": stop_hz, "found": len(signals)}  # fmt: skip
+            data["last_scan"] = {"t": now, "serial": serial, "device": device, "what": what,
+                                 "start_hz": start_hz, "stop_hz": stop_hz,
+                                 "found": len(signals)}  # fmt: skip
             self._write(data)
         if sweep is not None:
-            self._save_scan(now, serial, sweep, signals)
+            self._save_scan(now, serial, sweep, signals, device, what)
         return data["last_scan"]
 
     def name(self, freq_hz: int, name: str | None) -> None:
         """A name the user gives a frequency (overrides RDS)."""
+        if name and len(name) > MAX_NAME:
+            raise ValueError(f"a name is at most {MAX_NAME} characters")
         with self._lock:
             data = self._read()
             e = data["entries"].get(str(freq_hz))
@@ -102,7 +117,64 @@ class Catalog:
                 e["user_name"] = name
             else:
                 e.pop("user_name", None)
+            if str(freq_hz) in data.get("notes", {}):  # one name for a frequency, wherever given
+                _set(data["notes"][str(freq_hz)], "name", name or "")
             self._write(data)
+
+    # -- what the user knows about a frequency (a name, a note, tags) ----------------------
+
+    def note(
+        self,
+        freq_hz: int,
+        *,
+        name: str | None = None,
+        note: str | None = None,
+        tags: list[str] | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Note something about a frequency (a watch's catches show it). None leaves a field
+        as it is; "" or [] clears it. The name is the heard catalogue's name for it too."""
+        from wavescribe.dsp import check_tunable
+
+        check_tunable(freq_hz)  # a note is about something a receiver can hear
+        if name is not None and len(name) > MAX_NAME:
+            raise ValueError(f"a name is at most {MAX_NAME} characters")
+        if note is not None and len(note) > MAX_NOTE:
+            raise ValueError(f"a note is at most {MAX_NOTE} characters")
+        if tags is not None:
+            tags = list(dict.fromkeys(t.strip() for t in tags if t.strip()))
+            if len(tags) > MAX_TAGS or any(len(t) > MAX_NAME for t in tags):
+                raise ValueError(f"at most {MAX_TAGS} tags of {MAX_NAME} characters each")
+        with self._lock:
+            data = self._read()
+            notes = data.setdefault("notes", {})
+            if str(freq_hz) not in notes and len(notes) >= MAX_NOTES:
+                raise ValueError(f"at most {MAX_NOTES} frequencies can have a note: clear some")
+            n = notes.setdefault(str(freq_hz), {"freq_hz": freq_hz})
+            for key, value in (("name", name), ("note", note), ("tags", tags)):
+                if value is not None:
+                    _set(n, key, value)
+            n["t"] = now or time.time()
+            heard = data["entries"].get(str(freq_hz))
+            if heard is not None and name is not None:
+                _set(heard, "user_name", name)
+            if set(n) <= {"freq_hz", "t"}:  # nothing left to say about it
+                del notes[str(freq_hz)]
+            self._write(data)
+        return self.note_for(freq_hz) or {"freq_hz": freq_hz}
+
+    def note_for(self, freq_hz: int) -> dict[str, Any] | None:
+        """What the user noted about a frequency, with the heard catalogue's name for it."""
+        return self.notes().get(freq_hz)
+
+    def notes(self) -> dict[int, dict[str, Any]]:
+        with self._lock:
+            data = self._read()
+        out = {int(k): dict(v) for k, v in data.get("notes", {}).items()}
+        for e in data["entries"].values():
+            if e.get("user_name"):
+                out.setdefault(e["freq_hz"], {"freq_hz": e["freq_hz"]})["name"] = e["user_name"]
+        return out
 
     def forget(self, freq_hz: int | None = None) -> None:
         with self._lock:
@@ -113,12 +185,14 @@ class Catalog:
                 data["entries"].pop(str(freq_hz), None)
             self._write(data)
 
-    def _save_scan(self, now: float, serial: str, sweep: Sweep, signals: list[Signal]) -> None:
+    def _save_scan(self, now: float, serial: str, sweep: Sweep, signals: list[Signal],
+                   device: str | None, what: str | None) -> None:  # fmt: skip
         d = self.root / "scans"
         d.mkdir(parents=True, exist_ok=True)
         name = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{serial}.json"
         (d / name).write_text(json.dumps({
-            "t": now, "serial": serial, "seconds": round(sweep.seconds, 1),
+            "t": now, "serial": serial, "device": device, "what": what,
+            "seconds": round(sweep.seconds, 1),
             "spectrum": sweep.downsampled(), "signals": [s.to_dict() for s in signals],
         }, ensure_ascii=False), "utf-8")  # fmt: skip
         for old in sorted(d.glob("*.json"))[:-KEEP_SCANS]:
@@ -174,6 +248,11 @@ class Catalog:
         if not files:
             return None
         try:
-            return json.loads(files[-1].read_text("utf-8"))
+            scan = json.loads(files[-1].read_text("utf-8"))
         except json.JSONDecodeError:
             return None
+        if not isinstance(scan, dict):
+            return None
+        for key in ("device", "what"):  # scans saved before they named these have None
+            scan.setdefault(key, None)
+        return scan

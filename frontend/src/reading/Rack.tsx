@@ -1,11 +1,12 @@
 // The station list: every station as a channel on the receiver's rack, with its lamp, its level on
-// a printed scale, Start for the ones that are off and a menu for the rest. Clicking a station tunes
-// its column in or out; the orange pointer marks the stations on screen. Playing them is Listen's
-// job. "Edit list" chooses which stations this device shows.
+// a printed scale, Start for the ones that are off and a menu for the rest. Clicking a station reads
+// it; the + beside it (or a click with Shift) adds it as a further column; the orange pointer marks
+// the stations on screen. Playing them is Listen's job. "Edit list" chooses which stations this
+// device shows.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { A } from "../lib/audio";
-import { langNameEn, pick, shownLang } from "../lib/lang";
-import { S, post, running } from "../lib/live";
+import { pick, shownLang } from "../lib/lang";
+import { S, post, running, startStation, startThere } from "../lib/live";
 import { P, setPrefs, visible } from "../lib/prefs";
 import { MAX_COLS, go, parse, setCols, useHash } from "../lib/router";
 import { levelOf, noText, stateOf } from "../lib/station";
@@ -14,7 +15,7 @@ import type { Station } from "../lib/types";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
 import { Lamp, cx } from "../components/ui";
-import { lastTextAgo } from "./Column";
+import { lastTextAgo, spoken } from "./Column";
 import { held, hold, letGo } from "./held";
 import { StationMenu } from "./StationMenu";
 import { T } from "./strings";
@@ -26,8 +27,9 @@ function offOpen(): boolean {
   try { return localStorage.getItem(OFF_KEY) !== "closed"; } catch { return true; }
 }
 
-function toggle(id: string, solo: boolean) {
-  if (solo) return setCols([id]);
+/** Reads a station alone, or with `beside` adds it as a further column (or takes it away). */
+function read(id: string, beside: boolean) {
+  if (!beside) return setCols([id]);
   const now = V.shown;
   if (now.includes(id)) setCols(now.filter((x) => x !== id));
   else setCols([...now, id].slice(-MAX_COLS));
@@ -54,6 +56,8 @@ export function Rack() {
   const route = parse(useHash());
   const [editing, setEditing] = useState(false);
   const on = S.stations.filter((s) => visible(s.id) && running(s.id) && !held.has(s.id));
+  // Live: sending now. A station that is down or still connecting is listed, not counted.
+  const live = on.filter((s) => S.live[s.id]?.connected && !S.live[s.id]?.stopping).length;
   const off = S.stations.filter((s) => visible(s.id) && (!running(s.id) || held.has(s.id)));
   const stale = S.conn !== "live";
   const canEdit = S.stations.length > 1 || P.hidden.length > 0;
@@ -68,10 +72,10 @@ export function Rack() {
     <nav className={cx("rack", stale && "is-stale")} aria-label={T.stations}
          onPointerLeave={(e) => { if (e.pointerType === "mouse") letGo(); }}>
       <button type="button" className="rack-all" aria-pressed={route.kind === "live"} title={T.allLiveHint}
-              onClick={() => go("#/")} aria-keyshortcuts="0" aria-label={`${T.allLive}, ${on.length} running`}>
+              onClick={() => go("#/")} aria-keyshortcuts="0" aria-label={`${T.allLive}, ${live} live`}>
         <Icon name="columns" />
         <span>{T.allLive}</span>
-        <span className="rack-count num" aria-hidden="true">{on.length}</span>
+        <span className="rack-count num" aria-hidden="true">{live}</span>
       </button>
       <ol className="rack-list">
         {on.map((st, i) => <Channel key={st.id} st={st} n={i + 1} shown={V.shown.includes(st.id)} stale={stale} />)}
@@ -146,24 +150,36 @@ function Channel({ st, n, shown, stale }: { st: Station; n: number; shown: boole
   return (
     <li className={cx("ch", shown && "is-shown", playing && "is-playing")} onPointerEnter={show} onPointerLeave={hide}>
       <button ref={ref} type="button" className="ch-main" aria-pressed={shown} onFocus={show} onBlur={hide}
-              onClick={(e) => { hide(); toggle(st.id, e.altKey || e.metaKey || e.shiftKey); }}
-              onDoubleClick={() => toggle(st.id, true)}
+              onClick={(e) => { hide(); read(st.id, e.altKey || e.metaKey || e.shiftKey); }}
               aria-keyshortcuts={n <= 9 ? String(n) : undefined}
-              aria-label={`${st.name}, ${langNameEn(st.language)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}>
+              aria-label={`${st.name}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}>
         <span className="ch-name">
           <Lamp state={stale ? "off" : state.lamp} onBand />
           <span className="ch-title" dir="auto">{st.name}</span>
         </span>
         <span className="ch-sub">
-          <span>{langNameEn(st.language)}</span>
+          <span>{spoken(st)}</span>
           {word && <span className={cx(state.lamp === "trouble" && "is-trouble")} title={state.detail || undefined}>{word}</span>}
         </span>
+        {!stale && state.lamp === "trouble" && state.detail && <span className="ch-why" title={state.detail}>{state.detail}</span>}
         <span className="ticks" style={{ "--lv": level.toFixed(3) } as React.CSSProperties} aria-hidden="true">
           <span className="ticks-lit" />
         </span>
       </button>
       <span className="ch-actions">
         {playing && <span className="ch-playing" title={T.playingNow}><Icon name="speaker" /><span className="sr-only">{T.playingNow}</span></span>}
+        {st.listen_only_run && S.canControl && (
+          <button type="button" className="btn btn-band btn-sm btn-icon ch-btn" onClick={() => startStation(st.id)} aria-label={T.startWriting(st.name)}
+                  title={T.startWriting(st.name)}>
+            <Icon name="power" />
+          </button>
+        )}
+        {(!shown || V.shown.length > 1) && !st.listen_only_run && (
+          <button type="button" className="btn btn-band btn-sm btn-icon ch-btn ch-add" onClick={() => read(st.id, true)}
+                  aria-label={shown ? T.closeColumn(st.name) : T.readBeside(st.name)} title={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}>
+            <Icon name={shown ? "close" : "plus"} />
+          </button>
+        )}
         <StationMenu st={st} side />
       </span>
       {peek && !shown && <Peek st={st} anchor={ref} />}
@@ -219,26 +235,33 @@ function OffStations({ off }: { off: Station[] }) {
             const startable = S.canControl && st.available && !st.disabled;
             const started = running(st.id); // held in place after a start from here
             const state = started ? stateOf(st.id) : null;
-            const word = !st.available ? T.unavailable : state ? state.label : noText(st) ? T.noText : null;
+            const away = !st.disabled && st.out_of_reach;
+            // Out of reach, on this machine: Start opens its column, where the move is pressed.
+            const there = S.manage && !!away && !!st.device && st.reach_center_mhz != null;
+            const word = away ? T.outOfReach : !st.available ? T.unavailable : state ? state.label : noText(st) ? T.noText : null;
             return (
               <li key={st.id} className={cx("ch", "ch-off", shown && "is-shown")}>
                 <button type="button" className="ch-main" aria-pressed={shown}
-                        onClick={(e) => toggle(st.id, e.altKey || e.metaKey || e.shiftKey)}
+                        onClick={(e) => read(st.id, e.altKey || e.metaKey || e.shiftKey)}
                         title={st.available ? undefined : st.reason || T.unavailable}
-                        aria-label={`${st.name}, ${langNameEn(st.language)}, ${state ? state.label : st.available ? T.off.toLowerCase() : T.unavailable}${shown ? ", shown" : ""}`}>
+                        aria-label={`${st.name}, ${spoken(st)}, ${state ? state.label : st.available ? T.off.toLowerCase() : away ? T.outOfReach : T.unavailable}${shown ? ", shown" : ""}`}>
                   <span className="ch-name">
                     <Lamp state={state ? state.lamp : "off"} onBand />
                     <span className="ch-title" dir="auto">{st.name}</span>
                   </span>
                   <span className="ch-sub">
-                    <span>{langNameEn(st.language)}</span>
-                    {word && <span>{word}</span>}
+                    <span>{spoken(st)}</span>
+                    {word && <span className={cx(away && "is-trouble")}>{word}</span>}
                   </span>
                 </button>
-                {startable && !started && (
+                {(startable || there) && !started && (
                   <span className="ch-actions">
                     <button type="button" className="btn btn-band btn-sm ch-btn ch-start" disabled={!S.status?.ready}
-                            onClick={(e) => { hold(st.id, e); post(`/api/stations/${st.id}/start`); }} aria-label={T.startStation(st.name)}>
+                            onClick={(e) => {
+                              hold(st.id, e);
+                              if (!there) post(`/api/stations/${st.id}/start`);
+                              else { startThere(st.id); read(st.id, false); }
+                            }} aria-label={T.startStation(st.name)}>
                       <Icon name="power" />
                       {T.start}
                     </button>

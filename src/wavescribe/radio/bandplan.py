@@ -9,7 +9,7 @@ import subprocess
 import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -323,6 +323,36 @@ def region_bands(region: str) -> list[Band]:
     return [_as_in(b, region) for b in bands() if _in_region(b, region)]
 
 
+def region_band(band_id: str, region: str) -> Band | None:
+    """The band ``band_id`` names, as ``region`` uses it: that band where the region has it,
+    else the region's band of the same family (the id before its first "-"), so "airband" is
+    the Americas' "airband-25" and "fm" their "fm-americas"; None when the region has neither."""
+    here = region_bands(region)
+    family = band_id.split("-")[0]
+    return next((b for b in here if b.id == band_id), None) or next(
+        (b for b in here if b.id.split("-")[0] == family), None
+    )
+
+
+REGION_NAMES = {
+    "cept": "the CEPT countries (Europe)",
+    "1": "ITU Region 1 (Europe, Africa, the Middle East)",
+    "2": "ITU Region 2 (the Americas)",
+    "3": "ITU Region 3 (Asia and the Pacific)",
+    "jp": "Japan",
+}
+
+
+def region_text(region: str) -> str:
+    """A region as a person reads it; with none chosen, the one this computer's region setting
+    gives and that it was not chosen."""
+    if region != AUTO:
+        return REGION_NAMES.get(region, f"region {region}")
+    country = system_country()
+    whence = f"this computer's region setting ({country})" if country else "no region setting"
+    return f"{REGION_NAMES[default_region()]}, from {whence}"
+
+
 UNLISTED_CHANNEL_HZ = 25_000  # a channel where no plan says: as wide as narrowband FM gets
 
 
@@ -389,6 +419,35 @@ def _lookup_auto(hz: float, width_hz: float | None = None) -> Band | None:
         return replace(base, privacy=strictest)
     # Nothing here in the locale's plan: the band of that class another region's channel reached.
     return _reaching(None, hz, width_hz, [b for b in bands() if b.privacy == strictest])
+
+
+def channel_of(band_id: str | None, hz: float | None) -> int | None:
+    """The 1-based channel number of ``hz`` in band ``band_id``'s channel list, else None: what
+    a program shows beside a ``label`` without reading the label's words."""
+    if not band_id or not hz:
+        return None
+    try:
+        return find(band_id).channel_number(hz)
+    except KeyError:  # a band no longer in the plan
+        return None
+
+
+@lru_cache(maxsize=4096)  # bounded: a page of history asks for the same few channels
+def channel_place(hz: int | None, region: str) -> tuple[str | None, str | None, int | None]:
+    """``channel_label``, with the band's id and the channel number beside it."""
+    band = lookup(hz, region) if hz else None
+    if band is None or not hz:
+        return None, None, None
+    return band.label(hz), band.id, band.channel_number(hz)
+
+
+@lru_cache(maxsize=4096)  # bounded: a page of history asks for the same few channels
+def channel_label(hz: int | None, region: str) -> str | None:
+    """What a frequency is called, as a watch's catches name it: its band's name, with the
+    channel number where the band has a channel list ("PMR446, channel 1"). None for no
+    frequency (a stream) and for one no band plan lists."""
+    band = lookup(hz, region) if hz else None
+    return band.label(hz) if band is not None and hz else None
 
 
 def privacy_of(hz: float, region: str, width_hz: float | None = None) -> str:

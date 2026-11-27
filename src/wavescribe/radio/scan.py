@@ -36,11 +36,14 @@ from wavescribe.log import event
 from wavescribe.radio.bandplan import (
     TUNER_RANGE_HZ,
     Band,
+    channel_of,
     channel_width,
     lookup,
+    region_band,
     region_bands,
+    region_text,
 )
-from wavescribe.sources.sdr import device_arg, ppm_args
+from wavescribe.sources.sdr import claimed, device_arg, ppm_args
 
 log = logging.getLogger(__name__)
 
@@ -76,7 +79,18 @@ IF_MAX_HZ = 4_600_000
 
 
 class ScanError(RuntimeError):
-    """The scan couldn't run: no rtl_power, a busy dongle, a bad range."""
+    """The scan couldn't run: no rtl_power, a busy dongle, a bad range. Messages name no
+    dongle: the caller knows which receiver it gave, and a serial has no place in them."""
+
+
+class Busy(ScanError):
+    """Another process has the dongle open."""
+
+    def __init__(self) -> None:
+        super().__init__(BUSY)
+
+
+BUSY = "the receiver is busy: another program has it open"
 
 
 class Cancelled(ScanError):
@@ -138,6 +152,7 @@ class Signal:
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["mhz"] = round(self.mhz, 5)
+        d["channel"] = channel_of(self.band, self.freq_hz)  # beside label, for programs
         return d
 
 
@@ -200,11 +215,6 @@ def hop_count(start_hz: float, stop_hz: float) -> int:
     return next(n for n in range(1, 1500) if int(span // n / (1 - CROP)) <= MAX_RATE_HZ)
 
 
-def _busy(text: str) -> bool:
-    t = text.lower()
-    return "usb_claim_interface" in t or "claimed by second instance" in t
-
-
 def sweep(
     serial: str,
     start_hz: float,
@@ -258,8 +268,8 @@ def sweep(
     rows, err = run(start_hz, stop_hz, 0, integrate_s)
     text = "".join(err)
     if not rows:
-        if _busy(text):
-            raise ScanError(f"dongle {serial} is busy: another program has it open")
+        if claimed(text):
+            raise Busy()
         raise ScanError(f"rtl_power found nothing to report: {text.strip()[-300:] or 'no output'}")
     sw = _assemble(rows, start_hz, stop_hz, bin_hz, 0.0)
     _unlocked(sw, err, rows)
@@ -278,8 +288,8 @@ def sweep(
                 sw.warnings += [w for w in second.warnings if w not in sw.warnings]
                 event(log, "scan_centres", serial=serial, hops=len(rows), filled=filled)
     sw.seconds = time.time() - t0
-    for w in sw.warnings:
-        log.warning("dongle %s: %s", serial, w)
+    for w in sw.warnings:  # for the log: the command line and the page say them themselves
+        event(log, "scan_warning", serial=serial, warning=w)
     return sw
 
 
@@ -419,7 +429,7 @@ def _run(
             if not ready:
                 if time.monotonic() - heard > stall_s:
                     raise ScanError(
-                        f"rtl_power on dongle {serial} stopped reporting (nothing for "
+                        f"rtl_power stopped reporting (nothing for "
                         f"{stall_s:.0f} s), so it was stopped. Try again; if it keeps "
                         "happening, unplug the dongle and plug it in again"
                     )
@@ -712,8 +722,8 @@ def name_fm(
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        if got == 0 and _busy(err.decode(errors="replace")):
-            raise ScanError(f"dongle {serial} is busy: another program has it open")
+        if got == 0 and claimed(err.decode(errors="replace")):
+            raise Busy()
         for f in members:
             info = decoders[f].info
             if info.pi is not None or info.groups:
@@ -867,11 +877,15 @@ def _lines(sw: Sweep, min_snr_db: float) -> list[float]:
 def band_range(band_id: str, region: str) -> tuple[int, int]:
     """A band's edges for a scan, padded half a channel. The padding stops at the tuner's
     limits; the band itself doesn't, so that ``scan`` can say what it leaves out."""
-    for b in region_bands(region):
-        if b.id == band_id:
-            fit_range(b.start_hz, b.stop_hz)  # refuses a band the tuner doesn't reach at all
-            pad = int(channel_width(b) / 2)
-            lo, hi = SWEEP_LIMITS_HZ
-            start = max(min(b.start_hz, lo), b.start_hz - pad)
-            return start, min(max(b.stop_hz, hi), b.stop_hz + pad)
-    raise ScanError(f"no band {band_id!r} in region {region}")
+    b = region_band(band_id, region)
+    if b is None:
+        raise ScanError(
+            f"no band {band_id!r} in {region_text(region)}: `wavescribe radio bands` lists those "
+            'there, and [radio] region in the stations file (e.g. region = "2") or the page\'s '
+            "Radio tab sets the region"
+        )
+    fit_range(b.start_hz, b.stop_hz)  # refuses a band the tuner doesn't reach at all
+    pad = int(channel_width(b) / 2)
+    lo, hi = SWEEP_LIMITS_HZ
+    start = max(min(b.start_hz, lo), b.start_hz - pad)
+    return start, min(max(b.stop_hz, hi), b.stop_hz + pad)

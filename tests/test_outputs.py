@@ -82,6 +82,10 @@ def test_events_carry_text_station_time_and_links() -> None:
         as_text(al, ["en"])
         == "[HIGH] water · a\nWater cut in Vila Nova\n(Corte de água em Vila Nova)"
     )
+    assert "change" not in al  # a stored alert; live events and pushes say what changed
+    again = alert_event({**ALERT, "change": "reminder"}, STATIONS, NODE)
+    assert again["change"] == "reminder"
+    assert as_text(again).startswith("[HIGH] water · a (still being mentioned)\n")
     no_url = utterance_event(UTTERANCE, STATIONS, {"name": "x"})
     assert "audio_url" not in no_url
 
@@ -100,6 +104,11 @@ def test_config_validation() -> None:
     ):
         with pytest.raises(OutputError):
             OutputConfig.from_dict(bad)
+    # Named as the page names it: by its name, else by its id (an [[output]] in a file).
+    with pytest.raises(OutputError, match=r"^'Home hub': the URL must start"):
+        OutputConfig.from_dict({"id": "h", "name": " Home hub ", "url": "ftp://x"})
+    with pytest.raises(OutputError, match=r"^h: the URL must start"):
+        OutputConfig.from_dict({"id": "h", "url": "ftp://x"})
 
 
 def test_alerts_go_to_the_matching_webhooks_signed() -> None:
@@ -133,7 +142,8 @@ def test_utterances_are_batched_and_alerts_jump_ahead() -> None:
         outs.on_utterance({**UTTERANCE, "id": 10 + i})
     outs.on_alert(ALERT, "low", "x", {})
     wait_for(lambda: len(rec.requests) == 2)
-    batch, alert = rec.json(0), rec.json(1)
+    # The alert goes first unless the batch was already being gathered: then it ends it.
+    batch, alert = sorted((rec.json(0), rec.json(1)), key=lambda e: e["type"] == "alert")
     assert batch["type"] == "batch" and [e["id"] for e in batch["events"]] == [10, 11, 12]
     assert batch["node"]["name"] == "kitchen" and alert["type"] == "alert"
     outs.close()
@@ -185,4 +195,140 @@ def test_test_button_and_reconfigure() -> None:
     outs.on_utterance(UTTERANCE)
     wait_for(lambda: len(rec.requests) == 2)
     assert rec.requests[-1][0] == "http://h/y"
+    outs.close()
+
+
+class Endpoint:
+    """A real HTTP server on this machine: answers each request with ``status`` (and Location),
+    and records what it got."""
+
+    def __init__(self, status: int = 200, location: str | None = None) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        got = self.got = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                got.append((self.command, self.path, dict(self.headers), self.rfile.read(length)))
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = do_POST = answer
+
+            def log_message(self, *args) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.mark.parametrize("code", [300, 301, 302, 303, 307, 308])
+def test_a_webhook_that_redirects_failed_and_nothing_goes_elsewhere(code: int) -> None:
+    from wavescribe.outputs import urllib_transport
+
+    elsewhere = Endpoint()
+    hook = Endpoint(code, f"{elsewhere.url}/collect")
+    outs = outputs([{"id": "hook", "url": f"{hook.url}/in", "secret": "s3cret",
+                     "headers": {"Authorization": "Bearer abc"}}], urllib_transport)  # fmt: skip
+    try:
+        entry = outs.test(outs.configs()[0])
+        assert len(hook.got) == 1 and hook.got[0][2]["Authorization"] == "Bearer abc"
+        assert elsewhere.got == []  # neither the header nor the signature went there
+        assert not entry["ok"] and entry["status"] == code and entry["attempts"] == 1
+        assert f"redirected to {elsewhere.url}/collect" in entry["error"]
+        assert "not followed" in entry["error"]
+    finally:
+        outs.close()
+        hook.close()
+        elsewhere.close()
+
+
+def test_a_redirected_alert_is_not_retried() -> None:
+    from wavescribe.httpclient import Redirected
+
+    rec = Recorder([Redirected(302, "https://elsewhere.test/")])
+    sleeps: list[float] = []
+    outs = outputs([{"id": "hook", "url": "http://h/x"}], rec, sleeps=sleeps)
+    outs.on_alert(ALERT, "high", "x", {})
+    wait_for(lambda: outs.recent())
+    entry = outs.recent()[0]
+    assert entry["status"] == 302 and entry["attempts"] == 1 and sleeps == []
+    assert "redirected to https://elsewhere.test/" in entry["error"]
+    outs.close()
+
+
+def test_the_cap_test_alert_says_it_is_a_test_and_not_for_the_public() -> None:
+    import xml.etree.ElementTree as ET
+
+    from wavescribe.alerts.cap import NS
+
+    rec = Recorder()
+    outs = outputs([{"id": "hub", "url": "http://h/cap", "format": "cap"}], rec)
+    outs.test(outs.configs()[0])
+    root = ET.fromstring(rec.requests[0][1])
+    head = [(el.tag.split("}")[1], el.text) for el in root if not el.tag.endswith("info")]
+    tags = [tag for tag, _ in head]
+    values = dict(head)
+    # CAP 1.2: Test is "technical testing only, all recipients disregard"; Restricted needs
+    # its <restriction>, right after <scope>.
+    assert values["status"] == "Test" and values["scope"] == "Restricted"
+    assert tags[tags.index("scope") + 1] == "restriction" and values["restriction"]
+    assert root.find(f"{{{NS}}}info") is not None
+    outs.close()
+
+
+def test_while_the_other_end_is_away_events_wait_bounded_and_go_when_it_is_back(
+    monkeypatch,
+) -> None:
+    from wavescribe import outputs as module
+
+    monkeypatch.setattr(module, "HOLD_MIN_S", 0.01)
+    monkeypatch.setattr(module, "HOLD_MAX_S", 0.05)
+    monkeypatch.setattr(module, "QUEUE_MAX", 6)
+    away = threading.Event()
+    away.set()
+    sent: list[dict] = []
+    refused = []
+
+    def central(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
+        if away.is_set():
+            refused.append(json.loads(body)["type"])
+            raise OSError("connection refused")  # the central server is restarting
+        sent.append(json.loads(body))
+        return 200
+
+    outs = outputs([{"id": "central", "url": "http://central/feed/v1/ingest", "min_severity": "low",
+                     "events": ["utterance", "alert"]}], central)  # fmt: skip
+    for i in range(8):  # more than the queue holds: the oldest utterances make room
+        outs.on_utterance({**UTTERANCE, "id": 10 + i})
+    wait_for(lambda: len(refused) >= 6)  # tried again and again, never dropped
+    outs.on_alert(ALERT, "low", "x", {})  # an alert meanwhile goes first once it is back
+    wait_for(lambda: "alert" in refused)
+    assert outs.status()["central"]["waiting"] is True
+    away.clear()
+    wait_for(lambda: outs.status()["central"]["queued"] == 0 and len(sent) == 6)
+    assert sent[0]["type"] == "alert"
+    # Six fit: the alert and the five newest utterances, in order; the oldest made room.
+    assert [e["id"] for e in sent[1:]] == [13, 14, 15, 16, 17]
+    status = outs.status()["central"]
+    assert status["dropped"] == 3 and status["waiting"] is False and status["sent"] == 6
+    outs.close()
+
+
+def test_a_refusal_the_other_end_means_is_not_held() -> None:
+    rec = Recorder([401])
+    outs = outputs([{"id": "central", "url": "http://central/feed/v1/ingest",
+                     "events": ["utterance"]}], rec)  # fmt: skip
+    outs.on_utterance(UTTERANCE)
+    wait_for(lambda: outs.status()["central"]["failed"] == 1)
+    assert outs.status()["central"]["queued"] == 0 and outs.status()["central"]["waiting"] is False
     outs.close()

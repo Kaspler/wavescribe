@@ -1,15 +1,25 @@
 // Find stations, On the internet: the station directory and a stream's own address, with a
 // playlist and another Wavescribe as the rarer ways in. Each opens the same form for the new station.
 import { useEffect, useRef, useState } from "react";
-import { langName } from "../lib/lang";
+import { langNameEn } from "../lib/lang";
 import { day } from "../lib/time";
-import { ActButton, Advanced, Button, Check, Field, Input, LangChips, Section, Segmented, Table, Tag, Textarea, act, toast } from "../components/ui";
-import { type Any, get, knownLangs, post, refreshPage, useLoad } from "./api";
+import { ActButton, Advanced, Button, Check, Field, Input, LangChips, LangPicker, Section, Segmented, Table, Tag, Textarea, act, toast } from "../components/ui";
+import { type Any, get, knownLangs, post, readerLang, refreshPage, useLoad } from "./api";
+import { addedToast } from "./added";
+import { SpokenField } from "./SpokenField";
+import { spokenFields } from "./spokenLang";
 import { MODE_HINT, primaryTargets } from "./Stations";
 
 export function OnTheInternet() {
   const { data, error, reload } = useLoad(() => get("/stations"));
-  const [pre, setPre] = useState<{ from: string; p: Pre } | null>(null);
+  const [pre, setOpen] = useState<{ from: string; p: Pre } | null>(null);
+  // What opened the form: the focus goes back there when it closes, while it is still there.
+  const opener = useRef<HTMLElement | null>(null);
+  const setPre = (next: { from: string; p: Pre } | null) => {
+    if (next) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    else requestAnimationFrame(() => { if (opener.current?.isConnected) opener.current.focus(); });
+    setOpen(next);
+  };
   if (!data) return <p className="m-loading">{error ? `Couldn't load the stations: ${error}` : "Loading…"}</p>;
   const stations: Any[] = data.stations;
   const useFrom = (from: string) => (url: string, extra: Partial<Pre> & { hls?: boolean } = {}) => {
@@ -18,7 +28,7 @@ export function OnTheInternet() {
   };
   // The new station's form opens under the way it was found.
   const form = (from: string) => pre?.from === from && (
-    <StationForm key={JSON.stringify(pre.p.raw)} pre={pre.p} stations={stations}
+    <StationForm key={JSON.stringify(pre.p.raw)} pre={pre.p} stations={stations} byDefault={data.defaults?.language || ""}
                  onDone={async () => { setPre(null); await reload(); await refreshPage(); }} onCancel={() => setPre(null)} />
   );
   return (
@@ -47,9 +57,14 @@ export function OnTheInternet() {
 
 type Pre = { name?: string; language?: string; detected?: string; translate_to?: string[]; raw: Any; summary?: string };
 
-function StationForm({ pre, stations, onDone, onCancel }: { pre: Pre; stations: Any[]; onDone: () => Promise<void>; onCancel: () => void }) {
+/** `byDefault`: the stations file's default language, for a stream that gives no hint of its own;
+ * never the browser's, which says nothing about what a station speaks. */
+function StationForm({ pre, stations, byDefault, onDone, onCancel }: {
+  pre: Pre; stations: Any[]; byDefault: string; onDone: () => Promise<void>; onCancel: () => void;
+}) {
   const [name, setName] = useState(pre.name || "");
-  const [lang, setLang] = useState(pre.language || "");
+  const [lang, setLang] = useState(pre.language || byDefault);
+  const [langs, setLangs] = useState<string[]>([]);
   const [targets, setTargets] = useState<string[]>(pre.translate_to || primaryTargets(stations).slice(0, 2));
   const [prio, setPrio] = useState("5");
   const [start, setStart] = useState(true);
@@ -80,10 +95,9 @@ function StationForm({ pre, stations, onDone, onCancel }: { pre: Pre; stations: 
       </div>
       <div className="m-form">
         <Field id="new-name" label="Name" hint="How it's shown on the reading page."><Input ref={first} id="new-name" value={name} placeholder="Station name" onChange={(e) => setName(e.target.value)} /></Field>
-        <Field id="new-lang" label="Language spoken" hint={pre.detected ? `Detected: ${pre.detected}` : "A BCP-47 tag such as pt-PT, es or uk. The wrong language gives gibberish."}>
-          <Input id="new-lang" value={lang} list="m-langs" placeholder="e.g. es" onChange={(e) => setLang(e.target.value)} />
-        </Field>
-        {does === "translate" && <Field label="Translate into" hint="Continuously, as the station speaks."><LangChips value={targets} onChange={setTargets} known={knownLangs(stations)} label="Add a translation language" /></Field>}
+        <SpokenField id="new-lang" lang={lang} onLang={setLang} langs={langs} onLangs={setLangs} known={knownLangs(stations)}
+                     named={pre.detected && lang === pre.language ? `Detected: ${pre.detected}` : undefined} />
+        {does === "translate" && <Field label="Translate into" hint="Continuously, as the station speaks."><LangChips value={targets} onChange={setTargets} known={knownLangs(stations)} offer={readerLang(lang)} label="Add a translation language" /></Field>}
         {does !== "listen" && (
           <Field id="new-prio" label="Priority" hint="1 is transcribed first when the machine falls behind.">
             <Input id="new-prio" type="number" min={1} max={99} value={prio} onChange={(e) => setPrio(e.target.value)} className="input-short" />
@@ -94,13 +108,14 @@ function StationForm({ pre, stations, onDone, onCancel }: { pre: Pre; stations: 
         <ActButton variant="primary" icon="plus" disabled={!name.trim() || !lang.trim()}
                    run={async () => {
                      const added = await post("/stations", {
-                       ...pre.raw, name: name.trim(), language: lang.trim(), translate_to: targets, priority: +prio, start,
+                       ...pre.raw, name: name.trim(), ...spokenFields(lang, langs), translate_to: targets, priority: +prio, start,
                        ...(does === "listen" ? { transcribe: false } : does === "transcribe" ? { translate: false } : {}),
                      });
-                     toast(`${added.name} added${start ? " and starting" : ""}`);
+                     const said = addedToast(added, `${added.name} added${start ? " and starting" : ""}`);
+                     toast(said.text, said.bad);
                      await onDone();
                    }}>
-          Add station
+          Add as a station
         </ActButton>
         <Check checked={start} onChange={setStart}>Start now</Check>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -123,19 +138,32 @@ function UrlMode({ use }: { use: (url: string, extra?: Any) => void }) {
       return;
     }
     const p = r.probe;
-    if (!p.ok) { setRes(<p className="m-trouble">Not a playable stream: {p.error}</p>); return; }
+    if (!p.ok) {
+      setRes(
+        <div className="m-trouble">
+          <p>Couldn't play this address. Check it's a stream link (often ending .mp3, .aac or .m3u8), or search the directory instead.</p>
+          {p.error && (
+            <details className="m-why">
+              <summary>Details</summary>
+              <p className="mono">{p.error}</p>
+            </details>
+          )}
+        </div>,
+      );
+      return;
+    }
     const d = r.detected || {};
     setRes(
       <>
         <p className="m-line">
           <Tag tone="good">plays</Tag> {p.codec || "audio"}{p.bitrate_kbps ? ` ${p.bitrate_kbps} kbit/s` : ""}{p.title ? ` · “${p.title}”` : ""}
-          {d.language ? ` · sounds like ${d.language_name || d.language}` : ""}{d.music_skipped_s ? ` (ignoring ${Math.round(d.music_skipped_s)} s of music)` : ""}
+          {d.language ? ` · sounds like ${langNameEn(d.language)}` : ""}{d.music_skipped_s ? ` (ignoring ${Math.round(d.music_skipped_s)} s of music)` : ""}
           {d.error ? ` · ${d.error}` : ""}
         </p>
         {d.text && <p className="m-hint">Heard: {d.text}</p>}
       </>,
     );
-    use(url.trim(), { name: p.title, hls: p.is_hls, language: d.language, detected: d.language_name });
+    use(url.trim(), { name: p.title, hls: p.is_hls, language: d.language, detected: d.language ? langNameEn(d.language) : undefined });
   };
   return (
     <>
@@ -194,7 +222,7 @@ function DirectoryMode({ use }: { use: (url: string, extra?: Any) => void }) {
       <div className="m-row">
         <Input type="search" value={q} placeholder="Name, city or tag" aria-label="Search the directory" className="m-grow"
                onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") act(search); }} />
-        <Input value={lang} list="m-langs" placeholder="Language" aria-label="Language" size={12} onChange={(e) => setLang(e.target.value)} />
+        <LangPicker value={lang} onChange={setLang} options={knownLangs()} label="Language" placeholder="Any language" className="m-lang-filter" />
         <Input value={country} placeholder="Country" aria-label="Country code, two letters" size={9} maxLength={2} onChange={(e) => setCountry(e.target.value)} />
         <ActButton variant="primary" icon="search" run={search}>Search</ActButton>
       </div>
@@ -267,7 +295,7 @@ function RemoteMode({ setPre }: { setPre: (p: Pre) => void }) {
           <Table caption="Its stations" cols={[{ label: "Station" }, { label: "Language" }, { label: "Running" }, { label: "", width: "1%" }]}>
             {r.stations.map((st: Any) => (
               <tr key={st.id}>
-                <td dir="auto">{st.name}</td><td>{langName(st.language)}</td><td>{st.running ? "yes" : "no"}</td>
+                <td dir="auto">{st.name}</td><td>{langNameEn(st.language)}</td><td>{st.running ? "yes" : "no"}</td>
                 <td>
                   <Button size="sm" onClick={() => setPre({
                     name: `${st.name} (${r.node.name})`, language: st.language, translate_to: st.translate_to,

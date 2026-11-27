@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { wanted } from "./lib/auth";
 import { S, running, setNotice } from "./lib/live";
 import { visible } from "./lib/prefs";
 import { MAX_COLS, go, movedHash, parse, setCols, useHash } from "./lib/router";
@@ -12,11 +13,12 @@ import { Header } from "./reading/Header";
 import { Rack } from "./reading/Rack";
 import { Reading } from "./reading/Reading";
 import { T } from "./reading/strings";
+import { TokenGate } from "./reading/TokenGate";
 
 const Manage = lazy(() => import("./manage/Manage"));
 
 export function App() {
-  useTopics("prefs", "narrow", "state");
+  useTopics("prefs", "narrow", "state", "auth");
   const hash = useHash();
   const route = parse(hash);
   useEffect(() => {
@@ -39,8 +41,8 @@ export function App() {
       <ErrorBoundary what="header">
         <Header area={area?.kind ?? null} />
       </ErrorBoundary>
-      <Notice />
-      {area ? (
+      {wanted() ? <TokenGate /> : <Notice />}
+      {wanted() ? null : area ? (
         <ErrorBoundary what={area.kind === "listen" ? "Listen page" : area.kind === "add" ? "Find stations page" : "settings"}>
           <Suspense fallback={<main className="manage-loading" id="main" tabIndex={-1}>Loading…</main>}>
             <Manage area={area.kind} page={area.page} />
@@ -72,19 +74,20 @@ function skipToMain(e: React.MouseEvent) {
 
 function Notice() {
   useTopics("notice", "conn");
-  const lost = S.conn === "reconnecting";
-  const text = lost ? T.connectionLost : S.notice;
+  const lost = S.conn === "reconnecting" || S.conn === "blocked";
+  const text = S.conn === "blocked" ? T.tooManyTabs : lost ? T.connectionLost : S.notice;
   if (!text) return null;
   return (
     <div className={`notice${lost ? " is-lost" : ""}`} role="status">
-      <Icon name={lost ? "refresh" : "info"} />
+      <Icon name={S.conn === "reconnecting" ? "refresh" : "info"} />
       <span>{text}</span>
       {!lost && <Button size="sm" variant="ghost" icon="close" aria-label="Dismiss" onClick={() => setNotice("")} />}
     </div>
   );
 }
 
-/** 1–9 tune a station in or out · 0 all live · / search · A alerts · Esc back · ? this list */
+/** 1–9 read a station · Shift+1–9 add or take away its column · 0 all live · / search · A alerts ·
+ * Esc back · ? this list */
 function useShortcuts(managing: boolean, setKeys: (v: boolean) => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -106,7 +109,7 @@ function useShortcuts(managing: boolean, setKeys: (v: boolean) => void) {
         const on = S.stations.filter((s) => visible(s.id) && running(s.id));
         const st = on[Number(digit) - 1];
         if (!st) return;
-        if (e.shiftKey || V.narrow) setCols([st.id]);
+        if (!e.shiftKey || V.narrow) setCols([st.id]);
         else setCols(V.shown.includes(st.id) ? V.shown.filter((x) => x !== st.id) : [...V.shown, st.id].slice(-MAX_COLS));
       } else if (e.key === "a" || e.key === "A") toggleRail();
     };
@@ -137,8 +140,8 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
   }, []); // once per opening: a re-render mustn't hand focus back early
   const rows: [React.ReactNode, string][] = [
     [<Kbd>/</Kbd>, "Search or ask"],
-    [<><Kbd>1</Kbd>–<Kbd>9</Kbd></>, "Show or hide a live station as a column, in the list's order"],
-    [<><Kbd>⇧</Kbd><Kbd>1</Kbd>–<Kbd>9</Kbd></>, "Read that station alone"],
+    [<><Kbd>1</Kbd>–<Kbd>9</Kbd></>, "Read a live station, in the list's order"],
+    [<><Kbd>⇧</Kbd><Kbd>1</Kbd>–<Kbd>9</Kbd></>, "Add it as a further column, or take its column away"],
     [<Kbd>0</Kbd>, "All live stations"],
     [<Kbd>A</Kbd>, "Show or hide the alerts"],
     [<Kbd>Esc</Kbd>, "Close the alerts, search, Ask, Listen, Find or Settings"],

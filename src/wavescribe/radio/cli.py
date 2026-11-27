@@ -7,7 +7,7 @@ import argparse
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from wavescribe.radio.bandplan import (
     AUTO,
@@ -15,8 +15,10 @@ from wavescribe.radio.bandplan import (
     REGIONS,
     default_region,
     mhz_text,
+    region_band,
     region_bands,
 )
+from wavescribe.radio.words import masked_serial, receiver_name
 
 
 def _region(args: argparse.Namespace, config: Any = None) -> str:
@@ -42,20 +44,69 @@ def _config(args: argparse.Namespace) -> Any:
     return config
 
 
-def resolve_receiver(name: str, config: Any) -> tuple[str, float, int]:
-    """A receiver by its id in the config (``a``) or by serial: (serial, gain, ppm)."""
+class Receiver(NamedTuple):
+    serial: str
+    gain_db: float
+    ppm: int
+    name: str  # how output names it: "receiver A", never by its serial (people paste output)
+    id: str = ""  # its id in the config; "" for a dongle no receiver uses
+
+
+def resolve_receiver(name: str, config: Any) -> Receiver:
+    """A receiver by its id in the config (``a``) or by serial."""
     if config is not None:
         for d in config.devices:
             if name in (d.id, d.serial):
-                return d.serial, d.gain_db, d.ppm
+                return Receiver(d.serial, d.gain_db, d.ppm, f"receiver {receiver_name(d.id)}",
+                                d.id)  # fmt: skip
     from wavescribe.sources.sdr import list_dongles
 
     serials = [d["serial"] for d in list_dongles()]
     if name in serials:
-        return name, 30.0, 0
+        return Receiver(name, 30.0, 0, f"the dongle {masked_serial(name)}")
     known = ", ".join([d.id for d in config.devices] if config else []) or "none in the config"
-    raise ValueError(f"no receiver {name!r} (configured: {known}; plugged in: "
-                     f"{', '.join(serials) or 'none'})")  # fmt: skip
+    plugged = ", ".join(masked_serial(s) for s in serials) or "none"
+    where = "; Settings → Receivers and `wavescribe doctor` show their serials" if serials else ""
+    raise ValueError(f"no receiver {name!r} (configured: {known}; plugged in: {plugged}"
+                     f"{where})")  # fmt: skip
+
+
+def holder(rx: Receiver) -> dict[str, Any] | None:
+    """What holds ``rx``'s dongle, from macOS's USB registry without opening it
+    (radio/holders.py); None when nothing does, and wherever that can't be told."""
+    from wavescribe.radio import holders
+
+    return holders.held_elsewhere().get(rx.serial)
+
+
+def busy(rx: Receiver, on_the_page: str | None, held: dict[str, Any] | None = None) -> Exception:
+    """Why ``rx`` can't be opened, in words to act on. It names what holds the dongle when the
+    USB registry says (``held``, else read now), and nothing when that can't be known for sure:
+    another serve on this machine may hold another dongle. The holder is most often
+    Wavescribe's own server, which a scan from the page pauses for as long as it takes
+    (``on_the_page`` says where; None where the page can't do it)."""
+    from wavescribe.radio.scan import ScanError
+
+    held = held or holder(rx)
+    if held is None:
+        serve = "; if it is serve, " + (
+            f"do it from the page instead: {on_the_page}" if on_the_page else "stop it"
+        )
+        return ScanError(f"{rx.name} is busy: another program has it open (`wavescribe serve`, "
+                         "an SDR program, or another rtl_ tool). Close it, or use another "
+                         f"receiver{serve}")  # fmt: skip
+    if held.get("serve"):
+        instead = f"Do it from the page instead: {on_the_page}. Or stop serve" if on_the_page else (
+            "Stop serve")  # fmt: skip
+        return ScanError(f"{rx.name} is busy: Wavescribe itself has it open (`wavescribe serve`, "
+                         f"process {held['wavescribe_pid']}). {instead}, or use another "
+                         "receiver")  # fmt: skip
+    if held.get("other_wavescribe"):
+        return ScanError(f"{rx.name} is busy: another Wavescribe command has it open (process "
+                         f"{held['wavescribe_pid']}). Wait for it to end or stop it, or use "
+                         "another receiver")  # fmt: skip
+    return ScanError(f"{rx.name} is busy: {held['program']} (process {held['pid']}) has it open. "
+                     "Close it, or use another receiver")  # fmt: skip
 
 
 def cmd_bands(args: argparse.Namespace) -> int:
@@ -83,20 +134,25 @@ def _parse_range(spec: str, region: str) -> tuple[int, int, str]:
 
     if spec in ("all", "everything"):
         return SWEEP_LIMITS_HZ[0], SWEEP_LIMITS_HZ[1], "the whole tuner range"
-    if ":" in spec:
-        lo, _, hi = spec.partition(":")
-        return round(float(lo) * 1e6), round(float(hi) * 1e6), f"{lo}-{hi} MHz"
+    if ":" in spec:  # labelled as the page labels it, since the page shows saved scans too
+        lo, hi = (float(x) for x in spec.split(":", 1))
+        return round(lo * 1e6), round(hi * 1e6), f"{lo:g} to {hi:g} MHz"
     lo_hz, hi_hz = band_range(spec, region)
-    return lo_hz, hi_hz, spec
+    band = region_band(spec, region)
+    return lo_hz, hi_hz, band.name if band is not None else spec
+
+
+FIND = "Find → On the air, which pauses the receiver's stations for the scan"
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
     from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.scan import Progress, fit_range, scan
+    from wavescribe.radio.scan import Busy, Progress, fit_range, scan
 
     config = _config(args)
     region = _region(args, config)
-    serial, gain, ppm = resolve_receiver(args.receiver, config)
+    rx = resolve_receiver(args.receiver, config)
+    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
     if args.gain is not None:
         gain = args.gain
     if args.ppm is not None:
@@ -105,7 +161,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
     start, stop, cut = fit_range(start, stop)  # a range partly out of reach is said, not hidden
     if cut:
         print(f"# {cut}", file=sys.stderr)
-    print(f"# scanning {what} on {serial} at {gain:g} dB gain, region {region}", file=sys.stderr)
+    print(f"# scanning {what} on {rx.name} at {gain:g} dB gain, region {region}", file=sys.stderr)
     t0 = time.time()
     last = [""]
 
@@ -117,20 +173,41 @@ def cmd_scan(args: argparse.Namespace) -> int:
             last[0] = line
 
     catalog = Catalog()
-    _old_spurs(catalog, serial, args.receiver)
-    sw, signals = scan(serial, start, stop, region, gain_db=gain, ppm=ppm, rds=not args.no_rds,
-                       rds_seconds=args.rds_seconds, min_snr_db=args.min_snr,
-                       watch_s=args.watch * 60, spurs=catalog.spurs(serial),
-                       on_progress=progress)  # fmt: skip
+    _old_spurs(catalog, rx, args.receiver)
+    try:
+        sw, signals = scan(serial, start, stop, region, gain_db=gain, ppm=ppm,
+                           rds=not args.no_rds, rds_seconds=args.rds_seconds,
+                           min_snr_db=args.min_snr, watch_s=args.watch * 60,
+                           spurs=catalog.spurs(serial), on_progress=progress)  # fmt: skip
+    except Busy:
+        raise busy(rx, FIND) from None
     if sys.stderr.isatty():
         sys.stderr.write("\r" + " " * 40 + "\r")
-    catalog.record(signals, serial=serial, start_hz=start, stop_hz=stop, sweep=sw)
+    device = next((d.id for d in config.devices if d.serial == serial), None) if config else None
+    catalog.record(signals, serial=serial, start_hz=start, stop_hz=stop, sweep=sw,
+                   device=device, what=what)  # fmt: skip
     _warn(sw)
-    print(f"# {len(signals)} signals in {time.time() - t0:.0f} s; kept in data/radio/heard.json",
+    print(f"# {_found(signals, time.time() - t0)}; kept in data/radio/heard.json",
           file=sys.stderr)  # fmt: skip
     for s in signals:
         print(_signal_line(s.to_dict()))
     return 0
+
+
+def _found(signals: list[Any], took_s: float) -> str:
+    """How many signals a scan found, with lines marked as a receiver's own (another
+    receiver's clock, this one's spurs) counted apart: they are listed, but aren't signals."""
+    clocks = sum(1 for s in signals if s.clock_hz)
+    spurs = sum(1 for s in signals if s.spur and not s.clock_hz)
+    real = len(signals) - clocks - spurs
+    said = f"{real} signal{'' if real == 1 else 's'} in {took_s:.0f} s"
+    apart = []
+    if clocks:
+        apart.append(f"{clocks} line{' that is' if clocks == 1 else 's that are'} probably "
+                     "another receiver's clock")  # fmt: skip
+    if spurs:
+        apart.append(f"{spurs} of the receiver's own spurs")
+    return said + (f", and {' and '.join(apart)}" if apart else "")
 
 
 def _warn(sw: Any) -> None:
@@ -139,12 +216,12 @@ def _warn(sw: Any) -> None:
         print(f"# warning: {w}", file=sys.stderr)
 
 
-def _old_spurs(catalog: Any, serial: str, receiver: str) -> None:
+def _old_spurs(catalog: Any, rx: Receiver, receiver: str) -> None:
     """Spurs learnt by an earlier version, at about 87 kHz bins, miss narrow lines."""
-    info = catalog.spur_info().get(serial)
+    info = catalog.spur_info().get(rx.serial)
     if info and info.get("count") and not info.get("bin_hz"):
-        print(f"# {serial}'s spurs were learnt by an earlier version, which missed narrow ones: "
-              f"learn them again with `wavescribe radio spurs {receiver} --learn`",
+        print(f"# {rx.name}'s spurs were learnt by an earlier version, which missed narrow "
+              f"ones: learn them again with `wavescribe radio spurs {receiver} --learn`",
               file=sys.stderr)  # fmt: skip
 
 
@@ -168,26 +245,30 @@ def _signal_line(s: dict[str, Any]) -> str:
     return line + (f"  · {' · '.join(extra)}" if extra else "")
 
 
+LEARN = "Settings → Receivers, Learn under the receiver's own signals"
+
+
 def cmd_spurs(args: argparse.Namespace) -> int:
     from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.scan import Progress, fit_range, learn_spurs
+    from wavescribe.radio.scan import Busy, Progress, fit_range, learn_spurs
 
     config = _config(args)
-    serial, gain, ppm = resolve_receiver(args.receiver, config)
+    rx = resolve_receiver(args.receiver, config)
+    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
     catalog = Catalog()
     if args.forget:
         catalog.forget_spurs(serial)
-        print(f"Forgot receiver {serial}'s spurs.")
+        print(f"Forgot {rx.name}'s spurs.")
         return 0
     if not args.learn:
         freqs = catalog.spurs(serial)
         if not freqs:
-            print(f"No spurs learnt for {serial}. Disconnect its antenna, then run "
+            print(f"No spurs learnt for {rx.name}. Disconnect its antenna, then run "
                   f"`wavescribe radio spurs {args.receiver} --learn`.")  # fmt: skip
         else:
-            _old_spurs(catalog, serial, args.receiver)
+            _old_spurs(catalog, rx, args.receiver)
         for f in freqs:
             print(f"{f / 1e6:10.5f} MHz")
         return 0
@@ -195,7 +276,7 @@ def cmd_spurs(args: argparse.Namespace) -> int:
     start, stop, cut = fit_range(start, stop)
     if cut:
         print(f"# {cut}", file=sys.stderr)
-    print(f"# learning {serial}'s own signals over {what}: is its antenna disconnected?",
+    print(f"# learning {rx.name}'s own signals over {what}: is its antenna disconnected?",
           file=sys.stderr)  # fmt: skip
 
     def progress(p: Progress) -> None:
@@ -203,13 +284,16 @@ def cmd_spurs(args: argparse.Namespace) -> int:
             sys.stderr.write(f"\r  sweep {p.done}/{p.total}   ")
             sys.stderr.flush()
 
-    sw, freqs = learn_spurs(serial, start, stop, gain_db=args.gain or gain, ppm=ppm,
-                            on_progress=progress)  # fmt: skip
+    try:
+        sw, freqs = learn_spurs(serial, start, stop, gain_db=args.gain or gain, ppm=ppm,
+                                on_progress=progress)  # fmt: skip
+    except Busy:
+        raise busy(rx, LEARN) from None
     if sys.stderr.isatty():
         sys.stderr.write("\r" + " " * 30 + "\r")
     _warn(sw)
     catalog.save_spurs(serial, freqs, start, stop)
-    print(f"# {len(freqs)} spurs kept; scans with {serial} will flag them", file=sys.stderr)
+    print(f"# {len(freqs)} spurs kept; scans with {rx.name} will flag them", file=sys.stderr)
     for f in freqs:
         print(f"{f / 1e6:10.5f} MHz")
     return 0
@@ -234,14 +318,26 @@ def cmd_heard(args: argparse.Namespace) -> int:
     if args.json:
         from wavescribe.events import to_json
 
+        config = _config(args)
+        ids = {d.serial: d.id for d in config.devices} if config is not None else {}
         for e in entries:
-            print(to_json(e))
+            print(to_json(shareable(e, ids)))
         return 0
     for e in entries:
         ago = (time.time() - e["last_heard"]) / 3600
         mark = "  (not heard in the last scan)" if e.get("missing") else ""
         print(_signal_line(e) + f"  · last heard {ago:.1f} h ago{mark}")
     return 0
+
+
+def shareable(entry: dict[str, Any], ids: dict[str, str]) -> dict[str, Any]:
+    """A heard entry for output: the receiver that heard it by its id from the config (by a
+    masked serial when no receiver uses that dongle any more), and no serial."""
+    out = {k: v for k, v in entry.items() if k != "serial"}
+    serial = entry.get("serial")
+    if serial and not out.get("device"):
+        out["device"] = ids.get(serial) or masked_serial(serial)
+    return out
 
 
 def cmd_rds(args: argparse.Namespace) -> int:
@@ -256,11 +352,12 @@ def cmd_rds(args: argparse.Namespace) -> int:
     from wavescribe.dsp import OFF_CENTRE_HZ
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
-    from wavescribe.radio.scan import ScanError, _busy
-    from wavescribe.sources.sdr import device_arg, ppm_args
+    from wavescribe.radio.scan import ScanError
+    from wavescribe.sources.sdr import claimed, device_arg, ppm_args
 
     config = _config(args)
-    serial, gain, ppm = resolve_receiver(args.receiver, config)
+    rx = resolve_receiver(args.receiver, config)
+    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
     rate, freq = 2_400_000, round(args.mhz * 1e6)
@@ -305,8 +402,8 @@ def cmd_rds(args: argparse.Namespace) -> int:
     if not got:
         listener.join(2)
         text = said.decode(errors="replace").strip()
-        if _busy(text):
-            raise ScanError(f"dongle {serial} is busy: another program has it open")
+        if claimed(text):
+            raise busy(rx, "Listen → Tune by hand shows its RDS")
         raise ScanError(f"rtl_sdr gave no samples: {text[-300:] or 'and no reason'}")
     info = dec.info
     print(f"# {info.groups} groups, {info.bad_blocks} bad blocks, {info.corrected} corrected; "
@@ -322,7 +419,8 @@ def cmd_tune(args: argparse.Namespace) -> int:
 
     config = _config(args)
     region = _region(args, config)
-    serial, gain, ppm = resolve_receiver(args.receiver, config)
+    rx = resolve_receiver(args.receiver, config)
+    serial, gain, ppm = rx.serial, rx.gain_db, rx.ppm
     if args.ppm is not None:
         ppm = args.ppm
     mode = args.mode
@@ -348,7 +446,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
     policy = POLICIES[privacy]
     if policy.text_days == 0:
         args.no_store = True
-    print(f"# {mhz_text(args.mhz)} MHz {mode} on {serial}: {privacy} radio"
+    print(f"# {mhz_text(args.mhz)} MHz {mode} on {rx.name}: {privacy} radio"
           + ("" if policy.text_days is None else
              " (live only, nothing stored)" if policy.text_days == 0 else
              f" (text kept {policy.text_days:g} days, no audio)"), file=sys.stderr)  # fmt: skip
@@ -365,6 +463,12 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         p.add_argument("--ppm", type=int, help="the dongle's crystal error in parts per million "
                        "(default: the receiver's, else 0)")  # fmt: skip
 
+    def receiver(p: argparse.ArgumentParser) -> None:
+        p.add_argument("receiver", help="receiver id from the config (e.g. a) or its serial")
+
+    def gain(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--gain", type=float, help="tuner gain in dB (default: the receiver's)")
+
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument("--config", type=Path, help="stations TOML (default: config/stations.toml)")
         p.add_argument("--region", choices=REGIONS, help="band plan region (default: from the "
@@ -375,10 +479,10 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.set_defaults(func=cmd_bands)
 
     p = rsub.add_parser("scan", help="find signals in a band (FM stations named by RDS)")
-    p.add_argument("receiver", help="receiver id from the config (e.g. a) or its serial")
+    receiver(p)
     p.add_argument("range", nargs="?", default="fm",
                    help="a band id (see `radio bands`), START:STOP in MHz, or all")  # fmt: skip
-    p.add_argument("--gain", type=float, help="tuner gain in dB (default: the receiver's)")
+    gain(p)
     ppm(p)
     p.add_argument("--no-rds", action="store_true", help="don't decode FM station names")
     p.add_argument("--rds-seconds", type=float, default=12.0,
@@ -391,12 +495,12 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.set_defaults(func=cmd_scan)
 
     p = rsub.add_parser("spurs", help="the receiver's own signals, learnt with no antenna")
-    p.add_argument("receiver")
+    receiver(p)
     p.add_argument("range", nargs="?", default="all", help="where to look (default: all)")
     p.add_argument("--learn", action="store_true",
                    help="sweep now (antenna disconnected) and keep what shows up")  # fmt: skip
-    p.add_argument("--forget", action="store_true")
-    p.add_argument("--gain", type=float)
+    p.add_argument("--forget", action="store_true", help="forget the spurs learnt for it")
+    gain(p)
     ppm(p)
     common(p)
     p.set_defaults(func=cmd_spurs)
@@ -407,32 +511,41 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.set_defaults(func=cmd_heard)
 
     p = rsub.add_parser("rds", help="live RDS from one FM station: name, type, radiotext")
-    p.add_argument("receiver")
-    p.add_argument("mhz", type=float)
-    p.add_argument("--seconds", type=float, default=30.0)
-    p.add_argument("--gain", type=float)
+    receiver(p)
+    p.add_argument("mhz", type=float, help="the station's frequency in MHz, e.g. 98.6")
+    p.add_argument("--seconds", type=float, default=30.0, help="how long to listen (30)")
+    gain(p)
     ppm(p)
     common(p)
     p.set_defaults(func=cmd_rds)
 
-    p = rsub.add_parser("tune", help="listen to and transcribe one frequency")
-    p.add_argument("receiver")
-    p.add_argument("mhz", type=float)
+    p = rsub.add_parser(
+        "tune", help="listen to and transcribe one frequency",
+        description="Listen to one frequency on a receiver and print what is said, as `listen` "
+        "does for a station; nothing is saved as a station (Find on the page keeps one). "
+        "Radio that isn't broadcast or amateur asks for --acknowledge. See docs/RADIO.md.",
+    )  # fmt: skip
+    receiver(p)
+    p.add_argument("mhz", type=float, help="the frequency in MHz, e.g. 446.00625")
     p.add_argument("--language", required=True, help="what's spoken, as BCP-47 (e.g. es-ES)")
     p.add_argument("--translate", nargs="*", help="translate into these languages")
     p.add_argument("--mode", choices=("wfm", "nfm", "am"), help="default: from the band plan")
     p.add_argument("--squelch", type=float, help="fixed squelch level in dBFS (default: auto)")
-    p.add_argument("--gain", type=float)
+    gain(p)
     ppm(p)
     p.add_argument("--acknowledge", action="store_true",
                    help="confirm you may listen to this radio here (docs/RADIO.md)")  # fmt: skip
-    p.add_argument("--duration", type=float)
-    p.add_argument("-v", "--verbose", action="store_true")
-    p.add_argument("--no-translate", action="store_true")
+    p.add_argument("--duration", type=float, help="stop after this many seconds")
+    p.add_argument("-v", "--verbose", action="store_true", help="log pipeline events to stderr")
+    p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--no-gate", action="store_true", help="transcribe songs too")
-    p.add_argument("--asr")
-    p.add_argument("--translator")
+    p.add_argument("--asr", metavar="MODEL", help="ASR model id (default: first in the chain)")
+    p.add_argument("--translator", metavar="MODEL", help="translation model id")
     add_store_args(p)
     add_alert_args(p)
     common(p)
     p.set_defaults(func=cmd_tune)
+
+    from wavescribe.radio.watch_cli import add_parsers  # watch, catches, note
+
+    add_parsers(rsub, add_store_args, add_alert_args, common, ppm)

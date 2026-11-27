@@ -27,8 +27,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from wavescribe import __version__
+from wavescribe import __version__, httpclient
 from wavescribe.events import alert_event, as_text, to_json, utterance_event
+from wavescribe.httpclient import Redirected
 from wavescribe.log import event
 from wavescribe.rules import SEVERITIES
 
@@ -38,12 +39,19 @@ EVENTS = ("alert", "utterance")
 FORMATS = ("json", "cap", "text")
 QUEUE_MAX = 2000  # events waiting per output; the oldest utterances go first when full
 BATCH_MAX = 200
-ALERT_ATTEMPTS = 6  # ~2 minutes of retries: 2, 4, 8, 16, 32, 60 s
+ALERT_ATTEMPTS = 6  # five waits between them, 2, 4, 8, 16 and 32 s: about a minute
 OTHER_ATTEMPTS = 3
+# Past those tries, while the other end can't be reached (or answers 408, 425, 429, 5xx), the
+# events wait at the head of the queue, still bounded by QUEUE_MAX, and go again after these
+# waits, doubling: a central server restarting loses nothing.
+HOLD_MIN_S = 5.0
+HOLD_MAX_S = 60.0
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
-# transport(url, body, headers, timeout) -> HTTP status; raises OSError when nothing came back
+# transport(url, body, headers, timeout) -> HTTP status; raises OSError when nothing came back,
+# and httpclient.Redirected (never followed) for a redirect
 Transport = Callable[[str, bytes, dict[str, str], float], int]
+_OPENER = httpclient.opener()
 
 
 class OutputError(ValueError):
@@ -73,29 +81,31 @@ class OutputConfig:
         oid = str(raw.get("id", ""))
         if not _ID.fullmatch(oid):  # match() with $ would let "id\n" through
             raise OutputError("an output id is lowercase letters, digits, - or _")
+        # Named as the page names it: by its name, else by its id (an [[output]] in a file).
+        who = repr(str(raw["name"]).strip()) if str(raw.get("name") or "").strip() else oid
         url = str(raw.get("url", "")).strip()
         if not re.match(r"^https?://[^\s/]+", url):
-            raise OutputError(f"output {oid}: the URL must start with http:// or https://")
+            raise OutputError(f"{who}: the URL must start with http:// or https://")
         events = tuple(raw.get("events", ("alert",)))
         if not events or any(e not in EVENTS for e in events):
-            raise OutputError(f"output {oid}: events are any of {', '.join(EVENTS)}")
+            raise OutputError(f"{who}: events are any of {', '.join(EVENTS)}")
         fmt = raw.get("format", "json")
         if fmt not in FORMATS:
-            raise OutputError(f"output {oid}: format is one of {', '.join(FORMATS)}")
+            raise OutputError(f"{who}: format is one of {', '.join(FORMATS)}")
         if fmt == "cap" and events != ("alert",):
-            raise OutputError(f"output {oid}: CAP carries alerts only")
+            raise OutputError(f"{who}: CAP carries alerts only")
         severity = raw.get("min_severity", "medium")
         if severity not in SEVERITIES:
-            raise OutputError(f"output {oid}: min_severity is one of {', '.join(SEVERITIES)}")
+            raise OutputError(f"{who}: min_severity is one of {', '.join(SEVERITIES)}")
         headers = raw.get("headers") or {}
         if not isinstance(headers, Mapping) or not all(
             isinstance(k, str) and isinstance(v, str) and "\n" not in k + v
             for k, v in headers.items()
         ):
-            raise OutputError(f"output {oid}: headers are name = value text")
+            raise OutputError(f"{who}: headers are name = value text")
         batch_s = float(raw.get("batch_s", 0))
         if not 0 <= batch_s <= 3600:
-            raise OutputError(f"output {oid}: batch_s is 0 to 3600 seconds")
+            raise OutputError(f"{who}: batch_s is 0 to 3600 seconds")
         return cls(
             id=oid,
             url=url,
@@ -148,11 +158,19 @@ class OutputConfig:
 def urllib_transport(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             resp.read(65536)
             return int(resp.status)
     except urllib.error.HTTPError as e:
+        moved = httpclient.redirected(e)
+        if moved is not None:
+            raise moved from None
         return int(e.code)
+
+
+def _retryable(status: int | None) -> bool:
+    """Whether a failure may pass: nothing came back, or the other end asked to wait."""
+    return status is None or status in (408, 425, 429) or status >= 500
 
 
 def sign(secret: str, timestamp: str, body: bytes) -> str:
@@ -169,6 +187,7 @@ class _Stats:
     last_error: str | None = None
     last_error_at: float | None = None
     last_status: int | None = None
+    waiting: bool = False  # the other end is away: events wait for it to be back
 
 
 class _Worker:
@@ -185,16 +204,27 @@ class _Worker:
     def put(self, ev: dict[str, Any]) -> None:
         with self._cv:
             if len(self._q) >= QUEUE_MAX:
-                # Make room by dropping the oldest utterance; alerts are kept.
-                for i, old in enumerate(self._q):
-                    if old["type"] != "alert":
-                        del self._q[i]
-                        break
-                else:
-                    self._q.popleft()
-                self.stats.dropped += 1
+                self._drop_one()
             self._q.append(ev)
             self._cv.notify()
+
+    def _drop_one(self) -> None:
+        """Make room by dropping the oldest utterance; alerts are kept."""
+        for i, old in enumerate(self._q):
+            if old["type"] != "alert":
+                del self._q[i]
+                break
+        else:
+            self._q.popleft()
+        self.stats.dropped += 1
+
+    def _hold(self, events: list[dict[str, Any]]) -> None:
+        """Events the other end couldn't take go back to the head of the queue, in order,
+        to go again once it is back; the oldest utterances make room past QUEUE_MAX."""
+        with self._cv:
+            self._q.extendleft(reversed(events))
+            while len(self._q) > QUEUE_MAX:
+                self._drop_one()
 
     def close(self) -> None:
         with self._cv:
@@ -211,6 +241,13 @@ class _Worker:
                 self._cv.wait()
             if self._closed:
                 return None
+            # An alert goes before any utterance waiting, even ones held while the other end
+            # was away.
+            alert = next((i for i, ev in enumerate(self._q) if ev["type"] == "alert"), None)
+            if alert:
+                first = self._q[alert]
+                del self._q[alert]
+                return [first]
             first = self._q.popleft()
             if first["type"] == "alert" or self.config.batch_s <= 0:
                 return [first]
@@ -229,13 +266,23 @@ class _Worker:
             return batch
 
     def _run(self) -> None:
+        wait = HOLD_MIN_S
         while (events := self._take()) is not None:
             try:
-                self.outputs.send(
+                entry = self.outputs.send(
                     self.config, events, stats=self.stats, closed=lambda: self._closed
                 )
             except Exception:
                 log.exception("output %s failed", self.config.id)
+                continue
+            if entry["ok"] or not _retryable(entry["status"]):
+                self.stats.waiting, wait = False, HOLD_MIN_S
+                continue
+            self.stats.waiting = True
+            self._hold(events)
+            with self._cv:  # closing ends the wait
+                self._cv.wait_for(lambda: self._closed, timeout=wait)
+            wait = min(HOLD_MAX_S, wait * 2)
 
 
 class Outputs:
@@ -250,10 +297,12 @@ class Outputs:
         node: Callable[[], Mapping[str, Any]] = dict,
         transport: Transport = urllib_transport,
         sleep: Callable[[float], None] = time.sleep,
+        via: Callable[[str], list[str]] = lambda _station: [],
     ) -> None:
         self.store = store
         self._stations = stations
         self._node = node
+        self._via = via  # where a station's lines from another machine have been
         self._transport = transport
         self._sleep = sleep
         self._lock = threading.Lock()
@@ -302,8 +351,9 @@ class Outputs:
         if not workers:
             return
         stations, node = self._stations(), self._node()
+        via = self._via(payload["station"])
         for w in workers:
-            w.put(utterance_event(payload, stations, node, languages=w.config.languages))
+            w.put(utterance_event(payload, stations, node, languages=w.config.languages, via=via))
 
     def on_alert(
         self, alert: Mapping[str, Any], severity: str, text: str, translations: Mapping[str, str]
@@ -351,6 +401,7 @@ class Outputs:
                 "stations": [s["id"] for s in ev["stations"]], "language": ev["language"],
                 "quote": ev["text"], "terms": ev["terms"], "mentions": ev["mentions"],
                 "summaries": ev["translations"], "kind": ev.get("kind"),
+                "change": ev.get("change"), "status": ev.get("status"),
             }  # fmt: skip
             names = {s["id"]: s["name"] for s in ev["stations"]}
             return to_cap(alert, station_names=names).encode(), "application/xml; charset=utf-8"
@@ -394,12 +445,13 @@ class Outputs:
             try:
                 status = self._transport(config.url, body, headers, config.timeout_s)
                 error = None if 200 <= status < 300 else f"HTTP {status}"
+            except Redirected as e:  # not followed: the headers and signature stay here
+                status, error = e.status, str(e)[:300]
             except (OSError, ValueError) as e:  # URLError, timeouts, refused connections
                 status, error = None, str(getattr(e, "reason", e))[:200]
             if error is None:
                 break
-            retryable = status is None or status in (408, 425, 429) or status >= 500
-            if not retryable or n == tries or closed():
+            if not _retryable(status) or n == tries or closed():
                 break
             self._sleep(min(60.0, 2.0**n))
         ok = error is None
@@ -426,7 +478,8 @@ class Outputs:
         return entry
 
     def test(self, config: OutputConfig) -> dict[str, Any]:
-        """Send one sample event now (no retries) and report what came back."""
+        """Send one sample event now (no retries) and report what came back. It is marked
+        ``"test": true``: a Wavescribe that takes pushes answers it and keeps nothing."""
         node = self._node()
         now = time.time()
         sample: dict[str, Any]
@@ -437,6 +490,7 @@ class Outputs:
                  "quote": "This is a test alert from Wavescribe.", "terms": ["test"]},
                 {}, node,
             )  # fmt: skip
+            sample["test"] = True
         else:
             sample = utterance_event(
                 {"id": None, "station": "test", "t_start": now, "duration": 1.0,
@@ -444,6 +498,7 @@ class Outputs:
                  "translations": {}},
                 {}, node,
             )  # fmt: skip
+            sample["test"] = True
         return self.send(config, [sample], attempts=1)
 
     def status(self) -> dict[str, dict[str, Any]]:

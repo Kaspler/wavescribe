@@ -61,7 +61,7 @@ Your browser opens Wavescribe's page at <http://localhost:8765>. It keeps runnin
 this Terminal window does; press **Ctrl-C** there to stop it.
 
 Until you choose your own stations, it shows an example list (four national stations of one
-country). Press **▶** beside one to start it and listen right away: until the models are
+country). Press **Start** beside one to start it and listen right away: until the models are
 downloaded (next step) it plays without text, and its text starts by itself once they are.
 Stations that were running when you stopped Wavescribe start again next time. To start some
 from the Terminal, name them: `uv run wavescribe serve <station id> …` (the ids are in the
@@ -114,7 +114,9 @@ is where stations are found and added:
 - **On the air:** what your receiver finds; see [section 9](#9-use-a-radio-receiver-sdr).
 
 Each station has a **language** (what it speaks) and a **mode**, both changed later under
-Settings → **Stations**:
+Settings → **Stations**. When you don't know the language, or a station switches between
+several, language `auto` has Whisper tell each line's; it needs a Whisper model and is slower
+than a station in one known language. The modes:
 
 - **Listen only:** you can play it; nothing is written down and no model is needed.
 - **Transcribe:** written down and checked for alerts.
@@ -136,7 +138,8 @@ rewritten.
 
 ## 5. Read along, listen, translate
 
-- **The station list** (left) shows each station's state with a lamp. **▶** plays it.
+- **The station list** (left) shows each station's state with a lamp. **Start** starts a
+  stopped one.
   Choose a station to read only that one, or **All live** (key `0`) for every running station
   side by side. **Edit list** chooses which stations this device shows.
 - **Listen** at the top lists your stations to play: one click plays a station, starting it
@@ -157,15 +160,79 @@ Type in the field at the top (**Search or ask**):
 - **Search** finds words in everything heard, in the original and in the translations, in any
   language and with or without accents. A word is found at the start of a word, so *flood*
   finds *floods* and *flooding* but *eau* doesn't find *niveau*; put a `*` in front (`*eau`) to
-  find it anywhere inside words. In languages written without spaces (Chinese, Japanese, Thai)
-  every word is found anywhere. Click a result to read around it or hear it.
+  find it anywhere inside words. Put words in double quotes to find them as a phrase, in that
+  order: `"boil water"` finds *boil water notice* but not *water to boil*. In languages written
+  without spaces (Chinese, Japanese, Thai) every word is found anywhere. Click a result to read
+  around it or hear it.
 - **Ask** answers a question in plain language from what was said, such as *"what did they say
   about the trains this morning?"*. The answer comes in the language you asked in, with the
-  stations and times it's based on, which you can play. It takes about 5 to 15 seconds and needs
-  the Qwen3.5 model.
+  stations and times it's based on, which you can play. It takes from a few seconds to about a
+  minute, and needs the Qwen3.5 model.
 
 The answers come only from what your stations said. If they didn't cover something, Ask says
 so rather than guessing, but check the quoted moments before acting on an answer.
+
+**What did I miss?** When you've been away, a digest gives a few points the local model picked
+out of what was said, each with the station that said it and the moments it rests on.
+Digests are experimental: a point can still run two stories together, add a detail no one said
+or cite the wrong moment, so read its moments before you rely on it. With Wavescribe running,
+in another Terminal window:
+
+```sh
+uv run wavescribe digest                                    # stations heard in the last hour
+uv run wavescribe digest --stations tsf,antena1 --since 14:30 --language en
+uv run wavescribe digest --now --stations tsf               # what is TSF on about right now?
+```
+
+```
+TSF Rádio Notícias, RTP Antena 1, 14:30-16:00
+Written by the local model from 140 of 512 lines heard between 14:30 and 16:00; it can miss things or get them wrong.
+
+! high 15:12 TSF Rádio Notícias: Water cut tomorrow between nine and one o'clock
+
+- TSF Rádio Notícias: Water will be cut tomorrow morning in the town centre for repairs. [1, 2]
+- RTP Antena 1: The bus drivers' strike goes ahead on Thursday. [3, 4]
+
+[1] TSF Rádio Notícias 15:12  Water cut tomorrow between nine and one o'clock.
+…
+```
+
+The local model writes it in the language you ask for (by default, the one your stations are
+translated into) from what was said, leaving out songs, station idents and repeats. When there
+is more than it can take it reads an even sample, and the second line says so ("a sample: 252
+of 259,200 lines"). The alerts announced in that time (notified or spoken, not only logged)
+come first, each once, in the words they were announced in. A point the model gave without the
+moments it rests on isn't shown, nor one that shares no word with the moments it cites (a cheap
+check: it catches a point that cites another story, not one that gets a detail wrong). A point
+shows three of its moments at most, those that share words with it first, spread over all it
+cited. A watch ([RADIO.md](RADIO.md), *Catching radio that only talks now and then*) is in a
+digest only when you name it with `--stations`: its lines are short, from many speakers on many
+channels.
+
+`--since` takes a time of day, today's, or yesterday's when it is still to come: at 00:15,
+`--since 23:30` is the last three quarters of an hour, and at 02:43, `--since 02:50` is nearly a
+day. The first line then says so: "yesterday 02:50 to today 02:43".
+
+With no points, the digest says why in Wavescribe's own words: nothing was said, or nothing
+said was written down because the station played music (a voice over a song goes with it);
+only music, idents and repeats were written down; a station keeps no text (walkie-talkies,
+digital voice) or isn't running; nothing stood out in the lines it read; or the model's reply
+cited nothing it read, or nothing that backs its points. When the time asked for starts before
+Wavescribe was started, it says that too ("Wavescribe started at 14:55: before then, nothing
+was heard unless an earlier run was listening").
+
+It needs the Qwen3.5 model and waits behind live translation: an hour of two busy stations
+takes about a minute, `--now` from a few seconds to a minute. When two digests are already being
+made, it is refused at once; try again in a minute. `--speak` also reads its points aloud, in
+the voice your spoken alerts use for that language ([section 7](#7-get-alerts)): it opens by
+saying that this is a Wavescribe summary written by the local model, and an alert stops it at
+once. One that comes while an alert is being spoken waits for it to end (a minute at most;
+after that it is only shown).
+
+Like alerts, a digest is a help, not a warning system: it comes from a small model reading
+speech recognition, so it can miss things or get a name or a number wrong, and one without
+points doesn't mean that nothing happened. The numbers in brackets are the moments listed under
+it, worth reading before you act on a point.
 
 ## 7. Get alerts
 
@@ -192,12 +259,22 @@ each station's language. Read them, fix any that are wrong, and save.
   about every 45 seconds.
 - **Try a sentence**, as the radio would say it, to see which word rules would fire. Nothing is
   raised.
+- **Its own words:** in `config/alerts.toml`, a keyword rule can list its own words per language
+  instead of (or beside) topics from a keyword pack:
+  `terms = { es = ["corte de agua"], de = ["Wasser abgestellt"] }`. They match as pack words do
+  (case, accents and plurals don't matter), on stations whose language starts with that code.
 - **Patterns:** in `config/alerts.toml`, a keyword rule can match regular expressions as well as
   words, such as a road and its number: `regex = ['\bA-?\s?\d{1,3}\b.{0,30}\bclosed\b']`. They
   ignore case and work in any language, but match the text exactly as written otherwise (no
   accents folded, no plurals). `\b` marks the edge of a word, which Chinese, Japanese or Thai
   don't have, so leave it out there. A pattern that could take very long (a repeated group that
   repeats inside, like `(\w+ )+`) is refused when the file loads, with the rule's name.
+
+**A story told again and again is one alert.** Further mentions add to it (the page counts
+them) and are not announced again, unless it gets more serious. After 15 minutes without a
+mention (`cooldown_minutes`) it is over, and the next mention is a new alert. While it goes on,
+you get a "still being mentioned" notification at most once an hour (`remind_minutes` under
+`[delivery]`; 0 turns it off). Reminders are never spoken.
 
 **When a station goes silent:** the example rules (`config/alerts.example.toml`) have one
 (`kind = "silence"`): a station that sends no audio, or only silence, for 5 minutes raises an
@@ -216,9 +293,44 @@ languages as well, for everyone reading the page or receiving webhooks, give the
 `alert_languages = ["es", "fr"]` in `config/stations.toml`. Alerts above *low* are translated
 into them.
 
+**Quiet notifications:** an alert's notification plays the Mac's *Glass* sound (a digest's
+never does). To keep them but lose the sound (for the night, say), set `notify_sound = ""` under
+`[delivery]` in `config/alerts.toml`, then start Wavescribe again; another name from
+`/System/Library/Sounds` (`"Ping"`, `"Submarine"`) plays that sound instead. Spoken alerts still
+speak: to quiet them too, take the voices out of **What happens on an alert**.
+
 Check that notifications and voices work: `uv run wavescribe alerts test`. Spoken alerts use
 macOS voices; download more in System Settings → Accessibility → Spoken Content → System voice
 → Manage voices.
+
+**A digest every hour:** a `[digest]` table in `config/alerts.toml` brings, on the hour, a
+digest of what was said since the one before ([section 6](#6-search-and-ask)), as a quiet
+notification titled "Wavescribe summary", and read aloud too if you like:
+
+```toml
+[digest]
+every_minutes = 60                # 30 is on the hour and half past; any number from 5 to 1440
+                                  # that divides a day evenly (10, 15, 45, 90, 120, 180...)
+stations = ["tsf", "antena1"]     # leave out for every station
+language = "en"                   # default: notify_language
+speak = true                      # also read its points aloud, in the [speak.en] voice
+quiet_hours = ["22:00", "07:00"]
+```
+
+`every_minutes` takes a whole number of minutes that divides a day evenly: 5, 6, 8, 9, 10, 12,
+15, 16, 18, 20, 24, 30, 32, 36, 40, 45, 48, 60, 72, 80, 90, 96, 120, 144, 160, 180, 240, 288,
+360, 480, 720 or 1440 (once a day, at midnight). Every digest is shown, whatever became of it: its points, with who wrote them from how much;
+that nothing stood out, or that nothing was said; or why none could be made (the model was
+busy, say: the next one then covers that time too). A quiet notification centre would
+otherwise look like a quiet radio. It covers only radio that may leave the Mac
+([section 10](#10-what-wavescribe-keeps-and-why)): nobody chose to hear it at that moment, and
+anyone in the room does.
+
+Read aloud, a digest opens by saying what it is, names the earlier alerts only by time and
+rule, then reads its points; an alert stops it at once, and one being spoken is waited for.
+For a language other than English, give its `[speak.<lang>]` a `summary` and an `earlier`
+sentence, as `alerts.example.toml` shows. Digests keep to the clock on the days it changes too.
+Restart Wavescribe after changing the table.
 
 **Elsewhere:** **Webhooks and pushes** send alerts to your own automations, a chat bot or a
 home-automation system ([FEED.md](FEED.md)).
@@ -234,7 +346,9 @@ name is in System Settings → General → Sharing → Local hostname. Open the 
 name or the address `serve --lan` prints; for any other name (a router's, a VPN's), set it as
 the *Public URL* under Settings → **Connections** → *For other programs* first, or the phone
 gets an error. Other devices can
-read and listen, but can't change anything; only the Mac itself can.
+read and listen, but can't change anything; only the Mac itself can. They can't use Ask either,
+which keeps the Mac's model busy: `serve --lan --allow-remote-ask` lets them. `serve` says at
+start who can read and ask ([FEED.md](FEED.md), *Who can read what*).
 
 > **Only on a network you trust.** The page is plain HTTP with no login: anyone on the same
 > network can read your broadcast stations' transcripts. Radio that isn't broadcast never
@@ -246,22 +360,29 @@ An SDR ("software-defined radio") dongle is a USB radio receiver: plugged into t
 antenna, it lets Wavescribe hear FM stations with no internet, and other radio too.
 [HARDWARE.md](HARDWARE.md) says what to buy and how to connect it.
 
-Wavescribe opens a receiver only for a station that uses it, a scan, or tuning under **Listen**
-→ **Tune by hand**. Listing receivers (Find → **On the air**, Settings → **Receivers**) opens
-none, so a dongle another program is using is left alone.
+Wavescribe opens a receiver only for a station that uses it, a scan, or listening (under
+**Listen** → **Tune by hand**, or looking at a band on the dial). Listing receivers (Find →
+**On the air**, Settings → **Receivers**) opens none, so a dongle another program is using is
+left alone.
 
 1. **Plug it in.** macOS asks **"Allow accessory to connect?"**: allow it. Until you do, the
    dongle is invisible.
-2. **Find** → **On the air** (or **Listen**) sees the dongle: **Use it** makes it a receiver and
-   scans FM. Settings → **Receivers** sets one up by hand, and changes its centre and gain.
-3. In about two minutes you get the stations it hears, named from their own broadcast data (RDS)
-   when the signal is good enough; **Listen** → **On the air here** lists them to play. Scan
-   other bands from Find → **On the air**.
-4. **Listen** beside a station tunes it under **Listen** → **Tune by hand**: a spectrum and
-   waterfall show what the receiver hears, and you can click a signal, seek to the next one, or
-   let the scanner stop on whatever comes alive. Nothing you listen to there is written down.
-5. **Add as a station** keeps it: it runs all the time like any other station, only listened
-   to, written down, or written down and translated, as you choose.
+2. **Find** → **On the air**. The dongle is listed; **Use it** makes it a receiver.
+3. **Find FM stations with Receiver A**, above the dial. In about two minutes you get the
+   stations it hears, on the dial and in a list, named from their own broadcast data (RDS) when
+   the signal is good enough.
+4. **Listen** beside a station tunes the receiver to it, there on the page: a spectrum and
+   waterfall show what the receiver hears, with the stations marked by name, and a click on a
+   signal tunes it. **Listen** → **Tune by hand** has the same receiver, with seek and a
+   scanner. Nothing you listen to there is written down.
+5. **Add as a station** beside a station keeps it: it runs all the time, written down,
+   translated and watched by your alerts, like any other station.
+
+Choose another band on the dial to read what it is and find what's on it there
+([RADIO.md](RADIO.md#finding-stations)). On a band whose channels talk now and then, such as
+walkie-talkies or the 2 m amateur band, **Watch this band** writes down whatever is said on any
+of its channels and lists it under **Caught here**
+([RADIO.md](RADIO.md#catching-radio-that-only-talks-now-and-then)).
 
 One dongle hears a window about 2 MHz wide, so it can carry two to five FM stations that sit
 close together. For stations spread across the band, use more dongles
@@ -364,7 +485,7 @@ safe to run while Wavescribe is running.
 | The page doesn't open | Is the Terminal window still running Wavescribe? Open <http://localhost:8765> by hand. `uv run wavescribe doctor` says whether another program holds the port; if so, start it with another, e.g. `--port 8780`. |
 | The background service doesn't run | `uv run wavescribe service status` shows its last exit, and `data/logs/service.log` says why it stopped. Fix that (`uv run wavescribe doctor` helps), then `uv run wavescribe service install` again. |
 | A station plays without text and says it's waiting for a model | Download it under Settings → **Languages and models**; the text starts when it finishes. |
-| No sound | Press **▶** beside the station, and check the Mac's volume. *Channel quiet* on a radio channel means nobody is transmitting right now. |
+| No sound | Press **Start** beside the station, and check the Mac's volume. *Channel quiet* on a radio channel means nobody is transmitting right now. |
 | Nonsense text, or the wrong language | Check the station's language under Settings → **Stations**. Some songs still get through the music filter; heavy accents, phone-ins and weak signals transcribe worse. |
 | The dongle isn't found | Allow it in System Settings → Privacy & Security → *Allow accessories to connect*, then unplug it and plug it in again. `uv run wavescribe doctor` lists the dongles macOS sees, with their serials, and says whether each receiver in your settings is plugged in. |
 | The dongle is found but busy | Only one program can use a dongle at a time. Close other radio programs (GQRX, SDR++), and stop any `rtl_fm` or `rtl_power` left running. |

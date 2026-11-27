@@ -1,8 +1,8 @@
 // Phones: the station list with the last thing each station said, Start on the ones that are off,
 // and Edit list to choose which stations this device shows.
 import { useState } from "react";
-import { langNameEn, pick, shownLang } from "../lib/lang";
-import { S, post, running } from "../lib/live";
+import { pick, shownLang } from "../lib/lang";
+import { S, post, running, startThere } from "../lib/live";
 import { P, visible } from "../lib/prefs";
 import { go, setCols } from "../lib/router";
 import { noText, stateOf } from "../lib/station";
@@ -11,7 +11,7 @@ import type { Station } from "../lib/types";
 import { Icon } from "../components/Icon";
 import { Button, Check, Lamp, LinkButton, cx } from "../components/ui";
 import { AlertList, recentAlerts } from "./Alerts";
-import { lastTextAgo } from "./Column";
+import { lastTextAgo, spoken } from "./Column";
 import { held, hold, letGo } from "./held";
 import { NoneRunning, showHere } from "./Rack";
 import { T } from "./strings";
@@ -76,6 +76,8 @@ function Row({ st }: { st: Station }) {
   const last = (S.utts[st.id] || []).slice(-2).map((u) => pick(u, st, shown)).filter(([, , s]) => s !== "pending");
   const speech = on && !stale && state.lamp === "speech";
   const ago = on && !speech ? lastTextAgo(st.id) : null;
+  // Out of reach, on this machine: Start opens it, where the move is pressed (as on the rail).
+  const there = S.manage && !st.disabled && !!st.out_of_reach && !!st.device && st.reach_center_mhz != null;
   return (
     <li className="phone-item">
       <button type="button" className={cx("phone-row", !on && "is-off")} onClick={() => setCols([st.id])}>
@@ -87,8 +89,8 @@ function Row({ st }: { st: Station }) {
           )}
         </span>
         <span className="phone-sub">
-          {langNameEn(st.language)}
-          {on && !stale && state.why ? ` · ${state.why}` : !on && noText(st) ? ` · ${T.noText}` : ""}
+          {spoken(st)}
+          {on && !stale && state.why ? ` · ${state.why}` : !on && !st.disabled && st.out_of_reach ? ` · ${T.outOfReach}` : !on && !st.available ? ` · ${T.unavailable}` : !on && noText(st) ? ` · ${T.noText}` : ""}
           {ago ? ` · ${T.lastText(ago)}` : ""}
         </span>
         {on && last.length > 0 && (
@@ -97,9 +99,13 @@ function Row({ st }: { st: Station }) {
           </span>
         )}
       </button>
-      {!on && S.canControl && st.available && !st.disabled && (
+      {!on && ((S.canControl && st.available && !st.disabled) || there) && (
         <Button size="sm" variant="ghost" icon="power" className="phone-start" disabled={!S.status?.ready}
-                onClick={(e) => { hold(st.id, e); post(`/api/stations/${st.id}/start`); }} aria-label={T.startStation(st.name)}>
+                onClick={(e) => {
+                  hold(st.id, e);
+                  if (!there) post(`/api/stations/${st.id}/start`);
+                  else { startThere(st.id); setCols([st.id]); }
+                }} aria-label={T.startStation(st.name)}>
           {T.start}
         </Button>
       )}

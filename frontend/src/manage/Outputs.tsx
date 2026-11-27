@@ -4,7 +4,7 @@ import { hms } from "../lib/time";
 import {
   ActButton, Advanced, Button, Check, ChoiceChips, ConfirmButton, Field, Input, LangChips, Section, Segmented, Select, Table, Tag, act, toast,
 } from "../components/ui";
-import { type Any, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useEvery, useLoad } from "./api";
+import { type Any, ApiError, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useEvery, useLoad } from "./api";
 
 const SECRET_HEADER = /auth|token|key|secret|cookie|password/i; // values shown as dots
 
@@ -16,14 +16,14 @@ export function Outputs() {
   useEvery(5000, reload);
   const [editing, setEditing] = useState<Any | null>(null);
   const [log, setLog] = useState<"failed" | "all">("failed");
-  if (!v) return <p className="m-loading">{error ? `Couldn't load the outputs: ${error}` : "Loading…"}</p>;
+  if (!v) return <p className="m-loading">{error ? `Couldn't load the connections: ${error}` : "Loading…"}</p>;
   const rows: Any[] = log === "all" ? v.deliveries : v.deliveries.filter((d: Any) => !d.ok);
   return (
     <>
       <Section id="out-h" title="Webhooks and live pushes"
                description="Send alerts, and optionally every utterance, to other programs: Home Assistant, Node-RED, n8n, a chat bot, ntfy, or a central Wavescribe. Text and metadata only; audio stays here."
                actions={!editing && <>
-                 <Button variant="primary" icon="plus" onClick={() => setEditing({})}>New output</Button>
+                 <Button variant="primary" icon="plus" onClick={() => setEditing({})}>New connection</Button>
                  <Button icon="send" onClick={() => setEditing({ events: ["utterance", "alert"], batch_s: 5, name: "central", url: "http://central:8765/feed/v1/ingest", headers: { Authorization: "" } })}>
                    Push to a central Wavescribe
                  </Button>
@@ -34,18 +34,18 @@ export function Outputs() {
             {v.outputs.map((o: Any) => <OutputRow key={o.id} o={o} onEdit={() => setEditing(o)} reload={reload} />)}
           </ul>
         ) : !editing && (
-          <p className="m-empty">No outputs yet. Alerts still show on the page and as notifications on this machine; an output also sends them somewhere else.</p>
+          <p className="m-empty">No connections yet. Alerts still show on the page and as notifications on this machine; a connection also sends them somewhere else.</p>
         )}
       </Section>
       <Section id="out-log" title="Delivery log"
                actions={<Segmented label="Which deliveries" value={log} onChange={setLog}
                                    options={[{ value: "failed", label: "Failures" }, { value: "all", label: "All" }]} />}>
         <Table caption="Deliveries" empty={log === "failed" ? "No failed deliveries." : "Nothing delivered yet."}
-               cols={[{ label: "Time" }, { label: "Output" }, { label: "Event" }, { label: "Result" }, { label: "Tries", num: true }, { label: "ms", num: true }, { label: "Error" }]}>
+               cols={[{ label: "Time" }, { label: "Connection" }, { label: "Event" }, { label: "Result" }, { label: "Tries", num: true }, { label: "ms", num: true }, { label: "Error" }]}>
           {rows.map((d) => (
             <tr key={d.id}>
               <td className="num">{hms(d.t)}</td>
-              <td>{d.output_id || d.output}</td>
+              <td>{v.outputs.find((o: Any) => o.id === d.output_id)?.name || d.output_id || d.output}</td>
               <td>{d.event}{d.ref ? ` ${d.ref}` : ""}</td>
               <td>{d.ok ? <Tag tone="good">{d.status ?? "ok"}</Tag> : <Tag tone="warn">{d.status ?? "failed"}</Tag>}</td>
               <td className="num">{d.attempts}</td>
@@ -66,6 +66,7 @@ function OutputRow({ o, onEdit, reload }: { o: Any; onEdit: () => void; reload: 
       <div className="m-item-head">
         <strong>{o.name || o.id}</strong>
         {o.enabled ? <Tag tone="good">on</Tag> : <Tag tone="muted">off</Tag>}
+        {o.enabled && st.waiting && <Tag tone="warn">waiting</Tag>}
         <Tag>{o.events.join(" + ")}</Tag>
         <Tag>{o.format}</Tag>
         {o.secret && <Tag>signed</Tag>}
@@ -87,6 +88,9 @@ function OutputRow({ o, onEdit, reload }: { o: Any; onEdit: () => void; reload: 
         {st.sent ?? 0} sent · {st.failed ?? 0} failed · {st.dropped ?? 0} dropped · {st.queued ?? 0} queued
         {st.last_error && <span className="is-trouble"> · last error: {st.last_error}</span>}
       </p>
+      {o.enabled && st.waiting && (
+        <p className="m-item-sub">The other end doesn't answer: events wait for it and go once it is back, the oldest lines dropped first if too many pile up.</p>
+      )}
     </li>
   );
 }
@@ -106,6 +110,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
   const [dropSecret, setDropSecret] = useState(false);
   const [enabled, setEnabled] = useState(o.enabled ?? true);
   const [headers, setHeaders] = useState<[string, string][]>(Object.entries(o.headers || {}) as [string, string][]);
+  const [why, setWhy] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, []);
   const save = async () => {
@@ -115,13 +120,22 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
       secret: dropSecret ? "" : secret || (o.secret ? true : ""),
     };
     if (!raw.id) delete raw.id;
-    await post("/outputs", raw);
+    try {
+      await post("/outputs", raw);
+    } catch (e) {
+      // The server's reason (a name already in use, a URL it can't send to) stays beside the form.
+      if (!(e instanceof ApiError)) throw e;
+      setWhy(e.message.replace(/^./, (c) => c.toUpperCase()));
+      return;
+    }
+    setWhy(null);
+    toast("Connection saved");
     await onDone();
   };
   return (
     <div ref={box} className="m-panel">
       <div className="m-panel-head">
-        <h4>{o.id ? `Output ${o.name || o.id}` : "New output"}</h4>
+        <h4>{o.id ? `Connection ${o.name || o.id}` : "New connection"}</h4>
         <ButtonClose onClick={onCancel} />
       </div>
       <div className="m-form">
@@ -136,7 +150,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
         <div className="m-form">
             {v.rules.length > 0 && (
               <Field label="Only these rules" hint="None selected: every rule." wide>
-                <ChoiceChips label="Rules" options={v.rules.map((r: Any) => r.id)} value={rules} onChange={setRules} />
+                <ChoiceChips label="Rules" options={v.rules.map((r: Any) => [r.id, r.id.replace(/[-_]+/g, " ").replace(/^./, (c: string) => c.toUpperCase())] as [string, string])} value={rules} onChange={setRules} />
               </Field>
             )}
             <Field label="Only these stations" hint="None selected: every station." wide>
@@ -148,7 +162,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
             <Field id="o-fmt" label="Format" hint="Plain text suits chat bots and ntfy.">
               <Select id="o-fmt" value={fmt} onChange={(e) => setFmt(e.target.value)} options={[["json", "JSON events"], ["text", "Plain text"], ["cap", "CAP 1.2 XML (alerts)"]]} />
             </Field>
-            <Field id="o-batch" label="Send utterances every (s)" hint="0 sends each one as it comes; alerts always go at once.">
+            <Field id="o-batch" label="Send utterances every (s)" hint="0 sends each one as it comes. Alerts don't wait for this: one goes once its translations are ready, about 12 s, and later mentions of the same incident fold into it.">
               <Input id="o-batch" type="number" min={0} max={3600} value={batch} onChange={(e) => setBatch(e.target.value)} className="input-short" />
             </Field>
             <Field id="o-ctx" label="Context before an alert" hint="Utterances before the alert's, from the same station.">
@@ -174,10 +188,11 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
         </div>
       </Advanced>
       <div className="m-actions">
-        <ActButton variant="primary" disabled={!url.trim()} run={save} done="Output saved">Save output</ActButton>
+        <ActButton variant="primary" disabled={!url.trim()} run={save}>Save connection</ActButton>
         <Check checked={enabled} onChange={setEnabled}>On</Check>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
+      {why && <p className="m-trouble" role="alert">{why}</p>}
     </div>
   );
 }

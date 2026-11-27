@@ -10,7 +10,8 @@ Version 1 shapes (docs/FEED.md is the reference):
     alert      {type, id, node, rule, kind, severity, status, time, first_at, last_at, mentions,
                 terms[], reason?, station{…}, stations[{…}], language, text, translations{…},
                 context[{id, time, station, text, translations}], segment_id, audio_url?,
-                cap_url?}
+                cap_url?, change?}  change (live events and pushes): new, escalated,
+                reminder or ended when it was announced; update for anything else
     batch      {type: "batch", node, events[…]}
 """
 
@@ -19,10 +20,60 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import re
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from wavescribe.asr.language import AUTO
+
 FEED_VERSION = 1
+# A live feed's event id is a resume point: "<low>" or "<low>,<id>,<id>…". Every utterance up to
+# segment id ``low`` that the stream may send was sent (or never will be), and the ids after it
+# were sent too: they finished before an older one still waiting for its translation. At most
+# this many follow; past it, a resume sends some again (docs/FEED.md, "Resuming").
+MAX_AHEAD = 64
+_RESUME = re.compile(rf"[0-9]{{1,18}}(?:,[0-9]{{1,18}}){{0,{MAX_AHEAD}}}")
+
+
+def resume_point(text: str | None) -> tuple[int, frozenset[int]] | None:
+    """A feed event id as a client sends it back (``Last-Event-ID``, ``since_id``): the low-water
+    mark and the ids above it the client has. A plain segment id is one with nothing above it.
+    None for anything else, which a client must never send back: a header the HTTP client
+    refuses would fail every reconnect."""
+    if not text or not _RESUME.fullmatch(text):
+        return None
+    low, *have = (int(part) for part in text.split(","))
+    return low, frozenset(i for i in have if i > low)
+
+
+def resume_id(low: int, have: Iterable[int]) -> str:
+    """The event id for a resume point (``resume_point`` reads it back)."""
+    return ",".join(str(i) for i in (low, *sorted(have)))
+
+
+class Seen:
+    """The utterance events a feed client took lately, by their own ``id`` and text: a resume
+    can send a few again (docs/FEED.md, "Resuming"), and those are skipped. Remembers at most
+    ``size``."""
+
+    def __init__(self, size: int = 4096) -> None:
+        self.size = size
+        self._keys: OrderedDict[tuple[int, int], None] = OrderedDict()
+
+    def first(self, ev: Mapping[str, Any]) -> bool:
+        """Whether this event wasn't taken before; from now on it was. One without a segment
+        id (a sender with no store) can't be told apart, and always counts as new."""
+        seg = ev.get("id")
+        if type(seg) is not int:
+            return True
+        key = (seg, hash(ev.get("text")))
+        if key in self._keys:
+            return False
+        self._keys[key] = None
+        if len(self._keys) > self.size:
+            self._keys.popitem(last=False)
+        return True
 
 
 def iso(epoch: float) -> str:
@@ -72,7 +123,9 @@ def station_ref(sid: str, stations: Mapping[str, Any]) -> dict[str, Any]:
     s = stations.get(sid)
     if s is None:
         return {"id": sid, "name": sid, "language": None}
-    return {"id": s.id, "name": s.name, "language": s.language, "privacy": s.privacy}
+    # A watch's language is "auto": each of its utterances carries the one it was heard in.
+    language = None if s.language == AUTO else s.language
+    return {"id": s.id, "name": s.name, "language": language, "privacy": s.privacy}
 
 
 def _langs(translations: Mapping[str, str], languages: Iterable[str]) -> dict[str, str]:
@@ -88,15 +141,18 @@ def utterance_event(
     node: Mapping[str, Any],
     *,
     languages: Iterable[str] = (),
+    via: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """An utterance (the page's payload shape, live or stored) as a feed event."""
+    """An utterance (the page's payload shape, live or stored) as a feed event. ``via``: the
+    ids of the machines a line from another machine passed through before this one, the one
+    that heard it first; this machine's id is the node's (``node.id``)."""
     base = node.get("url")
     seg = u.get("id")
     out: dict[str, Any] = {
         "type": "utterance",
         "version": FEED_VERSION,
         "id": seg,
-        "node": {"name": node.get("name"), "url": base},
+        "node": _sender(node),
         "station": station_ref(u["station"], stations),
         "time": iso(u["t_start"]),
         "t_start": u["t_start"],
@@ -109,6 +165,19 @@ def utterance_event(
     }
     if base and seg is not None and u.get("audio"):
         out["audio_url"] = f"{base}/api/segments/{seg}/audio.wav"
+    if via := list(via):
+        out["via"] = via
+    return out
+
+
+NODE_ID = re.compile(r"[0-9a-f]{12}")  # a machine's id in events (``App.node_id``)
+
+
+def _sender(node: Mapping[str, Any]) -> dict[str, Any]:
+    """The machine an event comes from: its name, URL and, when it has one, its id."""
+    out = {"name": node.get("name"), "url": node.get("url")}
+    if node.get("id"):
+        out["id"] = node["id"]
     return out
 
 
@@ -132,7 +201,7 @@ def alert_event(
         "type": "alert",
         "version": FEED_VERSION,
         "id": alert.get("id"),
-        "node": {"name": node.get("name"), "url": base},
+        "node": _sender(node),
         "rule": alert.get("rule"),
         "kind": alert.get("kind", "keyword"),
         "severity": alert.get("severity"),
@@ -166,6 +235,8 @@ def alert_event(
         out["audio_url"] = f"{base}/api/segments/{seg}/audio.wav"
     if base and alert.get("id") is not None:
         out["cap_url"] = f"{base}/api/alerts/{alert['id']}.cap"
+    if "change" in alert:  # live events say what changed; stored rows don't
+        out["change"] = alert["change"]
     return out
 
 
@@ -177,6 +248,8 @@ def as_text(ev: Mapping[str, Any], languages: Iterable[str] = ()) -> str:
     station = (ev.get("station") or {}).get("name") or "?"
     if ev["type"] == "alert":
         head = f"[{str(ev.get('severity', '')).upper()}] {ev.get('rule')} · {station}"
+        head += {"escalated": " (more serious now)", "reminder": " (still being mentioned)",
+                 "ended": " (over)"}.get(ev.get("change") or "", "")  # fmt: skip
         body = shown or ev.get("text", "")
         if shown and ev.get("text"):
             body += f"\n({ev['text']})"

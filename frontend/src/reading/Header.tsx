@@ -2,6 +2,8 @@
 // search or ask, the connection, what's playing, display settings and the gear for Settings.
 import { useEffect, useRef, useState } from "react";
 import { A, stopAudio } from "../lib/audio";
+import { wanted } from "../lib/auth";
+import { headerLag } from "../lib/behind";
 import { S } from "../lib/live";
 import { type Area, go, isReading, parse, useHash } from "../lib/router";
 import { useTopics } from "../lib/store";
@@ -17,7 +19,9 @@ import { T } from "./strings";
 let lastRead = "#/";
 
 export function Header({ area }: { area: Area | null }) {
-  useTopics("state", "conn", "narrow");
+  useTopics("state", "conn", "narrow", "auth");
+  // On the read token screen there is no connection or alert to speak of yet.
+  const gated = !!wanted();
   // Only a reading view is remembered: until the page knows it is on the Wavescribe machine,
   // Listen, Find and Settings show the reading view too, and Read must not lead back to them.
   if (!area && isReading(location.hash)) lastRead = location.hash || "#/";
@@ -37,9 +41,9 @@ export function Header({ area }: { area: Area | null }) {
       )}
       {!area && S.hasStore && <CommandField />}
       <span className="hdr-end">
-        <Conn />
+        {!gated && <Conn />}
         <NowPlaying />
-        {!area && !V.narrow && <AlertsToggle />}
+        {!area && !V.narrow && !gated && <AlertsToggle />}
         {!area && <DisplayButton />}
         {S.manage && (
           <a className={cx("btn btn-ghost btn-md btn-icon hdr-gear", area === "settings" && "is-on")} href="#/settings"
@@ -53,21 +57,35 @@ export function Header({ area }: { area: Area | null }) {
 }
 
 function Conn() {
-  useTopics("conn", "state");
-  const label = S.conn === "live" ? T.connected : S.conn === "connecting" ? T.connecting : T.reconnecting;
-  const title = S.conn === "live" ? "Receiving live text from this Wavescribe" : undefined;
+  useTopics("conn", "state", "status");
+  // "Live" only once this tab has its stations, and while the machine keeps up: text that arrives
+  // minutes late isn't live.
+  const conn = S.conn === "live" && !S.loaded ? "connecting" : S.conn;
+  const lag = conn === "live" ? headerLag(S.status) : null;
+  const behind = !!lag?.behind;
+  const label = conn === "live" ? (behind ? T.behindBy(lag.minutes) : T.connected)
+    : conn === "connecting" ? T.connecting : conn === "blocked" ? T.cantConnect : T.reconnecting;
+  const title = conn === "live" && !behind ? "Receiving live text from this Wavescribe" : undefined;
+  const tip = behind ? [T.behindWhat(lag.minutes), S.status?.load?.reason, T.behindDo].filter(Boolean) : null;
   const body = (
     <>
       <span className="conn-dot" aria-hidden="true" />
       <span className="conn-label">{label}</span>
     </>
   );
+  const described = tip ? { "aria-describedby": "conn-tip" } : {};
   // On the Wavescribe machine the lamp opens Health, where each part says how it is doing.
   return (
-    <span className={cx("conn", `conn-${S.conn}`)} role="status">
+    <span className={cx("conn", `conn-${behind ? "behind" : conn}`)} role="status">
       {S.manage
-        ? <a className="conn-link" href="#/settings/health" title={`${title ? `${title}. ` : ""}${T.healthHint}`} aria-label={`${label}. ${T.healthHint}`}>{body}</a>
-        : <span className="conn-link" title={title}>{body}</span>}
+        ? <a className="conn-link" href="#/settings/health" {...described} title={tip ? undefined : `${title ? `${title}. ` : ""}${T.healthHint}`}
+             aria-label={`${label}. ${T.healthHint}`}>{body}</a>
+        : <span className="conn-link" title={title} tabIndex={tip ? 0 : undefined} {...described}>{body}</span>}
+      {tip && (
+        <span className="pop conn-tip" id="conn-tip" role="tooltip">
+          {tip.map((line) => <span key={line}>{line}</span>)}
+        </span>
+      )}
     </span>
   );
 }

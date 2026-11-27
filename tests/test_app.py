@@ -169,6 +169,10 @@ def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_pat
 
     status, err = node.call("POST", "/api/manage/stations/a", {"language": "nonsense!"})
     assert status == 400 and "BCP-47" in err["error"]
+    for taken in ({"name": "RÁDIO NOVA"}, {"name": "rádio nova", "stream": "http://x.test/2"}):
+        path = "/api/manage/stations" + ("" if "stream" in taken else "/a")
+        status, err = node.call("POST", path, {"language": "es-ES", **taken})
+        assert status == 400 and "there is already a station called" in err["error"]
     status, err = node.call("DELETE", "/api/manage/stations/a")
     assert status == 400 and "stations.toml" in err["error"]
     status, _ = node.call("DELETE", "/api/manage/stations/radio-nova")
@@ -178,6 +182,36 @@ def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_pat
     assert node.call("GET", "/api/manage/stations")[0] == 200
     status, _ = node.call("POST", "/api/manage/stations/a", {"priority": 1}, {"X-Wavescribe": ""})
     assert status == 403
+
+
+def test_only_stations_that_differ_from_the_file_are_marked_changed_here(tmp_path: Path) -> None:
+    # Seen in testing: a translation language added to every station from the page, then
+    # removed, left every station marked "changed here" although each was back to the file.
+    app = make_app(tmp_path)
+    marked = lambda: {v["id"]: v["overridden"] for v in app.stations_view()}  # noqa: E731
+    try:
+        for sid in ("a", "b"):  # what the page's Languages section sends to add one
+            app.update_station(sid, {"translate_to": ["en", "fr"]})
+        assert marked() == {"a": ["translate_to"], "b": ["translate_to"]}
+        app.update_station("a", {"translate_to": ["en"]})  # and to remove it
+        assert marked() == {"a": [], "b": ["translate_to"]}
+        assert app.settings.get("overrides") == {"b": {"translate_to": ["en", "fr"]}}
+        # A station's form sends every field; only those that differ from the file are kept.
+        view = app.update_station("a", {"name": "Rádio A", "language": "pt-PT", "priority": 2,
+                                        "translate_to": ["en"], "asr_model": None})  # fmt: skip
+        assert view["overridden"] == ["priority"]
+        assert app.settings.get("overrides")["a"] == {"priority": 2}
+        # Refused changes are still refused, not dropped as "the same as the file".
+        with pytest.raises(ChangeError, match="BCP-47"):
+            app.update_station("a", {"language": "nonsense!"})
+        # One saved before (or a file edited to say the same): it makes no difference, so it
+        # isn't shown as a change.
+        app.settings.update(lambda d: d["overrides"].update(b={"translate_to": ["en"]}))
+        app._reload()
+        assert marked()["b"] == []
+    finally:
+        app.pipeline.stop()
+        app.store.close()
 
 
 def test_status_retention_and_node(node: Running) -> None:
@@ -190,7 +224,7 @@ def test_status_retention_and_node(node: Running) -> None:
     assert node.call("POST", "/api/manage/retention", {"text_days": -1})[0] == 400
     named = {"name": "kitchen", "public_url": "http://mac.local:9"}
     status, n = node.call("POST", "/api/manage/node", named)
-    assert n == {"name": "kitchen", "url": "http://mac.local:9"}
+    assert n == {"name": "kitchen", "url": "http://mac.local:9", "id": node.app.node_id()}
 
 
 def test_rules_from_the_page(node: Running) -> None:
@@ -261,6 +295,7 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
         wait_for(lambda: rec.requests)
         body = rec.json(0)
         assert body["type"] == "alert" and body["station"]["id"] == "a"
+        assert body["change"] == "new" and alert["change"] in ("new", "update")
         assert (
             body["text"] == "Corte de água amanhã"
             and "X-Wavescribe-Signature" in rec.requests[0][2]
@@ -681,7 +716,11 @@ def test_security_headers_and_requests_through_a_proxy(tmp_path: Path) -> None:
         # A proxy on this machine forwards other machines' requests.
         fwd = {"X-Forwarded-For": "203.0.113.5"}
         assert node.call("GET", "/api/manage/status", headers=fwd)[0] == 403
-        assert node.call("GET", "/api/state", headers={"Via": "1.1 p"})[1]["can_control"] is False
+        # It reads what was said only with a read token, as with --behind-proxy.
+        assert node.call("GET", "/api/state", headers={"Via": "1.1 p"})[0] == 401
+        token = node.app.create_token("viewer", ["read"])["token"]
+        via = {"Via": "1.1 p", "Authorization": f"Bearer {token}"}
+        assert node.call("GET", "/api/state", headers=via)[1]["can_control"] is False
         node.server.behind_proxy = True  # serve --behind-proxy: every request
         assert node.call("GET", "/api/manage/status")[0] == 403
         assert node.call("GET", "/feed/v1/stations")[0] in (401, 403)  # no token made yet
@@ -1036,7 +1075,7 @@ def test_the_page_offers_the_control_centre_only_to_this_machine(
 def test_dongles_are_added_and_removed_from_the_page(node: Running) -> None:
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 95.0, "gain_db": 20}
     status, dev = node.call("POST", "/api/manage/receivers", dongle)
-    assert status == 200 and dev["origin"] == "page" and dev["span_mhz"] == [93.92, 96.08]
+    assert status == 200 and dev["origin"] == "page" and dev["span_mhz"] == [93.8, 96.2]
     assert node.call("POST", "/api/manage/receivers", {"id": "y", "serial": "1"})[0] == 400
     for bad in ({"serial": "00000001", "center_mhz": 98, "gain_db": 30}, {**dongle, "id": "z "}):
         assert node.call("POST", "/api/manage/receivers", bad)[0] == 400  # nothing half-saved
@@ -1126,3 +1165,101 @@ def test_a_station_a_stricter_region_switched_off_says_why(tmp_path: Path) -> No
     assert view()["reason"].startswith("switched off until you confirm")
     settings.update(lambda d: d.setdefault("overrides", {}).update(repeater={"disabled": True}))
     assert view()["reason"] == "switched off on the page"  # and the page switched it off too
+
+
+def test_a_new_output_with_a_name_in_use_is_refused_and_the_old_one_kept(tmp_path: Path) -> None:
+    app = make_app(tmp_path)
+    first = app.save_output({"name": "Home hub", "url": "http://hub.test/in",
+                             "headers": {"Authorization": "Bearer abc"}})  # fmt: skip
+    assert first["id"] == "home-hub"
+    with pytest.raises(ChangeError, match="already an output called 'Home hub'"):
+        app.save_output({"name": "Home hub", "url": "http://other.test/in"})
+    kept = app.settings.get("output")
+    assert len(kept) == 1 and kept[0]["url"] == "http://hub.test/in"
+    assert kept[0]["headers"] == {"Authorization": "Bearer abc"}
+    # Editing it, by its id, still works, and a masked header keeps its value.
+    app.save_output({"id": "home-hub", "name": "Home hub", "url": "http://hub.test/v2",
+                     "headers": {"Authorization": "•••"}})  # fmt: skip
+    assert app.settings.get("output")[0]["headers"] == {"Authorization": "Bearer abc"}
+    assert app.settings.get("output")[0]["url"] == "http://hub.test/v2"
+
+
+@pytest.mark.parametrize("batch_s", [0, 5])
+def test_a_test_push_is_answered_and_leaves_no_station_behind(central: App, batch_s: int) -> None:
+    from tests.test_outputs import Recorder, outputs
+
+    rec = Recorder()
+    outs = outputs([{"id": "central", "url": "http://central.test/feed/v1/ingest",
+                     "events": ["utterance"], "batch_s": batch_s}], rec)  # fmt: skip
+    assert outs.test(outs.configs()[0])["ok"]
+    sample = rec.json()
+    before = {s.id for s in central.config.stations}
+    assert central.ingest(sample) == {"accepted": 0, "rejected": 0, "test": 1}
+    assert {s.id for s in central.config.stations} == before
+    assert not central.settings.get("station") and central.store.last_id() == 0
+    # It is checked as a real one would be, so the button still finds what is wrong.
+    bad = {**(sample["events"][0] if batch_s else sample), "t_start": "yesterday"}
+    assert central.ingest(bad) == {"accepted": 0, "rejected": 1, "test": 0}
+    outs.close()
+
+
+def test_two_machines_that_push_to_each_other_never_echo(tmp_path: Path) -> None:
+    a, b = Running(make_app(tmp_path, "a")), Running(make_app(tmp_path, "b"))
+    try:
+        for here, there in ((a, b), (b, a)):  # each pushes every utterance to the other
+            _, tok = there.call("POST", "/api/manage/tokens", {"label": "x", "scopes": ["push"]})
+            status, _ = here.call("POST", "/api/manage/outputs", {
+                "name": "other", "url": f"{there.url}/feed/v1/ingest", "events": ["utterance"],
+                "headers": {"Authorization": f"Bearer {tok['token']}"},
+            })  # fmt: skip
+            assert status == 200
+        a.call("POST", "/api/manage/stations/a/start")
+        wait_for(lambda: b.app.store.recent("a-a"))  # a's line, pushed to b
+        # b pushed it on to a, who answered: it passed through a before, so a refuses it.
+        wait_for(lambda: b.app.outputs.status()["other"]["sent"] >= 1)
+        assert not [s.id for s in a.app.config.stations if s.remote]
+        assert {s.id for s in b.app.config.stations if s.remote} == {"a-a"}
+        event = a.app.outputs.recent("other")[0]
+        assert event["ok"]
+    finally:
+        a.close()
+        b.close()
+
+
+def test_a_line_that_passed_through_here_or_too_many_machines_is_refused(central: App) -> None:
+    me = central.node()["id"]
+    assert central.node_id() == me and len(me) == 12  # made once, kept in ui.toml
+    echo = heard("tsf", via=["f00dfeed0001", me])
+    assert push(central, [echo]) == {"accepted": 0, "rejected": 1}
+    far = [f"{i:012x}" for i in range(9)]
+    assert push(central, [heard("tsf", via=far)]) == {"accepted": 0, "rejected": 1}
+    assert push(central, [heard("tsf", via=far[:3])]) == {"accepted": 1, "rejected": 0}
+    # What it passes on says where the line has been: the sender's chain, then the sender.
+    north = {"name": "north", "id": "0000000000aa"}
+    central.ingest({"type": "batch", "node": north,
+                    "events": [heard("tsf", via=far[:3], node=north)]})  # fmt: skip
+    assert central.via("north-tsf") == [*far[:3], "0000000000aa"]
+    assert central.via("a") == []  # its own stations: the event's node says it
+
+
+def test_on_the_lan_what_is_sent_never_names_the_machine_by_its_hostname(
+    central: App, monkeypatch
+) -> None:
+    import socket
+
+    from wavescribe.web import server
+
+    monkeypatch.setattr(socket, "gethostname", lambda: "jane-does-macbook")
+    found = ["http://jane-does-macbook.local:8765/", "http://192.168.1.20:8765/"]
+    monkeypatch.setattr(server, "lan_urls", lambda port: list(found))
+    central.host, central.port = "0.0.0.0", 8765  # serve --lan
+    assert central.node()["url"] == "http://192.168.1.20:8765"
+    assert central.node()["name"] == "wavescribe" or "jane" not in central.node()["name"]
+    found[1:] = []  # no address found: no links rather than the hostname
+    central._lan_url_at = 0.0
+    assert central.node()["url"] is None
+    central.set_node(None, "https://radio.example.org")  # one the user set is used as it is
+    assert central.node()["url"] == "https://radio.example.org"
+    central.host = "127.0.0.1"
+    central.set_node(None, None)
+    assert central.node()["url"] == "http://localhost:8765"

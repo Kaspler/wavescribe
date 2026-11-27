@@ -17,6 +17,37 @@ def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert "usage: wavescribe" in capsys.readouterr().out
 
 
+def test_every_command_and_option_says_what_it_is_for() -> None:
+    import argparse
+
+    from wavescribe.cli import build_parser
+
+    missing = []
+
+    def walk(parser: argparse.ArgumentParser, path: str) -> None:
+        if not parser.description:
+            missing.append(path)
+        for a in parser._actions:
+            if isinstance(a, argparse._SubParsersAction):
+                for name, child in a.choices.items():
+                    walk(child, f"{path} {name}")
+            elif not a.help:
+                missing.append(f"{path} {'/'.join(a.option_strings) or a.dest}")
+
+    walk(build_parser(), "wavescribe")
+    assert missing == []
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "ten"])
+def test_a_limit_below_one_is_refused(limit: str, capsys: pytest.CaptureFixture[str]) -> None:
+    for command in (["search", "water"], ["alerts", "list"]):
+        with pytest.raises(SystemExit) as exc:
+            main([*command, "--limit", limit])
+        assert exc.value.code == 2
+        err = capsys.readouterr().err
+        assert f"argument --limit: give a whole number from 1 up, not '{limit}'" in err
+
+
 def test_signals_stop_the_process_even_when_sigint_was_inherited_ignored() -> None:
     import signal
     import subprocess
@@ -60,8 +91,12 @@ def test_listen_explains_stations_it_cannot_transcribe(tmp_path, monkeypatch, ca
         'remote = "http://attic.local:8765"\nremote_station = "antena1"\n'
         '[[station]]\nid = "music"\nlanguage = "pt-PT"\n'
         'stream = "https://example.org/a.mp3"\ntranscribe = false\n'
+        '[[device]]\nid = "a"\nserial = "00000001"\ncenter_mhz = 100.0\ngain_db = 30\n'
+        '[[station]]\nid = "ham"\nlanguage = "en"\ndevice = "a"\nmhz = 145.5\nmode = "nfm"\n'
     )
-    for station, why in (("far", "another Wavescribe"), ("music", "transcribe = false")):
+    cases = (("far", "another Wavescribe"), ("music", "transcribe = false"),
+             ("ham", "doesn't hear"))  # fmt: skip
+    for station, why in cases:
         assert main(["listen", station, "--config", str(stations), "--no-store"]) == 1
         err = capsys.readouterr().err
         assert err.startswith(f"wavescribe: station '{station}'") and why in err
@@ -109,7 +144,7 @@ def test_radio_rds_starts_rtl_sdr_with_the_receivers_settings(
 @pytest.mark.parametrize(
     ("trouble", "message"),
     [
-        ("FAKE_RTL_BUSY", "dongle 00001234 is busy: another program has it open"),
+        ("FAKE_RTL_BUSY", "receiver A is busy: another program has it open"),
         ("FAKE_RTL_MISSING", "rtl_sdr gave no samples: No matching devices found."),
         ("PATH", "rtl_sdr isn't installed"),
     ],
@@ -119,6 +154,7 @@ def test_radio_rds_says_why_it_heard_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     monkeypatch.setenv(trouble, str(tmp_path))  # as PATH: a folder with no rtl_sdr in it
+    monkeypatch.setattr("wavescribe.radio.holders.held_elsewhere", dict)  # nothing it can tell
     assert main(["radio", "rds", *receiver[0]]) == 1
     err = capsys.readouterr().err
     assert message in err and "groups" not in err

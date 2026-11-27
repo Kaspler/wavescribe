@@ -4,20 +4,24 @@ handler refuses other addresses before a request gets here, and changes need the
 ``X-Wavescribe`` header, which another website's form can't send.
 
 Each route is (method, pattern) -> handler(app, match, query, body) -> JSON-able. A
-``ChangeError`` or ``AdminError`` becomes a 400 with its message for the page to show.
+``ChangeError`` or ``AdminError`` becomes a 400 with its message for the page to show, and the
+``code`` of a technical refusal beside it (wavescribe/refusal.py), so the page needn't judge from
+the words.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from wavescribe import admin
+from wavescribe import admin, refusal
 from wavescribe.admin import AdminError
-from wavescribe.app import ChangeError
+from wavescribe.app import ChangeError, NotFound
 from wavescribe.config import ConfigError
+from wavescribe.radio import stills
 from wavescribe.radio.service import RadioError
 from wavescribe.registry import ModelError
 
@@ -47,10 +51,12 @@ def dispatch(app: App, method: str, path: str, query: dict[str, str], body: Any)
             continue
         try:
             return 200, fn(app, found, query, body)
+        except NotFound as e:
+            return 404, {"error": str(e), **refusal.fields(e)}
         except RadioError as e:  # carries what the page needs to ask (acknowledge, retune)
             return 400, {"error": str(e), "code": e.code, **e.extra}
         except (ChangeError, AdminError, ConfigError, ModelError) as e:
-            return 400, {"error": str(e)}
+            return 400, {"error": str(e), **refusal.fields(e)}
         except (KeyError, TypeError, ValueError, AttributeError) as e:  # a field of the wrong type
             return 400, {"error": f"bad request: {e}"}
     return (405 if matched_path else 404), {"error": "no such endpoint"}
@@ -94,14 +100,21 @@ def _retention(app: App, m, q, b) -> Any:
 @route("GET", "/stations")
 def _stations(app: App, m, q, b) -> Any:
     return {"stations": app.stations_view(), "errors": app.config_errors,
-            "devices": [d.id for d in app.config.devices]}  # fmt: skip
+            "devices": [d.id for d in app.config.devices],
+            "defaults": app.defaults_view()}  # fmt: skip
 
 
 @route("POST", "/stations")
 def _add_station(app: App, m, q, b) -> Any:
+    """A radio station or watch its receiver doesn't hear moves the receiver, and asks first
+    when that leaves stations out (code ``retune``, as ``/radio/tune`` asks it); ``retune:
+    true`` is the yes."""
     b = dict(_body(b))
     start = bool(b.pop("start", False))
-    return app.add_station(b, start=start)
+    retune = b.pop("retune", False)
+    if not isinstance(retune, bool):
+        raise ChangeError("retune must be true or false")
+    return app.radio.add_station(b, start=start, retune=retune)
 
 
 @route("POST", "/stations/(?P<id>[a-z0-9_-]+)")
@@ -117,8 +130,18 @@ def _delete_station(app: App, m, q, b) -> Any:
 
 @route("POST", "/stations/(?P<id>[a-z0-9_-]+)/(?P<action>start|stop)")
 def _start_stop(app: App, m, q, b) -> Any:
-    (app.start_station if m["action"] == "start" else app.stop_station)(m["id"])
-    return {"ok": True}
+    """A station its receiver doesn't hear moves the receiver to start, and asks first when
+    that leaves stations out (code ``retune``, as ``/radio/tune`` asks it); ``retune: true`` is
+    the yes. ``listen_only: true`` is for this run only; the saved mode stays."""
+    if m["action"] == "stop":
+        app.stop_station(m["id"])
+        return {"ok": True}
+    b = b if isinstance(b, dict) else {}
+    listen_only, retune = b.get("listen_only", False), b.get("retune", False)
+    for key, value in (("listen_only", listen_only), ("retune", retune)):
+        if not isinstance(value, bool):
+            raise ChangeError(f"{key} must be true or false")
+    return app.radio.start_station(m["id"], listen_only=listen_only, retune=retune)
 
 
 @route("POST", "/probe")
@@ -303,7 +326,13 @@ def _delete_receiver(app: App, m, q, b) -> Any:
 
 @route("POST", "/receivers/(?P<id>[a-z0-9_-]+)")
 def _update_receiver(app: App, m, q, b) -> Any:
-    return admin.update_device(app, m["id"], _body(b))
+    """``retune: true`` answers yes to the question a retune asks before it leaves stations out
+    (code ``retune``, as ``/radio/tune`` asks it)."""
+    b = dict(_body(b))
+    retune = b.pop("retune", False)
+    if not isinstance(retune, bool):
+        raise ChangeError("retune must be true or false")
+    return admin.update_device(app, m["id"], b, retune=retune)
 
 
 @route("GET", "/receivers/(?P<id>[a-z0-9_-]+)/spectrum")
@@ -364,6 +393,20 @@ def _radio_tune(app: App, m, q, b) -> Any:
     return app.radio.tune(_body(b))
 
 
+@route("GET", "/radio/scans")
+def _radio_still(app: App, m, q, b) -> Any:
+    """A still picture of ``lo`` to ``hi`` MHz from the saved scans (radio/stills.py)."""
+    try:
+        lo, hi = float(q["lo"]), float(q["hi"])
+    except (KeyError, TypeError, ValueError):
+        raise ChangeError(
+            "give lo and hi, the stretch of the dial in MHz, e.g. ?lo=87.5&hi=108"
+        ) from None
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        raise ChangeError("lo and hi must be numbers of MHz, e.g. ?lo=87.5&hi=108")
+    return {"scan": stills.still(app.radio.catalog.root / "scans", lo, hi)}
+
+
 # -- listening by hand (radio/live.py) ---------------------------------------------------------
 
 
@@ -415,6 +458,33 @@ def _live_station(app: App, m, q, b) -> Any:
 def _radio_name(app: App, m, q, b) -> Any:
     app.radio.catalog.name(int(m["freq"]), (_body(b).get("name") or "").strip() or None)
     return {"ok": True}
+
+
+@route("GET", "/radio/notes")
+def _radio_notes(app: App, m, q, b) -> Any:
+    return {"notes": sorted(app.radio.catalog.notes().values(), key=lambda n: n["freq_hz"])}
+
+
+@route("POST", "/radio/notes/(?P<freq>[0-9]+)")
+def _radio_note(app: App, m, q, b) -> Any:
+    """Name a frequency, note something about it, tag it (a watch's catches show it). A field
+    left out stays as it is; "" or [] clears it."""
+    b = _body(b)
+    for key in ("name", "note"):
+        if b.get(key) is not None and not isinstance(b[key], str):
+            raise ChangeError(f"'{key}' is text")
+    tags = b.get("tags")
+    if tags is not None and not (isinstance(tags, list) and all(isinstance(t, str) for t in tags)):
+        raise ChangeError("'tags' is a list of words")
+    from wavescribe.dsp import check_tunable
+    from wavescribe.radio.watch import on_raster
+
+    try:
+        check_tunable(int(m["freq"]))  # in the words `radio note` uses
+    except ValueError as e:
+        raise ChangeError(str(e)) from None
+    hz = on_raster(int(m["freq"]), app.radio.region()[0])
+    return app.radio.catalog.note(hz, name=b.get("name"), note=b.get("note"), tags=tags)
 
 
 @route("DELETE", "/radio/heard(?:/(?P<freq>[0-9]+))?")

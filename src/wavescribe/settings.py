@@ -46,6 +46,7 @@ from wavescribe.config import (
     build_station,
     radio_policy,
 )
+from wavescribe.refusal import said
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ OVERRIDE_KEYS = {
     "name", "language", "translate_to", "alert_languages", "priority", "asr_model", "disabled",
     "device", "fm_mhz", "stream", "stream_hls", "deemphasis_us",
     "mhz", "mode", "channel_khz", "squelch_db", "acknowledge", "transcribe", "translate",
-    "mt_model", "privacy_floor",
+    "mt_model", "privacy_floor", "languages",  # languages: only with language "auto"
 }  # fmt: skip
 DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 
@@ -250,7 +251,7 @@ def _build(
     try:
         station = build_station(merged, f"station {sid!r}", devices, region)
     except ConfigError as e:
-        errors[sid] = str(e)
+        errors[sid] = said(e)  # its code kept beside the words, for the page (refusal.py)
         if fallback is None:
             return None
         station = fallback  # the base definition still works
@@ -260,9 +261,10 @@ def _build(
             # made in: it stays listed, switched off, with what to do about it.
             where, confirmed = f"station {sid!r}", raw.get("acknowledge", False)
             try:
-                radio_policy(fallback.sdr.freq_hz, fallback.sdr.mode, region, confirmed, where)
+                hz, width = fallback.sdr.policed(region)  # a watch: its strictest channel
+                radio_policy(hz, fallback.sdr.mode, region, confirmed, where, width)
             except ConfigError as unconfirmed:
-                errors[sid] = str(unconfirmed)
+                errors[sid] = said(unconfirmed)
                 return replace(fallback, disabled=True)
     return replace(
         station,
@@ -309,6 +311,11 @@ def station_dict(s: Station) -> dict[str, Any]:
             d["acknowledge"] = s.privacy  # it was, for this class, when the station was made
         if s.privacy_region is not None:
             d["privacy_floor"] = s.privacy  # kept stricter after a change of region
+        if (w := s.sdr.watch) is not None:
+            d["watch"] = w.spec if isinstance(w.spec, str) else list(w.spec)
+            d["threshold_db"] = w.threshold_db
+    if s.languages:
+        d["languages"] = list(s.languages)
     if s.remote is not None:
         d["remote"] = s.remote
         d["remote_station"] = s.remote_station

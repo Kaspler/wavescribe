@@ -14,6 +14,7 @@ from wavescribe.radio.scan import Signal, Sweep
 
 @pytest.fixture
 def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     r = Running(make_app(tmp_path))
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
@@ -45,6 +46,8 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     view = radio.call("GET", "/api/manage/radio")[1]
     assert [e["mhz"] for e in view["heard"]] == [446.00625]
     assert view["last_scan"]["signals"][0]["label"] == "PMR446 walkie-talkies, channel 1"
+    assert view["last_scan"]["device"] == "x" and view["last_scan"]["serial"] == "SN0042"
+    assert view["last_scan"]["what"] == "PMR446 walkie-talkies"
 
     body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
     status, err = radio.call("POST", "/api/manage/radio/tune", body)
@@ -63,13 +66,73 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     # The receiver is busy now: no scan, and moving it far away needs a yes.
     status, err = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 400 and err["code"] == "busy" and err["holders"] == [st["name"]]
+    assert err["error"] == (f"Receiver X is running {st['name']}. Pause it for the scan, or scan "
+                            "with another receiver.")  # fmt: skip
     far = {"device": "x", "mhz": 145.5, "language": "en"}
     status, err = radio.call("POST", "/api/manage/radio/tune", far)
-    assert status == 400 and err["code"] == "retune"
+    assert status == 400 and err["code"] == "retune" and err["holders"] == [st["name"]]
     status, ham = radio.call("POST", "/api/manage/radio/tune", {**far, "retune": True})
     assert status == 200 and ham["privacy"] == "amateur"
     assert radio.app.config.devices[0].center_hz == 145_250_000
-    assert st["id"] in radio.app.config_errors  # the walkie-talkie channel is out of reach now
+    # The walkie-talkie channel is out of reach now: listed, unavailable, with the reason.
+    assert radio.app.unavailable[st["id"]].startswith("Receiver X doesn't hear PMR446")
+    assert radio.app.config_errors == {}
+
+
+def test_a_receiver_another_program_holds_says_so(radio: Running, monkeypatch) -> None:
+    from wavescribe.sources import sdr
+
+    held = {"SN0042": {"pid": 4321, "program": "sdrpp", "other_wavescribe": False,
+                       "reason": "sdrpp (pid 4321) is using it; stop it to use this receiver here"},
+            "SN0043": {"pid": 5432, "program": "rtl_sdr", "other_wavescribe": True,
+                       "reason": "another Wavescribe is using it (rtl_sdr, pid 5432)"}}  # fmt: skip
+    readings = []
+    monkeypatch.setattr(service.holders, "held_elsewhere", lambda: readings.append(1) or held)
+    monkeypatch.setattr(sdr, "list_dongles", lambda: [
+        {"index": "0", "vendor": "V", "product": "P", "serial": "SN0042"},
+        {"index": "1", "vendor": "V", "product": "P", "serial": "SN0043"},
+    ])  # fmt: skip
+    view = radio.call("GET", "/api/manage/radio?dongles=1")[1]
+    [rx] = view["receivers"]
+    assert rx["busy"] == [] and rx["held_elsewhere"] == held["SN0042"]  # not ours: its own field
+    assert view["dongles"][0]["held_elsewhere"]["other_wavescribe"] is True
+    radio.call("GET", "/api/manage/radio")
+    assert len(readings) == 1  # the page polls: read again only every few seconds
+
+    radio.app.radio._held = None
+    held.clear()
+    assert radio.call("GET", "/api/manage/radio")[1]["receivers"][0]["held_elsewhere"] is None
+
+
+def test_the_scan_job_names_the_receiver_and_only_the_end_of_its_serial(radio: Running) -> None:
+    import json
+    import time
+
+    status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
+    assert status == 200 and out["scan"]["device"] == "x" and out["scan"]["serial"] == "…042"
+    assert abs(out["scan"]["started"] - time.time()) < 60  # seconds since 1970
+    wait_for(lambda: radio.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+    view = radio.call("GET", "/api/manage/radio")[1]
+    assert "SN0042" not in json.dumps(view["scan"])
+    assert view["receivers"][0]["serial"] == "SN0042"  # in full: Settings matches a stick
+    assert view["last_scan"]["serial"] == "SN0042"  # the saved scan, as it was
+
+
+def test_a_scan_saved_before_scans_named_their_receiver_is_named_by_its_serial(
+    radio: Running, tmp_path: Path
+) -> None:
+    import json
+
+    scans = tmp_path / "radio" / "scans"
+    scans.mkdir(parents=True)
+    old = {"t": 1000.0, "serial": "SN0042", "seconds": 3.0, "spectrum": [], "signals": []}
+    (scans / "20260101-120000-SN0042.json").write_text(json.dumps(old), "utf-8")
+    last = radio.call("GET", "/api/manage/radio")[1]["last_scan"]
+    assert (last["device"], last["what"], last["t"]) == ("x", None, 1000.0)
+    old["serial"] = "SN9999"  # a receiver no longer configured
+    (scans / "20260101-130000-SN9999.json").write_text(json.dumps(old), "utf-8")
+    last = radio.call("GET", "/api/manage/radio")[1]["last_scan"]
+    assert last["device"] is None and last["serial"] == "SN9999"
 
 
 def test_a_channel_on_the_receivers_centre_moves_the_receiver(radio: Running) -> None:
@@ -78,6 +141,18 @@ def test_a_channel_on_the_receivers_centre_moves_the_receiver(radio: Running) ->
     assert status == 200
     assert radio.app.config.devices[0].center_hz == 445_600_000  # was 445.85, the channel itself
     assert radio.app.config.get(st["id"]).sdr.freq_hz == 445_850_000
+
+
+def test_a_station_found_on_the_air_can_be_in_any_language(radio: Running) -> None:
+    """Who talks on a channel isn't always known: language "auto" tells each line's."""
+    body = {"device": "x", "mhz": 445.85, "mode": "nfm", "language": "auto",
+            "languages": ["es", "en"], "acknowledge": True}  # fmt: skip
+    status, st = radio.call("POST", "/api/manage/radio/tune", body)
+    assert status == 200, st
+    station = radio.app.config.get(st["id"])
+    assert station.language == "auto" and station.languages == ("es", "en")
+    [shown] = [s for s in radio.call("GET", "/api/state")[1]["stations"] if s["id"] == st["id"]]
+    assert shown["languages"] == ["es", "en"] and shown["watch"] is None
 
 
 def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatch) -> None:
@@ -189,11 +264,11 @@ def test_what_cant_be_a_frequency_is_refused_with_the_likely_mistake(
 ) -> None:
     body = {"device": "x", "mhz": mhz, "language": "es-ES", "acknowledge": True}
     status, err = radio.call("POST", "/api/manage/radio/tune", body)
-    assert status == 400 and message in err["error"]
+    assert status == 400 and message.lower() in err["error"].lower()  # a sentence of its own
     assert radio.app.settings.get("station") is None  # no station was made of it
     status, err = radio.call("POST", "/api/manage/radio/scan",
                              {"device": "x", "start_mhz": mhz, "stop_mhz": 447})  # fmt: skip
-    assert status == 400 and "what to scan" in err["error"]
+    assert status == 400 and err["error"].startswith("What to scan: ")
 
 
 def test_listing_dongles_opens_none(monkeypatch: pytest.MonkeyPatch) -> None:

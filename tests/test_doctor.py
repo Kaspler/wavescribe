@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.test_agent import CHECK_KEYS, SUMMARY_KEYS
 from tests.test_service import FakeLaunchd
 from wavescribe import doctor, service
 from wavescribe.alerts.actions import parse_voices
@@ -306,8 +307,14 @@ def test_config_errors_are_the_ones_serve_stops_with(folder: Path) -> None:
     assert status(found, "page changes") == FAIL and "ui.toml" in found["page changes"][0].summary
 
     (folder / "config" / "ui.toml").write_text("[overrides.dos]\nfm_mhz = [104.0]\n")
+    found = run(folder)
+    # The page moved dos off its receiver: serve lists it unavailable; nothing failed to apply.
+    assert status(found, "page changes") == OK and status(found, "out of reach") == WARN
+    assert found["out of reach"][0].summary.startswith("Receiver A doesn't hear dos")
+
+    (folder / "config" / "ui.toml").write_text('[overrides.dos]\nlanguage = "not a tag"\n')
     found = run(folder, "missing")
-    assert status(found, "page changes") == WARN  # the page moved dos off its receiver
+    assert status(found, "page changes") == WARN  # a change that doesn't check out
     assert (
         status(found, "station") == FAIL
         and "unknown station 'missing'" in found["station"][0].summary
@@ -450,6 +457,7 @@ def test_the_command_checks_the_installed_services_options_and_speaks_json(
     code = main(["doctor", "--json"])
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     *checks, summary = lines
+    assert set(summary) == SUMMARY_KEYS and all(set(c) == CHECK_KEYS for c in checks)
     assert summary["type"] == "summary" and summary["from_service"] is True
     assert summary["options"] == ["--port", "8793", "--no-alerts"]
     assert code == (1 if summary["problems"] else 0)

@@ -37,9 +37,10 @@ from typing import Any
 
 import numpy as np
 
-from wavescribe import __version__, jsonsafe
+from wavescribe import __version__, httpclient, jsonsafe
 from wavescribe.asr import Transcript
 from wavescribe.config import _BCP47, Station
+from wavescribe.events import Seen, resume_point
 from wavescribe.log import event
 from wavescribe.pipeline import Result
 from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
@@ -48,6 +49,7 @@ from wavescribe.segment import Utterance
 log = logging.getLogger(__name__)
 
 READ_TIMEOUT_S = 45.0  # the feed sends a keepalive every 15 s
+_OPENER = httpclient.opener()
 # An utterance event is a few kilobytes. A feed that sends a megabyte without ending a line or
 # an event isn't one, and reading on would hold whatever it sends in memory.
 MAX_EVENT_BYTES = 1024 * 1024
@@ -68,6 +70,12 @@ MAX_TAG_CHARS = 35  # the longest tag BCP-47 asks software to handle
 MAX_TRANSLATIONS = 32
 MAX_FLAGS = 16
 MAX_FLAG_CHARS = 40
+# A line passes from machine to machine (a place pushes to a central server, which pushes on).
+# Each event names the machines it passed through (``via``) and the one sending it
+# (``node.id``). One that passed through this machine before is an echo; past MAX_HOPS it is
+# going round in a loop of machines that don't know each other's ids.
+MAX_HOPS = 8
+MAX_ID_CHARS = 64
 
 
 class BadEvent(ValueError):
@@ -92,6 +100,21 @@ class Heard:
     text: str
     translations: Mapping[str, str]
     flags: tuple[str, ...]
+    node_id: str | None = None  # the sending machine's id
+    via: tuple[str, ...] = ()  # the machines it passed through before the sender
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        """Every machine it passed through, the sender last."""
+        return (*self.via, self.node_id) if self.node_id else self.via
+
+    def refused_by(self, node_id: str | None) -> str | None:
+        """Why the machine ``node_id`` doesn't take it, or None when it does."""
+        if node_id and node_id in self.path:
+            return "it passed through here before"
+        if len(self.path) > MAX_HOPS:
+            return f"it passed through more than {MAX_HOPS} machines"
+        return None
 
 
 def read_utterance(ev: object, *, now: float | None = None) -> Heard:
@@ -128,6 +151,9 @@ def read_utterance(ev: object, *, now: float | None = None) -> Heard:
     flags = ev.get("flags") or []
     if not isinstance(flags, list) or len(flags) > MAX_FLAGS:
         raise BadEvent(f"flags is not a list of at most {MAX_FLAGS}")
+    via = ev.get("via") or []
+    if not isinstance(via, list) or len(via) > 2 * MAX_HOPS:
+        raise BadEvent(f"via is not a list of at most {2 * MAX_HOPS}")
     return Heard(
         station_id=station_id,
         station_name=_string(station.get("name"), "station.name", MAX_NAME_CHARS),
@@ -141,6 +167,8 @@ def read_utterance(ev: object, *, now: float | None = None) -> Heard:
         text=text,
         translations=translations,
         flags=tuple(f for f in (_string(v, "flags", MAX_FLAG_CHARS) for v in flags) if f),
+        node_id=_string(node.get("id"), "node.id", MAX_ID_CHARS),
+        via=tuple(i for i in (_string(v, "via", MAX_ID_CHARS) for v in via) if i),
     )
 
 
@@ -255,8 +283,9 @@ class RemoteFollower:
         *,
         since: float | None = None,
         stored: Iterable[tuple[str, float]] = (),
-        opener: Callable[..., Any] = urllib.request.urlopen,
+        opener: Callable[..., Any] | None = None,
         sleep: Callable[[float], bool] | None = None,
+        node_id: str | None = None,
     ) -> None:
         self.station = station
         self._ingest = ingest
@@ -265,8 +294,12 @@ class RemoteFollower:
         # A sender whose clock runs fast had those stored as they arrived, behind its own times,
         # so asking it from ``since`` replays them; they are skipped until it gives an id.
         self._stored = Counter((text, round(duration, 1)) for text, duration in stored)
-        self.repeated = 0  # replayed events skipped as already stored
-        self._open = opener
+        self._seen = Seen()  # what a resume sends again is taken once
+        self.repeated = 0  # replayed events skipped as already stored or taken
+        self._open = opener or _OPENER.open  # never follows a redirect: the token stays here
+        self._node_id = node_id  # this machine: a line that passed through it is an echo
+        self.upstream: tuple[str, ...] = ()  # the machines the last line taken passed through
+        self.looped = 0  # lines refused for having passed through here or too many machines
         self._stop = threading.Event()
         self._sleep = sleep or self._stop.wait
         self.last_id: str | None = None
@@ -353,9 +386,9 @@ class RemoteFollower:
         for name, data, last_id in sse_events(feed_lines(resp)):
             if self._stop.is_set():
                 return
-            # Ids are segment numbers. Anything else isn't sent back as Last-Event-ID: a
-            # header the HTTP client refuses would fail every reconnect from then on.
-            if last_id and last_id.isascii() and last_id.isdigit() and len(last_id) < 20:
+            # Ids are resume points (events.resume_point). Anything else isn't sent back as
+            # Last-Event-ID: a header the HTTP client refuses would fail every reconnect.
+            if last_id and resume_point(last_id) is not None:
                 self.last_id = last_id
             if name != "utterance":
                 continue
@@ -371,6 +404,13 @@ class RemoteFollower:
                     event(log, "remote_event_skipped", level=logging.WARNING,
                           station=self.station.id, error=str(e))  # fmt: skip
                 continue
+            if not self._seen.first(ev):
+                self.repeated += 1  # sent again on a resume
+                continue
+            if heard.refused_by(self._node_id):
+                self.looped += 1
+                continue
+            self.upstream = heard.path
             if by_time and self._already_stored(heard):
                 continue
             self._ingest(to_result(heard, self.station))

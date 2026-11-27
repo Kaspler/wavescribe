@@ -21,6 +21,7 @@ from typing import Any
 NS = "urn:oasis:names:tc:emergency:cap:1.2"
 SEVERITY = {"critical": "Extreme", "high": "Severe", "medium": "Moderate", "low": "Minor"}
 CATEGORY = {"silence": "Infra", "traffic": "Transport"}  # station alerts; words are "Other"
+TEST_RESTRICTION = "A test of a Wavescribe output, for its receiver only: disregard."
 
 
 def _seconds(epoch: float) -> int:
@@ -50,12 +51,24 @@ def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None
         el.text = text
         return el
 
-    sub(root, "identifier", f"wavescribe-{alert['id']}-{_seconds(alert['first_at'])}")
+    # Each message about one alert is its own CAP message: the first one (or the stored alert)
+    # is an Alert, and one sent again because it rose, goes on being mentioned or is over is an
+    # Update of it, with its own identifier, in the same incident.
+    incident = f"wavescribe-{alert['id']}-{_seconds(alert['first_at'])}"
+    change = alert.get("change")
+    update = change in ("escalated", "reminder", "ended")
+    sub(root, "identifier",
+        f"{incident}-{change}-{_seconds(alert['last_at'])}" if update else incident)  # fmt: skip
     sub(root, "sender", sender)
     sub(root, "sent", _time(alert["last_at"]))
-    sub(root, "status", "Actual")
-    sub(root, "msgType", "Alert")
-    sub(root, "scope", "Public")  # derived from public broadcasts
+    test = alert.get("status") == "test"  # an output's Test button
+    sub(root, "status", "Test" if test else "Actual")  # Test: "all recipients disregard"
+    sub(root, "msgType", "Update" if update else "Alert")
+    if test:  # for nobody but the receiver being tried; Restricted needs its <restriction>
+        sub(root, "scope", "Restricted")
+        sub(root, "restriction", TEST_RESTRICTION)
+    else:
+        sub(root, "scope", "Public")  # derived from public broadcasts
     kind = alert.get("kind") or "keyword"
     if kind in CATEGORY:
         note = f"Seen by Wavescribe on the station's status ({kind}), not in what was said."
@@ -65,6 +78,7 @@ def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None
             "Keyword match on speech recognition output: verify before acting."
         )
     sub(root, "note", note)
+    sub(root, "incidents", incident)
 
     def info(lang: str, description: str, machine_translation: str | None) -> None:
         el = ET.SubElement(root, "info")

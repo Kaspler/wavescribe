@@ -1,6 +1,7 @@
 // Questions answered from what the stations said, with the excerpts the answer cites.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
+import { fetchRead } from "../lib/auth";
 import { sameLang, shownLang } from "../lib/lang";
 import { S } from "../lib/live";
 import { P } from "../lib/prefs";
@@ -10,6 +11,8 @@ import { hm, whenLabel } from "../lib/time";
 import type { Station } from "../lib/types";
 import { Icon } from "../components/Icon";
 import { Button, cx } from "../components/ui";
+import { goToLine } from "../lib/view";
+import { T } from "./strings";
 
 interface Source {
   n: number;
@@ -73,11 +76,13 @@ export function sendQuestion(q: string) {
   };
   (async () => {
     try {
-      const r = await fetch("/api/ask", {
+      const r = await fetchRead("/api/ask", {
         method: "POST",
         headers: { "X-Wavescribe": "1", "Content-Type": "application/json" },
         body: JSON.stringify({ question: q, history }),
       });
+      // 403: this Wavescribe lets only its own machine ask (asking runs its model).
+      if (r.status === 403) return handle("error", { error: T.askOffHere });
       if (!r.ok || !r.body) {
         handle("error", { error: (await r.json().catch(() => ({}))).error || r.statusText });
         return;
@@ -107,6 +112,10 @@ export function sendQuestion(q: string) {
     }
   })();
 }
+
+/** Why Ask is unavailable, in the reader's terms: on another device, mostly because the owner
+ * keeps asking to the Wavescribe machine (it runs that machine's model). */
+const askOff = (why: string) => (!S.manage && S.askCode === "remote_off" ? T.askOffHere : `Ask isn't available: ${why}`);
 
 function examples(): string[] {
   const names = S.stations.filter((s) => S.live[s.id]).map((s) => s.name);
@@ -172,7 +181,7 @@ export function Ask() {
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
         <textarea ref={input} rows={1} value={draft} disabled={!!S.ask} enterKeyHint="send"
-                  placeholder={S.ask ? `Ask isn't available: ${S.ask}` : CHAT.length ? "Ask a follow-up…" : "Ask about what was said…"}
+                  placeholder={S.ask ? askOff(S.ask) : CHAT.length ? "Ask a follow-up…" : "Ask about what was said…"}
                   aria-label="Your question" onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} />
         <Button type="submit" variant="primary" icon="ask" disabled={!draft.trim() || !!S.ask}>Ask</Button>
@@ -182,8 +191,9 @@ export function Ask() {
 }
 
 function planLabel(plan: Plan): string {
-  const names = plan.stations.map((id) => S.byId[id]?.name || id);
-  const where = names.length ? names.join(", ") : "all stations";
+  // The stations it searched, by name; one that is gone isn't named by its id.
+  const names = plan.stations.map((id) => S.byId[id]?.name).filter(Boolean);
+  const where = names.length ? names.join(", ") : "every station";
   const when = `${whenLabel(plan.since)}–${whenLabel(plan.until)}`;
   const terms = plan.terms.slice(0, 10).join(", ");
   const what = plan.sampled ? `nothing matched ${terms}, so a sample of everything said`
@@ -209,7 +219,7 @@ function TurnView({ t }: { t: Turn }) {
       <div className="turn-a" dir="auto" aria-live="polite" aria-busy={!t.done}>
         {t.error ? <p className="turn-err"><Icon name="warn" /> {t.error}</p>
           : t.text ? <Answer text={t.text} onCite={cite} />
-          : t.plan && !t.done ? <p className="turn-reading">Reading the excerpts<span className="dots"><i /><i /><i /></span></p> : null}
+          : t.plan && !t.done ? <p className="turn-reading">{S.manage ? T.thinkingHere : T.thinking}</p> : null}
       </div>
       {t.sources.length > 0 && (
         <details className="turn-srcs" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -219,7 +229,12 @@ function TurnView({ t }: { t: Turn }) {
           </ol>
         </details>
       )}
-      {t.meta && <p className="turn-meta num">{t.meta.model} · {(t.meta.total_ms / 1000).toFixed(1)} s</p>}
+      {t.meta && (
+        <details className="turn-meta">
+          <summary>Details</summary>
+          <p className="num">{t.meta.model} · {(t.meta.total_ms / 1000).toFixed(1)} s</p>
+        </details>
+      )}
     </article>
   );
 }
@@ -267,7 +282,11 @@ function SourceRow({ s, id, flash }: { s: Source; id: string; flash: boolean }) 
       <div className="hit-meta">
         <span className="cite is-static">{s.n}</span>
         <span className="hit-station" dir="auto">{st.name}</span>
-        <time className="num">{whenLabel(s.t_start)}</time>
+        {S.byId[s.station] && s.t_start != null ? (
+          <button type="button" className="hit-time num" onClick={() => goToLine(s.station, s.id)} title={T.showInTranscript}>{whenLabel(s.t_start)}</button>
+        ) : (
+          <time className="num">{whenLabel(s.t_start)}</time>
+        )}
         {s.audio && <Button size="sm" variant="ghost" icon="play" onClick={() => playReplay([s.id], `${st.name} ${hm(s.t_start)}`)}>Play</Button>}
       </div>
       <p className="hit-text" dir="auto" lang={translated ? shown : s.language}>{translated || s.text}</p>
