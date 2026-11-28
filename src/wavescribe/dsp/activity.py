@@ -3,7 +3,8 @@
 
     IQ at the device rate (e.g. 2.4 MS/s)
       ─► 4096-point FFTs (586 Hz apart at 2.4 MS/s), averaged over about 50 ms: one frame
-      ─► each channel of the band's raster: its power against its own noise floor
+      ─► the power over a channel's measured width against the floors of the same bins,
+         for every bin at once (two running sums): each channel reads it at its own place
       ─► a start after two frames above the threshold, an end after a hang time below it
 
 Every FFT bin has a noise floor of its own. It follows the bin only while the bin's channel is
@@ -62,12 +63,18 @@ beginning in its own history of the IQ and demodulate it from there.
 
 from __future__ import annotations
 
+import itertools
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy import fft as sp_fft
 
 from wavescribe.dsp import NARROW_MARGIN_HZ
+
+if TYPE_CHECKING:
+    from wavescribe.dsp.openwatch import OpenBand
 
 FFT = 4096
 FRAME_S = 0.05
@@ -101,22 +108,29 @@ OFF_CHANNEL_DB = 6.0
 OFF_CHANNELS = -1  # an overload's transmitter, when it is on none of the channels
 CLIPPING = 0.01  # this share of the 8-bit samples at the converter's limits: clipping hard
 CLIP_LEVEL = 0.992  # |I| or |Q| this high is a sample at 0 or 255 (``iq_from_u8``)
+WIDTH_DB = 10.0  # a signal's width is that of its bins within this of its strongest
 
 
 @dataclass(frozen=True)
 class Activity:
-    """Something that happened on one channel. ``start`` and ``end`` are sample indices:
-    the transmission's first frame above the threshold, and the end of its last."""
+    """Something that happened on one channel, or at one place off the channels. ``start``
+    and ``end`` are sample indices: the transmission's first frame above the threshold, and
+    the end of its last."""
 
-    kind: str  # "start", "end" or "short" (ended before MIN_S: not a catch)
-    channel: int  # index into the detector's channels
-    freq_hz: int
+    # "start", "end" or "short" (ended before MIN_S: not a catch); off the channels also
+    # "noted" and "gone" (a wide signal, there and gone again: never a catch) and "absorbed"
+    # (what had started was part of a wide signal: not a catch)
+    kind: str
+    channel: int | None  # index into the detector's channels; None off the channels
+    freq_hz: int  # the channel's; off the channels, its measured centre
     start: int
     end: int | None = None
     snr_db: float = 0.0  # the strongest it was over its noise floor
     power_db: float = 0.0  # the channel's strongest power, dBFS
     reason: str | None = None  # an end that wasn't the signal going: "carrier"
     overload: bool = False  # the receiver was overloaded while it lasted, so far
+    track: int = 0  # one number for a transmission's start and its end
+    width_hz: float = 0.0  # how wide it has measured so far, within 10 dB of its strongest
 
 
 @dataclass
@@ -128,12 +142,23 @@ class _Channel:
     snr_db: float = 0.0
     power_db: float = -200.0
     overload: bool = False
+    track: int = 0
+    profile: np.ndarray | None = None  # its power over the floor, summed over its frames
 
 
 class ActivityDetector:
     """Watches ``channels`` (Hz) of a dongle tuned to ``center_hz`` at ``rate`` and reports
     transmissions on them as they start and end. ``feed`` takes IQ blocks of any length.
-    ``spurs`` are the dongle's own lines, as learnt at bins ``spur_bin_hz`` wide."""
+    ``spurs`` are the dongle's own lines, as learnt at bins ``spur_bin_hz`` wide.
+
+    With ``open_range`` (Hz, from and to), transmissions anywhere in that range are reported
+    too, between the channels and beyond them (``dsp/openwatch.py``), with ``channel`` None
+    and their measured centre; ``open_bands`` are the parts of it with rules of their own,
+    and ``open_clocks`` the clock frequencies (Hz) of other receivers beside this one, whose
+    multiples are lines it leaves out there. A wide signal in the range (a broadcast station)
+    is reported when it is there (``noted``) and when it has gone (``gone``), and what had
+    started inside one is taken back (``absorbed``). What the channels report is the same
+    with an open range and without."""
 
     def __init__(
         self,
@@ -150,6 +175,9 @@ class ActivityDetector:
         hang_s: float = HANG_S,
         min_s: float = MIN_S,
         carrier_s: float = CARRIER_S,
+        open_range: tuple[float, float] | None = None,
+        open_bands: Sequence[OpenBand] = (),
+        open_clocks: Sequence[float] = (),
     ) -> None:
         self.rate = rate
         self.center_hz = center_hz
@@ -169,6 +197,9 @@ class ActivityDetector:
         self._up = 1.0 - np.exp(-frame_s / FLOOR_UP_S)
         self._window = np.hanning(fft).astype(np.float32)
         self._norm = float(self._window.sum()) ** 2  # a full-scale tone reads 1 (0 dBFS)
+        # Each frame as it is made (power by bin, centre in the middle; its first sample and
+        # the end): a receiver's waterfall is cut from them.
+        self.on_frame: Callable[[np.ndarray, int, int], None] | None = None
 
         step = float(step_hz or channel_hz)
         half = MEASURED * min(step, channel_hz) / 2
@@ -176,6 +207,10 @@ class ActivityDetector:
         offsets = (np.arange(fft) - fft // 2) * bin_hz  # each bin's offset from the centre
         self._offsets = offsets
         self._half_bins = max(1, int(half / bin_hz))  # a channel's measured half, in bins
+        # Where each channel's width is measured: its own bins, clear of its neighbours'.
+        own = max(2, round(min(step, channel_hz) / 2 / bin_hz))
+        at = np.array([round((f - center_hz) / bin_hz) + fft // 2 for f in self.freqs], dtype=int)
+        self._own = np.array([np.clip(at - own, 0, fft), np.clip(at + own + 1, 0, fft)])
         # A signal this close to a channel is on it (a radio a little off frequency included).
         self._on_hz = channel_hz / 4
         self._busy = 10 ** (threshold_db / 10)  # a bin this far over its floor has a signal
@@ -185,18 +220,25 @@ class ActivityDetector:
         spur_guard = GUARD_HZ + spur_bin_hz / 2
         for s in spurs:
             excluded |= np.abs(offsets - (s - center_hz)) <= spur_guard
-        self._weights = np.zeros((len(self.freqs), fft), dtype=np.float64)
-        self._mirror = np.zeros_like(self._weights)
+        # The bins left out of every measurement count for nothing in the running sums, so
+        # a channel's power is a difference of two of them, however many channels there are.
+        self._keep = ~excluded
         self._owner = np.full(fft, -1)  # the channel each bin is measured for
+        # Each channel's bins, and the same bins mirrored about the centre: where the
+        # receiver's mirror of this channel lies, and where the signal this channel would be
+        # a mirror of is.
+        self._bins = np.zeros((2, len(self.freqs)), dtype=np.intp)  # first, and last + 1
+        self._mirror_bins = np.zeros_like(self._bins)
         for i, f in enumerate(self.freqs):
-            near = (np.abs(offsets - (f - center_hz)) <= half) & ~excluded
-            self._weights[i, near] = 1.0
-            self._owner[near] = i
-            # The same bins mirrored about the centre: where the receiver's mirror of this
-            # channel lies, and where the signal this channel would be a mirror of is.
-            mirrored = np.abs(offsets + (f - center_hz)) <= half
-            self._mirror[i, mirrored & ~excluded] = 1.0
-        self._measured = self._weights.sum(axis=1) > 0
+            near = np.flatnonzero(np.abs(offsets - (f - center_hz)) <= half)
+            mirrored = np.flatnonzero(np.abs(offsets + (f - center_hz)) <= half)
+            if len(near):
+                self._bins[:, i] = near[0], near[-1] + 1
+                self._owner[near[self._keep[near]]] = i
+            if len(mirrored):
+                self._mirror_bins[:, i] = mirrored[0], mirrored[-1] + 1
+        kept = np.concatenate([[0], np.cumsum(self._keep)])
+        self._measured = kept[self._bins[1]] > kept[self._bins[0]]
         # Channels close enough for one to be the other's splatter, and those that overlap.
         apart = np.abs(np.subtract.outer(self.freqs, self.freqs)).astype(float)
         self._nearby = (apart > 0) & (apart <= SHADOW_CHANNELS * max(step, channel_hz))
@@ -222,7 +264,10 @@ class ActivityDetector:
         self._frame_clipped = 0.0  # their share, in the frame being looked at
         self._samples = 0  # samples fed so far
         self._frame_start = 0
+        self._sums: tuple[np.ndarray, np.ndarray] | None = None  # the last frame's running sums
         self._channels = [_Channel() for _ in self.freqs]
+        self._live = np.zeros(len(self.freqs), dtype=bool)  # rising or busy
+        self._is_busy = np.zeros(len(self.freqs), dtype=bool)
         self._deaf_since: int | None = None  # where interference across the window began
         self._blind_since: int | None = None  # and where it last began with no channel on top
         self._interfered = 0  # the end of the last frame with interference
@@ -249,14 +294,49 @@ class ActivityDetector:
         self.relearnt = 0  # times the floors were learnt afresh after the noise rose
         self.snr_db = np.zeros(len(self.freqs))  # each channel over its floor, last frame
         self.power_db = np.full(len(self.freqs), -200.0)  # each channel's power, last frame
+        self._ids = itertools.count(1)  # a number for each transmission
+        self._rows: list[np.ndarray] = []  # the FFTs of the frame being made, for ``open``
+        self.open = None  # what watches the open range, when there is one
+        if open_range is not None:
+            from wavescribe.dsp.openwatch import OpenWatch
+
+            self.open = OpenWatch(
+                rate,
+                center_hz,
+                fft,
+                open_range,
+                channels=self.freqs,
+                channel_hz=channel_hz,
+                step_hz=step,
+                half_bins=self._half_bins,
+                threshold_db=threshold_db,
+                excluded=excluded,
+                frame_samples=self._frame_samples,
+                hang=self._hang,
+                least=self._min,
+                carrier=self._carrier,
+                ids=lambda: next(self._ids),
+                norm=self._norm,
+                bands=open_bands,
+                clocks=open_clocks,
+            )
 
     @property
     def busy(self) -> list[int]:
-        return [i for i, c in enumerate(self._channels) if c.state == "busy"]
+        return np.flatnonzero(self._is_busy).tolist()
 
     @property
     def samples(self) -> int:
         return self._samples
+
+    @property
+    def frame_samples(self) -> int:
+        return self._frame_samples
+
+    @property
+    def init_samples(self) -> int:
+        """How much IQ the first floors are learnt from."""
+        return self._init_frames * self._frame_samples
 
     @property
     def deaf_s(self) -> float | None:
@@ -291,6 +371,8 @@ class ActivityDetector:
         while k < whole:
             take = min(whole - k, self._per_frame - self._acc_count)
             self._acc += power[k : k + take].sum(axis=0)
+            if self.open is not None:
+                self._rows.append(power[k : k + take])
             self._acc_clips += int(clips[k : k + take].sum())
             self._acc_count += take
             k += take
@@ -298,7 +380,21 @@ class ActivityDetector:
                 frame = np.fft.fftshift(self._acc / (self._per_frame * self._norm))
                 self._frame_clipped = self._acc_clips / (2 * self._frame_samples)
                 end = self._frame_start + self._frame_samples
+                if self.on_frame is not None:
+                    self.on_frame(frame, self._frame_start, end)
                 out += self._frame(frame, self._frame_start, end)
+                if self.open is not None:
+                    out += self.open.frame(
+                        frame,
+                        self._rows,
+                        self._frame_start,
+                        end,
+                        self._frame_clipped >= CLIPPING,
+                        self._live,
+                        self._is_busy,
+                        self.snr_db,
+                    )
+                    self._rows = []
                 self._frame_start = end
                 self._acc[:] = 0.0
                 self._acc_count = self._acc_clips = 0
@@ -313,15 +409,19 @@ class ActivityDetector:
                 self._first_frames = []
             return []
         floor = self._floor
-        signal = self._weights @ power
-        floor_signal = self._weights @ floor
+        power_sums, floor_sums = self._running(power), self._running(floor)
+        self._sums = (power_sums, floor_sums)
+        signal = _over(power_sums, self._bins)
+        floor_signal = _over(floor_sums, self._bins)
         self.snr_db = 10 * np.log10((signal + 1e-20) / (floor_signal + 1e-20))
         self.power_db = 10 * np.log10(signal + 1e-20)
-        mirror_db = 10 * np.log10((self._mirror @ power + 1e-20) / (self._mirror @ floor + 1e-20))
+        mirror_db = 10 * np.log10(
+            (_over(power_sums, self._mirror_bins) + 1e-20)
+            / (_over(floor_sums, self._mirror_bins) + 1e-20)
+        )
         above = (self.snr_db >= self.threshold_db) & self._measured
         holding = self.snr_db >= self.threshold_db - STAY_DB
-        states = [c.state for c in self._channels]
-        rising_now = sum(1 for i in np.flatnonzero(above) if states[i] != "busy")
+        rising_now = np.count_nonzero(above & ~self._is_busy)
         risen = rising_now >= max(4, BROADBAND * len(self.freqs))
         # The channel on top of an overload: it may start, and nothing else.
         clipping = self._frame_clipped >= CLIPPING
@@ -387,28 +487,33 @@ class ActivityDetector:
         deaf = self._deaf_since is not None
 
         out: list[Activity] = []
-        for i in np.flatnonzero(above | np.array([s != "quiet" for s in states])):
+        for i in np.flatnonzero(above | self._live):
             c = self._channels[i]
             if c.state == "busy":
                 c.overload |= overloaded
                 if holding[i]:
                     c.last = end
+                    self._profile(i, power, floor)
                     c.snr_db = max(c.snr_db, float(self.snr_db[i]))
                     c.power_db = max(c.power_db, float(self.power_db[i]))
                     if end - c.first >= self._carrier:
                         out.append(self._end(i, "carrier"))
-                        floor[self._weights[i] > 0] = power[self._weights[i] > 0]
+                        mine = slice(*self._bins[:, i])
+                        np.copyto(floor[mine], power[mine], where=self._keep[mine])
                 elif end - c.last >= self._hang:
                     out.append(self._end(i))
                 continue
             if not above[i] or (deaf and i != top):
                 c.state, c.frames, c.overload = "quiet", 0, False
+                self._live[i] = False
                 continue
             if c.state == "quiet":
                 c.state, c.frames, c.first = "rising", 0, start
                 c.snr_db, c.power_db = -200.0, -200.0
+                self._live[i] = True
             c.overload |= overloaded
             c.frames += 1
+            self._profile(i, power, floor)
             c.snr_db = max(c.snr_db, float(self.snr_db[i]))
             c.power_db = max(c.power_db, float(self.power_db[i]))
             if c.frames < START_FRAMES:
@@ -416,8 +521,11 @@ class ActivityDetector:
             if self._shadowed(i, above, mirror_db):
                 c.frames = 0  # tried again next frame, from where it is then
                 c.first = end
+                c.profile = None
                 continue
             c.state, c.last = "busy", end
+            c.track = next(self._ids)
+            self._is_busy[i] = True
             if overloaded and self._culprit is None:
                 self._culprit, self._overload_seen = int(i), True
                 self.overload_hz, self.overload_on_channel = self.freqs[i], True
@@ -430,17 +538,46 @@ class ActivityDetector:
                     snr_db=c.snr_db,
                     power_db=c.power_db,
                     overload=c.overload,
+                    track=c.track,
+                    width_hz=self._width(c),
                 )
             )
 
         if not deaf:
             # Only bins whose channel is quiet learn: a transmission must not lift its own floor.
-            hot = np.array([False] + [c.state != "quiet" for c in self._channels])
+            hot = np.concatenate([[False], self._live])
             learn = ~hot[self._owner + 1]
             rate = np.where(power < floor, self._down, self._up)
             floor[learn] += rate[learn] * (power[learn] - floor[learn])
             np.maximum(floor, 1e-20, out=floor)
         return out
+
+    def _profile(self, i: int, power: np.ndarray, floor: np.ndarray) -> None:
+        """One more frame of channel ``i``'s power over the floor, bin by bin."""
+        c, mine = self._channels[i], slice(*self._own[:, i])
+        over = np.where(self._keep[mine], power[mine] - floor[mine], 0.0)
+        c.profile = over if c.profile is None else c.profile + over
+
+    def _width(self, c: _Channel) -> float:
+        if c.profile is None:
+            return 0.0
+        return estimate(c.profile, self.rate / self._n)[1]
+
+    def _running(self, per_bin: np.ndarray) -> np.ndarray:
+        """The running sum of ``per_bin`` over the bins that are measured: what a run of
+        bins holds is the difference between its two ends."""
+        return np.concatenate([[0.0], np.cumsum(np.where(self._keep, per_bin, 0.0))])
+
+    def sliding_db(self) -> np.ndarray:
+        """How far the last frame's power stood over the floor, in dB, over a channel's
+        measured width about every bin: what a channel centred on that bin reads."""
+        if self._sums is None:
+            return np.zeros(self._n)
+        at = np.arange(self._n)
+        h = self._half_bins
+        ends = np.array([np.maximum(at - h, 0), np.minimum(at + h + 1, self._n)])
+        power, floor = (_over(sums, ends) for sums in self._sums)
+        return 10 * np.log10((power + 1e-20) / (floor + 1e-20))
 
     def _relearn(self, clipping: bool = False) -> list[Activity]:
         """The floors learnt afresh from the next frames, as at the start: the noise rose and
@@ -451,9 +588,9 @@ class ActivityDetector:
         self._clip_learnt = clipping
         self.relearnt += 1
         self._floor = None
-        for c in self._channels:
-            if c.state == "rising":
-                c.state, c.frames = "quiet", 0
+        for i in np.flatnonzero(self._live & ~self._is_busy):
+            self._channels[i].state, self._channels[i].frames = "quiet", 0
+        self._live &= self._is_busy
         return []
 
     def _hearing(self) -> None:
@@ -487,7 +624,7 @@ class ActivityDetector:
             return None, None
         near_peak = over[p : p + width]
         offset = float(near_peak @ self._offsets[p : p + width]) / total
-        if np.abs(self._channel_offsets - offset).min() <= self._on_hz:
+        if len(self.freqs) and np.abs(self._channel_offsets - offset).min() <= self._on_hz:
             return "on", None  # whether it stands over the rest is _on_top's
         copies = [(k * offset + self.rate / 2) % self.rate - self.rate / 2 for k in (1, -1, -3)]
         centres = self._offsets[self._half_bins : self._half_bins + len(windows)]
@@ -517,6 +654,8 @@ class ActivityDetector:
         it stands ``OVERLOAD_DB`` over every channel beyond its own splatter (three channels
         either side, and those overlapping it) and its copies (``_copies``), wherever they are
         in the window. None when no channel does: interference, or traffic on several channels."""
+        if not self.freqs:
+            return None
         snr = np.where(self._measured, self.snr_db, -np.inf)
         i = int(np.argmax(snr))
         if not above[i]:
@@ -536,7 +675,7 @@ class ActivityDetector:
         snr = self.snr_db[i]
         if mirror_db[i] - snr >= SHADOW_DB:
             return True
-        live = above | np.array([c.state == "busy" for c in self._channels])
+        live = above | self._is_busy
         rivals = np.flatnonzero(live & (self._nearby[i] | self._overlapping[i]))
         for j in rivals:
             if self.snr_db[j] - snr >= SHADOW_DB:
@@ -549,14 +688,68 @@ class ActivityDetector:
         c = self._channels[i]
         kind = "short" if c.last - c.first < self._min and reason != "carrier" else "end"
         out = Activity(
-            kind, i, self.freqs[i], c.first, c.last, c.snr_db, c.power_db, reason, c.overload
+            kind,
+            i,
+            self.freqs[i],
+            c.first,
+            c.last,
+            c.snr_db,
+            c.power_db,
+            reason,
+            c.overload,
+            c.track,
+            self._width(c),
         )
         self._channels[i] = _Channel()
+        self._live[i] = self._is_busy[i] = False
         return out
 
     def flush(self) -> list[Activity]:
         """End every transmission still running (the dongle stopped, or the watch did)."""
-        return [self._end(i, "stopped") for i in self.busy]
+        out = [self._end(i, "stopped") for i in self.busy]
+        return out + (self.open.flush() if self.open is not None else [])
+
+
+def _over(sums: np.ndarray, bins: np.ndarray) -> np.ndarray:
+    """What each run of bins holds (``bins``: their first, and their last + 1), from the
+    running sums."""
+    return sums[bins[1]] - sums[bins[0]]
+
+
+def runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """The runs of True in ``mask``, each as its first and last index."""
+    if not mask.any():
+        return []
+    edges = np.diff(np.concatenate([[0], mask.view(np.int8), [0]]))
+    first, after = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    return list(zip(first.tolist(), (after - 1).tolist(), strict=True))
+
+
+def estimate(profile: np.ndarray, bin_hz: float, first_bin: int = 0) -> tuple[float, float]:
+    """The centre (in bins, counted from ``first_bin``) and the occupied width (Hz) of a
+    signal from its power over the floor, bin by bin: the power-weighted middle and the extent
+    of the bins within ``WIDTH_DB`` of the strongest (smoothed over three), running on from
+    the strongest across gaps of up to three bins."""
+    over = np.maximum(profile, 0.0)
+    smooth = np.convolve(over, np.ones(3) / 3, mode="same")
+    p = int(np.argmax(smooth))
+    if smooth[p] <= 0:
+        return first_bin + len(profile) / 2, 0.0
+    within = smooth >= smooth[p] * 10 ** (-WIDTH_DB / 10)
+    ends = []
+    for step in (-1, 1):
+        k, at, gap = p, p + step, 0
+        while 0 <= at < len(within) and gap <= 3:
+            if within[at]:
+                k, gap = at, 0
+            else:
+                gap += 1
+            at += step
+        ends.append(k)
+    lo, hi = ends
+    weights = over[lo : hi + 1]
+    centre = lo + float((np.arange(len(weights)) * weights).sum() / max(weights.sum(), 1e-30))
+    return first_bin + centre, (hi - lo + 1) * bin_hz
 
 
 class IqHistory:

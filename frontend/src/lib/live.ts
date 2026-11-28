@@ -2,6 +2,7 @@
 // open in this browser (tabs.ts).
 import { takeAlert } from "./alerts";
 import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
+import { CAUGHT, feedOf } from "./caught";
 import { sameLang } from "./lang";
 import { P, setPrefs } from "./prefs";
 import { switchOnFor } from "./startRefusal";
@@ -67,6 +68,8 @@ export function setNotice(text: string, switchOn: string | null = null) {
   emit("notice");
 }
 
+const STARTS_ON_RESUME = "Saved: it starts when listening resumes.";
+
 /** POSTs a station action; shows the server's reason when it refuses. True when it was done. */
 export async function post(url: string, body?: unknown): Promise<boolean> {
   try {
@@ -78,7 +81,7 @@ export async function post(url: string, body?: unknown): Promise<boolean> {
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
       setNotice(data.error || r.statusText, switchOnFor(url, data));
-    }
+    } else if (paused() && /\/stations\/[^/]+\/start$/.test(url)) setNotice(STARTS_ON_RESUME);
     return r.ok;
   } catch {
     setNotice("Couldn't reach Wavescribe: is it still running?");
@@ -132,11 +135,16 @@ export async function loadState() {
     S.index.set(u.key, u);
     (S.utts[u.station] ||= []).push(u);
   }
+  // Caught on the air: one feed of what no station here heard (lib/caught.ts).
+  for (const u of state.caught || []) {
+    S.index.set(u.key, u);
+    (S.utts[CAUGHT] ||= []).push(u);
+  }
   S.loaded = true;
   heldBack = false;
   showConn();
   applyStatus(state.status);
-  emit("state", "alerts", ...state.stations.map((s) => `utt:${s.id}`));
+  emit("state", "alerts", ...state.stations.map((s) => `utt:${s.id}`), `utt:${CAUGHT}`);
 }
 
 const LOADING = "Loading models… stations start once they're ready.";
@@ -166,14 +174,17 @@ function applyStatus(status: Status) {
     if (!status.ready) setNotice(LOADING);
     else if (S.notice === LOADING) setNotice("");
   }
+  if (!status.paused && S.notice === STARTS_ON_RESUME) setNotice(""); // resumed, here or elsewhere
   emit("status");
 }
 
 function upsert(u: Utterance) {
   const prev = S.index.get(u.key);
   S.index.set(u.key, u);
-  const list = (S.utts[u.station] ||= []);
-  if (prev) list[list.indexOf(prev)] = u;
+  const feed = feedOf(u); // its station's column, or Caught on the air
+  const list = (S.utts[feed] ||= []);
+  const at = prev ? list.indexOf(prev) : -1;
+  if (at >= 0) list[at] = u;
   else list.push(u);
   // New text, and a translation that just replaced its placeholder, fade in once.
   if (!prev || prev.pending.length > u.pending.length) {
@@ -181,10 +192,10 @@ function upsert(u: Utterance) {
     setTimeout(() => S.fresh.delete(u.key), FRESH_MS);
   }
   // Trim old text only while nobody is reading it (or past a hard cap).
-  if (list.length > HARD_MAX_PER_STATION || (list.length > MAX_PER_STATION && !S.reading.has(u.station))) {
+  if (list.length > HARD_MAX_PER_STATION || (list.length > MAX_PER_STATION && !S.reading.has(feed))) {
     list.splice(0, list.length - MAX_PER_STATION + 50).forEach((old) => S.index.delete(old.key));
   }
-  emit(`utt:${u.station}`, "utt");
+  emit(`utt:${feed}`, "utt");
 }
 
 function upsertAlert(a: Alert) {
@@ -352,6 +363,19 @@ export function connect() {
 /** Starts a station in its own mode: one started only to play is written down from now on. */
 export async function startStation(id: string) {
   if (await post(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
+}
+
+/** Whether all listening is paused on this Wavescribe. */
+export const paused = () => !!S.status?.paused;
+
+/** Pauses all listening on this machine, or resumes it (POST /api/pause, /api/resume). The
+ * status that follows says so too; this shows it at once. */
+export async function setPaused(on: boolean) {
+  if (!(await post(on ? "/api/pause" : "/api/resume")) || !S.status) return;
+  S.status = { ...S.status, paused: on, paused_since: on ? S.status.paused_since ?? Date.now() / 1000 : null };
+  if (on) S.live = {};
+  else if (S.notice === STARTS_ON_RESUME) setNotice("");
+  emit("status");
 }
 
 /** "Switch it on", where Start was refused because the station is switched off on the page: on,

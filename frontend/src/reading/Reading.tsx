@@ -1,6 +1,7 @@
 // The reading area: transcript columns, or search results, or Ask; on phones the station list.
 // A summary opens beside the columns, at their left (on phones it is a page of its own).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { readable } from "../lib/caught";
 import { S, running } from "../lib/live";
 import { P, visible } from "../lib/prefs";
 import { MAX_COLS, type Route } from "../lib/router";
@@ -10,6 +11,7 @@ import { Column } from "./Column";
 import { Ask } from "./Ask";
 import { FirstRun } from "./FirstRun";
 import { Search } from "./Search";
+import { FocusedAlert } from "./Alerts";
 import { PhoneList, StationStrip } from "./PhoneList";
 import { NoneRunning } from "./Rack";
 import { T } from "./strings";
@@ -39,7 +41,7 @@ function useFit(ref: React.RefObject<HTMLElement | null>, beside: boolean) {
 }
 
 export function Reading({ route }: { route: Route }) {
-  useTopics("state", "status", "prefs", "narrow", "summary");
+  useTopics("state", "status", "prefs", "narrow", "summary", "focus");
   // Beside the columns, a summary's own link is All live with the summary open.
   const alone = route.kind === "summary" && V.narrow;
   const allLive = route.kind === "live" || (route.kind === "summary" && !V.narrow);
@@ -53,7 +55,8 @@ export function Reading({ route }: { route: Route }) {
   const more = allLive && !V.narrow && live.length > fit;
 
   let ids: string[] = [];
-  if (route.kind === "cols") ids = route.ids.filter((id) => Object.hasOwn(S.byId, id)); // not "constructor"
+  // A station this page has (not "constructor"), or Caught on the air.
+  if (route.kind === "cols") ids = route.ids.filter((id) => readable(id, (x) => Object.hasOwn(S.byId, x), S.loaded));
   else if (allLive && !V.narrow) ids = all ? live : live.slice(0, fit);
   if (V.narrow) ids = ids.slice(0, 1);
 
@@ -75,6 +78,7 @@ export function Reading({ route }: { route: Route }) {
     content = (
       <>
         {V.narrow && <StationStrip current={ids[0]} />}
+        {V.narrow && <FocusedAlert station={ids[0]} />}
         {more && (
           <p className="cols-note">
             {all ? T.showingAll(live.length) : T.showingOf(fit, live.length)} ·{" "}

@@ -164,6 +164,9 @@ a.playing-label:hover { text-decoration: underline; }
 .notice span { flex: 1; }
 .notice.is-lost { background: color-mix(in oklab, var(--lamp-trouble) 14%, var(--body)); color: var(--trouble-ink); }
 .notice.is-lost svg { color: var(--trouble-ink); animation: spin 2.4s linear infinite; }
+/* All listening paused: the whole strip in ink, so it can't be missed on any page. */
+.notice.is-paused { background: var(--ink); border-bottom-color: var(--ink); color: var(--ink-inverse); font-weight: 600; }
+.notice.is-paused svg { color: var(--ink-inverse); }
 
 /* -- the station rack ----------------------------------------------------------------------- */
 /* Dark in both themes, like a receiver's printed scale: lamps, lettering, and a fine tick scale
@@ -339,6 +342,13 @@ a.playing-label:hover { text-decoration: underline; }
 .ch-off.is-shown::before { top: 7px; }
 .ch-start { padding: 0 8px; }
 .rack.is-stale .ch-name, .rack.is-stale .ticks-lit { opacity: 0.55; }
+/* Caught on the air (lib/caught.ts): a feed, not a station, so a radio mark where a station's
+   lamp is, set in the lamp's 8px so the names line up, and no scale under it. */
+.ch-mark, .col-mark { flex: none; margin: 0 -2px; }
+.ch-mark { color: var(--band-ink-2); }
+.ch-caught.is-shown .ch-mark { color: var(--band-ink); }
+.ch-caught .ch-main { padding-bottom: 9px; }
+.col-mark { color: var(--ink-3); }
 
 .peek { position: fixed; width: 340px; padding: 12px 14px; pointer-events: none; transform-origin: top left; }
 .peek-text {
@@ -432,6 +442,7 @@ a.playing-label:hover { text-decoration: underline; }
 /* A row of its own under the rest, from where the text starts (the icon is 16 px). */
 .firstrun p.firstrun-note { flex: 0 0 calc(100% - 16px - var(--s6)); margin: calc(-1 * var(--s3)) 0 0 calc(16px + var(--s6)); color: var(--ink-3); font-size: var(--t-sm); }
 .firstrun .btn { flex: none; }
+.firstrun progress { display: block; width: 200px; max-width: 100%; height: 6px; margin-top: var(--s4); accent-color: var(--accent); }
 
 .para { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 12px; margin-bottom: calc(var(--read) * 0.85); }
 .ts {
@@ -656,6 +667,8 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
 .alert-meta { font-size: var(--t-sm); color: var(--ink-3); }
 .alert.is-fresh { animation: alert-in 2.4s var(--ease); }
 @keyframes alert-in { from { background: var(--accent-tint); } }
+/* The alert a link opened (#/alert/<id>): the pointer's wash, until another is opened. */
+.alert[aria-current="true"] { margin: 0 calc(-1 * var(--s4)); padding: 0 var(--s4); background: var(--accent-wash); }
 .alert-more { display: grid; gap: 10px; padding: 0 0 14px; animation: pop-in var(--med) var(--ease); }
 .alert-label { display: block; margin-bottom: 2px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-3); }
 .alert-quote { font-size: var(--t-ui); color: var(--ink-2); }
@@ -892,6 +905,9 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
 /* -- phones --------------------------------------------------------------------------------- */
 .phone { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s5) var(--s6) var(--s9); }
 .alerts.is-compact { margin-bottom: var(--s7); }
+/* On phones, the alert a link opened, above its station's column. */
+.alerts.is-focused { display: flex; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s5); }
+.alerts.is-focused .alert-list { flex: 1; min-width: 0; }
 .phone-h { font-size: var(--t-md); font-weight: 650; margin-bottom: 4px; }
 .phone-row {
   display: grid;

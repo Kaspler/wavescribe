@@ -3,6 +3,7 @@
 fake launchd and a temporary home. No test loads a real LaunchAgent or runs launchctl."""
 
 import json
+import os
 import plistlib
 import subprocess
 import sys
@@ -95,7 +96,8 @@ def test_the_plist_runs_serve_from_the_project_environment_and_keeps_it_going(
     assert p["ProcessType"] == "Interactive"  # no background CPU and I/O limits
     log = str(tmp_path / "data" / "logs" / "service.log")
     assert p["StandardOutPath"] == p["StandardErrorPath"] == log
-    assert p["EnvironmentVariables"] == {"PYTHONUNBUFFERED": "1", "PATH": "/usr/bin"}
+    assert p["EnvironmentVariables"] == {"PYTHONUNBUFFERED": "1", "PATH": "/usr/bin",
+                                         "WAVESCRIBE_HOME": str(tmp_path)}  # fmt: skip
     assert plistlib.loads(plistlib.dumps(p)) == p
     no_caffeinate = service.Job(tmp_path, PY, (), {}, keep_awake=False)
     assert service.build_plist(no_caffeinate)["ProgramArguments"][0] == PY
@@ -254,6 +256,8 @@ def test_the_command_installs_reports_and_removes(
     ("args", "stations", "expect"),
     [
         (["--open"], None, "--open doesn't apply"),
+        (["--port", "auto:8790"], None, "--port auto:8790 doesn't apply to a background service"),
+        (["--parent-pid", "4242"], None, "--parent-pid doesn't apply to a background service"),
         ([], '[[station]]\nid = "uno"\nlanguage = [', "serve would stop at start"),
         (["nope"], None, "unknown station 'nope'"),
         (["--alerts", "config/missing.toml"], None, "missing.toml: not found"),
@@ -294,6 +298,49 @@ def test_install_says_when_the_port_is_a_wavescribe_already_running(
     assert capsys.readouterr().err == (
         "wavescribe: Wavescribe is already running at http://localhost:8790/ (pid 4000); stop it "
         "first (Ctrl-C in its Terminal), or install with another --port\n"
+    )
+    assert "bootstrap" not in launchd.names()
+
+
+def test_the_service_runs_in_the_home_it_was_installed_with(
+    tmp_path: Path, no_real_launchd: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    start, h = tmp_path / "start", tmp_path / "radio home"
+    start.mkdir()
+    monkeypatch.chdir(start)  # no config/ here, nor in the new home: --home names it anyway
+    monkeypatch.setattr(service, "default_launchd", lambda: pytest.fail("reached launchd"))
+    argv = ["service", "install", "--port", "8796", "--dry-run", "--config", "s.toml"]
+    (start / "s.toml").write_text('[[station]]\nid = "uno"\nlanguage = "es"\n'
+                                  'stream = "https://radio.test/uno"\n')  # fmt: skip
+    assert main([*argv, "--home", str(h)]) == 0
+    printed = plistlib.loads(capsys.readouterr().out.encode())
+    assert printed["WorkingDirectory"] == str(h.resolve())
+    assert printed["EnvironmentVariables"]["WAVESCRIBE_HOME"] == str(h.resolve())
+    assert printed["StandardErrorPath"] == str(h.resolve() / "data" / "logs" / "service.log")
+    assert printed["ProgramArguments"][-5:] == [  # the stations file absolute, from start/
+        "serve", "--config", str(start / "s.toml"), "--port", "8796"]  # fmt: skip
+    assert "--home" not in printed["ProgramArguments"]
+    assert not (no_real_launchd / "Library").exists()
+
+
+def test_install_refuses_a_home_another_serve_is_running_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    from wavescribe import home
+
+    monkeypatch.chdir(write_folder(tmp_path / "ws"))
+    launchd = FakeLaunchd()
+    monkeypatch.setattr(service, "default_launchd", lambda: launchd)
+    monkeypatch.setattr(service, "port_probe", lambda h, p: None)  # its port is another
+    held = home.hold("serve")
+    held.note(url="http://localhost:8797/")
+    try:
+        assert main(["service", "install", "--port", "8798"]) == 1
+    finally:
+        held.release()
+    assert capsys.readouterr().err == (
+        f"wavescribe: Wavescribe is already running with this home (pid {os.getpid()}, at "
+        "http://localhost:8797/); stop it first, or install with another --home\n"
     )
     assert "bootstrap" not in launchd.names()
 

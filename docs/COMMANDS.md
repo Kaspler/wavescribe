@@ -27,6 +27,18 @@ here.
 
 Only `models fetch` downloads anything. Every other command runs offline.
 
+**The home.** Every command keeps its settings in `config/` and what it keeps in `data/` (and
+models that aren't in the Hugging Face cache in `models/`), inside its home: the folder
+`--home DIR` names, else the one in `$WAVESCRIBE_HOME`, else the folder it is started in.
+`--home` goes before or after the command's name (`wavescribe --home DIR serve` or
+`wavescribe serve --home DIR`); a home that doesn't exist yet is made. Paths given on the
+command line, and relative paths in the environment, count from the folder the command is
+started in; relative paths inside the home's own files count from the home. A home without its
+own `config/stations.toml`, `config/alerts.toml` or `config/keywords/` uses the examples that
+come with Wavescribe. `serve`, `listen`, `radio tune` and `radio watch` run one at a time in a
+home: another started on the same home stops at once with exit code 3, saying which process
+has it and its page's address. The other commands work beside them.
+
 ## `wavescribe models`
 
 List, download and remove models ([MODELS.md](MODELS.md), [LICENSING.md](LICENSING.md)).
@@ -52,7 +64,10 @@ id the first model of each chain (about 8 GB).
 - A download that fails (no connection, a connection that broke off, a certificate this
   computer doesn't trust, a full disk, an error answer) ends with one sentence after
   `wavescribe:` and exit code 1. Files that finished are kept, and the same command again
-  downloads only what is missing; a file that was cut off starts again from its beginning.
+  downloads only what is missing. A file that was cut off continues where it stopped when it is
+  a Hugging Face file of 100 MB or more or a model from a URL with a checksum, and the sentence
+  says so; any other starts again from its beginning. A part-file nobody has written to for a
+  week, or of a revision no longer pinned, is removed, and `models remove` removes a model's.
 - Ctrl-C stops it at once, says which models finished and which didn't, and exits with 130.
 - When everything named is installed it writes `data/THIRD_PARTY_MODELS.md` and ends with the
   command that starts Wavescribe.
@@ -77,7 +92,7 @@ whose weights are already on disk.
 
 ### `wavescribe models credits`
 
-Prints the attribution for the installed models, as Markdown. No options.
+Prints the attribution for the installed models, as Markdown. No options of its own.
 
 ### `wavescribe models remove`
 
@@ -90,13 +105,17 @@ asks before deleting anything, and ends with how much it freed.
   repository and revision Wavescribe downloaded, and of that revision only Wavescribe's files
   when another program added others. The weights sit in a store the whole cache shares, and a
   file there is deleted only when nothing else in the cache uses it; the listing says how much
-  stays for that reason.
+  stays for that reason. The part-file of a download that stopped goes too.
 - A model from a URL goes with its folder in `models/`, and with any download of it that didn't
   finish.
 - A model of your own at a path you gave (`local:` in `config/models.local.toml`) is never
   removed.
 - A model with nothing on this disk is refused, and then nothing is removed.
 - Any answer but `y` to the question removes nothing, with exit code 1.
+- While `wavescribe serve` runs in the same home, the removal goes through it: a model that a
+  running station or the loaded translator uses right now is refused with the stations' names,
+  and nothing is removed; the others go, and its stations stop planning to use them. While
+  `wavescribe listen` runs in the same home, nothing is removed: stop it first.
 
 Stations that need a removed model have no text until it is downloaded again (`models fetch`,
 or Settings → Languages and models). Licences you accepted stay accepted.
@@ -117,7 +136,9 @@ here start right away; with none, the ones that ran last time do. It also takes
 | `--config FILE` | the stations file (default `config/stations.toml`, else the example) |
 | `--settings FILE` | where the page keeps its changes (default `config/ui.toml`) |
 | `--open` | open the page in the default browser |
-| `--port PORT` | the page's port (default 8765) |
+| `--ready-file PATH` | where to write the ready file (default `data/serve.json` in the home): written once the page listens, removed when `serve` stops ([FEED.md](FEED.md#starting-wavescribe-from-another-program)) |
+| `--parent-pid PID` | follow that process: when it ends, `serve` stops as with SIGTERM, with exit code 0; if it has ended already, `serve` doesn't start |
+| `--port PORT` | the page's port (default 8765). Another program listening on it, on any address, stops `serve` at once with exit code 4. `auto` takes the first port of 8765 to 8784 that nothing listens on, `auto:N` of N to N+19, and after those one the system picks; the port taken is in the startup line, never saved |
 | `--host ADDRESS` | the address to listen on (default `127.0.0.1`: this machine only). Another machine that reaches it reads only, as with `--lan` |
 | `--lan` | listen on every address, so other devices on the network read along (read-only); `--host` is then ignored |
 | `--behind-proxy` | a reverse proxy or tunnel forwards to this server: every request counts as another machine's (read-only, feed tokens required) |
@@ -205,7 +226,7 @@ as above.
 
 `alerts cap ID` prints one alert as a CAP 1.2 (Common Alerting Protocol) XML document, for
 programs that take CAP. `ID` is the alert's number, as `alerts list` shows it (`#12` is `12`).
-No options.
+No options of its own.
 
 ### `wavescribe alerts check`
 
@@ -383,8 +404,11 @@ Runs `serve` in the background on macOS
 
 Starts `serve` now and at every login, restarted after a crash, and keeps the Mac from idle
 sleep while it runs. It takes [`serve`'s options](#wavescribe-serve) and
-[the options for what runs](#options-for-what-runs), and runs `serve` with them; run it again
-to change them, from the Wavescribe folder.
+[the options for what runs](#options-for-what-runs), and runs `serve` with them in this home:
+the LaunchAgent's file names the home, absolute, as its working folder and as
+`WAVESCRIBE_HOME`. Run it again to change them, from the Wavescribe folder or with the same
+`--home`. Another `serve` running with this home stops the install, as a taken port does.
+It needs a fixed `--port` and no `--parent-pid`.
 
 | Option | What it does |
 |---|---|
@@ -392,7 +416,7 @@ to change them, from the Wavescribe folder.
 
 ### `wavescribe service uninstall`
 
-Stops the background service and removes it. No options.
+Stops the background service and removes it. No options of its own.
 
 ### `wavescribe service status`
 
@@ -409,8 +433,9 @@ Checks tools, Python, models, receivers, disk, configuration, the page's port, v
 background service, and says what to fix. It works offline and opens no receiver. It takes
 [`serve`'s options](#wavescribe-serve) and
 [the options for what runs](#options-for-what-runs), to check what `serve` with them needs;
-with none, it checks the options of the installed background service. Exit code 1 when
-something is broken.
+with none, it checks the options of the installed background service when it runs in this
+home. It names the home as an absolute path, first in its text and as `folder` in the summary
+line of `--json`. Exit code 1 when something is broken.
 
 | Option | What it does |
 |---|---|
@@ -465,8 +490,8 @@ Wavescribe on this machine (experimental; [AGENT_TOOLS.md](AGENT_TOOLS.md)).
 ## `wavescribe token`
 
 Makes, lists and revokes the feed tokens other machines and programs read with
-([FEED.md](FEED.md#who-can-read-what)). Run it on the Wavescribe machine, in the folder Wavescribe runs
-in, while it runs.
+([FEED.md](FEED.md#who-can-read-what)). Run it on the Wavescribe machine, with the home Wavescribe
+runs with (its folder, or the same `--home`), while it runs.
 
 | Option | What it does |
 |---|---|
@@ -518,8 +543,10 @@ the `<clip>.ref-template.txt` it writes, save it as `<clip>.ref.txt` and run it 
 
 | Code | When |
 |---|---|
-| 0 | done |
+| 0 | done; also `serve` that stopped because its `--parent-pid` process ended |
 | 1 | it couldn't be done, with the reason after `wavescribe:`; also `search` and `alerts check` with no match, and `doctor` with something broken |
-| 2 | a command or an option it doesn't take, or a value it refuses |
-| 3 | `service status`: the service isn't running |
-| 130 | stopped with Ctrl-C |
+| 2 | a command or an option it doesn't take, or a value it refuses; also a `--home` that can't be made or isn't a folder; `serve`: a stations, alerts or settings file that doesn't load, or a station named that isn't one |
+| 3 | `serve`, `listen`, `radio tune` and `radio watch`: another of them is running with this home (the message names its pid, and its page's address when it has one); `service status`: the service isn't running |
+| 4 | `serve`: another program listens on its `--port` (the message names it when it can) |
+| 130 | stopped with Ctrl-C (SIGINT) |
+| 143 | stopped with SIGTERM (`kill`, or the background service stopping) |

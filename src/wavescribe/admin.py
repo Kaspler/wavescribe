@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from wavescribe.config import ConfigError
-from wavescribe.registry import CATALOG_MODELS_PATH, ModelError, _parse_entry
+from wavescribe.registry import (
+    CATALOG_MODELS_PATH,
+    ModelEntry,
+    ModelError,
+    ModelRegistry,
+    _parse_entry,
+)
 from wavescribe.settings import device_dict, dumps
 
 if TYPE_CHECKING:
@@ -57,8 +63,9 @@ def models_view(app: App) -> dict[str, Any]:
         path = reg.local_path(e)
         size = e.size_gb or (cat.installed_size_gb(path) if path else None)
         sizes[e.id] = size
-        loaded = e.id in status["asr"] or (status["mt"] is not None and plan.mt is not None
-                                           and plan.mt[0].id == e.id)  # fmt: skip
+        # A speech model removed a moment ago stays in memory until it is let go as idle.
+        mt_loaded = status["mt"] is not None and plan.mt is not None and plan.mt[0].id == e.id
+        loaded = path is not None and (e.id in status["asr"] or mt_loaded)
         f = cat.fit(e.capability, size, m, backend=e.backend)
         entries.append({
             "id": e.id, "capability": e.capability, "backend": e.backend, "tier": e.tier,
@@ -67,6 +74,9 @@ def models_view(app: App) -> dict[str, Any]:
             "origin": e.origin, "upstream": e.upstream, "revision": e.revision,
             "gated": e.gated, "unsafe_targets": list(e.unsafe_targets),
             "installed": path is not None, "size_gb": size,
+            # Wavescribe downloaded it, so it can remove it (never a model at a path you gave).
+            "removable": e.kind != "local",
+            **_room(reg, e, path),
             # Whether it can be the speech model of a station in language "auto" (asr only).
             "detects_languages": detects_languages(e, path),
             "accepted": reg.licenses.accepted(e),
@@ -97,6 +107,24 @@ def models_view(app: App) -> dict[str, Any]:
         "recommended": recommended,
         "loading": status["loading"],
     }
+
+
+def _room(reg: ModelRegistry, e: ModelEntry, path: Path | None) -> dict[str, Any]:
+    """For a model that isn't installed, before anyone clicks: how much of it an earlier
+    download kept (``have_bytes``, which the next one goes on from), the bytes still to
+    download (``left_bytes``, None with no size known), the library's part-files that no
+    download continues (``cut_bytes``), and the free space on the disk it would go to
+    (``free_bytes``, and which disk: ``disk``, to add up several models on one)."""
+    if path is not None or e.kind == "local":
+        return dict.fromkeys(("have_bytes", "left_bytes", "cut_bytes", "free_bytes", "disk"))
+    from wavescribe import modelfetch
+
+    folder = modelfetch.target_dir(reg, e)
+    return {"have_bytes": modelfetch.model_bytes(folder, e.revision),
+            "left_bytes": modelfetch.to_download(reg, e),
+            "cut_bytes": modelfetch.cut_bytes(folder),
+            "free_bytes": modelfetch.free_bytes(folder),
+            "disk": str(modelfetch.disk_of(folder))}  # fmt: skip
 
 
 def accept_model(app: App, model_id: str, license_id: str, non_commercial: bool) -> None:
@@ -378,13 +406,16 @@ def spectrum(app: App, device_id: str) -> dict[str, Any] | None:
     return dev.spectrum
 
 
-def monitor(app: App, device_id: str, on: bool) -> None:
-    """Keep a dongle running with no station, to watch its spectrum (antenna and gain)."""
+def monitor(app: App, device_id: str, on: bool, *, force: bool = False) -> None:
+    """Keep a dongle running with no station, to watch its spectrum (antenna and gain). While
+    listening is paused it starts or stops with resume, unless ``force`` (pause itself)."""
     from wavescribe.sources import sdr
 
     d = next((x for x in app.config.devices if x.id == device_id), None)
     if d is None:
         raise AdminError(f"no dongle called {device_id!r}")
+    if not force and app.hold_monitor(device_id, on):
+        return
     if on:
         if device_id in _monitors:
             return

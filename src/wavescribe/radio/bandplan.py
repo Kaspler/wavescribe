@@ -10,6 +10,7 @@ import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,12 @@ POLICIES = dict(DEFAULT_POLICIES)  # in effect: the defaults with the user's cha
 # From the least strict to the most. A change of region alone never moves a station down this
 # list: it keeps the stricter class until the user confirms the new one (docs/RADIO.md).
 STRICTNESS = ("broadcast", "amateur", "utility", "private", "digital")
+
+
+# Open radio: every kind but private and digital. What was caught of it without being kept as a
+# station is read in one feed (Read's "Caught on the air"). Private and digital radio never is,
+# whatever is kept of it: kept, its words are reached through search and Ask on this machine.
+OPEN_CLASSES = ("broadcast", "amateur", "utility")
 
 
 def stricter(a: str, b: str) -> bool:
@@ -226,6 +233,7 @@ class Band:
     channel_hz: float | None = None
     channels: tuple[int, ...] = ()
     region_modes: tuple[tuple[str, str], ...] = ()  # (region, mode) where it isn't `mode`
+    group: str = "other"  # where a person finds it when choosing where to look around
 
     @property
     def width_hz(self) -> int:
@@ -266,6 +274,7 @@ class Band:
             "step_khz": self.step_hz / 1e3 if self.step_hz else None,
             "channel_khz": self.channel_hz / 1e3 if self.channel_hz else None,
             "channels_mhz": [c / 1e6 for c in self.channels], "regions": list(self.regions),
+            "group": self.group,
         }  # fmt: skip
 
 
@@ -273,13 +282,30 @@ def _mhz(x: float) -> int:
     return round(x * 1e6)
 
 
+@dataclass(frozen=True)
+class Group:
+    """A handful of bands a person thinks of together ("Aircraft"), for looking around."""
+
+    id: str
+    name: str
+
+
+@cache
+def groups(path: Path = BANDS_PATH) -> tuple[Group, ...]:
+    raw = tomllib.loads(path.read_text("utf-8"))
+    return tuple(Group(g["id"], g["name"]) for g in raw["group"])
+
+
 @cache
 def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
     raw = tomllib.loads(path.read_text("utf-8"))
+    known = {g["id"] for g in raw["group"]}
     out = []
     for b in raw["band"]:
         if b["privacy"] not in PRIVACY:
             raise ValueError(f"{path}: band {b['id']}: unknown privacy {b['privacy']!r}")
+        if b.get("group") not in known:
+            raise ValueError(f"{path}: band {b['id']}: unknown group {b.get('group')!r}")
         step = b.get("step_khz")
         width = b.get("channel_khz")
         modes = b.get("region_mode", {})
@@ -291,7 +317,7 @@ def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
             privacy=b["privacy"], regions=tuple(b.get("regions", ())), mode=b.get("mode"),
             step_hz=step * 1e3 if step else None, channel_hz=width * 1e3 if width else None,
             channels=tuple(_mhz(c) for c in b.get("channels", ())),
-            region_modes=tuple(modes.items()),
+            region_modes=tuple(modes.items()), group=b["group"],
         ))  # fmt: skip
     return tuple(out)
 
@@ -448,6 +474,34 @@ def channel_label(hz: int | None, region: str) -> str | None:
     frequency (a stream) and for one no band plan lists."""
     band = lookup(hz, region) if hz else None
     return band.label(hz) if band is not None and hz else None
+
+
+EDGE_HZ = 15_000.0  # how far past a range's edge a narrowband signal centred inside it reaches
+
+
+def strictest_over(
+    lo_hz: float, hi_hz: float, region: str, reach_hz: float = EDGE_HZ
+) -> tuple[str, int]:
+    """The strictest privacy class of a signal anywhere from ``lo_hz`` to ``hi_hz`` that
+    reaches ``reach_hz`` either side of its centre, and the frequency in the range where it
+    is: ``privacy_of`` that frequency at ``2 * reach_hz`` gives the same class. Spectrum no
+    plan lists is private inside the range and counts for nothing past its edges, as at a
+    channel's (``lookup``)."""
+    lo, hi = lo_hz - reach_hz, hi_hz + reach_hz
+    edges = {e for b in bands() for e in (b.start_hz, b.stop_hz) if lo < e < hi}
+    cuts = sorted({lo, lo_hz, hi_hz, hi} | edges)
+    # Between two cuts every frequency is in the same bands: one look at its middle does.
+    places = [((a + b) / 2, lo_hz <= (a + b) / 2 <= hi_hz) for a, b in pairwise(cuts)]
+    places.append(((lo_hz + hi_hz) / 2, True))
+    worst, where = -1, (lo_hz + hi_hz) / 2
+    for hz, inside in places:
+        band = lookup(hz, region, 1.0)
+        if band is None and not inside:
+            continue
+        rank = STRICTNESS.index(band.privacy if band is not None else "private")
+        if rank > worst:
+            worst, where = rank, min(max(hz, lo_hz), hi_hz)
+    return STRICTNESS[worst], round(where)
 
 
 def privacy_of(hz: float, region: str, width_hz: float | None = None) -> str:

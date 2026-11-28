@@ -18,10 +18,10 @@ The pull feed and the pushes carry the same JSON objects.
 {
   "type": "utterance", "version": 1, "id": 4182,
   "node": {"name": "kitchen-mac", "url": "http://kitchen-mac.local:8765"},
-  "station": {"id": "tsf", "name": "TSF", "language": "pt-PT", "privacy": "broadcast"},
+  "station": {"id": "radio-example", "name": "Radio Example", "language": "es", "privacy": "broadcast"},
   "time": "2026-11-26T14:03:12Z", "t_start": 1795701792.1, "duration": 6.2,
-  "language": "pt-PT",
-  "text": "A circulação na ponte está cortada nos dois sentidos.",
+  "language": "es",
+  "text": "El tráfico en el puente está cortado en los dos sentidos.",
   "translations": {"en": "Traffic on the bridge is closed in both directions."},
   "flags": [], "rules": ["roads"],
   "audio_url": "http://kitchen-mac.local:8765/api/segments/4182/audio.wav"
@@ -71,14 +71,14 @@ Utterance fields:
   "type": "alert", "version": 1, "id": 77, "node": {"name": "kitchen-mac", "url": "…"},
   "rule": "water", "kind": "keyword", "severity": "high", "status": "delivered",
   "time": "2026-11-26T14:05:40Z", "first_at": 1795701740.0, "last_at": 1795701940.2,
-  "mentions": 3, "terms": ["corte de água"], "reason": null, "checked": null,
-  "station": {"id": "antena1", "name": "Antena 1", "language": "pt-PT", "privacy": "broadcast"},
-  "stations": [{"id": "antena1", "name": "Antena 1", "language": "pt-PT", "privacy": "broadcast"}],
-  "language": "pt-PT", "text": "…what was said…", "translations": {"en": "…"},
-  "context": [{"id": 4180, "time": "…", "station": "antena1", "text": "…", "translations": {}}],
+  "mentions": 3, "terms": ["Wasser abgestellt"], "reason": null, "checked": null,
+  "station": {"id": "example-fm", "name": "Example FM", "language": "de", "privacy": "broadcast"},
+  "stations": [{"id": "example-fm", "name": "Example FM", "language": "de", "privacy": "broadcast"}],
+  "language": "de", "text": "…what was said…", "translations": {"en": "…"},
+  "context": [{"id": 4180, "time": "…", "station": "example-fm", "text": "…", "translations": {}}],
   "segment_id": 4181,
   "audio_url": "…/api/segments/4181/audio.wav", "cap_url": "…/api/alerts/77.cap",
-  "change": "new"
+  "page_url": "…/#/alert/77", "change": "new"
 }
 ```
 
@@ -128,6 +128,11 @@ Alert fields:
   again with its new status; only the feed sends those (`change`: `update`).
 - `cap_url`: the same alert as a CAP 1.2 document. On the Wavescribe machine,
   `uv run wavescribe alerts cap <id>` prints it, with the number `wavescribe alerts` shows.
+- `page_url`: the page, open at this alert: the alerts show it, open, and its station's column
+  scrolls to what was said (on a phone the alert sits above the column). An alert no longer
+  kept opens the page with a note saying so. `GET /api/alerts/<id>` gives the alert as the
+  page reads it.
+  `cap_url` and `page_url`, like `audio_url`, appear only when the machine's address is known.
 
 A batch, used by pushes that batch utterances, is
 `{"type": "batch", "version": 1, "node": {…}, "events": [ … ]}`.
@@ -147,6 +152,7 @@ checks it like a real one and keeps nothing.
 | `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag. |
 | `GET /feed/v1/node` | This machine: `name`, `url`, `id`, `version`, `feed_version`, `stations` (how many it shows you), `translation_languages`, `store` (whether history is kept) and `ask` (whether Ask works). |
 | `GET /healthz` | `{"ok": true}` once models are loaded (503 before). It needs no token. |
+| `GET /api/hello` | Where this Wavescribe is and how it stands: the [ready file](#starting-wavescribe-from-another-program)'s fields with `paused`, `listening` (how many stations run now), `ready` (as `/healthz`), `state` and `problem` (as in the status event). It needs no token and no header; another machine gets it without `pid` and `home`. |
 | `GET /metrics` | Prometheus text: stations running and connected, utterances, queues, drops, lag, outputs, memory footprint, free disk, power draw. |
 
 **Resuming.** Utterances finish out of order: one whose translation waited behind a busier
@@ -170,10 +176,23 @@ finish while an old one waits only on a very busy machine), and a replay cut at 
 rest on the next resume. **Skip an utterance whose `id` you already have** (with the same
 text); `wavescribe follow` and remote stations do. Alerts carry no `id:` and aren't replayed:
 ask `/feed/v1/alerts?since=` for those raised meanwhile. After a restart, a client that kept no
-id can ask for `?since=<epoch>`. Pass `?events=status` to get a status event every 10 s.
+id can ask for `?since=<epoch>`. Pass `?events=status` to get a status event every 10 s, and at
+once when listening is paused or resumed:
+
+```json
+{"type": "status", "stations": [{"id": "news", "running": true, "connected": true, "…": "…"}],
+ "time": 1777882502.1, "paused": false, "state": "problem",
+ "problem": "Harbour Talk: down: no audio for 30 s (and 1 more)"}
+```
+
+`stations` is what `/feed/v1/stations` gives. `state` is one of `loading` (the models aren't
+loaded yet), `paused` (listening is [paused](#starting-wavescribe-from-another-program)),
+`problem` (a running station is down or reconnecting, as the page's Health tab shows it; a
+station still making its first connection isn't one) and `listening`. `problem` says which, in
+a few words, while `state` is `problem`, and is null otherwise.
 
 ```sh
-curl -N "http://kitchen-mac.local:8765/feed/v1/events?stations=tsf"
+curl -N "http://kitchen-mac.local:8765/feed/v1/events?stations=radio-example"
 curl "http://kitchen-mac.local:8765/feed/v1/utterances?since=$(date -v-1H +%s)&format=csv" > hour.csv
 ```
 
@@ -202,7 +221,8 @@ an EventSource on such a page.
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
 | Through a proxy (`serve --behind-proxy`, or a request carrying a proxy's header) | a `read` token, unless `serve --public-read` | always a `read` token | only with `--allow-remote-ask`, and a `read` token unless `--public-read` | never |
 
-- **Everyone:** the page itself (its HTML, scripts and icons) and `/healthz` need nothing.
+- **Everyone:** the page itself (its HTML, scripts and icons), `/healthz` and `/api/hello` need
+  nothing.
   Pushing to `/feed/v1/ingest` always needs a `push` token, even from this machine, as JSON
   (`Content-Type: application/json`): otherwise any web page open on the machine could post
   events and set off alerts.
@@ -249,7 +269,8 @@ an EventSource on such a page.
   - `push`: `/feed/v1/ingest`.
 
   Behind a proxy the page's controls are off, even on the Wavescribe machine, so there the
-  command is the way. Run it in the folder Wavescribe runs in, while it runs:
+  command is the way. Run it with the home Wavescribe runs with (its folder, or the same
+  `--home`), while it runs:
 
   ```sh
   uv run wavescribe token make --label "kitchen screen"   # prints the token once
@@ -293,10 +314,12 @@ refused (400), so it never replaces that one and its secret or headers:
 
 | Field | Meaning |
 |---|---|
+| `kind` | `webhook` (any program that takes a POST, the default), `ntfy` or `mesh` (below) |
 | `events` | `alert`, `utterance`, or both |
 | `rules`, `min_severity`, `stations` | which alerts go out (all rules, medium and up, all stations, by default) |
 | `languages` | translations to include (all, by default) |
-| `format` | `json` (the events above), `cap` (CAP 1.2 XML, alerts only), `text` (a readable line or two, for chat bots and ntfy) |
+| `format` | `json` (the events above), `cap` (CAP 1.2 XML, alerts only), `text` (a readable line or two, for chat bots), `line` (an alert as one short line, alerts only; below) |
+| `max_bytes` | `line` format: the longest line, in bytes of UTF-8: 200 by default, 40 to 4096 |
 | `batch_s` | utterances: 0 sends each one; more sends one batch per window. Alerts are never batched: each goes when it is announced, which waits up to `translation_wait_s` (10 s by default, `[delivery]` in `alerts.toml`) for its translations: up to about 12 s after it was heard when the translator is busy |
 | `headers` | extra headers, e.g. `Authorization` for the receiving end |
 | `secret` | signs each request, see below |
@@ -309,9 +332,9 @@ refused (400), so it never replaces that one and its secret or headers:
   serious (`escalated`), is still being mentioned an hour later (`reminder`) or, for a station
   alert, is over (`ended`); never for each mention. In `cap` format the first is a CAP `Alert`
   and the others are an `Update` with an identifier of their own, all in the same `incidents`.
-  In `text` format the first line says "(more serious now)", "(still being mentioned)" or
-  "(over)", and "not checked" after the severity when the model couldn't check the match; in
-  `cap` format that is the parameter `checked`.
+  In `text` and `line` format the first line says "(more serious now)", "(still being
+  mentioned)" or "(over)", and "not checked" after the severity when the model couldn't check
+  the match; in `cap` format that is the parameter `checked`.
 - On a network error, 408, 425, 429 or 5xx, an alert gets six tries, 2, 4, 8, 16 and 32 s
   apart (about a minute), and utterances three (2 and 4 s apart).
 - If the other end is still away after those, nothing is dropped: the events wait at the head
@@ -371,11 +394,130 @@ refused (400), so it never replaces that one and its secret or headers:
   `<scope>Restricted</scope>` with a `<restriction>` saying it is a test, so a CAP consumer
   never shows it to the public.
 
+**One line.** The `line` format is for channels that take small messages: an SMS gateway, a
+pager, a radio. An alert is one line of text, at most `max_bytes` bytes of UTF-8 (200 by
+default): the severity in brackets, with "not checked" when the model couldn't check the match,
+the rule, the station, then the words as heard, in the station's language. It never carries the
+translation: the rule matched those words, and they are the alert. Line breaks become spaces.
+A longer line is cut, between whole characters (never inside a character's bytes, or between
+a letter and its accent, or inside an emoji or a flag), and ends with "…":
+
+```text
+[HIGH] water · Radio Example: Corte de agua mañana entre las 9 y las 17 h en la zona norte.
+[CRITICAL, not checked] fire (more serious now) · Ραδιόφωνο Παράδειγμα: Πυρκαγιά κοντά στη βιομηχανική ζώνη, ο καπνός κινείται πρ…
+[MEDIUM] roads · 示例电台: 下午三点起桥附近道路封闭，请绕行市中心，并留意救援部门的最新通知。谢谢合作，祝大家平安，请转告家人和邻居，保持…
+```
+
+The last two are cut at 200 bytes.
+
+200 bytes hold about 200 letters of a Latin script, 100 of Cyrillic or Greek, and 66 of
+Chinese or Japanese.
+
+**ntfy.** An output of the kind `ntfy` sends alerts to a topic on an [ntfy](https://ntfy.sh)
+server, for the ntfy app on a phone to show as notifications. Its `url` is the server's address
+and the topic, `https://ntfy.example.org/alerts-k3q9x`; a topic is letters, digits, `-` and
+`_`, at most 64. There is no default server: alerts go to the server you name. **A public
+server is a third party**, which sees every alert it passes on. A server on your own network
+keeps them there (and a phone gets them while it can reach that network). Each alert is one
+`POST` to that URL, as ntfy's publishing API takes it:
+
+- the body is the message: the one-line form (`format = "line"`, the default for ntfy, with
+  `max_bytes`), or the translation followed by the words as heard (`format = "text"`);
+- `Title`: the severity, the rule and the station, `HIGH · water · Radio Example`. A title that
+  isn't plain ASCII goes as an RFC 2047 encoded word (`=?UTF-8?B?…?=`), which ntfy decodes;
+- `Priority` from the severity: low 2, medium 3 (ntfy's default), high 4, critical 5;
+- `Tags`: an emoji name for the severity (`information_source`, `loudspeaker`, `warning`,
+  `rotating_light`), which ntfy shows as the emoji, and the rule's id.
+
+A server that asks for an access token gets it as `Authorization: Bearer <token>`, one of the
+output's `headers`: kept in `config/ui.toml` and shown on the page as `•••`, as any header's
+value. An ntfy output carries alerts only. Its filters, tries, outbox and age limit are a
+webhook's: a busy server's 429 is tried again, a 401 or 403 is not.
+
+```toml
+[[output]]
+id = "phone"
+name = "phone"
+kind = "ntfy"
+url = "https://ntfy.example.org/alerts-k3q9x"
+min_severity = "high"
+headers = { Authorization = "Bearer tk_…" }
+```
+
+**Mesh (experimental).** *Not yet verified on real nodes.* An output of the kind `mesh` sends
+each alert as a direct message to one node of a [Meshtastic®](https://meshtastic.org) LoRa mesh,
+so that it can reach a node someone carries with no internet and no mobile network on the way.
+It needs a Meshtastic node attached to this machine (by USB, or on the network) and the
+`meshtastic` command-line program, which you install yourself (`pipx install "meshtastic[cli]"`;
+it is GPL-3.0 and runs as a separate program, [LICENSING.md](LICENSING.md#external-programs)).
+For each alert Wavescribe runs:
+
+```sh
+meshtastic [--port <serial port> | --host <address>] --dest '!1a2b3c4d' --sendtext '<message>' --ack
+```
+
+- **One node, never a channel.** `--dest` names the node, and that node acknowledges a direct
+  message when it gets it. Wavescribe never sends to a channel or to every node (`!ffffffff` is
+  refused). Which channels and keys the nodes hold is up to you.
+- **The message** is one line of at most `max_bytes` bytes of UTF-8 (200 by default and at
+  most; a packet carries 239 bytes, everything included): the time the alert was last heard
+  (hours and minutes, by this machine's clock) and the station first, then the severity (with
+  "not checked" when the model couldn't check the match), the rule and the words as heard,
+  never the translation, cut on a word with "…":
+
+  ```text
+  15:03 Radio Example [HIGH] water: Corte de agua mañana entre las 9 y las 17 h en la zona norte.
+  ```
+
+- **Acknowledged, or not.** Wavescribe reads what the program prints. A line with `ACK` and a
+  clean exit is the node's acknowledgement: the delivery log says *acknowledged*. A `NAK`, or
+  no answer within `timeout_s`, is *not acknowledged*: `sent to !1a2b3c4d, not acknowledged
+  within 120 s: it may or may not have arrived`. That alert stays in the outbox and goes again,
+  after the floor below, then at waits that double up to half an hour, until the node
+  acknowledges it or it is older than `alert_max_age_hours`. A relay heard without the node's
+  acknowledgement is reported as `relayed by another node, not acknowledged by !1a2b3c4d: it
+  may or may not have arrived` and isn't sent again: the message is out on the mesh. When
+  nothing was sent (no node attached, the program missing), the log says *not sent* and the
+  alert waits. The program's documentation doesn't describe what it prints, so this reading is
+  not yet verified on real nodes. An acknowledgement says that the node got the message, not
+  that anyone read it, and an alert can fail to arrive at all.
+- **The band's share.** A mesh is shared and slow, and in Europe's 868 MHz band a node may
+  transmit 10% of any hour (the node itself stops at that). Wavescribe sends at most one
+  message every `min_gap_s` and `daily_cap` messages in any 24 hours through each node attached
+  to it, a message sent again included; outputs through the same node share them. Past the
+  cap, alerts wait in the outbox until the oldest message is a day old, and are given up when
+  older than `alert_max_age_hours`. The count goes on through a restart. Under *Settings →
+  Connections* and *Health*, each mesh output says how many messages went in the last 24 hours
+  and, once the cap is reached, `Daily cap reached: 20 of 20 messages in the last 24 h. Alerts
+  wait; the next can go at 14:05.` The *Test* button keeps to the floor and the cap too.
+
+| Field | Meaning |
+|---|---|
+| `node` | the node that gets the alerts: `!` and 8 hexadecimal digits, as the Meshtastic app shows it |
+| `device` | the node attached to this machine: a serial port (`/dev/cu.usbserial-…`), a host name or address on the network, or empty to let the program find one on USB |
+| `min_gap_s` | the floor between two messages: 120 s by default, 30 to 3600 |
+| `daily_cap` | the most messages in any 24 hours: 20 by default, 1 to 200 |
+| `timeout_s` | how long to wait for the acknowledgement: 120 s by default, 10 to 600 |
+| `command` | the program: `meshtastic` on the `PATH` by default, else in `~/.local/bin`, where pipx puts it; or a full path |
+
+```toml
+[[output]]
+id = "pocket"
+name = "pocket"
+kind = "mesh"
+node = "!1a2b3c4d"
+device = "/dev/cu.usbserial-0001"
+min_severity = "high"
+min_gap_s = 120
+daily_cap = 20
+```
+
 **Headers.** Each request is a `POST` with `Content-Type` (`application/json`,
-`application/xml; charset=utf-8` for CAP, `text/plain; charset=utf-8` for text),
+`application/xml; charset=utf-8` for CAP, `text/plain; charset=utf-8` for text and one line),
 `User-Agent: wavescribe/<version>`, `X-Wavescribe-Event` (`alert`, `utterance` or `batch`),
-the output's own `headers` (which can replace the three before), `X-Wavescribe-Delivery` on
-an alert, and the signature headers below when a secret is set.
+ntfy's `Title`, `Priority` and `Tags` for an `ntfy` output, the output's own `headers` (which
+can replace any before), `X-Wavescribe-Delivery` on an alert, and the signature headers below
+when a secret is set.
 
 **Signatures.** With a secret, each request carries `X-Wavescribe-Timestamp` (Unix seconds)
 and `X-Wavescribe-Signature: sha256=<hex>`, the HMAC-SHA256 of `"<timestamp>.<body>"` keyed
@@ -393,8 +535,8 @@ after a restart, is signed again with the time it is sent at.
 
 The signature covers the body, not the headers. In `json` format an alert's delivery id is
 in the body (`delivery_id`), so it is signed: dedupe on that one. In `cap` format the body's
-`<identifier>` is the same on every try and signed too. In `text` format the id is in the
-`X-Wavescribe-Delivery` header only, which the signature doesn't cover.
+`<identifier>` is the same on every try and signed too. In `text` and `line` format the id is
+in the `X-Wavescribe-Delivery` header only, which the signature doesn't cover.
 
 ## Many places, one central server
 
@@ -407,12 +549,12 @@ ways to add → From another Wavescribe*, or in its `stations.toml`:
 
 ```toml
 [[station]]
-id = "north-tsf"
-name = "TSF (north node)"
-language = "pt-PT"
-translate_to = ["en", "es"]
+id = "north-example"
+name = "Radio Example (north node)"
+language = "es"
+translate_to = ["en", "fr"]
 remote = "http://north-node.local:8765"
-remote_station = "tsf"
+remote_station = "radio-example"
 remote_token = "wst_…"      # if that node has feed tokens
 privacy = "amateur"         # optional: handle its text at least this strictly
 ```
@@ -468,3 +610,70 @@ event arrived.
   script). It receives the alert JSON above.
 - **Monitoring:** scrape `/metrics`; health checks use `/healthz`.
 - **Archiving:** fetch `/feed/v1/utterances?format=ndjson` by time range.
+
+## Starting Wavescribe from another program
+
+A program that starts `wavescribe serve` finds it, follows it and stops it this way.
+
+**Start it** with `--port auto` (the first free port of 8765 to 8784; `auto:N` starts at N) and
+`--parent-pid` set to the program's own pid, so `serve` stops when the program ends, however it
+ends:
+
+```sh
+wavescribe serve --home ~/radio --port auto --parent-pid 4242 --ready-file /tmp/ws-ready.json
+```
+
+**Find it** in the ready file (`--ready-file`, by default `data/serve.json` in the home). It
+appears once the page listens, while the models may still be loading, written whole (never half
+a file), readable only by its owner:
+
+```json
+{"app": "wavescribe", "version": "0.1.0a1", "pid": 5120, "host": "127.0.0.1", "port": 8766,
+ "url": "http://127.0.0.1:8766/", "home": "/Users/me/radio", "started": "2026-05-04T08:15:02Z"}
+```
+
+`url` is this machine's address, also under `--lan`. The file is removed when `serve` stops; one
+left behind by a crash names a pid that no longer runs.
+
+**Follow it** with `GET /api/hello` (no token, no header): the ready file's fields, and
+`paused`, `listening`, `ready`, `state`, `problem` and `downloads` as they are now.
+`/feed/v1/events?events=status` sends `paused`, `state`, `problem` and `downloads` every 10 s,
+every 3 s while a model downloads, and at once when listening is paused or resumed, and when a
+download starts, ends or fails.
+
+`downloads` is the model downloads started on the page (or by a program, through the page's
+routes), always there:
+
+```json
+"downloads": {"running": 2, "done_bytes": 1234, "total_bytes": 5678, "percent": 37.5,
+              "failed": [{"model": "qwen3.5-9b", "error": "couldn't download qwen3.5-9b: …"}]}
+```
+
+- `running`: the downloads under way; `done_bytes` and `total_bytes`: their bytes so far and in
+  all (what an earlier download kept counts as done).
+- `percent`: the running downloads' bytes so far over their total, to 0.1; null when none runs or
+  no size is known.
+- `failed`: the downloads that failed and haven't been started again or removed since, each with
+  the sentence the Models tab shows. Another machine is told which, not why.
+- With nothing running and nothing failed:
+  `{"running": 0, "done_bytes": 0, "total_bytes": 0, "percent": null, "failed": []}`.
+
+**Pause and resume it** with `POST /api/pause` and `POST /api/resume`, from this machine and with
+the header `X-Wavescribe: 1`, as every change the page makes; the body is ignored. Both answer
+`{"paused": true, "since": 1777882502.1}` (`since` is null when not paused), and asking twice
+changes nothing. Pausing stops every station, band watch and remote station, listening by hand
+on the Listen tab, a receiver's spectrum watch and a scan, and lets go of every receiver; the
+models stay loaded, and the page, history, search and Ask keep working. Stations started or
+stopped meanwhile are saved and take effect on resume, which starts again what was running.
+A pause isn't kept: the next `serve` starts as if there had been none. `/api/state` carries
+`paused` and `paused_since`.
+
+```sh
+curl -X POST -H 'X-Wavescribe: 1' http://127.0.0.1:8766/api/pause
+```
+
+**Stop it** with SIGTERM (exit code 143), or end the parent (exit code 0). Either works when
+nobody reads serve's output any more; the log, `data/logs/wavescribe.jsonl`, keeps everything.
+Exit codes 2, 3 and 4 mean it didn't start: a file or an option it can't use, another
+Wavescribe on the same home, a fixed `--port` another program has
+([COMMANDS.md](COMMANDS.md#exit-codes)).

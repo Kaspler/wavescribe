@@ -48,7 +48,8 @@ writes it down, translates it and keeps it, so it can be read, searched and acte
   follow several stations in several languages, search everything that was said, and ask
   questions that are answered with the quoted moments.
 - **Automations.** An alert can call a webhook, so a home-automation system or a chat bot can act
-  on it: flash a lamp, post a message.
+  on it: flash a lamp, post a message, send one short line to an SMS gateway or a pager.
+- **Alerts on your phone.** As notifications through an ntfy server, your own or a public one.
 - **Give your AI agent a radio.** An AI agent can search what was said, ask about it, and wait for
   alerts to act on, through an MCP server or JSON on the command line; experimental, see
   [Agent tools](docs/AGENT_TOOLS.md).
@@ -61,6 +62,8 @@ writes it down, translates it and keeps it, so it can be read, searched and acte
 - **When the power and the networks go down.** Broadcast radio keeps working. During the power
   cut of 28 April 2025 in Spain and Portugal, radio was how people learned what was going on, in
   Spanish and Portuguese only.
+- **When the internet and the mobile network are down.** An alert can go over a LoRa mesh to a
+  Meshtastic® node someone carries (experimental).
 
 ## Quick start
 
@@ -103,7 +106,9 @@ receiver step by step.
 
 - **None:** internet radio needs only the Mac.
 - **Starter:** one RTL-SDR Blog V4 receiver and its antenna (about €40–60): a few FM stations
-  that sit close together, station finding, and listening to any frequency.
+  that sit close together, station finding, and listening to any frequency. Wavescribe is
+  tested with the RTL-SDR Blog V4 family; [HARDWARE.md](docs/HARDWARE.md#what-to-buy) says
+  which other dongles work.
 - **More stations:** three receivers behind one antenna and a splitter (about €150–250).
 
 [docs/HARDWARE.md](docs/HARDWARE.md) says which Mac, what to buy, which antenna and how to
@@ -152,6 +157,9 @@ is less tried.
 - [Skips most music](docs/MODELS.md#speech-vs-music), so most songs aren't written down.
 - [Plays any station live](docs/GETTING_STARTED.md#5-read-along-listen-translate), and any line
   again from its time.
+- [What a band watch catches reads like any station](docs/GETTING_STARTED.md#5-read-along-listen-translate),
+  each line with its channel, and one feed, Caught on the air, holds the open radio caught without
+  being kept (experimental).
 - [Text size, light or dark theme](docs/GETTING_STARTED.md#5-read-along-listen-translate) and which
   stations are shown, per device.
 - [Keyboard shortcuts](docs/GETTING_STARTED.md#5-read-along-listen-translate) on the page; `?` lists
@@ -174,6 +182,8 @@ is less tried.
 
 - [Keyword alerts](docs/GETTING_STARTED.md#7-get-alerts): words and phrases per language, matched on
   the station's own words, not on the translation.
+- [A link in every alert](docs/FEED.md#event-format-version-1) (`page_url`) that opens the page at
+  that alert and what was said.
 - [Words suggested by the local model](docs/GETTING_STARTED.md#7-get-alerts) in each station's
   language; it can also confirm each match in context.
 - [Regular expressions](docs/GETTING_STARTED.md#7-get-alerts) (regex) in a keyword rule, such as a
@@ -195,6 +205,10 @@ is less tried.
 - [Webhooks and live pushes](docs/FEED.md#push-outputs): alerts, or every line, sent to your own
   program, a chat bot or home automation as JSON, CAP 1.2 XML or text, with filters, retries (an
   alert that hasn't got there waits through a restart), signatures and a delivery log.
+- [Phone notifications through ntfy](docs/GETTING_STARTED.md#7-get-alerts) on a server you name,
+  and alerts as one short line for SMS gateways and pagers.
+- [Alerts over a LoRa mesh](docs/GETTING_STARTED.md#7-get-alerts) (experimental, not yet verified
+  on real nodes): a direct message to one Meshtastic node, with no internet on the way.
 - [A test of the notification and of each voice](docs/GETTING_STARTED.md#7-get-alerts):
   `wavescribe alerts test`.
 - [Rules tried on a sentence](docs/GETTING_STARTED.md#7-get-alerts) (`alerts check`) or on
@@ -234,8 +248,8 @@ is less tried.
   isn't broadcast or amateur: aircraft, ships, walkie-talkies.
 - [What is kept of each kind of radio](docs/RADIO.md#you-decide-what-is-kept) is yours to set; by
   default, radio that isn't broadcast is kept for a few days or not at all.
-- [Receive only](docs/RADIO.md#what-wavescribe-does-with-each-kind-of-radio): no transmitting, no
-  digital decoder, no decryption.
+- [Receive only](docs/RADIO.md#what-wavescribe-does-with-each-kind-of-radio) on the receivers:
+  no transmitting, no digital decoder, no decryption.
 
 **Search, Ask and summaries**
 
@@ -276,6 +290,10 @@ is less tried.
 - [Every alert as a CAP 1.2 document](docs/FEED.md#event-format-version-1) (Common Alerting
   Protocol): `wavescribe alerts cap`.
 - [Monitoring](docs/FEED.md#pull-feedv1): `/healthz` and Prometheus `/metrics`.
+- [Started by another program](docs/FEED.md#starting-wavescribe-from-another-program):
+  `serve --port auto` takes a free port and writes where it listens to a ready file;
+  `--parent-pid` stops it with that program; `/api/hello` and the status event also say how
+  model downloads are going.
 - [Agent tools](docs/AGENT_TOOLS.md#1-mcp-tools-your-agent-can-call) (experimental): an MCP server,
   `wavescribe mcp`, to search, ask, summarise and wait for an alert; it adds, starts and stops
   stations only with `--allow-control`.
@@ -286,8 +304,12 @@ is less tried.
 
 - [Models downloaded once](docs/GETTING_STARTED.md#3-download-the-models) from their publishers,
   with `wavescribe models fetch` or on the page.
-- [Models removed again](docs/GETTING_STARTED.md#uninstalling) to free the disk:
-  `wavescribe models remove` deletes what a model downloaded and says how much that freed.
+- [Downloads you can follow and stop](docs/GETTING_STARTED.md#3-download-the-models) on the page:
+  size and free space before you start, then progress, speed and time left; Stop keeps what came,
+  and Continue goes on from there, also after a restart.
+- [Models removed again](docs/GETTING_STARTED.md#uninstalling) to free the disk, on the page or
+  with `wavescribe models remove`: it asks first with the room it frees, and refuses a model a
+  running station uses.
 - [Each model's licence, size and fit](docs/MODELS.md#will-it-fit-settings--languages-and-models)
   for this Mac, listed on the page, which can search for more online.
 - [Models and their attribution](docs/LICENSING.md#disclosure-to-users) in the Terminal:
@@ -297,10 +319,15 @@ is less tried.
 - [A model of your own](docs/MODELS.md#bring-your-own-model), through `config/models.local.toml`.
 - [A background service](docs/GETTING_STARTED.md#11-keep-it-running) on macOS (launchd) that starts
   at login and restarts after a crash: `wavescribe service`.
+- [Run from any folder](docs/GETTING_STARTED.md#10-what-wavescribe-keeps-and-why): `--home` or
+  `WAVESCRIBE_HOME` names the folder that keeps settings and data.
 - [A self-check](docs/GETTING_STARTED.md#troubleshooting) of tools, models, receivers, disk,
   settings and voices: `wavescribe doctor`.
 - [A Health page](docs/GETTING_STARTED.md#11-keep-it-running): memory, processor, battery and disk,
   and how far behind each station is.
+- [Pause listening](docs/GETTING_STARTED.md#11-keep-it-running) on the page: every station and
+  receiver stops until Resume starts them again; the models stay loaded, and reading and search
+  go on.
 - [Reconnects by itself](docs/GETTING_STARTED.md#troubleshooting) when an internet stream comes
   back, and [starts a receiver's stations again](docs/HARDWARE.md#limits-today) when it is plugged
   back in.
@@ -372,7 +399,7 @@ Copyright 2026 Vitali Kaspler. Licensed under the [Apache License 2.0](LICENSE).
 
 The licence covers the code and documentation, not the Wavescribe name or logo (`assets/` and
 the page's icons). A modified version you distribute needs its own name and logo; saying it is
-based on Wavescribe is fine.
+based on Wavescribe is fine. Meshtastic® is a registered trademark of Meshtastic LLC.
 
 Models aren't part of Wavescribe and are never shipped with it: you download each one from its
 publisher, under its own licence ([docs/LICENSING.md](docs/LICENSING.md)). The built web page

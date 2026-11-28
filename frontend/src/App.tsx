@@ -1,14 +1,15 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { wanted } from "./lib/auth";
-import { S, loadState, running, setNotice, switchOnAndStart } from "./lib/live";
+import { S, loadState, paused, running, setNotice, switchOnAndStart } from "./lib/live";
 import { visible } from "./lib/prefs";
 import { MAX_COLS, go, movedHash, parse, setCols, useHash } from "./lib/router";
 import { useTopics } from "./lib/store";
+import { hm } from "./lib/time";
 import { V, railShown, toggleRail } from "./lib/view";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Icon } from "./components/Icon";
 import { Button, Kbd, Toasts } from "./components/ui";
-import { AlertAnnouncer, AlertsRail } from "./reading/Alerts";
+import { AlertAnnouncer, AlertsRail, openAlert } from "./reading/Alerts";
 import { Header } from "./reading/Header";
 import { Rack } from "./reading/Rack";
 import { Reading } from "./reading/Reading";
@@ -25,6 +26,11 @@ export function App() {
     const moved = movedHash(hash);
     if (moved) location.replace(moved); // an old link: the address follows to the new page
   }, [hash]);
+  // A link to an alert, once the page knows its stations.
+  const alertId = route.kind === "alert" ? route.id : null;
+  useEffect(() => {
+    if (alertId != null && S.loaded) openAlert(alertId);
+  }, [alertId, S.loaded]);
   // Listen, Find stations and Settings answer only on the Wavescribe machine; elsewhere they read
   // as the start.
   const elsewhere = route.kind === "listen" || route.kind === "add" || route.kind === "settings";
@@ -47,6 +53,7 @@ export function App() {
       <ErrorBoundary what="header">
         <Header area={area?.kind ?? null} />
       </ErrorBoundary>
+      {!wanted() && <Paused />}
       {wanted() ? <TokenGate /> : <Notice />}
       {wanted() ? null : area ? (
         <ErrorBoundary what={area.kind === "listen" ? "Listen page" : area.kind === "add" ? "Find stations page" : "settings"}>
@@ -59,7 +66,7 @@ export function App() {
           <div className={`work${V.narrow ? "" : " has-rack"}`}>
             {!V.narrow && <ErrorBoundary what="station list"><Rack /></ErrorBoundary>}
             <ErrorBoundary what="reading view">
-              <Reading route={elsewhere ? { kind: "live" } : route} />
+              <Reading route={elsewhere || route.kind === "alert" ? { kind: "live" } : route} />
             </ErrorBoundary>
             {rail && <ErrorBoundary what="alerts panel"><AlertsRail overlay={!docked} /></ErrorBoundary>}
           </div>
@@ -76,6 +83,19 @@ export function App() {
 function skipToMain(e: React.MouseEvent) {
   e.preventDefault();
   document.getElementById("main")?.focus();
+}
+
+/** While all listening is paused: said once, plainly, under the header on every page. */
+function Paused() {
+  useTopics("status");
+  if (!paused()) return null;
+  const since = S.status?.paused_since;
+  return (
+    <div className="notice is-paused" role="status">
+      <Icon name="pause" />
+      <span>{T.paused(since ? hm(since) : null)}</span>
+    </div>
+  );
 }
 
 function Notice() {

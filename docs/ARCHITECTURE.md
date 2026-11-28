@@ -43,12 +43,75 @@ Each interface is a Python protocol with one or more implementations:
 | Reply check | Keeps only a reply that translates the line (`check_reply()` in `translate/checks.py`), for station lines and alert translations alike. The prompt gives the model one fixed reply for text it can't translate, `[[untranslatable]]`; a reply that carries it is no translation (`declined`). Shape, in any language: a reply of several lines to a line of one keeps the one line that translates, after a heading ("Here is the translation:") and notes are cut, and is no translation when none or two are left (`remark`); a reply that is only a bracketed note, to a line without brackets, is a `remark`; a reply longer than 3 times its original plus 30 characters (a character of a script written without spaces counting 3) is `too_long`. Wording, only in the languages of `translate/remarks.toml` (German, English, Spanish, French, Portuguese, Ukrainian): a reply that talks about recognition errors, the source text or translating it is a `remark`, unless the line itself says such things; and a bracketed part worded as a note ("[missing word]", "(possibly a misrecognition)") is cut out and the rest kept. Other brackets stay: they are mostly the speaker's aside, an abbreviation, or a word the translator filled in. A reply that fails is never re-asked or repaired: the line keeps its words alone, with the flag `untranslated:<target>:<why>` (`declined`, `remark`, `too_long`, `empty`, or `failed` when the model raised), and it counts in `dropped` (not as the machine falling behind) | — |
 | Rules | Evaluate source-language text and emit hits (`rules/`) | `KeywordRule` in a `RuleSet` (per-language packs or the rule's own terms per language, regular expressions, a station filter, `verify` and `unverified`); `LlmRule` checked by `LlmRuleChecker` (below); `SilenceRule` and `TrafficRule`, about a station rather than its words, checked by `StationWatch` (`alerts/watch.py`) on `Pipeline.status` |
 | `Actions` | Deliver an alert (`alerts/actions.py`) | `MacActions`: `notify` (a macOS notification through `osascript`, with the sound `[delivery] notify_sound` names, Glass by default, or none for ""), `speak:<lang>` (macOS `say`, one voice per language), `log` (an `alert` line at info level: an alert is the program working, a warning is something to fix; the console shows it with `-v`); `LogOnlyActions` elsewhere. Webhooks go through `Outputs` |
-| `Outputs` | Push events to URLs the user configured (`outputs.py`) | Webhooks and live pushes, filtered by event (alert, utterance), rule, minimum severity and station, with the translations chosen; JSON (`events.py`, the same shape as the pull feed), CAP 1.2 or plain text; utterances batched per `batch_s`; alerts at once with six tries over about a minute, utterances three (network errors, 408/425/429, 5xx), then they wait at the head of the bounded queue and go again every 5 to 60 s until the other end is back; an alert that hasn't got there is also a row in the store's `outbox`, written before the first try and deleted after the delivery, so the next run sends what a restart or crash left (at least once: each alert delivery carries the same random id on every try, `X-Wavescribe-Delivery` and the JSON's `delivery_id`), and it is given up when older than the output's `alert_max_age_hours` (24, at most 168); utterances, and everything under `--no-store`, wait in memory only; an HMAC-SHA256 signature when a secret is set; never a redirect followed (`httpclient.py`, as for remote stations and `follow`: a 3xx is a failed delivery, so headers and signature go nowhere else); one thread and a bounded queue per output; every request logged to the `deliveries` table |
+| `Outputs` | Push events to URLs the user configured (`outputs.py`) | Webhooks and live pushes, filtered by event (alert, utterance), rule, minimum severity and station, with the translations chosen; JSON (`events.py`, the same shape as the pull feed), CAP 1.2, plain text, or an alert as one line of at most `max_bytes` bytes of UTF-8 (`as_line`, cut between whole characters); the `ntfy` kind, a webhook to an ntfy topic whose `Title`, `Priority` and `Tags` headers come from each alert; the `mesh` kind (experimental, `mesh.py`), which runs the `meshtastic` program (GPL, a subprocess) for each alert: a direct message to one node with `--ack`, one try per round (the node sends a direct message again itself), read as acknowledged, not acknowledged (sent again later, waits from `min_gap_s` doubling to 30 min) or not sent, and paced per attached node by `mesh.Pacer`, a floor (`min_gap_s`) and a cap per 24 hours (`daily_cap`) counted from the delivery log, so through a restart; utterances batched per `batch_s`; alerts at once with six tries over about a minute, utterances three (network errors, 408/425/429, 5xx), then they wait at the head of the bounded queue and go again every 5 to 60 s until the other end is back; an alert that hasn't got there is also a row in the store's `outbox`, written before the first try and deleted after the delivery, so the next run sends what a restart or crash left (at least once: each alert delivery carries the same random id on every try, `X-Wavescribe-Delivery` and the JSON's `delivery_id`), and it is given up when older than the output's `alert_max_age_hours` (24, at most 168); utterances, and everything under `--no-store`, wait in memory only; an HMAC-SHA256 signature when a secret is set; never a redirect followed (`httpclient.py`, as for remote stations and `follow`: a 3xx is a failed delivery, so headers and signature go nowhere else); one thread and a bounded queue per output; every request logged to the `deliveries` table |
 | `Store` | Persistence, search and the speech audio archive | `Store` (`store.py`: SQLite with FTS5 trigram search) and `AudioArchive` (Opus through an ffmpeg subprocess) |
 | `Asker` | Answers a question about what was said (`ask.py`) | The translation LLM plans a search (stations, time range, words in the translation and station languages), FTS5 finds excerpts, and the LLM answers in the question's language citing them as [n]. Runs on the translation thread through `Pipeline.request_llm` |
 | `Digester` | A few points the local model picked out of what some stations said over a time, or what one is on about now (`digest/`) | Selects what was said (no songs, idents or repeats; a fair share per station), the translation LLM writes points citing [n], one call at a time through `Pipeline.request_llm`, behind live translation (for two minutes at most, then in turns with it) and ahead of the LLM rules' passes, giving way between tokens to alerts and questions; digests asked for meanwhile wait in line; `Speaker` reads them aloud through the alerts' `Actions`, stopped at once by an alert or Stop; `Scheduler` makes them on the clock (`[digest]` in `alerts.toml`, or the page's in its place); a digest is cancelled by its request id through the same give-way path |
-| `ModelRegistry` | Merges the tracked `models.toml` (default, opt-in and restricted tiers) with the private `config/models.local.toml` (bring-your-own). Downloads only through `models fetch`, with licence acceptance. **Licence gate:** chains skip an opt-in or restricted model with no acceptance record in `data/licenses-accepted.json` (licence id, URL, tier, revision, non-commercial acknowledgement, timestamp), and naming one explicitly (`--asr`, `--translator`) fails with the command that accepts it. A licence change upstream voids the record. Restricted models in use are announced at start and on the page. `models fetch` writes `data/THIRD_PARTY_MODELS.md`. Around each download (`modelfetch.py`): the total and a free-disk check first; the download in a thread of its own, so Ctrl-C and SIGTERM stop the command at once (the library's worker threads can't be interrupted, so the process leaves without them and removes the part-files they were writing); a failure as one sentence. The downloads Wavescribe makes itself check certificates against the system trust store (`httpclient.trust_store`, the truststore package), as the Hugging Face library's client does. `models remove` (`modelremove.py`) deletes what a model put on disk through the library's own cache code (`scan_cache_dir` and its deletion plans), so a file in the cache-wide shared store goes only when nothing else links to it; it touches only the repository and revision the registry pins, and of that revision only the files the registry asks for when another program added others; a model from a URL goes with its folder under `models/`, and a `local:` model is never removed | `ModelRegistry` (`registry.py`) |
+| `ModelRegistry` | Merges the tracked `models.toml` (default, opt-in and restricted tiers) with the private `config/models.local.toml` (bring-your-own). Downloads only through `models fetch`, with licence acceptance. **Licence gate:** chains skip an opt-in or restricted model with no acceptance record in `data/licenses-accepted.json` (licence id, URL, tier, revision, non-commercial acknowledgement, timestamp), and naming one explicitly (`--asr`, `--translator`) fails with the command that accepts it. A licence change upstream voids the record. Restricted models in use are announced at start and on the page. `models fetch` writes `data/THIRD_PARTY_MODELS.md`. Around each download (`modelfetch.py`): the total and a free-disk check first; the download in a thread of its own, so Ctrl-C and SIGTERM stop the command at once (the library's worker threads can't be interrupted, so the process leaves without them and removes the part-files they were writing); a failure as one sentence. A Hugging Face file of 100 MB or more, and a model from a URL with a checksum, download into a part-file of Wavescribe's own (`partfiles.py`, locked while it is written) that the next run continues with an HTTP range request and checks against its sha256 before installing it; a part-file nobody continues (unwritten for a week, or of a file the pinned revision doesn't have) is removed, and `models remove` removes a model's. The downloads Wavescribe makes itself check certificates against the system trust store (`httpclient.trust_store`, the truststore package), as the Hugging Face library's client does. `models remove` (`modelremove.py`) deletes what a model put on disk through the library's own cache code (`scan_cache_dir` and its deletion plans), so a file in the cache-wide shared store goes only when nothing else links to it; it touches only the repository and revision the registry pins, and of that revision only the files the registry asks for when another program added others; a model from a URL goes with its folder under `models/`, and a `local:` model is never removed. On the page (`downloads.py`) each download is `models fetch` in a child process; its Stop (`POST /api/manage/models/<id>/stop`) ends the child with SIGTERM, as Ctrl-C does, and kills it 5 s later if it is still there: Wavescribe's part-files stay for the next download, which continues them and checks their sha256, and the library's, which nothing continues (the library names each after the process that wrote it), go; after a kill the page removes them itself, except those that were there before the download began. The page's Remove (`GET`/`POST /api/manage/models/<id>/remove`, `App.remove_model`) asks first with the bytes it frees, and refuses (`in_use`, with the `stations`) a model that a running station uses right now (`Pipeline.models_in_use`: its speech model, re-checking Whisper, speech detector, music filter and, when it is translated, its translator; a station only listened to uses none), that the shared translator has loaded, or that is being downloaded (`downloading`); after a removal nothing plans to use it (`App.models_removed`: the detector, filter and translator move to the next installed model or to none, and its stations are planned afresh). `models remove` goes through the page's route while `serve` holds the home, and refuses while `listen` does. A folder under `models/` that holds the Hugging Face cache, or is in it, is never removed whole. Before a click, each model not installed carries what is left to download (`modelfetch.to_download`: its size less what its folder holds) and the free space on that disk, and a download the disk has no room for is refused before it starts (`no_room_on_page`); while one runs, its speed is measured over the last 20 s of looks and the time left follows from it, never from a guess. A download that stopped (Stop, or Wavescribe quit) keeps what it finished and its part-files, and the page says so after a restart ("2.1 of 5.5 GB downloaded", with Continue sized to what is left, and Remove): `modelfetch.model_bytes` counts each file once through the cache's links, and leaves out the library's part-files, which nothing continues (`cut_bytes`, said plainly), and the files only another revision uses | `ModelRegistry` (`registry.py`) |
 | Languages | A station's BCP-47 code picks its ASR model (the registry's chain), keyword pack (`config/keywords/<lang>.toml`), voice and translation targets; LLM prompts name languages from CLDR (`language_name()` in `languages.py`), never bare codes, which are ambiguous | — |
+
+## Where files live: the home
+
+Everything a Wavescribe reads and writes, except the Hugging Face cache, is in its **home**:
+`config/` (the stations file, `alerts.toml`, `keywords/`, `ui.toml`, `models.local.toml`,
+`models.catalog.toml`), `data/` (the store, the audio kept, logs, the radio catalogue, the
+licences accepted, the control key) and `models/` (models from a URL). The home is `--home DIR`,
+else `$WAVESCRIBE_HOME`, else the folder the command was started in (`home.py`). `cli.main`
+settles it once, before anything reads or writes a file or starts a thread:
+
+1. every path option on the command line is already absolute against the folder the command
+   was started in (`home.given_path`, the parser's type for each of them; `listen --source`
+   keeps an address as it is);
+2. relative paths in the environment that Wavescribe or its libraries read (`home.PATH_VARS`:
+   `WAVESCRIBE_MODELS_DIR`, the Hugging Face cache variables, certificate files, `TMPDIR`) are
+   made absolute the same way;
+3. the home is made when it is missing, the process changes into it, and `WAVESCRIBE_HOME` is set
+   to it, resolved, for the programs Wavescribe starts (a model download from the page).
+
+The modules keep their relative paths (`config/…`, `data/…`), which then point into the home,
+and nothing passes the home around; `invocation.typed()` tells a Wavescribe folder from an
+installed package by the package's own location, so the change of folder doesn't touch it.
+Relative paths inside the home's files (a `local:` model) count from the home; the page takes
+no relative path (a mesh output's `command` is a program's name or an absolute path).
+
+**Examples.** `config/*.example.toml` and `config/keywords/pt.example.toml` are tracked once, in
+`config/`, and the wheel carries them in `wavescribe/examples/` (`force-include` in
+`pyproject.toml`). Where a home has no file of its own, the stations file, the alert rules and
+the keyword packs come from the home's `config/` example, else from the package's copy
+(`home.example`, `home.packaged`; in a Wavescribe folder the package's copy is its `config/`).
+
+**One runner per home.** `serve`, `listen`, `radio tune` and `radio watch` (marked
+`@home.holds`) hold an exclusive `flock` on `data/wavescribe.lock` while they run. The file holds
+JSON: `pid`, `command`, `home` (absolute, resolved) and, once the page answers, `url`. A second
+one on the same home reads it and exits with code 3 before loading anything; the lock goes with
+the process, however it ends, and a clean stop empties the file. The other commands take no lock
+and run beside it; `service install` refuses a home another `serve` holds, since the service
+would stop at every start.
+
+**Started by another program.** `serve` writes the ready file (`ready.py`; `--ready-file`, by
+default `data/serve.json`) once the page's socket listens, before the models load: the app, its
+version, the pid, the address, the home and when it started. It is written to a temporary file
+(mode 0600) and renamed into place, so a reader never sees half of one. Every stop that runs
+serve's cleanup removes it once the page no longer listens, and only while it still names this
+process. `--parent-pid` follows a process (kqueue's `NOTE_EXIT` on macOS, a check once a second
+elsewhere): when it ends, serve sends itself SIGTERM and runs the same cleanup, with exit code 0.
+First it points its standard output and error at /dev/null (`cli.quiet_console`): that process
+may have read them through pipes that are broken now, and a write to one would fail. SIGTERM
+does the same for an output nobody reads any more; the log file keeps everything. One that has
+ended already stops serve before the home is entered. `GET /api/hello` gives the
+ready file's fields and how things stand: `state` is `paused`, `loading` (models not loaded),
+`problem` (a running station down or reconnecting, by the Health tab's rule,
+`server.trouble`) or `listening`; `downloads` (`Downloads.summary`, in every hub status too)
+is the model downloads, which the feed's status event says at once when one starts, ends or
+fails, and every 3 s while one runs (docs/FEED.md).
+
+**Pausing** (`App.pause`, `POST /api/pause`) stops every local station, band watch and remote
+station, closes the Listen tab's receivers, the spectrum watches and a scan, and waits for the
+receivers to be let go; the pipeline keeps its models (`Pipeline.keep_models`). What was running
+is held in memory, and starts and stops from the page while paused change that list and the
+saved run list, not the pipeline; a scan or the Listen tab letting go of a receiver hands what
+it had stopped to the same list (`App.hold_for_resume`). `App.resume` starts the list again:
+the Listen tab's receivers at their tuning, the spectrum watches, then the stations.
 
 ## Process model
 
@@ -275,8 +338,16 @@ it spends the one LLM everything else waits for. `serve` prints one line at star
 of these holds (`server.access_line`). Every response carries a
 Content-Security-Policy (`default-src 'self'`, no framing), `X-Frame-Options: DENY`, `nosniff`
 and `Referrer-Policy: no-referrer`.
-Before loading models, `serve` checks that no other program holds the port on 127.0.0.1 (macOS
-lets a wildcard bind succeed anyway, and "localhost" would then reach the other program).
+**The page's port** (`web/ports.py`) is taken when some socket listens on it, on any address,
+as the system's table of sockets says: `netstat` on macOS, else `lsof`, and `/proc/net/tcp` on
+Linux, read once for every port tried. Nothing connects to it. A fixed `--port` something
+listens on is refused before models load (exit code 4): on macOS a socket with SO_REUSEADDR
+binds 127.0.0.1 beside a program on 0.0.0.0 and then takes its local connections. `--port auto`
+takes the first port nothing listens on. Connections still closing (TIME_WAIT) after a run
+stopped don't listen, and the page's socket binds with SO_REUSEADDR, so a restart takes the same
+port at once. Once the page listens, the table is read again for a program that started
+listening meanwhile. Where no table can be read, sockets with SO_REUSEADDR bound on the IPv4
+and IPv6 wildcard and loopback addresses and on the bind host stand in for it.
 
 **History, search and replay.** With the store on (the default), the page opens with the last
 300 utterances per station from SQLite, so a restart loses nothing, and each transcript has a
@@ -300,6 +371,21 @@ plan in effect calls that frequency, with the channel number where the band has 
 without a frequency or for one no plan lists), with that band's id (`band`) and the channel
 number (`channel`) beside it, so a program shows its own names without reading the label's
 words; catches and scan rows carry `channel` beside their `band` and `label` too. `--no-store` falls back to 300 utterances per station in memory, with no search or replay.
+
+**Radio in Read.** A watch kept as a station is a station: its row, its column, its history, each
+line with the channel it was heard on. **Caught on the air** is one more feed beside them, for what
+was caught and isn't kept as a station: the words heard in catches (`Store.caught`, joined to
+`catches` as `Store.catches` finds a catch's words) whose station isn't configured (a watch run
+from a terminal, one deleted since, and, once they are wired, look-arounds and scans), of open radio
+only (`bandplan.OPEN_CLASSES`: broadcast, amateur, utility). Private and digital catches never
+enter it, whatever their class keeps. `/api/state` gives its newest lines as `caught`, in the shape
+of `recent`, and `/api/history?station=caught.air` pages and opens it as a station's column
+(`before_id`, `around_id`; `caught.air` can't be a station id). Live, a line from a source that
+isn't a station here, with a frequency and an open class, comes on the usual `utterance` event
+with `caught: true` (`WebHub.caught_line`), which the page reads into that feed. For another
+machine all three go through `WebHub.exports()` as any read does, so a class whose `export` is off
+never shows, and, as Exports keeps what no configured station heard, Caught on the air stays on
+this machine.
 
 **Ask.** Above the search box, a question in any language goes to
 `POST /api/ask`, which streams Server-Sent Events back: `plan` (stations, time range, search
@@ -614,7 +700,8 @@ post a plain form there.
   - a Radio Browser search or snapshot refresh;
   - checking a stream or playlist URL, and recording 20 s of it to detect its language;
 - what the user configured: the stations' streams, outputs (text and metadata only, to URLs
-  the user entered) and remote stations.
+  the user entered, or to the mesh node the user named, through the `meshtastic` program) and
+  remote stations.
 
 Everything else (transcription, translation, search, Ask, alerts, the page itself) works with
 no network at all. The online model catalogue lists only models whose licence is clear, sorted
@@ -744,11 +831,13 @@ from the page but not deleted.
 
 **Running unattended** (`service.py`, `wavescribe service install|uninstall|status`). A
 per-user launchd LaunchAgent, `~/Library/LaunchAgents/io.github.kaspler.wavescribe.plist`, runs
-`caffeinate -i <the environment's python> -m wavescribe serve <options>` in the Wavescribe
-folder, at login and at install:
+`caffeinate -i <the environment's python> -m wavescribe serve <options>` in the home it was
+installed with, at login and at install:
 
 - The project environment's Python runs directly, not `uv run`, so a restart never syncs or
   reaches the network.
+- The home, absolute and resolved, is the plist's `WorkingDirectory` and its
+  `WAVESCRIBE_HOME`; `--home` itself is left out of the serve options it records.
 - `caffeinate -i` holds an idle-sleep assertion while serve runs. It passes SIGTERM on to serve
   and exits with serve's exit code (checked), so launchd stops it cleanly and still sees a
   crash. It doesn't prevent clamshell sleep.
@@ -1307,13 +1396,15 @@ kept with their quote (at most one per rule per cooldown, so they stay small). M
 | Silero VAD, then **YAMNet** on each utterance | Silero alone treats singing as speech; YAMNet (Apache-2.0) on LiteRT is a 4 MB model and costs ~2–6 ms per utterance | Lyrics leak too often (every verdict is logged) |
 | SQLite FTS5 | Zero-ops, offline, searchable | — |
 | **Live streams paced in the source** | An HLS stream arrives a whole segment (6–10 s) at a time, and HLS and Icecast servers send 10–20 s at once on connect: passed on as it comes, the page's player drops most of each burst and utterances share one time | The delay matters more than smooth listening, or a stream needs more than 6 s of slack |
-| **GPL tools only as separate processes** (ffmpeg's Homebrew build, `rtl_sdr`, `rtl_power`, `rtl_test`) | Keeps the code Apache-2.0 | — |
+| **GPL tools only as separate processes** (ffmpeg's Homebrew build, `rtl_sdr`, `rtl_power`, `rtl_test`, `meshtastic`) | Keeps the code Apache-2.0 | — |
+| **Mesh alerts as direct messages through the `meshtastic` program, paced by a floor and a daily cap** | A direct message is acknowledged by the node that gets it, a channel post isn't; the program is GPL-3.0, so it runs apart; the band is shared and a node may send 10% of an hour in Europe | Its output turns out to read otherwise on real nodes, or a mesh with a permissively licensed library is wanted |
 | **Alerts as CAP 1.2** (Common Alerting Protocol) events | The standard emergency-alert format, so Wavescribe plugs into alert hubs, dashboards and any other CAP consumer | — |
 | **One announcement per sentence; one alert per incident** | One bulletin sentence can trip several rules, and every repeat of a story would announce it again | Missed escalations or too much noise |
 | **Confirm before announcing: `min_mentions`, weak topics, `=` terms** | A real event is repeated on every bulletin and names places; a passing reference is said once | A real event is announced late or missed (replay it) |
 | **Speak only checked translations, else a fixed phrase** | A translator that answers in the wrong language, or invents content (MADLAD into Ukrainian), must never be read aloud | — |
 | **A fixed reply for "can't translate"; a remark is never stored as a translation** | Given garbled recognition, the LLM can write about the text instead, which would read as if the station had said it | A real translation is left out (the flag counts them per reason) |
 | **Page changes in a separate, machine-written `config/ui.toml`** | Rewriting the hand-edited TOML would drop its comments and layout | — |
+| **One home per process, entered with a change of folder at start; one station runner per home, under a `flock`** | Every module's relative `config/` and `data/` path then works in any folder, with nothing passed around; two runners on one home would share one store and the same receivers | Two runners on one home are needed |
 | **Network only on a click on this machine, or to destinations the user entered** | Keeps the offline promise while letting the page download models, search catalogues and check streams | — |
 | **The feed is text and metadata only; audio stays where it was recorded** | Broadcast audio is copyrighted, and text is ~1,000× smaller over a constrained uplink | — |
 | **LLM rules batch per station every ~45 s, on source text** | One prompt per batch keeps the LLM's share of the GPU small (not measured on a long run) | Missed or late events |
@@ -1326,4 +1417,5 @@ kept with their quote (at most one per rule per cooldown, so they stay small). M
 | **The background service is a per-user LaunchAgent running serve through `caffeinate -i`** | An agent runs in the user's session, so notifications, `say` and the user's model cache work, and it needs no root | — |
 | **Doctor never opens a receiver and never uses the network** | Opening a dongle disturbs the Wavescribe using it, and the self-check must be safe to run at any time, offline | — |
 | **Alerts on their way to an output are kept in the store (the `outbox` table), delivered at least once with a delivery id, and given up after `alert_max_age_hours`** | In the store, an undelivered alert survives a restart: one file, one writer, pruned with the rest | A receiver needs order or exactly-once delivery |
+| **A Hugging Face file of 100 MB or more downloads over one HTTP stream into a part-file of Wavescribe's own, which the next run continues** | The library's downloads (Xet and HTTP) write a new temporary file on each run and delete it when stopped, so a cut-off file starts again from its beginning; one HTTP stream is about 1.6× slower than Xet on a fast line (a 440 MB file in 25–31 s against 14–19 s) | The library continues a stopped download itself |
 | Build the glue, reuse components | No existing project covers the use case | A project appears that does |

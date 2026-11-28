@@ -16,6 +16,7 @@ proxy (``--behind-proxy``) the page's reads need a feed token (``feed.page_grant
 from __future__ import annotations
 
 import contextlib
+import errno
 import functools
 import hmac
 import io
@@ -24,6 +25,7 @@ import json
 import logging
 import math
 import queue
+import re
 import socket
 import threading
 import time
@@ -41,8 +43,9 @@ from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json
 from wavescribe.invocation import typed
 from wavescribe.pipeline import Pipeline, Plan, Result
-from wavescribe.web import digest, feed
+from wavescribe.web import digest, feed, ports
 from wavescribe.web.audio import AudioTap
+from wavescribe.web.ports import AutoPort, PortInUseError
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -58,6 +61,9 @@ log = logging.getLogger(__name__)
 # station, so a chatty station never pushes a quiet one's history out.
 RECENT_PER_STATION = 300
 AROUND_DEFAULT = 50  # utterances in a /api/history?around_id= window unless limit says
+# Read's feed of what was caught on the air and isn't kept as a station (``WebHub.caught``), as
+# /api/history's ``station``. A station id has no dot (config._STATION_ID), so none is this.
+CAUGHT = "caught.air"
 RECENT_ALERTS = 30
 CLIENT_BACKLOG = 1000  # events per browser before we drop
 STATUS_INTERVAL_S = 1.0
@@ -101,6 +107,7 @@ PAGE_READ_PREFIXES = ("/api/", "/audio/")
 MAX_ASKS = 3  # questions queued or being answered at once
 MAX_BODY = 16_384
 LOAD_FAILED = "could not be loaded; the log on the Wavescribe machine says why"
+DOWNLOAD_FAILED = "the download failed; the Models tab on the Wavescribe machine says why"
 
 # What other machines may hold at once. Each limit is far above what a household's phones and
 # tablets use, so only a stuck or hostile device on the LAN meets one; this machine's own
@@ -208,7 +215,48 @@ class WebHub:
     def _payload(self, result: Result, *, final: bool) -> dict[str, Any]:
         archived = self.store is not None and self.store.archive is not None
         payload = _payload(result, final=final, mt=self.plan.mt is not None, audio=archived)
+        if self.caught_line(payload):
+            payload["caught"] = True  # read in Caught on the air, not in a station's column
         return self.labelled([payload])[0]
+
+    def caught_line(self, u: dict[str, Any]) -> bool:
+        """Whether a line was caught on the air without being kept: heard on a frequency, of
+        open radio (``bandplan.OPEN_CLASSES``), by something that isn't a station here (a
+        look-around, a scan, a watch nobody kept). Read shows such lines in Caught on the air."""
+        from wavescribe.radio.bandplan import OPEN_CLASSES
+
+        return (
+            u.get("freq_hz") is not None
+            and u.get("privacy") in OPEN_CLASSES
+            and all(s.id != u.get("station") for s in self.config.stations)
+        )
+
+    def caught(
+        self,
+        *,
+        before_id: int | None = None,
+        around_id: int | None = None,
+        limit: int = RECENT_PER_STATION,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """Caught on the air: what was caught of open radio without being kept as a station,
+        as ``history`` gives a station's lines (oldest first), each with ``caught`` true. From
+        the store's catches (``Store.caught``); without a store, the lines heard in this run.
+        For another machine, only what ``exports`` lets leave."""
+        if self.store is not None:
+            kept = [s.id for s in self.config.stations]
+            rows = self.store.caught(kept, before_id=before_id, around_id=around_id,
+                                     limit=limit, exports=exports)  # fmt: skip
+            return [{**u, "caught": True} for u in self.labelled(rows)]
+        if before_id is not None or around_id is not None:
+            return []  # nothing older to page to, nor ids to look around
+        with self._lock:
+            lines = [u for recent in self._recent.values() for u in recent.values()
+                     if u.get("caught")]  # fmt: skip
+        lines = [u for u in lines if self.caught_line(u)]  # kept as a station since
+        lines = [u for u in lines if exports is None or exports.utterance(u)]
+        lines.sort(key=lambda u: u["t_start"])
+        return lines[-limit:]
 
     def labelled(self, utterances: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Utterances with the ``label`` of where each was heard (``freq_hz``), as the band plan
@@ -241,6 +289,18 @@ class WebHub:
             with self._lock:
                 alerts = list(reversed(self._alerts.values()))
         return alerts if exports is None else [exports.alert(a) for a in alerts]
+
+    def alert(self, alert_id: int, exports: Exports | None = None) -> dict[str, Any] | None:
+        """One alert, as ``alerts`` lists them, or None when there is no such alert (or no
+        longer one: without a store, only those in memory)."""
+        if self.store is not None:
+            alert = self.store.alert(alert_id)
+        else:
+            with self._lock:
+                alert = self._alerts.get(alert_id)
+        if alert is None:
+            return None
+        return alert if exports is None else exports.alert(alert)
 
     def on_audio(self, station_id: str, chunk: AudioChunk) -> None:
         tap = self._taps.get(station_id)
@@ -403,6 +463,8 @@ class WebHub:
             # Why a model didn't load is the exception's own text, which may name folders of
             # this machine's user: another machine learns which model, not why.
             out["models"] = {**models, "errors": dict.fromkeys(models["errors"], LOAD_FAILED)}
+        if isinstance(out.get("downloads"), dict):
+            out["downloads"] = lan_downloads(out["downloads"])
         if isinstance(out.get("stations"), dict):
             # Where a followed station's text comes from, and why that connection failed, stay
             # here: the address can carry a name or credentials of a private network.
@@ -456,6 +518,7 @@ class WebHub:
             )
         recent = self.history(exports=exports)
         recent.sort(key=lambda u: u["t_start"])
+        caught = self.caught(exports=exports)
         status = self.status()
         if exports is not None:
             status = self._lan_status(status, exports)
@@ -469,13 +532,66 @@ class WebHub:
             "noncommercial": self.plan.noncommercial(),
             "audio_rate": SAMPLE_RATE,
             "recent": recent,
+            # Caught on the air (``caught``): its newest lines, oldest first, as ``recent``.
+            "caught": caught,
             "alerts": self.alerts(exports),
             "topic_languages": _topic_languages(self.app),
             "invocation": typed(),  # how a command is typed here, for hints on the page
             "status": status,
             "node": self.app.node() if self.app else None,
             "manage": can_control and self.app is not None,
+            "paused": status["paused"],
+            "paused_since": status["paused_since"],
         }
+
+    def condition(self, exports: Exports | None = None, status: dict[str, Any] | None = None
+                  ) -> tuple[str, str | None]:  # fmt: skip
+        """How listening stands, in one word, with a short text for ``problem``: ``paused``;
+        ``loading`` until the models are loaded (``/healthz``); ``problem`` while a station
+        that runs is down or reconnecting, as the Health tab shows it (``trouble``); else
+        ``listening``. For another machine (``exports``), only the stations that may leave."""
+        status = status or self.status()
+        if status.get("paused"):
+            return "paused", None
+        if not status.get("ready"):
+            return "loading", None
+        names = {s.id: s.name for s in self.config.stations}
+        troubles = [
+            f"{names.get(sid, sid)}: {why}"
+            for sid, st in status.get("stations", {}).items()
+            if (exports is None or sid in exports.stations) and (why := trouble(st))
+        ]
+        if not troubles:
+            return "listening", None
+        more = f" (and {len(troubles) - 1} more)" if len(troubles) > 1 else ""
+        return "problem", troubles[0] + more
+
+    def hello(self, exports: Exports | None, address: tuple[Any, ...]) -> dict[str, Any]:
+        """``GET /api/hello``: the ready file's fields and how things stand, the model downloads
+        included; for another machine (``exports``), without the process id, the home, and why
+        a download failed."""
+        from wavescribe import ready
+        from wavescribe.home import current
+
+        app = self.app
+        host, port = (app.host, app.port) if app is not None else address[:2]
+        started = app.started_at if app is not None else time.time()
+        out: dict[str, Any] = ready.fields(host=host, port=port, started=started,
+                                           home=current().path)  # fmt: skip
+        status = self.status()
+        state, problem = self.condition(exports, status)
+        running = [
+            sid
+            for sid, st in status.get("stations", {}).items()
+            if not st.get("pushed") and (exports is None or sid in exports.stations)
+        ]
+        out.update(paused=status["paused"], listening=len(running),
+                   ready=bool(status.get("ready")), state=state, problem=problem,
+                   downloads=status["downloads"])  # fmt: skip
+        if exports is not None:
+            del out["pid"], out["home"]
+            out["downloads"] = lan_downloads(out["downloads"])
+        return out
 
     def ask_unavailable(self) -> str | None:
         """Why questions can't be asked in this run, or None when they can."""
@@ -498,7 +614,11 @@ class WebHub:
     ) -> list[dict[str, Any]]:
         """Recent utterances (oldest first), at most ``limit`` per station: from the store when
         there is one, else memory. ``around_id``: one station's window around that segment
-        instead (``Store.around``). For another machine, only what ``exports`` lets leave."""
+        instead (``Store.around``). ``CAUGHT`` is Caught on the air (``caught``). For another
+        machine, only what ``exports`` lets leave."""
+        if station_id == CAUGHT:
+            return self.caught(before_id=before_id, around_id=around_id, limit=limit,
+                               exports=exports)  # fmt: skip
         ids = [station_id] if station_id else [s.id for s in self.config.stations]
         if self.store is not None:
             if around_id is not None and station_id:
@@ -524,7 +644,10 @@ class WebHub:
         status = self.pipeline.status() if self.pipeline else {"ready": False, "stations": {}}
         if self.app is not None:
             status["stations"].update(self.app.remote_status())
+        since = getattr(self.app, "paused_since", None)
+        status["paused"], status["paused_since"] = since is not None, since
         status["listeners"] = {sid: t.listeners for sid, t in list(self._taps.items())}
+        status["downloads"] = downloads_now(self.app)
         # The digests asked for and not made yet, and where each stands (Digester.status).
         status["digests"] = self.digester.status() if self.digester is not None else []
         return status
@@ -559,6 +682,37 @@ class WebHub:
             self.publish("status", self.status())
 
 
+def downloads_now(app: Any) -> dict[str, Any]:
+    """The model downloads in ``/api/hello`` and the status event: ``Downloads.summary``, or
+    the shape of none when there is no app to download with (docs/FEED.md)."""
+    from wavescribe.downloads import NO_DOWNLOADS
+
+    downloads = getattr(app, "downloads", None)
+    return downloads.summary() if downloads is not None else {**NO_DOWNLOADS, "failed": []}
+
+
+def lan_downloads(downloads: dict[str, Any]) -> dict[str, Any]:
+    """The downloads as another machine sees them: which failed, not why (the sentence may name
+    this machine's folders)."""
+    failed = [{"model": f["model"], "error": DOWNLOAD_FAILED} for f in downloads["failed"]]
+    return {**downloads, "failed": failed}
+
+
+def trouble(st: dict[str, Any]) -> str | None:
+    """What is wrong with a running station, from its status, as the Health tab says it
+    (frontend manage/Status.tsx ``stationLamp``); None while it is fine, stopping, or still
+    making its first connection (the station list's "connecting", lib/station.ts). A station
+    another Wavescribe pushes here is that one's to run."""
+    if st.get("pushed") or st.get("stopping") or st.get("connected"):
+        return None
+    error = st.get("error")
+    if not error and not st.get("reconnects"):
+        return None
+    if st.get("remote"):
+        return f"reconnecting: {error}" if error else "reconnecting"
+    return f"down: {error}" if error else "reconnecting"
+
+
 def _radio_fields(s: Station, stations: Any = (), running: Any = ()) -> dict[str, Any]:
     """What ``/api/state`` says of a station's radio: its receiver (``device``), the band id or
     ``[lo_mhz, hi_mhz]`` it watches (``watch``) and the languages a watch or a station in
@@ -586,16 +740,18 @@ def _radio_fields(s: Station, stations: Any = (), running: Any = ()) -> dict[str
 
 
 def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> dict[str, Any]:
-    from wavescribe.radio.bandplan import class_of
+    from wavescribe.radio.bandplan import class_of, policy_of
 
     u, st = result.utterance, result.station
     targets = list(st.translation_targets)
     stored = result.segment_id is not None
+    policy = policy_of(st)
     return {
         "id": result.segment_id,
         # The same key as the store's rows, so live updates and history merge on the page.
         "key": f"{st.id}:{result.segment_id}" if stored else f"{st.id}:s{u.seq}",
-        "audio": audio and stored,
+        # Archived only where its class keeps audio (Store.add_transcript), as a reload says.
+        "audio": audio and stored and (policy is None or policy.audio),
         "flags": list(result.flags),
         "hits": [h.payload() for h in result.hits],
         "station": st.id,
@@ -731,6 +887,8 @@ class Handler(BaseHTTPRequestHandler):
             self._page(path[1:])
         elif path.startswith("/api/manage/"):
             self._manage("GET", path, query)
+        elif path == "/api/hello":  # like /healthz: no header, no token
+            self._json(self.server.hub.hello(self._exports(), self.server.server_address))
         elif feed.handle_get(self, path, query) or self._refused_read(path, query):
             pass
         elif path.startswith("/api/segments/") and path.endswith("/audio.wav"):
@@ -759,6 +917,12 @@ class Handler(BaseHTTPRequestHandler):
             self._replay(path[len("/api/segments/") : -len("/audio.pcm")])
         elif path == "/api/alerts":
             self._json(self.server.hub.alerts(self._exports()))
+        elif re.fullmatch(r"/api/alerts/[0-9]+", path):  # one alert: the page's #/alert/<id>
+            alert = self.server.hub.alert(int(path.rsplit("/", 1)[1]), self._exports())
+            if alert is None:
+                self._json({"error": "no such alert"}, HTTPStatus.NOT_FOUND)
+            else:
+                self._json(alert)
         elif path == "/api/catches":
             self._catches(query)
         elif path.startswith("/api/alerts/") and path.endswith(".cap"):
@@ -839,6 +1003,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == digest.STOP_PATH:
             digest.stop_speech(self)
+            return
+        if url.path in ("/api/pause", "/api/resume"):  # the body is ignored
+            app = self.server.hub.app
+            if app is None:
+                self._json({"error": "nothing to pause here"}, HTTPStatus.CONFLICT)
+                return
+            self._json(app.pause() if url.path == "/api/pause" else app.resume())
             return
         parts = self.path.strip("/").split("/")
         if len(parts) == 4 and parts[:2] == ["api", "stations"] and parts[3] in ("start", "stop"):
@@ -1292,29 +1463,11 @@ def _own_names() -> frozenset[str]:
     return frozenset({name, short, f"{short}.local"})
 
 
-class PortInUseError(OSError):
-    """Something already listens on the port: another program, or a Wavescribe already running
-    (``doctor.port_taken`` tells which)."""
-
-
 def check_port(host: str, port: int) -> None:
-    """Fail early if something else owns the port on this machine.
-
-    On macOS a wildcard bind (``--lan``) succeeds even when another program holds
-    127.0.0.1:<port>, and then "localhost" reaches that program instead of us. A probe bind to
-    127.0.0.1 catches it; SO_REUSEADDR keeps our own recent TIME_WAIT sockets from tripping it.
-    """
-    probes = [host] if host not in ("0.0.0.0", "::") else [host, "127.0.0.1"]
-    for addr in probes:
-        family = socket.AF_INET6 if ":" in addr else socket.AF_INET
-        with socket.socket(family, socket.SOCK_STREAM) as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind((addr, port))
-            except OSError as e:
-                raise PortInUseError(
-                    f"port {port} is already in use on {addr}; choose another with --port"
-                ) from e
+    """Fail early if some socket listens on ``port``, on any address (``ports.taken``): on macOS
+    the page's socket would bind beside one on the wildcard address and take its local
+    connections. The system's table of sockets says; nothing connects."""
+    ports.check(host, port)
 
 
 class WebServer(ThreadingHTTPServer):
@@ -1384,11 +1537,18 @@ def serve(
     public_read: bool = False,
     remote_ask: bool = False,
     control_key: str | None = None,
+    auto: AutoPort | None = None,
 ) -> None:
-    """Run ``app`` (``wavescribe.app.App``) with its page until Ctrl-C."""
-    check_port(host, port)
-    server = WebServer((host, port), app.hub, behind_proxy, public_read=public_read,
-                       remote_ask=remote_ask, control_key=control_key)  # fmt: skip
+    """Run ``app`` (``wavescribe.app.App``) with its page until Ctrl-C. With ``auto``, ``port``
+    is the one ``--port auto`` chose: if it was taken meanwhile, the next free one is used.
+    ``app.port`` is the page's port once it listens."""
+
+    def make(at: int) -> WebServer:
+        return WebServer((host, at), app.hub, behind_proxy, public_read=public_read,
+                         remote_ask=remote_ask, control_key=control_key)  # fmt: skip
+
+    server = bind(make, host, port, auto)
+    app.port = port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True, name="web").start()
     app.start_sampling()
     if on_ready is not None:
@@ -1398,7 +1558,39 @@ def serve(
         app.run()
     finally:
         server.shutdown()
+        server.server_close()  # it doesn't listen from here: the ready file goes next
         time.sleep(0.1)
+
+
+def bind(make: Any, host: str, port: int, auto: AutoPort | None = None) -> WebServer:
+    """The page's socket, bound and listening; ``make(port)`` builds the server, with
+    SO_REUSEADDR as servers usually bind, so connections of a run that just stopped don't hold
+    the port.
+
+    A fixed port is refused (PortInUseError) when some socket listens on it (``ports.check``),
+    or when another one listens there too once the page's socket does (``ports.shared``: a
+    program that started meanwhile). Under ``--port auto`` such a port is skipped for the next
+    free one (``ports.choose``)."""
+    tried: set[int] = set()
+    while True:
+        if auto is None:
+            ports.check(host, port)
+        if port not in tried and (auto is None or not ports.taken(host, port)):
+            try:
+                server = make(port)
+            except OSError as e:
+                if e.errno != errno.EADDRINUSE:
+                    raise
+                if auto is None:
+                    raise PortInUseError(f"port {port} is already in use on {host}") from e
+            else:
+                if not ports.shared(host, port):
+                    return server
+                server.server_close()
+                if auto is None:
+                    raise PortInUseError(f"port {port} is already in use on {host}")
+        tried.add(port)
+        port = ports.choose(host, auto, frozenset(tried))
 
 
 def access_line(

@@ -22,6 +22,10 @@ uv run ruff check . && uv run ruff format --check .
 
 No radio hardware is needed: internet streams go through the same `AudioSource` interface as
 radio, and the radio code is tested on synthetic signals.
+A stand-in `rtl_sdr` (`tests/fake_rtl_sdr.py`) plays a made-up sky
+(`tests/fake_world.py`: transmitters at fixed frequencies, and a dongle's edges, centre spike and
+clock error if asked), and `uv run python tests/page_fixture.py --port 8771` serves the page with
+three made-up receivers, from a scratch directory.
 
 ## Ground rules
 
@@ -41,7 +45,9 @@ radio, and the radio code is tested on synthetic signals.
    the model registry, so adding a language takes configuration and a model.
 5. **Alerts use source-language text.** Translation is for people and never sits on the alert
    path.
-6. **Receive only.** No transmit code paths, no decryption of protected services.
+6. **Receive only, on the receivers.** No code transmits with a receiver, and nothing decrypts
+   protected services. Alerts leave only through outputs the user sets up (a webhook, ntfy, or a
+   mesh node the user owns, which sends them).
 7. **Runs 24/7, possibly on battery.** Memory and disk stay bounded, it recovers from SDR or
    stream dropouts, and power draw stays modest. Measure, don't guess.
 8. **Platform-specific code sits behind interfaces** (MLX, `say`, notifications), with a portable
@@ -90,6 +96,10 @@ radio, and the radio code is tested on synthetic signals.
   holds the server (`server.py`, `feed.py` for `/feed/v1`, `api.py` for the page's controls);
   `app.py` runs a session and applies page changes, which `settings.py` keeps in
   `config/ui.toml`
+- **The home:** `home.py` (the folder with `config/` and `data/`: `--home`, `WAVESCRIBE_HOME`
+  or the folder a command starts in, which `cli.main` changes into first; the examples that
+  come with Wavescribe; the lock one station runner holds). A command-line option that takes a
+  path uses `home.given_path` as its type, so it counts from the folder it was typed in
 - **Models and system:** `models.toml` (the model registry, with pinned revisions and licences)
   read by `registry.py`; `catalog/` (station and model catalogues), `admin.py`, `downloads.py`,
   `system.py` (the resource monitor), `doctor.py` (`wavescribe doctor`, the offline self-check),
@@ -129,6 +139,10 @@ radio, and the radio code is tested on synthetic signals.
 - the built page doesn't match the page sources being committed;
 - a new dependency has no LICENSING.md entry, or a model is added or re-pinned without
   LICENSING.md updated in the same commit;
+- docs/PYTHON_PACKAGES.md doesn't list exactly the packages and versions in `uv.lock`: after
+  changing dependencies, run `uv sync --offline`, then
+  `uv run --offline python scripts/licence_table.py` (on macOS, where every package installs),
+  and stage the page;
 - a `wavescribe` command isn't named in README.md, written as `wavescribe <name>`: every
   command has its line in the README's list. It is a tripwire for commands only; what the page
   can do has no such check, so add its line by hand.

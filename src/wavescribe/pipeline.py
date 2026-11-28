@@ -603,6 +603,8 @@ class Pipeline:
         self._mt_model: str | None = None  # the translator's id once it is loaded
         self._mt_started = False
         self._lag: dict[str, deque[tuple[float, float, float | None]]] = {}
+        # While listening is paused (App.pause): no station runs, and no model is let go.
+        self.keep_models = False
 
     # -- lifecycle ----------------------------------------------------------------------------
 
@@ -674,6 +676,13 @@ class Pipeline:
         for t in list(self._threads):
             if t.name == f"source-{station_id}":
                 t.join(timeout=max(0.0, deadline - time.monotonic()))
+
+    def join_sources(self, station_ids: Iterable[str], timeout: float) -> None:
+        """Wait, ``timeout`` seconds in all, for these stopped stations' sources to end: their
+        receivers and streams are let go then."""
+        deadline = time.monotonic() + timeout
+        for sid in station_ids:
+            self._join_source(sid, max(0.0, deadline - time.monotonic()), only_stopping=True)
 
     def update_station(self, station: Station, asr: tuple[ModelEntry, Path] | None = None) -> None:
         """Apply a changed station. Name, language, priority and translation languages change
@@ -1369,6 +1378,25 @@ class Pipeline:
         second = recheck.model_for(station, planned[0]) if recheck is not None else None
         return [planned] if second is None else [planned, second]
 
+    def models_in_use(self) -> dict[str, list[str]]:
+        """The models the running stations use now, as model id -> station ids: a station
+        written down uses its speech model, the Whisper that re-checks its lines, the speech
+        detector and the music filter, and its translator when it is translated. A station
+        only listened to uses none; one still stopping still finishes its last words."""
+        with self._lock:
+            running = [live.station for live in self._live.values()]
+        used: dict[str, list[str]] = {}
+        for station in running:
+            if not station.transcribe or self._plan.vad is None:
+                continue
+            models = [*self._models_for(station), self._plan.vad, self._plan.gate]
+            if station.translation_targets:
+                models.append(self._plan.translator_for(station))
+            for model in models:
+                if model is not None and station.id not in used.get(model[0].id, []):
+                    used.setdefault(model[0].id, []).append(station.id)
+        return used
+
     def _load_asr(self, loaded: dict[str, Transcriber], entry: ModelEntry, path: Path) -> None:
         if entry.id in loaded:
             self._asr_models[entry.id] = time.time()  # in use again: not idle
@@ -1386,6 +1414,8 @@ class Pipeline:
 
     def _unload_idle(self, loaded: dict[str, Transcriber]) -> None:
         """Free ASR models no running station uses (Whisper alone holds ~1.6 GB)."""
+        if self.keep_models:
+            return
         with self._lock:
             running = [live.station for live in self._live.values()]
         wanted = {entry.id for s in running for entry, _ in self._models_for(s)}
@@ -1587,6 +1617,8 @@ class Pipeline:
             return t
 
         def unload_idle() -> None:
+            if self.keep_models:
+                return
             shared = self._plan.mt[0].id if self._plan.mt else None
             for mid in [m for m, t in last_used.items() if m != shared]:
                 if time.time() - last_used[mid] > MT_IDLE_UNLOAD_S:

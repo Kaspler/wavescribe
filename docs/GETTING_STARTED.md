@@ -83,6 +83,21 @@ their publishers. Wavescribe never ships or uploads them.
 models** page lists every model with its licence, its size, and whether it fits this Mac.
 **Recommended for your stations** shows what your stations' languages need; download those.
 
+- **Before you click,** each model that isn't downloaded shows its size and the free space on its
+  disk. When it won't fit, the page says how much there is to download and how much is free, and
+  its Download button stays off until you make room.
+- **While it downloads,** its row and **Downloads** show how much has come, the speed, and about
+  how long is left once the speed is measured. Reading's notice shows the same, and a download
+  that failed there with its reason and **Retry**.
+- **Stop** ends a download and keeps what came. The model's row says how much, as "2.1 of 5.5 GB
+  downloaded", also after Wavescribe was quit or the Mac lost power, and **Continue** goes on
+  from there; its size is what's left. A file that was cut off and can't be continued is named
+  in the row, and downloads again from its beginning.
+- **Remove…** deletes a downloaded model, or what a stopped download kept. It asks first, in the
+  row, with the room it frees. A model that a running station uses, or that the translator has
+  loaded, can't be removed: the page names the stations; stop them first. In the Terminal it is
+  `uv run wavescribe models remove` with the model's name ([Uninstalling](#uninstalling)).
+
 **Or in the Terminal:**
 
 ```sh
@@ -97,8 +112,8 @@ no account and no token.
 - **To stop it,** press **Ctrl-C**: it stops at once and says which models finished.
 - **With no network, or when the download breaks off,** it ends with one sentence that says
   what failed. Nothing is broken: run the same command again. Models that finished are skipped,
-  and a model of several files keeps the files that finished; a file that was cut off starts
-  again from its beginning.
+  and a model of several files keeps the files that finished. A large file that was cut off
+  continues where it stopped; a small one may start again from its beginning.
 - **A certificate error** is in [Troubleshooting](#troubleshooting).
 
 | Model | What it does | Size |
@@ -203,6 +218,15 @@ rewritten.
   the stream's own error and when the next try is. *Waiting for speech…* appears only while
   the station is being heard.
 - **Click a time** to hear that moment again.
+- **Radio that talks now and then** reads the same way. A band you watch (walkie-talkies, an
+  amateur band; [RADIO.md](RADIO.md#catching-radio-that-only-talks-now-and-then)) is a row in the
+  list with its own column, and each stretch of talk in it starts with the channel it was heard
+  on, such as *446.03125 MHz · Walkie-talkies, channel 3*. **Caught on the air**, a row below
+  the running stations, is one column for what was caught without being kept as a station (a
+  watch run in the Terminal, or one deleted since), each stretch with its frequency and band. It
+  holds open radio only (broadcast, amateur, aircraft and ships), never walkie-talkies or other
+  private or digital radio, whatever you keep of those. Its row appears once something is in it,
+  and only on this Mac: phones and other computers don't see it.
 - **The Aa button** (Display) sets the text size, light or dark theme, which language you
   **read in**, and whether the original is shown beside the translation. These are yours alone:
   another person reading the same Wavescribe can choose differently.
@@ -279,8 +303,8 @@ From the command line, with Wavescribe running, in another Terminal window:
 
 ```sh
 uv run wavescribe digest                                    # stations heard in the last hour
-uv run wavescribe digest --stations tsf,antena1 --since 14:30 --language en
-uv run wavescribe digest --now --stations tsf               # what is TSF on about right now?
+uv run wavescribe digest --stations radio-example,example-fm --since 14:30 --language en
+uv run wavescribe digest --now --stations example-fm        # what is Example FM on about right now?
 uv run wavescribe digest --url http://localhost:8790        # serve was started with --port 8790
 ```
 
@@ -289,15 +313,15 @@ started with `--port`, give that address with `--url`; without it the command sa
 Wavescribe answers.
 
 ```
-TSF Rádio Notícias, RTP Antena 1, 14:30-16:00
+Radio Example, Example FM, 14:30-16:00
 Written by the local model from 140 of 512 lines, spread evenly between 14:30 and 16:00; it can miss things or get them wrong.
 
-! high 15:12 TSF Rádio Notícias: Water cut tomorrow between nine and one o'clock
+! high 15:12 Radio Example: Water cut tomorrow between nine and one o'clock
 
-- TSF Rádio Notícias: Water will be cut tomorrow morning in the town centre for repairs. [1, 2]
-- RTP Antena 1: The bus drivers' strike goes ahead on Thursday. [3, 4]
+- Radio Example: Water will be cut tomorrow morning in the town centre for repairs. [1, 2]
+- Example FM: The bus drivers' strike goes ahead on Thursday. [3, 4]
 
-[1] TSF Rádio Notícias 15:12  Water cut tomorrow between nine and one o'clock.
+[1] Radio Example 15:12  Water cut tomorrow between nine and one o'clock.
 …
 ```
 
@@ -443,9 +467,9 @@ each station's language. Read them, fix any that are wrong, and save.
   type the words yourself. With a translator that isn't a language model (MADLAD), there are
   no suggestions.
 
-- **Severity** decides what happens. *Low* is only highlighted in the transcript. *Medium*
-  shows a notification on the Mac. *High* and *critical* are also **spoken aloud**, in the
-  languages you choose. You can change what each level does.
+- **Severity** decides what happens. *Low* is only highlighted in the transcript. *Medium* and
+  above show a notification on the Mac. Nothing is **spoken aloud** until you add a voice to a
+  level, in the language you choose. You can change what each level does.
 - **Ready-made word lists** are the topics of the keyword packs, for the languages that have
   one. **More severe near** raises a match one level when a place from the pack's `[places]` is
   named in the same sentence.
@@ -563,7 +587,7 @@ The same schedule can be written in the file, as a `[digest]` table:
 [digest]
 every_minutes = 60                # 30 is on the hour and half past; any number from 5 to 1440
                                   # that divides a day evenly (10, 15, 45, 90, 120, 180...)
-stations = ["tsf", "antena1"]     # leave out for every station
+stations = ["radio-example", "example-fm"]  # leave out for every station
 language = "en"                   # default: notify_language
 speak = true                      # also read its points aloud, in the [speak.en] voice
 quiet_hours = ["22:00", "07:00"]
@@ -583,6 +607,29 @@ rule, then reads its points; an alert stops it at once, and one being spoken is 
 For a language other than English, give its `[speak.<lang>]` a `summary` and an `earlier`
 sentence, as `alerts.example.toml` shows. Digests keep to the clock on the days it changes too.
 Restart Wavescribe after changing the table.
+
+**On a phone, through ntfy:** [ntfy](https://ntfy.sh) passes notifications from a server to its
+phone app. Settings → **Connections** → **Notify a phone (ntfy)**: give the server's address,
+keep the random topic the form suggests (or type your own), add an access token if your server
+asks for one, choose from which severity, then **Save connection** and **Test**. In the ntfy app,
+subscribe to that topic on that server. A notification has the alert's severity, rule and
+station as its title and the words as heard as its text, and is louder the more severe the
+alert. Alerts go to the server you name: a public one is run by a third party, who sees them;
+one you run on your own network keeps them there ([FEED.md](FEED.md#push-outputs)).
+
+**Over a LoRa mesh (experimental):** with two [Meshtastic®](https://meshtastic.org) nodes, one
+attached to this Mac and one someone carries, an alert can reach the second with no internet
+and no mobile network on the way. This is not yet verified on real nodes. Install the
+`meshtastic` program (`pipx install "meshtastic[cli]"`) and attach the first node by USB. Then
+Settings → **Connections** → **New connection** → **Mesh node**: give the carried node's id
+(`!1a2b3c4d`, shown in the Meshtastic app), choose from which severity (*high* keeps the band
+quiet), then **Save connection** and **Test**. Each alert is a direct message to that node,
+no more than one every two minutes and 20 a day by default, and the delivery log says whether
+the node acknowledged it. An alert can still fail to arrive ([FEED.md](FEED.md#push-outputs)).
+
+**Short messages:** for an SMS gateway, a pager or another program that takes a short text, set
+a connection's **Format** (under *Advanced*) to **One line**: each alert is one line of at most
+200 bytes, the words as heard cut with "…" when they don't fit.
 
 **Elsewhere:** Settings → **Connections** → **Webhooks and live pushes** sends alerts to your
 own automations, a chat bot or a home-automation system ([FEED.md](FEED.md)).
@@ -664,7 +711,7 @@ radio that isn't broadcast is often protected by law:
 | Radio amateurs | 7 days | no | no | no |
 | Aircraft, ships | 3 days | no | no | yes |
 | Walkie-talkies, CB, anything unlisted | nothing | no | no | yes |
-| Digital and encrypted services (no decoder: you hear noise) | nothing | no | no | yes |
+| Digital services (no decoder: you hear noise) | nothing | no | no | yes |
 
 "Leaves the Mac" means the phone view, the text feed, webhooks and other Wavescribes. Alerts
 from radio that stays on the Mac reach them without the words that were said.
@@ -676,6 +723,31 @@ object per line.
 To delete everything heard, stop Wavescribe and delete the `data` folder. Models live in the
 `models` folder and in `~/.cache/huggingface`; [Uninstalling](#uninstalling) says how to remove
 them.
+
+**Settings and data in another folder.** The folder that holds `config`, `data` and `models` is
+Wavescribe's *home*. It is the folder you start Wavescribe in, unless `--home` or the
+`WAVESCRIBE_HOME` variable names another; a home that doesn't exist yet is made:
+
+```sh
+uv run wavescribe serve --home ~/Documents/radio-home --open
+export WAVESCRIBE_HOME=~/Documents/radio-home   # the same for every command after it
+```
+
+- Give every command the same home: `search`, `alerts`, `doctor` and the rest read that
+  home's settings and what it keeps. `doctor` shows the home it uses, as a full path.
+- A new home has no `config` yet: it starts with the example stations and alert rules that come
+  with Wavescribe, and keeps your changes from the page in its own `config/ui.toml`. To write
+  your own files, make a `config` folder in it and copy the examples there (`doctor` names the
+  example it uses).
+- Files named on the command line, such as `--config my-stations.toml`, are found from the
+  folder you are in, as usual.
+- One `serve` (or `listen`, `radio tune`, `radio watch`) runs in a home at a time. A second one
+  on the same home stops straight away and says which is running, with its page's address; give
+  it another `--home` to run both. The other commands work while it runs.
+- Models from Hugging Face stay in `~/.cache/huggingface`, shared by every home; the speech
+  detector and the music filter are downloaded into each home's `models` folder, so a new home
+  needs `models fetch` for them again, or `WAVESCRIBE_MODELS_DIR` naming a `models` folder that
+  has them.
 
 ## 11. Keep it running
 
@@ -691,7 +763,8 @@ uv run wavescribe service uninstall        # stop it and remove it
 
 - It runs `serve` in this folder with this folder's Python, so starting needs neither the
   Terminal nor the internet. It keeps the Mac from going to sleep while it runs, and after a
-  crash it starts again within 30 seconds.
+  crash it starts again within 30 seconds. With `--home`, or `WAVESCRIBE_HOME` set, it runs in
+  that home instead, and `service status` shows which.
 - Before installing, it checks your settings and that the port is free, so a mistake shows
   straight away rather than as a service that keeps stopping. `--dry-run` shows what it would
   install.
@@ -712,6 +785,12 @@ undo it). Without the service, Wavescribe runs only while its Terminal window is
 doesn't keep the Mac awake: start it with `caffeinate -i uv run wavescribe serve --open`.
 Started from a script rather than a Terminal window, stop it with `kill <pid>` (SIGTERM): `uv run`
 passes that on to Wavescribe, but not the SIGINT that Ctrl-C sends in a Terminal.
+
+**Pause listening,** in the page's header, stops every station, every band watch and listening
+by hand, and lets go of every receiver, until you press **Resume**: what was running starts
+again. The models stay loaded, so resuming is quick, and reading, search and Ask go on. A strip
+under the header says it is paused, on every page. A station started or changed meanwhile is
+saved and starts on resume. A restart doesn't keep the pause.
 
 - Settings → **Health** shows memory, processor and graphics load, battery, disk, and how far
   behind each station is. If the Mac struggles, translate fewer stations: translation is the
@@ -751,7 +830,7 @@ safe to run while Wavescribe is running.
 |---|---|
 | The page doesn't open | Is the Terminal window still running Wavescribe? Open <http://localhost:8765> by hand. When the port is taken, `serve` says by what: a Wavescribe already running, with the address of its page, which you can open instead; or another program, which you can stop, or start Wavescribe on another port, e.g. `--port 8780`. `uv run wavescribe doctor` says the same. |
 | The background service doesn't run | `uv run wavescribe service status` shows its last exit, and `data/logs/service.log` says why it stopped. Fix that (`uv run wavescribe doctor` helps), then `uv run wavescribe service install` again. |
-| `models fetch` says *no connection* or *the connection broke off* | The Mac isn't online, or the download was cut off. Nothing is broken and the files that finished are kept: check the network and run the same command again (on the page, start the download again). It downloads only what is missing. |
+| `models fetch` says *no connection* or *the connection broke off* | The Mac isn't online, or the download was cut off. Nothing is broken and what was downloaded is kept: check the network and run the same command again (on the page, start the download again). It downloads only what is missing, and a large file that was cut off continues where it stopped. |
 | `models fetch` says *this computer doesn't trust the certificate* | Downloads check the server's certificate against the certificates macOS trusts (the Keychain), as a browser does. Check the Mac's date and time. If a company proxy or a security program inspects HTTPS, add its certificate to the System keychain. Then run the same command again. |
 | `models fetch` says *not enough room on the disk* | It says how much is missing, and nothing was downloaded. Make that much room, or name fewer models (`uv run wavescribe models list` shows their sizes), then run it again. |
 | A station says *No text yet* | Its speech model isn't downloaded. Download it under Settings → **Languages and models**; the text starts when it finishes. Meanwhile the station can be played. |
@@ -779,7 +858,9 @@ To see how much room a folder takes, use `du -sh` with its path, e.g. `du -sh ~/
    use too: only what Wavescribe downloaded goes, and a file another program also uses stays.
    The others are in the `models` folder. To remove one model, name it, as
    `uv run wavescribe models list` shows it:
-   `uv run wavescribe models remove whisper-large-v3-turbo`.
+   `uv run wavescribe models remove whisper-large-v3-turbo`, or **Remove…** on its row under
+   Settings → **Languages and models**. While `wavescribe serve` runs, the command goes through
+   it and refuses a model a running station uses, naming the stations.
    If no other program on this Mac uses Hugging Face models, the whole `~/.cache/huggingface`
    folder can go.
 3. **The Wavescribe folder** you unzipped or cloned holds the rest: `data` (what was heard, the
