@@ -55,6 +55,7 @@ def test_the_page_asks_for_a_still_picture_by_its_stretch(tmp_path: Path) -> Non
     class Radio:
         class catalog:
             root = tmp_path
+            recent_scans = staticmethod(list)  # nothing held in memory
 
     class App:
         radio = Radio
@@ -72,6 +73,7 @@ def test_a_still_names_its_receiver_never_its_serial(tmp_path: Path) -> None:
     class Radio:
         class catalog:
             root = tmp_path
+            recent_scans = staticmethod(list)  # nothing held in memory
 
     class App:
         radio = Radio

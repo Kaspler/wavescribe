@@ -36,7 +36,7 @@ from wavescribe.config import SdrTuning
 from wavescribe.dsp.activity import CARRIER_S, Activity, ActivityDetector, IqHistory
 from wavescribe.dsp.channel import NarrowbandDemodulator
 from wavescribe.log import event
-from wavescribe.radio.bandplan import POLICIES, lookup
+from wavescribe.radio.bandplan import logged_where, lookup
 from wavescribe.radio.watch import (
     OVERLOAD_SHOWN_S,
     Catch,
@@ -48,6 +48,7 @@ from wavescribe.radio.watch import (
     publish,
 )
 from wavescribe.radio.words import receiver_name
+from wavescribe.ready import tool_missing
 from wavescribe.sources import SourceHealth
 from wavescribe.sources.sdr import RtlSdrDevice, shared_device
 
@@ -190,7 +191,7 @@ class Catcher:
     def where(self, **fields: object) -> dict[str, object]:
         """Fields for the log that say where and when something was heard: none for a class
         that keeps no text, whose log must not keep what its catches don't."""
-        return fields if POLICIES[self.privacy].text_days != 0 else {}
+        return logged_where(self.privacy, **fields)
 
     def feed(self, iq: np.ndarray, t_end: float) -> list[Catch]:
         self._history.append(iq)
@@ -350,7 +351,7 @@ class WatchSource:
 
     def __iter__(self) -> Iterator[AudioChunk]:
         if not self._device.available:
-            raise RuntimeError("'rtl_sdr' not found; install it with: brew install librtlsdr")
+            raise RuntimeError(tool_missing("rtl_sdr"))
         if self._error is not None:  # iterated again after a failure: start afresh
             self._error = None
             self._catcher = self._new_catcher()

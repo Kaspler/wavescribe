@@ -3,9 +3,10 @@
 
 An output is a URL plus filters: which events (alerts, every utterance), which rules and
 stations, from which severity, which translations to include, and in which format (our JSON,
-CAP 1.2 XML for alerts, plain text for chat-style hooks, or an alert as one short line for
-channels that take small messages). An output of the kind ``ntfy`` is a webhook to an ntfy
-server, with each alert's title, priority and tags in the headers ntfy reads. One of the kind
+CAP 1.2 XML for alerts, plain text, the same text as a chat service's incoming webhook takes
+it, or an alert as one short line for channels that take small messages). An output of the
+kind ``ntfy`` is a webhook to an ntfy server, with each alert's title, priority and tags in the
+headers ntfy reads. One of the kind
 ``mesh`` (experimental) hands each alert to the ``meshtastic`` program, as a direct message to one
 node of a LoRa mesh (``mesh.py``), no more often than its floor and cap allow. Alerts go out at
 once, with retries and backoff; utterances can be batched (``batch_s``) to keep a live text feed
@@ -37,13 +38,14 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from wavescribe import __version__, httpclient, mesh
+from wavescribe import __version__, failures, httpclient, mesh
 from wavescribe.events import (
     CHANGE_NOTE,
     LINE_BYTES,
@@ -62,7 +64,7 @@ from wavescribe.rules import SEVERITIES
 log = logging.getLogger(__name__)
 
 EVENTS = ("alert", "utterance")
-FORMATS = ("json", "cap", "text", "line")
+FORMATS = ("json", "cap", "text", "line", "chat")
 LINE_BYTES_MAX = 4096
 # What an output is: a webhook (any program that takes a POST), an ntfy topic, which is a
 # webhook whose headers carry each alert's title, priority and tags, or one node of a LoRa mesh,
@@ -95,10 +97,20 @@ CLOSE_WAIT_S = 2.0  # closing waits this long for the requests on their way to f
 PACE_CHECK_S = 30.0  # alerts held back by a mesh node's floor or cap look again this often
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
-# transport(url, body, headers, timeout) -> HTTP status; raises OSError when nothing came back,
-# and httpclient.Redirected (never followed) for a redirect
+# transport(url, body, headers, timeout) -> HTTP status (a ``Status`` with what the other end
+# said, from urllib_transport); raises OSError when nothing came back, and
+# httpclient.Redirected (never followed) for a redirect
 Transport = Callable[[str, bytes, dict[str, str], float], int]
 _OPENER = httpclient.opener()
+TEST_REF = "test"  # a test delivery's ref in the log: the page's Test button (Outputs.test)
+ANSWER_READ = 4096  # bytes of a refusal's answer read, for its short reason in the log
+
+
+class Status(int):
+    """An HTTP status, with the start of what came with it when it wasn't a success (a
+    service's reason for refusing, which the delivery log shows)."""
+
+    answer: str | None = None
 
 
 class OutputError(ValueError):
@@ -309,6 +321,22 @@ class OutputConfig:
         )
 
 
+_terms_said = [0.0]
+
+
+def _may_send() -> bool:
+    """Whether events may leave this computer: not until the terms of use are accepted (an
+    older acceptance lets what was set up carry on). Said in the log once a minute at most."""
+    from wavescribe import terms
+
+    if terms.terms_needed("send", carrying_on=True) is None:
+        return True
+    if time.monotonic() - _terms_said[0] >= 60:
+        _terms_said[0] = time.monotonic()
+        log.warning("outputs: nothing is sent until the terms of use are accepted")
+    return False
+
+
 def _header_text(text: str) -> str:
     """A header value as ntfy reads it: ASCII as it is, anything else as an RFC 2047 encoded
     word (``=?UTF-8?B?…?=``), which ntfy decodes; an HTTP header can't carry it raw."""
@@ -344,7 +372,24 @@ def urllib_transport(url: str, body: bytes, headers: dict[str, str], timeout: fl
         moved = httpclient.redirected(e)
         if moved is not None:
             raise moved from None
-        return int(e.code)
+        status = Status(e.code)
+        try:
+            status.answer = e.read(ANSWER_READ).decode("utf-8", "replace")
+        except Exception:  # no body, or cut short: the status says enough
+            status.answer = None
+        return status
+
+
+GOOGLE_CHAT_HOST = "chat.googleapis.com"  # refuses a field it doesn't know, such as content
+
+
+def chat_message(url: str, text: str) -> dict[str, str]:
+    """A chat webhook's message: the words under ``text`` (Slack, Mattermost, Rocket.Chat,
+    Google Chat) and ``content`` (Discord), or under ``text`` alone for Google Chat."""
+    host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
+    if host == GOOGLE_CHAT_HOST:
+        return {"text": text}
+    return {"text": text, "content": text}
 
 
 def _retryable(status: int | None) -> bool:
@@ -896,7 +941,7 @@ class Outputs:
 
     def on_utterance(self, payload: Mapping[str, Any]) -> None:
         """A finished utterance in the page's payload shape (``web.server._payload``)."""
-        if not payload.get("text"):
+        if not payload.get("text") or not _may_send():
             return
         from wavescribe.radio.bandplan import exports
 
@@ -919,6 +964,8 @@ class Outputs:
     ) -> None:
         """An alert was announced at ``severity`` (Alerter delivery), with the text it announced
         and its checked translations."""
+        if not _may_send():
+            return
         rule, ids = alert["rule"], list(alert["stations"])
         with self._lock:
             workers = [w for w in self._workers.values()
@@ -931,7 +978,10 @@ class Outputs:
 
         leaving = exports(stations.values())
         whole = dict(alert)
-        alert = leaving.alert(whole)
+        shown = leaving.alert(whole)
+        if shown is None:  # heard on radio whose alerts stay here until confirmed
+            return
+        alert = shown
         classes: set[str] | None = None  # of the radio its words were heard on
         if leaving.quotes(whole):
             classes = {*(whole.get("privacy") or ()),
@@ -1065,6 +1115,9 @@ class Outputs:
         }  # fmt: skip
         if config.format == "text":
             return as_text(payload, config.languages).encode(), "text/plain; charset=utf-8"
+        if config.format == "chat":  # the text, as chat services' incoming webhooks take it
+            text = as_text(payload, config.languages)
+            return to_json(chat_message(config.url, text)).encode(), "application/json"
         # An alert's ``delivery_id`` is in the event, so in the JSON, and so under the signature.
         return to_json(payload).encode(), "application/json"  # never NaN: not JSON
 
@@ -1098,6 +1151,9 @@ class Outputs:
         body, ctype = self.body(config, events)
         kind = events[0]["type"] if len(events) == 1 else "batch"
         ref = ",".join(str(e.get("id")) for e in events[:20] if e.get("id") is not None) or None
+        test = len(events) == 1 and events[0].get("test") is True  # the Test button's sample
+        if test:
+            ref = TEST_REF
         delivery = events[0].get("delivery_id") if kind == "alert" else None
         headers = {
             "Content-Type": ctype,
@@ -1122,14 +1178,15 @@ class Outputs:
             error, n, retry = self._to_mesh(config, body.decode("utf-8"), closed)
         for n in range(1, tries + 1):
             try:
-                status = self._transport(config.url, body, headers, config.timeout_s)
-                error = None if 200 <= status < 300 else f"HTTP {status}"
+                got = self._transport(config.url, body, headers, config.timeout_s)
+                status, answer = int(got), getattr(got, "answer", None)
+                error = None if 200 <= status < 300 else failures.http_status(status, answer)
             except Redirected as e:  # not followed: the headers and signature stay here
                 status, error = e.status, str(e)[:300]
             except (OSError, ValueError) as e:  # URLError, timeouts, refused connections
-                status, error = None, str(getattr(e, "reason", e))[:200]
+                status, error = None, failures.network(e, config.timeout_s)[:300]
             except http.client.HTTPException as e:  # an answer that isn't HTTP, or cut short
-                status, error = None, (str(e) or type(e).__name__)[:200]
+                status, error = None, failures.cut_short(e)[:300]
             if error is None:
                 break
             if not _retryable(status) or n == tries or closed():
@@ -1143,7 +1200,7 @@ class Outputs:
         ms = round((time.perf_counter() - t0) * 1000, 1)
         entry = {"t": time.time(), "output": config.id, "event": kind, "ref": ref, "ok": ok,
                  "status": status, "error": error, "attempts": n, "ms": ms,
-                 "delivery": delivery, "after_restart": after_restart}  # fmt: skip
+                 "delivery": delivery, "after_restart": after_restart, "test": test}  # fmt: skip
         if stats is not None:
             if ok:
                 stats.sent += 1
@@ -1173,7 +1230,9 @@ class Outputs:
 
     def test(self, config: OutputConfig) -> dict[str, Any]:
         """Send one sample event now (no retries) and report what came back. It is marked
-        ``"test": true``: a Wavescribe that takes pushes answers it and keeps nothing."""
+        ``"test": true``: a Wavescribe that takes pushes answers it and keeps nothing. It counts
+        with the output's sent and failed, and the log marks it as a test (``"test": true``,
+        ref ``test``)."""
         node = self._node()
         now = time.time()
         sample: dict[str, Any]
@@ -1194,7 +1253,10 @@ class Outputs:
                 {}, node,
             )  # fmt: skip
             sample["test"] = True
-        return self.send(config, [sample], attempts=1)
+        with self._lock:
+            worker = self._workers.get(config.id)
+        stats = worker.stats if worker is not None and worker.config == config else None
+        return self.send(config, [sample], attempts=1, stats=stats)
 
     def status(self) -> dict[str, dict[str, Any]]:
         """Per output: its counters since it was started or last changed, what is queued, and
@@ -1210,6 +1272,8 @@ class Outputs:
         return out
 
     def recent(self, output_id: str | None = None) -> list[dict[str, Any]]:
+        """The delivery log, newest first; a test delivery says ``"test": true``."""
         if self.store is not None:
-            return self.store.deliveries(output_id)
+            return [{**r, "test": r.get("ref") == TEST_REF}
+                    for r in self.store.deliveries(output_id)]  # fmt: skip
         return [e for e in list(self._log) if output_id in (None, e["output"])]

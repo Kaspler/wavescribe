@@ -13,6 +13,8 @@ export interface Refused {
   slice: [number, number] | null;
   /** acknowledge: the kind of radio to confirm (private, utility…). */
   privacy: string | null;
+  /** acknowledge: the server's sentence the person confirms for it ("I may listen to…"). */
+  says: string | null;
 }
 
 const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -30,5 +32,6 @@ export function refused(message: string, data?: Record<string, unknown> | null):
     stops: code === "retune" || code === "busy" ? holders : [],
     slice: code === "too_wide" ? slice : null,
     privacy: code === "acknowledge" && typeof data?.privacy === "string" ? data.privacy : null,
+    says: code === "acknowledge" && typeof data?.says === "string" && data.says.trim() ? data.says : null,
   };
 }

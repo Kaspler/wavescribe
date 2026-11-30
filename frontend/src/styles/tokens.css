@@ -1,65 +1,103 @@
-/* Wavescribe design tokens. The page is drawn like a well-made receiver: a warm grey body, a white
-   reading surface, one dark scale band with printed lettering and indicator lamps. Colour does
-   jobs: orange is the pointer (what you follow, focus, selection, fresh text), green and amber are
-   lamps (on air, trouble), red belongs to alerts and nothing else. */
+/* Wavescribe design tokens. The page is drawn like a receiver: a quiet ground, white reading
+   surfaces, and one dark scale band with printed lettering and indicator lamps, dark in both themes.
+   Colour does jobs: orange is the pointer (what you follow, focus, where you are, fresh text), green
+   and amber are lamps (on air, trouble), red belongs to alerts and nothing else. A setting you chose
+   shows in ink (--sel); where you are shows with the pointer's mark (--place). */
 
 :root {
   color-scheme: light;
-
   /* body and surfaces */
-  --body: #e5e5e2;
-  --body-2: #dcdcd8;
-  --surface: #fbfbfa;
+  --body: #ecf0f2;
+  --body-2: #e4e9eb;
+  --surface: #ffffff;
   --raised: #ffffff;
-  --sunken: #f1f0ed;
+  --sunken: #ecf0f2;
 
   /* ink */
-  --ink: #1b1a18;
-  --ink-2: #4a4843;
-  --ink-3: #64615b;
-  --ink-inverse: #fbfbfa;
+  --ink: #11171c;
+  --ink-2: #40474e;
+  --ink-3: #555c62;
+  --ink-inverse: #ffffff;
 
   /* rules */
-  --rule: #d6d5d0;
-  --rule-strong: #bdbcb6;
-  --field-edge: #918e87; /* 3:1 on white: the edge that says "type here" */
+  --rule: #dce0e3;
+  --rule-strong: #c9cfd2;
+  --field-edge: #81878c; /* 3:1: the edge that says "type here" */
 
   /* the scale band (dark in both themes) */
-  --band: #23221f;
-  --band-ink: #ebe8e1;
-  --band-ink-2: #a8a49c;
-  --band-tick: #4d4a45;
-  --band-hover: #2e2d29;
+  --band: #0d1217;
+  --band-ink: #e6eaee;
+  --band-ink-2: #9fa6ac;
+  --band-tick: #474e54;
+  --band-hover: #181e23;
+  --band-glass: rgb(13 18 23 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
 
-  /* the pointer: what the reader follows, focus, selection, fresh text */
-  --accent: #d24e14;
-  --accent-text: #b3420e; /* the pointer as small text: 5.5:1 on the surface */
-  --accent-tint: rgb(210 78 20 / 0.13);
-  --accent-wash: rgb(210 78 20 / 0.07);
+  /* the pointer: what the reader follows, focus, where you are, fresh text */
+  --accent: #ab410b;
+  --accent-text: #9f3e00; /* the pointer as small text */
+  --accent-tint: rgb(171 65 11 / 0.13);
+  --accent-wash: rgb(171 65 11 / 0.07);
 
   /* lamps */
-  --lamp-speech: #1f9a45;
-  --lamp-on: #1f9a45;
-  --lamp-trouble: #c27a0a;
-  --lamp-off: #85827b;
-  --band-lamp-speech: #4cd472;
-  --band-lamp-trouble: #f2a72e;
-  --band-lamp-off: #7d7972;
-  --trouble-ink: #8f5a00;
+  --lamp-speech: #3c7c4c;
+  --lamp-on: #3c7c4c;
+  --lamp-trouble: #ad6800;
+  --lamp-off: #7c8185;
+  --band-lamp-speech: #7fb673;
+  --band-lamp-trouble: #e59d23;
+  --band-lamp-off: #727578;
+  --trouble-ink: #814d00;
 
   /* alerts own red */
-  --alert: #c4321f;
+  --alert: #cb454f;
   --alert-ink: #ffffff;
-  --alert-tint: rgb(196 50 31 / 0.12);
-  --alert-text: #a82a19;
+  --alert-tint: rgb(203 69 79 / 0.12);
+  --alert-text: #a02734;
 
-  --shadow-pop: 0 12px 32px -8px rgb(30 25 20 / 0.28), 0 2px 6px rgb(30 25 20 / 0.10);
-  --pop-border: transparent;
+  /* floating panels */
+  --shadow-pop: 0 18px 44px -18px rgb(10 16 24 / 0.32), 0 2px 6px -2px rgb(10 16 24 / 0.10);
+  --pop-border: color-mix(in oklab, var(--ink) 9%, transparent);
 
-  /* type */
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto,
-    "Noto Sans", "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  /* how a control shows its state: a setting you chose (--sel), where you are (--place) */
+  --sel: var(--ink);
+  --sel-ink: var(--ink-inverse);
+  --sel-ring: none;
+  --seg-ground: color-mix(in oklab, var(--ink) 6%, transparent);
+  --seg-edge: transparent;
+  --place: transparent;
+  --place-ring: inset 2px 0 0 var(--accent);
+  --place-weight: 650;
+  --place-radius: 0;
+  --place-mark: var(--accent);  /* the current tab's underline */
+  --place-ring-strip: inset 0 -2px 0 var(--accent);  /* where you are in a row of places (phones) */
+  --scrim: rgb(8 13 18 / 0.34);
+  --field: transparent;
+  --card: color-mix(in oklab, var(--ink) 3.5%, var(--surface));
+  --btn2: color-mix(in oklab, var(--ink) 6%, transparent);
+  --btn2-edge: transparent;
+  --btn2-hover: color-mix(in oklab, var(--ink) 11%, transparent);
+  --btn2-edge-hover: transparent;
+  --rule-step: transparent;
+
+  /* receivers A, B and C (the same in both themes: they live on the dark scope). Each says which
+     receiver, never a state: apart from the pointer, the alert, the lamps and the waterfall, and from
+     each other, in normal and colour-blind vision. Its letter always goes with it, in --band. */
+  --lit: #f1e6d2; /* the lit scale (My setup, the antenna picker): a warm neutral read by strength, on the band in every look */
+  --rx-a: #ccd188;
+  --rx-b: #74daff;
+  --rx-c: #2984f2;
+
+  /* the waterfall: dark to bright in lightness order under every colour vision; "sea" by default */
+  --fall-0: #05080b;
+  --fall-1: #124054;
+  --fall-2: #2e8297;
+  --fall-3: #80c5cd;
+  --fall-4: #e8fbfb;
+
+  /* type: IBM Plex (fonts.css); a script it lacks falls back glyph by glyph to the system face */
+  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui,
+    Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --t-xs: 11px;
   --t-sm: 12px;
   --t-ui: 13px;
@@ -81,8 +119,8 @@
   --s8: 24px;
   --s9: 32px;
   --s10: 40px;
-  --r-control: 6px;
-  --r-pop: 10px;
+  --r-control: 5px;
+  --r-pop: 12px;
   --header-h: 48px;
   --rack-w: 248px;
   --rail-w: 320px;
@@ -99,6 +137,213 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    /* body and surfaces */
+    --body: #141a20;
+    --body-2: #1b2127;
+    --surface: #0d1217;
+    --raised: #1f252b;
+    --sunken: #080d11;
+
+    /* ink */
+    --ink: #e6eaee;
+    --ink-2: #b0b7bd;
+    --ink-3: #8d959b;
+    --ink-inverse: #0d1217;
+
+    /* rules */
+    --rule: #262c32;
+    --rule-strong: #3b4248;
+    --field-edge: #6e767d; /* 3:1: the edge that says "type here" */
+
+    /* the scale band (dark in both themes) */
+    --band: #04080c;
+    --band-ink: #e4eaf0;
+    --band-ink-2: #97a0a7;
+    --band-tick: #333a40;
+    --band-hover: #11171c;
+    --band-glass: rgb(4 8 12 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
+
+    /* the pointer: what the reader follows, focus, where you are, fresh text */
+    --accent: #f26b2d;
+    --accent-text: #f26b2d; /* the pointer as small text */
+    --accent-tint: rgb(242 107 45 / 0.22);
+    --accent-wash: rgb(242 107 45 / 0.1);
+
+    /* lamps */
+    --lamp-speech: #7fb673;
+    --lamp-on: #6e9e64;
+    --lamp-trouble: #e59d23;
+    --lamp-off: #686c70;
+    --band-lamp-speech: #7fb673;
+    --band-lamp-trouble: #e59d23;
+    --band-lamp-off: #696c6f;
+    --trouble-ink: #fdc67a;
+
+    /* alerts own red */
+    --alert: #ed3f45;
+    --alert-ink: #141414;
+    --alert-tint: rgb(237 63 69 / 0.2);
+    --alert-text: #fb9892;
+
+    /* floating panels */
+    --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+    --pop-border: rgb(255 255 255 / 0.08);
+
+    /* how a control shows its state: a setting you chose (--sel), where you are (--place) */
+    --sel: var(--raised);
+    --sel-ink: var(--ink);
+    --sel-ring: 0 0 0 1px var(--rule-strong), 0 1px 2px rgb(0 0 0 / 0.08);
+    --seg-ground: var(--sunken);
+    --seg-edge: var(--rule);
+    --place: var(--raised);
+    --place-ring: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.06);
+    --place-weight: 550;
+    --place-radius: var(--r-control);
+    --place-mark: var(--ink);
+    --place-ring-strip: var(--place-ring);
+    --scrim: rgb(0 0 0 / 0.5);
+    --field: var(--raised);
+    --card: var(--sunken);
+    --btn2: var(--raised);
+    --btn2-edge: var(--rule-strong);
+    --btn2-hover: var(--raised);
+    --btn2-edge-hover: var(--ink-3);
+    --rule-step: var(--rule);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* body and surfaces */
+  --body: #141a20;
+  --body-2: #1b2127;
+  --surface: #0d1217;
+  --raised: #1f252b;
+  --sunken: #080d11;
+
+  /* ink */
+  --ink: #e6eaee;
+  --ink-2: #b0b7bd;
+  --ink-3: #8d959b;
+  --ink-inverse: #0d1217;
+
+  /* rules */
+  --rule: #262c32;
+  --rule-strong: #3b4248;
+  --field-edge: #6e767d; /* 3:1: the edge that says "type here" */
+
+  /* the scale band (dark in both themes) */
+  --band: #04080c;
+  --band-ink: #e4eaf0;
+  --band-ink-2: #97a0a7;
+  --band-tick: #333a40;
+  --band-hover: #11171c;
+  --band-glass: rgb(4 8 12 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
+
+  /* the pointer: what the reader follows, focus, where you are, fresh text */
+  --accent: #f26b2d;
+  --accent-text: #f26b2d; /* the pointer as small text */
+  --accent-tint: rgb(242 107 45 / 0.22);
+  --accent-wash: rgb(242 107 45 / 0.1);
+
+  /* lamps */
+  --lamp-speech: #7fb673;
+  --lamp-on: #6e9e64;
+  --lamp-trouble: #e59d23;
+  --lamp-off: #686c70;
+  --band-lamp-speech: #7fb673;
+  --band-lamp-trouble: #e59d23;
+  --band-lamp-off: #696c6f;
+  --trouble-ink: #fdc67a;
+
+  /* alerts own red */
+  --alert: #ed3f45;
+  --alert-ink: #141414;
+  --alert-tint: rgb(237 63 69 / 0.2);
+  --alert-text: #fb9892;
+
+  /* floating panels */
+  --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  --pop-border: rgb(255 255 255 / 0.08);
+
+  /* how a control shows its state: a setting you chose (--sel), where you are (--place) */
+  --sel: var(--raised);
+  --sel-ink: var(--ink);
+  --sel-ring: 0 0 0 1px var(--rule-strong), 0 1px 2px rgb(0 0 0 / 0.08);
+  --seg-ground: var(--sunken);
+  --seg-edge: var(--rule);
+  --place: var(--raised);
+  --place-ring: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.06);
+  --place-weight: 550;
+  --place-radius: var(--r-control);
+  --place-mark: var(--ink);
+  --place-ring-strip: var(--place-ring);
+  --scrim: rgb(0 0 0 / 0.5);
+  --field: var(--raised);
+  --card: var(--sunken);
+  --btn2: var(--raised);
+  --btn2-edge: var(--rule-strong);
+  --btn2-hover: var(--raised);
+  --btn2-edge-hover: var(--ink-3);
+  --rule-step: var(--rule);
+}
+
+/* Looks (Display settings, data-look): the palette apart from light and dark. Each sets the same
+   palette tokens for both themes; the way a control shows its state, the shapes and the finish
+   are shared. Chart, above, is the default.
+
+   Warm: the page's first look, warm stone greys with the orange pointer, with only what measured
+   wrong corrected: the light body lifted a step so the pointer as text and both lamps reach their
+   contrast on it; the alert a touch deeper and more crimson, the light pointer a touch deeper and
+   the light green a touch lighter, so pointer, lamps and alert stay apart in every vision; its own
+   receiver colours, apart from its brighter green; the warm waterfall map. */
+:root[data-look="warm"] {
+  --body: #f0f0ed;
+  --body-2: #e7e7e2;
+  --surface: #fbfbfa;
+  --raised: #ffffff;
+  --sunken: #f1f0ed;
+  --ink: #1b1a18;
+  --ink-2: #4a4843;
+  --ink-3: #64615b;
+  --ink-inverse: #fbfbfa;
+  --rule: #d6d5d0;
+  --rule-strong: #bdbcb6;
+  --field-edge: #8d8a83;
+  --band: #23221f;
+  --band-ink: #ebe8e1;
+  --band-ink-2: #a8a49c;
+  --band-tick: #4d4a45;
+  --band-hover: #2e2d29;
+  --band-glass: rgb(35 34 31 / 0.68);
+  --accent: #ce4a0d;
+  --accent-text: #b3420e;
+  --accent-tint: rgb(206 74 13 / 0.13);
+  --accent-wash: rgb(206 74 13 / 0.07);
+  --lamp-speech: #259e49;
+  --lamp-on: #259e49;
+  --lamp-trouble: #c27a0a;
+  --lamp-off: #85827b;
+  --band-lamp-speech: #4cd472;
+  --band-lamp-trouble: #f2a72e;
+  --band-lamp-off: #7d7972;
+  --trouble-ink: #8f5a00;
+  --alert: #bc2625;
+  --alert-ink: #ffffff;
+  --alert-tint: rgb(188 38 37 / 0.12);
+  --alert-text: #a82a19;
+  --shadow-pop: 0 18px 44px -18px rgb(30 25 20 / 0.32), 0 2px 6px -2px rgb(30 25 20 / 0.10);
+  --scrim: rgb(20 18 15 / 0.34);
+  --rx-a: #20f4bb;
+  --rx-b: #468ce8;
+  --rx-c: #a1b1d2;
+  --fall-0: #0c0a08;
+  --fall-1: #573222;
+  --fall-2: #9f693f;
+  --fall-3: #d4b181;
+  --fall-4: #fcf7e8;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look="warm"]:not([data-theme="light"]) {
     --body: #1c1b19;
     --body-2: #24231f;
     --surface: #131312;
@@ -116,6 +361,7 @@
     --band-ink-2: #9e9a92;
     --band-tick: #3b3935;
     --band-hover: #1a1917;
+    --band-glass: rgb(12 12 11 / 0.64);
     --accent: #f26b2d;
     --accent-text: #f26b2d;
     --accent-tint: rgb(242 107 45 / 0.2);
@@ -124,17 +370,19 @@
     --lamp-on: #3fb862;
     --lamp-trouble: #f2a72e;
     --lamp-off: #77746d;
+    --band-lamp-speech: #4cd472;
+    --band-lamp-trouble: #f2a72e;
+    --band-lamp-off: #7d7972;
     --trouble-ink: #f2b552;
-    --alert: #e8503b;
-    --alert-ink: #131312; /* dark lettering on the lighter red: 5.0:1, where white reaches 3.7 */
-    --alert-tint: rgb(232 80 59 / 0.2);
+    --alert: #e34b36;
+    --alert-ink: #131312;
+    --alert-tint: rgb(227 75 54 / 0.2);
     --alert-text: #ff8a78;
-    --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6);
-    --pop-border: var(--rule-strong);
+    --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+    --scrim: rgb(0 0 0 / 0.5);
   }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
+:root[data-look="warm"][data-theme="dark"] {
   --body: #1c1b19;
   --body-2: #24231f;
   --surface: #131312;
@@ -152,6 +400,7 @@
   --band-ink-2: #9e9a92;
   --band-tick: #3b3935;
   --band-hover: #1a1917;
+  --band-glass: rgb(12 12 11 / 0.64);
   --accent: #f26b2d;
   --accent-text: #f26b2d;
   --accent-tint: rgb(242 107 45 / 0.2);
@@ -160,11 +409,158 @@
   --lamp-on: #3fb862;
   --lamp-trouble: #f2a72e;
   --lamp-off: #77746d;
+  --band-lamp-speech: #4cd472;
+  --band-lamp-trouble: #f2a72e;
+  --band-lamp-off: #7d7972;
   --trouble-ink: #f2b552;
-  --alert: #e8503b;
+  --alert: #e34b36;
   --alert-ink: #131312;
-  --alert-tint: rgb(232 80 59 / 0.2);
+  --alert-tint: rgb(227 75 54 / 0.2);
   --alert-text: #ff8a78;
-  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6);
-  --pop-border: var(--rule-strong);
+  --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.5);
+}
+
+/* Carbon: dark first. Neutral grounds with no hue in them, near-black where Chart is blue-black,
+   inks a step brighter; the orange pointer and Chart's lamps and receivers; a quiet neutral light
+   counterpart. Derived from Chart's own ladder. */
+:root[data-look="carbon"] {
+  --body: #efefef;
+  --body-2: #e8e8e8;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --sunken: #efefef;
+  --ink: #161616;
+  --ink-2: #464646;
+  --ink-3: #5b5b5b;
+  --ink-inverse: #ffffff;
+  --rule: #dfdfdf;
+  --rule-strong: #cecece;
+  --field-edge: #868686;
+  --band: #111111;
+  --band-ink: #e9e9e9;
+  --band-ink-2: #a5a5a5;
+  --band-tick: #4d4d4d;
+  --band-hover: #1d1d1d;
+  --band-glass: rgb(17 17 17 / 0.64);
+  --accent: #ab410b;
+  --accent-text: #9f3e00;
+  --accent-tint: rgb(171 65 11 / 0.13);
+  --accent-wash: rgb(171 65 11 / 0.07);
+  --lamp-speech: #3c7c4c;
+  --lamp-on: #3c7c4c;
+  --lamp-trouble: #ad6800;
+  --lamp-off: #808080;
+  --band-lamp-speech: #7fb673;
+  --band-lamp-trouble: #e59d23;
+  --band-lamp-off: #757575;
+  --trouble-ink: #814d00;
+  --alert: #cb454f;
+  --alert-ink: #ffffff;
+  --alert-tint: rgb(203 69 79 / 0.12);
+  --alert-text: #a02734;
+  --shadow-pop: 0 18px 44px -18px rgb(0 0 0 / 0.32), 0 2px 6px -2px rgb(0 0 0 / 0.10);
+  --scrim: rgb(0 0 0 / 0.34);
+  --rx-a: #ccd188;
+  --rx-b: #74daff;
+  --rx-c: #2984f2;
+  --fall-0: #05080b;
+  --fall-1: #124054;
+  --fall-2: #2e8297;
+  --fall-3: #80c5cd;
+  --fall-4: #e8fbfb;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look="carbon"]:not([data-theme="light"]) {
+    --body: #171717;
+    --body-2: #1d1d1d;
+    --surface: #0f0f0f;
+    --raised: #242424;
+    --sunken: #0a0a0a;
+    --ink: #f3f3f3;
+    --ink-2: #bfbfbf;
+    --ink-3: #9d9d9d;
+    --ink-inverse: #111111;
+    --rule: #2b2b2b;
+    --rule-strong: #444444;
+    --field-edge: #757575;
+    --band: #060606;
+    --band-ink: #f3f3f3;
+    --band-ink-2: #a8a8a8;
+    --band-tick: #393939;
+    --band-hover: #131313;
+    --band-glass: rgb(6 6 6 / 0.64);
+    --accent: #f26b2d;
+    --accent-text: #f26b2d;
+    --accent-tint: rgb(242 107 45 / 0.22);
+    --accent-wash: rgb(242 107 45 / 0.1);
+    --lamp-speech: #7fb673;
+    --lamp-on: #6e9e64;
+    --lamp-trouble: #e59d23;
+    --lamp-off: #6b6b6b;
+    --band-lamp-speech: #7fb673;
+    --band-lamp-trouble: #e59d23;
+    --band-lamp-off: #6c6c6c;
+    --trouble-ink: #fdc67a;
+    --alert: #ed3f45;
+    --alert-ink: #141414;
+    --alert-tint: rgb(237 63 69 / 0.2);
+    --alert-text: #fb9892;
+    --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+    --scrim: rgb(0 0 0 / 0.55);
+  }
+}
+:root[data-look="carbon"][data-theme="dark"] {
+  --body: #171717;
+  --body-2: #1d1d1d;
+  --surface: #0f0f0f;
+  --raised: #242424;
+  --sunken: #0a0a0a;
+  --ink: #f3f3f3;
+  --ink-2: #bfbfbf;
+  --ink-3: #9d9d9d;
+  --ink-inverse: #111111;
+  --rule: #2b2b2b;
+  --rule-strong: #444444;
+  --field-edge: #757575;
+  --band: #060606;
+  --band-ink: #f3f3f3;
+  --band-ink-2: #a8a8a8;
+  --band-tick: #393939;
+  --band-hover: #131313;
+  --band-glass: rgb(6 6 6 / 0.64);
+  --accent: #f26b2d;
+  --accent-text: #f26b2d;
+  --accent-tint: rgb(242 107 45 / 0.22);
+  --accent-wash: rgb(242 107 45 / 0.1);
+  --lamp-speech: #7fb673;
+  --lamp-on: #6e9e64;
+  --lamp-trouble: #e59d23;
+  --lamp-off: #6b6b6b;
+  --band-lamp-speech: #7fb673;
+  --band-lamp-trouble: #e59d23;
+  --band-lamp-off: #6c6c6c;
+  --trouble-ink: #fdc67a;
+  --alert: #ed3f45;
+  --alert-ink: #141414;
+  --alert-tint: rgb(237 63 69 / 0.2);
+  --alert-text: #fb9892;
+  --shadow-pop: 0 24px 56px -18px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+/* The waterfall's map the reader picked in Display settings, over the look's own. */
+:root[data-fall="sea"] {
+  --fall-0: #05080b;
+  --fall-1: #124054;
+  --fall-2: #2e8297;
+  --fall-3: #80c5cd;
+  --fall-4: #e8fbfb;
+}
+:root[data-fall="warm"] {
+  --fall-0: #0c0a08;
+  --fall-1: #573222;
+  --fall-2: #9f693f;
+  --fall-3: #d4b181;
+  --fall-4: #fcf7e8;
 }

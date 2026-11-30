@@ -4,11 +4,14 @@ import { takeAlert } from "./alerts";
 import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
 import { CAUGHT, feedOf } from "./caught";
 import { sameLang } from "./lang";
+import { withChange } from "./rds";
 import { P, setPrefs } from "./prefs";
 import { switchOnFor } from "./startRefusal";
 import { emit } from "./store";
 import { type Conn, type Env, type Shared, type Sink, share } from "./tabs";
+import { type Trial, trialsOf } from "./trials";
 import type { Alert, Live, PageState, Station, Status, Utterance } from "./types";
+import type { KindNames, KindRules } from "./kinds";
 
 const MAX_ALERTS = 500;
 
@@ -28,6 +31,9 @@ export const S = {
    * since 1970): a column says that nothing was written down only for the time it watched. */
   upSince: {} as Record<string, number>,
   status: null as Status | null,
+  /** Internet addresses heard before anyone keeps them (Hear it), from each status event:
+   * null where the status doesn't carry them (an older server, another machine). */
+  trials: null as Trial[] | null,
   canControl: false,
   audioRate: 16000,
   hasStore: false,
@@ -37,6 +43,10 @@ export const S = {
   digest: null as string | null,
   digestCode: null as string | null,
   mtModel: null as string | null,
+  /** /api/state's kind_names: every kind of radio's label, name and line (lib/kinds.ts). */
+  kindNames: null as KindNames | null,
+  /** /api/state's kind_rules: what may be done with each kind now, and what is kept of it. */
+  kindRules: null as KindRules | null,
   /** /api/state's topic_languages: where the rules that listen for topics have a word list. */
   topicLanguages: null as string[] | null,
   /** /api/state's invocation: how a command is typed in this install, for hints. */
@@ -80,7 +90,8 @@ export async function post(url: string, body?: unknown): Promise<boolean> {
     });
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
-      setNotice(data.error || r.statusText, switchOnFor(url, data));
+      // Waiting for the terms of use: their own panel asks (terms/TermsAsk.tsx), not this notice.
+      if (data.code !== "terms") setNotice(data.error || r.statusText, switchOnFor(url, data));
     } else if (paused() && /\/stations\/[^/]+\/start$/.test(url)) setNotice(STARTS_ON_RESUME);
     return r.ok;
   } catch {
@@ -119,6 +130,8 @@ export async function loadState() {
   S.digest = state.digest ?? null;
   S.digestCode = state.digest_code ?? null;
   S.mtModel = state.mt_model;
+  S.kindNames = state.kind_names ?? null;
+  S.kindRules = state.kind_rules ?? null;
   S.topicLanguages = Array.isArray(state.topic_languages) ? state.topic_languages : null;
   S.invocation = typeof state.invocation === "string" ? state.invocation : null;
   S.noncommercial = state.noncommercial || [];
@@ -154,6 +167,7 @@ const lookedUp = new Set<string>();
 function applyStatus(status: Status) {
   S.status = status;
   S.live = status.stations || {};
+  S.trials = trialsOf(status);
   const now = Date.now() / 1000;
   S.upSince = Object.fromEntries(Object.entries(S.live).filter(([, s]) => s?.connected && !s.stopping)
     .map(([id]) => [id, S.upSince[id] ?? now]));
@@ -198,6 +212,16 @@ function upsert(u: Utterance) {
   emit(`utt:${feed}`, "utt");
 }
 
+/** A change in what a station sends about itself (RDS), laid over its last status until the
+ * next status brings the whole of it. */
+function applyRds(c: { station?: unknown; changed?: unknown }) {
+  const id = typeof c?.station === "string" ? c.station : null;
+  const live = id ? S.live[id] : undefined;
+  if (!id || !live) return;
+  S.live = { ...S.live, [id]: { ...live, rds: withChange(live.rds, c.changed) } };
+  emit("status");
+}
+
 function upsertAlert(a: Alert) {
   const { alert, rings } = takeAlert(S.alerts.get(a.id), a);
   S.alerts.set(a.id, alert);
@@ -227,6 +251,42 @@ export async function loadEarlier(id: string): Promise<number> {
   S.utts[id] = [...older, ...list];
   emit(`utt:${id}`);
   return older.length;
+}
+
+/** Lines of one station read again from the store where they are loaded, by id: a translation
+ * made afterwards, on request, reaches the page this way, since no event carries it. Each read
+ * asks for the run of loaded lines from the newest of them back (at most 100 at a time); returns
+ * how many were replaced. */
+export async function refreshLines(id: string, ids: number[]): Promise<number> {
+  let want = new Set(ids);
+  let n = 0;
+  for (let round = 0; round < 10 && want.size; round++) {
+    const list = S.utts[id] || [];
+    const loaded = list.filter((u) => u.id != null && want.has(u.id));
+    if (!loaded.length) break;
+    const hi = Math.max(...loaded.map((u) => u.id!));
+    const lo = Math.min(...loaded.map((u) => u.id!));
+    const span = Math.min(100, list.filter((u) => u.id != null && u.id >= lo && u.id <= hi).length);
+    const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&before_id=${hi + 1}&limit=${span}`);
+    if (!r.ok) break;
+    const fresh: Utterance[] = await r.json();
+    if (!Array.isArray(fresh) || !fresh.length) break;
+    const cur = S.utts[id] || [];
+    for (const u of fresh) {
+      if (u.id == null || !want.has(u.id)) continue;
+      const at = cur.findIndex((x) => x.id === u.id);
+      if (at < 0) continue;
+      const next = { ...u, key: cur[at].key };
+      S.index.set(next.key, next);
+      cur[at] = next;
+      n++;
+    }
+    // what came back answers for every line from its oldest up, translated or not
+    const oldest = Math.min(...fresh.map((u) => u.id ?? hi));
+    want = new Set([...want].filter((x) => x < oldest));
+  }
+  if (n) emit(`utt:${id}`, "utt");
+  return n;
 }
 
 // A browser holds back a request it has no free connection for, without an error; this long
@@ -268,7 +328,7 @@ function stream(sink: Sink, url: string) {
       streamWantsToken().then((wants) => { if (!wants) setTimeout(() => openStream(sink), RETRY_MS); });
     } else arm();
   };
-  for (const name of ["utterance", "status", "alert"])
+  for (const name of ["utterance", "status", "alert", "rds"])
     es.addEventListener(name, (e) => sink.event(name, (e as MessageEvent).data));
 }
 
@@ -329,21 +389,25 @@ export async function linesAround(id: string, seg: number, limit = 60): Promise<
   return Array.isArray(list) && list.some((u) => u.id === seg) ? list : null;
 }
 
+/** One live event, from this tab's stream or passed on by the tab that holds it. */
+export function takeEvent(name: string, data: string) {
+  let parsed;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return; // a malformed event: skip it, keep the stream
+  }
+  if (name === "utterance") upsert(parsed);
+  else if (name === "status") applyStatus(parsed);
+  else if (name === "alert") upsertAlert(parsed);
+  else if (name === "rds") applyRds(parsed);
+}
+
 export function connect() {
   onWanted(() => emit("auth"));
   const reload = () => loadState().catch((e) => { if (!wanted()) setNotice(`Couldn't load the stations: ${e.message}`); });
   shared = share(browserEnv(), {
-    event(name, data) {
-      let parsed;
-      try {
-        parsed = JSON.parse(data);
-      } catch {
-        return; // a malformed event: skip it, keep the stream
-      }
-      if (name === "utterance") upsert(parsed);
-      else if (name === "status") applyStatus(parsed);
-      else if (name === "alert") upsertAlert(parsed);
-    },
+    event: takeEvent,
     conn(c) {
       streamConn = c;
       showConn();

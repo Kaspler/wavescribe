@@ -85,7 +85,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     assert hello(node)["downloads"] == failed
     # Another machine learns which download failed, not why: the sentence may name folders.
     there = hello(node, {"X-Forwarded-For": "192.0.2.7"})["downloads"]
-    assert there["failed"] == [{"model": "m", "error": "the download failed; the Models tab "
+    assert there["failed"] == [{"model": "m", "error": "the download failed; Settings → Languages "
                                 "on the Wavescribe machine says why"}]  # fmt: skip
 
     # Started again: no longer a failure, whatever it comes to.

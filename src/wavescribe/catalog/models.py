@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import math
 import os
 import platform
 import re
@@ -24,9 +25,9 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -55,6 +56,9 @@ BINNED_BANDWIDTH_GBS: dict[tuple[str, int], float] = {("M3 Max", 14): 300, ("M4 
 
 # Left for macOS and Wavescribe itself (Python, VAD, gate, store, web page).
 RESERVED_GB = 6.0
+# Memory in GB to choose models for instead of this machine's, e.g. 16 to see what a 16 GB Mac
+# is offered; its GPU limit is then estimated (Machine.gpu_limit_gb), not measured.
+MEMORY_ENV = "WAVESCRIBE_MEMORY_GB"
 
 
 @dataclass(frozen=True)
@@ -98,7 +102,31 @@ def chip_bandwidth_gbs(chip: str, cpu_cores: int | None = None) -> float | None:
 
 @functools.cache
 def machine() -> Machine:
-    """This computer, read once: sysctl, one system_profiler call, and Metal through MLX."""
+    """This computer, read once: sysctl, one system_profiler call, and Metal through MLX. With
+    ``WAVESCRIBE_MEMORY_GB`` set to a positive number, that is its memory, and the GPU's limit
+    is estimated from it as on a Mac that size (16 -> a budget of 10 GB)."""
+    found = _this_machine()
+    memory = _memory_override()
+    if memory is None:
+        return found
+    return replace(found, memory_gb=memory, gpu_limit_measured_gb=None)
+
+
+def _memory_override() -> float | None:
+    raw = os.environ.get(MEMORY_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if value > 0 and math.isfinite(value):
+        return value
+    log.warning("%s=%r isn't a positive number of GB; using this machine's memory", MEMORY_ENV, raw)
+    return None
+
+
+def _this_machine() -> Machine:
     if sys.platform != "darwin":
         return _portable_machine()
     s = _sysctl(
@@ -211,6 +239,11 @@ KV_BYTES_PER_TOKEN_PER_BILLION = 16 * 1024
 BYTES_PER_PARAM_4BIT = 0.5625
 # Below this share of the usable memory a model fits comfortably; above it, it's tight.
 GOOD_SHARE = 0.7
+# Checked against a measurement (docs/MEASUREMENTS.md, 2026-11-29): Parakeet, Whisper large-v3
+# turbo and Qwen3.5-9B come to 12.0 GB here, against 8.5 GB while they work and 10.1 GB at the
+# peak (the whole process, MLX's cache held to 1 GB). The peak is what has to fit, so these stay
+# on the safe side; models measured together (`[[measured_memory]]` in models.toml) are counted
+# by their measured peak instead (admin.models_plan).
 
 FitLevel = Literal["good", "tight", "too_big", "unknown"]
 
@@ -818,17 +851,22 @@ def recommend(
     sizes: Mapping[str, float | None],
     *,
     other_loaded_gb: float = 0.0,
+    accepts: Callable[[ModelEntry], bool] | None = None,
+    purpose: str | None = None,
 ) -> list[tuple[str, str]]:
     """The models to use for ``language``, best first, each with the reason.
 
     ``entries`` come in the registry chain's order (``registry.chain(capability)``). A model too
     big for this machine is dropped, and the reason goes on the model that takes its place; a
     tight fit is flagged. ``sizes`` are weights in GB (``installed_sizes``), None if unknown.
+    ``accepts`` replaces knowing ``language`` as the test of a model, ``purpose`` the language
+    in its reason: language ``auto`` takes a model that tells languages apart.
     """
     picks: list[tuple[str, str]] = []
     dropped: list[str] = []
+    takes = accepts or (lambda e: e.supports(language))
     for entry in entries:
-        if entry.capability != capability or not entry.supports(language):
+        if entry.capability != capability or not takes(entry):
             continue
         f = fit(
             capability,
@@ -840,7 +878,7 @@ def recommend(
         if f.level == "too_big":
             dropped.append(f"{entry.id} ({f.reason})")
             continue
-        why = [f"{'first choice' if not picks else 'fallback'} for {language}"]
+        why = [f"{'first choice' if not picks else 'fallback'} for {purpose or language}"]
         if dropped:
             why.append(f"instead of {', '.join(dropped)}")
             dropped = []

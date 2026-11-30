@@ -3,8 +3,9 @@
 table; connections still closing (TIME_WAIT) leave it free. ``--port auto`` takes the first one
 nothing listens on, and a fixed ``--port`` something listens on stops serve (exit code 4).
 
-Only ports 8790 to 8799 are used here, so a test run never touches a Wavescribe running on
-the usual ones, not even with a bind."""
+The tests here use a block of ten ports nothing listens on, picked at the start of the run
+(``free_block``), so they never touch a Wavescribe or another program running on this machine,
+not even with a bind."""
 
 from __future__ import annotations
 
@@ -24,15 +25,17 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import free_block
 from wavescribe.web import ports
 from wavescribe.web.ports import AutoPort, PortInUseError, port_spec
 
-LOW, HIGH = 8790, 8799
+LOW = free_block(10)
+HIGH = LOW + 9
 
 
 @pytest.fixture(autouse=True)
 def within_our_ports(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``auto:8790`` tries 8790 to 8799 here, and the system is never asked for one."""
+    """``auto:LOW`` tries LOW to HIGH here, and the system is never asked for one."""
     monkeypatch.setattr(ports, "AUTO_TRIES", HIGH - LOW + 1)
 
     def no_system_port() -> int:
@@ -274,7 +277,7 @@ def test_serve_on_a_fixed_port_beside_a_wildcard_listener_exits_4(tmp_path: Path
 
 def test_serve_auto_skips_the_taken_port_and_says_where_it_runs(tmp_path: Path) -> None:
     if all(ports.taken("127.0.0.1", p) for p in range(LOW + 1, HIGH + 1)):
-        pytest.skip("8791 to 8799 are all taken: serve would look past them")
+        pytest.skip(f"{LOW + 1} to {HIGH} are all taken: serve would look past them")
     with listening("0.0.0.0", LOW):
         log = (tmp_path / "serve.log").open("w+")
         p = subprocess.Popen(

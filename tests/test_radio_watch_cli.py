@@ -228,7 +228,7 @@ def test_a_missing_speech_detector_is_said_before_the_watch_starts(
 
 
 def test_the_terminal_names_a_receiver_by_its_id_never_by_its_serial() -> None:
-    """Serials stay in the log file, `doctor` and Settings → Receivers (docs/RADIO.md)."""
+    """Serials stay in `doctor` and Radio → My setup (docs/RADIO.md)."""
     from wavescribe.log import ConsoleFormatter, JsonFormatter
 
     def record(msg: str, **fields: object) -> logging.LogRecord:
@@ -241,7 +241,7 @@ def test_the_terminal_names_a_receiver_by_its_id_never_by_its_serial() -> None:
     assert "device=a" in shown and SERIAL not in shown and "SN: …1234" in shown
     alone = ConsoleFormatter().format(record("sdr_serial_shared", serial=SERIAL))
     assert "serial=…1234" in alone and SERIAL not in alone  # no receiver to name it by
-    assert SERIAL in JsonFormatter().format(said)  # the log keeps it
+    assert SERIAL not in JsonFormatter().format(said)  # the log file masks it alike
 
 
 def test_a_receiver_that_sends_all_along_counts_what_was_caught(

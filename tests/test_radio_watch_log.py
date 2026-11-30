@@ -9,6 +9,7 @@ import json
 import sqlite3
 import threading
 import time
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from wavescribe.radio.bandplan import apply_policies, exports
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.watch import Catch
 from wavescribe.segment import Utterance
-from wavescribe.store import Store
+from wavescribe.store import SCHEMA_VERSION, Store
 
 TWO_M = 145_500_000  # the 2 m calling channel
 RX = radio_cli.Receiver("00001234", 30.0, 0, "receiver A")
@@ -78,6 +79,26 @@ def test_a_catch_is_kept_with_the_words_heard_in_it(tmp_path: Path) -> None:
     assert [u["text"] for u in row["utterances"]] == ["CQ CQ from the hill"]
     assert store.catches(freq_hz=TWO_M + 12_500) == []
     assert len(store.catches(freq_hz=TWO_M + 10_000, width_hz=12_500)) == 1
+    store.close()
+
+
+def test_a_catchs_words_say_whether_their_sound_is_kept(tmp_path: Path) -> None:
+    """Each line of a catch says whether its sound was kept, so a page offers to play only
+    those; another machine is told the same of what it may read, as the sound's own rule."""
+    apply_policies(None, {"amateur": {"export": True}})
+    store = Store(tmp_path / "w.db")
+    now = time.time()
+    kept = store.add_transcript(words("walkies", TWO_M, now + 0.5, "CQ CQ from the hill"))
+    store.add_transcript(words("walkies", TWO_M, now + 1.5, "over"))
+    with store._tx() as db:  # as the archive notes it, once its file is written
+        db.execute("UPDATE segments SET audio_path = 'a.opus' WHERE id = ?", (kept,))
+    store.add_catch(catch(TWO_M, now))
+    said = [("CQ CQ from the hill", True), ("over", False)]
+    [row] = store.catches()
+    assert [(u["text"], u["audio"]) for u in row["utterances"]] == said
+    ham = replace(watch_station(), id="walkies", privacy="amateur")  # a watch of amateur radio
+    [shared] = store.catches(exports=exports([ham]))
+    assert [(u["text"], u["audio"]) for u in shared["utterances"]] == said
     store.close()
 
 
@@ -149,7 +170,7 @@ def test_opens_a_version_6_database_and_adds_the_catch_log(tmp_path: Path) -> No
     assert len(store.catches()) == 1
     store.close()
     db = sqlite3.connect(tmp_path / "w.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     assert db.execute("SELECT freq_hz FROM segments").fetchall() == [(None,)]
     db.close()
 
@@ -299,8 +320,14 @@ def test_radio_watch_plans_the_window_and_writes_nothing_down_for_private_radio(
     with pytest.raises(ValueError, match="Pass --acknowledge to confirm") as e:
         args.func(args)
     assert "acknowledge = true" not in str(e.value)  # the stations file's key, not this
+    assert str(e.value).endswith('Passing --acknowledge says: "I may listen to walkie-talkies, '
+                                 "business radio and unlisted frequencies where I am, and I "
+                                 'take responsibility for doing so."')  # fmt: skip
     args = build_parser().parse_args([*argv, "--acknowledge", "--languages", "pt-PT", "es"])
     assert args.func(args) == 0
+    # Kept for the kind, as the page keeps it: asked once (radio/confirmations.py).
+    saved = tomllib.loads((tmp_path / "config" / "ui.toml").read_text())
+    assert saved["radio"]["confirmed"]["private"]["listen"]["by"] == "cli"
     [a] = ran
     [s] = a.tuned_stations
     assert s.language == "auto" and s.languages == ("pt-PT", "es") and s.privacy == "private"

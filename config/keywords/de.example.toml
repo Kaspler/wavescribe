@@ -1,0 +1,32 @@
+# Keyword pack for German (de), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: plurals match), "=" matches
+# only as written, terms in CAPITALS match exactly, and a phrase matches word by word. A
+# compound is one word: list it whole ("Stromausfall", not "Strom Ausfall").
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "de"
+
+[topics]
+power = ["Stromausfall", "Blackout", "ohne Strom", "kein Strom", "Stromversorgung unterbrochen"]
+water = ["abkochen", "abgekocht", "Abkochgebot", "nicht trinkbar", "verunreinigtes Trinkwasser", "ohne Wasser", "kein Wasser"]
+water_weak = ["=Wasser", "Trinkwasser", "Leitungswasser", "Wasserversorgung"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["Katastrophenfall", "Katastrophenalarm", "Ausnahmezustand", "Evakuierung angeordnet", "Notunterkunft", "=Lockdown"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["Katastrophenschutz", "Zivilschutz", "Krisenstab", "Evakuierung", "evakuiert"]
+# "Sturm" is also a football club and an attack; "Tornado" is also a fighter jet.
+hazards = ["Waldbrand", "Großbrand", "Erdbeben", "Hochwasser", "Überschwemmung", "Sturzflut", "Sturmflut", "Orkan", "Unwetter", "Erdrutsch"]
+hazards_weak = ["Unwetterwarnung", "Sturmböen", "orkanartige Böen", "Starkregen", "Gewitter"]
+comms = ["Mobilfunknetz", "Netzausfall", "Internetausfall", "kein Netz", "Telefonnetz"]
+# "Krieg" stems like "kriegen" ("to get"): as written.
+conflict_weak = ["=Krieg", "Bombardierung", "Luftangriff"]
+infrastructure_attack = ["Cyberangriff", "Hackerangriff", "Sabotage", "Unterseekabel", "Seekabel"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Essen would match "essen" ("to eat").
+local = ["Beispielstadt", "Beispieltal"]

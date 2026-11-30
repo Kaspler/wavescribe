@@ -22,10 +22,17 @@ detector holds then: every wide mark the window holds whole was there or wasn't.
   after ("quiet now, last active …"), and it never becomes a ghost. "Quiet now" is only said of
   what was seen since Wavescribe started: marks read back after a restart are only "seen".
 
-Marks follow their class's text retention (``bandplan.POLICIES``): ``rows`` gives only the
-marks that may be written, and private and digital radio, kept nowhere by default, stay in
-memory for the run. Nothing here demodulates; the ladder's rungs (``radio.ladder``) attach to a
-mark as they are measured.
+What a sweep finds (``rtl_power``: Look around, a scan of a band) makes and updates marks too
+(``swept``), each find as if a detector had seen it once: a wide signal noted and seen in one
+look, a narrow one a short transmission. A sweep is no look: it misses nothing, so it never
+makes a ghost, and it adds no looking time, so what it finds is New only where its place had
+its looking time before. Its strength is a sweep's, not a detector's, so a wide mark a sweep
+made never becomes a ghost until a detector has noted it.
+
+Marks follow their class's text retention (``bandplan.where_days``; digital radio, with no
+words, as open radio): ``rows`` gives only the marks that may be written, and private radio,
+kept nowhere by default, stays in memory for the run. Nothing here demodulates; the ladder's
+rungs (``radio.ladder``) attach to a mark as they are measured.
 """
 
 from __future__ import annotations
@@ -47,7 +54,10 @@ STEADY_SPAN_S = 600.0
 GHOST_LOOKS = 3
 GHOST_SPAN_S = 30.0
 GHOST_MIN_DB = 10.0
-MARKS_MAX = 2_000  # in memory; the oldest occasional marks go first
+MARKS_MAX = 2_000  # in memory; past it, idle narrow and AM marks seen longest ago go first
+LET_GO_MAX = 10_000  # places of marks let go at the cap kept, the earliest let go first
+SETTLE_S = 300.0  # looking time a place needs before what is first noted there is New
+CELL_HZ = 100_000  # looking time is kept per this much of the dial
 DAY_S = 86_400.0
 
 # What a change to a mark is, for the screen and the catalogue.
@@ -76,15 +86,28 @@ class Mark:
     # The ladder: rung 1 at once, the others as they are measured.
     place: ladder.Place | None = None
     looks_like: str | None = None  # rung 2: ``ladder.Shape.kind``
+    ignored: bool = False  # the person asked not to be told it is new: never ``new`` again
     sound: ladder.Sound | None = None  # rung 3
     name: str | None = None  # rung 4
     # This run only.
-    new: bool = True  # first seen this run, and not known before
+    snr_db: float = 0.0  # the strongest a detector measured it this run
+    # Appeared while its place was being looked at: not first noted before its place had
+    # ``SETTLE_S`` of looking (it may have been on the air all along), not known before, not
+    # read back from the store.
+    new: bool = True
+    kept: bool = False  # read back from the store
     held_by: set[str] = field(default_factory=set)  # receivers whose detector holds it now
     active: bool = False
     since_start: bool = True  # seen since Wavescribe started
     miss_run: int = 0
     miss_from: float | None = None
+    swept: bool = False  # made by a sweep, and no detector has noted it since
+    shape: ladder.Shape | None = None  # rung 2 as measured this run (``looks_like`` is kept)
+
+    @property
+    def strength_db(self) -> float:
+        """How strong it comes in here: the strongest a detector measured it."""
+        return max(self.first_snr_db, self.snr_db)
 
     @property
     def here(self) -> bool:
@@ -131,6 +154,30 @@ class Look:
     deaf: bool = False
 
 
+@dataclass(frozen=True)
+class Found:
+    """What a sweep found at one place: its centre, its width, how far over the floor, and
+    whether it is a wide signal (one the sweep saw whole: ``scan.wide_signals``)."""
+
+    freq_hz: float
+    width_hz: float
+    snr_db: float
+    wide: bool
+
+
+@dataclass(frozen=True)
+class Gone:
+    """A mark let go at the cap, by its place (kind, Hz): enough for one heard there again to
+    be the same mark, not New. Its class and last sighting rule it as they rule a mark."""
+
+    id: int
+    freq_hz: int
+    width_hz: float
+    privacy: str
+    first_seen: float
+    last_seen: float
+
+
 @dataclass
 class Marks:
     """Every mark, for all receivers. Safe to call from several threads."""
@@ -140,6 +187,13 @@ class Marks:
     marks: dict[int, Mark] = field(default_factory=dict)
     _next: int = 1
     _tracks: dict[tuple[str, int], int] = field(default_factory=dict)
+    # Looking time (s) per ``CELL_HZ`` of the windows receivers have landed in or looked at,
+    # and each receiver's latest look since it landed (lo_hz, hi_hz, t, deaf). Bounded by the
+    # dial.
+    _looked: dict[int, float] = field(default_factory=dict)
+    _last_look: dict[str, tuple[float, float, float, bool]] = field(default_factory=dict)
+    let_go: int = 0  # marks let go at the cap this run
+    _gone: dict[tuple[str, int], Gone] = field(default_factory=dict)  # their places
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     # What the detectors report.
@@ -156,6 +210,8 @@ class Marks:
                 m = self.marks.get(self._tracks.pop(key, -1))
                 if m is not None and m.first_seen == t_start:
                     del self.marks[m.id]  # it never was a transmission of its own
+                elif m is not None and m.id not in self._tracks.values():
+                    m.active = False  # seen before: it stays, and nothing talks on it now
                 return []
             if kind == "start":
                 m, out = self._narrow(freq_hz, width_hz, snr_db, t_start)
@@ -177,11 +233,19 @@ class Marks:
         return self.seen(receiver, s.kind, s.freq_hz, s.width_hz, s.snr_db, s.t_start, s.t_end,
                          s.track)  # fmt: skip
 
-    def landed(self, receiver: str, t: float) -> list[Change]:
+    def landed(self, receiver: str, t: float, lo_hz: float | None = None,
+               hi_hz: float | None = None) -> list[Change]:  # fmt: skip
         """A receiver's window starts afresh (moved, or back after a gap): what its detector
-        held is no longer held by it, and the transmissions it was following end there."""
+        held is no longer held by it, and the transmissions it was following end there. The
+        window (``lo_hz`` to ``hi_hz``) gathers looking time from its next look on (time away
+        is none); one holding marks read back from the store has had its time already."""
         out: list[Change] = []
         with self._lock:
+            self._last_look.pop(receiver, None)
+            if lo_hz is not None and hi_hz is not None:
+                kept = any(m.kept and lo_hz <= m.freq_hz <= hi_hz for m in self.marks.values())
+                for c in _cells(lo_hz, hi_hz):
+                    self._looked[c] = max(self._looked.get(c, 0.0), SETTLE_S if kept else 0.0)
             for m in self.marks.values():
                 m.held_by.discard(receiver)
             for key in [k for k in self._tracks if k[0] == receiver]:
@@ -192,12 +256,21 @@ class Marks:
         return out
 
     def look(self, look: Look) -> list[Change]:
-        """A settled window: each wide mark inside it was there or wasn't."""
-        if look.deaf:
-            return []
+        """A settled window: each wide mark inside it was there or wasn't; and the time since
+        the receiver's last look (since it landed) is looking time there when both heard."""
         out: list[Change] = []
         with self._lock:
-            for f, w in look.wide:  # held now, though noted before this run's marks: its strength
+            last = self._last_look.get(look.receiver)
+            self._last_look[look.receiver] = (look.lo_hz, look.hi_hz, look.t, look.deaf)
+            if look.deaf:
+                return []
+            if last is not None and not last[3]:  # since landing, and since a look that heard
+                for c in _cells(look.lo_hz, look.hi_hz):
+                    self._looked[c] = self._looked.get(c, 0.0) + max(look.t - last[2], 0.0)
+            # Where each is a mark (its raster), as a mark is placed: measured, a weak station
+            # sits 10 to 20 kHz off its raster, more than its own width lets it be matched.
+            held = [(self._at(WIDE, f, max(w, WIDE_MIN_HZ)), w) for f, w in look.wide]
+            for f, w in held:  # held now, though noted before this run's marks: its strength
                 if self._find(WIDE, f, w) is None:  # unknown, so it never becomes a ghost
                     out += self._wide(look.receiver, True, f, w, 0.0, look.t)
             for m in list(self.marks.values()):
@@ -205,28 +278,75 @@ class Marks:
                 whole = look.lo_hz <= m.freq_hz - half and m.freq_hz + half <= look.hi_hz
                 if m.kind != WIDE or not whole:
                     continue  # only a wide mark the window holds whole
-                if any(self._near(m, f) for f, _ in look.wide):
+                if any(self._near(m, f) for f, _ in held):
                     out += self._seen_in(m, look.receiver, look.t)
                 else:
                     out += self._missed_in(m, look.receiver, look.t)
         return out
 
-    def dismiss(self, mark_id: int) -> None:
+    def swept(self, found: Iterable[Found], t: float) -> list[Change]:
+        """What one sweep found, at ``t``: each find one sighting, as if a detector had seen it
+        once. A wide signal in a band of narrow channels only (``out_of_place``), or a narrow
+        one in a band of wide channels only (``Band.only``), is never a mark. The marks the
+        sweep didn't find are not missed: a sweep is no look."""
+        out: list[Change] = []
         with self._lock:
-            if mark_id in self.marks:
-                self.marks[mark_id].dismissed = True
+            for f in found:
+                out += self._swept_wide(f, t) if f.wide else self._swept_narrow(f, t)
+        return out
+
+    def dismiss(self, mark_id: int) -> bool:
+        """Forget a mark until it is on the air again (a ghost that comes back); whether there
+        was one."""
+        with self._lock:
+            if mark_id not in self.marks:
+                return False
+            self.marks[mark_id].dismissed = True
+            return True
+
+    def ignore(self, mark_id: int, on: bool = True) -> bool:
+        """Ignore a mark (``on``) or take that back: it stays where it is, and is never called
+        new; whether there was one."""
+        with self._lock:
+            m = self.marks.get(mark_id)
+            if m is None:
+                return False
+            m.ignored = on
+            return True
 
     def describe(self, mark_id: int, *, shape: ladder.Shape | None = None,
                  sound: ladder.Sound | None = None, name: str | None = None) -> None:  # fmt: skip
         """Attach what the ladder's rungs 2 to 4 measured."""
         with self._lock:
             m = self.marks.get(mark_id)
+            if m is not None:
+                self._describe(m, shape, sound, name)
+
+    def shaped(
+        self, freq_hz: float, width_hz: float, wide: bool, shape: ladder.Shape
+    ) -> int | None:
+        """Rung 2 measured by a receiver at a place (``radio.receiver``'s ``on_shape``): onto the
+        mark there, if there is one; its id."""
+        with self._lock:
+            if wide:
+                width = max(width_hz, WIDE_MIN_HZ)
+                m = self._find(WIDE, self._at(WIDE, freq_hz, width), width)
+            else:
+                band = bandplan.lookup(freq_hz, self.region)
+                kind = AM if band is not None and band.mode == "am" else NARROW
+                m = self._find(kind, self._at(kind, freq_hz, width_hz), width_hz)
             if m is None:
-                return
-            if shape is not None and shape.kind != "nothing":
-                m.looks_like = shape.kind
-            m.sound = sound or m.sound
-            m.name = name or m.name
+                return None
+            self._describe(m, shape, None, None)
+            return m.id
+
+    @staticmethod
+    def _describe(m: Mark, shape: ladder.Shape | None, sound: ladder.Sound | None,
+                  name: str | None) -> None:  # fmt: skip
+        if shape is not None and shape.kind != "nothing":
+            m.looks_like, m.shape = shape.kind, shape
+        m.sound = sound or m.sound
+        m.name = name or m.name
 
     def between(self, lo_hz: float, hi_hz: float, *, dismissed: bool = False) -> list[Mark]:
         with self._lock:
@@ -239,13 +359,22 @@ class Marks:
     # What may be written, and reading it back.
 
     def rows(self, now: float, text_days: Mapping[str, float | None] | None = None) -> list[dict]:
-        """The marks that may be written: those whose class keeps text (``text_days``, by
-        default from ``bandplan.POLICIES``; None is the store's own retention, 0 never), last
-        seen within that many days."""
-        days = text_days or {c: p.text_days for c, p in bandplan.POLICIES.items()}
+        """The marks that may be written: those whose class keeps where they were found
+        (``text_days``, by default ``bandplan.where_days``; None is the store's own retention,
+        0 never), last seen within that many days."""
+        days = text_days or {c: bandplan.where_days(c) for c in bandplan.POLICIES}
         with self._lock:
             keep = [m for m in self.marks.values() if _kept(m, days, now)]
-            return [_row(m) for m in sorted(keep, key=lambda m: m.id)]
+            gone = [_gone_row(k, g) for k, g in self._gone.items() if _kept(g, days, now)]
+            return [_row(m) for m in sorted(keep, key=lambda m: m.id)] + gone
+
+    def drop_unkept(self, now: float, text_days: Mapping[str, float | None]) -> None:
+        """Let go of the marks their class keeps no longer (``rows``' rule): those read back
+        after a change to what is kept."""
+        with self._lock:
+            for m in [m for m in self.marks.values() if not _kept(m, text_days, now)]:
+                del self.marks[m.id]
+            self._gone = {k: g for k, g in self._gone.items() if _kept(g, text_days, now)}
 
     @classmethod
     def restore(cls, rows: Iterable[Mapping], *, region: str = bandplan.AUTO,
@@ -253,6 +382,12 @@ class Marks:
         """Marks read back: seen before this run, so never "new" and never "quiet now"."""
         marks = cls(region, known)
         for r in rows:
+            marks._next = max(marks._next, int(r["id"]) + 1)
+            if r.get("let_go"):
+                marks._gone[(str(r["kind"]), int(r["freq_hz"]))] = Gone(
+                    int(r["id"]), int(r["freq_hz"]), float(r["width_hz"]), str(r["privacy"]),
+                    float(r["first_seen"]), float(r["last_seen"]))  # fmt: skip
+                continue
             m = Mark(
                 int(r["id"]), int(r["freq_hz"]), str(r["kind"]), float(r["width_hz"]),
                 str(r["privacy"]), r.get("band"), float(r["first_seen"]), float(r["last_seen"]),
@@ -263,9 +398,9 @@ class Marks:
             )  # fmt: skip
             m.place = ladder.place(m.freq_hz, region, m.width_hz if m.kind == WIDE else None)
             m.looks_like, m.name = r.get("looks_like"), r.get("name")
-            m.new, m.since_start = False, False
+            m.ignored = bool(r.get("ignored"))
+            m.new, m.since_start, m.kept = False, False, True
             marks.marks[m.id] = m
-            marks._next = max(marks._next, m.id + 1)
         return marks
 
     # Inside.
@@ -273,7 +408,9 @@ class Marks:
     def _wide(self, receiver: str, here: bool, freq: float, width: float, snr: float,
               t: float) -> list[Change]:  # fmt: skip
         width = max(width, WIDE_MIN_HZ)
-        m = self._find(WIDE, freq, width)
+        if out_of_place(freq, width, self.region):
+            return []
+        m = self._find(WIDE, self._at(WIDE, freq, width), width)
         if m is None:
             if not here:
                 return []
@@ -287,33 +424,81 @@ class Marks:
             m.last_seen = max(m.last_seen, t)
             m.width_hz = width
             m.since_start = True
+            m.snr_db = max(m.snr_db, snr)
+            if m.swept:  # a detector's measure of it at last: it may become a ghost now
+                m.first_snr_db, m.swept = snr, False
             if m.ghost:
-                m.ghost = False
+                m.ghost = m.dismissed = False  # forgotten until it came back: it has
                 m.miss_run, m.miss_from = 0, None
                 return [Change(BACK, m.id)]
         return []
 
-    def _narrow(self, freq: float, width: float, snr: float, t: float) -> tuple[Mark, list]:
+    def _narrow(self, freq: float, width: float, snr: float, t: float,
+                swept: bool = False) -> tuple[Mark, list]:  # fmt: skip
         band = bandplan.lookup(freq, self.region)
         kind = AM if band is not None and band.mode == "am" else NARROW
-        m = self._find(kind, freq, width)
+        m = self._find(kind, self._at(kind, freq, width), width)
         if m is not None:
             m.last_seen = max(m.last_seen, t)
             m.since_start = True
+            m.snr_db = max(m.snr_db, snr)
             return m, []
-        m = self._make(kind, freq, width, snr, t)
+        m = self._make(kind, freq, width, snr, t, swept=swept)
         return m, [Change(NEW, m.id)] if m.new else []
 
-    def _make(self, kind: str, freq: float, width: float, snr: float, t: float) -> Mark:
-        band = bandplan.lookup(freq, self.region, width if kind == WIDE else None)
-        at = snapped(freq, band, kind)
+    def _swept_wide(self, f: Found, t: float) -> list[Change]:
+        """A wide signal a sweep found: noted, and seen in one look (no receiver's window
+        holds it after). Made by the sweep, its strength is unknown to the ghost rule."""
+        width = max(f.width_hz, WIDE_MIN_HZ)
+        if out_of_place(f.freq_hz, width, self.region):
+            return []
+        out: list[Change] = []
+        m = self._find(WIDE, self._at(WIDE, f.freq_hz, width), width)
+        if m is None:
+            m = self._make(WIDE, f.freq_hz, width, 0.0, t, swept=True)
+            m.swept = True
+            out += [Change(NEW, m.id)] if m.new else []
+        return out + self._seen_in(m, None, t)
+
+    def _swept_narrow(self, f: Found, t: float) -> list[Change]:
+        """A narrow signal a sweep found: a short transmission at ``t``, unless a receiver
+        follows one there now. In a band of wide channels only it is a steady carrier or
+        nothing, never a mark."""
+        band = bandplan.lookup(f.freq_hz, self.region)
+        if band is not None and band.only == "wide":
+            return []
+        m, out = self._narrow(f.freq_hz, f.width_hz, f.snr_db, t, swept=True)
+        if m.active:
+            return out
+        m.last_active = max(m.last_active or t, t)
+        return [*out, Change(QUIET, m.id)]
+
+    def _at(self, kind: str, freq: float, width: float) -> int:
+        """Where a sighting's mark is: its channel's centre, as ``_make`` places the mark, so
+        that each sighting is compared with the mark where the mark is."""
+        return snapped(freq, bandplan.lookup(freq, self.region, width if kind == WIDE else None),
+                       kind)  # fmt: skip
+
+    def _make(self, kind: str, freq: float, width: float, snr: float, t: float,
+              swept: bool = False) -> Mark:  # fmt: skip
+        at = self._at(kind, freq, width)
+        was = self._let_go_at(kind, at, width)
+        at = was.freq_hz if was else at
         place = ladder.place(at, self.region, width if kind == WIDE else None)
-        m = Mark(self._next, at, kind, width, place.privacy, place.band, t, t, snr, place=place)
+        m = Mark(was.id if was else self._next, at, kind, width, place.privacy, place.band,
+                 was.first_seen if was else t, t, snr, place=place)  # fmt: skip
+        if was is not None:  # let go at the cap and heard again: the same mark, never New
+            m.new = False
         if kind == WIDE and any(abs(k - at) <= WIDE_STICKY * width for k in self.known):
             m.new, m.steady = False, True
+        # Its place not looked at long enough: maybe on the air all along. A window lands
+        # before its detector notes anything there; a sweep's place may never have been looked
+        # at.
+        if self._looked.get(int(at // CELL_HZ), 0.0 if swept else SETTLE_S) < SETTLE_S:
+            m.new = False
         self._next += 1
         self.marks[m.id] = m
-        self._bound()
+        self._bound(m)
         return m
 
     def _find(self, kind: str, freq: float, width: float) -> Mark | None:
@@ -326,16 +511,18 @@ class Marks:
             return abs(m.freq_hz - freq) <= WIDE_STICKY * max(m.width_hz, width or 0.0)
         return abs(m.freq_hz - freq) <= STICKY_HZ
 
-    def _seen_in(self, m: Mark, receiver: str, t: float) -> list[Change]:
+    def _seen_in(self, m: Mark, receiver: str | None, t: float) -> list[Change]:
+        """Seen in a look (``receiver``'s, or a sweep's, which holds nothing after)."""
         out: list[Change] = []
         m.seen_looks += 1
         m.first_look = t if m.first_look is None else m.first_look
         m.last_look, m.last_seen = t, max(m.last_seen, t)
-        m.held_by.add(receiver)
+        if receiver is not None:
+            m.held_by.add(receiver)
         m.since_start = True
         m.miss_run, m.miss_from = 0, None
         if m.ghost:
-            m.ghost = False
+            m.ghost = m.dismissed = False  # forgotten until it came back: it has
             out.append(Change(BACK, m.id))
         looks = m.seen_looks + m.missed_looks
         if (not m.steady and m.seen_looks / looks >= STEADY_SHARE
@@ -355,14 +542,42 @@ class Marks:
             return [Change(GHOST, m.id)]
         return []
 
-    def _bound(self) -> None:
+    def _bound(self, made: Mark) -> None:
         if len(self.marks) <= MARKS_MAX:
             return
-        idle = [m for m in self.marks.values() if not m.active and not m.here]
+        idle = [m for m in self.marks.values() if not m.active and not m.here and m is not made]
         for m in sorted(idle, key=lambda m: (m.kind == WIDE, m.last_seen))[
             : len(self.marks) - MARKS_MAX
         ]:
             del self.marks[m.id]
+            self.let_go += 1
+            if not m.dismissed:  # one the person dismissed is forgotten, its place too
+                self._gone[(m.kind, m.freq_hz)] = Gone(m.id, m.freq_hz, m.width_hz, m.privacy,
+                                                       m.first_seen, m.last_seen)  # fmt: skip
+        while len(self._gone) > LET_GO_MAX:
+            del self._gone[next(iter(self._gone))]
+
+    def _let_go_at(self, kind: str, at: int, width: float) -> Gone | None:
+        """The place of a mark let go at the cap within a mark's reach of ``at``, taken back
+        (places are whole kHz or channel centres)."""
+        reach = int(WIDE_STICKY * width if kind == WIDE else STICKY_HZ) // 1_000
+        for k in sorted(range(-reach, reach + 1), key=abs):
+            was = self._gone.pop((kind, at + k * 1_000), None)
+            if was is not None:
+                return was
+        return None
+
+
+def out_of_place(freq: float, width: float, region: str) -> bool:
+    """A wide signal in a band whose plan has only narrow channels (``Band.only``: airband,
+    marine, PMR446): on these receivers a strong station's image or the front end
+    overloading, never the band's service, so never a mark."""
+    band = bandplan.lookup(freq, region, max(width, WIDE_MIN_HZ))
+    return band is not None and band.only == "narrow"
+
+
+def _cells(lo_hz: float, hi_hz: float) -> range:
+    return range(int(lo_hz // CELL_HZ), int(hi_hz // CELL_HZ) + 1)
 
 
 def snapped(freq: float, band: bandplan.Band | None, kind: str = NARROW) -> int:
@@ -380,7 +595,7 @@ def snapped(freq: float, band: bandplan.Band | None, kind: str = NARROW) -> int:
     return centre if abs(centre - freq) <= bandplan.channel_width(band) / 4 else khz
 
 
-def _kept(m: Mark, days: Mapping[str, float | None], now: float) -> bool:
+def _kept(m: Mark | Gone, days: Mapping[str, float | None], now: float) -> bool:
     d = days.get(m.privacy, 0)
     if d == 0:
         return False
@@ -389,8 +604,18 @@ def _kept(m: Mark, days: Mapping[str, float | None], now: float) -> bool:
 
 _ROW = ("id", "freq_hz", "kind", "width_hz", "privacy", "band", "first_seen", "last_seen",
         "first_snr_db", "seen_looks", "missed_looks", "first_look", "last_look", "steady",
-        "ghost", "last_active", "dismissed", "looks_like", "name")  # fmt: skip
+        "ghost", "last_active", "dismissed", "looks_like", "name", "ignored")  # fmt: skip
 
 
 def _row(m: Mark) -> dict:
-    return {k: getattr(m, k) for k in _ROW}
+    return {**{k: getattr(m, k) for k in _ROW}, "let_go": False}
+
+
+def _gone_row(key: tuple[str, int], g: Gone) -> dict:
+    """A place let go at the cap, as a row of the marks' table (``let_go``)."""
+    row: dict[str, Any] = dict.fromkeys(_ROW)
+    row.update(id=g.id, kind=key[0], freq_hz=g.freq_hz, width_hz=g.width_hz, privacy=g.privacy,
+               first_seen=g.first_seen, last_seen=g.last_seen, first_snr_db=0.0, seen_looks=0,
+               missed_looks=0, steady=False, ghost=False, dismissed=False, ignored=False,
+               let_go=True)  # fmt: skip
+    return row

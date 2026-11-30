@@ -19,6 +19,8 @@
 }
 .btn:active:not(:disabled) { transform: translateY(0.5px); }
 .btn:disabled { opacity: 0.45; }
+/* Can't act yet but says why when pressed (reading/ready.ts): quieter, still a button. */
+.btn[aria-disabled="true"] { opacity: 0.6; }
 .btn svg { flex: none; }
 .btn-sm { height: 26px; padding: 0 9px; font-size: var(--t-sm); gap: 5px; }
 .btn-icon { width: 30px; padding: 0; }
@@ -26,8 +28,8 @@
 
 .btn-primary { background: var(--ink); color: var(--ink-inverse); }
 .btn-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 84%, var(--body)); }
-.btn-secondary { background: var(--raised); border-color: var(--rule-strong); color: var(--ink); }
-.btn-secondary:hover:not(:disabled) { border-color: var(--ink-3); }
+.btn-secondary { background: var(--btn2); border-color: var(--btn2-edge); color: var(--ink); }
+.btn-secondary:hover:not(:disabled) { background: var(--btn2-hover); border-color: var(--btn2-edge-hover); }
 .btn-ghost { background: transparent; color: var(--ink-2); }
 .btn-ghost:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); }
 /* Destructive actions are confirmed in words, in ink: red belongs to alerts. */
@@ -100,8 +102,8 @@
   padding: 2px;
   gap: 2px;
   border-radius: var(--r-control);
-  background: var(--sunken);
-  border: 1px solid var(--rule);
+  background: var(--seg-ground);
+  border: 1px solid var(--seg-edge);
 }
 .seg button {
   flex: 1;
@@ -116,7 +118,8 @@
 }
 .seg button:hover { color: var(--ink); }
 .seg button { white-space: nowrap; }
-.seg button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong), 0 1px 2px rgb(0 0 0 / 0.08); }
+/* A setting you chose: in ink on light, a raised box on dark (tokens.css, --sel). */
+.seg button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); box-shadow: var(--sel-ring); }
 /* Too many choices for a phone's width: they wrap onto a second line instead of running off. */
 @media (max-width: 719px) { .seg { flex-wrap: wrap; } .seg button { min-height: 32px; } }
 
@@ -169,6 +172,17 @@
 .field-wide { grid-column: 1 / -1; }
 .field-label { font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
 .field-hint { font-size: var(--t-sm); color: var(--ink-3); max-width: 64ch; line-height: 1.45; text-wrap: pretty; }
+/* A question still unanswered (lib/needs.ts): marked from the start, said as a problem once the
+   form's button was pressed. Words and an icon carry it, not the colour alone. */
+.field-need { margin-left: 8px; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: 999px; color: var(--ink-2); font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.02em; vertical-align: 1px; }
+.need-line { display: flex; align-items: flex-start; gap: 6px; max-width: 64ch; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.need-line > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
+.need-line.is-told { color: var(--trouble-ink); font-weight: 600; }
+.need-line.is-told > svg { color: var(--trouble-ink); }
+/* the person's own tick (ui.tsx NeedTick), with what a button waiting for it needs under it */
+.need-tick { display: grid; gap: var(--s2); }
+.need-tick > .need-line { padding-left: 24px; }
+.field.is-needed:has(.need-line.is-told) :is(.input, .chips-edit) { border-color: var(--trouble-ink); }
 
 .input {
   width: 100%;
@@ -177,7 +191,7 @@
   padding: 0 10px;
   border: 1px solid var(--field-edge);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--field);
   color: var(--ink);
   transition: border-color var(--fast) var(--ease);
 }
@@ -196,7 +210,7 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   padding: 0 30px 0 10px;
   border: 1px solid var(--field-edge);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--field);
   color: var(--ink);
 }
 .select select:hover { border-color: var(--ink-3); }
@@ -261,12 +275,19 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   padding: 2px 4px;
   border: 1px solid var(--field-edge);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--field);
 }
 .chips-edit:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
 .chips-edit .chip { height: 22px; background: var(--sunken); border-color: var(--rule); }
+/* Chosen: filled and ticked, inside the box. Offered: outside it, outlined and dashed, with +. */
+.chips-edit .chip-chosen { gap: 5px; padding-left: 8px; background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+.chip-chosen .chip-x { color: color-mix(in oklab, var(--ink-inverse) 72%, transparent); }
+.chip-chosen .chip-x:hover { background: color-mix(in oklab, var(--ink-inverse) 18%, transparent); color: var(--ink-inverse); }
+.chip-offers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.chip-offers-label { font-size: var(--t-sm); color: var(--ink-3); margin-right: 2px; }
 .chip-input { flex: 1; min-width: 64px; height: 24px; border: 0; background: transparent; padding: 0 4px; }
-.chip-offer { height: 22px; padding: 0 8px 0 6px; border-style: dashed; }
+.chip-offer { height: 24px; padding: 0 9px 0 6px; background: transparent; border: 1px dashed var(--rule-strong); color: var(--ink-2); transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.chip-offer:hover { border-style: solid; border-color: var(--ink-3); color: var(--ink); }
 
 /* The language picker: an input with its list of matches under it. */
 .lang-pick { position: relative; display: block; min-width: 0; }
@@ -278,6 +299,13 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
 .lang-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--r-control); color: var(--ink); cursor: default; }
 .lang-list li.is-active { background: var(--sunken); }
 .lang-tag { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-3); }
+/* One choice from a long list (ListPick): the input reads as a select, its list under it. */
+.list-pick { width: min(100%, 360px); }
+.list-pick .input { width: 100%; padding-right: 28px; }
+.list-pick > svg { position: absolute; right: 9px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--ink-3); }
+.list-pick [hidden] { display: none; }
+.list-pick li.is-chosen { font-weight: 600; }
+.list-pick-none { padding: 8px 12px; color: var(--ink-2); font-size: var(--t-ui); }
 
 /* -- sections and tables -------------------------------------------------------------------- */
 .section { padding: var(--s8) 0 var(--s9); border-top: 1px solid var(--rule); }
@@ -293,6 +321,24 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
 }
 
 .table-wrap { overflow-x: auto; margin: 0 calc(var(--s5) * -1); padding: 0 var(--s5); }
+/* A table wider than its place scrolls sideways: the edge it continues past fades, so the cut-off
+   reads as "more this way". Nothing fades on a table that fits (its scroll timeline is inactive). */
+@property --edge-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --edge-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes table-edge {
+  from { --edge-l: 0px; --edge-r: 32px; }
+  8% { --edge-l: 32px; }
+  92% { --edge-r: 32px; }
+  to { --edge-l: 32px; --edge-r: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  .table-wrap {
+    animation: table-edge linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--edge-l), #000 calc(100% - var(--edge-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--edge-l), #000 calc(100% - var(--edge-r)), transparent);
+  }
+}
 .table { width: 100%; border-collapse: collapse; font-size: var(--t-ui); }
 .table th {
   padding: 0 12px 8px;
@@ -376,6 +422,54 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
 }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 
+/* A menu of actions about one thing (lib/menu.tsx): by its opener, or at the pointer for a
+   secondary click; placed by the script, kept inside the window. */
+.menu-pop {
+  position: fixed;
+  z-index: 60;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: var(--r-pop);
+  background: var(--raised);
+  border: 1px solid var(--pop-border);
+  box-shadow: var(--shadow-pop);
+  animation: pop-in var(--fast) var(--ease);
+}
+.menu-pop-item {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.menu-pop-item:hover { background: var(--sunken); }
+.menu-pop-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--sunken); }
+.menu-pop-item[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .menu-pop { animation: none; } }
+/* An item with a second line under its title (when it would end, what it does). */
+.menu-pop-title { display: block; font-weight: 600; }
+.menu-pop-sub { display: block; margin-top: 2px; color: var(--ink-2); line-height: 1.35; }
+/* A line in a menu that isn't an item: what its items do, said once above them. */
+.menu-pop-note { margin: 0 0 4px; padding: 6px 10px 8px; border-bottom: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+.menu-pop .need-line { margin: 4px 10px 6px; }
+.later-menu { width: 320px; max-width: calc(100vw - 16px); }
+.mute-menu { width: 300px; }
+
+/* A muted rule, where it is shown (components/MuteMenu.tsx): until when, what it means, and the
+   way back, in ink: a mute is a choice, not trouble. */
+.muted-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.muted-line > span { flex: 1 1 28ch; text-wrap: pretty; }
+.muted-line strong { color: var(--ink); font-weight: 600; }
+
 /* A receiver overloaded by a transmitter close by (components/Overload.tsx): a note about the
    reception in the server's words, quiet, never in an alert's colour. What keeps a watch deaf
    meanwhile is a lamp's trouble, so it takes that ink. */
@@ -383,3 +477,16 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
 .ovl-note { display: flex; align-items: flex-start; gap: 6px; max-width: var(--measure); margin-top: 4px; font-size: var(--t-sm); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
 .ovl-note svg { flex: none; margin-top: 2px; color: var(--ink-3); }
 .ovl-warning { max-width: var(--measure); margin-top: 4px; font-size: var(--t-sm); line-height: 1.4; color: var(--trouble-ink); text-wrap: pretty; }
+
+/* What an FM station sends along with its sound (RDS, components/StationSends.tsx): its own text,
+   quiet; a traffic announcement on now in plain ink, never the alert or trouble colour. */
+.rds-ta { color: var(--ink); font-weight: 600; }
+.rds-more { font-size: var(--t-sm); color: var(--ink-3); }
+.rds-more summary { width: fit-content; cursor: pointer; color: var(--ink-2); }
+.rds-more summary:hover { color: var(--ink); }
+.rds-more p { margin-top: var(--s2); }
+.rds-explain { font-size: var(--t-sm); line-height: 18px; color: var(--ink-3); text-wrap: pretty; }
+.rds-explain a { color: var(--ink-2); }
+.rds-under { display: grid; gap: 2px; margin-top: 4px; padding-left: 16px; }
+.rds-block { display: grid; gap: 4px; margin-top: var(--s3); max-width: 60ch; font-size: var(--t-ui); color: var(--ink-2); overflow-wrap: anywhere; }
+.rds-block .rds-type { color: var(--ink-3); }

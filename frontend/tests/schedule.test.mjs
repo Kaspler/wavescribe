@@ -1,7 +1,7 @@
 // Summaries on a schedule: how often in words, the table sent, and which field a refusal is about.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EVERY_DEFAULT, bodyOf, everyWords, formOf, hasVoice, whereOf } from "../src/manage/schedule.ts";
+import { EVERY_DEFAULT, bodyOf, everyWords, formOf, hasVoice, languageNeeded, whereOf } from "../src/manage/schedule.ts";
 
 test("how often, in words", () => {
   assert.equal(everyWords(60), "every hour");
@@ -45,4 +45,14 @@ test("a voice reads a language when their primary languages agree", () => {
   assert.equal(hasVoice(["pt-PT"], "pt"), true);
   assert.equal(hasVoice(["en"], "fr"), false);
   assert.equal(hasVoice([], "en"), false);
+});
+
+test("a schedule needs a language only when neither it nor anything to fall back on has one", () => {
+  assert.equal(languageNeeded({ language: null }, { language: "" }), true);
+  assert.equal(languageNeeded({ language: "" }, { language: "" }), true);
+  assert.equal(languageNeeded({ language: null }, { language: "de" }), false);
+  assert.equal(languageNeeded({ language: "fr" }, { language: "" }), false);
+  assert.equal(hasVoice(["en"], null), false);
+  assert.deepEqual(formOf({ schedule: { every_minutes: 60, stations: [], language: "", speak: false, quiet_hours: null }, language: null }).language, "");
+  assert.equal(whereOf({ code: "no_language", field: "language" }), "language");
 });

@@ -12,6 +12,8 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import logging
+import math
+import os
 import re
 import secrets
 import threading
@@ -23,7 +25,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from wavescribe.config import ConfigError, Station, StationsConfig, confirmed, transcribed_languages
+from wavescribe import damaged
+from wavescribe.asr.recheck import wanted as recheck_wanted
+from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
 from wavescribe.events import NODE_ID
 from wavescribe.invocation import typed
 from wavescribe.languages import language_name
@@ -41,14 +45,16 @@ from wavescribe.pipeline import (
 )
 from wavescribe.refusal import Refusal, said
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
-from wavescribe.rules import RULE_KEYS, VIEW_KEYS, LlmRule, parse_rule
+from wavescribe.rules import RULE_KEYS, VIEW_KEYS, KeywordRule, LlmRule, parse_rule
 from wavescribe.settings import (
     OVERRIDE_KEYS,
     Settings,
     apply_radio_policies,
     effective_config,
+    home_languages,
     station_dict,
 )
+from wavescribe.sources.stream import checks_certificates
 from wavescribe.translate import unsupported_targets
 
 if TYPE_CHECKING:
@@ -61,7 +67,15 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-TOKEN_SCOPES = ("read", "push")
+# The parts made when first asked for (``App.radio``, ``views``, ``live``) are made once, however
+# many requests ask at the same moment: the Radio page asks for every receiver's waterfall at once.
+_PARTS = threading.RLock()
+
+TOKEN_SCOPES = ("read", "push", "control", "admin")
+# What each scope lets a token do (docs/API.md): control reads too, admin controls too. push only
+# sends events here (/feed/v1/ingest) and is part of no other.
+SCOPE_GRANTS = {"read": ("read",), "push": ("push",), "control": ("read", "control"),
+                "admin": ("read", "control", "admin")}  # fmt: skip
 TOKEN_NOTE = ("Send it as Authorization: Bearer <token>. Where a header can't be set (a browser's "
               "EventSource), get a one-time ticket from POST /feed/v1/ticket and use ?ticket=: "
               "a token in a URL (?token=) works, but ends up in logs (docs/FEED.md).")  # fmt: skip
@@ -70,6 +84,7 @@ TOKEN_NOTE = ("Send it as Authorization: Bearer <token>. Where a header can't be
 MAX_PUSH_STATIONS_PER_NODE = 25
 MAX_PUSH_STATIONS = 100
 MAX_BATCH_EVENTS = 500  # a batch holds a few seconds of utterances; the rest is dropped
+MAX_HOME_LANGUAGES = 12  # what new stations translate into: each costs time on every line
 PUSH_ID_CHARS = 40  # a pushed station's id here: <node>-<station>
 PUSH_NODE_CHARS = 16  # what is kept of a long node name in it
 LAN_URL_TTL_S = 600.0  # the LAN address in links is looked up again after this long
@@ -95,7 +110,7 @@ def _push_node(node: str) -> str:
 
 # Why a station that is switched off doesn't run (``App._mark_unavailable``).
 SWITCHED_OFF = "switched off on the page"
-UNCONFIRMED = "switched off until you confirm you may receive it under the region chosen"
+UNCONFIRMED = "switched off until you confirm you may listen to this kind of radio"
 NO_SOURCE = "no SDR device or stream URL configured"
 
 
@@ -103,14 +118,18 @@ def _plays_meanwhile(reason: str) -> str:
     """Why a station that should be written down only plays: its models aren't downloaded."""
     if reason == NO_VAD:
         return ("Plays without text until the speech models are downloaded: Settings → Languages "
-                f"and models, or `{typed('models fetch')}`.")  # fmt: skip
+                f"(or {typed('models fetch')}).")  # fmt: skip
     return f"Plays without text until its speech model is downloaded: {reason}"
 
 
 def _untranslated(mt_id: str | None, missing: list[str]) -> str:
     """Why some of a station's translations are missing. It still runs and alerts on its own
-    words, and the other languages are translated."""
+    words, and the other languages are translated. ``mt_id`` None: no translation model is
+    downloaded."""
     names = ", ".join(_lang_name(t) for t in missing)
+    if mt_id is None:
+        return (f"Not translated into {names} until a translation model is downloaded: "
+                f"Settings → Languages (or {typed('models fetch')}).")  # fmt: skip
     return (f"Not translated into {names}: {mt_id} can't translate into "
             f"{'it' if len(missing) == 1 else 'them'}. Choose another translator for this "
             "station, or other translation languages.")  # fmt: skip
@@ -135,11 +154,35 @@ class NotFound(ChangeError):
     """What the change is about doesn't exist (a 404 on the page's routes)."""
 
 
+def start_again_without(option: str) -> str:
+    """How to have Wavescribe start without a start option, as this run was started: by the
+    background service (launchd names its job in ``XPC_SERVICE_NAME``), else by hand. The Mac
+    app passes none of these options."""
+    from wavescribe.service import LABEL
+
+    if os.environ.get("XPC_SERVICE_NAME") == LABEL:
+        return (
+            f"set up the background service again without {option} "
+            f"(`{typed('service install')}` in Terminal, with the options you want)"
+        )
+    return f"start Wavescribe again without {option}"
+
+
 # Digests on a schedule are delivered as alerts are: without alerts, there are none.
-ALERTS_OFF = (
-    "alerts are off for this run (started with --no-alerts), and digests on a schedule come "
-    "with them"
-)
+DIGESTS_TOO = "to have them, and digests on a schedule with them"
+
+
+def alerts_off(what: str = "to change them") -> str:
+    """Why alerts can't be had or changed on this run, and how to have them: ``what`` they are
+    wanted for."""
+    return (f"Alerts are off for this run (it was started with --no-alerts): "
+            f"{start_again_without('--no-alerts')} {what}.")  # fmt: skip
+
+
+def no_store(what: str) -> str:
+    """Why ``what`` can't be done on a run started with ``--no-store``."""
+    return (f"Nothing is kept on this run (it was started with --no-store), so {what}: "
+            f"{start_again_without('--no-store')}.")  # fmt: skip
 
 
 def slug(text: str) -> str:
@@ -148,6 +191,21 @@ def slug(text: str) -> str:
 
     s = re.sub(r"[^a-z0-9]+", "-", fold(text)).strip("-")
     return s[:40].strip("-") or "station"
+
+
+def token_grants(entry: dict[str, Any]) -> set[str]:
+    """What a token's scopes let it do: ``SCOPE_GRANTS`` of each."""
+    return {g for s in entry.get("scopes", []) for g in SCOPE_GRANTS.get(s, ())}
+
+
+def _controls(entry: dict[str, Any]) -> bool:
+    return bool({"control", "admin"} & set(entry.get("scopes", [])))
+
+
+def _reaches(entry: dict[str, Any]) -> bool:
+    """Whether a token may be used from other machines: a control or admin token only when the
+    person said so when making it (``remote``)."""
+    return not _controls(entry) or bool(entry.get("remote"))
 
 
 def _hash(token: str) -> str:
@@ -174,11 +232,15 @@ class App:
         start: list[str] | None = None,
         pipeline_kwargs: dict[str, Any] | None = None,
         outputs_transport: Any = None,
+        keys: Any = None,
     ) -> None:
+        from wavescribe import terms
         from wavescribe.alerts import DEFAULT_KEYWORDS_DIR
 
         self.base = base
         self.settings = settings
+        terms.bind(settings)  # the gate reads the acceptance here, as it changes
+        terms.accept_from_env(settings)  # WAVESCRIBE_ACCEPT_TERMS=1: an unattended install
         self.registry = registry
         self.translate = translate
         self.asr_model = asr_model
@@ -189,6 +251,8 @@ class App:
         self.alerts_path = alerts_path
         self.keywords_dir = keywords_dir or DEFAULT_KEYWORDS_DIR
         self._lock = threading.RLock()
+        self._ear_lock = threading.Lock()  # one Ear, however many requests ask first
+        self._marks_lock = threading.Lock()  # the marks are made once, by the first session
         self.started_at = time.time()
         # Paused (POST /api/pause): since when, and what resume starts again. Never saved.
         self.paused_since: float | None = None
@@ -202,12 +266,33 @@ class App:
                 registry.set_chain(cap, [i for i in ids if _known(registry, i)])
             except ModelError as e:
                 log.warning("ignoring the page's %s model order: %s", cap, e)
-        self.config, self.config_errors = effective_config(base, settings.snapshot())
+        from wavescribe.radio.keeper import Keeper
+
+        # Which receiver writes each kept radio station, as receivers move (radio/keeper.py).
+        self.keeper = Keeper(self)
+        from wavescribe.radio.history import History
+
+        # What happens on the radio over time, for the Radio map's Events (radio/history.py):
+        # noted from ``run`` on.
+        self.history = History(store, self._radio_region)
+        self._history_hooks: list[Callable[[], None]] = []
+        from wavescribe.sources import sdr
+
+        # Every dongle opened gets a session: its waterfall (radio/receiver.py, radio/views.py).
+        sdr.on_new_device = self._session_for
+        self._migrate_confirmations()  # once, from an earlier version
+        self.config, self.config_errors = self._effective(settings.snapshot())
+        self.keeper.guard()  # the dongle layer knows what is set aside before anything opens
         self._pin_acknowledgements()
         apply_radio_policies(base, settings.snapshot())
+        from wavescribe.radio import confirmations
+
+        for waiting in confirmations.lines():  # what the person is told on the page too
+            log.warning("radio: %s", waiting["line"])
         self.plan, missing = plan_available(
             registry, list(self.config.stations), translate,
             asr_model=asr_model, mt_model=mt_model, use_gate=use_gate,
+            recheck=recheck_wanted(settings.snapshot()),
         )  # fmt: skip
         # Stations that can't start, with the reason (no source, switched off).
         self.unavailable: dict[str, str] = {}
@@ -250,15 +335,29 @@ class App:
         self.hub.final_hooks.append(self.outputs.on_utterance)
 
         from wavescribe.alerts.actions import platform_actions
+        from wavescribe.alerts.notify import Notifier
         from wavescribe.digest.speech import Speech
 
-        self.speech = Speech(platform_actions())  # alerts and digests take turns to speak
+        # A program on this machine can take the notifications over (alerts/notify.py)
+        self.notifier = Notifier(platform_actions(), page_url=self._alert_page)
+        self.notifier.on_change = lambda: self.hub.publish("status", self.hub.status())
+        self.hub.notifier = self.notifier
+        self.speech = Speech(self.notifier)  # alerts and digests take turns to speak
         self.alerter: Alerter | None = None
         if alerts_enabled:
             self.alerter = self._make_alerter()
         self.llm_rules: LlmRuleChecker | None = None
 
         starting = start if start is not None else self._autostart()
+        # Nothing starts that waits for the terms of use; an older version accepted
+        # resumes what was running (terms.py). Those held start once they are accepted.
+        self._terms_held = [s for s in starting if self._terms_refusal(s, carrying_on=True)]
+        if self._terms_held:
+            event(log, "terms_hold", stations=self._terms_held)
+        starting = [s for s in starting if s not in self._terms_held]
+        # Kept on: those out of reach too, which start when a receiver hears them.
+        self.keeper.on = {s for s in starting if self._startable(s) or self._waits(s)}
+        self.keeper.begin()  # a cover from before a restart waits to know if it is needed
         starting = [s for s in starting if self._startable(s)]
         self.pipeline = Pipeline(
             [self._runtime(self.config.get(s)) for s in starting if not self.config.get(s).remote],
@@ -284,9 +383,28 @@ class App:
                 self.hub.on_transcript,
             ),
             on_audio=self.hub.on_audio,
+            on_rds=self.hub.on_rds,
             **(pipeline_kwargs or {}),
         )
         self.hub.attach(self.pipeline)
+        from wavescribe.outside import JOBS
+        from wavescribe.outside.assistant import Assistant
+        from wavescribe.outside.keys import KeyStore
+        from wavescribe.outside.source import start_hosts
+
+        # Where the assistant's jobs run (outside/): the built-in model unless the person chose
+        # a model program or an online service. Its calls are the pipeline's LLM queue's.
+        self.assistant = Assistant(
+            self.pipeline,
+            lambda: self.settings.data,
+            lambda: self.config.stations,
+            # A key from the environment goes only to the host each job has now.
+            keys
+            or KeyStore.default(self.settings.path.parent, JOBS, start_hosts(self.settings.data)),
+            # A translator that only translates (MADLAD) can't answer a question either. The
+            # hub's plan, as the page's checks read it.
+            has_built_in=lambda: (mt := self.hub.plan.mt) is not None and mt[0].backend == "mlx-lm",
+        )
         if self.alerter is not None:
             from wavescribe.rules.llm import LlmRuleChecker
 
@@ -296,10 +414,10 @@ class App:
             self.alerter.on_delivered = self.outputs.on_alert
             self.llm_rules = LlmRuleChecker(
                 self._llm_rule_list,
-                self.pipeline.request_llm,
+                self.assistant.request_llm,
                 self.alerter.on_hits,
-                reason_language=self._primary_language(),
-                has_llm=lambda: self.plan.mt is not None,
+                reason_language=self.home_language,  # none chosen: the line's own
+                has_llm=self.assistant.available,
             )
             self.alerter.verify = self.llm_rules.verify
         self.asker: Asker | None = None
@@ -308,15 +426,22 @@ class App:
             from wavescribe.digest import Digester, model_of
             from wavescribe.digest.speech import Speaker
 
-            self.asker = Asker(store, list(self.config.stations), self.pipeline.request_llm)
+            self.asker = Asker(
+                store,
+                list(self.config.stations),
+                self.assistant.request_llm,
+                gate=self.assistant.gate,
+            )
             self.hub.asker = self.asker
             self.hub.digester = Digester(
                 store,
                 lambda: self.config.stations,
+                home=self.home_language,
                 running=self.running,
                 started=self.started_at,
                 music=self.pipeline.music_heard,
-                **model_of(self.pipeline),
+                gate=self.assistant.gate,
+                **model_of(self.assistant),
             )
             self.hub.speaker = Speaker(self.speech, self._alert_voices, self.hub._closed)
         self._digests_lock = threading.Lock()  # the page replaces the scheduler
@@ -325,7 +450,7 @@ class App:
         try:
             self.digests = self._digest_schedule()
         except ConfigError as e:
-            if not self._page_digest():
+            if not self._page_digest() and getattr(e, "code", None) != "no_language":
                 raise  # alerts.toml's: it stops the start, as a broken file does
             # The page's, written by the program: a station it names may have gone since.
             log.warning("the page's digest schedule is not used: %s", e)
@@ -333,6 +458,12 @@ class App:
         from wavescribe.downloads import Downloads
 
         self.downloads = Downloads(registry, on_done=self.models_changed)
+        from wavescribe.setup import DownloadQueue
+
+        self.setup_downloads = DownloadQueue(self.downloads)  # the first run's, in order
+        from wavescribe.guide_videos import Videos
+
+        self.videos = Videos(_data_dir(self.store))  # the screen videos: their own download
         self.followers: dict[str, RemoteFollower] = {}
         self._pushed: dict[str, float] = {}  # pushed station -> when it last sent something
         # A station from another machine -> the machines its last line passed through, so what
@@ -356,21 +487,60 @@ class App:
             self._digests_running = True
             if self.digests is not None:
                 self.digests.start()
+        self._note_history()
         try:
             self.pipeline.run(until_idle=False)
         finally:
             self.close()
 
+    def _note_history(self) -> None:
+        """Note what happens on the radio from now on (radio/history.py): the stations on the
+        air and the receivers' troubles every minute, overloads, private radio's transmissions
+        from band watches. The receivers' detectors and sweeps tell it through the marks."""
+        from wavescribe.radio.history import on_air
+        from wavescribe.radio.watch import subscribe
+        from wavescribe.sources import sdr
+
+        h = self.history
+        self._history_hooks = [subscribe(h.caught), sdr.on_trouble(h.trouble),
+                               sdr.on_level(h.level)]  # fmt: skip
+        h.start(lambda: on_air(self))
+
     def close(self) -> None:
+        self.setup_downloads.close()  # starts no download after this
         self.downloads.close()  # a download runs as a child process: it mustn't outlive serve
+        self.videos.close()
+        if getattr(self, "assistant", None) is not None:
+            self.assistant.close()
+        if getattr(self, "_later", None) is not None:
+            self._later.close()  # what waits to be translated afterwards stops here
+        self.keeper.close()  # a receiver's place not written yet; and nothing starts now
+        if getattr(self, "_radio", None) is not None:  # no scan's rtl_power outlives serve
+            self._radio.close()
+        if getattr(self, "_views", None) is not None:
+            self._views.close_all(closing=True)
+        if getattr(self, "_ear", None) is not None:
+            self._ear.close()
+        if getattr(self, "_trials", None) is not None:
+            self._trials.close()  # each trial's ffmpeg is killed: none outlives serve
+        if getattr(self, "_marks", None) is not None:
+            self._marks.close()  # written as they are now
+        for unhook in self._history_hooks:
+            unhook()
+        self.history.close()  # what is open is written, of the classes that keep it
+        from wavescribe.sources import sdr
+
+        if sdr.on_new_device == self._session_for:
+            sdr.on_new_device = None
         if getattr(self, "_live", None) is not None:
-            self._live.close_all()
+            self._live.close_all(resume=False)
         if getattr(self, "_keep_catches", None) is not None:
             self._keep_catches()
         for f in list(self.followers.values()):
             f.close()
         if self.llm_rules is not None:
             self.llm_rules.close()
+        self.notifier.close()  # what a program was given and didn't answer for is posted here
         self.outputs.close()
         with self._digests_lock:
             self._digests_running = False
@@ -391,6 +561,11 @@ class App:
             local = self.host in ("127.0.0.1", "::1", "localhost")
             url = f"http://localhost:{self.port}" if local else self._lan_address()
         return {"name": name, "url": url.rstrip("/") if url else None, "id": self.node_id()}
+
+    def _alert_page(self, alert_id: int) -> str:
+        """An alert's page on this machine, for the program that shows its notification: on
+        localhost, the address serve prints, so the page's settings in the browser carry over."""
+        return f"http://localhost:{self.port}/#/alert/{alert_id}"
 
     def _lan_address(self) -> str | None:
         """Under ``serve --lan``, this machine's private address for the links in what it
@@ -439,18 +614,149 @@ class App:
         ))  # fmt: skip
         return self.node()
 
-    def _primary_language(self) -> str:
-        counts: dict[str, int] = {}
-        for s in self.config.stations:
-            for t in s.translate_to[:1]:
-                counts[t] = counts.get(t, 0) + 1
-        return max(counts, key=counts.get) if counts else "en"  # type: ignore[arg-type]
+    def capacity(self) -> dict[str, Any]:
+        """How many stations this Mac writes at once, and translates, as measured on this kind
+        of Mac (``[[measured_capacity]]`` in the models registry): ``write_max`` and
+        ``translate_max``, where more didn't keep up (null where not measured: nothing is
+        capped then), or ``write_at_least`` and ``translate_at_least``, where every step tried
+        kept up (not measured higher: nothing is capped either); ``measured`` (true when a
+        measurement fits this Mac), and what it was measured with (``models``, ``how``). Read,
+        never computed: the measurement says it."""
+        none = {"write_max": None, "translate_max": None, "write_at_least": None,
+                "translate_at_least": None, "measured": False, "models": [],
+                "how": None}  # fmt: skip
+        if not self.registry.measured_capacity:  # the machine isn't asked for nothing
+            return none
+        from wavescribe.catalog.models import machine
+
+        m = machine()
+        mc = self.registry.capacity_for(m.chip, m.memory_gb)
+        if mc is None:
+            return none
+        return {"write_max": mc.write_max, "translate_max": mc.translate_max,
+                "write_at_least": mc.write_at_least, "translate_at_least": mc.translate_at_least,
+                "measured": True, "models": list(mc.models),
+                "how": mc.measured or None}  # fmt: skip
+
+    def home_language_view(self) -> dict[str, Any]:
+        """The home's languages for the page (``/api/manage/home-language``): ``state``
+        (``unset``: never chosen; ``none``: the original words only; ``set``), ``translate_to``
+        and where they were chosen (``source``: ``page``, ``file`` or None); ``following``:
+        the names of the stations that name no languages of their own, which a change takes
+        along."""
+        state, tags, source = home_languages(self.settings.get("home") or {}, self.base.defaults)
+        return {"state": state, "translate_to": list(tags), "source": source,
+                "following": self._following()}  # fmt: skip
+
+    def _following(self) -> list[str]:
+        """The stations that translate into the home's languages because they name none of
+        their own (settings.effective_config), by name, in the order they are listed."""
+        ids = self._following_ids()
+        return [s.name for s in self.config.stations if s.id in ids]
+
+    def _following_ids(self) -> set[str]:
+        """The ids of the stations that name no languages of their own, so follow the home's
+        (``follows_home`` in the stations view): page stations saved without ``translate_to``
+        and file stations whose entry names none, unless the page gave them their own."""
+        overrides = self.settings.get("overrides") or {}
+        page = [r for r in self.settings.get("station") or [] if "translate_to" not in r]
+        ids = set(self.base.follows_home) | {str(r.get("id")) for r in page}
+        return {sid for sid in ids if "translate_to" not in (overrides.get(sid) or {})}
+
+    def home_language(self) -> str | None:
+        """The home's main language, which summaries and rule reasons are written in; None
+        when none was chosen, or the original words only were: then nothing picks one."""
+        tags = self.home_language_view()["translate_to"]
+        return tags[0] if tags else None
+
+    def set_home_language(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Choose the home's languages (``translate_to``, the main one first; ``[]``: the
+        original words only). Stations that name their own don't change; those that name
+        none follow, and a digest schedule that waited for a language starts."""
+        from wavescribe.digest import LANGUAGE_TAG, MAX_LANGUAGE
+
+        tags = body.get("translate_to")
+        if (
+            not isinstance(tags, list)
+            or len(tags) > MAX_HOME_LANGUAGES
+            or not all(
+                isinstance(t, str) and len(t) <= MAX_LANGUAGE and LANGUAGE_TAG.fullmatch(t)
+                for t in tags
+            )
+        ):
+            raise ChangeError(
+                'translate_to must be a list of BCP-47 tags, e.g. ["fr", "de"], or [] for the '
+                "original words only",
+                "bad_language",
+                field="translate_to",
+            )
+        home = {"translate_to": list(dict.fromkeys(tags))} if tags else {"translate": False}
+        self.settings.update(lambda d: d.__setitem__("home", home))
+        self._reload()
+        self._digests_waiting()
+        return self.home_language_view()
 
     # -- stations ----------------------------------------------------------------------------
 
     def _autostart(self) -> list[str]:
         run = self.settings.get("run") or {}
         return [s for s in run.get("stations", []) if any(x.id == s for x in self.config.stations)]
+
+    def _effective(self, data: dict[str, Any]) -> tuple[StationsConfig, dict[str, str]]:
+        """``effective_config`` with the radio stations on the receivers chosen to write them."""
+        return effective_config(self.base, data, self.keeper.bound)
+
+    def _rebind(self) -> None:
+        """Put the radio stations on the receivers the keeper chose (``Keeper.bind``)."""
+        with self._lock:
+            self.config, self.config_errors = self._effective(self.settings.snapshot())
+            self._mark_unavailable()
+            self._publish_config()
+
+    def _waits(self, sid: str) -> bool:
+        """Whether a station is unavailable only because no receiver hears it where they are:
+        kept, it starts when one does."""
+        try:
+            s = self.config.get(sid)
+        except (KeyError, ValueError, ConfigError):
+            return False
+        return bool(s.sdr and s.out_of_reach and self.unavailable.get(sid) == s.out_of_reach)
+
+    def _terms_refusal(self, sid: str, *, listen_only: bool = False,
+                       carrying_on: bool = False) -> Any:  # fmt: skip
+        """Why starting station ``sid`` waits for the terms of use (terms.py), or None: one on
+        a receiver opens it, one not only listened to writes down, and one only listened to
+        plays."""
+        from wavescribe import terms
+
+        try:
+            s = self.config.get(sid)
+        except (KeyError, ValueError, ConfigError):
+            return None
+        only_heard = listen_only or not s.transcribe or sid in self.listen_only
+        actions = (["receiver"] if s.sdr is not None else []) + (
+            ["listen"] if only_heard else ["station"]
+        )
+        for action in actions:
+            refusal = terms.terms_needed(action, carrying_on=carrying_on, settings=self.settings)
+            if refusal is not None:
+                return refusal
+        return None
+
+    def accept_terms(self, version: object, sha256: object, *, via: str,
+                     token: str | None = None) -> dict[str, Any]:  # fmt: skip
+        """Record the acceptance of the terms of use (terms.accept), then start the stations
+        that were held for it at the start."""
+        from wavescribe import terms
+
+        view = terms.accept(self.settings, version, sha256, via=via, token=token)
+        held, self._terms_held = self._terms_held, []
+        for sid in held:
+            try:
+                self.start_station(sid)
+            except (ChangeError, KeyError, ValueError, ConfigError) as e:
+                log.warning("station %s held for the terms didn't start: %s", sid, e)
+        return view
 
     def _startable(self, sid: str) -> bool:
         try:
@@ -490,34 +796,187 @@ class App:
 
     @property
     def radio(self) -> Any:
-        """Find → On the air and Listen → On the air here: scans, the heard catalogue, tuning
+        """Radio, its Look around and My setup: scans, the heard catalogue, tuning
         (radio/service.py)."""
-        if getattr(self, "_radio", None) is None:
+
+        def make() -> Any:
             from wavescribe.radio.service import RadioService
 
-            self._radio = RadioService(self)
-        return self._radio
+            return RadioService(self)
+
+        return self._part("_radio", make)
+
+    @property
+    def views(self) -> Any:
+        """Receivers' waterfalls, and free receivers opened while looked at (radio/views.py)."""
+
+        def make() -> Any:
+            from wavescribe.radio.views import Views
+
+            return Views(self)
+
+        return self._part("_views", make)
+
+    def _radio_region(self) -> str:
+        """The region as RadioService.region has it, without making one."""
+        from wavescribe.radio.bandplan import AUTO
+
+        return (self.settings.get("radio") or {}).get("region") or self.base.radio_region or AUTO
+
+    @property
+    def marks(self) -> Any:
+        """What every receiver's detector saw, kept across looks (radio/marking.py)."""
+        with self._marks_lock:
+            if getattr(self, "_marks", None) is None:
+                from wavescribe.radio.marking import MarkKeeper
+
+                self._marks = MarkKeeper(self, self._radio_region())
+            return self._marks
+
+    def keep_finds_pruned(self) -> None:
+        """What scans found of private radio and wrote beside the store (the heard list, the
+        saved scans) follows what is kept of private radio from now on: at once, without
+        carrying into this run what an earlier version or an earlier setting wrote, then with
+        each of the store's prunes, as its days pass. Called by serve once its home is where
+        it runs, as the store's ``keep_pruned`` is once what is kept is known."""
+        self.radio.prune_finds(carry=False)
+        if self.store is not None and self.radio.prune_finds not in self.store.pruners:
+            self.store.pruners.append(self.radio.prune_finds)
+
+    def _session_for(self, device: Any) -> None:
+        """A dongle opened for anything: its session, which watches what it receives, and
+        tells the marks what it saw."""
+        from wavescribe.radio.receiver import ReceiverSession
+
+        device.session = ReceiverSession(device, region=self._radio_region())
+        self.marks.attach(device.session)
+        device.session.start(keep_open=False)
+
+    @property
+    def ear(self) -> Any:
+        """What plays by hand, one at a time: the page's Now playing (radio/ear.py)."""
+        with self._ear_lock:
+            if getattr(self, "_ear", None) is None:
+                from wavescribe.radio.ear import Ear
+
+                self._ear = Ear(self)
+            return self._ear
+
+    @property
+    def trials(self) -> Any:
+        """Internet addresses heard before anyone keeps them: Hear it (trials.py)."""
+
+        def make() -> Any:
+            from wavescribe.trials import Trials
+
+            return Trials(self)
+
+        return self._part("_trials", make)
+
+    @property
+    def later(self) -> Any:
+        """Stored text translated afterwards, on request (translate/later.py)."""
+
+        def make() -> Any:
+            from wavescribe.translate.later import LaterTranslations
+
+            return LaterTranslations(self.pipeline, self.store)
+
+        return self._part("_later", make)
+
+    def translate_later(self, sid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Translate a stretch of a station's stored text now: ``since`` and ``until`` (seconds
+        since 1970; the last 24 hours by default) and ``limit`` (lines, 500 at most)."""
+        from wavescribe.translate.later import MAX_LINES, LaterRefusal
+
+        station = next((s for s in self.config.stations if s.id == sid), None)
+        if station is None:
+            raise NotFound(f"no station {sid!r}", "not_found")
+        if self.store is None:
+            raise ChangeError(no_store("there is nothing to translate"), "no_store")
+        when = {}
+        for key in ("since", "until"):
+            value = body.get(key)
+            if value is not None and (isinstance(value, bool) or
+                                      not isinstance(value, int | float) or
+                                      not math.isfinite(value)):  # fmt: skip
+                raise ChangeError(f"{key} must be seconds since 1970", "bad_range", field=key)
+            when[key] = value
+        limit = body.get("limit", MAX_LINES)
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ChangeError(f"limit must be 1 to {MAX_LINES} lines", "bad_limit", field="limit")
+        try:
+            return self.later.start(station, when["since"], when["until"], limit)
+        except LaterRefusal as e:
+            raise ChangeError.of(e) from e
+
+    def cancel_later(self, job_id: str) -> dict[str, Any]:
+        out = self.later.cancel(job_id)
+        if out is None:
+            raise NotFound(f"no request {job_id!r} to translate later", "not_found")
+        return out
 
     @property
     def live(self) -> Any:
-        """Listen → Tune by hand: receivers tuned by hand, never transcribed (radio/live.py)."""
-        if getattr(self, "_live", None) is None:
+        """Receivers tuned by hand, never transcribed (radio/live.py)."""
+
+        def make() -> Any:
             from wavescribe.radio.live import LiveService
 
-            self._live = LiveService(self)
-        return self._live
+            return LiveService(self)
+
+        return self._part("_live", make)
+
+    def _part(self, attr: str, make: Callable[[], Any]) -> Any:
+        """``self.<attr>``, made by ``make`` the first time, once (two made at once, the one
+        not kept would go on holding what it opened, unseen)."""
+        part = getattr(self, attr, None)
+        if part is None:
+            with _PARTS:
+                part = getattr(self, attr, None)
+                if part is None:
+                    part = make()
+                    setattr(self, attr, part)
+        return part
 
     def running(self) -> set[str]:
         ids = set(self.pipeline.status()["stations"])
         return ids | {sid for sid, f in self.followers.items() if not f.closed}
 
+    def waiting_why(self) -> dict[str, str]:
+        """Why each kept radio station that doesn't run waits (station id -> the sentence its
+        ``waiting_why`` in ``stations_view`` says, ``Keeper.words``), in the stations' order.
+        One waiting for a receiver the person's own scan or hand tuner has (``Keeper.held_by``)
+        isn't said: that is something they are doing, not a problem. One waiting for a receiver
+        they set aside is: it says so, as the radio view does."""
+        from wavescribe.radio.keeper import SET_ASIDE
+
+        running = self.running()
+        assigned = self.keeper.assignment()
+        why, on = self.keeper.words(assigned), self.keeper.waiting_on(assigned)
+        return {
+            s.id: why[s.id]
+            for s in self.config.stations
+            if s.id in why
+            and s.id in self.keeper.on
+            and s.id not in running
+            and not (s.id in on and self.keeper.held_by(on[s.id]) not in (None, SET_ASIDE))
+        }
+
     def stations_view(self) -> list[dict[str, Any]]:
         from wavescribe.radio.service import reach_center_mhz
+        from wavescribe.radio.writer import Waiting
 
         page_ids = {s.get("id") for s in self.settings.get("station") or []}
         overrides = self.settings.get("overrides") or {}
         file = {s.id: s for s in self.base.stations}
         running = self.running()
+        # As things are now: a scan or the hand tuner may have taken a receiver since the
+        # keeper last placed them.
+        writing, assigned = self.keeper.writing(self.config), self.keeper.assignment()
+        why = self.keeper.words(assigned)  # why each kept station waits, in words
+        follows = self._following_ids()  # the home's languages, for want of their own
+        waits_on = self.keeper.waiting_on(assigned)  # the receiver each one waits for
         out = []
         for s in self.config.stations:
             planned = self.plan.asr.get(s.id)
@@ -553,14 +1012,33 @@ class App:
                 "mt_choice": s.mt_model,
                 "language_name": _lang_name(s.language),
                 "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
+                # Its https address plays whatever its certificate: allowed knowingly, here only.
+                "accept_invalid_certificate": s.accept_invalid_certificate,
+                # Radio: the receiver it was given ("any": whichever hears it), what pins it,
+                # whether it is kept on, the receiver writing it, or why a kept one waits
+                # (radio/writer.py REASONS).
+                "receiver": s.receiver, "pinned": s.pinned, "kept": s.id in self.keeper.on,
+                "written_by": writing.get(s.id),
+                "waiting": (x.reason if s.id in self.keeper.on and s.id not in running
+                            and isinstance(x := assigned.get(s.id), Waiting) else None),
+                "waiting_why": why.get(s.id) if s.id in self.keeper.on and s.id not in running
+                               else None,
+                # No languages of its own: it translates into the home's, as they change
+                # (POST translate_to null to follow again; a list, [] included, is its own).
+                "follows_home": s.id in follows,
+                # The receiver it waits for, as the sentence names it and Radio lists it.
+                "waiting_on": waits_on.get(s.id) if s.id in self.keeper.on and s.id not in running
+                              else None,
             })  # fmt: skip
         return out
 
     def defaults_view(self) -> dict[str, Any]:
-        """The stations file's ``[defaults]`` an add form fills a new station from: its language
-        (None when the file gives none) and translation languages."""
+        """What an add form fills a new station from: the stations file's language (None when
+        it gives none), and the home's translation languages with their ``translate_state``
+        (``home_language_view``)."""
+        home = self.home_language_view()
         return {"language": self.base.defaults.get("language"),
-                "translate_to": list(self.base.defaults.get("translate_to", ()))}  # fmt: skip
+                "translate_to": home["translate_to"], "translate_state": home["state"]}  # fmt: skip
 
     def _translator_id(self, s: Station) -> str | None:
         mt = self.plan.translator_for(s)
@@ -574,6 +1052,12 @@ class App:
         for s in self.config.stations:
             mt = self.plan.translator_for(s) if s.translation_targets else None
             if mt is None:
+                # None downloaded: said, as a missing speech model is, never left silent (a
+                # translator turned off for the run, or another machine's lines, aren't).
+                if s.translation_targets and self.translate and not s.remote:
+                    found[s.id] = list(s.translation_targets)
+                    if not quiet and self.untranslated.get(s.id) != found[s.id]:
+                        log.warning("station %s: %s", s.id, _untranslated(None, found[s.id]))
                 continue
             key = (mt[0].id, str(mt[1]), s.translation_targets)
             if key not in self._target_checks:  # MADLAD's list is read from its vocabulary
@@ -600,7 +1084,10 @@ class App:
     def station_entry(self, raw: dict[str, Any]) -> dict[str, Any]:
         """A station from the page as it is saved: without its empty fields, with an id from its
         name and a name from its id where it lacks one; refused when either is taken."""
-        raw = {k: v for k, v in raw.items() if v not in (None, "", [])}
+        # An empty translate_to is a choice (the original words only); left out, the station
+        # follows the home's languages (settings.home_languages).
+        raw = {k: v for k, v in raw.items()
+               if v not in (None, "", []) or (k == "translate_to" and v == [])}  # fmt: skip
         raw.setdefault("id", self._free_id(slug(str(raw.get("name") or raw.get("id") or ""))))
         sid = str(raw["id"])
         if any(s.id == sid for s in self.config.stations):
@@ -641,10 +1128,17 @@ class App:
                 self._drop_unchanged(d, sid, changes)
 
         heard = self._check_draft(mutate, sid)
-        if changes.get("acknowledge") is True:  # saved as the classes confirmed, this one too
-            changes["acknowledge"] = confirmed(self._acknowledgement(sid), heard.privacy)
+        if heard.unconfirmed and "disabled" in changes and not changes["disabled"]:
+            # Off till confirmed: switching it on is confirming it, and only that asks.
+            raise ChangeError(heard.unconfirmed, "acknowledge", privacy=heard.privacy)
+        if changes.get("acknowledge") is True:  # confirmed for its kind, not on the station
+            self.confirm_listen(heard.privacy, "page")
+            changes.pop("acknowledge")
         self._check_models(mutate, sid, changes)
         self.settings.update(mutate)
+        if "accept_invalid_certificate" in changes:  # a station opened to what it can't check
+            event(log, "station_certificate", level=logging.WARNING, station=sid,
+                  allowed=bool(changes["accept_invalid_certificate"]))  # fmt: skip
         self._reload()
         return next(v for v in self.stations_view() if v["id"] == sid)
 
@@ -657,14 +1151,14 @@ class App:
         over = overrides.get(sid)
         if not over:
             return
-        config, errors = effective_config(self.base, d)
+        config, errors = self._effective(d)
         if sid in errors:
             return
         wanted = config.get(sid)
         for k in [k for k in keys if k in over and k not in KEPT_OVERRIDES]:
             without = {kk: vv for kk, vv in over.items() if kk != k}
             trial = {**d, "overrides": {**overrides, sid: without}}
-            if effective_config(self.base, trial)[0].get(sid) == wanted:
+            if self._effective(trial)[0].get(sid) == wanted:
                 over.pop(k)
         if not over:
             overrides.pop(sid)
@@ -678,7 +1172,7 @@ class App:
             return
         draft = self.settings.snapshot()
         mutate(draft)
-        s = effective_config(self.base, draft)[0].get(sid)
+        s = self._effective(draft)[0].get(sid)
         if s.remote:
             return
         if s.transcribe and ("transcribe" in changes or changes.get("asr_model")):
@@ -719,14 +1213,27 @@ class App:
         """Start a station in its saved mode, or with ``listen_only`` just for this run: it
         plays and isn't written down until it is stopped or started again without it."""
         station = self.config.get(sid)
-        if sid in self.unavailable:
+        refusal = self._terms_refusal(sid, listen_only=listen_only)
+        if refusal is not None:
+            raise ChangeError(str(refusal), "terms")
+        if sid in self.unavailable and not self._waits(sid):
             why = self.unavailable[sid]
             code = {SWITCHED_OFF: "switched_off", UNCONFIRMED: "unconfirmed"}.get(why)
-            raise ChangeError(why, code)  # the page offers to switch it on, or to confirm
+            extra: dict[str, Any] = {}
+            if code == "unconfirmed":  # what to confirm, and where (radio/confirmations.py)
+                from wavescribe.radio.confirmations import route, says
+
+                extra = {"kind": station.privacy, "act": "listen",
+                         "says": says(station.privacy, "listen"),
+                         "confirm": route(station.privacy, "listen")}  # fmt: skip
+            raise ChangeError(why, code, **extra)  # the page offers to switch it on, or confirm
         if station.remote and listen_only:
             raise ChangeError(f"{station.name} is text from another Wavescribe: no audio")
         if self._hold([sid]):  # paused: saved now, started on resume
             (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
+            if station.sdr is not None:
+                self.keeper.on.add(sid)
+                self.keeper.reconcile()  # notes whether resume starts it
             self._remember_running(sid, True)
             return
         held = station.sdr and getattr(self, "_live", None) and self._live.holds(
@@ -737,8 +1244,19 @@ class App:
             if listen_only:
                 raise ChangeError(f"{station.name} is text from another Wavescribe: no audio")
             self._start_follower(station)
+        elif station.sdr is not None:  # kept: written by a receiver that hears it, or waits
+            (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
+            self.keeper.on.add(sid)
+            run = self.pipeline.tuning(sid)
+            if run is not None:  # on already: switch it to the mode asked, where it is
+                self.pipeline.update_station(replace(self._runtime(station), sdr=run))
+            else:
+                self.keeper.reconcile()
+                if sid in self.keeper.failed:
+                    raise ChangeError(self.keeper.failed[sid])
         else:
             (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
+            self.keeper.on.add(sid)  # still on if a page change makes it radio (``_reload``)
             on = self.pipeline.status()["stations"].get(sid)
             if on is not None and not on["stopping"]:  # on already: switch it to the mode asked
                 self.pipeline.update_station(self._runtime(station))
@@ -754,34 +1272,61 @@ class App:
         set_up |= {s.get("id") for s in self.settings.get("station") or []}  # one that broke
         if sid not in set_up and sid not in self.running():
             self.config.get(sid)  # no station by that id: says so, as start does
-        self.listen_only_run.discard(sid)
-        with self._held_lock:
-            if self.paused_since is not None and sid in self._held["stations"]:
-                self._held["stations"].remove(sid)  # not started again on resume
-        follower = self.followers.pop(sid, None)
-        if follower is not None:
-            follower.close()
-        self.hub.stop_station(sid)
+        # Under the keeper's lock: a reconcile under way (a move, a resume) finishes first,
+        # so it can't start the station again after this stops it.
+        with self._lock:
+            self.listen_only_run.discard(sid)
+            self.keeper.on.discard(sid)
+            with self._held_lock:
+                if self.paused_since is not None and sid in self._held["stations"]:
+                    self._held["stations"].remove(sid)  # not started again on resume
+            follower = self.followers.pop(sid, None)
+            if follower is not None:
+                follower.close()
+            self.hub.stop_station(sid)
         self._remember_running(sid, False)
+        if self.keeper.bound.get(sid) in self.keeper.covering:
+            # The receiver sent to cover it may go back now: decided on the keeper's thread,
+            # once the station has let go of it, not while this request waits.
+            self.keeper.wake(stopped=[sid])
+        elif sid in self.keeper.waiting:
+            self.keeper.tidy()  # a dongle it waited for isn't tried any more
 
     # -- pausing -----------------------------------------------------------------------------
 
     def pause_view(self) -> dict[str, Any]:
-        return {"paused": self.paused_since is not None, "since": self.paused_since}
+        """Whether listening is paused, since when, and the stations resume starts again
+        (``resumes``: empty when not paused)."""
+        return {"paused": self.paused_since is not None, "since": self.paused_since,
+                "resumes": self.resumes()}  # fmt: skip
+
+    def resumes(self) -> list[str]:
+        """The stations resume starts again, in the order they were held; [] when not paused."""
+        with self._held_lock:
+            return list(self._held.get("stations", [])) if self.paused_since is not None else []
 
     def pause(self) -> dict[str, Any]:
         """Stop all listening (POST /api/pause): every station, band watch and remote station,
-        the Listen tab's receivers and the receivers' spectrum watches, and a scan. Every
-        receiver is let go; the models stay loaded, and the page, history, search and Ask keep
-        working. Nothing of it is saved: what was set to run is still what the next serve
-        starts. Pausing again changes nothing."""
+        the receivers tuned by hand and the receivers' spectrum watches, a scan, and internet
+        addresses being heard before they are kept (trials.py). Every receiver is let go; the
+        models stay loaded, and the page, history, search and Ask keep working. Nothing of it
+        is saved: what was set to run is still what the next serve starts. Pausing again
+        changes nothing."""
         with self._pause_lock:
             if self.paused_since is None:
                 t0 = time.monotonic()
                 self.pipeline.keep_models = True
-                with self._held_lock:
+                # Under the keeper's lock: a reconcile under way finishes first (what it starts
+                # is let go below), and none after starts anything.
+                with self._lock, self._held_lock:
                     self.paused_since = time.time()
                     self._held = {"stations": [], "monitors": [], "live": []}
+                if getattr(self, "_views", None) is not None:  # none opens again till resume
+                    self._views.close_all()
+                if getattr(self, "_ear", None) is not None:  # nothing plays; none till resume
+                    self._ear.pause()
+                if getattr(self, "_trials", None) is not None:
+                    self._trials.pause()
                 self._let_go()
                 event(log, "paused", stations=len(self._held["stations"]),
                       ms=round((time.monotonic() - t0) * 1000))  # fmt: skip
@@ -822,7 +1367,7 @@ class App:
             return True
 
     def hold_for_resume(self, paused: dict[str, Any]) -> bool:
-        """What a scan or the Listen tab stopped on a receiver, to start again when it ends
+        """What a scan or the hand tuner stopped on a receiver, to start again when it ends
         (``RadioService._pause``): while paused, it waits for resume instead (True)."""
         monitor = paused.get("device") if paused.get("monitor") else None
         return self._hold(paused.get("stations", []), monitor)
@@ -838,7 +1383,9 @@ class App:
         radio = getattr(self, "_radio", None)
         if radio is not None:  # what it paused for itself comes back through hold_for_resume
             radio.cancel_scan()
+            radio.cancel_look()
             radio.wait_scan(10.0)
+            radio.wait_look(10.0)
         live = getattr(self, "_live", None)
         if live is not None:
             for device_id in live.open_ids():
@@ -849,6 +1396,7 @@ class App:
         for device_id in list(_monitors):
             monitor(self, device_id, False, force=True)
             self._hold(monitor=device_id)
+        self.keeper.let_go()  # no dongle that can't run is tried while paused
         running = list(self.pipeline.status()["stations"])
         followed = [sid for sid, f in self.followers.items() if not f.closed]
         for sid in followed:
@@ -886,13 +1434,14 @@ class App:
         for sid in held["stations"]:
             if sid not in here or sid in self.running():
                 continue
-            if sid in self.unavailable:  # switched off meanwhile, or no longer heard
+            if sid in self.unavailable and not self._waits(sid):  # switched off meanwhile
                 self.stop_station(sid)
                 continue
             try:
                 self.start_station(sid, listen_only=sid in self.listen_only_run)
             except (Refusal, ValueError) as e:
                 log.warning("resume: %s not started again: %s", sid, e)
+        self.keeper.reconcile()  # kept stations a receiver came to meanwhile
 
     def _remember_running(self, sid: str, on: bool) -> None:
         def mutate(d: dict[str, Any]) -> None:
@@ -911,7 +1460,9 @@ class App:
                               "one another name")  # fmt: skip
 
     def _free_id(self, base: str) -> str:
-        ids = {s.id for s in self.config.stations}
+        from wavescribe.config import EAR_ID
+
+        ids = {s.id for s in self.config.stations} | {EAR_ID}
         if base not in ids:
             return base
         n = 2
@@ -919,10 +1470,36 @@ class App:
             n += 1
         return f"{base}-{n}"
 
+    def _migrate_confirmations(self) -> None:
+        """From an earlier version, once: confirmations given per station, or for looking
+        around, become the kind's ``listen`` (radio/confirmations.py), and what waits for a
+        confirmation is said in the log."""
+        from wavescribe.radio import confirmations
+        from wavescribe.settings import earlier_acknowledgements
+
+        # A stations file's own acknowledgements and policies count as the page's did.
+        base, policies = earlier_acknowledgements(self.base), self.base.radio_policies
+        draft = self.settings.snapshot()
+        if confirmations.migrate(draft, [], policies):
+            self.settings.update(lambda d: confirmations.migrate(d, base, policies))
+            log.info(
+                "radio confirmations: from an earlier version, each kind confirmed on a "
+                "station or for looking around is confirmed for listening"
+            )
+
+    def confirm_listen(self, kind: str, by: str) -> None:
+        """The person confirmed, as they did something, that they may listen to ``kind`` where
+        they are: kept for the kind (radio/confirmations.py)."""
+        from wavescribe.radio import confirmations
+
+        if confirmations.asks(kind, "listen") and not confirmations.confirmed(kind, "listen"):
+            confirmations.record(self.settings.update, kind, "listen", by)
+
     def _pin_acknowledgements(self) -> None:
-        """A reception confirmation saved as plain ``acknowledge = true`` (sent that way, or
-        saved before the class was kept) becomes the class the station is in now, so moving
-        it to another class later (a frequency, a region) asks again."""
+        """A reception confirmation saved on a page station or override (``acknowledge``: true,
+        sent that way, or the classes an earlier version kept there) is kept for its kind
+        instead (radio/confirmations.py), and taken off the station: taking the kind's back then
+        switches every such station off."""
         heard = {s.id: s.privacy for s in self.config.stations
                  if s.sdr is not None and s.id not in self.config_errors}  # fmt: skip
 
@@ -930,15 +1507,19 @@ class App:
             return [(e.get("id"), e) for e in d.get("station", [])] + list(
                 d.get("overrides", {}).items())  # fmt: skip
 
-        if any(e.get("acknowledge") is True and sid in heard
-               for sid, e in entries(self.settings.snapshot())):  # fmt: skip
+        saved = [(sid, e["acknowledge"]) for sid, e in entries(self.settings.snapshot())
+                 if "acknowledge" in e]  # fmt: skip
+        if not saved:
+            return
+        for sid, ack in saved:
+            if ack is True and sid in heard:
+                self.confirm_listen(heard[sid], "page")
 
-            def mutate(d: dict[str, Any]) -> None:
-                for sid, e in entries(d):
-                    if e.get("acknowledge") is True and sid in heard:
-                        e["acknowledge"] = heard[sid]
+        def mutate(d: dict[str, Any]) -> None:
+            for _, e in entries(d):
+                e.pop("acknowledge", None)
 
-            self.settings.update(mutate)
+        self.settings.update(mutate)
 
     def _check_draft(self, mutate: Callable[[dict[str, Any]], None], sid: str, *,
                      reach: bool = True) -> Station:  # fmt: skip
@@ -948,7 +1529,7 @@ class App:
         away from takes other changes (a name, a language) as before."""
         draft = self.settings.snapshot()
         mutate(draft)
-        config, errors = effective_config(self.base, draft)
+        config, errors = self._effective(draft)
         if sid in errors:
             raise ChangeError.of(errors[sid])
         bad = {k: v for k, v in errors.items() if k.startswith("device:")}
@@ -960,17 +1541,6 @@ class App:
         if reach and station.out_of_reach and moved and not station.disabled:
             raise ChangeError(station.out_of_reach, "out_of_reach")
         return station
-
-    def _acknowledgement(self, sid: str) -> object:
-        """What a station's saved confirmation says: its page entry, its override, the file."""
-        for e in self.settings.get("station") or []:
-            if e.get("id") == sid:
-                return e.get("acknowledge", False)
-        over = (self.settings.get("overrides") or {}).get(sid, {})
-        if "acknowledge" in over:
-            return over["acknowledge"]
-        base = next((s for s in self.base.stations if s.id == sid), None)
-        return station_dict(base).get("acknowledge", False) if base else False
 
     def _replan(self, s: Station, prev: Station | None) -> tuple[ModelEntry, Path] | None:
         """Plan one station's models after a change; returns its ASR model, or None when it
@@ -1031,6 +1601,11 @@ class App:
                     mt = (self.registry.installed(self.mt_model) if self.mt_model
                           else self.registry.resolve("translate"))  # fmt: skip
                     self.pipeline.set_translator(mt)
+            elif self._writer_arrived(model_id):
+                # The model that writes, downloaded while the run translates with one that only
+                # translates (Summary and Ask offered it in place): it takes over, as a restart
+                # would choose it, and Summary, Ask and the rules in words have it at once.
+                self.pipeline.set_translator(self.registry.resolve("translate"))
             for s in self.config.stations:
                 if s.disabled or (s.id not in self.unavailable and s.id not in self.listen_only):
                     continue
@@ -1043,6 +1618,21 @@ class App:
             self._check_translations()
             self._mark_unavailable()
         event(log, "models_changed", model=model_id, waiting=len(self.listen_only))
+
+    def _writer_arrived(self, model_id: str | None) -> bool:
+        """Whether ``model_id``, just downloaded, is the model that writes (``mlx-lm``) and now
+        first in the translators' order, while this run translates with one that doesn't write
+        and wasn't chosen for the whole run (``--translator``)."""
+        mt = self.plan.mt
+        if not model_id or not self.translate or self.mt_model or mt is None:
+            return False
+        if mt[0].backend == "mlx-lm":
+            return False
+        try:
+            first = self.registry.resolve("translate")[0]
+        except ModelError:
+            return False
+        return first.id == model_id and first.backend == "mlx-lm"
 
     def models_removed(self, model_id: str) -> None:
         """A model was removed: nothing plans to use it any more. The speech detector, the
@@ -1090,18 +1680,29 @@ class App:
         """Lay the settings over stations.toml again and apply the difference."""
         with self._lock:
             old = {s.id: s for s in self.config.stations}
-            self.config, self.config_errors = effective_config(self.base, self.settings.snapshot())
+            self.config, self.config_errors = self._effective(self.settings.snapshot())
             self._pin_acknowledgements()
             apply_radio_policies(self.base, self.settings.snapshot())
             new = {s.id: s for s in self.config.stations}
+            running = self.running()
             for sid, s in new.items():
                 prev = old.get(sid)
                 planned = self._replan(s, prev)
                 if prev is not None and prev != s:
-                    if s.disabled or s.out_of_reach:  # off, or its receiver no longer hears it
-                        self.stop_station(sid) if sid in self.running() else None
+                    if s.disabled:
+                        self.stop_station(sid) if sid in running else None
                     elif not s.remote:  # without a model for it, it goes on without text
-                        self.pipeline.update_station(self._runtime(s), planned)
+                        # Where a radio station is heard is the keeper's (below): the rest
+                        # changes in place, and a stream that became radio stops for it.
+                        run = self.pipeline.tuning(sid)
+                        if s.sdr is not None and run is None and sid in running:
+                            # The keeper waits for it to end, without the lock, then starts it.
+                            self.pipeline.remove_station(sid)
+                        else:
+                            runtime = self._runtime(s)
+                            if s.sdr is not None and run is not None:
+                                runtime = replace(runtime, sdr=run)
+                            self.pipeline.update_station(runtime, planned)
                     else:
                         follower = self.followers.get(sid)
                         if follower is not None:
@@ -1113,15 +1714,24 @@ class App:
                 self.listen_only.pop(sid, None)
             self._check_translations()
             self._mark_unavailable()
-            self.hub.config = self.config
-            self.hub.unavailable = self.unavailable
-            if self.asker is not None:
-                self.asker.stations = {s.id: s for s in self.config.stations}
-            if self.alerter is not None:
-                self.alerter.station_names = {s.id: s.name for s in self.config.stations}
+            self._publish_config()
             if self.store is not None:
                 for sid in set(new) - set(old):
                     self.store.add_station(new[sid])
+            self.keeper.on &= set(new)
+        # Outside the lock: the keeper lets go of it while what it stopped ends.
+        self.keeper.reconcile()  # what a moved receiver or a changed station starts or stops
+
+    def _publish_config(self) -> None:
+        """Tell those who hold the stations what they are now."""
+        if getattr(self, "hub", None) is None:  # still starting
+            return
+        self.hub.config = self.config
+        self.hub.unavailable = self.unavailable
+        if getattr(self, "asker", None) is not None:
+            self.asker.stations = {s.id: s for s in self.config.stations}
+        if getattr(self, "alerter", None) is not None:
+            self.alerter.station_names = {s.id: s.name for s in self.config.stations}
 
     # -- remote stations ----------------------------------------------------------------------
 
@@ -1178,7 +1788,7 @@ class App:
                 d.setdefault("remote_privacy", {}).update(changed)
 
             self.settings.update(mutate)
-            self._reload()
+        self._reload()
 
     def remote_status(self) -> dict[str, dict[str, Any]]:
         out = {sid: f.status() for sid, f in list(self.followers.items()) if not f.closed}
@@ -1290,7 +1900,7 @@ class App:
         the way the page's stations are, and one that doesn't build must not reach ui.toml."""
         draft = self.settings.snapshot()
         draft.setdefault("station", []).extend(entries)
-        _, errors = effective_config(self.base, draft)
+        _, errors = self._effective(draft)
         return {e["id"] for e in entries if e["id"] in errors}
 
     # -- retention ---------------------------------------------------------------------------
@@ -1304,9 +1914,48 @@ class App:
             text_days=r.get("text_days"),
         )
 
+    def recheck_view(self) -> dict[str, Any]:
+        """Whisper's second opinion on lines heard in another language (asr/recheck.py): ``on``,
+        ``model``, the installed Whisper that does it for a station written down here (null:
+        none, so nothing is re-checked even when on), and since the start ``replaced``,
+        ``kept`` and ``skipped`` lines and the re-checks ``waiting`` now."""
+        recheck = self.plan.recheck
+        model = None
+        if recheck is not None:
+            for s in self.config.stations:
+                planned = self.plan.asr.get(s.id)
+                if planned is None or s.remote or not s.transcribe:
+                    continue
+                found = recheck.whisper_for(s, planned[0])
+                if found is not None:
+                    model = found[0].id
+                    break
+        counts = recheck.status() if recheck is not None else {}
+        view: dict[str, Any] = {"on": recheck_wanted(self.settings.snapshot()), "model": model}
+        view.update({k: counts.get(k, 0) for k in ("waiting", "replaced", "kept", "skipped")})
+        return view
+
+    def set_recheck(self, on: bool) -> dict[str, Any]:
+        """Switch the re-check on or off, from the next flagged line; saved in config/ui.toml
+        (``[asr] recheck = false`` when off). Switched off, a Whisper loaded for it is let go
+        like any idle speech model, within some minutes."""
+
+        def mutate(d: dict[str, Any]) -> None:
+            asr = d.setdefault("asr", {})
+            if on:
+                asr.pop("recheck", None)  # the default: nothing to keep
+            else:
+                asr["recheck"] = False
+
+        self.settings.update(mutate)
+        if self.plan.recheck is not None:
+            self.plan.recheck.on = on
+        event(log, "recheck_switched", on=on)
+        return self.recheck_view()
+
     def set_retention(self, changes: dict[str, Any]) -> dict[str, Any]:
         if self.store is None:
-            raise ChangeError("this run keeps nothing (started with --no-store)")
+            raise ChangeError(no_store("how long things are kept can't be set"), "no_store")
         clean: dict[str, float] = {}
         limits = {"audio_days": 3650, "audio_max_gb": 10000, "text_days": 36500}
         for key, top in limits.items():
@@ -1316,10 +1965,25 @@ class App:
                     raise ChangeError(f"{key} is between 0 and {top}")
                 clean[key] = v
         if self.store.archive is None and clean.get("audio_days"):
-            raise ChangeError("audio recording is off for this run (started with --audio-days 0)")
+            raise ChangeError(self._audio_off() or "recording is off for this run", "audio_off")
         self.settings.update(lambda d: d.setdefault("retention", {}).update(clean))
         self._apply_retention(clean)
-        return self.store.retention()
+        return self.retention_view()
+
+    def retention_view(self) -> dict[str, Any]:
+        """How long things are kept (``Store.retention``), and ``audio_off``: why recording
+        can't be switched on here and how to have it, when Wavescribe was started with it off
+        (null: the page switches it)."""
+        if self.store is None:
+            return {}
+        return {**self.store.retention(), "audio_off": self._audio_off()}
+
+    def _audio_off(self) -> str | None:
+        option = getattr(self.store, "audio_off", None) if self.store is not None else None
+        if option is None or self.store is None or self.store.archive is not None:
+            return None
+        return (f"Recording was switched off when Wavescribe started ({option}), so it can't be "
+                f"switched on here: {start_again_without(option)}.")  # fmt: skip
 
     # -- models ------------------------------------------------------------------------------
 
@@ -1445,10 +2109,22 @@ class App:
     # -- alerts ------------------------------------------------------------------------------
 
     def _alert_raw(self) -> tuple[dict[str, Any], Path | None]:
+        """alerts.toml as written. One a person wrote that can't be read is left as it is, and
+        the example's rules stand in for it until it is corrected (damaged.py): alerts go on."""
         from wavescribe.alerts import read_alerts, resolve_alerts_path
+        from wavescribe.home import example
 
         path = resolve_alerts_path(self.alerts_path)
-        return (read_alerts(path) if path else {}), path
+        try:
+            return (read_alerts(path) if path else {}), path
+        except ConfigError as e:
+            stand_in = example("alerts.example.toml")
+            if path is None or not path.exists() or stand_in is None or path == stand_in:
+                raise
+            damaged.by_hand(path, e.__cause__ or e, "its alert rules are left out and the "
+                            "example's alert rules are used instead",
+                            name="the alert rules file")  # fmt: skip
+            return read_alerts(stand_in), stand_in
 
     def _alert_config(self, page: dict[str, Any] | None = None):  # -> AlertConfig
         from wavescribe.alerts import merge_page, parse_alerts
@@ -1463,7 +2139,14 @@ class App:
 
         config = self._alert_config()
         return Alerter(config, store=self.store, actions=self.speech,
-                       station_names={s.id: s.name for s in self.config.stations})  # fmt: skip
+                       station_names={s.id: s.name for s in self.config.stations},
+                       muted=self._mutes())  # fmt: skip
+
+    def _mutes(self) -> dict[str, float | None]:
+        """The rules muted now, as config/ui.toml keeps them (alerts/mute.py)."""
+        from wavescribe.alerts.mute import read_saved
+
+        return read_saved((self.settings.get("alerts") or {}).get("muted"), time.time())
 
     def _alert_voices(self) -> dict[str, Any]:
         return dict(self.alerter.config.voices) if self.alerter is not None else {}
@@ -1489,8 +2172,17 @@ class App:
             language=self.alerter.config.notify_language,
             exports=self.hub.exports,
             closed=threading.Event(),  # its own: stop() sets it, and close() calls that
-            unavailable=lambda: unavailable(self.hub),
+            unavailable=lambda: self._digest_unavailable(unavailable),
         )
+
+    def _digest_unavailable(self, unavailable: Any) -> str | None:
+        """Why a scheduled summary can't be written now: the terms of use not accepted (an older
+        acceptance lets a schedule set up before carry on), or the model's reason."""
+        from wavescribe import terms
+
+        if terms.terms_needed("assistant", carrying_on=True, settings=self.settings):
+            return "the terms of use aren't accepted yet"
+        return unavailable(self.hub)
 
     def _digest_table(self, page: dict[str, Any] | None = None) -> tuple[Any, str]:
         """The ``[digest]`` table in effect (None: no digests on a schedule) and the file it
@@ -1520,12 +2212,27 @@ class App:
         known(schedule.stations, (s.id for s in self.config.stations), None)
         return schedule
 
-    def _digest_language(self) -> str:
-        """A scheduled digest's language when its table gives none."""
+    def _digest_language(self) -> str | None:
+        """A scheduled digest's language when its table gives none: the notifications', else
+        the home's; None when neither was chosen (the schedule then waits for one)."""
         config = self.alerter.config if self.alerter is not None else None
         if config is not None and config.notify_language:
             return config.notify_language
-        return self.hub.digester.language() if self.hub.digester is not None else "en"
+        return self.home_language()
+
+    def _digests_waiting(self) -> None:
+        """Start the digest schedule that waited for a language, now that there may be one."""
+        if self.digests is not None or getattr(self.digest_error, "code", None) != "no_language":
+            return
+        with self._digests_lock:
+            try:
+                new = self._digest_schedule()
+            except ConfigError as e:
+                self.digest_error = said(e)
+                return
+            self.digests, self.digest_error = new, None
+            if new is not None and self._digests_running:
+                new.start()
 
     def digest_schedule_view(self) -> dict[str, Any]:
         """The digest schedule for the page: what is set and where, whether it runs, when
@@ -1565,6 +2272,11 @@ class App:
             "error": str(error) if error else None,
             "error_code": getattr(error, "code", None),
             "language": self._digest_language(),
+            # A schedule that names no language, while neither the notifications nor the home
+            # have one: it doesn't run until one is chosen.
+            "needs_language": shown is not None
+            and not shown.get("language")
+            and self._digest_language() is None,
             "voices": voices,
             "every_minutes_choices": list(EVERY),
         }
@@ -1575,7 +2287,7 @@ class App:
         and running at once. ``enabled: false`` switches digests on a schedule off; the rest is
         kept, for the page to show."""
         if self.alerter is None:
-            raise ChangeError(ALERTS_OFF, "alerts_off")
+            raise ChangeError(alerts_off(DIGESTS_TOO), "alerts_off")
         enabled = body.get("enabled", True)
         if not isinstance(enabled, bool):
             raise ChangeError("enabled must be true or false", "bad_enabled", field="enabled")
@@ -1594,7 +2306,7 @@ class App:
     def reset_digest_schedule(self) -> dict[str, Any]:
         """Forget the page's digest schedule: alerts.toml's ``[digest]``, if any, runs again."""
         if self.alerter is None:
-            raise ChangeError(ALERTS_OFF, "alerts_off")
+            raise ChangeError(alerts_off(DIGESTS_TOO), "alerts_off")
         page = self.settings.get("alerts") or {}
         page.pop("digest", None)
         self._reschedule(page)
@@ -1622,7 +2334,7 @@ class App:
     def change_alerts(self, mutate: Callable[[dict[str, Any]], None]) -> None:
         """Change the page's alert settings (``[alerts]``): validated, saved, applied."""
         if self.alerter is None:
-            raise ChangeError("alerts are off for this run (started with --no-alerts)")
+            raise ChangeError(alerts_off())
         draft = self.settings.get("alerts") or {}
         mutate(draft)
         try:
@@ -1648,8 +2360,43 @@ class App:
         self.change_alerts(mutate)
 
     def delete_rule(self, rule_id: str) -> None:
-        self.change_alerts(lambda a: a.__setitem__(
-            "rule", [r for r in a.get("rule", []) if r.get("id") != rule_id]))  # fmt: skip
+        def mutate(a: dict[str, Any]) -> None:
+            a["rule"] = [r for r in a.get("rule", []) if r.get("id") != rule_id]
+            (a.get("muted") or {}).pop(rule_id, None)  # a rule of that name later starts unmuted
+
+        self.change_alerts(mutate)
+        if self.alerter is not None:
+            self.alerter.mute(self._mutes())
+
+    def mute_rule(self, rule_id: str, choice: str | None) -> None:
+        """Mute a rule for an hour, until the next morning or until switched back on
+        (``choice``, alerts/mute.py), or switch it back on (None). Its alerts are still kept,
+        marked muted; nothing of them goes out meanwhile. Kept in config/ui.toml, so a restart
+        doesn't end it; mutes that have ended are dropped from the file here."""
+        from wavescribe.alerts.mute import mute_until, read_saved, saved
+
+        if self.alerter is None:
+            raise ChangeError(alerts_off())
+        if rule_id not in {r["id"] for r in self.rules_view()["rules"] if "id" in r}:
+            raise ChangeError(f"there is no rule called {rule_id!r}")
+        now = time.time()
+        try:
+            until = None if choice is None else mute_until(choice, now)
+        except ValueError as e:
+            raise ChangeError(str(e)) from e
+
+        def mutate(d: dict[str, Any]) -> None:
+            alerts = d.setdefault("alerts", {})
+            kept = {k: saved(v) for k, v in read_saved(alerts.get("muted"), now).items()}
+            kept.pop(rule_id, None)
+            if choice is not None:
+                kept[rule_id] = saved(until)
+            alerts["muted"] = kept
+
+        self.settings.update(mutate)
+        self.alerter.mute(self._mutes())
+        event(log, "rule_muted", rule=rule_id, choice=choice or "unmuted",
+              until=None if until is None else round(until))  # fmt: skip
 
     def enable_rule(self, rule_id: str, on: bool) -> None:
         def mutate(a: dict[str, Any]) -> None:
@@ -1657,6 +2404,25 @@ class App:
             a["disabled_rules"] = off if on else [*off, rule_id]
 
         self.change_alerts(mutate)
+
+    def _uncovered_languages(self, config: Any) -> list[dict[str, Any]]:
+        """The languages of running stations written down that no keyword rule has words for:
+        [{"language", "stations"}] (a station in language "auto" counts with each language it
+        is narrowed to, none when it may be any)."""
+        if config is None:
+            return []
+        running = self.running()
+        heard: list[tuple[str, str]] = []
+        for s in self.config.stations:
+            if s.id not in running or not s.transcribe or s.id in self.listen_only:
+                continue  # no text now: nothing for a rule to match (or a model to download)
+            if s.id in self.listen_only_run:
+                continue
+            langs = transcribed_languages(s)
+            for lang in langs if langs is not None else [s.language]:
+                heard.append((s.id, lang))
+        return [{"language": lang, "stations": sorted(set(ids))}
+                for lang, ids in sorted(config.rules.uncovered(heard).items())]  # fmt: skip
 
     def rules_view(self) -> dict[str, Any]:
         raw, path = self._alert_raw()
@@ -1671,7 +2437,23 @@ class App:
         for r in page.get("rule", []):
             rules.append({**r, "origin": "page", "enabled": r.get("id") not in disabled,
                           "kind": r.get("kind", "keyword")})  # fmt: skip
+        mutes = self._mutes()
+        for r in rules:  # muted: for how long; muted_until null with muted: until switched on
+            r["muted"] = r.get("id") in mutes
+            until = mutes.get(r.get("id"))
+            r["muted_until"] = None if until is None else round(until)
         config = self.alerter.config if self.alerter else None
+        if config is not None:
+            # The languages each rule has words for (None: any language), and the running
+            # stations' languages no keyword rule covers: Settings -> Alerts says both.
+            for r in rules:
+                raw_rule = {k: v for k, v in r.items() if k not in VIEW_KEYS}
+                try:  # a switched-off rule isn't loaded: read from what was saved
+                    rule = config.rules.get(r["id"]) or parse_rule(raw_rule, r["origin"])
+                except ConfigError:
+                    continue  # one this version can't read: the page says so already
+                if isinstance(rule, (KeywordRule, LlmRule)):
+                    r["languages"] = config.rules.languages(rule)
         packs = {}
         if config is not None:
             for lang, p in config.rules.packs.items():
@@ -1679,14 +2461,18 @@ class App:
                                "places": sorted(p.places)}  # fmt: skip
         return {
             "enabled": self.alerter is not None,
+            # Why alerts are off on this run and how to have them (null: they are on).
+            "alerts_off": None if self.alerter is not None else alerts_off("to have them"),
             "file": str(path) if path else None,
             "rules": rules,
             # The keys each kind of rule takes, so that the page saves an edited rule without
             # one alerts.toml has that this version doesn't (save_rule refuses those).
             "rule_keys": {kind: sorted(keys) for kind, keys in RULE_KEYS.items()},
             "packs": packs,
+            "uncovered": self._uncovered_languages(config),
             "delivery": {
                 "notify_language": config.notify_language if config else None,
+                "sound": config.sound if config else None,  # alerts/sound.py
                 "translation_wait_s": config.translation_wait_s if config else None,
                 "cooldown_minutes": round(config.cooldown_s / 60, 1) if config else None,
                 "remind_minutes": round(config.remind_s / 60, 1) if config else None,
@@ -1782,11 +2568,21 @@ class App:
         return [{k: v for k, v in t.items() if k != "hash"}
                 for t in self.settings.get("feed_token") or []]  # fmt: skip
 
-    def create_token(self, label: str, scopes: list[str]) -> dict[str, Any]:
-        scopes = [s for s in scopes if s in TOKEN_SCOPES] or ["read"]
+    def create_token(self, label: str, scopes: list[str], *, all_kept: bool = False,
+                     remote: bool = False) -> dict[str, Any]:  # fmt: skip
+        """A token, made by the person (the page, or ``wavescribe token`` with the control key).
+        ``all_kept``: on this machine it reads everything kept, radio that stays here included,
+        as the page does; elsewhere it reads only what may leave, as any token. ``remote``: a
+        control or admin token may also be used from other machines (otherwise only from this
+        one, never through a proxy)."""
+        scopes = [s for s in dict.fromkeys(scopes) if s in TOKEN_SCOPES] or ["read"]
         token = "wst_" + secrets.token_urlsafe(24)
         entry = {"id": secrets.token_hex(4), "label": label.strip()[:60] or "token",
                  "scopes": scopes, "created": round(time.time()), "hash": _hash(token)}  # fmt: skip
+        if all_kept:
+            entry["all_kept"] = True
+        if remote and _controls(entry):
+            entry["remote"] = True
         self.settings.update(lambda d: d.setdefault("feed_token", []).append(entry))
         return {**{k: v for k, v in entry.items() if k != "hash"}, "token": token,
                 "note": TOKEN_NOTE}  # fmt: skip
@@ -1799,29 +2595,56 @@ class App:
         self.hub.revoke(token_id)  # its streams end now, and its unused tickets with them
 
     def tokens_required(self) -> bool:
-        return bool(self.settings.get("feed_token"))
+        """Whether other machines need a token to read the feed: once a token they could read
+        with is made. A control or admin token kept to this machine doesn't count."""
+        return any(_reaches(t) for t in self.settings.get("feed_token") or [])
 
     def check_token(self, token: str | None, scope: str) -> bool:
         return self.token_id(token, scope) is not None
 
-    def token_id(self, token: str | None, scope: str) -> str | None:
-        """The id of the feed token ``token`` is, if it has ``scope``; None otherwise."""
+    def token_id(self, token: str | None, scope: str, *, here: bool = True) -> str | None:
+        """The id of the feed token ``token`` is, if it grants ``scope`` (``SCOPE_GRANTS``);
+        None otherwise. A request from another machine or through a proxy (not ``here``) can't
+        use a control or admin token made for this machine only, for any scope."""
+        entry = self.token_entry(token)
+        if entry is None or scope not in token_grants(entry):
+            return None
+        if not here and not _reaches(entry):
+            return None
+        return str(entry["id"])
+
+    def token_entry(self, token: str | None) -> dict[str, Any] | None:
+        """The stored entry of ``token`` without its hash, or None for no such token."""
         if not token:
             return None
         digest = _hash(token)
         for t in self.settings.get("feed_token") or []:
-            if secrets.compare_digest(t.get("hash", ""), digest) and scope in t.get("scopes", []):
-                return str(t.get("id") or digest[:8])
+            if secrets.compare_digest(t.get("hash", ""), digest):
+                return {"id": str(t.get("id") or digest[:8]),
+                        **{k: v for k, v in t.items() if k not in ("hash", "id")}}  # fmt: skip
         return None
+
+    def token_reaches(self, token_id: str) -> bool:
+        """Whether the token ``token_id`` may be used from other machines (``token_id``)."""
+        return any(str(t.get("id")) == token_id and _reaches(t)
+                   for t in self.settings.get("feed_token") or [])  # fmt: skip
 
     # -- status ------------------------------------------------------------------------------
 
     def start_sampling(self, interval_s: float = 15.0) -> None:
         """Sample resources in the background (~45 ms of CPU each; 0.3% of a core at 15 s),
-        so the status panel can show the last hour, e.g. the power draw on battery."""
+        so the status panel can show the last hour, e.g. the power draw on battery; and read
+        the Mac's time zone again each minute, so local times follow a change."""
+        from wavescribe.clock import ZoneFollower
+
+        follow_zone = ZoneFollower()  # local times follow the Mac's time zone (clock.py)
 
         def loop() -> None:
             while not self.hub._closed.wait(interval_s):
+                try:
+                    follow_zone()
+                except Exception:
+                    log.exception("reading the time zone again")
                 self.sample()
                 if self.config.devices:
                     try:
@@ -1858,21 +2681,42 @@ class App:
         return snap
 
     def status_view(self) -> dict[str, Any]:
+        from wavescribe.system import process_memory
+
         snap = self._last_snapshot
         if snap is None or time.time() - (snap.get("time") or 0) > 3:
             snap = self.sample()
+        # How listening stands, as /api/hello and the page's status say it (WebHub.condition).
+        state, problem = self.hub.condition()
         out: dict[str, Any] = {
             "uptime_s": round(time.time() - self.started_at),
+            "state": state,
+            "problem": problem,
             "node": self.node(),
             "pipeline": self.pipeline.status(),
             "outputs": self.outputs.status(),
             "llm_rules": self.llm_rules.status() if self.llm_rules else None,
             "remote": self.remote_status(),
+            # Choices about radio that wait for a confirmation (radio/confirmations.py).
+            "radio_waiting": _radio_waiting(),
             "system": snap,
+            # Wavescribe's own memory in GB, MLX's share among it, for Health's memory line.
+            "memory": process_memory(snap.get("process") or {}),
             "history": list(self._resources),
+            # Who shows notifications: "none" while the person has them turned off for the app
+            # that took them over (alerts/notify.py), which Health says.
+            "notifier": self.notifier.who,
+            # Whether the ffmpeg that plays internet stations checks an https certificate by
+            # itself (from version 9): false, Health says so; None if it can't be told.
+            "certificates": checks_certificates(),
         }
+        out["damaged_files"] = damaged.view()  # what couldn't be read as it started
+        # Why nothing is kept on this run and how to have it kept (null: the store runs).
+        out["store_off"] = (None if self.store is not None
+                            else no_store("there's no history, search, replay or Ask"))  # fmt: skip
         if self.store is not None:
-            out["store"] = {**self.store.stats(), "retention": self.store.retention()}
+            out["store"] = {**self.store.stats(), "retention": self.retention_view(),
+                            "cant_keep": self.store.cant_keep()}  # fmt: skip
         return out
 
 
@@ -1896,3 +2740,9 @@ def _data_dir(store: Store | None) -> Path:
 
 
 __all__ = ["App", "ChangeError", "replace"]
+
+
+def _radio_waiting() -> list[dict[str, Any]]:
+    from wavescribe.radio.confirmations import lines
+
+    return lines()

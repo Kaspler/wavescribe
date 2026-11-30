@@ -37,6 +37,10 @@ class YamnetGate:
         self._music = labels.index("Music")
 
     def classify(self, samples: np.ndarray) -> Verdict:
+        return decide(*self.scores(samples))
+
+    def scores(self, samples: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Each window's speech and music scores, 0..1."""
         samples = np.asarray(samples, dtype=np.float32)
         windows = [samples[i : i + WINDOW] for i in range(0, len(samples), WINDOW)]
         if len(windows) > 1 and len(windows[-1]) < MIN_TAIL:
@@ -50,4 +54,4 @@ class YamnetGate:
             scores = self._it.get_tensor(self._out)[0]
             speech.append(scores[self._speech])
             music.append(scores[self._music])
-        return decide(np.array(speech), np.array(music))
+        return np.array(speech), np.array(music)

@@ -49,7 +49,7 @@ def test_a_download_that_fails_shows_the_command_lines_sentence_on_the_page(
     error = fetching.status()["m"]["error"]
     # The whole sentence, with what the page offers in place of "run the same command again".
     assert error == sentence.replace("run the same command again", "start the download again")
-    assert error.startswith("couldn't download m: no connection to ")
+    assert error.startswith("Couldn't download m: this Mac couldn't reach ")
     assert error.endswith("start the download again and it downloads only what is missing.")
     assert "Traceback" not in error and "command" not in error
 
@@ -197,7 +197,8 @@ def _big(root: Path):
     from wavescribe.registry import ModelEntry, ModelRegistry
 
     big = ModelEntry("big", "asr", "fake", "url:https://models.example/big.bin", "u", "MIT", "u",
-                     "default", False, ("*",), "", sha256="0" * 64, size_gb=0.1)  # fmt: skip
+                     "default", False, ("*",), "", sha256="0" * 64, size_gb=0.1,
+                     name="Big model", summary="Writes down speech in any language")  # fmt: skip
     return ModelRegistry([big], {"asr": ["big"]}, models_dir=root / "models")
 
 
@@ -218,8 +219,8 @@ def test_a_download_the_disk_has_no_room_for_is_refused_before_it_starts(
     with pytest.raises(ModelError) as refused:
         downloads.Downloads(reg).start("big")
     assert str(refused.value) == (
-        f"not enough room on the disk: 100 MB to download and 1 MB free at {tmp_path}; nothing "
-        "was downloaded: make 99 MB of room, then start the download again."
+        f"Not enough room on the disk: 100 MB to download and 1 MB free at {tmp_path}. Nothing "
+        "was downloaded. Make 99 MB of room, then start the download again."
     )
 
 
@@ -275,12 +276,14 @@ def test_the_models_view_says_what_is_left_to_download_and_the_room_for_it(
         cut.write_bytes(b"c" * 4_000_000)
         [big] = node.call("GET", "/api/manage/models")[1]["models"]
         assert not big["installed"]
+        # The page names it and leads its row with what it does (models.toml's name, summary).
+        assert (big["name"], big["summary"]) == ("Big model", "Writes down speech in any language")
         assert (big["have_bytes"], big["left_bytes"]) == (30_000_000, 70_000_000)
         assert (big["cut_bytes"], big["free_bytes"]) == (4_000_000, 50_000_000)
         assert big["disk"] == str(part.stat().st_dev)
         status, refused = node.call("POST", "/api/manage/models/big/fetch")
         assert status == 400 and refused["error"].startswith(
-            "not enough room on the disk: 70 MB to download and 50 MB free at "
+            "Not enough room on the disk: 70 MB to download and 50 MB free at "
         )
     finally:
         node.close()

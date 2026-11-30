@@ -1,0 +1,495 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The data folder and the models on disk. A folder that can't be written to, or whose disk is
+gone, is said in a plain sentence and left as it was. An upgrade is all or nothing, and a store
+an earlier, interrupted upgrade left behind comes up to date. A model that isn't whole on disk
+(a file gone, missing or cut short) says so and what to do, and its damaged files are fetched
+again rather than taken as done. A real external disk unplugged while it runs is a step for real
+hands."""
+
+from __future__ import annotations
+
+import dataclasses
+import errno
+import json
+import logging
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+import huggingface_hub
+import pytest
+
+from tests.helpers import free_port, requires_ffmpeg
+from tests.test_modelremove import put
+from tests.test_store import result
+from wavescribe import home, modelfetch, modelfiles
+from wavescribe import store as store_module
+from wavescribe.cli import main
+from wavescribe.invocation import typed
+from wavescribe.log import LOG_FILE_FAILED, _FileHandler
+from wavescribe.registry import Licenses, ModelEntry, ModelError, ModelRegistry, _whole
+from wavescribe.store import (
+    GONE_SAID,
+    SCHEMA_VERSION,
+    AudioArchive,
+    Store,
+    StoreDamaged,
+    UpgradeFailed,
+    _note_written_by,
+)
+
+REV, OTHER_REV = "a" * 40, "b" * 40
+
+
+def columns(db: sqlite3.Connection, table: str) -> set[str]:
+    return {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+
+
+def test_a_data_folder_that_cant_be_written_to_is_said_plainly_and_left_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    Store(data / "wavescribe.db").close()
+    before = sorted(p.name for p in data.iterdir())
+    data.chmod(0o555)
+    try:
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(home.FolderUnusable) as said:
+            home.hold("serve")
+        assert said.value.code == "read_only"
+        assert str(said.value).startswith(f"The data folder ({data}) can't be written to: it, or")
+        assert "Nothing in it was changed. Make it writable, or start with another home" in str(
+            said.value
+        )
+        with pytest.raises(home.FolderUnusable, match="read-only"):
+            Store(data / "wavescribe.db")
+        assert sorted(p.name for p in data.iterdir()) == before
+    finally:
+        data.chmod(0o755)
+
+
+def test_serve_on_a_home_it_cant_write_to_says_so_in_one_line_and_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h = tmp_path / "h"
+    (h / "data").mkdir(parents=True)
+    (h / "data").chmod(0o555)
+    monkeypatch.chdir(tmp_path)
+    argv = ["serve", "--home", str(h), "--port", str(free_port()), "--no-store", "--no-alerts"]
+    try:
+        assert main(argv) == 1
+    finally:
+        (h / "data").chmod(0o755)
+    err = capsys.readouterr().err
+    assert err.startswith("wavescribe: The data folder (") and "can't be written to" in err
+    assert err.count("\n") == 1 and "Traceback" not in err  # before: a PermissionError's
+    # A home that is read-only with no data folder yet: read-only too, never "unplugged".
+    bare = tmp_path / "bare"
+    bare.mkdir(mode=0o555)
+    argv[2] = str(bare)
+    try:
+        assert main(argv) == 1
+    finally:
+        bare.chmod(0o755)
+    assert "can't be written to" in capsys.readouterr().err
+
+
+def test_the_lock_holds_when_what_it_says_cant_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def full(*args: object) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(home.os, "pwrite", full)
+    held = home.hold("serve")
+    try:
+        held.note(url="http://localhost:8790/")  # the page is up: not written, and no matter
+        with pytest.raises(home.HomeInUse):
+            home.hold("serve")  # held all the same
+    finally:
+        held.release()
+
+
+def test_a_data_folder_whose_disk_is_gone_says_to_plug_it_back_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    volumes = tmp_path / "Volumes"  # where disks are mounted: only the system makes folders
+    volumes.mkdir(mode=0o555)
+    monkeypatch.setattr(home, "MOUNT_ROOTS", (volumes.as_posix(),))
+    try:
+        with pytest.raises(home.FolderUnusable, match="its disk may have been unplugged") as said:
+            Store(volumes / "Ext" / "data" / "wavescribe.db")
+        assert said.value.code == "no_disk"
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(home.HomeError, match="can't be reached: its disk may not be plugged"):
+            home.enter(volumes / "Ext")
+    finally:
+        volumes.chmod(0o755)
+
+
+class InTheWay:
+    """The store's connection, but the statement that has ``part`` in it fails, as something
+    in the way of it would."""
+
+    def __init__(self, db: sqlite3.Connection, part: str) -> None:
+        self.db, self.part = db, part
+
+    @property
+    def in_transaction(self) -> bool:
+        return self.db.in_transaction
+
+    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+        if self.part in sql:
+            raise sqlite3.OperationalError(f"something in the way of {self.part}")
+        return self.db.execute(sql, *args)
+
+
+def test_an_upgrade_that_fails_halfway_leaves_the_store_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "w.db"
+    Store(path).close()
+    old = sqlite3.connect(path)  # a schema-15 store
+    old.execute("ALTER TABLE alerts DROP COLUMN place")
+    old.execute("PRAGMA user_version = 15")
+    old.commit()
+    old.close()
+    real = store_module._upgrade
+    in_the_way = "ADD COLUMN place "
+    monkeypatch.setattr(store_module, "_upgrade", lambda db, v: real(InTheWay(db, in_the_way), v))
+    with pytest.raises(UpgradeFailed, match="so the version that used it before still opens it"):
+        Store(path)
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+    assert "place" not in columns(db, "alerts")
+    db.close()
+    monkeypatch.undo()  # out of the way: the next start brings it up to date
+    Store(path).close()
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    assert "place" in columns(db, "alerts")
+
+
+def test_a_step_that_fails_is_undone_with_the_steps_before_it(tmp_path: Path) -> None:
+    path = tmp_path / "w.db"
+    Store(path).close()
+    db = sqlite3.connect(path, isolation_level=None)
+    db.execute("ALTER TABLE alerts DROP COLUMN place")
+    db.execute("DROP INDEX segments_class")
+    with pytest.raises(sqlite3.OperationalError, match="in the way of secure-delete"):
+        store_module._upgrade(InTheWay(db, "secure-delete"), 15)  # type: ignore[arg-type]  # last
+    assert not db.in_transaction  # the column and the index the steps before it made: undone
+    assert "place" not in columns(db, "alerts")
+    assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'segments_class'").fetchone()
+    store_module._upgrade(db, 15)
+    assert "place" in columns(db, "alerts")
+    assert db.execute("SELECT 1 FROM sqlite_master WHERE name = 'segments_class'").fetchone()
+
+
+def test_a_store_file_that_isnt_a_database_is_said_plainly_and_left_as_it_is(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "w.db"
+    path.write_bytes(b"not what it was " * 512)
+    with pytest.raises(StoreDamaged, match=r"can't be read: the file is damaged\. Nothing in it"):
+        Store(path)
+    assert path.read_bytes() == b"not what it was " * 512
+
+
+@pytest.mark.parametrize("version", [1, 3])
+def test_a_store_an_interrupted_upgrade_left_behind_comes_up_to_date(
+    tmp_path: Path, version: int
+) -> None:
+    path = tmp_path / "w.db"
+    Store(path).close()
+    old = sqlite3.connect(path)  # its columns added, its version not yet noted
+    old.execute(f"PRAGMA user_version = {version}")
+    old.commit()
+    old.close()
+    Store(path).close()  # before: "duplicate column name", at every start
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
+def test_a_full_disk_at_start_doesnt_stop_the_store_opening() -> None:
+    class Full:
+        def execute(self, sql: str, *args: object) -> Full:
+            if sql.startswith("INSERT"):
+                raise sqlite3.OperationalError("database or disk is full")
+            return self
+
+        def fetchone(self) -> None:
+            return None
+
+    _note_written_by(Full())  # type: ignore[arg-type]  # not noted; the first write says why
+
+
+class Unplugged:
+    """The store's connection once its disk is unplugged: every write fails as SQLite's does."""
+
+    def __init__(self, db: sqlite3.Connection) -> None:
+        self.db = db
+
+    @property
+    def in_transaction(self) -> bool:
+        return self.db.in_transaction
+
+    def execute(self, sql: str, *args: object) -> sqlite3.Cursor:
+        if sql.split(None, 1)[0].upper() in ("INSERT", "UPDATE", "DELETE", "REPLACE"):
+            raise sqlite3.OperationalError("disk I/O error")
+        return self.db.execute(sql, *args)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.db, name)
+
+
+def test_a_disk_unplugged_while_it_runs_keeps_nothing_new_and_says_to_plug_it_back_in(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = Store(tmp_path / "w.db")
+    real = store._db
+    try:
+        store._db = Unplugged(real)  # type: ignore[assignment]
+        store._free = lambda: 10 * 1024**3  # type: ignore[method-assign]  # room isn't the cure
+        with caplog.at_level(logging.INFO, logger="wavescribe.store"):
+            for _ in range(3):
+                assert store.add_transcript(result("a", "sem disco", time.time())) is None
+            gone = store.cant_keep()
+            assert gone is not None and gone["what"] == "words" and gone["said"] == GONE_SAID
+            said = [r for r in caplog.records if r.getMessage() == "cant_keep"]
+            assert [r.fields["said"] for r in said] == [GONE_SAID]  # type: ignore[attr-defined]
+            assert not any(r.exc_info for r in caplog.records)
+        store._db = real  # plugged in and started again: the first write that works ends it
+        assert store.add_transcript(result("a", "de volta", time.time())) is not None
+        assert store.cant_keep() is None
+    finally:
+        store._db = real
+        store.close()
+
+
+@requires_ffmpeg
+def test_sound_that_cant_be_archived_is_said_once_not_at_each_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = tmp_path / "audio"
+    root.write_text("in the way")  # its folder can't be made, as on a disk that is gone
+    store = Store(tmp_path / "w.db", archive=AudioArchive(root))
+    try:
+        with caplog.at_level(logging.INFO, logger="wavescribe.store"):
+            for i in range(3):
+                store.add_transcript(result("a", f"sem som {i}", time.time() - 9 + i))
+            deadline = time.time() + 30
+            while "could not archive audio" not in caplog.text and time.time() < deadline:
+                time.sleep(0.05)
+            root.unlink()  # back: the next one is kept, after the three before it (in order)
+            kept = store.add_transcript(result("a", "com som", time.time() - 1))
+            while store.audio_file(kept) is None and time.time() < deadline:
+                time.sleep(0.05)
+        assert store.audio_file(kept) is not None
+        said = [r for r in caplog.records if "could not archive audio" in r.getMessage()]
+        assert len(said) == 1
+    finally:
+        store.close()
+
+
+class GoneStream:
+    def write(self, text: str) -> int:
+        raise OSError(errno.EIO, "Input/output error")
+
+    def flush(self) -> None:
+        pass
+
+
+def test_a_log_file_that_cant_be_written_says_so_once_not_a_traceback_a_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    handler = _FileHandler(tmp_path / "w.jsonl")
+    real = handler.stream
+    line = logging.LogRecord("wavescribe", logging.INFO, __file__, 1, "said", None, None)
+    try:
+        handler.stream = GoneStream()  # type: ignore[assignment]
+        for _ in range(3):
+            handler.emit(line)
+        assert capsys.readouterr().err == LOG_FILE_FAILED + "\n"
+        handler.stream = real
+        handler.emit(line)  # a line went in
+        handler.stream = GoneStream()  # type: ignore[assignment]
+        handler.emit(line)
+        assert capsys.readouterr().err == LOG_FILE_FAILED + "\n"  # said again
+    finally:
+        handler.stream = real
+        handler.close()
+    assert (tmp_path / "w.jsonl").read_text().count("said") == 1
+
+
+# -- models on disk ------------------------------------------------------------------------
+
+
+def weights(n: int) -> bytes:
+    """Safetensors bytes: the header's length, the header, then ``n`` bytes of one tensor."""
+    header = json.dumps({"w": {"dtype": "U8", "shape": [n], "data_offsets": [0, n]}}).encode()
+    return len(header).to_bytes(8, "little") + header + b"\0" * n
+
+
+SPEECH = ModelEntry("speech", "asr", "fake", "hf:org/speech", "u", "MIT",
+                    "https://licence.example", "default", False, ("*",), "",
+                    revision=REV)  # fmt: skip
+
+
+@pytest.fixture
+def models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModelRegistry, Path]:
+    home_dir = tmp_path / "home"
+    home_dir.mkdir()
+    monkeypatch.setenv("HOME", str(home_dir))
+    for name in ("HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    cache = home_dir / ".cache" / "huggingface" / "hub"
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(cache))
+    assert modelfetch.hub_cache() == cache  # the temporary cache, never the real one
+    registry = ModelRegistry([SPEECH], {"asr": ["speech"]}, models_dir=tmp_path / "models",
+                             licenses=Licenses(tmp_path / "accepted.json"))  # fmt: skip
+    put(cache, "org/speech", REV, "config.json", b'{"model": "speech"}', ref="main")
+    put(cache, "org/speech", REV, "tokenizer.json", b'{"t": 1}')
+    put(cache, "org/speech", REV, "model.safetensors", weights(4096))
+    snapshot = registry.local_path(SPEECH)
+    assert snapshot is not None and snapshot.name == REV
+    modelfiles.write_record(snapshot, None, registry.models_dir / "speech" / modelfiles.RECORD)
+    return registry, snapshot
+
+
+def test_a_model_missing_a_file_since_its_download_isnt_installed_and_says_so(
+    models: tuple[ModelRegistry, Path],
+) -> None:
+    registry, snapshot = models
+    (snapshot / "tokenizer.json").unlink()
+    assert registry.local_path(SPEECH) is None
+    with pytest.raises(ModelError, match=r"speech isn't whole on disk \(tokenizer\.json is "
+                       r"missing\); download it again: .*models fetch speech"):  # fmt: skip
+        registry.installed("speech")
+
+
+def test_weights_cut_short_or_gone_from_the_cache_arent_taken_as_a_model(
+    models: tuple[ModelRegistry, Path],
+) -> None:
+    registry, snapshot = models
+    blob = (snapshot / "model.safetensors").resolve()
+    with blob.open("r+b") as f:
+        f.truncate(blob.stat().st_size - 100)
+    modelfiles._checked.clear()
+    assert registry.local_path(SPEECH) is None
+    assert registry.damaged["speech"] == "model.safetensors isn't whole"  # by the record
+    blob.unlink()  # the cache moved or partly deleted while it ran
+    assert registry.local_path(SPEECH) is None
+    assert registry.damaged["speech"] == "model.safetensors is gone from the download folder"
+
+
+def test_weights_cut_short_are_checked_without_a_record_too(
+    models: tuple[ModelRegistry, Path],
+) -> None:
+    registry, snapshot = models
+    (registry.models_dir / "speech" / modelfiles.RECORD).unlink()  # from before records
+    blob = (snapshot / "model.safetensors").resolve()
+    blob.write_bytes(weights(4096)[:-1])
+    assert registry.local_path(SPEECH) is None
+    assert registry.damaged["speech"] == "model.safetensors is cut short"
+
+
+def test_only_the_pinned_revision_counts(models: tuple[ModelRegistry, Path], tmp_path) -> None:
+    registry, snapshot = models
+    snapshot.rename(snapshot.with_name(OTHER_REV))  # another revision than models.toml pins
+    assert registry.local_path(SPEECH) is None
+    assert "speech" not in registry.damaged  # simply not installed: "download"
+
+
+def test_a_download_fetches_damaged_files_again_rather_than_taking_them_as_done(
+    models: tuple[ModelRegistry, Path],
+) -> None:
+    registry, snapshot = models
+    record = registry.models_dir / "speech" / modelfiles.RECORD
+    blob = (snapshot / "model.safetensors").resolve()
+    blob.write_bytes(weights(4096)[:-1])
+    config_blob = (snapshot / "config.json").resolve()
+    config_blob.unlink()
+    dropped = modelfiles.drop_damaged(snapshot, None, record)
+    assert sorted(dropped) == ["config.json", "model.safetensors"]
+    assert not blob.exists() and not os.path.lexists(snapshot / "model.safetensors")
+    assert (snapshot / "tokenizer.json").exists()  # what was whole stays
+    # Big files: a blob of another size than the repository says is fetched again.
+    other = snapshot.parent.parent / "blobs" / ("f" * 64)
+    other.write_bytes(b"x" * 10)
+    assert not _whole(other, 11) and not other.exists()
+    other.write_bytes(b"x" * 11)
+    assert _whole(other, 11)
+
+
+def test_only_the_files_it_downloads_count(models: tuple[ModelRegistry, Path]) -> None:
+    registry, snapshot = models
+    record = registry.models_dir / "speech" / modelfiles.RECORD
+    (snapshot / "theirs.bin").symlink_to("../../blobs/" + "0" * 64)  # another program's, gone
+    assert modelfiles.damage(snapshot, ("config.json", "*.safetensors"), record) is None
+    assert modelfiles.drop_damaged(snapshot, ("config.json", "*.safetensors"), record) == []
+    said = modelfiles.damage(snapshot, None, record)  # all of them: theirs counts too
+    assert said == "theirs.bin is gone from the download folder"
+    whole = dataclasses.replace(SPEECH, files=("config.json", "model.safetensors"))
+    assert registry.local_path(whole) == snapshot
+
+
+def test_bytes_other_repositories_share_stay_when_a_damaged_file_goes(
+    models: tuple[ModelRegistry, Path], tmp_path: Path
+) -> None:
+    link = put(modelfetch.hub_cache(), "org/shared", REV, "model.safetensors", weights(2048),
+               shared=True)  # fmt: skip
+    blob = link.parent / os.readlink(link)  # the repository's blob: a link into the shared store
+    payload = blob.resolve()
+    assert blob.is_symlink() and payload.exists()
+    record = tmp_path / "files.json"
+    modelfiles.write_record(link.parent, None, record)
+    payload.chmod(0o644)  # the shared store keeps its bytes read-only: damaged all the same
+    with payload.open("r+b") as f:
+        f.truncate(100)
+    assert modelfiles.drop_damaged(link.parent, None, record) == ["model.safetensors"]
+    assert not os.path.lexists(link) and not os.path.lexists(blob)
+    assert payload.exists()  # another repository's to judge
+
+
+def test_models_list_says_which_isnt_whole_and_how_to_download_it_again(
+    models: tuple[ModelRegistry, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    registry, snapshot = models
+    (snapshot / "tokenizer.json").unlink()
+    monkeypatch.setattr(ModelRegistry, "load", classmethod(lambda cls, *a, **k: registry))
+    monkeypatch.chdir(tmp_path)
+    assert main(["models", "list"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "not whole" in out[1]
+    assert out[-1] == (
+        "speech isn't whole on disk (tokenizer.json is missing); download it again: "
+        f"{typed('models fetch speech')}"
+    )
+    assert main(["models", "list", "--json"]) == 0
+    row = json.loads(capsys.readouterr().out)
+    assert row["installed"] is False and row["damaged"] == "tokenizer.json is missing"
+
+
+def test_npz_weights_cut_short_are_found_without_a_record(tmp_path: Path) -> None:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("w.npy", b"\0" * 4096)
+    whole = tmp_path / "weights.npz"
+    whole.write_bytes(buf.getvalue())
+    assert not modelfiles.cut_short(whole)
+    short = tmp_path / "short" / "weights.npz"
+    short.parent.mkdir()
+    short.write_bytes(buf.getvalue()[:-30])
+    assert modelfiles.cut_short(short)
+    assert modelfiles.damage(short.parent, None, None) == "weights.npz is cut short"

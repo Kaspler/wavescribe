@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Still pictures of a stretch of the dial, cut from the scans the catalogue keeps
-(``data/radio/scans/``). The page shows one where no receiver is tuned live, with its age, so a
-band on the dial is never blank; nothing here opens a receiver.
+(``data/radio/scans/``, and whole in memory those of this run whose file leaves private radio
+out). The page shows one where no receiver is tuned live, with its age, so a band on the dial
+is never blank; nothing here opens a receiver.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -37,16 +39,21 @@ def crop(scan: dict[str, Any], lo_mhz: float, hi_mhz: float) -> dict[str, Any] |
     }  # fmt: skip
 
 
-def still(scans: Path, lo_mhz: float, hi_mhz: float) -> dict[str, Any] | None:
+def still(scans: Path, lo_mhz: float, hi_mhz: float,
+          held: Iterable[tuple[str, dict[str, Any]]] = ()) -> dict[str, Any] | None:  # fmt: skip
     """The newest saved scan that shows the stretch in enough detail, cut to it; failing that,
-    the one that shows it in the most detail; None when no scan reached it."""
+    the one that shows it in the most detail; None when no scan reached it. ``held``: scans by
+    file name held whole in memory (``Catalog.recent_scans``), taken over the file of the same
+    name."""
     if not hi_mhz > lo_mhz:
         raise ValueError("lo and hi: a stretch of the dial, lowest first, in MHz")
     best: dict[str, Any] | None = None
-    files = sorted(scans.glob("*.json"), reverse=True) if scans.is_dir() else []
-    for path in files:  # newest first: a scan's file name starts with its time
+    whole = dict(held)
+    files = {p.name: p for p in scans.glob("*.json")} if scans.is_dir() else {}
+    for name in sorted({*files, *whole}, reverse=True):  # newest first: a name starts with its time
         try:
-            cut = crop(json.loads(path.read_text("utf-8")), lo_mhz, hi_mhz)
+            scan = whole[name] if name in whole else json.loads(files[name].read_text("utf-8"))
+            cut = crop(scan, lo_mhz, hi_mhz)
         except (OSError, ValueError, TypeError, AttributeError):
             continue  # a scan being written, or one from an older version
         if cut is None:

@@ -282,6 +282,7 @@ class Run:
         self.digester = Digester(
             self.store,
             lambda: STATIONS,
+            home=lambda: "en",
             clock=lambda: NOW,
             timer=lambda: self.w.t,
             poll_s=0.001,
@@ -513,7 +514,7 @@ def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -
     store.window = lambda **kw: reads.append(threading.current_thread().name) or window(**kw)
     d = Digester(
         store, lambda: STATIONS, lambda call, given_up: held.append(call) or True,
-        clock=lambda: NOW, poll_s=0.001,
+        home=lambda: "en", clock=lambda: NOW, poll_s=0.001,
     )  # fmt: skip
     answers: dict[str, object] = {}
 

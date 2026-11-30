@@ -9,6 +9,7 @@ import random
 
 import pytest
 
+from wavescribe.radio.bandplan import TUNERS
 from wavescribe.radio.cover import (
     BUSY,
     COMPETE,
@@ -114,6 +115,21 @@ def test_reasons_for_what_isnt_placed(item: Kept, reason: str) -> None:
 def test_just_above_the_tuners_top_is_heard_from_its_top() -> None:
     (p,) = cover([nfm("top", 1766.9)], FREE).placements
     assert p.centre_hz <= 1_766_000_000 and covers(rx("x", p.centre_hz / MHZ), nfm("t", 1766.9))
+
+
+def test_a_tuner_with_a_gap_is_never_placed_in_it() -> None:
+    """The E4000 tunes 52 to 1100 MHz and 1250 to 2200 MHz: a centre between can't be set."""
+    gap = TUNERS["E4000"].ranges
+    edge = nfm("edge", 1100.6)  # its usual centre (a little below it) is in the gap
+    c = window_for([edge], rx("c", 1000.0, tunes=gap))
+    assert c is not None and c <= 1_100_000_000 and covers(rx("c", c / MHZ), edge)
+    assert window_for([nfm("deep", 1175.0)], rx("c", 1000.0, tunes=gap)) is None
+    assert cover([nfm("deep", 1175.0)], [rx("c", 1000.0, tunes=gap)]).unplaced == {
+        "deep": OUT_OF_RANGE
+    }
+    (p,) = cover([nfm("high", 1300.0)], [rx("c", 1000.0, tunes=gap)]).placements
+    assert p.centre_hz >= 1_250_000_000  # above the gap, where it tunes again
+    assert covers(rx("c", p.centre_hz / MHZ), nfm("high", 1300.0))
 
 
 def test_a_narrow_channel_goes_a_little_above_the_centre_clear_of_its_spike() -> None:

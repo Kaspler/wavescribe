@@ -18,14 +18,17 @@ import contextlib
 import logging
 import os
 import queue
+import re
 import select
 import shutil
+import signal
 import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
-from typing import IO
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from typing import IO, TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -36,7 +39,11 @@ from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 from wavescribe.log import event
 from wavescribe.radio.words import receiver_name
+from wavescribe.ready import mac_app, tool_missing
 from wavescribe.sources import SourceHealth
+
+if TYPE_CHECKING:
+    from wavescribe.radio.bandplan import Tuner
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +52,166 @@ SPECTRUM_BINS = 512  # what the page draws
 SPECTRUM_FFT = 2048
 SPECTRUM_EVERY_S = 0.4
 LOAD_SMOOTHING = 0.2  # of each block's share in ``RtlSdrDevice.load``
+STALL_S = 5.0  # a dongle that sends nothing this long is restarted
+# A dongle that can't run, or stalls, is tried again at most this far apart: calm, and back soon
+# after it is plugged in again or let go.
+TROUBLE_RETRY_S = 10.0
+STILL_S = 3600.0  # while a dongle's trouble lasts, the log says it again this often
+
+# What keeps a dongle from sending samples (``RtlSdrDevice.trouble``).
+UNPLUGGED = "unplugged"  # rtl_sdr doesn't find it
+BUSY = "busy"  # another program has it open
+STALLED = "stalled"  # it was open and sent nothing for STALL_S: its pipe is restarted
+FAILED = "failed"  # rtl_sdr ended without samples, for another reason
+CANT_RUN = (UNPLUGGED, BUSY, FAILED)  # troubles its stations can't run through
+
+_listeners: list[Callable[[RtlSdrDevice], None]] = []
+_level_listeners: list[Callable[[RtlSdrDevice, float], None]] = []
+# Each dongle's trouble that keeps it from running (CANT_RUN), by serial, since when: kept when
+# its device is let go (``forget_device``) and cleared only when samples come, so a receiver
+# that can't run never reads as free until a try has worked (``trouble_of``).
+_troubles: dict[str, tuple[str, float]] = {}
+_troubles_lock = threading.Lock()
+# The dongles that have sent samples since the start, by serial (``has_sent``).
+_sent: set[str] = set()
+# The dongles the person set aside for another program, by serial (``set_aside``): never
+# opened, by rtl_sdr or a scan's rtl tools, while they are.
+_aside: frozenset[str] = frozenset()
+
+
+def set_aside(serials: Iterable[str]) -> None:
+    """The dongles set aside now (radio/keeper.py, ``Keeper.set_aside``): none is opened from
+    here, and a device of one doesn't start rtl_sdr again. One still running isn't ended: the
+    keeper stops what runs there, and the caller waits for it to let go (``admin.set_aside``;
+    ``RtlSdrDevice.halt`` only as a last resort)."""
+    global _aside
+    _aside = frozenset(serials)
+
+
+def clear_trouble(serial: str) -> None:
+    """Forget what last kept a dongle from sending samples (``trouble_of``), as when it is
+    taken back from another program: what happened while it was let go says nothing of now,
+    and the next try says how it is."""
+    with _troubles_lock:
+        _troubles.pop(serial, None)
+        _spells.pop(serial, None)
+
+
+def is_set_aside(serial: str) -> bool:
+    return serial in _aside
+
+
+def aside_words(name: str) -> str:
+    """Why a receiver set aside isn't opened, in a sentence."""
+    return f"Receiver {name} is set aside: Wavescribe isn't using it."
+
+
+@dataclass
+class _Spell:
+    """A dongle's spell of trouble as the log tells it (by serial, whichever device tries it):
+    said when it starts, changes and ends (``receiver_trouble``, ``receiver_back``), and once
+    every ``STILL_S`` while it lasts (``receiver_still``), never at each try."""
+
+    trouble: str
+    since: float  # wall clock
+    told: float  # monotonic: when the log last said it
+    tries: int = 0  # rtl_sdr runs that gave nothing since it began
+    looks: int = 0  # times the USB registry said it still can't run (nothing opened)
+
+
+_spells: dict[str, _Spell] = {}  # under _troubles_lock, as is:
+_said_last: dict[str, frozenset[str]] = {}  # each dongle's last run's words on stderr
+
+
+def trouble_of(serial: str) -> str | None:
+    """What keeps a dongle from sending samples now: its device's trouble, else the one it
+    last had that no try has cleared yet (a device let go keeps it). None: it works, or
+    nothing has tried it."""
+    with _devices_lock:
+        device = _devices.get(serial)
+    if device is not None and device.trouble is not None:
+        return device.trouble
+    with _troubles_lock:
+        known = _troubles.get(serial)
+    return known[0] if known else None
+
+
+def has_sent(serial: str) -> bool:
+    """Whether the dongle has sent samples since the start: with no trouble now
+    (``trouble_of``), it runs; a USB-registry reading alone never says so."""
+    with _troubles_lock:
+        return serial in _sent
+
+
+def note_trouble(serial: str, trouble: str, device: str | None = None) -> None:
+    """Note why a dongle can't run, learnt without opening it (macOS's USB registry: it is
+    gone, or another program holds it). Never clears one: only samples do. Said when it is new
+    or another than before; the same again is counted, and said once every ``STILL_S``."""
+    if trouble not in CANT_RUN:
+        raise ValueError(trouble)
+    with _troubles_lock:
+        known = _troubles.get(serial)
+        if known is None or known[0] != trouble:
+            _troubles[serial] = (trouble, time.monotonic())
+        spell = was = _spells.get(serial)
+        same = spell is not None and spell.trouble == trouble
+        if not same:
+            spell = _spells[serial] = _Spell(trouble, time.time(), time.monotonic())
+        spell.looks += 1
+    if same:
+        _still(serial, device)
+        return
+    before = was.trouble if was is not None else known[0] if known else None
+    event(log, "receiver_trouble", level=logging.INFO, **_named(serial, device),
+          trouble=trouble, was=before, seen="usb")  # fmt: skip
+
+
+def _named(serial: str, device: str | None) -> dict[str, str]:
+    """How a log line names a dongle: by its receiver's id where it is known (the log shows
+    no serial then), else by its serial (which it shows masked)."""
+    return {"serial": serial} if device is None else {"device": device, "serial": serial}
+
+
+def _still(serial: str, device: str | None) -> None:
+    """A dongle whose trouble lasts was looked at again: the log says so once every
+    ``STILL_S`` (``receiver_still``: how many tries and looks since when), not at each one."""
+    now = time.monotonic()
+    with _troubles_lock:
+        spell = _spells.get(serial)
+        if spell is None or now - spell.told < STILL_S:
+            return
+        spell.told = now
+        said = {"trouble": spell.trouble, "tries": spell.tries, "looks": spell.looks,
+                "since": round(spell.since, 3)}  # fmt: skip
+    event(log, "receiver_still", **_named(serial, device), **said)
+
+
+def _counted(serial: str, device: str | None, *, tried: bool) -> None:
+    """One more try (an rtl_sdr run that gave nothing) or look (the registry said it still
+    can't run) in a dongle's spell of trouble."""
+    with _troubles_lock:
+        spell = _spells.get(serial)
+        if spell is not None:
+            if tried:
+                spell.tries += 1
+            else:
+                spell.looks += 1
+    _still(serial, device)
+
+
+def on_level(callback: Callable[[RtlSdrDevice, float], None]) -> Callable[[], None]:
+    """Call ``callback(device, clipped_max)`` at the end of each of a dongle's level periods
+    (``LEVEL_LOG_S``), with the largest share of its samples clipped in it, on its own thread:
+    it must return at once. Returns the way to stop."""
+    _level_listeners.append(callback)
+    return lambda: _level_listeners.remove(callback) if callback in _level_listeners else None
+
+
+def on_trouble(callback: Callable[[RtlSdrDevice], None]) -> Callable[[], None]:
+    """Call ``callback(device)`` whenever a dongle's ``trouble`` changes (on its own thread:
+    it must return at once). Returns the way to stop."""
+    _listeners.append(callback)
+    return lambda: _listeners.remove(callback) if callback in _listeners else None
 
 
 class RtlSdrDevice:
@@ -56,7 +223,7 @@ class RtlSdrDevice:
         *,
         command: str = "rtl_sdr",
         chunk_seconds: float = 0.256,
-        stall_timeout: float = 5.0,
+        stall_timeout: float | None = None,
         backoff_initial: float = 1.0,
         backoff_max: float = 30.0,
         clock: Callable[[], float] = time.time,
@@ -74,12 +241,15 @@ class RtlSdrDevice:
         # Whole 16 kHz output samples per block, so every station's audio comes out in step.
         per_out = config.sample_rate // SAMPLE_RATE
         self._chunk_bytes = 2 * per_out * max(1, round(chunk_seconds * SAMPLE_RATE))
-        self._stall_timeout = stall_timeout
+        self._stall_timeout = STALL_S if stall_timeout is None else stall_timeout
         self._backoff_initial = backoff_initial
         self._backoff_max = backoff_max
         self._clock = clock
         self._lock = threading.Lock()
         self._channels: list[SdrChannelSource] = []
+        # Fed after the channels, but never what keeps the dongle on (``watch``).
+        self._watchers: list[Any] = []
+        self.session: Any = None  # the receiver's session (radio/receiver.py), if it has one
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._proc: subprocess.Popen[bytes] | None = None
@@ -93,6 +263,11 @@ class RtlSdrDevice:
         # smoothed: near 1, the thread is falling behind the dongle.
         self.load = 0.0
         self._moving = False  # rtl_sdr was stopped to start again elsewhere: no reconnect
+        # Why it sends no samples now (UNPLUGGED, BUSY, STALLED, FAILED), since when; None
+        # while samples come. Said once when it starts and once when it ends, not at each try.
+        self.trouble: str | None = None
+        self.trouble_since: float | None = None
+        self._cleared = False  # samples have come since it was made (a kept trouble is over)
         # The spectrum is computed only while someone looks at it (the receivers panel asks
         # again every half second), so a dongle nobody watches costs nothing extra.
         self.spectrum_wanted_until = 0.0
@@ -137,6 +312,41 @@ class RtlSdrDevice:
         if proc is not None and proc.poll() is None:
             proc.kill()
 
+    def watch(self, watcher: Any) -> None:
+        """Feed ``watcher`` (``_feed`` and ``_disconnected``, as a channel has them) while the
+        dongle runs for its channels: it doesn't start the dongle, nor keep it on."""
+        with self._lock:
+            if watcher not in self._watchers:
+                self._watchers.append(watcher)
+
+    def unwatch(self, watcher: Any) -> None:
+        with self._lock:
+            if watcher in self._watchers:
+                self._watchers.remove(watcher)
+
+    @property
+    def in_use(self) -> bool:
+        """Whether anything keeps the dongle on (a station, the hand tuner, a monitor)."""
+        with self._lock:
+            return bool(self._channels) and not self._stop.is_set()
+
+    def halt(self) -> None:
+        """End rtl_sdr now, whatever keeps the dongle on: set aside (``set_aside``), it isn't
+        started again until it is taken back. A last resort, for what still holds it once
+        everything here was stopped (``admin.set_aside``)."""
+        with self._lock:
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+
+    def wait_closed(self, timeout: float) -> bool:
+        """Once nothing keeps it on: wait for rtl_sdr to have let the dongle go."""
+        with self._lock:
+            thread = self._thread if self._stop.is_set() else None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+        return thread is None or not thread.is_alive()
+
     def move(self, config: SdrDevice) -> None:
         """Tune the dongle to another place or gain without letting it go: rtl_sdr starts again
         at once with ``config``, with no wait and no reconnect counted. The channels on it go
@@ -154,17 +364,23 @@ class RtlSdrDevice:
     def _loop(self, stop: threading.Event) -> None:
         failures = 0  # consecutive runs that ended without data
         while not stop.is_set():
-            if self._run_once(stop):
+            # Not started: looked at again calmly; one set aside isn't started at all.
+            if is_set_aside(self.config.serial) or self._still_cant_run():
+                if stop.wait(TROUBLE_RETRY_S):
+                    break
+                continue
+            got = self._run_once(stop)
+            if got:
                 failures = 0
             self.connected = False
             if self._moving and not stop.is_set():
                 self._moving = False
-                for ch in self._snapshot():
+                for ch in self._fed():
                     ch._disconnected(self.reconnects)  # a gap: the audio after it starts afresh
                 continue
             if not stop.is_set():  # counted before the channels hear of it: a first drop is one
                 self.reconnects += 1
-            for ch in self._snapshot():
+            for ch in self._fed():
                 ch._disconnected(self.reconnects)
             if stop.is_set():
                 break
@@ -175,12 +391,18 @@ class RtlSdrDevice:
                 for ch in self._snapshot():  # their iterators end: their stations stop
                     ch.close()
                 break
+            if not got:  # counted, and said once an hour while the trouble lasts
+                _counted(self.config.serial, self.config.id, tried=True)
             delay = min(self._backoff_max, self._backoff_initial * 2 ** min(failures, 16))
+            if self.trouble is not None:  # stalled too: tried calmly, never minutes apart
+                delay = min(delay, TROUBLE_RETRY_S)
             failures += 1
             event(
                 log,
                 "source_reconnect",
-                level=self._trouble_level,
+                # A drop of a run that sent samples is said; the tries of a spell of trouble
+                # only to a debug log (``receiver_trouble`` said why, once).
+                level=self._trouble_level if got else logging.DEBUG,
                 device=self.config.id,
                 serial=self.config.serial,
                 delay_s=delay,
@@ -189,24 +411,60 @@ class RtlSdrDevice:
             if stop.wait(delay):
                 break
 
+    def _still_cant_run(self) -> bool:
+        """Before a dongle that can't run is started again (whatever keeps it on: a station
+        waiting for it, a view): whether macOS's USB registry plainly says it still can't, read
+        without opening anything (radio/holders.py: no USB device has its serial, or another
+        program holds it). Then rtl_sdr isn't started: the look is counted, a new verdict said
+        (``_set_trouble``). Where the registry can't be read or can't tell, it is started."""
+        serial = self.config.serial
+        if self._command_line or trouble_of(serial) not in CANT_RUN:
+            return False
+        from wavescribe.radio import holders
+
+        said = holders.plainly(serial, holders.on_usb())
+        if said is None:
+            return False
+        self._set_trouble(said, seen="usb")
+        _counted(serial, self.config.id, tried=False)
+        return True
+
     def _snapshot(self) -> list[SdrChannelSource]:
         with self._lock:
             return list(self._channels)
 
+    def _fed(self) -> list[Any]:
+        """The channels, then the watchers."""
+        with self._lock:
+            return [*self._channels, *self._watchers]
+
     def _run_once(self, stop: threading.Event) -> bool:
         """One rtl_sdr lifetime: spawn, read until EOF/stall/stop, then reap. True if data came."""
+        from wavescribe import terms
+        from wavescribe.radio import holders
+
+        # The last guard: no receiver opens before the terms of use were ever
+        # accepted (what an older version covered carries on; terms.py).
+        refusal = terms.terms_needed("receiver", carrying_on=True)
+        if refusal is not None:
+            event(log, "source_error", level=logging.ERROR, device=self.config.id,
+                  serial=self.config.serial, error=str(refusal), code="terms")  # fmt: skip
+            return False
         with self._lock:
             command = self.command()
             self._moving = False
         try:
-            proc = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+            proc = holders.own(
+                subprocess.Popen(
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
             )
         except OSError as e:
-            event(log, "source_error", level=logging.ERROR, serial=self.config.serial, error=str(e))
+            event(log, "source_error", level=logging.ERROR, device=self.config.id,
+                  serial=self.config.serial, error=str(e))  # fmt: skip
             return False
         with self._lock:
             self._proc = proc
@@ -215,23 +473,22 @@ class RtlSdrDevice:
                 proc.kill()
         assert proc.stdout is not None and proc.stderr is not None
         self.said.clear()
+        serial = self.config.serial
+        # A trouble said already (by this device, or before it was let go): its words again
+        # only to a debug log. Through a spell of trouble, what a try says that the last run
+        # said too is only counted: a debug line.
+        level = logging.DEBUG if trouble_of(serial) in CANT_RUN else self._trouble_level
+        with _troubles_lock:
+            troubled = self.trouble is not None or serial in _spells
+            before = _said_last.get(serial, frozenset()) if troubled else frozenset()
         drain = threading.Thread(
             target=_drain_stderr,
-            args=(proc.stderr, self.config, self.said, self._trouble_level),
+            args=(proc.stderr, self.config, self.said, level, before),
             daemon=True,
             name=f"rtl_sdr-stderr-{self.config.id}",
         )
         drain.start()
-        event(
-            log,
-            "source_connect",
-            device=self.config.id,
-            serial=self.config.serial,
-            center_mhz=self.config.center_hz / 1e6,
-            gain_db=self.config.gain_db,
-            ppm=self.config.ppm,
-            pid=proc.pid,
-        )
+        started = time.monotonic()
         fd = proc.stdout.fileno()
         block_s = self._chunk_bytes / 2 / self.config.sample_rate
         buf = bytearray()
@@ -254,18 +511,26 @@ class RtlSdrDevice:
                     clipped = float(np.count_nonzero((raw == 0) | (raw == 255))) / len(raw)
                     self.clipped = clipped
                     clipped_max = max(clipped_max, clipped)
+                    if not got:  # said once samples come: a try that gives none isn't
+                        event(log, "source_connect", device=self.config.id, serial=serial,
+                              center_mhz=self.config.center_hz / 1e6,
+                              gain_db=self.config.gain_db, ppm=self.config.ppm, pid=proc.pid,
+                              after_ms=round((time.monotonic() - started) * 1000))  # fmt: skip
                     self.connected, got = True, True
+                    if self.trouble is not None or not self._cleared:
+                        self._set_trouble(None)
                     iq = iq_from_u8(raw)
                     now = self._clock()
                     if self.heard_at is None:
                         self.heard_at = now
                     began = time.perf_counter()
-                    for ch in self._snapshot():
+                    for ch in self._fed():
                         try:
                             ch._feed(iq, now, first)
                         except Exception:  # one broken channel must not silence the others
                             log.exception("receiver %s: a channel failed; it is detached",
                                           receiver_name(self.config.id))  # fmt: skip
+                            self.unwatch(ch)
                             self.detach(ch)  # type: ignore[arg-type]
                             with contextlib.suppress(Exception):
                                 ch.close()
@@ -290,18 +555,74 @@ class RtlSdrDevice:
             proc.wait()
             proc.stdout.close()
             drain.join(2)  # all it said, for ``said``
+            with _troubles_lock:  # what the next try says alike is only counted
+                _said_last[serial] = frozenset(self.said)
             with self._lock:
                 if self._proc is proc:
                     self._proc = None
+            if reason == "stall":
+                self._set_trouble(STALLED)
+            elif reason == "eof" and not got:
+                said = "\n".join(self.said)
+                self._set_trouble(BUSY if claimed(said) else UNPLUGGED if missing(said)
+                                  else FAILED)  # fmt: skip
             event(
                 log,
                 "source_disconnect",
+                # Only a run that sent samples is said to end: one that never connected, at
+                # each try of a dongle that can't run, only to a debug log.
+                level=logging.INFO if got else logging.DEBUG,
                 device=self.config.id,
-                serial=self.config.serial,
+                serial=serial,
                 reason=reason,
                 returncode=proc.returncode,
             )
         return got
+
+    def _set_trouble(self, trouble: str | None, seen: str | None = None) -> None:
+        """Note what keeps the dongle from sending samples (None: they come again), say it
+        once, and tell the listeners (``on_trouble``). ``seen="usb"``: learnt from the USB
+        registry, not from what rtl_sdr said."""
+        serial = self.config.serial
+        first = trouble is None and not self._cleared
+        if first:
+            self._cleared = True  # its first samples: a trouble kept from before ends too
+        elif trouble == self.trouble:
+            return
+        with _troubles_lock:
+            kept = _troubles.pop(serial, None) if trouble is None else None
+            if first:  # its first samples since the start (``has_sent``)
+                _sent.add(serial)
+            if trouble in CANT_RUN:
+                _troubles[serial] = (trouble, time.monotonic())
+            spell = _spells.get(serial)
+            # Said already while it was let go (the same trouble, a new try): a debug line.
+            again = spell is not None and spell.trouble == trouble
+            if trouble is None:
+                _spells.pop(serial, None)
+            elif not again:
+                _spells[serial] = _Spell(trouble, time.time(), time.monotonic())
+        was = self.trouble
+        if trouble is None:
+            was = was or (kept[0] if kept else None) or (spell.trouble if spell else None)
+            if was is None:  # its first samples, and nothing kept it from them before
+                return
+        self.trouble = trouble
+        self.trouble_since = None if trouble is None else self._clock()
+        if trouble is None:
+            tries = {"tries": spell.tries, "looks": spell.looks} if spell else {}
+            event(log, "receiver_back", device=self.config.id, serial=serial, was=was,
+                  **tries)  # fmt: skip
+        else:
+            why = {"seen": seen} if seen else {"said": " / ".join(self.said) or None}
+            event(log, "receiver_trouble",
+                  level=logging.DEBUG if again else self._trouble_level,
+                  device=self.config.id, serial=serial, trouble=trouble, **why)  # fmt: skip
+        for callback in list(_listeners):
+            try:
+                callback(self)
+            except Exception:
+                log.exception("a receiver's trouble listener failed")
 
     def _log_levels(self, clipped_max: float) -> None:
         event(
@@ -317,6 +638,11 @@ class RtlSdrDevice:
                 if ch.health.signal_db is not None
             },
         )
+        for callback in list(_level_listeners):
+            try:
+                callback(self, clipped_max)
+            except Exception:
+                log.exception("a receiver's level listener failed")
 
 
 def spectrum(iq: np.ndarray, config: SdrDevice, now: float, clipped: float) -> dict[str, object]:
@@ -390,36 +716,141 @@ def forget_device(serial: str) -> bool:
         return True
 
 
-def list_dongles(command: str = "rtl_test", timeout: float = 3.0) -> list[dict[str, str]]:
+def list_dongles(command: str = "rtl_test", timeout: float | None = None) -> list[dict[str, str]]:
     """RTL-SDR dongles on USB, from ``rtl_test``'s device list. It is asked for a dongle no
     serial can match, so it prints the list and opens none: a dongle in use is listed and left
-    alone. [] if rtl_test isn't there."""
+    alone. [] if rtl_test isn't there. One at a time: two reading every dongle on the bus at once
+    is trouble asked for. A listing that fails gives [] too, and says why to
+    ``last_listing_error`` and, once for each new reason, to the log."""
     if shutil.which(command) is None:
         return []
-    try:
-        done = subprocess.run([command, "-d", "no-such-dongle"], capture_output=True, text=True,
-                              timeout=timeout)  # fmt: skip
-        text = done.stderr + done.stdout
-    except subprocess.TimeoutExpired as e:
-        text = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else (
-            e.stderr or "")  # fmt: skip
-    return parse_dongles(text)
+    timeout = LISTING_TIMEOUT_S if timeout is None else timeout
+    with _listing:
+        late = killed = None
+        try:
+            done = subprocess.run([command, "-d", "no-such-dongle"], capture_output=True,
+                                  text=True, timeout=timeout)  # fmt: skip
+            text = done.stderr + done.stdout
+            killed = -done.returncode if done.returncode < 0 else None  # by a signal: crashed
+        except subprocess.TimeoutExpired as e:
+            late, text = timeout, _said(e.stderr) + _said(e.stdout)
+        except OSError as e:  # there, but it can't run: not executable, not for this Mac
+            text = str(e)
+        dongles = parse_dongles(text)
+        _noted(listing_failure(text, dongles, late=late, killed=killed, in_app=mac_app()))
+    return dongles
+
+
+def _said(out: str | bytes | None) -> str:
+    return out.decode(errors="replace") if isinstance(out, bytes) else out or ""
+
+
+LISTING_TIMEOUT_S = 3.0  # rtl_test lists at once: one that takes longer is stuck
+
+
+@dataclass(frozen=True)
+class ListingFailure:
+    """Why rtl_test gave no listing: a plain reason for the page (``error``), and the first
+    line of the tool's own output that says it (``detail``, "" when it said nothing)."""
+
+    error: str
+    detail: str
+
+
+_NONE_FOUND = re.compile(r"No supported devices found")
+_MISSING = re.compile(r"dyld|Library not loaded|image not found", re.I)
+_NO_USB = re.compile(r"libusb\S*:? .*(?:error|denied|access)|LIBUSB_ERROR_|usb_open error|"
+                     r"device permissions", re.I)  # fmt: skip
+_NOT_SAID = re.compile(r"^(?:Found \d+ device\(s\)|No matching devices found)")
+
+
+def listing_failure(
+    text: str,
+    dongles: list[dict[str, str]],
+    *,
+    late: float | None = None,
+    killed: int | None = None,
+    in_app: bool = False,
+) -> ListingFailure | None:
+    """Why rtl_test's output ``text`` is no listing, or None when it is one: dongles listed, or
+    its word that none is found. Asked for no dongle in particular it always exits non-zero, so
+    that says nothing; ended by signal ``killed`` (a crash) it does, unless it listed dongles
+    first. "None found" beside libusb's error is no listing (rtl_test counts the dongles it
+    could reach), nor is a count of dongles none of whose lines could be read. A library dyld
+    can't load ends it by a signal too (SIGABRT): that is said as the missing part it is."""
+    no_usb = _line(text, _NO_USB)
+    if dongles or (_NONE_FOUND.search(text) and not no_usb and killed is None):
+        return None
+    if late is not None:
+        return ListingFailure(f"the receiver listing took longer than {late:g} seconds",
+                              _line(text))  # fmt: skip
+    if missing := _line(text, _MISSING):
+        fix = "reinstall Wavescribe" if in_app else "the rtl-sdr library isn't installed properly"
+        return ListingFailure(f"a part of the radio tools is missing; {fix}", missing)
+    if killed is not None:
+        try:
+            name = f"{signal.Signals(killed).name} (signal {killed})"
+        except ValueError:
+            name = f"signal {killed}"
+        said = _line(text)
+        return ListingFailure("the radio tool stopped unexpectedly",
+                              f"{name}: {said}"[:200] if said else name)  # fmt: skip
+    if no_usb:
+        return ListingFailure("macOS didn't let it reach USB", no_usb)
+    return ListingFailure("the listing tool failed", _line(text))
+
+
+def _line(text: str, pattern: re.Pattern[str] | None = None) -> str:
+    """The first line of ``text`` that matches ``pattern``, or, without one, the first that says
+    more than rtl_test's own headings; cut to 200 characters. "" if there is none."""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line and (pattern.search(line) if pattern else not _NOT_SAID.match(line)):
+            return line[:200]
+    return ""
+
+
+_failure: ListingFailure | None = None  # the last listing's, None when it worked
+
+
+def _noted(failure: ListingFailure | None) -> None:
+    """Keeps the last listing's failure, and logs a new reason once and the recovery once: the
+    page asks every few seconds, around the clock."""
+    global _failure
+    before, _failure = _failure, failure
+    if failure is not None and (before is None or before.error != failure.error):
+        event(log, "sdr_listing_failed", level=logging.WARNING, reason=failure.error,
+              detail=failure.detail)  # fmt: skip
+    elif failure is None and before is not None:
+        event(log, "sdr_listing_ok")
+
+
+def last_listing_error() -> dict[str, str] | None:
+    """Why the last listing of the dongles failed (``{"error", "detail"}``), or None if it
+    worked: what the page says in place of "no receiver is plugged in"."""
+    failure = _failure
+    return None if failure is None else {"error": failure.error, "detail": failure.detail}
 
 
 DONGLES_FOR_S = 5.0  # the page asks on every load of several screens: one listing serves them
 _listed: tuple[object, float, list[dict[str, str]]] | None = None
+_listing = threading.RLock()  # one rtl_test at a time, and one listing for those asking together
 
 
-def recent_dongles() -> list[dict[str, str]]:
+def recent_dongles() -> list[dict[str, Any]]:
     """``list_dongles`` for the page: the listing of the last few seconds, rather than a
     subprocess for each screen that shows receivers. A dongle plugged in shows after
-    ``DONGLES_FOR_S`` at the latest."""
+    ``DONGLES_FOR_S`` at the latest. Each says whether another on USB has its serial
+    (``shared``): dongles ship alike, and Wavescribe, which opens one by its serial, can't tell
+    those apart."""
     global _listed
     listing = list_dongles  # as it is now: a test's stand-in is asked afresh
-    now = time.monotonic()
-    if _listed is None or _listed[0] is not listing or now - _listed[1] > DONGLES_FOR_S:
-        _listed = (listing, now, listing())
-    return [dict(d) for d in _listed[2]]
+    with _listing:  # those asking while it lists get that listing, not one more rtl_test
+        now = time.monotonic()
+        if _listed is None or _listed[0] is not listing or now - _listed[1] > DONGLES_FOR_S:
+            _listed = (listing, now, listing())
+        serials = [d["serial"] for d in _listed[2]]
+        return [{**d, "shared": serials.count(d["serial"]) > 1} for d in _listed[2]]
 
 
 def reads_as_index(serial: str) -> bool:
@@ -434,39 +865,103 @@ def reads_as_index(serial: str) -> bool:
     return False
 
 
+def index_only(serial: str) -> bool:
+    """Whether ``serial`` is a bare device index ("0", "1", "12": no leading zeros, below 32),
+    as a receiver written with the index rtl_test lists rather than its serial has. The rtl
+    tools open the dongle at that place, whatever its serial, so the USB registry, which knows
+    serials, can't say whether it is there."""
+    import re
+
+    return bool(re.fullmatch(r"0|[1-9][0-9]?", serial)) and int(serial) < 32
+
+
 def device_arg(
     serial: str, listing: Callable[[], list[dict[str, str]]] = lambda: list_dongles()
 ) -> str:
     """What to pass as -d for a dongle: its serial, or its index on USB when the serial could
     be read as another dongle's index. Resolved at every start, since indices change when
-    dongles are plugged in or out."""
+    dongles are plugged in or out. A serial like that whose dongle isn't on USB while others
+    are is passed so that no dongle matches it (rtl_sdr then says none is found): as it is,
+    the rtl tools would open the dongle at that index, another receiver's. A bare index
+    (``index_only``) is passed as it is: the dongle at that place is the one meant. Where two
+    dongles have the serial, the first listed is passed, as the rtl tools pick for any other
+    serial (``RadioService.shared_words`` says which receivers that leaves uncertain)."""
     if not reads_as_index(serial):
         return serial
-    found = [d["index"] for d in listing() if d["serial"] == serial]
+    dongles = listing()
+    found = [d["index"] for d in dongles if d["serial"] == serial]
     if len(found) == 1:
         return found[0]
     if len(found) > 1:
         event(log, "sdr_serial_shared", level=logging.WARNING, serial=serial, dongles=len(found),
               fix="give each dongle its own serial: rtl_eeprom -s 00001234")  # fmt: skip
-    return serial  # alone on USB, the serial matches it; not listed, rtl_sdr reports it
+        # The first of them, as the rtl tools take the first with a serial: passed as it is,
+        # the serial would be read as an index, maybe a third dongle's, another receiver's.
+        return found[0]
+    if dongles and not index_only(serial):
+        return f"{serial}{NOT_ON_USB}"  # no number, and longer than any serial it could match
+    return serial  # none on USB: rtl_sdr says so; a bare index: that place
+
+
+# Appended to a serial that reads as an index when its dongle isn't on USB: not a number, so the
+# rtl tools match it against serials, and no serial is, starts or ends with it.
+NOT_ON_USB = ":not-on-usb"
 
 
 def parse_dongles(text: str) -> list[dict[str, str]]:
+    """``rtl_test``'s device list: each dongle's index, USB maker and product strings, serial,
+    and ``name``, how people write it (``display_name``)."""
     import re
 
     out = []
     for m in re.finditer(r"^\s*(\d+):\s+(.+?),\s+(.+?),\s+SN:\s*(\S+)\s*$", text, re.M):
-        out.append({"index": m.group(1), "vendor": m.group(2), "product": m.group(3),
-                    "serial": m.group(4)})  # fmt: skip
+        vendor, product = m.group(2), m.group(3)
+        out.append({"index": m.group(1), "vendor": vendor, "product": product,
+                    "serial": m.group(4), "name": display_name(vendor, product)})  # fmt: skip
     return out
+
+
+# The usual written form of a few makers and products, by their USB strings (lowercase, no
+# spaces): the strings are what a dongle's EEPROM holds, not its name.
+MAKER_NAMES = {"rtlsdrblog": "RTL-SDR Blog"}
+PRODUCT_NAMES = {"rtl2838uhidir": "RTL2832U"}  # the chip, which reports this descriptor
+
+
+def display_name(vendor: str, product: str) -> str:
+    """A receiver's name as people write it, from its USB maker and product strings: the usual
+    form for a known maker or product, and a word the maker ends with and the product starts
+    with said once ("RTLSDRBlog", "Blog V4": "RTL-SDR Blog V4"), as is a maker the product
+    names again. Anything else keeps its strings, spaces tidied."""
+    maker, model = (" ".join((s or "").split()) for s in (vendor, product))
+    maker = MAKER_NAMES.get(maker.replace(" ", "").lower(), maker)
+    model = PRODUCT_NAMES.get(model.replace(" ", "").lower(), model)
+    m, p = maker.split(), model.split()
+    low = [w.lower() for w in m]
+    if m and [w.lower() for w in p[: len(m)]] == low:
+        p = p[len(m) :]  # the product names its maker again
+    elif m and p and p[0].lower() == low[-1]:
+        p = p[1:]
+    return " ".join(m + p)
+
+
+# Called with each device ``shared_device`` makes (the serve app gives it a session there).
+on_new_device: Callable[[RtlSdrDevice], None] | None = None
 
 
 def shared_device(config: SdrDevice, **kwargs: object) -> RtlSdrDevice:
     """The process-wide device for this dongle's serial: stations on one dongle share it."""
+    if is_set_aside(config.serial):
+        raise ValueError(aside_words(receiver_name(config.id)))
     with _devices_lock:
         device = _devices.get(config.serial)
         if device is None:
             device = _devices[config.serial] = RtlSdrDevice(config, **kwargs)  # type: ignore[arg-type]
+            hook = on_new_device
+            if hook is not None:
+                try:
+                    hook(device)
+                except Exception:  # the stations come first: a session is an extra
+                    log.exception("receiver %s: no session", receiver_name(config.id))
         elif device.config != config:
             now, asked = _setup(device.config), _setup(config)
             differ = [k for k in now if now[k] != asked[k]] or list(now)
@@ -538,7 +1033,7 @@ class SdrChannelSource:
 
     def __iter__(self) -> Iterator[AudioChunk]:
         if not self._device.available:
-            raise RuntimeError("'rtl_sdr' not found; install it with: brew install librtlsdr")
+            raise RuntimeError(tool_missing("rtl_sdr"))
         if self._error is not None:  # iterated again after a failure: start afresh
             self._error = None
             self._rds = None  # kept across gaps otherwise, but it may be what raised
@@ -622,11 +1117,74 @@ def claimed(text: str) -> bool:
     return "usb_claim_interface" in t or "claimed by second instance" in t
 
 
+# The tuner each dongle has, by serial. librtlsdr names it on stderr whenever a program opens
+# the dongle ("Found Rafael Micro R828D tuner"), so it is read from the first rtl tool that
+# opened it here (rtl_sdr for a station, a view or a scan's RDS, rtl_power for a sweep:
+# ``note_tuner``), and never asked any other way: rtl_test would take the dongle from a station.
+# A tuner Wavescribe doesn't list (the FC2580) is kept as None, which reads as not checked.
+_tuners: dict[str, str | None] = {}
+TUNER_LINE = re.compile(r"^Found (.+) tuner$")
+
+
+def tuner_said(text: str) -> tuple[bool, str | None]:
+    """Whether a line of an rtl tool's stderr names the dongle's tuner, and which of
+    ``bandplan.TUNERS`` it is (None: one not listed)."""
+    from wavescribe.radio.bandplan import TUNERS
+
+    m = TUNER_LINE.match(text.strip())
+    if m is None:
+        return False, None
+    model = m.group(1).split()[-1]
+    return True, model if model in TUNERS else None
+
+
+def tuner_found(serial: str) -> tuple[bool, str | None]:
+    """Whether the dongle's tuner is known (its dongle has been opened by an rtl tool since
+    Wavescribe started, and the tuner is one it lists), and its name."""
+    name = _tuners.get(serial)
+    return name is not None, name
+
+
+def tuner_for(serial: str) -> Tuner | None:
+    """The dongle's tuner where it is known (``tuner_found``), for ``dsp.check_tunable``."""
+    from wavescribe.radio.bandplan import TUNERS
+
+    name = _tuners.get(serial)
+    return None if name is None else TUNERS[name]
+
+
+def note_tuner(serial: str, text: str, device: str | None = None) -> None:
+    """A line an rtl tool that opened dongle ``serial`` wrote on stderr: the first that names
+    its tuner says which it has (``tuner_for``), for every tool, rtl_sdr and rtl_power alike."""
+    if serial in _tuners:
+        return
+    names, name = tuner_said(text)
+    if names:
+        _tuners[serial] = name
+        event(log, "sdr_tuner", device=device, serial=serial, tuner=name,
+              listed=name is not None, said=text.strip())  # fmt: skip
+
+
+def missing(text: str) -> bool:
+    """Whether an rtl tool's stderr says the dongle isn't there: none on USB, none with its
+    serial, or a run that ended as one does when the dongle is pulled out."""
+    t = text.lower()
+    return any(w in t for w in ("no matching devices", "no supported devices",
+                                "cb transfer status: 5", "lost device"))  # fmt: skip
+
+
 def _drain_stderr(
-    stream: IO[bytes], config: SdrDevice, said: deque[str], trouble: int = logging.WARNING
+    stream: IO[bytes],
+    config: SdrDevice,
+    said: deque[str],
+    trouble: int = logging.WARNING,
+    before: frozenset[str] = frozenset(),
 ) -> None:
     # Keeps rtl_sdr from blocking on a full stderr pipe, and puts its messages in our log (what
     # sounds like trouble at ``trouble``) and in ``said``, the account of a run that gave nothing.
+    # A line the last run said too (``before``: given through a spell of trouble) goes only to a
+    # debug log: a try that says what the last one said is counted, not copied.
+    # The first run that opens the dongle also says which tuner it has (``_tuners``).
     noisy = ("error", "failed", "no matching", "no supported", "lost", "not locked", "usb_")
     with stream:
         for line in stream:
@@ -634,5 +1192,8 @@ def _drain_stderr(
             if text:
                 said.append(text)
                 level = trouble if any(w in text.lower() for w in noisy) else logging.INFO
+                if text in before:
+                    level = logging.DEBUG
                 event(log, "rtl_sdr", level=level, device=config.id, serial=config.serial,
                       stderr=text)  # fmt: skip
+                note_tuner(config.serial, text, config.id)

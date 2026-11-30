@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 
+import numpy as np
 import pytest
 
 from tests.fake_world import World
@@ -54,6 +55,38 @@ def test_a_station_is_a_new_mark_at_its_channel_and_the_same_mark_after() -> Non
     assert change.what == NEW and m.freq_hz == 92_400_000 and m.kind == WIDE
     assert (m.privacy, m.band, m.state, m.new) == ("broadcast", "fm", "here", True)
     assert noted(marks, FM - 3_000, t=1.0) == [] and len(marks.marks) == 1
+
+
+def test_a_weak_station_measured_off_its_raster_stays_one_mark_and_is_never_a_ghost() -> None:
+    """As on air: a weak station shows only its middle (40 kHz) and is measured 10 to 20 kHz
+    off its raster, a little differently at each look. Its mark is at the raster; every
+    sighting of it is that mark, never a new one, and it never turns into a ghost."""
+    marks = Marks("cept")
+    weak = [(FM - 16_000, 40_000.0), (FM - 12_000, 40_000.0), (FM - 19_000, 40_000.0)]
+    (change,) = marks.seen("a", "noted", weak[0][0], weak[0][1], 16.0, 0.0, None, 0)
+    m = marks.marks[change.mark]
+    assert m.freq_hz == 92_400_000
+    for k in range(12):  # three minutes of looks
+        f, w = weak[k % 3]
+        marks.look(Look("a", *WINDOW, 15.0 * (k + 1), ((f, w),)))
+        marks.seen("a", "noted", f, w, 16.0, 15.0 * (k + 1) + 1, None, 0)
+    assert list(marks.marks) == [m.id]
+    assert (m.state, m.seen_looks, m.missed_looks) == ("here", 12, 0)
+    # Seen first by a look (before this run's marks), the same.
+    fresh = Marks("cept")
+    for k in range(6):
+        f, w = weak[k % 3]
+        fresh.look(Look("a", *WINDOW, 15.0 * k, ((f, w),)))
+    assert len(fresh.marks) == 1 and next(iter(fresh.marks.values())).missed_looks == 0
+
+
+def test_a_channel_measured_off_its_centre_stays_one_mark() -> None:
+    """A narrow channel measured up to a quarter channel off its centre (dongle and handset
+    each a little off) is the channel's one mark."""
+    marks = Marks("cept")
+    for k, off in enumerate((0, 2_500, -2_800, 3_000)):
+        marks.seen("b", "short", 446_006_250 + off, 6_000, 20.0, 10.0 * k, 10.0 * k + 1, k)
+    assert [m.freq_hz for m in marks.marks.values()] == [446_006_250]
 
 
 @pytest.mark.parametrize(
@@ -195,6 +228,20 @@ def test_dismissed_marks_are_left_out_and_rungs_attach() -> None:
     assert (marks.marks[2].looks_like, marks.marks[2].rung) == ("narrow_fm", 3)
 
 
+def test_a_transmission_taken_back_on_a_mark_seen_before_leaves_it_not_talking() -> None:
+    """The detector takes a transmission back (``absorbed``: it was a wide signal's). On a mark
+    it made, the mark goes; on one seen before, the mark stays, quiet, not talking until the
+    end of the run, and a landing has nothing left to end."""
+    marks = Marks("cept")
+    talk(marks, 446_006_250, 0.0)
+    marks.seen("b", "start", 446_006_250, 3_000, 20.0, 10.0, None, 2)
+    (m,) = marks.marks.values()
+    assert m.state == "active"
+    marks.seen("b", "absorbed", 446_006_250, 3_000, 20.0, 10.0, None, 2)
+    assert list(marks.marks) == [m.id] and m.state == "quiet"
+    assert marks.landed("b", 20.0) == []
+
+
 def test_memory_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mk, "MARKS_MAX", 5)
     marks = Marks("cept")
@@ -212,32 +259,188 @@ class Dongle:
 
 
 def test_through_a_session_a_station_is_marked_within_a_second_and_looked_at() -> None:
+    """A broadcast FM window: the station is marked at once, and not New (on the air when the
+    window landed); a voice on a narrow carrier in the band is no mark at all, only, while it
+    stays, one of the steady carriers counted."""
     station = {"kind": "wfm", "mhz": 92.4, "level": 0.1}
     talking = {"kind": "nfm", "mhz": 92.0571, "voice": 3, "level": 0.01}
     sky = {"transmitters": [station, talking]}
     tuned = World(sky).tune(92_000_000, 2_400_000)
     session = ReceiverSession(Dongle(92_000_000), region="cept", look_s=5.0)  # type: ignore[arg-type]
     marks, looks, when, landed = Marks("cept"), [], {}, []
-    now = 1000.0
-
-    def seen(receiver: str, s: object) -> None:
-        for c in marks.take(receiver, s):
-            when.setdefault((c.what, c.mark), now)
-
-    session.on_seen = seen
+    session.on_seen = marks.take
     session.on_look = lambda lk: (looks.append(lk), marks.look(lk))
-    session.on_land = lambda r, t: (landed.append(t), marks.landed(r, t))
+    session.on_land = lambda r, t, lo, hi: (landed.append((t, lo, hi)), marks.landed(r, t, lo, hi))
     for i in range(round(12.0 / 0.256)):
         now = 1000.0 + 0.256 * (i + 1)
         session._feed(iq_from_u8(tuned.u8()), now, i == 0)
-    wide = next(m for m in marks.marks.values() if m.kind == WIDE)
-    talking = next(m for m in marks.marks.values() if m.kind == NARROW)
-    assert wide.freq_hz == 92_400_000 and when[(NEW, wide.id)] - 1000.0 <= 1.2
-    assert talking.freq_hz == 92_057_000 and talking.privacy == "broadcast"
+        for k in marks.marks:
+            when.setdefault(k, now)
+    (wide,) = marks.marks.values()
+    assert wide.kind == WIDE and wide.freq_hz == 92_400_000 and when[wide.id] - 1000.0 <= 1.2
+    assert not wide.new
+    assert session.status()["lines_known"] == 1
     assert looks[0].t - 1000.0 < 2.0
     assert [round(b.t - a.t) for a, b in itertools.pairwise(looks)] == [5, 5]
     assert looks[0].lo_hz == 92_000_000 - 1_140_000 and looks[0].wide
-    assert wide.seen_looks == 3 and wide.state == "here" and landed == [1000.0]
+    assert wide.seen_looks == 3 and wide.state == "here"
+    assert landed == [(1000.0, 92_000_000 - 1_140_000, 92_000_000 + 1_140_000)]
+
+
+def test_new_is_what_appeared_after_its_place_had_five_minutes_of_looking() -> None:
+    """In a window no mark was known in, what is first noted before its place has had
+    ``SETTLE_S`` of looking (settled looks that aren't deaf; time away doesn't count) may have
+    been on the air all along: not New. After that it is. A window holding marks read back
+    from the store has had its time; marks read back are never New."""
+    w1, w2, w3 = (91.0 * MHZ, 93.4 * MHZ), (100.0 * MHZ, 102.4 * MHZ), (103.0 * MHZ, 105.4 * MHZ)
+    marks = Marks("cept")
+
+    def looks(window: tuple[float, float], t0: int, t1: int, deaf: bool = False) -> None:
+        for t in range(t0, t1 + 1, 5):
+            marks.look(Look("a", *window, float(t), (), deaf))
+
+    marks.landed("a", 0.0, *w1)
+    noted(marks, 92.4 * MHZ, t=1.0)  # before the first look
+    looks(w1, 10, 210)  # 200 s
+    noted(marks, 92.0 * MHZ, t=211.0)
+    marks.landed("a", 212.0, *w2)
+    looks(w2, 220, 620)  # 400 s here, none in w1
+    noted(marks, 101.0 * MHZ, t=621.0)
+    marks.landed("a", 622.0, *w1)
+    looks(w1, 630, 720)  # 290 s in w1 in all
+    noted(marks, 91.6 * MHZ, t=721.0)
+    looks(w1, 725, 735)  # 305 s
+    noted(marks, 93.0 * MHZ, t=736.0)
+    marks.landed("a", 740.0, *w3)
+    looks(w3, 745, 1145, deaf=True)  # deaf: no looking time
+    noted(marks, 104.0 * MHZ, t=1146.0)
+    looks(w3, 1150, 1250)  # 100 s; then off the air for an hour and back to the same window
+    marks.landed("a", 4850.0, *w3)
+    looks(w3, 4855, 4955)  # 100 s, 200 s in all
+    noted(marks, 104.4 * MHZ, t=4956.0)
+    new = {m.freq_hz / MHZ: m.new for m in marks.marks.values()}
+    assert new == {92.4: False, 92.0: False, 101.0: True, 91.6: False, 93.0: True, 104.0: False,
+                   104.4: False}  # fmt: skip
+    again = Marks.restore(marks.rows(5000.0), region="cept")
+    assert not any(m.new for m in again.marks.values())
+    again.landed("a", 5100.0, *w1)  # holds marks read back: has had its time
+    again.seen("a", "noted", 92.8 * MHZ, 180_000, 30.0, 5101.0, None, 0)
+    again.landed("b", 5100.0, 106.0 * MHZ, 108.0 * MHZ)  # holds none
+    again.seen("b", "noted", 107.0 * MHZ, 180_000, 30.0, 5101.0, None, 0)
+    fresh = {m.freq_hz / MHZ: m.new for m in again.marks.values() if m.first_seen > 5100}
+    assert fresh == {92.8: True, 107.0: False}
+
+
+def test_the_time_about_a_deaf_look_is_not_looking_time() -> None:
+    """Looking time is the time between two looks that both heard: a deaf look ends it, and
+    the next look that hears starts it again, since the receiver may have been deaf till
+    then."""
+    marks = Marks("cept")
+    window = (91.0 * MHZ, 93.4 * MHZ)
+    marks.landed("a", 0.0, *window)
+    for t in range(10, 261, 5):  # 250 s
+        marks.look(Look("a", *window, float(t)))
+    marks.look(Look("a", *window, 600.0, deaf=True))
+    marks.look(Look("a", *window, 900.0))  # hears again, after 300 s it may have been deaf
+    marks.look(Look("a", *window, 945.0))  # 295 s in all
+    noted(marks, 92.4 * MHZ, t=946.0)
+    marks.look(Look("a", *window, 950.0))  # 300 s
+    noted(marks, 92.0 * MHZ, t=951.0)
+    assert {m.freq_hz / MHZ: m.new for m in marks.marks.values()} == {92.4: False, 92.0: True}
+
+
+def test_a_wide_signal_where_only_narrow_channels_are_is_never_a_mark() -> None:
+    """Airband, marine and PMR446 have only narrow channels (``Band.only``): a wide shape
+    there is a strong station's image or the receiver overloading, not an aircraft or a boat.
+    Noted or held in a look, it is no mark; a narrow one there is marked as always."""
+    marks = Marks("cept")
+    window = (126.0 * MHZ, 128.4 * MHZ)
+    marks.seen("a", "noted", 127.2 * MHZ, 180_000, 25.0, 0.0, None, 0)
+    marks.look(Look("a", *window, 5.0, ((127.2 * MHZ, 180_000.0),)))
+    marks.seen("a", "noted", 156.8 * MHZ, 60_000, 25.0, 6.0, None, 0)  # marine
+    marks.seen("a", "noted", 446.1 * MHZ, 60_000, 25.0, 7.0, None, 0)  # PMR446
+    assert marks.marks == {}
+    talk(marks, 127.2 * MHZ, 8.0)
+    assert [m.kind for m in marks.marks.values()] == [AM]
+
+
+def test_the_page_counts_the_wide_signals_out_of_place_in_each_receivers_latest_look() -> None:
+    from types import SimpleNamespace
+
+    from wavescribe.radio.marking import MarkKeeper
+
+    keeper = MarkKeeper(SimpleNamespace(store=None), "cept")  # type: ignore[arg-type]
+    session = SimpleNamespace(status=lambda: {"lines_known": 1, "deaf": None},
+                              settling=False, place=None)  # fmt: skip
+    window = (135.8 * MHZ, 138.2 * MHZ)  # airband ends at 137 MHz
+    keeper._windows = lambda: {"a": (*window, session)}  # type: ignore[method-assign]
+    keeper._catalogue = lambda: {}  # type: ignore[method-assign]
+    held = ((136.5 * MHZ, 180_000.0), (137.6 * MHZ, 180_000.0))
+    keeper._look(Look("a", *window, 5.0, held))
+    got = keeper.view(*window)
+    assert (got["steady_ignored"], got["wide_ignored"]) == (1, 1)
+    assert [m["freq_hz"] for m in got["marks"]] == [137_600_000]  # in place: a mark
+    assert keeper.view(136.6 * MHZ, 138.2 * MHZ)["wide_ignored"] == 0  # not in view
+    keeper.marks.let_go = 4  # marks let go at the cap this run: the page is told
+    assert keeper.view(*window)["let_go"] == 4
+    keeper._look(Look("a", *window, 10.0, held, deaf=True))
+    assert keeper.view(*window)["wide_ignored"] == 0  # a deaf look says nothing
+
+
+def landings(sky: dict, legs: list[tuple[int, float]]) -> tuple[list, list[float]]:
+    """A session fed ``sky`` window by window (centre Hz, seconds) in 32 ms blocks: what it
+    saw, each with when it said so, and when it landed."""
+    world, dongle = World(sky), Dongle(legs[0][0])
+    session = ReceiverSession(dongle, region="cept", look_s=5.0)  # type: ignore[arg-type]
+    seen: list = []
+    lands: list[float] = []
+    now = 1000.0
+    session.on_seen = lambda r, s: seen.append((s, now))
+    session.on_land = lambda r, t, lo, hi: lands.append(t)
+    for center, seconds in legs:
+        dongle.config = SdrDevice("a", "SIM00001", center, 20.0)
+        tuned = world.tune(center, 2_400_000)
+        first = True
+        for _ in range(round(seconds / 0.256)):
+            for piece in np.array_split(iq_from_u8(tuned.u8()), 8):
+                now += 0.032
+                session._feed(piece, now, first)
+                first = False
+    return seen, lands
+
+
+def test_a_weak_station_on_the_air_when_the_window_lands_is_noted_as_soon_as_any() -> None:
+    """A weak station shows only its middle, so the floor the window lands on has a hump
+    there too narrow for a wide signal: in a band whose plan has only wide signals that hump
+    is put back to the window's level, and the station is noted within 1.2 s, as when it
+    comes on after landing, and again each time the receiver comes back. An empty band,
+    landed on again and again with the dongle's own untruths, gives nothing; and in airband,
+    where a carrier is the signal, one keyed before the window landed is still no
+    transmission starting."""
+    weak = {"kind": "wfm", "mhz": 92.5, "voice": 2, "level": 0.004}  # 9 dB as the detector has it
+    seen, lands = landings({"transmitters": [weak]}, [(92_000_000, 6.0), (96_000_000, 6.0),
+                                                      (92_000_000, 6.0)])  # fmt: skip
+    noted = [now for s, now in seen if s.kind == "noted"]
+    assert len(noted) == 2 and noted[0] - lands[0] <= 1.2 and noted[1] - lands[2] <= 1.2
+    untruths = {"dc": 0.05, "rolloff_db": 6, "ppm": 30, "noise": 0.012, "transmitters": []}
+    seen, _ = landings(untruths, [(92_000_000 + k % 3 * 2_000_000, 4.0) for k in range(9)])
+    assert seen == []
+    keyed = {"kind": "line", "mhz": 127.3, "level": 0.006}
+    assert landings({"transmitters": [keyed]}, [(127_000_000, 6.0)])[0] == []
+
+
+def test_through_a_session_a_narrow_signal_in_a_digital_multiplex_band_is_no_mark() -> None:
+    """DAB has only wide blocks (``Band.only``): a narrow carrier there is no digital mark;
+    while it stays it is one of the steady carriers counted."""
+    talking = {"kind": "nfm", "mhz": 202.3571, "voice": 3, "level": 0.01}
+    tuned = World({"transmitters": [talking]}).tune(202_000_000, 2_400_000)
+    session = ReceiverSession(Dongle(202_000_000), region="cept", look_s=5.0)  # type: ignore[arg-type]
+    marks = Marks("cept")
+    session.on_seen = marks.take
+    session.on_look = marks.look
+    for i in range(round(12.0 / 0.256)):
+        session._feed(iq_from_u8(tuned.u8()), 1000.0 + 0.256 * (i + 1), i == 0)
+    assert marks.marks == {} and session.status()["lines_known"] == 1
 
 
 def test_a_receiver_that_lands_elsewhere_lets_go_of_what_it_held() -> None:
@@ -252,3 +455,17 @@ def test_a_receiver_that_lands_elsewhere_lets_go_of_what_it_held() -> None:
     assert wide.held_by == {"b"} and wide.state == "here"
     marks.landed("b", 10.0)
     assert wide.state == "seen"
+
+
+def test_an_ignored_mark_stays_is_kept_and_takes_its_shape() -> None:
+    marks = Marks("cept")
+    marks.seen("a", "short", 145.5 * MHZ, 9_000, 20.0, 8.0, 8.2, 1)  # amateur, kept for good
+    [m] = marks.marks.values()
+    assert marks.ignore(m.id) and m.ignored and not marks.ignore(999_999)
+    shape = Shape("narrow_fm", 9_000.0, False, 0.4, 2, None)
+    assert marks.shaped(145.5003 * MHZ, 9_000.0, False, shape) == m.id
+    assert (m.looks_like, m.shape) == ("narrow_fm", shape)
+    assert marks.shaped(150.0 * MHZ, 9_000.0, False, shape) is None  # no mark there
+    back = Marks.restore(marks.rows(10.0), region="cept").marks[m.id]
+    assert back.ignored and back.looks_like == "narrow_fm" and back.shape is None
+    assert marks.ignore(m.id, False) and not m.ignored

@@ -270,6 +270,27 @@ def test_a_busy_dongle_says_so(fake_power: str, monkeypatch: pytest.MonkeyPatch)
         S.sweep("000001", 446e6, 446.2e6, command=fake_power)
 
 
+def test_a_sweep_and_reading_rds_each_say_the_dongles_tuner(
+    fake_power: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """librtlsdr names the tuner whenever an rtl tool opens the dongle: rtl_power for a sweep,
+    and rtl_sdr for a scan's RDS, are read for it as a station's rtl_sdr is. An E4000 below
+    its 52 MHz says its PLL didn't lock, with the hop's frequency: no reading there."""
+    from wavescribe.sources import sdr
+
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "SN0042=Elonics E4000,SN0043=Fitipower FC0013")
+    sw = S.sweep("SN0042", 26.96e6, 27.41e6, command=fake_power)
+    assert sdr.tuner_found("SN0042") == (True, "E4000")
+    assert sw.gaps and sw.warnings[0].endswith("the tuner couldn't tune there")
+    rtl_sdr = tmp_path / "rtl_sdr"
+    fake_sdr = Path(__file__).with_name("fake_rtl_sdr.py")
+    rtl_sdr.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake_sdr}" "$@"\n')
+    rtl_sdr.chmod(rtl_sdr.stat().st_mode | stat.S_IEXEC)
+    fm = S.Signal(98_000_000, -30.0, 20.0, 150e3, band="fm", mode="wfm", privacy="broadcast")
+    S.name_fm("SN0043", [fm], seconds=0.5, command=str(rtl_sdr))
+    assert sdr.tuner_found("SN0043") == (True, "FC0013")
+
+
 def test_a_hop_the_tuner_couldnt_tune_never_becomes_a_signal(
     fake_power: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

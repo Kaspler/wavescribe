@@ -1,0 +1,27 @@
+{
+  "marks": [
+    {"id": 924, "freq_hz": 92400000, "kind": "wide", "width_hz": 110000, "privacy": "broadcast", "band": "fm", "state": "here", "rung": 2, "steady": true, "first_seen": 1799990000, "last_seen": 1800000000, "last_active": null, "seen_looks": 14, "missed_looks": 0, "name": null, "held_by": ["a"], "new": false},
+    {"id": 929, "freq_hz": 92900000, "kind": "wide", "width_hz": 110000, "privacy": "broadcast", "band": "fm", "state": "here", "rung": 2, "steady": true, "first_seen": 1799990000, "last_seen": 1800000000, "last_active": null, "seen_looks": 14, "missed_looks": 0, "name": null, "held_by": ["a"], "new": false},
+    {"id": 913, "freq_hz": 91300000, "kind": "wide", "width_hz": 105000, "privacy": "broadcast", "band": "fm", "state": "here", "rung": 2, "steady": false, "first_seen": 1799999990, "last_seen": 1800000000, "last_active": null, "seen_looks": 1, "missed_looks": 0, "name": null, "held_by": ["a"], "new": true},
+    {"id": 918, "freq_hz": 91800000, "kind": "wide", "width_hz": 100000, "privacy": "broadcast", "band": "fm", "state": "ghost", "rung": 2, "steady": true, "first_seen": 1799900000, "last_seen": 1799999400, "last_active": null, "seen_looks": 9, "missed_looks": 3, "name": "Sample Radio", "held_by": ["a"], "new": false},
+    {"id": 926, "freq_hz": 92650000, "kind": "wide", "width_hz": 100000, "privacy": "broadcast", "band": "fm", "state": "seen", "rung": 2, "steady": true, "first_seen": 1799950000, "last_seen": 1799999960, "last_active": null, "seen_looks": 6, "missed_looks": 1, "name": null, "held_by": ["a"], "new": false},
+    {"id": 975, "freq_hz": 97500000, "kind": "wide", "width_hz": 110000, "privacy": "broadcast", "band": "fm", "state": "seen", "rung": 2, "steady": true, "first_seen": 1799900000, "last_seen": 1799996400, "last_active": null, "seen_looks": 4, "missed_looks": 0, "name": "Example FM", "held_by": [], "new": false},
+    {"id": 983, "freq_hz": 98300000, "kind": "wide", "width_hz": 110000, "privacy": "broadcast", "band": "fm", "state": "ghost", "rung": 2, "steady": true, "first_seen": 1799800000, "last_seen": 1799920000, "last_active": null, "seen_looks": 7, "missed_looks": 3, "name": null, "held_by": [], "new": false},
+    {"id": 1455, "freq_hz": 145500000, "kind": "narrow", "width_hz": 3000, "privacy": "amateur", "band": "2m", "state": "seen", "rung": 1, "steady": false, "first_seen": 1799990000, "last_seen": 1799998200, "last_active": 1799998200, "seen_looks": 2, "missed_looks": 0, "name": null, "held_by": [], "new": false},
+    {"id": 2116, "freq_hz": 211648000, "kind": "wide", "width_hz": 1536000, "privacy": "digital", "band": "dab", "state": "seen", "rung": 1, "steady": true, "first_seen": 1799990000, "last_seen": 1799997000, "last_active": null, "seen_looks": 3, "missed_looks": 0, "name": null, "held_by": [], "new": false},
+    {"id": 4460, "freq_hz": 446031000, "kind": "narrow", "width_hz": 3000, "privacy": "private", "band": "pmr446", "state": "active", "rung": 1, "steady": false, "first_seen": 1799996000, "last_seen": 1800000000, "last_active": 1800000000, "seen_looks": 5, "missed_looks": 0, "name": null, "held_by": ["b"], "new": false},
+    {"id": 4461, "freq_hz": 446081000, "kind": "narrow", "width_hz": 3000, "privacy": "private", "band": "pmr446", "state": "quiet", "rung": 1, "steady": false, "first_seen": 1799996000, "last_seen": 1799999700, "last_active": 1799999700, "seen_looks": 3, "missed_looks": 0, "name": null, "held_by": ["b"], "new": false},
+    {"id": 4462, "freq_hz": 446194000, "kind": "narrow", "width_hz": 3000, "privacy": "private", "band": "pmr446", "state": "here", "rung": 1, "steady": false, "first_seen": 1799999995, "last_seen": 1800000000, "last_active": 1800000000, "seen_looks": 1, "missed_looks": 0, "name": null, "held_by": ["b"], "new": true},
+    {"id": 1205, "freq_hz": 120500000, "kind": "am", "width_hz": 6000, "privacy": "utility", "band": "airband", "state": "active", "rung": 1, "steady": false, "first_seen": 1799996000, "last_seen": 1800000000, "last_active": 1800000000, "seen_looks": 4, "missed_looks": 0, "name": null, "held_by": ["c"], "new": false},
+    {"id": 1197, "freq_hz": 119700000, "kind": "am", "width_hz": 6000, "privacy": "utility", "band": "airband", "state": "quiet", "rung": 1, "steady": false, "first_seen": 1799996000, "last_seen": 1799999820, "last_active": 1799999820, "seen_looks": 4, "missed_looks": 0, "name": null, "held_by": ["c"], "new": false},
+    {"id": 1209, "freq_hz": 120900000, "kind": "am", "width_hz": 6000, "privacy": "utility", "band": "airband", "state": "active", "rung": 1, "steady": false, "first_seen": 1799999996, "last_seen": 1800000000, "last_active": 1800000000, "seen_looks": 1, "missed_looks": 0, "name": null, "held_by": ["c"], "new": true}
+  ],
+  "steady_ignored": 1,
+  "wide_ignored": 2,
+  "let_go": 0,
+  "looks": [
+    {"receiver": "a", "lo_hz": 90800000, "hi_hz": 93200000, "t": 1799999999, "settled": true, "deaf": false},
+    {"receiver": "b", "lo_hz": 444900000, "hi_hz": 447300000, "t": 1799999999, "settled": true, "deaf": false},
+    {"receiver": "c", "lo_hz": 119100000, "hi_hz": 121500000, "t": 1799999999.5, "settled": false, "deaf": false}
+  ]
+}

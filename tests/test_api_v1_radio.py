@@ -1,0 +1,362 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``/api/v1``'s radio routes: the receivers, what they take in, scans and looks, tuning and
+hearing, and what was found and caught. Confirming a kind of radio is an admin token's act in
+its own field, never a side effect; finds on radio that stays on this machine are left out
+unless the token reads all that is kept, here; digital radio is refused at every level. The
+receivers are fake and the rtl_sdr is the stand-in (``sky``): nothing real is opened, nothing
+plays."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import pytest
+
+from tests.test_api_v1 import audited, call, token
+from tests.test_app import Running, make_app, wait_for
+from tests.test_radio_antennas import file_with
+from tests.test_radio_keeper import sky  # noqa: F401 (a fixture)
+from wavescribe.radio import service
+from wavescribe.radio.catalog import Catalog
+from wavescribe.web.v1 import ROUTES
+from wavescribe.web.v1.schema import validate
+
+RADIO_TAGS = ("receivers", "radio")
+BROADCAST = {"freq_hz": 92_400_000, "mhz": 92.4, "band": "fm", "label": "FM broadcast",
+             "mode": "wfm", "privacy": "broadcast", "level_db": -30.0, "snr_db": 20.0,
+             "first_heard": 1.0, "last_heard": 2.0, "times": 1}  # fmt: skip
+PRIVATE = {**BROADCAST, "freq_hz": 446_006_250, "mhz": 446.00625, "band": "pmr446",
+           "label": "PMR446, channel 1", "mode": "nfm", "privacy": "private"}  # fmt: skip
+
+
+@pytest.fixture
+def node(tmp_path: Path, sky: Path):  # noqa: F811 (the fixture, imported above)
+    r = Running(make_app(tmp_path, stations=file_with()))
+    r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
+    yield r
+    r.close()
+
+
+def test_each_radio_read_answers_and_fits_its_schema(node: Running) -> None:
+    admin = token(node, "admin")
+    params = {
+        "/radio/scans": "?lo=87.5&hi=108",
+        "/radio/marks": "?lo=87.5&hi=108",
+        "/radio/antenna_reach": "?kind=rod&size_cm=52&place=indoors",
+    }
+    got = []
+    for r in ROUTES:
+        if r.method != "GET" or r.tag not in RADIO_TAGS:
+            continue
+        path = r.path.replace("{id}", "a") + params.get(r.path, "")
+        status, data, _ = call(node, "GET", path, admin)
+        assert status == 200, (r.key, data)
+        assert validate(data, r.response) == [], (r.key, validate(data, r.response))
+        got.append(r.path)
+    assert {"/receivers", "/receivers/{id}", "/receivers/{id}/spectrum", "/radio",
+            "/radio/heard", "/radio/catches", "/radio/scan", "/radio/ear"} <= set(got)  # fmt: skip
+    assert call(node, "GET", "/receivers/zz", admin)[1]["code"] == "not_found"
+
+
+def test_a_read_token_reads_what_was_found_and_nothing_of_the_receivers(node: Running) -> None:
+    read = token(node, "read")
+    assert call(node, "GET", "/radio/heard", read)[0] == 200
+    assert call(node, "GET", "/radio/catches", read)[0] == 200
+    for path in ("/receivers", "/radio", "/radio/scan", "/radio/marks"):
+        status, data, _ = call(node, "GET", path, read)
+        assert status == 403 and data["needs"] == "control", path
+    status, data, _ = call(node, "POST", "/radio/scan", read, body={"device": "a"})
+    assert status == 403 and data["needs"] == "control"
+
+
+def test_a_read_token_reads_the_antenna_catalogue_and_what_an_antenna_would_give(
+    node: Running,
+) -> None:
+    read = token(node, "read")
+    status, cat, _ = call(node, "GET", "/radio/antenna_kinds", read)
+    assert status == 200 and cat["region"] == "cept" and cat["antenna_groups"], cat
+    status, out, _ = call(node, "GET", "/radio/antenna_reach?kind=a1090&filtered=true", read)
+    assert status == 200, out
+    levels = {r["band"]: r["level"] for r in out["reach"]}
+    assert levels["adsb"] == "likely" and levels["fm"] == "unlikely"
+    status, out, _ = call(node, "GET", "/radio/antenna_reach?kind=rod&size_cm=500", read)
+    assert (status, out["code"]) == (409, "size"), out
+    assert call(node, "GET", "/radio/antenna_reach?kind=rod&receiver=zz", read)[0] == 404
+    assert call(node, "GET", "/radio/antenna_reach", read)[0] == 400  # kind is needed
+    status, data, _ = call(node, "GET", "/radio/antennas", read)
+    assert status == 403 and data["needs"] == "control"  # the antennas themselves: control
+
+
+def test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all_kept(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = node.app
+    monkeypatch.setattr(app.radio.catalog, "entries", lambda: [dict(BROADCAST), dict(PRIVATE)])
+    app.radio._job = {"device": "a", "phase": "sweep", "done": 1, "total": 2, "started": 1.0,
+                      "signals": [dict(BROADCAST), dict(PRIVATE)], "error": None}  # fmt: skip
+    marks = {"marks": [{"freq_hz": 92.4e6, "privacy": "broadcast"},
+                       {"freq_hz": 446.00625e6, "privacy": "private"},
+                       {"freq_hz": 446.1e6, "privacy": None}],
+             "looks": [], "steady_ignored": 0, "wide_ignored": 0, "let_go": [446.2e6]}  # fmt: skip
+    monkeypatch.setattr(app.marks, "view", lambda lo, hi, receiver=None: {
+        **marks, "marks": list(marks["marks"])})  # fmt: skip
+    app.radio.catalog.note(446_006_250, name="Next door", note=None, tags=None)
+    app.radio.catalog.note(92_400_000, name="Valley", note=None, tags=None)
+
+    def freqs(tok: str) -> dict[str, list[float]]:
+        heard = call(node, "GET", "/radio/heard", tok)[1]
+        assert heard["untrusted"] is True
+        out = {"heard": [x["freq_hz"] for x in heard["heard"]],
+               "radio": [x["freq_hz"] for x in call(node, "GET", "/radio", tok)[1]["heard"]],
+               "scan": [x["freq_hz"] for x in call(node, "GET", "/radio/scan", tok)[1]["scan"]
+                        ["signals"]],
+               "notes": [x["freq_hz"] for x in call(node, "GET", "/radio/notes", tok)[1]
+                         ["notes"]]}  # fmt: skip
+        view = call(node, "GET", "/radio/marks?lo=80&hi=500", tok)[1]
+        out["marks"] = [x["freq_hz"] for x in view["marks"]]
+        out["let_go"] = view.get("let_go")
+        return out
+
+    # A control or admin token gets what may leave this machine: broadcast, not private radio,
+    # nor a mark of no recorded kind, nor where marks were let go.
+    for tok in (token(node, "control"), token(node, "admin")):
+        assert freqs(tok) == {"heard": [92_400_000], "radio": [92_400_000],
+                              "scan": [92_400_000], "notes": [92_400_000],
+                              "marks": [92.4e6], "let_go": None}  # fmt: skip
+    # One that reads all that is kept, here, gets it all.
+    every = freqs(token(node, "admin", all_kept=True))
+    assert every["heard"] == every["scan"] == [92_400_000, 446_006_250]
+    assert every["notes"] == [92_400_000, 446_006_250]
+    assert len(every["marks"]) == 3 and every["let_go"] == [446.2e6]
+    # The "everything kept" choice counts only here: from elsewhere it reads what may leave.
+    elsewhere = token(node, "read", all_kept=True)
+    heard = call(node, "GET", "/radio/heard", elsewhere, headers={"X-Forwarded-For": "192.0.2.7"})
+    assert [x["freq_hz"] for x in heard[1]["heard"]] == [92_400_000]
+
+
+def test_tuning_a_kind_that_asks_first_waits_for_its_own_confirmation_by_an_admin_token(
+    node: Running, caplog: pytest.LogCaptureFixture
+) -> None:
+    from wavescribe.radio import confirmations
+
+    control, admin = token(node, "control"), token(node, "admin")
+    pmr = {"device": "b", "mhz": 446.00625, "language": "es-ES"}
+    # Not confirmed: refused with its code, the sentence and the call that confirms it.
+    status, data, _ = call(node, "POST", "/radio/tune", control, body=pmr)
+    assert status == 409 and data["code"] == "acknowledge"
+    assert data["confirm"] == ("POST /api/v1/radio/confirmations/private/listen "
+                               "(an admin token)")  # fmt: skip
+    assert data["says"] == confirmations.says("private", "listen")
+    # Nothing confirms as a side effect of another call, not even an admin token's.
+    status, data, _ = call(node, "POST", "/radio/tune", admin, body={**pmr, "acknowledge": True})
+    assert status == 409 and data["code"] == "acknowledge"
+    assert not any(s.id for s in node.app.config.stations if s.sdr is not None)
+    # Confirming is an admin token's own call, named in the audit line.
+    status, data, _ = call(node, "POST", "/radio/confirmations/private/listen", control)
+    assert status == 403 and data == {**data, "code": "scope", "needs": "admin"}
+
+    given = "POST /api/v1/radio/confirmations/{kind}/{act} 200"  # a refused one's may come late
+    with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
+        status, data, _ = call(node, "POST", "/radio/confirmations/private/listen", admin)
+        wait_for(lambda: audited(caplog, given))
+    assert status == 200 and data["given"] is True, data
+    assert data["kinds"]["private"]["acts"]["listen"]["by"].startswith("token ")
+    [line] = audited(caplog, given)
+    assert "act=confirm" in line
+    status, data, _ = call(node, "POST", "/radio/tune", control, body=pmr)
+    assert status == 200, data
+    assert [s.privacy for s in node.app.config.stations if s.sdr is not None] == ["private"]
+    # A kind that asks nothing is not found, an act it doesn't ask a bad request; taking one
+    # back is an admin token's call too.
+    assert call(node, "POST", "/radio/confirmations/broadcast/listen", admin)[0] == 404
+    assert call(node, "POST", "/radio/confirmations/digital/listen", admin)[0] == 400
+    assert call(node, "DELETE", "/radio/confirmations/private/listen", control)[0] == 403
+    status, data, _ = call(node, "DELETE", "/radio/confirmations/private/listen", admin)
+    assert status == 200 and data["withdrawn"] is True, data
+    assert set(data["stopped"]) == {"stations", "ear", "tuned"}  # what it stopped, said
+    status, data, _ = call(node, "POST", "/radio/tune", control, body={**pmr, "mhz": 446.09375})
+    assert status == 409 and data["code"] == "acknowledge"
+
+
+def test_digital_radio_asks_nothing_and_keeps_no_words(node: Running) -> None:
+    """As on the page: a digital frequency may be tuned with nothing to confirm, since nothing
+    decodes digital radio; it keeps no words, only the frequency and time of each find."""
+    from wavescribe.radio.bandplan import POLICIES, words_days
+
+    dab = {"device": "c", "mhz": 220.352, "language": "es-ES"}
+    status, data, _ = call(node, "POST", "/radio/tune", token(node, "control"), body=dab)
+    assert status == 200, data
+    assert words_days("digital") == 0 and not POLICIES["digital"].export
+
+
+def test_hearing_waits_for_its_confirmation_and_looking_around_asks_nothing(
+    node: Running,
+) -> None:
+    control = token(node, "control")
+    for path, body in (("/radio/ear", {"mhz": 446.00625, "acknowledge": True}),
+                       ("/radio/ear/scan", {"freqs_mhz": [446.00625], "mode": "nfm",
+                                            "acknowledge": True})):  # fmt: skip
+        status, data, _ = call(node, "POST", path, control, body=body)
+        assert status == 409 and data["code"] == "acknowledge", (path, data)
+        assert data["confirm"].startswith("POST /api/v1/radio/confirmations/private/listen")
+    # Looking around asks nothing, whatever the groups hold; the old withdraw route is gone.
+    status, data, _ = call(node, "POST", "/radio/look_around", control,
+                           body={"groups": ["broadcast", "aircraft"]})  # fmt: skip
+    assert status == 200, data
+    assert call(node, "DELETE", "/radio/look_around/confirmed/utility", control)[0] == 404
+    v = call(node, "GET", "/radio/confirmations", control)[1]
+    assert v["kinds"]["utility"]["acts"]["listen"] is None
+
+
+def test_receivers_are_listed_changed_and_their_spectrum_read(node: Running) -> None:
+    control = token(node, "control")
+    data = call(node, "GET", "/receivers", control)[1]
+    assert [d["id"] for d in data["devices"]] == ["a", "b", "c"]
+    assert call(node, "GET", "/receivers/b", control)[1]["serial"] == "TEST0002"
+    status, data, _ = call(node, "POST", "/receivers/b", control, body={"gain_db": 30})
+    assert status == 200, data
+    assert call(node, "GET", "/receivers/b", control)[1]["gain_db"] == 30
+    assert call(node, "GET", "/receivers/a/spectrum", control)[1] == {"spectrum": None}
+    status, data, _ = call(node, "POST", "/receivers/a/move", control, body={})
+    assert status == 400 and data["fields"] == ["body.center_mhz is required"]
+
+
+def test_scan_events_say_how_a_scan_moves_on_without_private_finds(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import http.client
+    import json
+
+    from wavescribe.web import feed
+
+    monkeypatch.setattr(feed, "SCAN_S", 0.05)
+    monkeypatch.setattr(feed, "KEEPALIVE_S", 0.3)
+    app = node.app
+    job = {"device": "a", "phase": "sweep", "done": 1, "total": 3, "started": 1.0,
+           "signals": [dict(BROADCAST), dict(PRIVATE)], "spectrum": [[1.0, 2.0]],
+           "error": None}  # fmt: skip
+    app.radio._job = job
+    # Scan events are a control token's, as /radio/scan is.
+    status, data, _ = call(node, "GET", "/events?events=scan", token(node, "read"))
+    assert status == 403 and data["needs"] == "control"
+
+    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
+    conn.request("GET", "/api/v1/events?events=scan&format=ndjson",
+                 headers={"Authorization": f"Bearer {token(node, 'control')}"})  # fmt: skip
+    resp = conn.getresponse()
+    assert resp.status == 200
+
+    def next_event() -> dict:
+        line = resp.readline()
+        while not line.strip():
+            line = resp.readline()
+        return json.loads(line)
+
+    try:
+        first = next_event()
+        assert first["event"] == first["type"] == "scan"
+        assert first["scan"]["done"] == 1 and "spectrum" not in first["scan"]
+        assert [x["freq_hz"] for x in first["scan"]["signals"]] == [92_400_000]
+        assert first["look"] is None
+        job["done"] = 2  # it moves on: said once, and not again until it moves again
+        second = next_event()
+        assert second["scan"]["done"] == 2
+    finally:
+        resp.close()
+        conn.close()
+
+
+def test_a_looks_finds_and_counts_leave_out_what_stays_here() -> None:
+    from wavescribe.radio.bandplan import Exports
+    from wavescribe.web.v1.radio import _look_kinds
+
+    look = {"phase": "sweep", "found": {"broadcast": 1, "walkie-talkies": 1},
+            "signals": [dict(BROADCAST), dict(PRIVATE)], "runs": []}  # fmt: skip
+    leaving = Exports(frozenset(), frozenset({"broadcast"}))
+    got = _look_kinds(leaving.classes, look)
+    assert [x["freq_hz"] for x in got["signals"]] == [92_400_000]
+    hidden = [g for g, n in got["found"].items() if n is None]
+    assert hidden and "broadcast" not in hidden
+    assert _look_kinds(None, look) is look  # all kept, here: as it is
+
+
+def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_call(
+    node: Running, caplog: pytest.LogCaptureFixture
+) -> None:
+    from wavescribe.radio.bandplan import POLICIES
+
+    control, admin = token(node, "control"), token(node, "admin")
+    status, data, _ = call(node, "POST", "/radio/antennas", control,
+                           body={"kind": "whip", "name": "Whip", "place": "window"})  # fmt: skip
+    assert status == 200, data
+    aid = data["antenna"]["id"] if "antenna" in data else data["id"]
+    status, data, _ = call(node, "POST", f"/radio/antennas/{aid}", control,
+                           body={"place": "outdoors"})  # fmt: skip
+    assert status == 200, data
+    listed = call(node, "GET", "/radio/antennas", control)[1]
+    assert [a["place"] for a in listed["antennas"] if a["id"] == aid] == ["outdoors"]
+    assert call(node, "POST", "/radio/antennas", control, body={"kind": "nope"})[0] == 409
+    assert call(node, "DELETE", f"/radio/antennas/{aid}", control)[0] == 200
+
+    # What is kept of a kind, and the region: settings, so an admin token's, and logged.
+    body = {"text_days": 1}
+    assert call(node, "POST", "/radio/policy/utility", control, body=body)[1]["needs"] == "admin"
+    assert call(node, "POST", "/radio/region", control, body={"region": "cept"})[0] == 403
+    with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
+        status, data, _ = call(node, "POST", "/radio/policy/utility", admin, body=body)
+        assert status == 200 and data["policies"]["utility"]["text_days"] == 1, data
+        assert POLICIES["utility"].text_days == 1
+        assert call(node, "POST", "/radio/policy/broadcast", admin, body=body)[0] == 409
+        assert call(node, "DELETE", "/radio/policy", admin)[0] == 200
+        assert POLICIES["utility"].text_days == 3
+        status, data, _ = call(node, "POST", "/radio/region", admin, body={"region": "cept"})
+        assert status == 200 and data["region"] == "cept", data
+        assert call(node, "POST", "/radio/region", admin, body={"region": "mars"})[0] == 409
+        # (a refused one is logged with its act too: its status says it was refused) The last
+        # lines are written as their answers go: waited for while they are still caught.
+        wait_for(lambda: len(audited(caplog, "/radio/region", "act=region")) == 2
+                 and len(audited(caplog, "/radio/policy", "act=retention")) == 3)  # fmt: skip
+    assert len(audited(caplog, "/radio/policy", "act=retention")) == 3
+    assert len(audited(caplog, "/radio/region", "act=region")) == 2
+
+
+def test_only_the_achievements_stay_the_pages_of_the_radio() -> None:
+    from wavescribe.web.v1 import parity
+
+    assert parity.problems() == []
+    radio = {k for k in parity.EXEMPT if k.split()[1].startswith(("/radio", "/receivers"))}
+    assert radio <= {"GET /radio/achievements"}
+
+
+def test_a_receiver_set_aside_checked_and_what_happened_on_the_radio(node: Running) -> None:
+    control, read = token(node, "control"), token(node, "read")
+    status, data, _ = call(node, "POST", "/receivers/c/set-aside", control, body={"on": True})
+    assert status == 200 and data["receiver"]["state"] == "set_aside", data
+    # What would open it is refused (a station tuned to it waits instead).
+    status, data, _ = call(node, "POST", "/radio/scan", control, body={"device": "c", "band": "fm"})
+    assert status == 409 and data["code"] == "set_aside", data
+    assert call(node, "POST", "/receivers/c/set-aside", control, body={"on": False})[0] == 200
+    assert call(node, "POST", "/receivers/c/set-aside", control, body={})[0] == 400
+
+    status, data, _ = call(node, "GET", "/radio/receivers/c/check", control)
+    assert status == 200 and set(data) == {"check", "before"}, data
+    assert call(node, "GET", "/radio/receivers/c/check", read)[0] == 403
+
+    # What happened: bands of radio that stays here are left out for a token from elsewhere.
+    view = {"bands": [{"band": "fm", "privacy": "broadcast", "events": []},
+                      {"band": "pmr446", "privacy": "private", "events": []}],
+            "receivers": [], "elsewhere": [{"kind": "seen", "privacy": "private"}],
+            "bucket_s": 60}  # fmt: skip
+    from wavescribe.web import api
+
+    real = api._events
+    api._events = lambda *a: view  # type: ignore[assignment]
+    try:
+        status, data, _ = call(node, "GET", "/radio/events?hours=24", control)
+        assert status == 200 and [b["band"] for b in data["bands"]] == ["fm"], data
+        assert data["elsewhere"] == []
+    finally:
+        api._events = real  # type: ignore[assignment]
+    status, data, _ = call(node, "GET", "/radio/events?hours=169", control)
+    assert status == 409 and data["code"] == "refused" and "a week" in data["error"], data

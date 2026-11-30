@@ -56,8 +56,8 @@ export const otherLang = (u: Utterance) =>
   (u.flags || []).find((f) => f.startsWith("lang:"))?.slice(5) || null;
 
 /** Why the translation into `shown` was left out, when the translation checks left it out (the
- * flag untranslated:<language>:<why>): "declined", "remark", "too_long", "empty", "failed", or
- * a word a later version sends ("" for none); null when it wasn't. */
+ * flag untranslated:<language>:<why>): "declined", "remark", "too_long", "empty", "failed",
+ * "no_model", or a word a later version sends ("" for none); null when it wasn't. */
 export function leftOut(u: Pick<Utterance, "flags">, shown: string): string | null {
   for (const f of u.flags || []) {
     if (!f.startsWith("untranslated:")) continue;

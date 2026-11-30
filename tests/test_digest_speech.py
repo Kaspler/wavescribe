@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import tests.test_app
-from tests.test_agent import Mcp, url_of
+from tests.test_agent import url_of
 from tests.test_alerts import FakeActions
 from tests.test_app import make_app, wait_for
 from tests.test_digest import MIN, NOW, FakeLlm, digester, kept, stocked
@@ -21,7 +21,6 @@ from wavescribe.cli import main
 from wavescribe.config import ConfigError
 from wavescribe.digest.schedule import Schedule
 from wavescribe.digest.speech import SPOKEN_CHARS, Speaker, Speech, spoken
-from wavescribe.invocation import typed
 
 EN = Voice("Lesya", "An alert.")
 VOICES = {"en": EN}
@@ -147,7 +146,12 @@ def test_another_language_opens_in_its_own_words(tmp_path: Path) -> None:
     digest = dataclasses.replace(digest, request=dataclasses.replace(digest.request, language="uk"))
     voices = {"uk": Voice("Lesya", "Увага.")}
     speaker = Speaker(Speech(FakeActions()), lambda: voices, threading.Event())
-    assert "give [speak.uk] in alerts.toml a summary and an earlier sentence" in speaker.say(digest)
+    # Without its own opening and earlier-alerts sentences: the points alone, never English.
+    assert speaker.say(digest) is None  # read
+    assert spoken(digest, voices["uk"]) == [
+        "a: Water is cut tomorrow.",
+        "b: Heavy rain this afternoon.",
+    ]
     voices["uk"] = Voice(
         "Lesya", "Увага.", summary="Підсумок {station}.", earlier="Раніше: {alerts}."
     )
@@ -496,38 +500,6 @@ def test_the_command_reads_aloud_or_says_why_not(tmp_path: Path, capsys) -> None
             "wavescribe: not read aloud: no voice speaks uk: give it one in alerts.toml, "
             "[speak.uk], as for spoken alerts\n"
         )
-    finally:
-        web.close()
-        store.close()
-
-
-def test_an_agent_may_read_a_digest_aloud_only_with_allow_control(tmp_path: Path) -> None:
-    store = stocked(tmp_path)
-    web, actions = speaking(store)
-    try:
-        mcp = Mcp(url_of(web.server), cwd=tmp_path)
-        tools = {t["name"]: t for t in mcp.request("tools/list")["result"]["tools"]}
-        assert "speak" not in tools["digest"]["inputSchema"]["properties"]
-        speak = {"name": "now", "arguments": {"station": "b", "speak": True}}
-        error = mcp.request("tools/call", speak)["error"]
-        assert error == {  # what to do about it, rather than that there is no such argument
-            "code": -32602,
-            "message": "Invalid params: speak needs control, which this server was started "
-            f"without ({typed('mcp --allow-control')})",
-        }
-        mcp.close()
-
-        mcp = Mcp(url_of(web.server), "--allow-control", cwd=tmp_path)
-        tools = {t["name"]: t for t in mcp.request("tools/list")["result"]["tools"]}
-        for name in ("digest", "now"):
-            assert tools[name]["inputSchema"]["properties"]["speak"]["type"] == "boolean"
-            assert tools[name]["annotations"] == {"readOnlyHint": False, "destructiveHint": False}
-        failed, out = mcp.call("digest", language="en", speak=True)
-        assert not failed and out["speech"] == {"started": True}
-        wait_for(lambda: len(actions.calls) == 3)
-        failed, out = mcp.call("digest", language="en")
-        assert not failed and "speech" not in out
-        mcp.close()
     finally:
         web.close()
         store.close()

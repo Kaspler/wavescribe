@@ -146,7 +146,7 @@ def test_a_model_goes_with_its_cache_entry_and_says_what_that_freed(
     )
     assert out[2] == (
         f"Removed whisper: 1 MB freed. To download it again: {typed('models fetch whisper')}, "
-        "or under Settings → Languages and models."
+        "or under Settings → Languages."
     )
     assert not disk.folder("org/whisper").exists()
     # Another program's repository keeps the weights it shares with whisper.

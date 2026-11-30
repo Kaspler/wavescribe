@@ -2,7 +2,7 @@
 // and the token as the Authorization header carries it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearer, goodTopic, newTopic, nodeId, ntfyParts, ntfyUrl, resultWord } from "../src/manage/connections.ts";
+import { bearer, goodTopic, newTopic, nodeId, ntfyParts, ntfyUrl, resultWord, connectionNeeds } from "../src/manage/connections.ts";
 
 test("an ntfy URL is the server and the topic, and back", () => {
   assert.deepEqual(ntfyParts("https://ntfy.example.org/alerts-k3q9x"), { server: "https://ntfy.example.org", topic: "alerts-k3q9x" });
@@ -44,4 +44,15 @@ test("the log says acknowledged, not acknowledged or not sent for a mesh node, t
   assert.equal(resultWord({ ok: true, status: 200, attempts: 1 }, false), "200");
   assert.equal(resultWord({ ok: false, status: null, attempts: 6 }, false), "failed");
   assert.equal(resultWord({ ok: true, status: null, attempts: 1 }, false), "ok");
+});
+
+// Save connection is never greyed out: what it still needs is said at its question.
+test("a connection says what it still needs, at the question that asks it", () => {
+  const base = { ntfy: false, mesh: false, server: "", topic: "", node: "", url: "" };
+  assert.deepEqual(connectionNeeds(base).map((n) => n.id), ["o-url"]);
+  assert.deepEqual(connectionNeeds({ ...base, url: "https://example.org/hook" }), []);
+  assert.deepEqual(connectionNeeds({ ...base, ntfy: true }).map((n) => n.id), ["o-server", "o-topic"]);
+  assert.deepEqual(connectionNeeds({ ...base, ntfy: true, server: "https://ntfy.example.org", topic: "bad topic" }).map((n) => n.id), ["o-topic"]);
+  assert.deepEqual(connectionNeeds({ ...base, mesh: true, node: "1a2b" }).map((n) => n.id), ["o-node"]);
+  assert.deepEqual(connectionNeeds({ ...base, mesh: true, node: "!1a2b3c4d" }), []);
 });

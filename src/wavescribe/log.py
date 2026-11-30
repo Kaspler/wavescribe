@@ -2,7 +2,7 @@
 """Structured logging: human-readable on stderr, JSON lines in a size-capped rotating file.
 
 Pipeline stages log an ``event`` with timing fields. The JSON log is how we prove the latency
-and capacity targets.
+and capacity targets. Both name a receiver by its id, never by its dongle's serial (``masked``).
 """
 
 from __future__ import annotations
@@ -14,14 +14,18 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
 LOG_FILE_BACKUPS = 5  # disk use is capped at ~60 MB
+# Held while descriptor 2 points elsewhere for a moment (native_stderr) or is moved to a new file
+# (service.rotate_open_log), so neither puts back a descriptor the other has just replaced.
+FD_LOCK = threading.RLock()
 
 
 class JsonFormatter(logging.Formatter):
@@ -30,40 +34,96 @@ class JsonFormatter(logging.Formatter):
             "ts": round(record.created, 3),
             "level": record.levelname.lower(),
             "logger": record.name,
-            "msg": record.getMessage(),
+            "msg": masked_text(record.getMessage()),
         }
         fields = getattr(record, "fields", None)
         if fields:
-            entry.update(fields)
+            entry.update(masked(fields))
         if record.exc_info:
-            entry["exc"] = self.formatException(record.exc_info)
+            entry["exc"] = masked_text(self.formatException(record.exc_info))
         return json.dumps(entry, ensure_ascii=False, default=str)
 
 
-_SN = re.compile(r"(SN:\s*)(\S+)")  # how the rtl tools list a dongle's serial
+# How the rtl tools list a dongle's serial; one masked already ("…1234") stays as it is.
+_SN = re.compile(r"(SN:\s*)([^\s…]\S*)")
+
+
+def masked(fields: dict[str, Any]) -> dict[str, Any]:
+    """An event's fields as both logs write them, since people paste either anywhere: a
+    receiver is named by its id (``device``), never by its serial; a serial without a receiver
+    to name it by shows its last digits only (``masked_serial``), as does one an rtl tool's
+    words list (``masked_text``), in any text field. The event's own fields are left as they
+    are, for the other handlers."""
+    out = dict(fields)
+    if "serial" in out:
+        serial = str(out.pop("serial"))
+        if "device" not in out:
+            out["serial"] = _masked_serial(serial)
+    return {k: _masked_value(v) for k, v in out.items()}
+
+
+def masked_text(text: str) -> str:
+    """Text with each serial an rtl tool lists ("SN: 00001234") down to its last digits."""
+    return _SN.sub(lambda m: m[1] + _masked_serial(m[2]), text)
+
+
+def _masked_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return masked_text(value)
+    if isinstance(value, dict):
+        return {k: _masked_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_masked_value(v) for v in value]
+    if type(value) is tuple:
+        return tuple(_masked_value(v) for v in value)
+    return value
+
+
+def _masked_serial(serial: str) -> str:
+    from wavescribe.radio.words import masked_serial
+
+    return masked_serial(serial)
 
 
 class ConsoleFormatter(logging.Formatter):
-    """A line per event for the terminal, whose output people paste anywhere: a receiver is
-    named by its id (``device``), never by its serial, and a serial without a receiver to name
-    it by shows its last digits only. The JSON log keeps them whole."""
+    """A line per event for the terminal, masked as the JSON log is (``masked``)."""
 
     def format(self, record: logging.LogRecord) -> str:
-        from wavescribe.radio.words import masked_serial
-
         stamp = time.strftime("%H:%M:%S", time.localtime(record.created))
         text = f"{stamp} {record.levelname.lower():7} {record.name}: {record.getMessage()}"
-        fields = dict(getattr(record, "fields", None) or {})
-        if "serial" in fields:
-            serial = str(fields.pop("serial"))
-            if "device" not in fields:
-                fields["serial"] = masked_serial(serial)
+        fields = masked(getattr(record, "fields", None) or {})
         if fields:
             text += " " + " ".join(f"{k}={v}" for k, v in fields.items())
-        text = _SN.sub(lambda m: m[1] + masked_serial(m[2]), text)
+        text = masked_text(text)  # the message, and what a field's own text shows
         if record.exc_info:
-            text += "\n" + self.formatException(record.exc_info)
+            text += "\n" + masked_text(self.formatException(record.exc_info))
         return text
+
+
+LOG_FILE_FAILED = (
+    "The log file can't be written: its disk may be full or unplugged. What happens is still "
+    "shown here."
+)
+
+
+class _FileHandler(logging.handlers.RotatingFileHandler):
+    """The log file. A line that can't be written (a full disk, one unplugged) is said once on
+    the terminal, not with a traceback for each line; said again only after a line went in."""
+
+    failing = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._failed = False
+        super().emit(record)  # calls handleError when the write fails
+        if not self._failed:
+            self.failing = False
+
+    def handleError(self, record: logging.LogRecord) -> None:
+        self._failed = True
+        if not self.failing:
+            self.failing = True
+            with suppress(OSError, ValueError):  # nowhere to say it either; logging never raises
+                print(LOG_FILE_FAILED, file=sys.stderr, flush=True)
 
 
 def setup_logging(log_dir: Path | None, *, console_level: int = logging.WARNING) -> None:
@@ -80,7 +140,7 @@ def setup_logging(log_dir: Path | None, *, console_level: int = logging.WARNING)
 
     if log_dir is not None:
         log_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.handlers.RotatingFileHandler(
+        file_handler = _FileHandler(
             log_dir / "wavescribe.jsonl",
             maxBytes=LOG_FILE_MAX_BYTES,
             backupCount=LOG_FILE_BACKUPS,
@@ -112,9 +172,9 @@ def native_stderr(logger: logging.Logger, noise: tuple[str, ...]) -> Iterator[No
     logger can catch it), read back: lines with any of ``noise`` in them go to ``logger`` at
     debug, the rest to stderr as they were. LiteRT says it created its XNNPACK delegate each
     time it opens a model. Anything else written to stderr meanwhile comes out at the end."""
-    sys.stderr.flush()
-    saved = os.dup(2)
-    with tempfile.TemporaryFile() as caught:
+    with FD_LOCK, tempfile.TemporaryFile() as caught:
+        sys.stderr.flush()
+        saved = os.dup(2)
         os.dup2(caught.fileno(), 2)
         try:
             yield

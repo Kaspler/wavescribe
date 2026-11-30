@@ -26,3 +26,19 @@ export function checksLine(verify: unknown, verifyOn: boolean): string | null {
   const whys = notRun.map(([why, c]) => `${c} ${WHY[why] || why.replace(/_/g, " ")}`).join(", ");
   return `Word matches the model was asked to confirm, since start: ${confirmed} confirmed, ${rejected} rejected, ${missed} not run${whys ? ` (${whys})` : ""}, ${held} waiting for a retry.`;
 }
+
+/** What the rules say while no model can read for them (the rules view's llm.code, no_llm):
+ * the rules described in words that are on read nothing, and the word matches of rules that
+ * ask the model to confirm them are raised as not checked. Null when none of the rules that
+ * are on needs the model, or one can read for them. */
+export function withoutModelLine(rules: { kind?: string; verify?: boolean; enabled?: boolean }[], llm: { code?: string | null } | null | undefined): string | null {
+  if (llm?.code !== "no_llm") return null;
+  const on = rules.filter((r) => r.enabled !== false);
+  const words = on.some((r) => r.kind === "llm");
+  const confirmed = on.some((r) => (r.kind ?? "keyword") === "keyword" && r.verify);
+  if (!words && !confirmed) return null;
+  const what = words && confirmed
+    ? "Rules described in your words don't run, and word matches the model should confirm are raised as not checked,"
+    : words ? "Rules described in your words don't run" : "Word matches the model should confirm are raised as not checked";
+  return `${what} without the translation model, which reads for them.`;
+}

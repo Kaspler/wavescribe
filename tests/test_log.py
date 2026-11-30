@@ -78,3 +78,32 @@ def test_transformers_notes_show_on_the_terminal_only_with_verbose(
     assert done.returncode == 0, done.stderr
     assert ("a note about a setting" in done.stderr) == shown
     assert ("PyTorch was not found" in done.stderr) == shown  # said as transformers loads
+
+
+def test_the_log_file_masks_serials_as_the_terminal_does(tmp_path: Path) -> None:
+    """People paste the log file into issues too: a receiver is named by its id there, and a
+    serial without one, or in an rtl tool's words, shows its last digits only."""
+    code = (
+        "import logging, sys; from wavescribe.log import event, setup_logging; "
+        "setup_logging(__import__('pathlib').Path(sys.argv[1])); "
+        "log = logging.getLogger('wavescribe.sources.sdr'); "
+        "event(log, 'receiver_trouble', logging.WARNING, device='a', serial='SIM00001', "
+        "trouble='unplugged', said='0:  Blog V4, SN: SIM00001'); "
+        "event(log, 'receiver_trouble', serial='SIM00002', trouble='busy', seen='usb'); "
+        "log.warning('rtl_sdr said SN: SIM00003', extra={'fields': {'stations': ['SN: SIM00004']}})"
+    )
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True,
+                          text=True, timeout=60)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    text = (tmp_path / "wavescribe.jsonl").read_text(encoding="utf-8")
+    assert "SIM0000" not in text and "SIM0000" not in done.stderr
+    import json
+
+    named, alone, said = [json.loads(line) for line in text.splitlines()]
+    assert named["device"] == "a" and "serial" not in named
+    assert named["said"] == "0:  Blog V4, SN: …0001"
+    assert alone["serial"] == "…0002" and alone["seen"] == "usb"
+    assert said["msg"] == "rtl_sdr said SN: …0003" and said["stations"] == ["SN: …0004"]
+    shown = [line.split(": ", 1)[1] for line in done.stderr.splitlines()]  # the terminal
+    assert shown[0] == ("receiver_trouble device=a trouble=unplugged said=0:  Blog V4, "
+                        "SN: …0001")  # fmt: skip

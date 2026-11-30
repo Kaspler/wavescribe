@@ -38,6 +38,11 @@ export interface WindowAlert {
   quote?: string;
   summaries?: Record<string, string>;
   segment_id?: number | null;
+  /** Where in `quote` what matched is (lib/types.ts, Alert). */
+  spans?: [number, number][];
+  exact_words?: boolean | null;
+  kind?: string;
+  terms?: string[];
 }
 
 export interface Answer {
@@ -57,6 +62,11 @@ export interface Answer {
   notice: string | null;
   text: string;
   model?: string | null;
+  /** Where its model ran, kept as it was then (lib/jobs.ts, Placed): the foot says so for any
+   * but the built-in model. A summary from before has none. */
+  place?: string | null;
+  place_words?: string | null;
+  leaves?: boolean | null;
   timings?: { model_ms?: number; total_ms?: number };
   /** Asked with `speak`: whether reading it aloud began, and the server's reason and its code
    * (digest/speech.py, SPEECH_CODES) when not. */

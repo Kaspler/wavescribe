@@ -1,16 +1,21 @@
 // Health: is every station heard and keeping up, and is this machine coping? Storage: how much
 // is kept, and for how long.
 import { useRef, useState } from "react";
-import { columnLag, headerLag, skippedChecks } from "../lib/behind";
+import { columnLag, headerLag, headerProblem, skippedChecks } from "../lib/behind";
 import { S } from "../lib/live";
 import { type Lamp as LampState } from "../lib/station";
 import { useTopics } from "../lib/store";
 import { ago, day, hm } from "../lib/time";
 import { ActButton, Advanced, Field, Input, Lamp, LinkButton, Section, Table, Tag, cx } from "../components/ui";
-import { T } from "../reading/strings";
+import { T, behindLines, pausedLines } from "../reading/strings";
+import { PAUSED_HEAD, PAUSED_LABEL, pausedOf, pausedOnly } from "../lib/later";
 import { type Any, bytes, get, mb, num, post, secs, useEvery, useLoad } from "./api";
 import { checksLine } from "./checks";
 import { alertsLine, meshLine } from "./deliveries";
+import { memoryLine } from "./memory";
+import { offSaid } from "./off";
+import { WaitingLines } from "./Confirm";
+import { AGAIN, againOf, damagedRows } from "./damaged";
 
 const kept = (v: string, old: number | null) => (v.trim() === "" ? old : +v);
 
@@ -22,8 +27,43 @@ export function Status() {
   const { data: rules } = useLoad(() => get("/rules").then((v) => v.rules as Any[]).catch(() => [] as Any[]));
   const verifyOn = !!rules?.some((r) => r.enabled && r.verify);
   if (!s) return <p className="m-loading">{error ? `Couldn't load the status: ${error}` : "Loading…"}</p>;
+  const problem = headerProblem(s);
+  const damaged = damagedRows(s.damaged_files);
   return (
     <>
+      {/* As the header's lamp says it, in the same words. */}
+      {problem !== null && <p className="m-trouble st-problem"><strong>{T.problem}:</strong> {problem || "something can't be heard."}</p>}
+      {/* Only while there are any: no lamp or toast for a file set aside, which started afresh. */}
+      {damaged.length > 0 && (
+        <Section id="st-damaged" title="Files that couldn't be read at start" description="Everything else started as usual.">
+          <ul className="m-list st-damaged">
+            {damaged.map((f) => (
+            <li key={f.file} className="m-item">
+              <p>{f.said}</p>
+              {againOf(f).length > 0 && (
+                <p className="m-hint">Asked again: {againOf(f).map((a, i, l) => (
+                  <span key={a}>{i === 0 ? "" : i === l.length - 1 ? " and " : ", "}<a href={AGAIN[a][1]}>{AGAIN[a][0]}</a></span>
+                ))}.</p>
+              )}
+            </li>
+          ))}
+          </ul>
+        </Section>
+      )}
+      {s.notifier === "none" && (
+        <Section id="st-notify" title="Notifications are off"
+                 description="Notifications are turned off for Wavescribe in System Settings, so alerts show here and in the alerts list, without a notification or a sound. To have them again: System Settings → Notifications → Wavescribe." />
+      )}
+      {s.certificates === false && (
+        <Section id="st-certificates" title="https certificates aren't checked"
+                 description="The ffmpeg that plays internet stations here plays an https station even when its certificate isn't valid (expired, self-signed or made out for another name). ffmpeg 9 and later check it, as a browser does: install ffmpeg 9 or later, or use the Mac app, which carries its own." />
+      )}
+      {s.radio_waiting?.length > 0 && (
+        <Section id="st-waiting" title="Waiting for your answer"
+                 description="Some of what you chose for radio that isn't broadcast waits for you to confirm it. Text you kept stays while it waits.">
+          <WaitingLines lines={s.radio_waiting} then={reload} />
+        </Section>
+      )}
       <StationHealth s={s} />
       <Machine s={s} />
       {Object.keys(s.outputs || {}).length > 0 && <OutputHealth outs={s.outputs} />}
@@ -40,17 +80,21 @@ export function Storage() {
   return <Retention s={s} />;
 }
 
+/** A number and its unit never part at a line end (a phone's narrow State cell); "quiet 1 s" is
+ * kept whole as well. */
+const together = (s: string) => s.replace(/(\d) (s|min|h)\b/g, "$1\u00a0$2");
+
 function stationLamp(st: Any): [LampState, string] {
   if (st.remote) return st.connected ? ["on", `following, ${st.received || 0} received`] : ["trouble", `reconnecting${st.error ? `: ${st.error}` : ""}`];
   if (st.stopping) return ["wait", "stopping"];
   if (!st.connected && st.error) {
-    const next = st.retry_in_s >= 1 ? `next try in ${Math.ceil(st.retry_in_s)} s` : "trying again now";
+    const next = st.retry_in_s >= 1 ? together(`next try in ${Math.ceil(st.retry_in_s)} s`) : "trying again now";
     return ["trouble", `down: ${st.error} · ${next}`];
   }
   if (!st.connected) return ["trouble", "reconnecting"];
   if (st.music) return ["dim", "music"];
   if (st.in_speech) return ["speech", "speech"];
-  return ["on", `quiet ${ago(st.quiet_s || 0)}`];
+  return ["on", `quiet\u00a0${together(ago(st.quiet_s || 0))}`];
 }
 
 /** Whether the machine keeps up, live from the status the page already receives. */
@@ -61,9 +105,13 @@ function KeepingUp() {
   if (!lag.behind && !skipped) return null;
   return (
     <div className="m-note" role="status">
-      {lag.behind && (
+      {lag.behind && pausedOnly(S.status) ? (
         <p>
-          <strong>{T.behindBy(lag.minutes)}.</strong> {T.behindWhat(lag.minutes)}{S.status?.load?.reason ? ` ${S.status.load.reason}` : ""} {T.behindDo}
+          <strong>{PAUSED_HEAD}.</strong> {pausedLines(S.status?.load?.reason).join(" ")}
+        </p>
+      ) : lag.behind && (
+        <p>
+          <strong>{T.behindBy(lag.minutes)}.</strong> {behindLines(lag.minutes, S.status?.load?.reason).join(" ")}
         </p>
       )}
       {skipped > 0 && <p className="is-trouble">{T.checksSkipped}</p>}
@@ -78,12 +126,12 @@ function StationHealth({ s }: { s: Any }) {
   const signal = rows.some(([, st]) => st.signal_db != null); // only radios report one
   return (
     <Section id="st-health" title="Stations"
-             description="Lag runs from the end of an utterance to its text and to its translation, over the last 10 minutes. A stream's own delay behind the broadcast, often 5–30 s, comes on top.">
+             description="From the end of what was said to its text and to its translation, over the last 10 minutes: the usual time (p50) and the slow one (p95). On talk without pauses, a slow time of about 10 s is normal: a line is cut only after 20 s, at its last short pause, so its text waits for the rest of that stretch. A stream's own delay behind the broadcast, often 5–30 s, comes on top.">
       <KeepingUp />
       <div className="m-lag">
       <Table caption="Running stations" empty="No station is running."
-             cols={[{ label: "Station" }, { label: "State" }, ...(signal ? [{ label: "Signal" }] : []), { label: "Text p50", num: true }, { label: "p95", num: true },
-                    { label: "Translated p50", num: true }, { label: "p95", num: true }, { label: "Utterances", num: true }]}>
+             cols={[{ label: "Station" }, { label: "State" }, ...(signal ? [{ label: "Signal" }] : []), { label: "Text, usual", num: true }, { label: "slow", num: true },
+                    { label: "Translated, usual", num: true }, { label: "slow", num: true }, { label: "Lines", num: true }]}>
         {rows.map(([id, st]) => {
           const [lamp, state] = stationLamp(st);
           const lag = (pl.lag || {})[id] || {};
@@ -96,6 +144,7 @@ function StationHealth({ s }: { s: Any }) {
                 {state}{st.reconnects ? ` · ${st.reconnects} reconnects` : ""}
                 {late.text && <span className="is-trouble"> · {T.colBehind(late.text)}</span>}
                 {late.translation && ` · ${T.colTranslationBehind(late.translation)}`}
+                {pausedOf(S.live[id]?.translation_paused) && ` · ${PAUSED_LABEL}`}
               </td>
               {signal && (
                 <td className="num-cell">
@@ -149,6 +198,7 @@ function Machine({ s }: { s: Any }) {
       detail: `${num(net.tx_kbps, 0)} kbit/s out: streams, outputs and the feed` },
   ];
   const hist: Any[] = s.history || [];
+  const memory = memoryLine(s.memory);
   return (
     <Section id="st-mac" title="This machine" description={`The last hour, sampled every 15 s. Up ${ago(s.uptime_s)}.`}>
       <ul className="meters">
@@ -161,6 +211,7 @@ function Machine({ s }: { s: Any }) {
           </li>
         ))}
       </ul>
+      {memory && <p className="m-hint">{memory}</p>}
     </Section>
   );
 }
@@ -255,7 +306,7 @@ function Retention({ s }: { s: Any }) {
   if (!st) {
     return (
       <Section id="st-keep" title="Nothing is kept">
-        <p className="m-line">This run keeps nothing (it was started with --no-store), so there's no history, search, replay or Ask.</p>
+        <p className="m-line">{offSaid(s.store_off) ?? "This run keeps nothing (it was started with --no-store), so there's no history, search, replay or Ask."}</p>
       </Section>
     );
   }
@@ -263,10 +314,10 @@ function Retention({ s }: { s: Any }) {
   const recOff = r.audio_days == null;
   return (
     <Section id="st-keep" title="How long it's kept"
-             description={`${st.utterances.toLocaleString()} utterances since ${day(st.oldest)} · database ${bytes(st.db_bytes)} · speech audio ${bytes(st.audio_bytes)} in ${st.audio_files.toLocaleString()} files`}
+             description={`${st.utterances.toLocaleString()} lines since ${day(st.oldest)} · database ${bytes(st.db_bytes)} · speech audio ${bytes(st.audio_bytes)} in ${st.audio_files.toLocaleString()} files`}
              actions={r.recording ? <Tag tone="good">recording speech</Tag> : <Tag tone="muted">not recording</Tag>}>
       <div className="m-form m-form-3">
-        <Field id="ret-audio" label="Keep speech audio (days)" hint={recOff ? "Recording is off for this run (--audio-days 0)." : "0 stops recording. Each utterance's audio replays from its time in the transcript."}>
+        <Field id="ret-audio" label="Keep speech audio (days)" hint={recOff ? offSaid(r.audio_off) ?? "Recording is off: Wavescribe was started with audio keeping off, so this can't change until it starts again." : "0 stops recording. Each line's audio replays from its time in the transcript."}>
           <Input id="ret-audio" type="number" min={0} step={0.5} value={audioDays} disabled={recOff} onChange={(e) => setAudioDays(e.target.value)} />
         </Field>
         <Field id="ret-text" label="Keep text (days)" hint="0 keeps text with no age limit. Four talk stations add about 11 GB a year.">

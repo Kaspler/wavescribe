@@ -4,7 +4,7 @@
     [digest]
     every_minutes = 60            # on the hour; 30 is on the hour and half past
     stations = ["radio-example", "example-fm"]  # leave out for every station
-    language = "en"               # default: [delivery] notify_language
+    language = "fr"               # default: [delivery] notify_language, else the home's
     speak = true                  # also read the points aloud, in the [speak.<language>] voice
     quiet_hours = ["22:00", "07:00"]
 
@@ -116,14 +116,15 @@ class Schedule:
 
 
 def parse_schedule(
-    raw: object, where: str | None, *, voices: Mapping[str, Voice], language: str
+    raw: object, where: str | None, *, voices: Mapping[str, Voice], language: str | None
 ) -> Schedule | None:
     """``[digest]``, checked; None when there is none. ``language`` is the default: the
-    alerts' notification language, else that of the stations' translations. A refusal names
-    the table in ``where`` (none for the page's), and has a ``code`` and the ``field``
+    alerts' notification language, else the home's; None when neither was chosen. A refusal
+    names the table in ``where`` (none for the page's), and has a ``code`` and the ``field``
     concerned: ``bad_schedule`` (not a table), ``unknown_keys`` (with ``keys``),
-    ``bad_every`` (with ``choices``), ``bad_stations``, ``bad_language``, ``bad_speak``,
-    ``no_voice`` (speak, with ``language``) and ``bad_quiet_hours``."""
+    ``bad_every`` (with ``choices``), ``bad_stations``, ``no_language`` (none given, and no
+    default: nothing picks one), ``bad_language``, ``bad_speak``, ``no_voice`` (speak, with
+    ``language``) and ``bad_quiet_hours``."""
     if raw is None:
         return None
 
@@ -158,9 +159,18 @@ def parse_schedule(
     stations = raw.get("stations", [])
     if not isinstance(stations, list) or not all(isinstance(s, str) for s in stations):
         raise refused(
-            'stations must be a list of station ids, e.g. ["tsf"]', "bad_stations", "stations"
+            'stations must be a list of station ids, e.g. ["example-fm"]',
+            "bad_stations",
+            "stations",
         )
     lang = raw.get("language", language)
+    if lang is None:
+        raise refused(
+            "a language is needed: give it one, or choose the language of the notifications or "
+            "of this Wavescribe",
+            "no_language",
+            "language",
+        )
     if not isinstance(lang, str) or not LANGUAGE_TAG.fullmatch(lang):
         raise refused("language must be a BCP-47 tag, e.g. en or pt-PT", "bad_language", "language")
     speak = raw.get("speak", False)
@@ -265,7 +275,7 @@ class Scheduler:
             body["stations"] = stations
         try:
             request = self.digester.request(body, leaving)
-            digest = self.digester.run(request, leaving, stop=self._closed)
+            digest = self.digester.run(request, leaving, stop=self._closed, scheduled=True)
         except (RequestError, Busy, Unavailable, Failed) as e:
             event(log, "digest_skipped", level=logging.WARNING, reason=str(e)[:200])
             if not self._closed.is_set():

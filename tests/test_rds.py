@@ -9,8 +9,27 @@ import numpy as np
 import pytest
 from scipy.signal import firwin, lfilter
 
-from tests.rds_groups import Group, bits_of, name_groups, text_groups
-from wavescribe.dsp.rds import RdsDecoder, char, correct, encode_block, pty_name, syndrome
+from tests.rds_groups import (
+    Group,
+    announce_group,
+    bits_of,
+    clock_group,
+    country_group,
+    mjd,
+    name_groups,
+    rt_plus_group,
+    text_groups,
+    type_name_groups,
+)
+from wavescribe.dsp.rds import (
+    RT_PLUS_TYPES,
+    RdsDecoder,
+    char,
+    correct,
+    encode_block,
+    pty_name,
+    syndrome,
+)
 from wavescribe.dsp.wfm import WfmDemodulator
 
 MPX_RATE = 240_000
@@ -129,6 +148,71 @@ def test_noise_alone_names_nothing() -> None:
     assert dec.info.pi is None and dec.info.name is None
 
 
+def fed(bits: list[int]) -> RdsDecoder:
+    """The decoder after ``bits``, given as the bits the demodulator hands it (what ``mpx``
+    sends and ``_take_chunk`` recovers), without the hours of signal they would take."""
+    dec = RdsDecoder()
+    for b in bits:
+        dec._bit(b)
+    return dec
+
+
+def says_nothing(dec: RdsDecoder) -> bool:
+    i = dec.info
+    return (i.pi, i.name, i.pty, i.tp, i.ta, i.rt, i.af, i.groups) == (
+        None,
+        None,
+        None,
+        False,
+        False,
+        None,
+        set(),
+        0,
+    ) and (i.ms, i.stereo, i.ecc, i.ct, i.ptyn, i.rt_plus, i.seen) == (
+        None,
+        None,
+        None,
+        None,
+        None,
+        {},
+        {},
+    )
+
+
+def test_an_hour_of_noise_says_nothing_about_a_station() -> None:
+    """An empty channel's bits are random: blocks pass their checks by chance or are "repaired",
+    and an hour of them makes dozens of groups with random flags (a programme type, TP, TA). None
+    of it may show, so an empty channel never reads as "Alarm test" or a traffic announcement."""
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        dec = fed(rng.integers(0, 2, int(1187.5 * 3600)).tolist())
+        assert dec.info.corrected > 0  # the noise did make blocks
+        assert says_nothing(dec), (seed, dec.info.to_dict())
+
+
+def test_groups_whose_pi_never_repeats_count_for_nothing() -> None:
+    """Intact groups, each with another PI, all calling themselves an alarm test with a traffic
+    announcement on: no station has said so twice, so nothing does."""
+    sent = [name_groups(pi, "ALARM", pty=30)[0] for pi in range(0x1000, 0x1040)]
+    assert says_nothing(fed(bits_of(sent)))
+
+
+def test_a_group_with_another_pi_does_not_count_for_the_station() -> None:
+    pi = 0x2F15
+    stray = [name_groups(0x1234, "ALARM", pty=31)[0]]
+    steady = name_groups(pi, "NEWS", pty=1)
+    dec = fed(bits_of(steady * 2 + stray + steady * 2))
+    assert dec.info.pi == pi and dec.info.pty == 1 and dec.info.name == "NEWS"
+    assert dec.info.groups == fed(bits_of(steady * 4)).info.groups
+
+
+def test_the_groups_before_the_pi_repeats_count_once_it_does() -> None:
+    """A station's first group waits for its PI to come again, then counts: a short name sent
+    once is still read whole."""
+    dec = fed(bits_of(name_groups(0x2F15, "ONCE") * 2))
+    assert dec.info.groups == 8 and dec.info.names == {"ONCE": 2}
+
+
 # The code as the standard gives it, with nothing taken from wavescribe.dsp.rds: the powers of x
 # in the generator polynomial, and the offset words c9 to c0.
 GENERATOR = (10, 8, 7, 5, 4, 3, 0)
@@ -234,3 +318,126 @@ def test_a_control_code_in_a_name_is_a_space() -> None:
 
 def test_sharp_s() -> None:
     assert char(0x8D) == "ß" and char(0x91) == "ä"
+
+
+# -- music or speech, stereo, country, clock, programme type name, RadioText Plus -------------
+# Each from groups built by tests/rds_groups.py from the standard's layout of the group, and
+# each must repeat before it is reported, as the name and the traffic flags must.
+
+PI = 0x2F15
+
+
+def test_music_or_speech_and_stereo_must_repeat() -> None:
+    speech = name_groups(PI, "TALK", ms=0, di=0b0001)
+    assert fed(bits_of(speech * 2)).info.ms == "speech"
+    dec = fed(bits_of(speech * 2))
+    assert dec.info.stereo is True
+    one_music = [(*speech[0][:1], speech[0][1] | 1 << 3, *speech[0][2:])]
+    dec = fed(bits_of(speech * 2 + one_music + speech[1:]))
+    assert dec.info.ms == "speech"  # one group said music: not twice running
+    assert fed(bits_of(name_groups(PI, "MONO", di=0) * 2)).info.stereo is False
+
+
+def test_the_extended_country_code_needs_two_groups() -> None:
+    steady = name_groups(PI, "COUNTRY")
+    assert fed(bits_of([*steady, country_group(PI, 228), *steady])).info.ecc is None
+    dec = fed(bits_of([*steady, country_group(PI, 228), *steady, country_group(PI, 228)]))
+    assert dec.info.ecc == 0xE4 and dec.info.to_dict()["ecc"] == "E4"
+
+
+def test_the_standards_date_formula() -> None:
+    assert mjd(1858, 11, 17) == 0 and mjd(2000, 1, 1) == 51544 and mjd(2026, 11, 29) == 61373
+
+
+def minute_of_groups() -> list[Group]:
+    """About a minute of a station's groups: 684 of them, at 87.6 ms each."""
+    return name_groups(PI, "CLOCK") * 171
+
+
+def test_the_clock_is_taken_when_two_of_its_groups_agree_with_the_time_between() -> None:
+    first = clock_group(PI, 2026, 11, 29, 23, 59, offset_half_hours=-10)
+    second = clock_group(PI, 2026, 11, 30, 0, 0, offset_half_hours=-10)
+    alone = fed(bits_of([*name_groups(PI, "CLOCK"), first, *name_groups(PI, "CLOCK")]))
+    assert alone.info.ct is None  # one clock group says nothing
+    dec = fed(bits_of([*name_groups(PI, "CLOCK"), first, *minute_of_groups(), second]))
+    out = dec.info.to_dict()
+    assert (out["ct"], out["ct_offset_min"]) == ("2026-11-30T00:00Z", -300)
+
+
+def test_a_clock_that_jumps_more_than_the_time_between_is_not_taken() -> None:
+    first = clock_group(PI, 2026, 11, 29, 12, 0, offset_half_hours=2)
+    later = clock_group(PI, 2026, 11, 29, 12, 5, offset_half_hours=2)
+    dec = fed(bits_of([*name_groups(PI, "CLOCK"), first, *name_groups(PI, "CLOCK"), later]))
+    assert dec.info.ct is None  # five minutes apart in 0.4 s
+    dec = fed(bits_of([first] + minute_of_groups() + [later] + minute_of_groups() * 5
+                      + [clock_group(PI, 2026, 11, 29, 12, 11, offset_half_hours=2)]))  # fmt: skip
+    assert dec.info.to_dict()["ct"] == "2026-11-29T12:11Z"
+    other_offset = clock_group(PI, 2026, 11, 29, 12, 1, offset_half_hours=0)
+    dec = fed(bits_of([first, *minute_of_groups(), other_offset]))
+    assert dec.info.ct is None
+
+
+def test_a_programme_type_name_needs_each_half_twice() -> None:
+    once = type_name_groups(PI, "Football")
+    assert (
+        fed(bits_of(name_groups(PI, "SPORT") + once + name_groups(PI, "SPORT"))).info.ptyn is None
+    )
+    dec = fed(bits_of(name_groups(PI, "SPORT") + once * 2))
+    assert dec.info.ptyn == "Football"
+    dec = fed(
+        bits_of(name_groups(PI, "SPORT") + once * 2 + type_name_groups(PI, "Tennis", ab=1) * 2)
+    )
+    assert dec.info.ptyn == "Tennis"
+
+
+TEXT = "Now: Rain on the Roof by The Example Band"
+TITLE = (1, TEXT.index("Rain"), len("Rain on the Roof") - 1)
+ARTIST = (4, TEXT.index("The Example"), len("The Example Band") - 1)
+
+
+def test_rt_plus_tags_name_parts_of_the_radiotext() -> None:
+    assert len(RT_PLUS_TYPES) == 64
+    assert (RT_PLUS_TYPES[1], RT_PLUS_TYPES[4], RT_PLUS_TYPES[33]) == (
+        "item.title", "item.artist", "programme.now")  # fmt: skip
+    sent = text_groups(PI, TEXT + "\r") * 2 + [announce_group(PI, 11)] * 2
+    sent += [rt_plus_group(PI, 11, TITLE, ARTIST)] * 2
+    dec = fed(bits_of(name_groups(PI, "MUSIC") + sent))
+    assert dec.info.rt_plus == {"item.title": "Rain on the Roof", "item.artist": "The Example Band"}
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["announced once", "tags once", "text not held"],
+)
+def test_rt_plus_tags_need_their_announcement_and_themselves_twice(missing: str) -> None:
+    text = text_groups(PI, TEXT + "\r")
+    announce = [announce_group(PI, 11)] * (1 if missing == "announced once" else 2)
+    tags = [rt_plus_group(PI, 11, TITLE, ARTIST)] * (1 if missing == "tags once" else 2)
+    held = text[:1] if missing == "text not held" else text * 2
+    dec = fed(bits_of(name_groups(PI, "MUSIC") + held + announce + tags))
+    assert dec.info.rt_plus == {}
+
+
+def test_rt_plus_tags_go_with_their_text() -> None:
+    first = text_groups(PI, TEXT + "\r") * 2 + [announce_group(PI, 11)] * 2
+    first += [rt_plus_group(PI, 11, TITLE, ARTIST)] * 2
+    sent = name_groups(PI, "MUSIC") + first + text_groups(PI, "News at noon\r", ab=1) * 3
+    dec = fed(bits_of(sent))
+    assert dec.info.rt == "News at noon" and dec.info.rt_plus == {}
+
+
+def test_an_announcement_on_a_group_read_for_something_else_is_not_taken() -> None:
+    sent = name_groups(PI, "MUSIC") + text_groups(PI, TEXT + "\r") * 2
+    sent += [announce_group(PI, 2)] * 2 + text_groups(PI, TEXT + "\r") * 2
+    dec = fed(bits_of(sent))
+    assert dec.info.rt == TEXT and dec.info.rt_plus == {}
+
+
+def test_each_field_says_when_it_was_last_confirmed() -> None:
+    dec = RdsDecoder(clock=lambda: 1764400000.0)
+    sent = name_groups(PI, "SEEN", di=0b0001) * 2 + text_groups(PI, "Hello\r") * 2
+    for b in bits_of(sent + [country_group(PI, 0xE1)] * 2):
+        dec._bit(b)
+    seen = dec.info.to_dict()["seen"]
+    assert set(seen) == {"pi", "ps", "pty", "tp", "ta", "ms", "stereo", "af", "rt", "ecc"}
+    assert set(seen.values()) == {1764400000.0}

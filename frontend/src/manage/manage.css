@@ -3,7 +3,7 @@
 .manage { flex: 1; min-height: 0; display: grid; grid-template-columns: 216px minmax(0, 1fr); }
 .manage.is-single { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 
-.m-nav { padding: var(--s6) var(--s4); background: var(--body); border-right: 1px solid var(--rule); overflow-y: auto; }
+.m-nav { padding: var(--s6) var(--s4); background: var(--body); border-right: 1px solid var(--rule-step); overflow-y: auto; }
 .m-nav ul { display: grid; gap: 2px; }
 .m-nav a {
   display: flex;
@@ -19,7 +19,8 @@
 }
 .m-nav a svg { color: var(--ink-3); transition: color var(--fast) var(--ease); }
 .m-nav a:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); color: var(--ink); }
-.m-nav a.is-current { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.06); }
+/* Where you are: the pointer's mark on light, a raised box on dark (tokens.css, --place). */
+.m-nav a.is-current { background: var(--place); color: var(--ink); font-weight: var(--place-weight); border-radius: var(--place-radius); box-shadow: var(--place-ring); }
 .m-nav a.is-current svg { color: var(--accent); }
 
 /* Positioned, so that what is hidden inside it (a box's real input, a table's caption) belongs to
@@ -68,7 +69,7 @@
 .m-order { display: inline-flex; }
 
 /* editing wells */
-.m-edit, .m-panel { margin-top: 12px; padding: var(--s6); border-radius: 8px; background: var(--sunken); }
+.m-edit, .m-panel { margin-top: 12px; padding: var(--s6); border-radius: 8px; background: var(--card); }
 .m-panel { margin: 0 0 var(--s6); animation: pop-in var(--med) var(--ease); }
 .m-item .m-edit { margin-left: 20px; }
 .m-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--s5); }
@@ -90,11 +91,29 @@
 .m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--s6); }
 .m-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .m-row-end { align-items: flex-end; }
+.m-row-pair { display: inline-flex; align-items: center; gap: 4px; } /* wraps as one: a sound's Play buttons */
 .m-grow { flex: 1; min-width: 200px; }
 .m-row > .input:not(.m-grow) { width: auto; }
 .m-title + .section { border-top: 0; padding-top: 0; }
 .m-row .field { min-width: 140px; }
 
+/* The home's language: the languages to translate into, then None under them. */
+.m-home { display: grid; gap: var(--s3); justify-items: start; }
+.m-home .lang-chips { width: min(100%, 32rem); }
+.m-nl { flex-wrap: nowrap; gap: var(--s3); margin: 0; }
+/* Whether a station follows your languages or has its own: a quiet line with its switch. */
+/* Whether a station follows the home's languages: the sentence on a wider measure than other
+   hints (it names languages and a path), and its action on a line of its own under it, as the
+   page's quiet text action (underlined, like Show more under the alerts). */
+.field-hint:has(> .m-follow), .m-hint:has(> .m-follow) { max-width: 80ch; }
+.m-follow { display: block; overflow-wrap: anywhere; }
+.m-follow-say { display: block; }
+.m-follow-act { display: block; width: fit-content; margin-top: 2px; padding: 3px 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; cursor: pointer; }
+.m-follow-act:hover { color: var(--ink); text-decoration-color: currentColor; }
+@media (pointer: coarse) { .m-follow-act { padding: 8px 0; margin-top: -2px; } }
+/* Your languages, shown for a station that follows them: read, not edited here. */
+.m-follows { margin: 0; padding: 6px 10px; min-height: 32px; box-sizing: border-box; border: 1px dashed var(--rule-strong); border-radius: var(--r-control); color: var(--ink-2); }
+.m-nl .lang-pick { flex: 1 1 auto; }
 .m-line { margin: 6px 0; color: var(--ink-2); max-width: 64ch; text-wrap: pretty; }
 .m-hint { margin-top: 6px; font-size: var(--t-sm); color: var(--ink-3); max-width: 66ch; line-height: 1.45; text-wrap: pretty; }
 .m-trouble { margin-top: 4px; font-size: var(--t-sm); color: var(--trouble-ink); }
@@ -103,10 +122,29 @@
 .m-dl-state { overflow-wrap: anywhere; }
 .m-dl-progress { font-variant-numeric: tabular-nums; min-width: 8em; }
 .manage .m-dl-progress progress { width: 100%; max-width: 160px; }
+/* On a phone each download is one block: the model's name, its state with Stop or Continue on
+   the same line, then the bar and what has come across the whole width. No column is squeezed. */
+@media (max-width: 719px) {
+  .m-dl-table thead { display: none; }
+  .m-dl-table :is(table, tbody, tr, td) { display: block; width: auto; }
+  .m-dl-table tr { padding: var(--s5) 0; border-bottom: 1px solid var(--rule); }
+  .m-dl-table .table tbody td { padding: 0; border: 0; }
+  .m-dl-table td:empty { display: none; }
+  .m-dl-name { font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+  .m-dl-table .m-dl-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s5); margin-top: 2px; }
+  .m-dl-table .m-dl-state > .m-hint { flex-basis: 100%; order: 1; margin-top: 0; }
+  .m-dl-table .m-dl-act { margin: 0 0 0 auto; }
+  .m-dl-table .m-dl-progress { margin-top: var(--s4); min-width: 0; }
+  .manage .m-dl-table .m-dl-progress progress { max-width: none; }
+}
 .m-muted { color: var(--ink-3); }
 .m-cell-note { display: block; margin-top: 2px; font-size: var(--t-sm); color: var(--ink-3); }
 .m-cell-note.is-wide { min-width: 22ch; }
 .m-cell-note.is-one { white-space: nowrap; }
+/* The delivery log: "test alert" on one line, and a failure's plain words in a column wide
+   enough to read on a phone, where the table scrolls */
+.m-log-event { white-space: nowrap; }
+.m-log-error { min-width: 28ch; }
 .m-empty { padding: var(--s6) 0 var(--s2); max-width: 64ch; color: var(--ink-3); }
 .m-break { overflow-wrap: anywhere; }
 .mono { font-family: var(--mono); font-size: 0.92em; }
@@ -153,14 +191,50 @@
 
 .m-spec { font-size: var(--t-md); color: var(--ink); }
 .m-rec { margin-top: var(--s7); }
+/* The second listen, at the head of Speech recognition (Models.tsx, Recheck). */
+.m-recheck { margin: 0 0 var(--s6); }
+.m-recheck .m-row { margin-top: 0; }
 .m-rec h4 { margin-bottom: var(--s3); }
 .m-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .m-then { margin: 0 6px; color: var(--ink-3); font-size: var(--t-sm); }
+
+/* A model's row: its name, state and fit, then what it does and its size in plain words, what its
+   licence asks before a download, and the rest under Details. The lines under the name start
+   where the name does, with the model's number in the order in the gutter. */
+.m-model { --m-gutter: 30px; }
+.m-model > :not(.m-item-head, .m-edit) { padding-left: var(--m-gutter); }
+.m-model > .m-edit { margin-left: var(--m-gutter); }
+.m-lead { margin-top: 2px; max-width: 76ch; font-size: var(--t-md); color: var(--ink-2); text-wrap: pretty; }
+.m-licence-need { margin-top: 4px; max-width: 66ch; font-size: var(--t-sm); color: var(--ink-2); }
+.m-details { margin-top: 2px; }
+.m-details > summary { min-height: 26px; font-size: var(--t-sm); font-weight: 500; color: var(--ink-3); }
+.m-details > .fold-body { padding: 2px 0 var(--s3) 20px; }
+.m-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--s6); max-width: 76ch; font-size: var(--t-sm); line-height: 1.45; }
+.m-facts dt { color: var(--ink-3); }
+.m-facts dd { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
+/* The head is one line of name, state, fit and actions; its two halves only matter on a phone. */
+.m-model-what, .m-model-do { display: contents; }
+@media (max-width: 719px) {
+  .m-facts { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .m-facts dd + dt { margin-top: 6px; }
+  /* On a phone: what it is, then what it does and its licence, then the buttons, then the rest. */
+  .m-model { display: flex; flex-direction: column; }
+  .m-model > .m-item-head, .m-model .m-spacer { display: contents; }
+  .m-model-what, .m-model-do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .m-model-what { position: relative; min-height: 30px; padding-left: var(--m-gutter); }
+  .m-model-what > .m-pos { position: absolute; top: 4px; left: 0; }
+  .m-model-do { order: 1; margin-top: var(--s4); padding-left: var(--m-gutter); }
+  .m-model-do .m-order { margin-left: auto; }
+  .m-model > :not(.m-item-head, .m-lead, .m-licence-need) { order: 2; }
+}
 
 .m-langs { border-top: 1px solid var(--rule); margin-bottom: var(--s5); }
 .m-langs li { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--rule); }
 .m-lang-name { font-weight: 600; min-width: 220px; }
 .m-langs .confirm, .m-langs > li > .btn { margin-left: auto; }
+/* Under Translate into: what it reaches, quieter than a list of its own. */
+.m-reach { margin: var(--s6) 0 var(--s4); }
+.m-reach li { min-height: 36px; }
 
 .m-matrix .table th:not(:first-child), .m-cell-check { text-align: center; }
 .m-tick { width: 16px; height: 16px; accent-color: var(--ink); cursor: pointer; vertical-align: middle; }
@@ -218,11 +292,21 @@ tr:hover .rd-name-cell .btn, .rd-name-cell .btn:focus-visible { opacity: 1; }
 @media (max-width: 719px) {
   .rd-form .field-wide { grid-column: 1 / -1; }
   .manage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  /* Every page stays in sight: the list wraps rather than scrolling sideways out of view. */
-  .m-nav { padding: 8px var(--s5); border-right: 0; border-bottom: 1px solid var(--rule); overflow: visible; }
+  /* One line of pages that scrolls sideways, the current one in view and marked under it; the
+     fade at the end says there are more. The page itself starts at the top of the screen. */
+  .m-nav { padding: 6px 0 0; border-right: 0; border-bottom: 1px solid var(--rule-step); overflow: visible; }
   .m-nav-h { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .m-nav ul { display: flex; flex-wrap: wrap; gap: 4px; }
-  .m-nav a { white-space: nowrap; height: 34px; }
+  .m-nav ul {
+    display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 var(--s5) 6px; overflow-x: auto; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .m-nav ul::-webkit-scrollbar { display: none; }
+  .m-nav a { white-space: nowrap; height: 36px; }
+  .m-nav a.is-current { box-shadow: var(--place-ring-strip); }
+  .m-nav a.m-nav-foot { display: none; }
+  .m-pause { display: flex; align-items: center; gap: var(--s4); padding: 4px var(--s5) 10px; color: var(--ink-3); font-size: var(--t-sm); line-height: 1.35; }
+  .m-pause .btn { flex: none; }
   .m-nav-note { display: none; }
   .m-page-foot { display: block; }
   .m-page { padding: var(--s6) var(--s6) 80px; }
@@ -253,6 +337,11 @@ div.m-trouble > p { margin: 0; }
 .m-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 78ch; margin: 0 0 var(--s6); padding: var(--s5) var(--s6); border-radius: 8px; background: var(--sunken); color: var(--ink-2); font-size: var(--t-sm); line-height: 1.5; }
 .m-note p { flex: 1 1 32ch; text-wrap: pretty; }
 .m-note strong { color: var(--ink); font-weight: 650; }
+/* Settings → Alerts: a language no keyword rule has words for, a quiet line each, with its two
+   actions inline. Never the trouble or alert colour: it says what is. */
+.m-cover { display: grid; gap: var(--s3); max-width: 78ch; margin: 0 0 var(--s6); padding: var(--s5) var(--s6); border-radius: 8px; background: var(--sunken); color: var(--ink-2); font-size: var(--t-sm); line-height: 1.5; }
+.m-cover p { margin: 0; text-wrap: pretty; }
+@media (pointer: coarse) { .m-cover .rd-link { padding: 6px 0; } }
 .m-item .m-region { margin: 8px 0 0 20px; padding: var(--s5); }
 
 /* Listen: a receiver tuned by hand. The readout and the scope are the instrument; the rest is
@@ -420,12 +509,13 @@ tr.is-off td { color: var(--ink-3); }
 .dl-card-tech { font-size: var(--t-sm); font-weight: 400; color: var(--ink-3); }
 .dl-card-text { max-width: 66ch; margin-top: var(--s3); font-size: var(--t-md); line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
 .dl-card-who { margin-bottom: var(--s5); }
-/* A band to scale in its card, and what the chosen receiver hears of it at once. */
-.dl-scale { position: relative; display: grid; gap: 3px; max-width: 66ch; margin-top: var(--s4); padding-top: 16px; font-size: var(--t-xs); color: var(--ink-3); }
-.dl-scale-bar { position: relative; height: 8px; border-radius: 2px; background: var(--rule); }
-.dl-scale-win { position: absolute; top: -2px; bottom: -2px; border: 1px solid var(--ink-2); border-radius: 2px; background: color-mix(in oklab, var(--ink) 20%, transparent); }
-.dl-scale-who { position: absolute; top: 0; transform: translateX(-50%); font-weight: 650; color: var(--ink-2); line-height: 1; }
-.dl-scale-ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+/* A band to scale in its card, and what the chosen receiver hears of it at once. Named apart from
+   the dial's own scale (.dl-scale), whose numbers this padding would push out of the dark box. */
+.dl-reach { position: relative; display: grid; gap: 3px; max-width: 66ch; margin-top: var(--s4); padding-top: 16px; font-size: var(--t-xs); color: var(--ink-3); }
+.dl-reach-bar { position: relative; height: 8px; border-radius: 2px; background: var(--rule); }
+.dl-reach-win { position: absolute; top: -2px; bottom: -2px; border: 1px solid var(--ink-2); border-radius: 2px; background: color-mix(in oklab, var(--ink) 20%, transparent); }
+.dl-reach-who { position: absolute; top: 0; transform: translateX(-50%); font-weight: 650; color: var(--ink-2); line-height: 1; }
+.dl-reach-ends { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .dl-rx-width { margin-top: var(--s2); }
 .dl.is-list ~ .dl-rx-width .dl-drag { display: none; } /* the list has no letters to drag */
 /* Receivers on the dial: a tab with the receiver's lamp and letter on a stem down to its window,
@@ -553,4 +643,26 @@ tr.is-off td { color: var(--ink-3); }
   .rd-kept-table td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
   .rd-kept-table td[data-label]::before { content: attr(data-label); color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
   .rd-kept-table td[data-label] .select { flex: 0 1 auto; min-width: 0; }
+  /* What is kept, in the server's words, on its own line under the choice. */
+  .rd-kept-table td[data-label] { flex-wrap: wrap; }
+  .rd-kept-table td[data-label]:has(.rd-kept-line) .select { flex: 1 1 0; }
+  .rd-kept-table td[data-label] .rd-kept-line { flex-basis: 100%; max-width: none; margin-top: 0; text-align: right; }
+  .rd-kept-table td[data-label] .rd-found-line { text-align: left; }
 }
+/* Health's first line while the header's lamp says there is a problem, in its words. */
+.st-problem { margin: 0 0 var(--s6); font-size: var(--t-md); }
+.st-damaged .m-item > p { max-width: 76ch; font-size: var(--t-ui); overflow-wrap: anywhere; }
+
+/* Remove Wavescribe (Remove.tsx): each place, what it holds, its paths, its size where counted. */
+.rm-list { list-style: none; margin: 0; padding: 0; }
+.rm-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what size" "where size"; column-gap: var(--s4); row-gap: 4px; padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+.rm-what { grid-area: what; color: var(--ink); }
+.rm-where { grid-area: where; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.rm-path { color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; user-select: all; }
+.rm-size { grid-area: size; align-self: center; color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
+.rm-keep { margin-top: var(--s4); }
+
+/* A setup page looking for a first receiver: a quiet pulse beside the words. Not the amber
+   waiting lamp, since nothing is wrong. */
+.rx-looking { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 0; font-size: var(--t-sm); color: var(--ink-2); }
+.rx-looking-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); animation: lamp-wait 1.6s ease-in-out infinite; }

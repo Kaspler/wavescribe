@@ -2,7 +2,7 @@
 // each delivery without the store's row id.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertsLine, deliveryKey, maxAge, meshLine } from "../src/manage/deliveries.ts";
+import { alertsLine, deliveryKey, eventLabel, maxAge, meshLine } from "../src/manage/deliveries.ts";
 
 const st = { sent: 3, failed: 1, dropped: 0, queued: 2, alerts_waiting: 0, alerts_oldest_age_s: null, alerts_expired: 0, alerts_dropped: 0 };
 
@@ -54,4 +54,15 @@ test("a mesh node's share of the band, and the cap when it is reached", () => {
     "Daily cap reached: 20 of 20 messages in the last 24 h. Alerts wait; the next can go at @1800.");
   assert.equal(meshLine({ sent_24h: 20, daily_cap: 20, cap_reached: true }, at), "Daily cap reached: 20 of 20 messages in the last 24 h. Alerts wait.");
   for (const none of [undefined, null, {}, { sent_24h: 3 }]) assert.equal(meshLine(none, at), null);
+});
+
+test("the log says what each delivery was about in the page's words, and the Test button's as a test", () => {
+  assert.equal(eventLabel({ event: "alert", ref: "12" }), "alert 12");
+  assert.equal(eventLabel({ event: "utterance", ref: "12" }), "line 12");
+  assert.equal(eventLabel({ event: "batch", ref: "7,8" }), "lines 7, 8");
+  assert.equal(eventLabel({ event: "batch", ref: "9" }), "lines 9", "a batch is lines, however many");
+  assert.equal(eventLabel({ event: "alert", ref: "test", test: true }), "test alert");
+  assert.equal(eventLabel({ event: "utterance", ref: "test", test: true }), "test line");
+  assert.equal(eventLabel({ event: "utterance", ref: null }), "line");
+  assert.equal(eventLabel({ event: "summary", ref: "3" }), "summary 3", "a name the page doesn't know, as sent");
 });

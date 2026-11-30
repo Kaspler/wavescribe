@@ -48,6 +48,24 @@ test("what the page is told about a rule isn't saved back, nor the defaults", ()
   assert.equal(dropped.includes("origin") || dropped.includes("enabled"), false, "what the page was told isn't counted as dropped");
 });
 
+test("the languages the view says a rule has words for aren't saved back, nor counted as dropped", () => {
+  const told = { ...fromFile, languages: ["en"] };
+  const { body, dropped } = ruleBody(told, { id: "road-closed", severity: "high", terms: { en: ["ring road"] } }, TAKES.keyword);
+  assert.equal("languages" in body, false);
+  assert.equal(dropped.includes("languages"), false);
+  const anyLanguage = ruleBody({ ...fromFile, languages: null }, { id: "road-closed" }, TAKES.keyword);
+  assert.equal("languages" in anyLanguage.body, false);
+});
+
+test("a rule's mute isn't saved back with it, nor counted as dropped", () => {
+  for (const until of [1767250800, null]) {
+    const told = { ...fromFile, muted: true, muted_until: until };
+    const { body, dropped } = ruleBody(told, { id: "road-closed", severity: "high", terms: { en: ["ring road"] } }, TAKES.keyword);
+    assert.equal("muted" in body || "muted_until" in body, false);
+    assert.deepEqual(dropped, ["later", "note"]);
+  }
+});
+
 test("an edited field replaces the old one, and an emptied one is left out", () => {
   const { body } = ruleBody(fromFile, { severity: "critical", regex: lines("  \\bbridge closed\\b \n\n") }, TAKES.keyword);
   assert.equal(body.severity, "critical");

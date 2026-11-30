@@ -3,7 +3,12 @@
 
 Mac-specific code stays here, behind ``Actions``. On macOS, notifications go through
 ``osascript`` and speech through ``say`` (offline once a voice is downloaded; Apple's licence
-allows local playback). Elsewhere, ``LogOnlyActions`` logs instead and says so.
+allows local playback). A notification with one of Wavescribe's own sounds (``alerts/sound.py``)
+is posted silently and the sound played through ``afplay``; the system's sound goes with the
+notification itself. Elsewhere, ``LogOnlyActions`` logs instead and says so.
+
+Under ``serve``, notifications pass through ``alerts/notify.py`` first: a program on this
+machine that took them over (the Mac app) shows them, and these post only those it doesn't.
 """
 
 from __future__ import annotations
@@ -16,22 +21,49 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
+
+from wavescribe.alerts import sound as sounds
 
 log = logging.getLogger(__name__)
 
 SAY_TIMEOUT_S = 180.0
 STOP_POLL_S = 0.05
+PLAY_TIMEOUT_S = 10.0  # the longest sound lasts under two seconds
+# Who showed a notification when the person turned them off for the program that shows them
+# (alerts/notify.py): nobody, and why, in words that say where to turn them on
+NOBODY = "nobody"
+TURNED_OFF = "Notifications are turned off for Wavescribe in System Settings"
+# What a notification came to where it can only be logged (``LogOnlyActions``)
+LOGGED_ONLY = "This machine can't show notifications, so it was only written to the log"
 
 
 class ActionError(RuntimeError):
     """An action could not confirm delivery."""
 
 
+@dataclass(frozen=True)
+class Notice:
+    """What a notification is about, for a program that shows it in Wavescribe's place."""
+
+    kind: str = "alert"  # "alert", "digest" or "test"
+    alert_id: int | None = None
+    severity: str | None = None
+    rule: str | None = None
+
+
+DIGEST = Notice("digest")
+
+
 class Actions(Protocol):
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
-        """``sound``: the name of the platform's sound to play with it, "" for none (a digest
-        is no alert), None for the platform's alert sound."""
+    def notify(
+        self, title: str, body: str, *, sound: str | None = None, notice: Notice | None = None
+    ) -> str | None:
+        """``sound``: None for none, one of Wavescribe's sounds (``sound.NAMES``), ``system``
+        for the platform's own, or the name of one of the platform's sounds. Returns who showed
+        it, ``app`` or ``server``, when that can be told (``alerts/notify.py``)."""
         ...
 
     def speak(self, voice: str, text: str) -> None: ...
@@ -46,19 +78,28 @@ class Actions(Protocol):
 
 
 class MacActions:
-    DEFAULT_SOUND = "Glass"  # in /System/Library/Sounds, as the names notify takes
+    DEFAULT_SOUND = "Glass"  # what "system" plays: a name from /System/Library/Sounds
+    shows = True  # a notification appears on the screen
 
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
-        sound = self.DEFAULT_SOUND if sound is None else sound
+    def notify(
+        self, title: str, body: str, *, sound: str | None = None, notice: Notice | None = None
+    ) -> str | None:
+        own = sounds.wav(sound) if sound else None
+        system = None if own is not None or not sound else sound
+        if system == sounds.SYSTEM:
+            system = self.DEFAULT_SOUND
         # Text goes in as arguments, never spliced into the script, so quotes can't break it.
         shown = "display notification (item 2 of argv) with title (item 1 of argv)"
-        script = ["on run argv", shown + (" sound name (item 3 of argv)" if sound else ""),
+        script = ["on run argv", shown + (" sound name (item 3 of argv)" if system else ""),
                   "end run"]  # fmt: skip
-        argv = [title, body[:1000], *([sound] if sound else [])]
+        argv = [title, body[:1000], *([system] if system else [])]
         cmd = ["osascript"] + [a for line in script for a in ("-e", line)] + argv
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         if done.returncode != 0:
             raise ActionError(done.stderr.strip() or f"osascript exited {done.returncode}")
+        if own is not None:
+            play(own)
+        return None
 
     def speak(self, voice: str, text: str) -> None:
         # `say` reads stdin when no text is given, so text starting with "-" is safe.
@@ -103,8 +144,14 @@ class MacActions:
 class LogOnlyActions:
     """Portable fallback: notifications are logged; there is no speech."""
 
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
-        log.warning("%s %s: %s", "NOTE" if sound == "" else "ALERT", title, body)
+    shows = False  # written to the log: nothing appears on a screen
+
+    def notify(
+        self, title: str, body: str, *, sound: str | None = None, notice: Notice | None = None
+    ) -> str | None:
+        kind = notice.kind if notice is not None else "alert"
+        log.warning("%s %s: %s", "ALERT" if kind == "alert" else "NOTE", title, body)
+        return None
 
     def speak(self, voice: str, text: str) -> None:
         raise ActionError("no text-to-speech on this platform")
@@ -114,6 +161,22 @@ class LogOnlyActions:
 
     def voices(self) -> set[str] | None:
         return None
+
+
+def play(path: Path) -> bool:
+    """Plays a sound file to its end through macOS's ``afplay``. A sound that can't be played
+    (no ``afplay``, no audio device) is logged and passed over: the notification is shown."""
+    try:
+        done = subprocess.run(["afplay", str(path)], capture_output=True, text=True,
+                              timeout=PLAY_TIMEOUT_S)  # fmt: skip
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("the alert sound %s didn't play: %s", path.name, e)
+        return False
+    if done.returncode != 0:
+        log.warning("the alert sound %s didn't play: %s", path.name,
+                    done.stderr.strip() or f"afplay exited {done.returncode}")  # fmt: skip
+        return False
+    return True
 
 
 def platform_actions() -> Actions:

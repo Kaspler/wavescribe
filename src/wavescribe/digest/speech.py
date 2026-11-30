@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING
 
+from wavescribe.alerts.actions import DIGEST, Notice
 from wavescribe.digest import within
 from wavescribe.events import local_time
 from wavescribe.languages import same_language
@@ -61,7 +62,7 @@ SPEECH_CODES = (
     "no_speech",  # this machine has no `say`, or reading aloud isn't set up in this run
     "voice_missing",  # the voice isn't installed
     "nothing_to_read",  # it has no points
-    "no_phrases",  # the voice's language has no opening sentence, or a wrong one
+    "no_phrases",  # the voice's opening or earlier-alerts sentence is wrong
     "speaking",  # another digest is being read aloud (Stop ends it)
 )
 
@@ -80,12 +81,14 @@ class Speech:
         self._digest = threading.Lock()  # one digest read aloud at a time
         self._stopped = threading.Event()  # the digest whose turn it is was asked to stop
 
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
-        self.actions.notify(title, body, sound=sound)
+    def notify(
+        self, title: str, body: str, *, sound: str | None = None, notice: Notice | None = None
+    ) -> str | None:
+        return self.actions.notify(title, body, sound=sound, notice=notice)
 
     def show(self, title: str, body: str) -> None:
         """A notification without the alerts' sound: a digest is no alert."""
-        self.actions.notify(title, body, sound="")
+        self.actions.notify(title, body, sound=None, notice=DIGEST)
 
     def voices(self) -> set[str] | None:
         return self.actions.voices()
@@ -185,30 +188,32 @@ class Speech:
 def spoken(digest: Digest, voice: Voice, *, seconds: float = SECONDS) -> list[str]:
     """What is read aloud of a digest: its opening, its earlier alerts by time and rule, then
     each point with the stations that said it, without the numbers of its sources; as many
-    points as fit in ``seconds``, at least one. Nothing without points: a voice saying that
-    nothing stood out would sound like an all-clear, so that is only shown."""
+    points as fit in ``seconds``, at least one. In a language without the voice's own opening
+    and earlier-alerts sentences, the points alone: never a sentence in another language.
+    Nothing without points: a voice saying that nothing stood out would sound like an
+    all-clear, so that is only shown."""
     if not digest.points:
         return []
     r = digest.request
     phrases = phrases_of(voice, r.language)
-    if phrases is None:
-        return []
-    summary, earlier = phrases
-    names = ", ".join(digest.names.get(s, s) for s in r.stations)
-    out = [
-        within(
-            summary.format(
-                stations=within(names, STATIONS_CHARS),
-                start=local_time(r.since, "%H:%M"),
-                end=local_time(r.until, "%H:%M"),
-                read=f"{digest.read:,}",
-                said=f"{sum(digest.said.values()):,}",
-            ),
-            SPOKEN_CHARS,
+    out: list[str] = []
+    if phrases is not None:
+        summary, earlier = phrases
+        names = ", ".join(digest.names.get(s, s) for s in r.stations)
+        out.append(
+            within(
+                summary.format(
+                    stations=within(names, STATIONS_CHARS),
+                    start=local_time(r.since, "%H:%M"),
+                    end=local_time(r.until, "%H:%M"),
+                    read=f"{digest.read:,}",
+                    said=f"{sum(digest.said.values()):,}",
+                ),
+                SPOKEN_CHARS,
+            )
         )
-    ]
     alerts = digest.alerts  # each incident once, when it was announced
-    if alerts:
+    if alerts and phrases is not None:
         listed = "; ".join(
             f"{local_time(a['announced_at'], '%H:%M')}, {a['rule']}"
             for a in alerts[-EARLIER_LISTED:]
@@ -305,14 +310,8 @@ class Speaker:
             return None, why, "voice_missing"
         if not digest.points:
             return None, "there is nothing to read aloud: " + digest.text(), "nothing_to_read"
-        phrases = phrases_of(voice, language)
-        if phrases is None:
-            why = (
-                f"a digest read aloud opens by saying what it is: give [speak.{language}] in "
-                "alerts.toml a summary and an earlier sentence, as alerts.example.toml shows"
-            )
-            return None, why, "no_phrases"
-        wrong = check_phrases(*phrases)
+        phrases = phrases_of(voice, language)  # None: its points alone (spoken)
+        wrong = check_phrases(*phrases) if phrases is not None else None
         if wrong:
             return None, f"[speak.{language}] in alerts.toml: {wrong}", "no_phrases"
         if not self.speech.claim():

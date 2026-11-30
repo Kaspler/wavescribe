@@ -268,8 +268,9 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
             assert status == 400 and err["code"] == code and words in err["error"], (body, err)
         status, err = r.call("POST", "/api/manage/stations", {**station, "mhz": 446.00625})
         assert status == 400 and err["code"] == "acknowledge" and err["privacy"] == "private"
-        assert err["error"].endswith("Set acknowledge = true to confirm you may receive it where "
-                                     "you are (docs/RADIO.md)")  # fmt: skip
+        assert err["error"].endswith("Set acknowledge = true to confirm you may listen to it "
+                                     "where you are (docs/RADIO.md)")  # fmt: skip
+        assert (err["kind"], err["act"]) == ("private", "listen") and err["says"]
         # A change that would tune a station where its receiver doesn't hear it.
         status, err = r.call("POST", "/api/manage/stations/rpt", {"mhz": 432.5})
         assert status == 400 and err["code"] == "out_of_reach"
@@ -321,6 +322,9 @@ def test_each_receiver_says_in_a_word_what_holds_it(
     class ByHand:
         def is_open(self, device_id: str) -> bool:
             return device_id == "a"
+
+        def holds(self, device_id: str) -> bool:
+            return False  # listening inside the stations' window: it shares the dongle
 
     try:
         assert code() is None
@@ -408,9 +412,14 @@ def test_the_add_forms_get_the_stations_files_defaults(tmp_path: Path) -> None:
     raw = stations(98.0)
     r = running(tmp_path, raw)
     try:
-        said = {"language": "de-DE", "translate_to": ["en"]}  # the file's [defaults]
-        assert r.call("GET", "/api/manage/stations")[1]["defaults"] == said
+        said = {"language": "de-DE", "translate_to": ["en"], "translate_state": "set"}
+        assert r.call("GET", "/api/manage/stations")[1]["defaults"] == said  # the file's
         assert r.call("GET", "/api/manage/radio")[1]["defaults"] == said
+        # The home's languages chosen on the page come over the file's.
+        status, home = r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
+        assert status == 200 and home == {"state": "set", "translate_to": ["fr"], "source": "page",
+                                          "following": ["Stream", "Two metres"]}  # fmt: skip
+        assert r.call("GET", "/api/manage/radio")[1]["defaults"]["translate_to"] == ["fr"]
     finally:
         r.close()
     del raw["defaults"]
@@ -419,7 +428,7 @@ def test_the_add_forms_get_the_stations_files_defaults(tmp_path: Path) -> None:
     (tmp_path / "bare").mkdir()
     r = running(tmp_path / "bare", raw)
     try:
-        none = {"language": None, "translate_to": []}
+        none = {"language": None, "translate_to": [], "translate_state": "unset"}
         assert r.call("GET", "/api/manage/stations")[1]["defaults"] == none
     finally:
         r.close()

@@ -1,7 +1,7 @@
 // Health counts the checks of word matches since the start, in plain words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksLine } from "../src/manage/checks.ts";
+import { checksLine, withoutModelLine } from "../src/manage/checks.ts";
 
 const zero = { confirmed: 0, rejected: 0, held: 0, not_run: { timeout: 0, failed: 0, queue_full: 0, no_model: 0 } };
 const HEAD = "Word matches the model was asked to confirm, since start:";
@@ -28,4 +28,19 @@ test("counts left over from rules since switched off are still said", () => {
 test("a reason this page doesn't know is said in its own words; what isn't a count is 0", () => {
   assert.match(checksLine({ ...zero, not_run: { model_unloaded: 1 } }, false), /1 not run \(1 model unloaded\)/);
   assert.equal(checksLine({ confirmed: "3", rejected: -1, held: null, not_run: "x" }, false), null);
+});
+
+// The rules page says so while no model can read for the rules that need one.
+test("no model: the rules in words don't run, and the matches to confirm go unchecked", () => {
+  const off = { code: "no_llm" };
+  const words = { kind: "llm", enabled: true }, confirm = { kind: "keyword", verify: true, enabled: true };
+  assert.equal(withoutModelLine([words], off), "Rules described in your words don't run without the translation model, which reads for them.");
+  assert.equal(withoutModelLine([{ verify: true }], off), "Word matches the model should confirm are raised as not checked without the translation model, which reads for them.");
+  assert.match(withoutModelLine([words, confirm], off), /^Rules described in your words don't run, and word matches the model should confirm are raised as not checked, without/);
+});
+
+test("a model reads for them, or no rule that is on needs one: nothing to say", () => {
+  assert.equal(withoutModelLine([{ kind: "llm" }], { code: null }), null);
+  assert.equal(withoutModelLine([{ kind: "llm" }], undefined), null, "a server from before the code");
+  assert.equal(withoutModelLine([{ kind: "llm", enabled: false }, { kind: "keyword" }], { code: "no_llm" }), null);
 });

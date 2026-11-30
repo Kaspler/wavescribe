@@ -3,8 +3,9 @@
 
 A station its receiver can't hear where it is tuned (a frequency outside its window, a narrow
 channel on its centre, a watch whose band sticks out) stays listed, unavailable with the reason,
-and never stops Wavescribe from starting. A switched-off station constrains nothing. A retune that
-would leave stations out asks first, naming them, whether they run or not."""
+and never stops Wavescribe from starting; started, it is kept, and starts when a receiver hears
+it. A switched-off station constrains nothing. A retune that would leave stations out asks
+first, naming them, whether they run or not."""
 
 from pathlib import Path
 
@@ -12,7 +13,6 @@ import pytest
 
 from tests.test_app import Running, make_app, wait_for
 from tests.test_live import fake_rtl  # noqa: F401  (a fixture: rtl_sdr is a stand-in)
-from wavescribe.app import ChangeError
 from wavescribe.config import parse_stations
 from wavescribe.radio import service
 from wavescribe.radio.catalog import Catalog
@@ -61,7 +61,7 @@ def test_a_watch_its_receiver_cant_hear_is_listed_unavailable_not_refused(tmp_pa
     assert watch.out_of_reach == (
         "Receiver A doesn't hear all of Amateur 2 m where it is tuned now: 161 of the 161 "
         f"channels Two metres watches are outside what it hears. Centre it on {centre} MHz "
-        "(Settings → Receivers, or center_mhz in the stations file), or have Two metres watch "
+        "(Radio → My setup, or center_mhz in the stations file), or have Two metres watch "
         "the part it hears."
     )
     assert "station 'ham2m'" not in watch.out_of_reach and "SN0042" not in watch.out_of_reach
@@ -72,8 +72,10 @@ def test_a_watch_its_receiver_cant_hear_is_listed_unavailable_not_refused(tmp_pa
         assert "ham2m" not in r.app.running() and r.app.config_errors == {}
         view = next(s for s in r.app.stations_view() if s["id"] == "ham2m")
         assert view["available"] is False and view["reason"] == watch.out_of_reach
-        with pytest.raises(ChangeError, match="Receiver A doesn't hear all of Amateur 2 m"):
-            r.app.start_station("ham2m")
+        # Kept, waiting: it starts when the receiver is tuned where it hears it.
+        assert view["kept"] is True and view["waiting"] == "no_receiver"
+        r.app.start_station("ham2m")  # already kept: starting it again changes nothing
+        assert "ham2m" not in r.app.running()
     finally:
         r.close()
 
@@ -83,14 +85,14 @@ def test_a_narrow_channel_its_receiver_cant_hear_is_listed_unavailable(tmp_path:
     outside = parse_stations(stations(98.0, rpt), P).get("rpt")
     assert outside.out_of_reach == (
         "Receiver A doesn't hear Repeater where it is tuned now: 145.6 MHz is outside 96.86 to "
-        "99.14 MHz. Centre it on 145.35 MHz (Settings → Receivers, or center_mhz in the stations "
+        "99.14 MHz. Centre it on 145.35 MHz (Radio → My setup, or center_mhz in the stations "
         "file), or give Repeater another receiver."
     )
     on_it = parse_stations(stations(145.1, {**rpt, "mhz": 145.1}), P)
     assert on_it.get("rpt").out_of_reach == (
-        "Receiver A is tuned right onto Repeater (145.1 MHz), where every dongle has a spike of "
-        "its own that would hold the squelch open. Centre it on 144.85 MHz instead (Settings → "
-        "Receivers, or center_mhz in the stations file)."
+        "Receiver A is tuned exactly to Repeater (145.1 MHz), where every receiver hears a hum "
+        "of its own, so the sound would never fall silent. Centre it on 144.85 MHz instead "
+        "(Radio → My setup, or center_mhz in the stations file)."
     )
     assert on_it.get("ham2m").out_of_reach is None  # a watch's floors take the spike in
 
@@ -337,7 +339,7 @@ def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_p
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "find"})
         status, held = r.call("POST", f"/api/manage/stations/{walkies['id']}/start")
         assert status == 400 and held["error"] == (
-            "Receiver X is tuned by hand to 99.5 MHz under Find: let it go there first."
+            "Receiver X is tuned by hand to 99.5 MHz: let it go on Radio first."
         )
 
         body = {"device": "x", "mhz": 99.5, "language": "fr-FR"}
@@ -347,7 +349,7 @@ def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_p
         assert r.app.live.is_open("x")  # nothing changed while it asks
         assert "445.85" not in ask["error"]  # never the centre it was set to before
         assert ask["holders"] == [] and "It isn't running now." in ask["error"]
-        assert ask["error"].endswith("Listening by hand on Receiver X ends.")
+        assert ask["error"].endswith("Hearing by hand on Receiver X ends.")
 
         status, added = r.call("POST", "/api/manage/radio/tune", {**body, "retune": True})
         assert status == 200 and added["running"] is True and added["live_closed"] is True
@@ -372,6 +374,34 @@ def test_keep_it_as_a_station_under_listen_asks_without_letting_go(tmp_path: Pat
                                {"does": "listen", "language": "fr-FR", "retune": True})  # fmt: skip
         assert status == 200 and added["live_closed"] is True and added["transcribe"] is False
         wait_for(lambda: not r.app.live.is_open("x"))
+    finally:
+        r.app.live.close_all()
+        r.close()
+
+
+@pytest.mark.usefixtures("fake_rtl")
+def test_a_station_kept_or_added_keeps_the_languages_asked_for_none_included(
+    tmp_path: Path,
+) -> None:
+    r = hand_tuned(tmp_path)
+    try:
+        r.call("POST", "/api/manage/home-language", {"translate_to": []})  # None: originals
+        r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen"})
+        keep = {"does": "transcribe", "language": "fr-FR", "translate_to": [], "retune": True}
+        status, kept = r.call("POST", "/api/manage/live/x/station", keep)
+        assert status == 200 and kept["translate_to"] == [] and kept["translate"] is False, kept
+        added = r.call(
+            "POST",
+            "/api/manage/radio/tune",
+            {"device": "x", "mhz": 99.9, "language": "fr-FR", "retune": True},
+        )[1]
+        assert added["translate_to"] == []  # asked for none: the home's, None for now
+
+        r.call("POST", "/api/manage/home-language", {"translate_to": ["sw"]})
+        langs = {s["id"]: s["translate_to"]
+                 for s in r.call("GET", "/api/manage/stations")[1]["stations"]}  # fmt: skip
+        assert langs[kept["id"]] == [] and langs[added["id"]] == ["sw"]
+        assert langs["s"] == ["sw"]  # the file's station: the page's choice over [defaults]
     finally:
         r.app.live.close_all()
         r.close()

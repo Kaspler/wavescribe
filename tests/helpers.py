@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 from __future__ import annotations
 
+import random
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 
@@ -9,6 +11,35 @@ import numpy as np
 import pytest
 
 requires_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+
+
+def free_port() -> int:
+    """A port no one listens on now, as the system hands one out: never a fixed number, which
+    another program or another test run on the same machine may hold."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def free_block(n: int = 10) -> int:
+    """The first of ``n`` ports in a row that no one listens on now, picked at random below the
+    ports the system hands out for connections (from 32768 on Linux, 49152 on macOS): never a
+    fixed range, which another program or another test run on the same machine may hold."""
+    for _ in range(200):
+        start = random.randrange(20_000, 30_000 - n)
+        if all(_bindable(p) for p in range(start, start + n)):
+            return start
+    raise RuntimeError(f"no {n} free ports in a row between 20000 and 30000")
+
+
+def _bindable(port: int) -> bool:
+    for addr in ("0.0.0.0", "127.0.0.1"):
+        with socket.socket() as s:
+            try:
+                s.bind((addr, port))
+            except OSError:
+                return False
+    return True
 
 
 def make_tone(path: Path, seconds: float, *, rate: int = 44_100, channels: int = 2) -> Path:

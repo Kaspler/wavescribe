@@ -3,7 +3,7 @@
 
 A dongle's USB serial is in no message a user might paste somewhere: messages name a receiver
 by its id from the config, and a dongle no receiver uses by a masked serial. The full serial is
-under Settings → Receivers, in ``wavescribe doctor`` and in the logs, where a dongle has to be
+under Radio → My setup, in ``wavescribe doctor`` and in the logs, where a dongle has to be
 told apart from another.
 """
 

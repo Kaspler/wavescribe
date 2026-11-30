@@ -6,7 +6,10 @@ It reads and never changes anything:
 - **No network at all.** Models are looked up in the registry and the local caches.
 - **No radio receiver is opened.** Dongles are listed from macOS's USB registry (``ioreg``);
   rtl_sdr, rtl_power and rtl_test are never run, since opening a dongle disturbs a Wavescribe
-  that is using it (``LocalHost.run`` refuses them).
+  that is using it (``LocalHost.run`` refuses them). The one exception is asked for by name:
+  ``--receiver`` checks a receiver's setup (radio/check.py), through the serve running on this
+  machine (which pauses its stations for it and starts them again) or, when none answers,
+  by opening it here.
 - **No request to the page.** The port is checked with ``lsof`` and serve's own probe bind.
 - **The background service** is read with ``launchctl print``, through ``service.Launchd``.
 
@@ -34,6 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from wavescribe.invocation import typed
+from wavescribe.sources.stream import tls_verify_default
 
 if TYPE_CHECKING:
     from wavescribe.registry import ModelEntry, ModelRegistry
@@ -62,7 +66,13 @@ GROUPS = {
     "page": "Web page",
     "voices": "Spoken alerts",
     "unattended": "Running unattended",
+    "setup": "Receiver setup (opened to check it)",
 }
+# How each state of a receiver check's step reads here; a few findings that are fine but worth
+# knowing read as warnings.
+SETUP_STATUS = {"ok": OK, "problem": FAIL, "skipped": SKIP}
+SETUP_WARN = {"unlisted", "unsaid", "only_one"}
+SETUP_WAIT_S = 120.0  # a check through serve that hasn't ended in this long is left to run
 VOICES_WHERE = "System Settings → Accessibility → Spoken Content → System voice → Manage voices"
 ALLOW_ACCESSORY = ("allow it when macOS asks (System Settings → Privacy & Security → Allow "
                    "accessories to connect), then unplug it and plug it in again")  # fmt: skip
@@ -135,6 +145,8 @@ def parse_usb_dongles(text: str) -> list[dict[str, str]]:
     The USB registry lists what is plugged in (and allowed to connect) without opening
     anything, so a dongle in use by Wavescribe is listed and left alone.
     """
+    from wavescribe.sources.sdr import display_name
+
     nodes: list[dict[str, str]] = []
     current: dict[str, str] | None = None
     for line in text.splitlines():
@@ -156,6 +168,7 @@ def parse_usb_dongles(text: str) -> list[dict[str, str]]:
             continue
         serial = _unquote(n.get("USB Serial Number") or n.get("kUSBSerialNumberString") or "")
         out.append({"serial": serial, "product": product, "vendor": vendor,
+                    "name": display_name(vendor, product),
                     "usb_id": f"{vid:04x}:{pid:04x}"})  # fmt: skip
     return out
 
@@ -451,8 +464,8 @@ class Doctor:
         if (self.workdir / "config").is_dir():
             self.add(g, "folder", OK, f"home {where}: config/ and data/ are here", home=str(where))
         elif current().named:  # a new home, named by --home or WAVESCRIBE_HOME
-            self.add(g, "folder", OK, f"home {where}: no config/ yet, so the examples that come "
-                     "with Wavescribe apply", home=str(where))  # fmt: skip
+            self.add(g, "folder", OK, f"home {where}: no config/ yet, so no stations until you "
+                     "add some, and the example alert rules apply", home=str(where))  # fmt: skip
         else:
             self.add(g, "folder", WARN, f"no config/ folder in {where}: Wavescribe keeps its "
                      "settings and data in its home, the folder it is started in unless --home "
@@ -473,16 +486,18 @@ class Doctor:
         from wavescribe.config import (
             EXAMPLE_STATIONS_PATH,
             ConfigError,
-            load_stations,
+            no_stations_hint,
+            read_stations,
             resolve_stations_path,
         )
         from wavescribe.settings import Settings, effective_config
 
         g = "config"
         base = None
+        path = resolve_stations_path(self.serve.config)
+        counted = None  # the stations, said again below when the page added some
         try:
-            path = resolve_stations_path(self.serve.config)
-            base = load_stations(path)
+            base = read_stations(self.serve.config)
         except ConfigError as e:
             from wavescribe.home import example
 
@@ -495,7 +510,10 @@ class Doctor:
             summary += f", {d} receiver{'s' * (d != 1)}" if d else ""
             if path.name == EXAMPLE_STATIONS_PATH.name:  # the home's, or the one shipped
                 summary += " (the example list: copy it to config/stations.toml to make your own)"
-            self.add(g, "stations", OK, summary, path=str(path))
+            if path.exists():
+                self.add(g, "stations", OK, summary, path=str(path))
+            else:  # a new home: no stations yet, which is no fault
+                counted = self.add(g, "stations", OK, no_stations_hint(), path=None)
 
         settings_path = Path(self.serve.settings)
         try:
@@ -515,6 +533,9 @@ class Doctor:
             return
         config, errors = effective_config(base, settings.data)
         self.config = config
+        if counted is not None and config.stations:  # no stations file, stations from the page
+            n = len(config.stations)
+            counted.summary = f"{n} station{'s' * (n != 1)} added on the page, in {settings_path}"
         if errors:
             listed = "; ".join(f"{k}: {v}" for k, v in list(errors.items())[:2])
             more = f" (and {len(errors) - 2} more)" if len(errors) > 2 else ""
@@ -550,7 +571,7 @@ class Doctor:
         if unheard:
             more = f" (and {len(unheard) - 1} more)" if len(unheard) > 1 else ""
             self.add(g, "out of reach", WARN, f"{unheard[0].out_of_reach}{more}",
-                     "retune the receiver under Settings → Receivers, or change its center_mhz; "
+                     "retune the receiver under Radio → My setup, or change its center_mhz; "
                      "until then serve lists the station as unavailable",
                      stations={s.id: s.out_of_reach for s in unheard})  # fmt: skip
 
@@ -574,6 +595,31 @@ class Doctor:
         self.add(g, "alerts", OK, f"{apath}: {len(alerts.rules.rules)} keyword, "
                  f"{len(alerts.rules.llm_rules)} LLM and {len(alerts.rules.station_rules)} "
                  f"station rules; keyword packs: {packs}")  # fmt: skip
+        self._uncovered(alerts)
+
+    def _uncovered(self, alerts: Any) -> None:
+        """Each language of a station written down that no keyword rule has words for, in the
+        words Settings → Alerts uses (``uncovered`` in the rules view): keyword alerts can't
+        match there, while a rule in words and the "station silent" alert still work. Said only
+        while there are keyword rules: without any, no station is missing words."""
+        from wavescribe.config import transcribed_languages
+        from wavescribe.languages import language_name
+
+        if not alerts.rules.rules:
+            return
+        heard: list[tuple[str, str]] = []
+        for s in self._stations(transcribed=True):
+            langs = transcribed_languages(s)  # language auto: those it is narrowed to, or none
+            heard += [(s.id, lang) for lang in (langs if langs is not None else [s.language])]
+        names = {s.id: s.name or s.id for s in self._stations()}
+        for code, ids in sorted(alerts.rules.uncovered(heard).items()):
+            name = language_name(code)
+            more = f", and {len(ids) - 1} more" if len(ids) > 1 else ""
+            self.add("config", "keyword words", WARN,
+                     f"No keyword rule matches {name} yet ({names.get(ids[0], ids[0])}{more})",
+                     f"add words in {name} (config/keywords/{code}.toml, or under Settings → "
+                     "Alerts), or use a rule in words; the \"station silent\" alert works there "
+                     "already", language=code, stations=ids)  # fmt: skip
 
     def _stations(self, *, transcribed: bool = False) -> list[Any]:
         if self.config is None:
@@ -596,12 +642,19 @@ class Doctor:
                 self.add(g, "ffmpeg", FAIL, f"{ffmpeg} doesn't run", "brew reinstall ffmpeg")
             else:
                 self.add(g, "ffmpeg", OK, f"{m[1] if m else 'runs'} ({ffmpeg})")
+                tls = self.host.run(["ffmpeg", "-hide_banner", "-h", "protocol=tls"], timeout=10)
+                if tls_verify_default(tls or "") is False:
+                    self.add(g, "https certificates", WARN,
+                             f"ffmpeg {m[1] if m else ''} plays an https station even when its "
+                             "certificate isn't valid; ffmpeg 9 and later check it",
+                             "install ffmpeg 9 or later, or use the Mac app, which carries its "
+                             "own")  # fmt: skip
 
         devices = self.config.devices if self.config is not None else ()
         on_air = any(s.sdr for s in self._stations())
         for name, missing, purpose in (
             ("rtl_sdr", FAIL if on_air else WARN if devices else SKIP, "listening on a receiver"),
-            ("rtl_power", WARN if devices else SKIP, "scanning bands (Find → On the air)"),
+            ("rtl_power", WARN if devices else SKIP, "scanning bands (Radio → Look around)"),
         ):
             path = self.host.which(name)
             if not path:
@@ -645,7 +698,7 @@ class Doctor:
         self.missing[entry.id] = entry.size_gb or 0.0
         size = f" ({size_text(entry.size_gb * GB)})" if entry.size_gb else ""
         return (f"{typed('models fetch ' + entry.id)}{size}, or download it under Settings → "
-                "Languages and models")  # fmt: skip
+                "Languages")  # fmt: skip
 
     @staticmethod
     def _model(entry: ModelEntry) -> str:
@@ -767,11 +820,11 @@ class Doctor:
                 self.add(g, "usb", SKIP, "no RTL-SDR receiver on USB (only needed for radio "
                          "without the internet)")  # fmt: skip
         else:
-            listed = ", ".join(f"{d['serial'] or 'no serial'} ({d['product']})" for d in dongles)
+            listed = ", ".join(f"{d['serial'] or 'no serial'} ({d['name']})" for d in dongles)
             summary = f"{len(dongles)} RTL-SDR on USB: {listed}"
             spare = [s for s in dict.fromkeys(serials) if s not in configured]
             if spare and devices:
-                summary += f"; not used yet: {', '.join(spare)} (Find → On the air uses it)"
+                summary += f"; not used yet: {', '.join(spare)} (Radio → My setup adds it)"
             shared = sorted({s for s in serials if serials.count(s) > 1})
             if shared:
                 self.add(g, "usb", WARN, f"{summary}; {', '.join(shared)} is the serial of more "
@@ -792,6 +845,117 @@ class Doctor:
                          f"serial {d.serial} isn't on USB{cost}",
                          f"plug it in and {ALLOW_ACCESSORY}; the usb line lists the serials "
                          "macOS sees")  # fmt: skip
+
+    def check_setup(self, wanted: Sequence[str], *, client: Any = None,
+                    probe: Any = None) -> list[Check]:  # fmt: skip
+        """``--receiver``: check these receivers' setup step by step (radio/check.py), ``all``
+        for every one. The only check here that opens a receiver: a serve running on this
+        machine does it (``client``), pausing that receiver's stations; when none answers, it
+        is opened here (``probe``: the rtl tools, as radio/check.py's ``Probe``)."""
+        from wavescribe.agent.client import Refused, Unreachable
+
+        g = "setup"
+        before = len(self.checks)
+        devices = list(self.config.devices) if self.config is not None else []
+        ids = [d.id for d in devices] if "all" in wanted else list(dict.fromkeys(wanted))
+        if not ids:
+            self.add(g, "receivers", SKIP, "no receiver is set up to check")
+        client = client or self._serve_client()
+        heard: dict[str, bool] = {}
+        for rid in ids:
+            d = next((x for x in devices if x.id == rid), None)
+            if d is None:
+                known = ", ".join(x.id for x in devices) or "none"
+                self.add(g, rid, FAIL, f"there is no receiver {rid!r}",
+                         f"the receivers set up: {known}")  # fmt: skip
+                continue
+            try:
+                view = self._setup_via_serve(client, rid)
+            except Unreachable:
+                view = self._setup_here(d, devices, heard, probe)
+            except Refused as e:
+                self.add(g, rid, FAIL, f"the running Wavescribe can't check it now: {e.message}",
+                         "do what it says, then check again")  # fmt: skip
+                continue
+            if view is None:
+                self.add(g, rid, WARN, f"the check didn't end within {SETUP_WAIT_S:.0f} s",
+                         "see how it ended on the page")  # fmt: skip
+                continue
+            self._setup_lines(rid, view)
+            hears = next((s for s in view["steps"] if s["id"] == "hears"), {}).get("state")
+            if hears in ("ok", "problem"):
+                heard[rid] = hears == "ok"
+        return self.checks[before:]
+
+    @staticmethod
+    def _serve_client() -> Any:
+        """The serve running in this home, at the address its page has (as ``follow`` finds
+        it)."""
+        from wavescribe.agent.client import Client
+        from wavescribe.agent.home_cli import own_url
+
+        return Client(own_url())
+
+    @staticmethod
+    def _setup_via_serve(client: Any, rid: str) -> dict[str, Any] | None:
+        import time
+
+        path = f"/api/manage/radio/receivers/{rid}/check"
+        client.post(path, {})
+        deadline = time.monotonic() + SETUP_WAIT_S
+        while time.monotonic() < deadline:
+            run = client.manage(path)["check"]
+            if run is not None and run["state"] != "running" and run.get("restored", True):
+                return run
+            time.sleep(1.0)
+        return None
+
+    def _setup_here(self, d: Any, devices: Sequence[Any], heard: dict[str, bool],
+                    probe: Any) -> dict[str, Any]:  # fmt: skip
+        """A receiver checked here, with no serve running: what radio/check.py needs, read
+        from the stations file and the page's changes as serve would."""
+        from wavescribe.radio import antennas
+        from wavescribe.radio.bandplan import AUTO
+        from wavescribe.radio.catalog import Catalog
+        from wavescribe.radio.check import Check, Subject
+
+        radio = self.settings.get("radio") or {}
+        setup = antennas.setup(getattr(self.config, "antennas", ()),
+                               getattr(self.config, "antenna_links", {}),
+                               self.settings.get("antenna"), radio.get("receiver"))  # fmt: skip
+        others = tuple(x.id for x in devices if x.id != d.id)
+        antenna = setup.of(d.id)
+        catalog = Catalog(self.data_dir / "radio")
+        info = catalog.spur_info().get(d.serial)
+        subject = Subject(
+            id=d.id, serial=d.serial, gain_db=d.gain_db, ppm=d.ppm,
+            region=radio.get("region") or self.config.radio_region or AUTO, antenna=antenna,
+            sharing=tuple(setup.fed(antenna.id, others)) if antenna is not None else (),
+            others=others, others_without_antenna=tuple(r for r in others if setup.of(r) is None),
+            kept=tuple((s.name, s.sdr.freq_hz) for s in self._stations()
+                       if s.sdr and s.sdr.device.id == d.id),
+            spurs=tuple(catalog.spurs(d.serial)),
+            spurs_learnt=None if info is None else int(info["count"]), heard_by=dict(heard),
+        )  # fmt: skip
+        check = Check(subject, probe)
+        check.run()
+        return check.view()
+
+    def _setup_lines(self, rid: str, view: dict[str, Any]) -> None:
+        from wavescribe.radio.check import say
+
+        for step in view["steps"]:
+            if step["state"] == "skipped" and step["finding"] is None:
+                continue  # after a problem: nothing to say
+            status = SETUP_STATUS.get(step["state"], WARN)
+            if status == OK and step["finding"] in SETUP_WARN:
+                status = WARN
+            summary, fix = say(step)
+            self.add("setup", f"{rid} {step['id']}", status, summary, fix,
+                     finding=step["finding"], numbers=step["numbers"])  # fmt: skip
+        if view.get("state") == "error" and view.get("error"):
+            self.add("setup", rid, FAIL, f"the check stopped: {view['error']}",
+                     "please report it, with this line")  # fmt: skip
 
     # -- disk ----------------------------------------------------------------------------
 
@@ -1106,7 +1270,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         serve = service.check_serve_args([])
     from wavescribe.home import current
 
-    checks = Doctor(serve).run()
+    doctor = Doctor(serve)
+    checks = doctor.run()
+    if args.receiver:
+        doctor.check_setup(args.receiver)
+        checks = doctor.checks
     summary = verdict(checks)
     home = current().path  # absolute and resolved, for people and other programs alike
     if args.json:
@@ -1133,10 +1301,16 @@ def add_parser(sub: Any) -> None:
         "doctor", parents=[serve], conflict_handler="resolve",
         help="check what Wavescribe needs, offline, and say what to fix",
         description="Check tools, Python, models, receivers, disk, configuration, the page's "
-        "port, voices and the background service, offline and without opening any receiver. "
-        "Takes serve's options, to check what `serve` with them needs; with none, checks the "
-        "options of the installed background service. Exit code 1 when something is broken.",
+        "port, voices and the background service, offline and without opening any receiver "
+        "(unless --receiver asks for one). Takes serve's options, to check what `serve` with "
+        "them needs; with none, checks the options of the installed background service. Exit "
+        "code 1 when something is broken.",
     )  # fmt: skip
+    p.add_argument("--receiver", action="append", metavar="ID",
+                   help="also check this receiver's setup, from its USB cable to its antenna "
+                   "(repeat it, or 'all'). This opens it for about 15 seconds: a running "
+                   "serve does it, pausing that receiver's stations and starting them "
+                   "again")  # fmt: skip
     from wavescribe.cli import add_json_arg  # cli is loaded: it is building its parser
 
     add_json_arg(p)  # a line per check, then a summary

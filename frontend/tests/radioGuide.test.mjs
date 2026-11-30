@@ -1,0 +1,181 @@
+// A band explained (radio/guide.ts, radio/BandGuide.tsx): every band on the dial has its words,
+// the same shape for each; what Wavescribe does comes from the class's rules; private radio and
+// digital services get information only.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    try {
+      return next(spec, ctx);
+    } catch (e) {
+      if (spec.startsWith(".") && !/\.[a-z]+$/.test(spec)) return next(`${spec}.ts`, ctx);
+      throw e;
+    }
+  },
+});
+
+const G = await import("../src/radio/guide.ts");
+const { policiesOf } = await import("../src/radio/words.ts");
+const { K, confirmationsWith } = await import("./kindTable.mjs");
+const src = (f) => readFileSync(new URL(`../src/radio/${f}`, import.meta.url), "utf8");
+
+// the band plan as the server reads it: each band's id, edges and class
+const PLAN = readFileSync(new URL("../../src/wavescribe/radio/bands.toml", import.meta.url), "utf8")
+  .split("[[band]]").slice(1).map((t) => ({
+    id: /^id = "([^"]+)"/m.exec(t)[1], start_mhz: +/^start = ([\d.]+)/m.exec(t)[1], stop_mhz: +/^stop = ([\d.]+)/m.exec(t)[1],
+    privacy: /^privacy = "([^"]+)"/m.exec(t)[1], tunable: true,
+  }));
+const DIAL = PLAN.filter((b) => b.start_mhz >= 24 && b.stop_mhz <= 1766);
+const band = (id) => DIAL.find((b) => b.id === id);
+// the policies as the radio view gives them, the server's table folded in (words.ts policiesOf)
+const POLICIES = policiesOf(K.policies, confirmationsWith());
+const RET = { recording: true, audio_days: 7, text_days: null };
+const texts = Object.values(G.GUIDE).flatMap((g) => [g.on, g.busy, g.tip, g.does].filter(Boolean));
+
+test("every band of the plan has its words, keyed by the plan's ids, and nothing else", () => {
+  assert.ok(DIAL.length >= 20);
+  for (const b of PLAN) assert.ok(G.guideOf(b, POLICIES, RET, []), b.id);
+  for (const id of Object.keys(G.GUIDE)) assert.ok(PLAN.some((b) => b.id === id), `${id} is a band of the plan`);
+});
+
+test("what a band is, is said in the guide alone: the names file keeps names, no page repeats a line", () => {
+  const names = readFileSync(new URL("../src/manage/bands.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(names, /\b(what|when|antenna|on|busy|tip):\s*["`]/, "manage/bands.ts keeps names and labels only");
+  const all = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = new URL(`${e.name}${e.isDirectory() ? "/" : ""}`, dir);
+    return e.isDirectory() ? all(p) : /\.tsx?$/.test(e.name) ? [p] : [];
+  });
+  const guide = new URL("../src/radio/guide.ts", import.meta.url).href;
+  // each sentence of the guide, whole: a copy of one elsewhere would say a band's line twice
+  const heads = texts.flatMap((t) => t.split(/(?<=\.)\s+/)).filter((h) => h.length >= 24);
+  assert.ok(heads.length >= 15);
+  for (const f of all(new URL("../src/", import.meta.url))) {
+    if (f.href === guide) continue;
+    const s = readFileSync(f, "utf8");
+    for (const h of heads) assert.ok(!s.includes(h), `${f.pathname.split("/src/")[1]} repeats "${h}"`);
+  }
+});
+
+test("plain words: no frequencies of its own, no region named, nothing about breaking into anything", () => {
+  for (const t of texts) {
+    assert.doesNotMatch(t, /\d\s*(k|M|G)Hz/, t);
+    assert.doesNotMatch(t, /encrypt|decrypt|decod|protected|\btry\b/i, t);
+    assert.doesNotMatch(t, /Europe|America|\bUS\b|Japan|Canada/, t);
+    // a term a newcomer may not know is said with what it is
+    assert.doesNotMatch(t, /\bblock\b|working channel|below the noise/, t);
+    if (/repeaters/.test(t)) assert.match(t, /repeaters[^.]*(on high ground|stations on high ground)[^.]*pass a voice on/, t);
+  }
+});
+
+// The catalogue as the server gives it (GET /radio/antenna_kinds), made up: each kind with a length
+// by its size rule, each of a fixed size made for (`tuned`) the bands it is listed under in the
+// guide but one, which the catalogue says it is only near.
+const SIZE = (label, min_cm, max_cm, default_cm) => ({ min_cm, max_cm, step_cm: 1, default_cm, label });
+const listed = (key) => DIAL.filter((b) => (G.GUIDE[b.id].antennas ?? []).includes(key)).map((b) => b.id);
+const fixed = (key, name, extra = {}) => ({ key, name, group: null, picture: key, size: null, suits_mhz: null, weak_mhz: null, note: null,
+  reach: listed(key).map((band) => ({ band, level: "likely", why: "", score: null, fit: key === "discone" && band === "airband" ? "near" : "tuned" })), ...extra });
+// the lengths to set as the server gives them per band (`set_cm`), made up for the test
+const SET = { fm: 75, "fm-japan": 90, airband: 60, marine: 45, "2m": 50, "70cm": 17 };
+const CAT = [
+  { key: "dipole", name: "Rabbit ears", group: null, picture: "dipole", size: SIZE("per arm", 10, 100, 52), suits_mhz: null, weak_mhz: null, note: null, reach: [], set_cm: SET },
+  { key: "rod", name: "Telescopic rod", group: null, picture: "rod", size: SIZE("length", 15, 150, 75), suits_mhz: null, weak_mhz: null, note: null, reach: [], set_cm: SET },
+  { key: "whip", name: "Magnetic whip", group: null, picture: "whip", size: SIZE("length", 5, 150, 50), suits_mhz: null, weak_mhz: null, note: null, reach: [], set_cm: SET },
+  fixed("rubber", "Rubber stick"), fixed("fm", "Wire T for FM"), fixed("discone", "Discone"), fixed("wire", "Long wire"), fixed("yagi", "Rooftop TV aerial"),
+  fixed("glass-amateur", "For amateur radio, 2 m and 70 cm", { group: "White fibreglass stick", picture: "glass" }),
+  fixed("glass-marine", "For boats (marine radio)", { group: "White fibreglass stick" }),
+];
+
+test("antennas only for open radio, from the server's catalogue: a length where it gives one for the band, a fixed one only where it is made for the band", () => {
+  for (const b of DIAL) {
+    const g = G.GUIDE[b.id], got = G.guideAntennas(b, CAT);
+    if (b.privacy === "private" || b.privacy === "digital") {
+      assert.equal(g.antennas, undefined, b.id);
+      assert.equal(g.tip, undefined, b.id);
+      assert.deepEqual(got, []);
+      continue;
+    }
+    // each shown is in the catalogue and either takes a length or is made for the band
+    for (const a of got) assert.ok(a.kind.size ? a.cm === a.kind.set_cm[b.id] : G.madeFor(a.kind, b.id), `${b.id} ${a.kind.key}`);
+  }
+  const at = (id, kinds = CAT) => G.guideAntennas(band(id), kinds).map((a) => a.words);
+  assert.deepEqual(at("fm"), ["Rabbit ears, each arm about 75 cm", "Telescopic rod, about 75 cm", "Wire T for FM"]);
+  assert.deepEqual(at("fm-japan"), ["Rabbit ears, each arm about 90 cm", "Telescopic rod, about 90 cm"]);
+  assert.equal(at("airband")[0], "Rabbit ears, each arm about 60 cm");
+  assert.ok(!at("airband").some((w) => /Discone/.test(w)), "only near, as the catalogue says: not listed");
+  assert.deepEqual(at("marine"), ["Rabbit ears, each arm about 45 cm", "Magnetic whip, about 45 cm", "Fibreglass stick for boats (marine radio)"]);
+  assert.equal(at("2m")[0], "Rabbit ears, each arm about 50 cm");
+  assert.equal(at("70cm")[0], "Rabbit ears, each arm about 17 cm");
+  assert.deepEqual(at("fm", []), [], "no antennas listed until the catalogue is in");
+  // the length is the server's: a band it gives none for leaves that kind out; the page works out none
+  const noAir = CAT.map((k) => (k.key === "dipole" ? { ...k, set_cm: { ...SET, airband: undefined } } : k));
+  assert.ok(!at("airband", noAir).some((w) => /Rabbit ears/.test(w)));
+  assert.deepEqual(at("fm", CAT.map((k) => (k.size ? { ...k, set_cm: null } : k))), ["Wire T for FM"]);
+  assert.equal(at("fm", CAT.map((k) => (k.key === "rod" ? { ...k, set_cm: { ...SET, fm: 80 } } : k)))[1], "Telescopic rod, about 80 cm");
+  assert.equal("quarterWave" in G, false);
+  assert.doesNotMatch(src("guide.ts"), /7500|quarterWave/);
+  // the page keeps no kinds of its own: the guide reads the catalogue, fetched once
+  assert.doesNotMatch(src("guide.ts"), /\bKINDS\b|rangesOf|bySize/);
+  assert.match(src("BandGuide.tsx"), /const useKinds = \(\) => useCatalogue\(undefined\)\?\.antenna_kinds \?\? NO_KINDS;/);
+});
+test("what Wavescribe does, from the class's rules as the server sends them", () => {
+  const does = (id, p = POLICIES, r = RET) => G.doesWords(band(id), p, r);
+  assert.equal(does("fm"), "Wavescribe writes down what's said on a station you add. The words are kept as long as everything else, the sound 7 days.");
+  assert.equal(does("2m"), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 7 days on this Mac; no sound is kept.");
+  assert.equal(does("marine"), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 3 days on this Mac; no sound is kept.");
+  assert.equal(does("pmr446"), "Wavescribe shows what's said live, as it's said. Nothing is written down or kept.");
+  // a changed rule changes the sentence
+  const changed = { ...POLICIES, amateur: { needs_ack: false, text_days: 30, audio: true }, private: { needs_ack: true, text_days: 2, audio: false } };
+  assert.equal(does("70cm", changed), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 30 days on this Mac, the sound 7 days.");
+  assert.equal(does("70cm", changed, { recording: true, audio_days: 30, text_days: null }), "Wavescribe writes down what's said on a channel you add or a band you watch. The words and the sound are kept 30 days on this Mac.");
+  assert.match(does("pmr446", changed), /The words are kept 2 days on this Mac; no sound is kept\.$/);
+  assert.equal(does("fm", POLICIES, { recording: false, audio_days: 7, text_days: null }), "Wavescribe writes down what's said on a station you add. The words are kept as long as everything else; no sound is kept.");
+  // digital: the server's fact, the same for every digital band, and no promise of more
+  for (const id of ["dab", "dvbt", "adsb", "digital-emergency", "cellular", "gnss"].filter(band)) assert.equal(does(id), K.defaults.digital.fact, id);
+  assert.doesNotMatch(src("guide.ts"), /can't read it|\byet\b.*signal/);
+});
+
+test("where listening to the class asks first, it says so plainly, once per kind, or that it was confirmed; nothing where a fact rules hearing out", () => {
+  const asks = (id, p = POLICIES) => G.asksWords(band(id), p);
+  assert.equal(asks("airband"), "The first time it plays or writes down anything of this kind of radio, Wavescribe asks you to confirm, once, that you may listen to it where you are.");
+  assert.equal(asks("pmr446"), "The first time it plays or shows anything of this kind of radio, Wavescribe asks you to confirm, once, that you may listen to it where you are.");
+  assert.equal(asks("fm"), null);
+  assert.equal(asks("2m"), null);
+  for (const id of ["dab", "digital-emergency", "cellular"]) assert.equal(asks(id), null);
+  // confirmed: said so, and nothing asks again
+  assert.equal(asks("airband", policiesOf(K.policies, confirmationsWith(["utility"]))), "You confirmed you may listen to this kind of radio, so nothing here asks again.");
+  assert.equal(asks("pmr446", policiesOf(K.policies, confirmationsWith(["private"]))), "You confirmed you may listen to this kind of radio, so nothing here asks again.");
+  // the take-back beside it, where the screen can ask for the radio view again, saying what stopped
+  const guide = readFileSync(new URL("../src/radio/BandGuide.tsx", import.meta.url), "utf8");
+  assert.match(guide, /const p = policies\[band\.privacy\], confirmed = !!p\?\.needs_ack && !p\.asks && !kindFact\(policies, band\.privacy\);/);
+  assert.match(guide, /\{confirmed && onChanged && <> <Button size="sm" variant="ghost" busy=\{busy\} onClick=\{takeBack\}>Take it back<\/Button><\/>\}/);
+  assert.match(guide, /setSaid\(\{ text: r\.withdrawn \? stoppedWords\(r\.name, r\.stopped\) : "It wasn't confirmed: nothing changed\.", bad: false \}\);/);
+  assert.match(readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8"), /manage<Record<string, any>>\("DELETE", `\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`\)/);
+  assert.match(readFileSync(new URL("../src/radio/Panel.tsx", import.meta.url), "utf8"), /<GuideLines key=\{b\.id\} band=\{b\} policies=\{p\.policies\} retention=\{p\.retention\} onChanged=\{p\.onChanged\} \/>/);
+  assert.equal(G.reachWords(band("fm")), "The small USB receiver reaches it.");
+  assert.equal(G.reachWords({ ...band("fm"), tunable: false }), "The small USB receiver doesn't reach it.");
+});
+
+test("the same piece wherever a band is chosen: beside the scale, in Selected, under a phone's row and At X MHz", () => {
+  const guide = src("BandGuide.tsx"), map = src("Map.tsx"), screen = src("Screen.tsx"), panel = src("Panel.tsx"), list = src("List.tsx"), none = src("NoReceiver.tsx");
+  // the names on the greyed scale are buttons that say so, the chosen one marked
+  assert.match(map, /<button type="button" className=\{`rd-blab\$\{on \? " sel" : ""\}[^`]*`\} aria-pressed=\{on\}\s*aria-controls=\{on \? "rd-guide" : undefined\} onClick=\{\(\) => p\.onSel\(on \? null : \{ t: "band", id: b\.id \}\)\}/);
+  // with no receiver: in place of what a receiver is, the note (and the offer) staying under it
+  assert.match(screen, /head=\{chosen \? <BandCard key=\{chosen\.id\} band=\{chosen\}/);
+  assert.match(screen, /if \(e\.key === "Escape" && chosen\) \{ e\.stopPropagation\(\); close\(\); \}/);
+  assert.match(none, /\{head \?\? \(\s*<>\s*<Picture which=\{PICTURES\.main\}/);
+  assert.ok(none.indexOf("{head ??") < none.indexOf('className="rd-none-note"'));
+  assert.match(guide, /aria-label=\{`Close \$\{bandLabel\(band\)\}`\}/);
+  // in Selected: the guide in place of the band's line and keep line
+  assert.match(panel, /<GuideLines key=\{b\.id\} band=\{b\} policies=\{p\.policies\} retention=\{p\.retention\} onChanged=\{p\.onChanged\} \/>/);
+  assert.doesNotMatch(panel, /keepText\(b\.privacy, "band"/);
+  // a phone: the bands as rows opening beneath, and a fold under At X MHz, closed at first
+  assert.match(list, /list=\{<BandRows bands=\{onDial\(v\.bands\)\}/);
+  assert.match(list, /\{b && <BandFold band=\{b\} policies=\{v\.policies\} retention=\{ret\} \/>\}/);
+  assert.match(guide, /aria-expanded=\{on\} aria-controls=\{`rd-gl-\$\{b\.id\}`\}/);
+  assert.match(guide, /<Fold id="radio\.at\.guide" summary=\{`About \$\{bandLabel\(band\)\}`\}/);
+  // pictures from the set, never a link to buy or a price
+  assert.doesNotMatch(guide, /€|\$\d|href=/);
+});

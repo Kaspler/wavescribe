@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Listening for a moment: a free receiver staying on a find nobody kept demodulates it for a
+few seconds, so that its ladder (radio/ladder.py) can say how it sounds (rung 3) and, on FM,
+the name it sends (rung 4) without it being kept as a station.
+
+A probe runs inside the receiver's session (radio/receiver.py), on the IQ the receiver takes
+already, with the demodulators a kept station uses (``dsp.wfm`` with the RDS decoder, or
+``dsp.channel``), until it has ``PROBE_S`` of audio (narrow channels: only while their squelch
+is open) or has been fed ``WALL_S`` of IQ. Its audio goes to the speech/music gate's model
+alone (YAMNet, the file kept stations use, already on this Mac) and is then let go. One probe
+at a time on a receiver, ``GAP_S`` after the last one at least; a place is listened to at most
+``TRIES`` times before it waits ``AGAIN_S``.
+
+What a probe never does:
+
+- keep anything: no audio is written, no text is stored, no utterance is made, nothing goes to
+  the feed or leaves this Mac. What it learnt (``Learnt``) is held in memory for this run;
+- play anything;
+- run on digital radio, or on a kind of radio that asks first before the person has
+  confirmed they may listen to it (``ladder.may_probe``);
+- recognise words or guess a language: no recogniser runs, and no model but the gate's is
+  loaded for it;
+- take a receiver: it runs only on one that is on already and free (writing no station, not
+  tuned by hand, not under the ear, not held by a look around or a scan, listening not paused:
+  ``RadioService.free_for_look``). It never opens, moves or holds one, and it stops as soon as
+  the receiver moves or its work falls behind (``LOAD_MAX``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import queue
+import threading
+import time
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from wavescribe.dsp.channel import NarrowbandDemodulator
+from wavescribe.dsp.rds import RdsDecoder
+from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator
+from wavescribe.log import event
+from wavescribe.radio import ladder
+
+log = logging.getLogger(__name__)
+
+PROBE_S = 8.0  # audio a probe gathers
+WALL_S = 16.0  # IQ a probe is fed at most (a narrow channel heard only now and then)
+GAP_S = 10.0  # a receiver listens again no sooner than this after a probe ends
+TRIES = 3  # probes of a place that learnt nothing settled, before it waits AGAIN_S
+AGAIN_S = 600.0  # a place is listened to again this often
+LOAD_MAX = 0.5  # of a block's length spent feeding the receiver's work: no probe
+PLACES = 512  # places remembered, the oldest let go first
+WINDOW_S = 0.975  # one YAMNet window
+SPEECH_SCORE = 0.5  # a window whose speech score is this high has speech
+MUSIC_SCORE = 0.3  # one whose music score is this high has music (the gate's own level)
+QUEUE = 4  # probes waiting for the gate; more are dropped
+WEAK_DB = 10.0  # a find this weak that TRIES probes taught nothing is too weak here...
+RISE_DB = 6.0  # ...until it comes in this much stronger
+
+# The gate's scores of some audio: per window, speech and music (``YamnetGate.scores``).
+Scorer = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
+
+
+@dataclass(frozen=True)
+class Target:
+    """What a probe listens to: ``mode`` wfm, nfm or am; ``channel_hz`` a narrow channel's
+    width (None: the mode's own)."""
+
+    freq_hz: int
+    mode: str
+    channel_hz: float | None = None
+
+    @property
+    def fm(self) -> bool:
+        return self.mode == "wfm"
+
+
+class Probe:
+    """One probe, fed on the dongle's thread: its demodulator, the audio it has gathered and,
+    on broadcast FM, the RDS decoder."""
+
+    def __init__(self, target: Target, rate: int, offset_hz: float) -> None:
+        self.target = target
+        self.rds: RdsDecoder | None = None
+        self.demod: WfmDemodulator | NarrowbandDemodulator
+        if target.fm:
+            self.demod = WfmDemodulator(rate, offset_hz)
+            self.rds = RdsDecoder()
+            self.demod.on_mpx = self.rds
+        else:
+            self.demod = NarrowbandDemodulator(rate, offset_hz, target.mode, target.channel_hz)
+        self.audio = np.zeros(round(PROBE_S * AUDIO_RATE), np.float32)
+        self.heard = 0  # samples of audio gathered
+        self.fed = 0  # samples of IQ fed
+        self._wall = round(WALL_S * rate)
+        self.spent = 0.0  # seconds of CPU
+
+    def feed(self, iq: np.ndarray) -> bool:
+        """One block of the receiver's IQ; True once the probe has what it came for."""
+        began = time.perf_counter()
+        out = self.demod(iq)
+        if self.target.fm or self.demod.open:  # a narrow channel: only while it is open
+            take = min(len(out), len(self.audio) - self.heard)
+            self.audio[self.heard : self.heard + take] = out[:take]
+            self.heard += take
+        self.fed += len(iq)
+        self.spent += time.perf_counter() - began
+        return self.heard >= len(self.audio) or self.fed >= self._wall
+
+
+@dataclass
+class Learnt:
+    """What probes learnt of one place this run: seconds heard, whether speech or music was,
+    and on broadcast FM the name it sends (read twice: ``RdsInfo.name``) and its programme
+    type. Never words, never a language."""
+
+    freq_hz: int
+    fm: bool
+    tries: int = 0
+    at: float = 0.0  # when the last probe of it ended (the session's clock)
+    heard_s: float = 0.0
+    speech: bool = False
+    music: bool = False
+    name: str | None = None
+    pty: int | None = None
+    pty_name: str | None = None
+    listens: int = 0  # probes that ended (``tries`` starts again each round)
+    weak_db: float | None = None  # too weak here: how strong it came in when that was said
+
+    @property
+    def quiet(self) -> bool:
+        """Listened to long enough, and neither speech nor music: nothing heard."""
+        return not (self.speech or self.music) and self.heard_s >= ladder.NOTHING_S
+
+    def taught_nothing(self) -> bool:
+        """``TRIES`` probes and nothing learnt: no speech, no music, no name."""
+        return self.quiet and self.name is None and self.listens >= TRIES
+
+    def settled(self) -> bool:
+        sound = self.speech or self.music or self.quiet
+        return sound and (not self.fm or self.name is not None or self.tries >= TRIES)
+
+    def due(self, now: float) -> bool:
+        if self.settled() or self.tries >= TRIES:
+            return now - self.at >= AGAIN_S
+        return True
+
+
+def heard_in(speech: np.ndarray, music: np.ndarray) -> tuple[bool, bool]:
+    """Whether the gate's window scores hold speech (``ladder.SPEECH_S`` of windows with
+    speech) and music (``ladder.MUSIC_SHARE`` of them with music)."""
+    n = len(speech)
+    talk = float((speech >= SPEECH_SCORE).sum()) * WINDOW_S >= ladder.SPEECH_S
+    tune = n > 0 and float((music >= MUSIC_SCORE).sum()) / n >= ladder.MUSIC_SHARE
+    return talk, tune
+
+
+class Prober:
+    """What probes learnt, which places are listened to now, and the gate's model, which a
+    worker thread runs on each probe's audio. ``gate_path``: the gate model's file, or None
+    where it isn't on this Mac (then only FM's names are learnt); ``scorer``: makes the gate's
+    scorer from it (``YamnetGate``), once."""
+
+    def __init__(self, gate_path: Callable[[], Path | None],
+                 scorer: Callable[[Path], Scorer] | None = None) -> None:  # fmt: skip
+        self._gate_path = gate_path
+        self._make = scorer or _yamnet
+        self._scorer: Scorer | None = None
+        self._lock = threading.Lock()
+        self._learnt: dict[int, Learnt] = {}  # by frequency, the oldest first
+        self.now: dict[str, Target] = {}  # receiver -> what it listens to now
+        self._q: queue.Queue[tuple[Learnt, Target, np.ndarray] | None] = queue.Queue(QUEUE)
+        self._worker: threading.Thread | None = None
+        self.probes = 0  # this run
+        self.spent = 0.0  # seconds of CPU on the dongles' threads, this run
+        self.dropped = 0  # probes whose audio the gate couldn't take in time
+
+    def can_hear(self) -> bool:
+        """Whether a probe can tell speech and music here (the gate's model is on this Mac)."""
+        try:
+            path = self._gate_path()
+        except Exception:
+            return False
+        return path is not None and Path(path).exists()
+
+    def learnt(self, freq_hz: float, near: float) -> Learnt | None:
+        """What was learnt at the place nearest ``freq_hz`` within ``near``."""
+        with self._lock:
+            places = sorted(self._learnt)
+            lo, hi = bisect_left(places, freq_hz - near), bisect_right(places, freq_hz + near)
+            at = min(places[lo:hi], key=lambda f: abs(f - freq_hz), default=None)
+            return self._learnt[at] if at is not None else None
+
+    def listening_to(self, freq_hz: float, near: float) -> bool:
+        with self._lock:
+            return any(abs(t.freq_hz - freq_hz) <= near for t in self.now.values())
+
+    def due(self, freq_hz: float, near: float, now: float) -> bool:
+        if self.listening_to(freq_hz, near):
+            return False
+        got = self.learnt(freq_hz, near)
+        return got is None or got.due(now)
+
+    def too_weak(self, freq_hz: float, near: float, strength_db: float) -> bool:
+        """Whether the find at ``freq_hz``, coming in at ``strength_db``, is too weak here to
+        tell what it is: ``TRIES`` probes taught it nothing, under ``WEAK_DB``. It stays so,
+        and isn't listened to, until it comes in ``RISE_DB`` stronger than when that was said
+        (then what was learnt is let go and it is heard afresh) or a receiver lands on it
+        (``forget_weak``)."""
+        got = self.learnt(freq_hz, near)
+        if got is None or not got.taught_nothing():
+            return False
+        with self._lock:
+            if got.weak_db is None:
+                if strength_db >= WEAK_DB:
+                    return False  # strong and nothing heard: quiet, listened to now and then
+                got.weak_db = strength_db
+            if strength_db < got.weak_db + RISE_DB:
+                return True
+            self._learnt.pop(got.freq_hz, None)
+        event(log, "probe_stronger", freq_mhz=got.freq_hz / 1e6, was_db=got.weak_db,
+              now_db=round(strength_db, 1))  # fmt: skip
+        return False
+
+    def forget_weak(self, lo_hz: float, hi_hz: float) -> None:
+        """A receiver landed on ``lo_hz``..``hi_hz`` (moved there, as Stay here does): what was
+        too weak there is heard afresh."""
+        with self._lock:
+            for f in [f for f, g in self._learnt.items()
+                      if lo_hz <= f <= hi_hz and g.weak_db is not None]:  # fmt: skip
+                del self._learnt[f]
+
+    def started(self, receiver: str, target: Target) -> None:
+        with self._lock:
+            self.now[receiver] = target
+            got = self._learnt.get(target.freq_hz)
+        event(log, "probe_started", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
+              mode=target.mode, tries=got.tries if got is not None else 0)  # fmt: skip
+
+    def done(self, receiver: str, target: Target, probe: Probe | None, t: float,
+             near: float) -> None:  # fmt: skip
+        """A probe ended (``probe``) or was stopped (None: nothing learnt, nothing counted)."""
+        with self._lock:
+            self.now.pop(receiver, None)
+        if probe is None:  # the receiver was needed, moved or fell behind
+            event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
+                  outcome="stopped")  # fmt: skip
+            return
+        self.probes += 1
+        self.spent += probe.spent
+        got = self.learnt(target.freq_hz, near)
+        with self._lock:
+            if got is None:
+                got = Learnt(target.freq_hz, target.fm)
+                self._learnt[target.freq_hz] = got
+                while len(self._learnt) > PLACES:
+                    del self._learnt[next(iter(self._learnt))]
+            if got.due(t) and (got.settled() or got.tries >= TRIES):
+                got.tries = 0  # a new round, AGAIN_S after the last
+            got.tries += 1
+            got.listens += 1
+            got.at = t
+            info = probe.rds.info if probe.rds is not None else None
+            if info is not None:
+                got.name = info.name or got.name
+                if info.pty is not None:
+                    got.pty, got.pty_name = info.pty, info.to_dict().get("pty_name")
+        heard = probe.audio[: probe.heard].copy()
+        event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
+              outcome="listened", mode=target.mode, heard_s=round(len(heard) / AUDIO_RATE, 1),
+              cpu_ms=round(probe.spent * 1e3), named=bool(got.name),
+              tries=got.tries)  # fmt: skip
+        if len(heard) == 0 or not self.can_hear():
+            with self._lock:
+                got.heard_s += len(heard) / AUDIO_RATE
+            return
+        self._start()
+        try:
+            self._q.put_nowait((got, target, heard))
+        except queue.Full:
+            self.dropped += 1
+
+    def close(self) -> None:
+        if self._worker is not None:
+            with contextlib.suppress(queue.Full):
+                self._q.put_nowait(None)
+
+    def view(self) -> dict[str, Any]:
+        """How much probing cost this run, for the log and the measurement."""
+        return {"probes": self.probes, "cpu_s": round(self.spent, 3), "dropped": self.dropped,
+                "places": len(self._learnt)}  # fmt: skip
+
+    def _start(self) -> None:
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(target=self._run, daemon=True, name="probe-gate")
+            self._worker.start()
+
+    def _run(self) -> None:
+        while (job := self._q.get()) is not None:
+            got, target, audio = job
+            began = time.perf_counter()
+            try:
+                if self._scorer is None:
+                    path = self._gate_path()
+                    if path is None:
+                        continue
+                    self._scorer = self._make(Path(path))
+                speech, music = self._scorer(audio)
+            except Exception:
+                log.exception("the probe's gate failed")
+                continue
+            talk, tune = heard_in(speech, music)
+            with self._lock:
+                got.heard_s += len(audio) / AUDIO_RATE
+                got.speech = got.speech or talk
+                got.music = got.music or tune
+            event(log, "probe_heard", freq_mhz=target.freq_hz / 1e6, speech=talk, music=tune,
+                  gate_ms=round((time.perf_counter() - began) * 1e3))  # fmt: skip
+
+
+def _yamnet(path: Path) -> Scorer:
+    from wavescribe.gate.yamnet import YamnetGate
+
+    return YamnetGate(path, model_id="yamnet-probe").scores

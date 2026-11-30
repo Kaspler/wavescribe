@@ -3,30 +3,32 @@
 
 The band plan puts every band in a plain group ("Aircraft", "Walkie-talkies and business
 radio"; ``bandplan.groups``). A group is offered where the region has a band of it that a
-receiver can tune. The scan visits a chosen group's bands only where their class needs no
-confirmation or the person has confirmed it (``bandplan.POLICIES``, ``needs_ack``): ticking a
-group never confirms a class, and a group of classes not confirmed is refused, not quietly
-narrowed. What wasn't looked at is said by name.
+receiver can tune. Choosing one asks nothing, whatever its kind of radio: a sweep finds where
+signals are, never what they carry (radio/confirmations.py); hearing a find asks. A first look
+covers the groups of radio meant for everyone. What wasn't looked at is said by name.
+
+A look around sweeps the scope's bands in ``runs``: bands that touch or overlap are swept in
+one go, and nothing outside the scope is swept, not even a band inside one of the scope's (the
+433 MHz devices inside the 70 cm amateur band).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 
 from wavescribe.radio import bandplan
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ, Band, Group
+from wavescribe.radio.bandplan import TUNER_RANGE_HZ, Band, Group, channel_width
 
 
 @dataclass(frozen=True)
 class Offer:
-    """A group as the region has it: the bands a receiver can tune, their classes, and those
-    of them that need the person's confirmation and don't have it."""
+    """A group as the region has it: the bands a receiver can tune, and their classes."""
 
     group: Group
     bands: tuple[Band, ...]
     classes: tuple[str, ...]
-    unconfirmed: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -43,10 +45,9 @@ def tunable(band: Band) -> bool:
     return band.stop_hz >= lo and band.start_hz <= hi
 
 
-def offered(region: str, confirmed: Iterable[str] = ()) -> list[Offer]:
+def offered(region: str) -> list[Offer]:
     """The groups to choose from in ``region``, in the band plan's order: each with a band a
     receiver can tune there."""
-    ok = set(confirmed)
     here = [b for b in bandplan.region_bands(region) if tunable(b)]
     out = []
     for g in bandplan.groups():
@@ -54,45 +55,34 @@ def offered(region: str, confirmed: Iterable[str] = ()) -> list[Offer]:
         if not mine:
             continue
         classes = tuple(sorted({b.privacy for b in mine}, key=bandplan.STRICTNESS.index))
-        unconfirmed = tuple(c for c in classes if _needs(c) and c not in ok)
-        out.append(Offer(g, mine, classes, unconfirmed))
+        out.append(Offer(g, mine, classes))
     return out
+
+
+# What a first look around covers: radio meant for everyone. Any other group is the person's
+# to add, and asks nothing.
+OPEN = frozenset({"broadcast", "amateur"})
 
 
 def default_groups(region: str) -> list[str]:
-    """What a first look around covers: every offered group whose classes need no
-    confirmation."""
-    return [o.group.id for o in offered(region) if not any(_needs(c) for c in o.classes)]
+    """What a first look around covers: every offered group of radio meant for everyone
+    (``OPEN``)."""
+    return [o.group.id for o in offered(region) if set(o.classes) <= OPEN]
 
 
-def refused(
-    groups: Iterable[str], region: str, confirmed: Iterable[str] = ()
-) -> dict[str, tuple[str, ...]]:
-    """Of the chosen ``groups``, those that hold a class needing a confirmation the person
-    hasn't given, with those classes: a choice that must be refused, never narrowed. A group
-    the region doesn't offer is an error."""
-    offers = {o.group.id: o for o in offered(region, confirmed)}
-    out = {}
-    for g in groups:
-        if g not in offers:
-            raise ValueError(f"no group {g!r} to look at in region {region!r}")
-        if offers[g].unconfirmed:
-            out[g] = offers[g].unconfirmed
-    return out
-
-
-def scope(groups: Iterable[str], region: str, confirmed: Iterable[str] = ()) -> Scope:
-    """The bands the chosen ``groups`` hold, lowest first, leaving out any band of a class
-    that needs a confirmation not given (``refused`` says which); and the offered groups not
-    looked at."""
+def scope(groups: Iterable[str], region: str) -> Scope:
+    """The bands the chosen ``groups`` hold, lowest first, and the offered groups not looked
+    at. A group the region doesn't offer is an error."""
     chosen = set(groups)
-    refused(chosen, region, confirmed)  # unknown groups are an error
-    ok = set(confirmed)
+    offers = offered(region)
+    missing = chosen - {o.group.id for o in offers}
+    if missing:
+        raise ValueError(f"no group {sorted(missing)[0]!r} to look at in region {region!r}")
     visit: list[Band] = []
     looked: list[str] = []
     not_looked: list[str] = []
-    for o in offered(region, ok):
-        mine = [b for b in o.bands if not _needs(b.privacy) or b.privacy in ok]
+    for o in offers:
+        mine = list(o.bands)
         if o.group.id in chosen and mine:
             visit += mine
             looked.append(o.group.id)
@@ -101,5 +91,61 @@ def scope(groups: Iterable[str], region: str, confirmed: Iterable[str] = ()) -> 
     return Scope(tuple(sorted(visit, key=lambda b: b.start_hz)), tuple(looked), tuple(not_looked))
 
 
-def _needs(privacy: str) -> bool:
-    return bandplan.POLICIES[privacy].needs_ack
+@dataclass(frozen=True)
+class Run:
+    """One stretch a look around sweeps in one go: bands of the scope that touch or overlap.
+    ``start_hz`` to ``stop_hz`` is theirs (what is found outside it is left out); ``lo_hz`` to
+    ``hi_hz`` is what is swept, half a channel wider where nothing borders it, as a band's own
+    scan is (``scan.band_range``); ``room`` is how far a sweep of it may reach either way
+    without reaching a band outside the scope."""
+
+    start_hz: int
+    stop_hz: int
+    lo_hz: int
+    hi_hz: int
+    room: tuple[int, int]
+    bands: tuple[Band, ...]
+
+
+def runs(visit: Iterable[Band], region: str) -> list[Run]:
+    """The stretches a look around at the bands ``visit`` sweeps, lowest first. At each
+    frequency the narrowest band of the region that holds it decides, as ``bandplan.lookup``
+    does: a stretch of a band in ``visit`` is swept, one of a band outside it never is, even
+    inside a band that is. Bands are swept together only where they touch or overlap, never
+    across a gap."""
+    chosen = {b.id: b for b in visit}
+    here = {b.id: b for b in bandplan.region_bands(region) if tunable(b)} | chosen
+    cuts = sorted({e for b in here.values() for e in (b.start_hz, b.stop_hz)})
+    lo, hi = TUNER_RANGE_HZ
+    # Between two cuts every frequency is in the same bands: the narrowest owns the stretch.
+    parts: list[tuple[int, int, Band | None]] = []
+    for a, z in pairwise(cuts):
+        inside = [b for b in here.values() if b.contains((a + z) / 2)]
+        parts.append((a, z, min(inside, key=lambda b: b.width_hz) if inside else None))
+
+    def ours(k: int) -> bool:
+        owner = parts[k][2] if 0 <= k < len(parts) else None
+        return owner is not None and owner.id in chosen
+
+    out: list[Run] = []
+    k = 0
+    while k < len(parts):
+        if not ours(k):
+            k += 1
+            continue
+        first = k
+        while ours(k + 1):
+            k += 1
+        bands = tuple(dict.fromkeys(p[2] for p in parts[first : k + 1] if p[2] is not None))
+        start, stop = parts[first][0], parts[k][1]
+        # A free stretch beside it is room to spare; a band outside the scope beside it is none.
+        below = parts[first - 1] if first > 0 else None
+        above = parts[k + 1] if k + 1 < len(parts) else None
+        room_lo = lo if below is None else below[0] if below[2] is None else start
+        room_hi = hi if above is None else above[1] if above[2] is None else stop
+        room_lo, room_hi = max(min(room_lo, start), lo), min(max(room_hi, stop), hi)
+        pad_lo, pad_hi = channel_width(parts[first][2]) / 2, channel_width(parts[k][2]) / 2
+        out.append(Run(start, stop, max(room_lo, round(start - pad_lo)),
+                       min(room_hi, round(stop + pad_hi)), (room_lo, room_hi), bands))  # fmt: skip
+        k += 1
+    return out

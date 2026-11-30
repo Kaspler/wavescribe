@@ -22,8 +22,9 @@ export function changedFields(saved: Fields, draft: Fields): Fields {
   return Object.fromEntries(Object.entries(draft).filter(([k, v]) => !same(saved[k], v)));
 }
 
-/** What the server adds to a rule for the page; never saved back. */
-const VIEW_ONLY = ["origin", "enabled"];
+/** What the server adds to a rule for the page; never saved back. A mute is set on its own
+ * (lib/mutes.ts), not with the rule. */
+const VIEW_ONLY = ["origin", "enabled", "languages", "muted", "muted_until"];
 
 /** Empty, or the default the server assumes when the field is left out. */
 const unset = (k: string, v: unknown) =>

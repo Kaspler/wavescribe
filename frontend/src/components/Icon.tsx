@@ -2,10 +2,10 @@
 // 24px grid, scaled to 16px with currentColor strokes. The page's own mark is drawn below.
 import type { LucideIcon, LucideProps } from "lucide-react";
 import {
-  ALargeSmall, Activity, ArrowDown, ArrowLeft, ArrowUp, Bell, Box, Check, ChevronDown, ChevronLeft,
-  ChevronRight, ChevronUp, Code, Columns3, Copy, Download, Ellipsis, ExternalLink, Eye, EyeOff, Globe, HardDrive, History, Info,
-  Keyboard, Languages, MessageCircleQuestionMark, PanelRight, Pause, Pencil, Play, Plus, Minus, Power, Radio,
-  RadioTower, RefreshCw, ScanSearch, ScrollText, Search, Send, Settings, ShieldCheck, Square, Trash2, TriangleAlert, Volume2, VolumeX, X,
+  ALargeSmall, Activity, ArrowDown, ArrowLeft, ArrowUp, Bell, BellOff, Box, Check, ChevronDown, ChevronLeft,
+  ChevronRight, ChevronUp, Code, Columns3, Copy, Download, Ear, Ellipsis, ExternalLink, Eye, EyeOff, Globe, HardDrive, History, Info, Medal,
+  CircleQuestionMark, Keyboard, Languages, Laptop, Link, MessageCircleQuestionMark, PanelRight, Pause, Pencil, Pin, Play, Plus, Minus, Power, Radio,
+  Network, RadioTower, RefreshCw, ScanSearch, ScrollText, Search, Send, Settings, ShieldCheck, Square, SquareTerminal, Trash2, TriangleAlert, Volume2, VolumeX, X,
 } from "lucide-react";
 
 const I = {
@@ -28,6 +28,7 @@ const I = {
   gear: Settings,
   type: ALargeSmall,
   bell: Bell,
+  bellOff: BellOff,
   panel: PanelRight,
   speaker: Volume2,
   mute: VolumeX,
@@ -42,6 +43,7 @@ const I = {
   power: Power,
   edit: Pencil,
   globe: Globe,
+  link: Link,
   eye: Eye,
   eyeOff: EyeOff,
   antenna: RadioTower,
@@ -58,6 +60,13 @@ const I = {
   storage: HardDrive,
   shield: ShieldCheck,
   summary: ScrollText,
+  help: CircleQuestionMark,
+  ear: Ear,
+  pin: Pin,
+  medal: Medal,
+  laptop: Laptop,
+  network: Network,
+  terminal: SquareTerminal,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof I;

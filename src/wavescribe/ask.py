@@ -8,11 +8,16 @@
 Search words come in the translation languages as well as the stations' own: every utterance
 of a translated station is stored in those languages too, so one set of words reaches stations
 in any language. Questions with no topic ("what happened in the last hour?") take an evenly
-spread sample of the time range instead of a search.
+spread sample of the time range instead of a search. Lines heard through hiss on a weak FM
+station (``weak``, radio/weak.py) are left out of what was found, and the plan says how many.
 
 The LLM is the translation model, already loaded by the pipeline. A question runs on its thread
 (``Pipeline.request_llm``): after alert translations, ahead of the continuous backlog, which
 waits for the few seconds an answer takes. Alerts never wait for it: they don't use translation.
+
+A question whose asker has gone (the page closed) or whose time is up stops at the model's next
+piece of text (``stop``), or before it starts if it was still waiting its turn: the model goes
+back to its other work instead of writing an answer nobody reads.
 """
 
 from __future__ import annotations
@@ -29,6 +34,11 @@ from typing import TYPE_CHECKING, Any, Protocol
 from wavescribe.events import local_time
 from wavescribe.languages import language_name
 from wavescribe.log import event
+from wavescribe.modelload import CantAnswer
+from wavescribe.outside.gate import exports_of, under
+from wavescribe.outside.source import place_fields
+from wavescribe.radio.bandplan import narrower
+from wavescribe.radio.weak import is_weak
 
 if TYPE_CHECKING:
     from wavescribe.config import Station
@@ -77,6 +87,36 @@ class Llm(Protocol):
 
 
 Emit = Callable[[str, dict[str, Any]], None]
+# Why a question stops before its answer is whole: the one who asked has gone, or its time is up.
+GONE = "gone"
+TIME_UP = "time"
+
+
+class Stopped(Exception):
+    """A question stopped before its answer was whole (``GONE`` or ``TIME_UP``)."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+UNANSWERED = "The question couldn't be answered."
+# Anything else that went wrong: the same words here and on another machine; the log says what.
+FAILED = (f"{UNANSWERED} Something unexpected went wrong, and the log on the Wavescribe machine "
+          "says what. Ask again.")  # fmt: skip
+
+
+def unanswered(why: str) -> str:
+    """A question no model could take, and why (a plain sentence, modelload.py): two sentences,
+    never a second colon after the first."""
+    why = why.strip().rstrip(".")
+    return f"{UNANSWERED} {why[:1].upper()}{why[1:]}."
+
+
+STOPPED = {
+    GONE: "The question was stopped: the page that asked it closed.",
+    TIME_UP: "The question was stopped: its time was up.",
+}
 
 
 @dataclass
@@ -88,6 +128,7 @@ class SearchPlan:
     overview: bool = False
     widened: bool = False  # nothing in the range asked about, so the last DEFAULT_HOURS instead
     sampled: bool = False  # nothing matched the terms, so a sample of everything said instead
+    weak: int = 0  # lines heard through hiss among what was found, left out (radio/weak.py)
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -98,6 +139,7 @@ class SearchPlan:
             "overview": self.overview,
             "widened": self.widened,
             "sampled": self.sampled,
+            "weak": self.weak,
         }
 
 
@@ -108,55 +150,93 @@ class Asker:
         self,
         store: Store,
         stations: list[Station] | tuple[Station, ...],
-        submit: Callable[[Callable[[Any], None]], bool],
+        submit: Callable[..., bool],
         *,
         clock: Callable[[], float] = time.time,
+        gate: Callable[[], Exports | None] | None = None,
     ) -> None:
         self.store = store
         self.stations = {s.id: s for s in stations}
         self._submit = submit
         self._clock = clock
+        # What a prompt may hold when the model runs online (Assistant.gate); None: all.
+        self._gate = gate
 
     def ask(self, question: str, history: list[tuple[str, str]], emit: Emit, *,
-            exports: Exports | None = None) -> bool:  # fmt: skip
+            exports: Exports | None = None,
+            stop: Callable[[], str | None] | None = None) -> bool:  # fmt: skip
         """Queue a question. ``emit(event, data)`` is then called from the LLM's thread with
         "plan", "sources", "text" (pieces of the answer as they're written), and finally "done"
         or "error". False if the LLM can't take it (none loaded, or its queue is full).
         ``exports`` limits the answer to what may leave this machine (a viewer on another
-        one): the stations it lists, and of what they said only what it lets go."""
+        one): the stations it lists, and of what they said only what it lets go. A model that
+        couldn't be loaded for it ends it at once with "error", saying why in plain words
+        (``no_model``), never left to wait for its time to run out. ``stop`` says, when asked,
+        why the question should end now (``GONE``, ``TIME_UP``) or None: it is asked before the
+        model starts and at each piece of text it writes, and a question stopped ends with
+        "error" (``stopped``), which whoever waits for it has stopped reading."""
         question = question.strip()[:1000]
+
+        def no_model(why: str) -> None:
+            emit("error", {"error": unanswered(why), "code": "no_model"})
+
         return self._submit(
-            lambda llm: self._run(llm, question, history[-HISTORY_TURNS:], emit, exports)
+            lambda llm: self._run(llm, question, history[-HISTORY_TURNS:], emit, exports, stop),
+            no_model=no_model,
         )
 
     # -- on the LLM's thread --------------------------------------------------------------------
 
     def _run(self, llm: Any, question: str, history: list[tuple[str, str]], emit: Emit,
-             exports: Exports | None = None) -> None:  # fmt: skip
+             exports: Exports | None = None,
+             stop: Callable[[], str | None] | None = None) -> None:  # fmt: skip
         if not hasattr(llm, "complete"):
-            emit(
-                "error", {"error": f"asking needs an LLM; this run translates with {llm.model_id}"}
-            )
+            emit("error", {"error": f"Asking needs a language model that answers; this run "
+                           f"translates with {llm.model_id}, which only translates."})  # fmt: skip
             return
-        only = None if exports is None else set(exports.stations)
+        given = self._gate() if self._gate is not None else None
+        gate = exports_of(given)
+        llm = under(llm, given)  # an outside model checks at each call that it still holds
+        sent = narrower(exports, gate)  # what the prompts may hold
+        only = None if sent is None else set(sent.stations)
+        seen = set(self.stations) if exports is None else set(exports.stations)
+        left_out = sorted(seen - only) if gate is not None and only is not None else []
+        if left_out:
+            # Earlier answers may quote radio that isn't sent online: only the questions go.
+            history = [(q, "(not repeated here)") for q, _ in history]
+        written: list[str] = []
+
+        def going_on(_text: str = "") -> None:
+            why = stop() if stop is not None else None
+            if why:
+                raise Stopped(why)
+
+        def shown(text: str) -> None:
+            going_on()
+            written.append(text)
+            emit("text", {"text": text})
+
+        t0 = time.perf_counter()
         try:
-            t0 = time.perf_counter()
-            plan = self.plan(llm, question, history, only)
+            going_on()  # gone, or out of time, while it waited its turn: never started
+            if only is not None and not only:
+                emit("error", {"error": "Nothing here can be asked about from another machine."
+                               if gate is None else "The assistant runs online, and none of "
+                               "these stations' kinds of radio is sent online."})  # fmt: skip
+                return
+            plan = self.plan(llm, question, history, only,
+                             on_text=going_on if stop is not None else None)  # fmt: skip
             if only is not None:
-                if not only:
-                    emit("error", {"error": "nothing here can be asked about from another machine"})
-                    return
                 kept = [s for s in plan.stations if s in only]
                 plan = replace(plan, stations=kept or sorted(only))
             t_plan = time.perf_counter()
-            plan, excerpts = self.search(plan, exports)
+            plan, excerpts = self.search(plan, sent)
+            going_on()
             emit("plan", plan.payload())
             t_search = time.perf_counter()
             emit("sources", {"sources": [self._source(i + 1, u) for i, u in enumerate(excerpts)]})
             messages = self.answer_messages(question, history, excerpts, plan=plan)
-            answer = llm.complete(
-                messages, max_tokens=700, on_text=lambda text: emit("text", {"text": text})
-            )
+            answer = llm.complete(messages, max_tokens=700, on_text=shown)
             t_end = time.perf_counter()
             timings = {
                 "plan_ms": round((t_plan - t0) * 1000),
@@ -175,19 +255,30 @@ class Asker:
                 **timings,
                 **stats,
             )
-            emit("done", {"model": llm.model_id, **timings, **stats})
-        except Exception as e:
-            log.exception("ask failed")
-            # The exception's text may name folders of this machine's user: only a question
-            # asked here is told it; another machine is pointed at the log.
-            why = f": {e}" if exports is None else "; the log on the Wavescribe machine says why"
-            emit("error", {"error": f"the question couldn't be answered{why}"})
+            where = str(stats.pop("where", getattr(llm, "where", "built_in")))
+            place = str(stats.pop("place", getattr(llm, "place", "built_in")))
+            emit("done", {"model": llm.model_id, **timings, **stats, "where": where,
+                          "online": where == "online", **place_fields(place),
+                          "left_out": left_out})  # fmt: skip
+        except Stopped as e:  # the model goes back to its other work
+            event(log, "ask_stopped", why=e.why, ms=round((time.perf_counter() - t0) * 1000),
+                  answer_chars=sum(map(len, written)))  # fmt: skip
+            emit("error", {"error": STOPPED[e.why], "code": "stopped"})
+        except CantAnswer as e:  # no model could take it: said as a model not loaded is
+            log.warning("ask: no model answered: %s", e)
+            elsewhere = "no model could answer it; the Wavescribe machine's page says why"
+            why = str(e) if exports is None or e.anywhere else elsewhere
+            emit("error", {"error": unanswered(why), "code": "no_model"})
+        except Exception:
+            log.exception("ask failed")  # what went wrong, for the log only (it may name folders)
+            emit("error", {"error": FAILED, "code": "ask_failed"})
 
     def plan(self, llm: Llm, question: str, history: list[tuple[str, str]],
-             only: set[str] | None = None) -> SearchPlan:  # fmt: skip
+             only: set[str] | None = None, *,
+             on_text: Callable[[str], None] | None = None) -> SearchPlan:  # fmt: skip
         now = self._clock()
         messages = self.plan_messages(question, history, now, only)
-        reply = llm.complete(messages, max_tokens=PLAN_TOKENS)
+        reply = llm.complete(messages, max_tokens=PLAN_TOKENS, on_text=on_text)
         return self.parse_plan(reply, now)
 
     def plan_messages(
@@ -260,13 +351,22 @@ class Asker:
             tries.append(replace(plan, since=plan.until - DEFAULT_HOURS * 3600, widened=True))
         if not plan.overview:
             tries += [replace(p, overview=True, sampled=True) for p in list(tries)]
+        weak = None
         for attempt in tries:
-            if excerpts := self.retrieve(attempt, exports):
-                return attempt, excerpts
-        return plan, []
+            excerpts, left_out = self._retrieve(attempt, exports)
+            if excerpts:
+                return replace(attempt, weak=left_out), excerpts
+            weak = left_out if weak is None else weak  # what the search as asked left out
+        return replace(plan, weak=weak or 0), []
 
     def retrieve(self, plan: SearchPlan, exports: Exports | None = None) -> list[dict[str, Any]]:
         """Excerpts for the answer, oldest first, within the prompt budget."""
+        return self._retrieve(plan, exports)[0]
+
+    def _retrieve(
+        self, plan: SearchPlan, exports: Exports | None = None
+    ) -> tuple[list[dict[str, Any]], int]:
+        """``retrieve``, and how many lines heard through hiss it left out of what it found."""
         kw = {
             "station_ids": plan.stations or None,
             "since": plan.since,
@@ -277,6 +377,8 @@ class Asker:
             found = self.store.window(**kw, limit=OVERVIEW_EXCERPTS)
         else:
             found = self.store.find(plan.terms, **kw, limit=MAX_EXCERPTS)
+        weak = sum(is_weak(u.get("flags")) for u in found)
+        found = [u for u in found if not is_weak(u.get("flags"))]
         kept, used = [], 0
         for u in found:  # best first (find) or evenly spread (window): keep until the budget
             size = len(self._excerpt_text(u))
@@ -284,7 +386,7 @@ class Asker:
                 break
             kept.append(u)
             used += size
-        return sorted(kept, key=lambda u: u["t_start"])
+        return sorted(kept, key=lambda u: u["t_start"]), weak
 
     def answer_messages(
         self,

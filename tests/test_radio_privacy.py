@@ -37,12 +37,9 @@ def default_policies():
     apply_policies()  # each test starts from the defaults
 
 
-def test_digital_services_need_an_acknowledgement_and_warn_of_noise() -> None:
+def test_digital_services_ask_nothing_since_nothing_decodes_them() -> None:
     raw = stations({"id": "d", "mhz": 390.2, "device": "a"})
     raw["device"] = [{**DEVICE, "center_mhz": 390.0}]
-    with pytest.raises(ConfigError, match="no digital decoder"):
-        parse_stations(raw, P)
-    raw["station"][0]["acknowledge"] = True
     d = parse_stations(raw, P).get("d")
     assert (d.privacy, d.sdr.mode) == ("digital", "nfm")  # analogue only: no decoder, no decryption
 
@@ -55,8 +52,8 @@ def test_the_user_decides_what_is_kept() -> None:
     apply_policies(
         cfg.radio_policies, {"amateur": {"text_days": "keep"}, "private": {"text_days": 1}}
     )
-    assert POLICIES["amateur"] == Policy(False, None, True, False, True)  # the page over the file
-    assert POLICIES["private"] == Policy(True, 1, False, False, False)  # still asks first
+    assert POLICIES["amateur"] == Policy(False, None, True, False)  # the page over the file
+    assert POLICIES["private"] == Policy(True, 1, False, False)  # still asks first
     apply_policies()
     assert POLICIES == DEFAULT_POLICIES
 

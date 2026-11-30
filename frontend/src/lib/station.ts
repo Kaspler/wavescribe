@@ -1,7 +1,8 @@
 // What a station is doing, in words and as a lamp.
 import { S } from "./live";
+import { noText } from "./models";
 import { ago } from "./time";
-import type { Live, Station } from "./types";
+import type { Live } from "./types";
 
 const QUIET_S = 60; // "no speech" after this long without any
 
@@ -15,10 +16,8 @@ export interface StationState {
   detail: string; // a longer explanation for a tooltip
 }
 
-/** A station that should be written down but has no speech model downloaded yet: it plays,
- * without text, until one arrives (the server plans no model for it meanwhile). */
-export const noText = (st: Station | undefined): boolean =>
-  !!st && st.transcribe && !st.asr_model && st.kind !== "remote" && st.available && !st.disabled;
+// A station that should be written down but has no speech model yet (models.ts).
+export { noText };
 
 /** "next try in 12 s", from the moment the status was sent. */
 export const nextTry = (s: Pick<Live, "retry_in_s">) =>
@@ -40,9 +39,9 @@ export function stateOf(id: string): StationState {
       ? { label: "reconnecting", lamp: "trouble", detail: `Attempt ${s.reconnects}` }
       : { label: "connecting", lamp: "wait", detail: "" };
   }
-  if (st?.listen_only_run) return { label: "playing only", lamp: "on", detail: "Start to write it down" };
-  if (noText(st)) return { label: "no text yet", lamp: "on", detail: "Plays now; written down once its speech model is downloaded" };
-  if (st?.transcribe === false) return { label: "listen only", lamp: "on", detail: "Played, not written down" };
+  if (st?.listen_only_run) return { label: "sound only", lamp: "on", detail: "Start to write it down" };
+  if (noText(st)) return { label: "no text yet", lamp: "on", detail: "Heard now; written down once its speech model is downloaded" };
+  if (st?.transcribe === false) return { label: "sound only", lamp: "on", detail: "Heard, not written down" };
   if (s.music) return { label: "music", lamp: "dim", detail: "Music is skipped, not written down" };
   if (s.in_speech) return { label: "speech", lamp: "speech", detail: "Someone is talking" };
   if (s.squelch_open === false)

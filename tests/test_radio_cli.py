@@ -173,7 +173,7 @@ def test_no_output_names_a_dongle_by_its_serial(
     assert "1234" not in out.out + out.err
 
     monkeypatch.setattr("wavescribe.sources.sdr.list_dongles", lambda: [{"serial": "00004321"}])
-    with pytest.raises(ValueError, match="plugged in: …4321; Settings → Receivers and") as e:
+    with pytest.raises(ValueError, match="plugged in: …4321; Radio → My setup and") as e:
         radio_cli.resolve_receiver("b", radio_cli._config(SimpleNamespace(config=None)))
     assert "00004321" not in str(e.value)
     assert radio_cli.resolve_receiver("00004321", None).name == "the dongle …4321"
@@ -188,8 +188,8 @@ SERVE_HOLDS = {"pid": 4001, "program": "rtl_sdr", "other_wavescribe": True,
     [
         (SERVE_HOLDS,
          "receiver A is busy: Wavescribe itself has it open (serve, process 4000). "
-         "Do it from the page instead: Find → On the air, which pauses the receiver's stations "
-         "for the scan. Or stop serve, or use another receiver"),
+         "Do it from the page instead: Radio → Look around, which uses the receivers that "
+         "write no station. Or stop serve, or use another receiver"),
         ({**SERVE_HOLDS, "serve": False},
          "receiver A is busy: another Wavescribe command has it open (process 4000). Wait for "
          "it to end or stop it, or use another receiver"),
@@ -200,8 +200,8 @@ SERVE_HOLDS = {"pid": 4001, "program": "rtl_sdr", "other_wavescribe": True,
         # Not known for sure (not macOS, or the registry didn't say): nothing is named.
         (None, "receiver A is busy: another program has it open (Wavescribe's serve, an SDR "
                "program, or another rtl_ tool). Close it, or use another receiver; if it is "
-               "serve, do it from the page instead: Find → On the air, which pauses the "
-               "receiver's stations for the scan"),
+               "serve, do it from the page instead: Radio → Look around, which uses the "
+               "receivers that write no station"),
     ],
 )  # fmt: skip
 def test_a_busy_receiver_names_what_holds_it_and_only_that(

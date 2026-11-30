@@ -22,7 +22,8 @@ installed, and restarts after a crash. What it runs:
   default puts light CPU and I/O limits on agents, and live transcription must keep up.
 - **Logs.** launchd sends serve's stdout and stderr (start-up lines, warnings, tracebacks) to
   ``data/logs/service.log``; the full structured log is ``data/logs/wavescribe.jsonl``, rotated
-  by serve itself. launchd doesn't rotate service.log, so each install moves a big one aside.
+  by serve itself. launchd doesn't rotate service.log: each install moves a big one aside, and
+  serve does while it runs (``watch_log``), so it stays bounded without losing a line.
 
 Every ``launchctl`` call goes through the ``Launchd`` interface, so the tests use a fake and a
 temporary home directory and never load a real agent.
@@ -38,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -52,7 +54,8 @@ LAUNCHCTL = "/bin/launchctl"
 CAFFEINATE = "/usr/bin/caffeinate"
 LOG_DIR = Path("data/logs")
 LOG_NAME = "service.log"
-LOG_ROTATE_BYTES = 10 * 1024**2  # moved aside to service.log.1 on the next install
+LOG_ROTATE_BYTES = 10 * 1024**2  # moved aside to service.log.1, at install and while it runs
+LOG_CHECK_S = 60.0  # how often a running serve looks at service.log's size
 THROTTLE_S = 30
 EXIT_TIMEOUT_S = 30  # serve closes its workers, receivers and the store on SIGTERM
 # Copied into the agent's environment when set at install, so it finds the same models and
@@ -202,6 +205,79 @@ def _rotate_log(log: Path) -> None:
             log.replace(log.with_name(log.name + ".1"))
     except FileNotFoundError:
         pass
+
+
+def _writes_to(fd: int, st: os.stat_result) -> bool:
+    try:
+        own = os.fstat(fd)
+    except OSError:
+        return False
+    return (own.st_dev, own.st_ino) == (st.st_dev, st.st_ino)
+
+
+def rotate_open_log(log: Path, fds: Sequence[int] = (1, 2), limit: int | None = None) -> bool:
+    """Move ``log`` aside to ``<log>.1`` once it is over ``limit`` bytes (LOG_ROTATE_BYTES),
+    when it is the file this process's ``fds`` write to, as service.log is serve's stdout and
+    stderr under launchd: the file is renamed and a new one is put in place of it under those
+    descriptors (``dup2``), so every line lands in one file or the other, the last ones before
+    a crash included. Returns whether it was moved."""
+    from wavescribe.log import FD_LOCK
+
+    limit = LOG_ROTATE_BYTES if limit is None else limit
+    try:
+        st = log.stat()
+    except FileNotFoundError:
+        return False
+    ours = [fd for fd in fds if _writes_to(fd, st)]
+    if not ours or st.st_size <= limit:
+        return False
+    with FD_LOCK:  # not while native_stderr holds descriptor 2 elsewhere (log.py)
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):
+                stream.flush()
+        log.replace(log.with_name(log.name + ".1"))
+        new = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        try:
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            note = f"{stamp} {log.name} passed {st.st_size // 1024**2} MB; earlier lines are in "
+            os.write(new, f"{note}{log.name}.1\n".encode())
+            for fd in ours:
+                os.dup2(new, fd)
+        finally:
+            os.close(new)
+    return True
+
+
+def watch_log(log: Path, interval_s: float = LOG_CHECK_S) -> threading.Thread | None:
+    """Keep service.log bounded while serve runs as the service: every ``interval_s`` it is
+    moved aside once over LOG_ROTATE_BYTES (``rotate_open_log``). Nothing is started when
+    stderr isn't that file (serve run by hand, or by another program)."""
+    try:
+        if not _writes_to(2, log.stat()):
+            return None
+    except OSError:
+        return None
+
+    def run() -> None:
+        import logging
+
+        from wavescribe.log import event
+
+        said = False
+        while True:
+            time.sleep(interval_s)
+            try:
+                size = log.stat().st_size
+                if rotate_open_log(log):
+                    event(logging.getLogger(__name__), "service_log_rotated", bytes=size)
+            except OSError as e:
+                if not said:  # once: the next look may work, and the log mustn't fill with it
+                    logging.getLogger(__name__).warning("service.log can't be rotated: %s", e)
+                    said = True
+
+    thread = threading.Thread(target=run, daemon=True, name="service-log")
+    thread.start()
+    return thread
 
 
 def _wait(check: Callable[[], bool], timeout: float, sleep: Callable[[float], None]) -> bool:
@@ -364,8 +440,8 @@ def preflight(ns: argparse.Namespace, workdir: Path,
         read_alerts,
         resolve_alerts_path,
     )
-    from wavescribe.config import ConfigError, load_stations, resolve_stations_path
-    from wavescribe.settings import Settings
+    from wavescribe.config import ConfigError, read_stations
+    from wavescribe.settings import Settings, effective_config
 
     named = home.current().named  # by --home or WAVESCRIBE_HOME: a new home is a home too
     if (
@@ -386,10 +462,11 @@ def preflight(ns: argparse.Namespace, workdir: Path,
         raise ServiceError("--open doesn't apply to a background service: open the page "
                            f"yourself at http://localhost:{ns.port}")  # fmt: skip
     try:
-        base = load_stations(resolve_stations_path(ns.config))
+        base = read_stations(ns.config)  # none in a new home: the page adds them
         settings = Settings(ns.settings)
+        config, _ = effective_config(base, settings.data)  # with the page's stations
         for sid in ns.stations:
-            base.get(sid)
+            config.get(sid)
         path = None if ns.no_alerts else resolve_alerts_path(ns.alerts)
         if path is not None:
             raw, rules, disabled = merge_page(read_alerts(path), settings.get("alerts") or {})

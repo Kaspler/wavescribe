@@ -1,0 +1,27 @@
+# Example station list for Switzerland: the public broadcaster's news and talk in two of the
+# country's languages, in one file. Copy and adapt like stations.example.toml, or add it to the
+# running Wavescribe: `uv run wavescribe stations add --list ch`.
+# Stream URLs are from SRG SSR's own published table of live streams, which SRF's help points
+# to; checked 2026-11-29 from Europe: each answered with audio, with a valid certificate. Each
+# stream comes with its broadcaster's terms of use, which can limit where and how it may be
+# played: check them.
+# SRF 1 and SRF's regional programmes speak mostly Swiss German dialect, which the speech models
+# write down less well: SRF 4 News, mostly in Standard German, is the German one here.
+
+[defaults]
+priority = 3
+# translate_to = ["es"]     # left out: the languages chosen for this Wavescribe, if any
+
+[[station]]
+id = "srf4news"
+name = "Radio SRF 4 News"
+language = "de-CH"
+priority = 1                   # all-news; AAC-LC 96 kbps, the lowest offered
+stream = "https://stream.srg-ssr.ch/srgssr/srf4news/aac/96"
+
+[[station]]
+id = "rts-premiere"
+name = "RTS La Première"
+language = "fr-CH"
+priority = 2                   # news and talk; AAC-LC 96 kbps
+stream = "https://stream.srg-ssr.ch/srgssr/la-1ere/aac/96"

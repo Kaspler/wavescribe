@@ -8,9 +8,13 @@ when a stage falls behind; overflow is dropped and counted rather than blocking 
 Overload is shown, not hidden. When a queue is full, more urgent work (an LLM rule check, an
 alert's translation, a more important station's speech) takes the place of the least urgent
 station work instead of being turned away; a station translation that waited longer than
-``MT_STALE_S`` is skipped, since it would only push everything else later. Every drop is counted
-per station over ten minutes and logged once a minute, and ``status()`` says how far behind each
-station's text and translation are and whether the machine keeps up (``load``).
+``MT_STALE_S`` is skipped, since it would only push everything else later. Before it comes to
+that, translation gives way one station at a time: once a line has waited
+``pauses.PAUSE_AFTER_S``, the least important station's translation is paused until the
+translator has caught up (translate/pauses.py); its words are still written down. Every drop is
+counted per station over ten minutes and logged once a minute, and ``status()`` says how far
+behind each station's text and translation are, which station's translation is paused, and
+whether the machine keeps up (``load``).
 """
 
 from __future__ import annotations
@@ -33,24 +37,35 @@ from typing import Any
 
 import numpy as np
 
+from wavescribe import mlxmem, modelload
 from wavescribe.asr import Transcriber, Transcript, load_transcriber
 from wavescribe.asr.checks import check_transcript
 from wavescribe.asr.language import AUTO, plan_detecting, transcribe_any
 from wavescribe.asr.recheck import Rechecker
 from wavescribe.audio import AudioChunk
-from wavescribe.config import Station
+from wavescribe.config import SdrTuning, Station
 from wavescribe.gate import Gate, Verdict
 from wavescribe.gate.yamnet import YamnetGate
 from wavescribe.invocation import typed
 from wavescribe.languages import same_language
 from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_text
+from wavescribe.radio.rds_changes import RdsChanges
+from wavescribe.radio.weak import WEAK, heard_weak, hiss_of, is_weak
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.segment import Utterance
 from wavescribe.segment.vad import FrameVad, SileroVad, VadSegmenter
 from wavescribe.sources import AudioSource, open_source
 from wavescribe.translate import Translator, load_translator, unsupported_targets
-from wavescribe.translate.checks import FAILED, check_reply, left_out_flag, without_flag
+from wavescribe.translate.checks import (
+    BUSY,
+    FAILED,
+    NO_MODEL,
+    check_reply,
+    left_out_flag,
+    without_flag,
+)
+from wavescribe.translate.pauses import Backlog, Pauses, paused_reason
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +75,8 @@ HEALTH_INTERVAL_S = 60.0
 LAG_WINDOW_S = 600.0  # lag percentiles cover the last ten minutes
 # Keeping up (``status()["load"]``). Text is behind when speech has waited this long for the ASR,
 # translation when a transcript has waited this long for the translator. A station translation
-# that waited MT_STALE_S is skipped: shown untranslated, counted, never translated late.
+# that waited MT_STALE_S is skipped: shown untranslated, counted, never translated late by
+# itself (the person can ask for it afterwards: translate/later.py).
 TEXT_BEHIND_S = 30.0
 TEXT_OVERLOAD_S = 120.0
 MT_BEHIND_S = 120.0
@@ -69,9 +85,12 @@ RULES_OVERLOAD_S = 120.0  # an LLM rule check waiting this long: alerts come lat
 DROP_WINDOW_S = 600.0  # drops are counted per station over the last ten minutes
 DROP_LOG_S = 60.0  # and logged at most this often, with how many
 # Why work was dropped: "full" (no room in its queue, or displaced by more urgent work) and
-# "stale" (a translation too late to be useful) are the machine not keeping up; "failed" is a
-# model that raised (its own log line says so), "no_llm" an LLM rule with no LLM to check it.
+# "stale" (a translation too late to be useful) are the machine not keeping up; "paused" a line
+# of a station whose translation gave way (translate/pauses.py), which the load says on its own;
+# "failed" is a model that raised (its own log line says so), "no_llm" an LLM rule with no LLM to
+# check it.
 CAPACITY = ("full", "stale")
+GIVE_WAY_EVERY_S = 1.0  # how often the run loop asks whether a station's translation gives way
 ASR_IDLE_UNLOAD_S = 300.0  # an ASR model no running station uses is unloaded after this
 # A model call that raises costs one utterance. After this many in a row for the same station or
 # target language the status reports the model as failing, next to the load errors.
@@ -100,6 +119,13 @@ class _AsrJob:
     run: Callable[[Callable[[ModelEntry, Path], Transcriber]], None]
 
 
+def _let_go() -> None:
+    """After a model is dropped: its memory back to the system, MLX's cache of freed buffers
+    included (only if MLX is already in use)."""
+    gc.collect()
+    mlxmem.clear_cache()
+
+
 @dataclass(frozen=True)
 class _SwapMt:
     mt: tuple[ModelEntry, Path] | None
@@ -116,10 +142,14 @@ class Result:
     timings: dict[str, float] = field(default_factory=dict)  # milliseconds per stage
     hits: list = field(default_factory=list)  # keyword rule hits (rules.Hit), set by the Alerter
     asr_done_at: float = 0.0
+    # time.monotonic() when its text was ready: what its wait for translation is timed by, so a
+    # clock set forward, or a lid closed for the night, doesn't make it stale
+    text_ready: float = 0.0
     translations_model: str | None = None
     segment_id: int | None = None  # set by the store when it keeps the utterance
-    # From the ASR checks, e.g. ("lang:es",), and one per translation that was left out and
-    # why, e.g. "untranslated:en:remark" (translate/checks.py).
+    # From the ASR checks, e.g. ("lang:es",); "weak" for a wide FM line heard through hiss
+    # (radio/weak.py); and one per translation that was left out and why, e.g.
+    # "untranslated:en:remark" (translate/checks.py).
     flags: tuple[str, ...] = ()
     # Whisper is to listen again (asr/recheck.py): what judges the words waits for on_rechecked.
     rechecking: bool = False
@@ -164,7 +194,9 @@ class LlmJob:
 
     run: Callable[[Translator], None]
     name: str = "llm"
-    station: str | None = None  # whose text it reads (LLM rule checks), for the drop counts
+    # Whose text it reads: an LLM rule check's, for the drop counts; a stored line translated
+    # afterwards ("later"), which that station's own translator translates, if it chose one.
+    station: str | None = None
     queued_at: float = field(default_factory=time.time)
     # A job that may make way for any other work when the queue is full (a digest): told here,
     # instead of being counted as dropped work.
@@ -176,6 +208,9 @@ class LlmJob:
     # waits at its own priority until ``urgent_at``, and sorts at ``urgent`` from then on.
     urgent_at: float | None = None
     urgent: float | None = None
+    # Told, in plain words (modelload.py), when its translator couldn't be loaded, so it never
+    # ran: whoever waits for it says why at once instead of waiting for its time to run out.
+    no_model: Callable[[str], None] | None = None
 
 
 class _WorkQueue:
@@ -326,6 +361,7 @@ class _Recent:
 #   0.8   a call of a digest that has waited its two minutes (digest, DIGEST_DUE_PRIORITY)
 #   1...  station lines to translate, by the station's priority
 #   big   a digest's call (digest, DIGEST_PRIORITY)
+#   bigger  a stored line translated afterwards, on request (translate/later.py, LATER_PRIORITY)
 #   max   an LLM rule's pass (rules/llm.py, RULES_PRIORITY)
 # So live translation goes before a digest and a digest before the rule passes, and neither a
 # digest nor a rule pass waits for ever: the queue moves them up when their time is up
@@ -335,13 +371,14 @@ LLM_JOB_PRIORITY = 0.5
 SPENT_KEPT = 2000  # units of the LLM's work remembered, for saying what kept it busy
 # What a job of the translation queue is, in the words the status and a refusal use.
 JOB_KINDS = {"llm": "question", "ask": "question", "llm-rules": "rules", "verify": "check",
-             "digest": "digest"}  # fmt: skip
+             "digest": "digest", "later": "later"}  # fmt: skip
 
 
 def work_kind(item: object) -> str:
     """What a unit of the LLM's work is: "translation" (a station's line), "alert" (an alert's
     translation), "check" (of a keyword match), "rules" (an LLM rule's pass), "question",
-    "digest", "model" (a load or a swap) or "other"."""
+    "digest", "later" (a stored line translated afterwards, on request), "model" (a load or a
+    swap) or "other"."""
     if isinstance(item, Result):
         return "translation"
     if isinstance(item, TranslationJob):
@@ -381,10 +418,12 @@ def plan_available(
     asr_model: str | None = None,
     mt_model: str | None = None,
     use_gate: bool = True,
+    recheck: bool = True,
 ) -> tuple[Plan, dict[str, str]]:
     """Resolve models per station; stations whose language has no installed model are returned
     separately with the reason, instead of failing the whole plan. Stations that are only
-    listened to need no model at all, so they work before any model is downloaded."""
+    listened to need no model at all, so they work before any model is downloaded. ``recheck``
+    switches Whisper's second opinion on lines in another language on or off (asr/recheck.py)."""
     try:
         vad: tuple[ModelEntry, Path] | None = registry.resolve("vad")
     except ModelError as e:
@@ -417,9 +456,16 @@ def plan_available(
         try:
             mt = registry.installed(mt_model) if mt_model else registry.resolve("translate")
         except ModelError as e:
-            if any(s.translation_targets for s in stations if s.id in asr):
+            waiting = [s.id for s in stations if s.id in asr and s.translation_targets]
+            if waiting and mt_model:  # named for this run: it says how to get it
                 raise
-            log.info("no translator: %s", e)
+            # None downloaded yet (it is offered once a language is chosen): the stations play
+            # and are written down, untranslated, and each says so (App._check_translations).
+            if waiting:
+                log.warning("no translator yet: stations %s are written down untranslated "
+                            "until one is downloaded (%s)", ", ".join(waiting), e)  # fmt: skip
+            else:
+                log.info("no translator: %s", e)
     for s in stations:
         chosen = mt_station.get(s.id) or mt
         if s.id not in asr or chosen is None:
@@ -435,15 +481,18 @@ def plan_available(
             gate = registry.resolve("gate")
         except ModelError as e:
             log.warning("no speech/music gate, so songs will be transcribed too: %s", e)
-    recheck = Rechecker.plan(registry, stations, asr)
-    plan = Plan(vad=vad, asr=asr, mt=mt, gate=gate, mt_station=mt_station, recheck=recheck)
+    rechecker = Rechecker.plan(registry, stations, asr, on=recheck)
+    plan = Plan(vad=vad, asr=asr, mt=mt, gate=gate, mt_station=mt_station, recheck=rechecker)
     return plan, unavailable
 
 
 MT_IDLE_UNLOAD_S = 900.0  # a station's own translator is dropped after 15 min unused
+# A language model that has finished nothing and written no word for this long is stuck inside
+# a call Python can't interrupt: the status says so, and only a restart frees it.
+STUCK_S = 300.0
 
 NO_VAD = ("transcribing needs the speech detector (Silero VAD): download it under Settings → "
-          f"Languages and models (or {typed('models fetch silero-vad-v6')}); listening works "
+          f"Languages (or {typed('models fetch silero-vad-v6')}); listening works "
           "without it")  # fmt: skip
 
 
@@ -469,11 +518,13 @@ def plan_models(
     asr_model: str | None = None,
     mt_model: str | None = None,
     use_gate: bool = True,
+    recheck: bool = True,
 ) -> Plan:
     """Resolve models from the registry chains, or use the ones named explicitly."""
     plan, unavailable = plan_available(
-        registry, stations, translate, asr_model=asr_model, mt_model=mt_model, use_gate=use_gate
-    )
+        registry, stations, translate, asr_model=asr_model, mt_model=mt_model, use_gate=use_gate,
+        recheck=recheck,
+    )  # fmt: skip
     if unavailable:
         raise ModelError(next(iter(unavailable.values())))
     return plan
@@ -502,6 +553,7 @@ class _Live:
     retry_at: float = 0.0
     failures: int = 0
     restarts: int = 0
+    rds: dict[str, Any] | None = None  # the source's RDS reading last looked at for changes
 
 
 class Pipeline:
@@ -515,6 +567,7 @@ class Pipeline:
         on_filtered: Callable[[Result, str], None] | None = None,
         on_rechecked: Callable[[Result], None] | None = None,
         on_audio: Callable[[str, AudioChunk], None] | None = None,
+        on_rds: Callable[[dict[str, Any]], None] | None = None,
         source_factory: Callable[[Station], AudioSource] | None = None,
         vad_factory: Callable[[Path], FrameVad] = SileroVad,
         gate_factory: Callable[[Path], Gate] = YamnetGate,
@@ -535,6 +588,8 @@ class Pipeline:
                 set, once Whisper has listened again (asr/recheck.py): its text may be new.
                 Then it goes on to translation and ``on_result``.
             on_audio: called with every audio chunk, from the station's source thread.
+            on_rds: called with each change in a station's RDS (radio/rds_changes.py), from
+                the station's source thread.
             clock: seconds since 1970, for the LLM's queue: when a job was queued, when one
                 that was put off is due, and how long each unit of its work took.
         """
@@ -546,6 +601,8 @@ class Pipeline:
         self._on_filtered = on_filtered
         self._on_rechecked = on_rechecked
         self._on_audio = on_audio
+        self._on_rds = on_rds
+        self.rds_changes = RdsChanges()
         self._source_factory = source_factory or open_source
         self._vad_factory = vad_factory
         self._gate_factory = gate_factory
@@ -573,18 +630,23 @@ class Pipeline:
         # What the LLM is on, and what it did lately as (when it ended, seconds, kind, about):
         # for a digest that waits, and for one that wasn't made in time (``llm_spent``).
         self._llm_doing: tuple[str, tuple[str, ...]] | None = None
+        # The model the LLM is on: its id, its name, when it began (time.monotonic, which
+        # doesn't run while the Mac sleeps) and the model itself, for its last word (``stuck``).
+        self._llm_on: tuple[str, str, float, Any] | None = None
+        self._monotonic = time.monotonic
         self._spent: deque[tuple[float, float, str, tuple[str, ...]]] = deque(maxlen=SPENT_KEPT)
         self._tiebreak = itertools.count()
         self._lock = threading.Lock()
         self._live: dict[str, _Live] = {}
         self._threads: list[threading.Thread] = []
         self._dropped = {"asr": 0, "mt": 0, "rules": 0, "filter": 0}  # since the start
+        self._dropped_why: Counter[tuple[str, str]] = Counter()  # (stage, why) since the start
         self._recent_drops = _Recent()  # (stage, why, station) over DROP_WINDOW_S
         self._drop_lock = threading.Lock()
         self._unlogged: Counter[tuple[str, str, str]] = Counter()  # drops since the last log
         self._drops_logged_at = float("-inf")
         self._asr_doing: tuple[str, float] | None = None  # (station, ready_at) being heard
-        self._mt_doing: tuple[str, float] | None = None  # (station, asr_done_at) translating
+        self._mt_doing: tuple[str, float] | None = None  # (station, text_ready) translating
         self._mt_swept_at = 0.0
         self._busy: dict[str, deque[tuple[float, float]]] = {
             "asr": deque(maxlen=2000),
@@ -598,11 +660,22 @@ class Pipeline:
         self._load_lock = threading.Lock()
         self._asr_models: dict[str, float] = {}  # loaded ASR model id -> last used (epoch s)
         self._model_errors: dict[str, str] = {}  # model id -> why it failed to load or run
+        # When a model that failed to load is tried again, and why it failed in plain words
+        # (modelload.py): never once per line or utterance that wants it.
+        self.model_backoff = modelload.Backoff()
         self._failures: dict[tuple[str, str], int] = {}  # (model id, work) -> failures in a row
         self._loading: str | None = None  # the model being loaded right now
         self._mt_model: str | None = None  # the translator's id once it is loaded
         self._mt_started = False
-        self._lag: dict[str, deque[tuple[float, float, float | None]]] = {}
+        # Stations whose translation gave way (translate/pauses.py). How far behind translation
+        # is counts from when a translator last finished loading, never during a load.
+        self._pauses = Pauses()
+        self._mt_loading = False
+        self._mt_ready_at = 0.0
+        self._gave_way_at = float("-inf")  # monotonic
+        self._give_way_failed = False
+        # (when, end of speech to text, hand-over to text, end of speech to translations)
+        self._lag: dict[str, deque[tuple[float, float, float, float | None]]] = {}
         # While listening is paused (App.pause): no station runs, and no model is let go.
         self.keep_models = False
 
@@ -628,6 +701,7 @@ class Pipeline:
         utterance."""
         if asr is not None:
             self._plan.asr[station.id] = asr
+            self.model_backoff.forget()  # a model chosen or downloaded since: try at once
         planned = self._plan.asr.get(station.id)
         if planned is None and station.transcribe:
             raise ValueError(f"no ASR model was planned for station {station.id!r}")
@@ -662,6 +736,7 @@ class Pipeline:
             return
         live.stopping = True
         live.source.close()
+        self.model_backoff.forget(memory_only=True)  # what it held is let go
         if wait:
             self._join_source(station_id, wait)
 
@@ -689,6 +764,7 @@ class Pipeline:
         in place for the next utterance; a new source (URL, device, frequency) restarts it."""
         if asr is not None:
             self._plan.asr[station.id] = asr
+            self.model_backoff.forget()
         with self._lock:
             live = self._live.get(station.id)
         if live is None:
@@ -705,14 +781,40 @@ class Pipeline:
         if station.translation_targets and self._plan.translator_for(station) is not None:
             self._start_mt()
 
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
+
+    def tuning(self, station_id: str) -> SdrTuning | None:
+        """What a running radio station listens to (None when it isn't running, is stopping,
+        or isn't radio)."""
+        with self._lock:
+            live = self._live.get(station_id)
+        return None if live is None or live.stopping else live.station.sdr
+
+    def repoint(self, station: Station) -> bool:
+        """Hear a running radio station at its dongle's next place (``RtlSdrDevice.move``)
+        without stopping it: its voice detection and queued speech carry on. False when it
+        isn't running or its source can't be re-pointed (a band watch): restart it then."""
+        with self._lock:
+            live = self._live.get(station.id)
+        source = live.source if live is not None and not live.stopping else None
+        if station.sdr is None or not hasattr(source, "repoint"):
+            return False
+        source.repoint(station.sdr)  # type: ignore[union-attr]
+        live.station = station  # type: ignore[union-attr]
+        return True
+
     def forget_station(self, station_id: str) -> None:
         """Stop a station and drop its plan (it was deleted)."""
         self.remove_station(station_id)
         self._plan.asr.pop(station_id, None)
+        self._pauses.forget(station_id)
 
     def set_translator(self, mt: tuple[ModelEntry, Path] | None) -> None:
         """Use another translator from the next job on (None switches translation off)."""
         self._plan.mt = mt
+        self.model_backoff.forget()
         if self._mt_started:
             self._control(self._mt_q, _SwapMt(mt))
         elif mt is not None and (
@@ -724,9 +826,13 @@ class Pipeline:
         """A transcript made elsewhere (another Wavescribe's feed): store, rules and page see it
         like our own; it is translated here only into languages it doesn't already carry."""
         result.asr_done_at = result.asr_done_at or time.time()
+        result.text_ready = time.monotonic() - max(0.0, time.time() - result.asr_done_at)
         self._notify(self._on_transcript, result)
         missing = [t for t in result.station.translation_targets if t not in result.translations]
         if missing and self._plan.translator_for(result.station) and result.transcript.text:
+            if self._pauses.paused(result.station.id):
+                self._untranslated(result, "paused")
+                return
             self._start_mt()
             try:
                 self._mt_q.put_nowait((result.station.priority, next(self._tiebreak), result))
@@ -778,6 +884,7 @@ class Pipeline:
                     drain = True
                     break
                 self._log_drops()
+                self._give_way()
                 if time.monotonic() >= next_health:
                     self._log_health()
                     next_health += HEALTH_INTERVAL_S
@@ -802,11 +909,22 @@ class Pipeline:
             t.join(timeout=None if drain else 10)
         self._stop.set()
 
+    def gate_path(self) -> Path | None:
+        """The speech/music gate's model file, where it is on this Mac (radio/probe.py)."""
+        return self._plan.gate[1] if self._plan.gate else None
+
+    def sounds(self) -> dict[str, tuple[float | None, float | None]]:
+        """Each running station's gate, for the ladder's rung 3 (radio/marking.py): when an
+        utterance last passed it as speech, and when it last dropped one as music."""
+        return {
+            sid: (live.last_talk_at, live.last_music_at) for sid, live in list(self._live.items())
+        }
+
     def status(self) -> dict:
         """A snapshot for health views: per-station state, queue depths, how busy each stage is,
         how far behind each station is and what was dropped (``behind_s``, ``dropped``), and
         whether the machine keeps up (``load``)."""
-        now = time.time()
+        now, tick = time.time(), time.monotonic()  # translation waits go by the second
         text_since, mt_since, rules_since = self._waiting()
         drops = self._recent_drops.totals(now)
         stations = {}
@@ -836,7 +954,7 @@ class Pipeline:
                 # transcript for translation (None: nothing waits).
                 "behind_s": {
                     "text": _age(now, text_since.get(sid)),
-                    "translation": _age(now, mt_since.get(sid)),
+                    "translation": _age(tick, mt_since.get(sid)),
                 },
                 # Work of this station dropped in the last ten minutes: speech never written
                 # down, lines left untranslated, LLM rule checks that couldn't run.
@@ -847,6 +965,9 @@ class Pipeline:
             }
             if error is not None:  # why its capture failed, and when it is tried again
                 stations[sid]["error"] = error
+                if getattr(h, "certificate", None) and live.error is None:
+                    # Its https certificate wasn't accepted: what was wrong with it.
+                    stations[sid]["certificate"] = h.certificate
                 retry_at = live.retry_at if live.error is not None else h.retry_at or 0.0
                 stations[sid]["retry_in_s"] = round(max(0.0, retry_at - time.monotonic()), 1)
             if h.signal_db is not None:  # SDR sources: signal strength and overload
@@ -862,12 +983,19 @@ class Pipeline:
                 stations[sid]["deaf"] = h.deaf
             if h.overload is not None:  # a watch: its last overload, {t, freq_hz, message}
                 stations[sid]["overload"] = h.overload
+            # Its translation gave way while the translator catches up (translate/pauses.py).
+            paused = self._pauses.view(sid) if live.station.translation_targets else None
+            if paused is not None:
+                stations[sid]["translation_paused"] = paused
         return {
             "ready": self.ready,
             "stations": stations,
             "asr_queue": self._asr_q.qsize(),
             "mt_queue": self._mt_q.qsize(),
             "dropped": dict(self._dropped),
+            # The same since the start by stage and why: lost to load (CAPACITY: "full",
+            # "stale"), or not (a reply that wasn't a translation, a model that raised, …).
+            "dropped_why": self._dropped_why_view(),
             "rechecks": self._plan.recheck.status() if self._plan.recheck else None,
             "music_skipped_s": round(self._music_s),
             "asr_busy": round(self._busy_fraction("asr", now), 3),
@@ -877,9 +1005,12 @@ class Pipeline:
                 "mt": self._mt_model,
                 "loading": self._loading,
                 "errors": dict(self._model_errors),
+                # Models that failed to load: why in plain words, and when each is tried again.
+                "retry": self.model_backoff.status(),
+                "stuck": self.stuck(),
             },
             "lag": self.lag(now),
-            "load": self._load(now, text_since, mt_since, rules_since, drops),
+            "load": self._load(now, tick, text_since, mt_since, rules_since, drops),
         }
 
     def _waiting(self) -> tuple[dict[str, float], dict[str, float], float | None]:
@@ -898,7 +1029,7 @@ class Pipeline:
                 oldest(text, item[0].id, item[1].ready_at)
         for _, _, item in self._mt_q.snapshot():
             if isinstance(item, Result):
-                oldest(mt, item.station.id, item.asr_done_at)
+                oldest(mt, item.station.id, item.text_ready)
             elif isinstance(item, LlmJob) and item.name == "llm-rules":
                 rules = item.queued_at if rules is None else min(rules, item.queued_at)
         for into, doing in ((text, self._asr_doing), (mt, self._mt_doing)):
@@ -909,27 +1040,29 @@ class Pipeline:
     def _load(
         self,
         now: float,
+        tick: float,
         text_since: dict[str, float],
         mt_since: dict[str, float],
         rules_since: float | None,
         drops: dict[tuple[str, str, str], int],
     ) -> dict[str, str | None]:
-        """Whether the machine keeps up: ``ok``, ``behind`` (text or translation late) or
-        ``overloaded`` (speech or rule checks lost, text or rule checks minutes late, or
-        translations too late to be made), with a plain sentence saying the worst of it."""
+        """Whether the machine keeps up: ``ok``, ``behind`` (text or translation late, or a
+        station's translation paused while it catches up) or ``overloaded`` (speech or rule
+        checks lost, text or rule checks minutes late, or translations too late to be made),
+        with a plain sentence saying the worst of it."""
 
         def lost(stage: str, whys: tuple[str, ...] = CAPACITY) -> int:
             return sum(n for (st, why, _), n in drops.items() if st == stage and why in whys)
 
-        def worst(since: dict[str, float]) -> tuple[float, str]:
+        def worst(since: dict[str, float], at: float) -> tuple[float, str]:
             if not since:
                 return 0.0, ""
             sid = min(since, key=since.__getitem__)
             live = self._live.get(sid)
-            return now - since[sid], live.station.name if live else sid
+            return at - since[sid], live.station.name if live else sid
 
-        text_s, text_where = worst(text_since)
-        mt_s, _ = worst(mt_since)
+        text_s, text_where = worst(text_since, now)
+        mt_s, _ = worst(mt_since, tick)
         rules_s = self._clock() - rules_since if rules_since is not None else 0.0
         machine = "this Mac" if sys.platform == "darwin" else "this computer"
         many = f"Too many stations for {machine}: "
@@ -954,6 +1087,8 @@ class Pipeline:
             return _state("behind", f"Text is {_span(text_s)} behind on {text_where}")
         if mt_s >= MT_BEHIND_S:
             return _state("behind", f"Translation is {_span(mt_s)} behind")
+        if paused := self._paused_names():
+            return _state("behind", paused_reason(paused))
         if n := lost("mt", ("full",)):
             return _state("behind", f"{_count(n, 'line')} stayed untranslated in the last 10 "
                           "minutes: the translation queue was full")  # fmt: skip
@@ -967,6 +1102,7 @@ class Pipeline:
         now = time.time()
         with self._drop_lock:
             self._dropped[stage] = self._dropped.get(stage, 0) + 1
+            self._dropped_why[stage, why] += 1
             if why != "failed":  # a model that raised has logged it already
                 self._unlogged[stage, why, station_id or "-"] += 1
         if station_id is not None:
@@ -982,9 +1118,13 @@ class Pipeline:
             self._untranslated(item, "full")
 
     def _untranslated(self, result: Result, why: str) -> None:
-        """A transcript that won't be translated (no room, or too late): counted, and finished
-        with the text alone, so it is stored and shown all the same."""
+        """A transcript that won't be translated (no room, too late, or its station's
+        translation paused): counted, marked as left out because the machine was busy, and
+        finished with the text alone, so it is stored and shown all the same."""
+        self._left_out(result, self._current(result.station).translation_targets, BUSY)
         self._drop("mt", result.station.id, why)
+        if why == "paused":
+            self._pauses.count(result.station.id)
         self._finish(result)
 
     def _current(self, station: Station) -> Station:
@@ -1000,15 +1140,89 @@ class Pipeline:
         """Take every station transcript that waited ``MT_STALE_S`` for translation out of the
         queue, at most every few seconds (translation thread): it is shown untranslated now
         rather than translated late, after more important stations' lines."""
-        now = time.time()
+        now = time.monotonic()
         if now - self._mt_swept_at < 5:
             return
         self._mt_swept_at = now
         stale = self._mt_q.take(
-            lambda e: isinstance(e[2], Result) and now - e[2].asr_done_at >= MT_STALE_S
+            lambda e: isinstance(e[2], Result) and now - e[2].text_ready >= MT_STALE_S
         )
         for _, _, result in stale:
             self._untranslated(result, "stale")
+
+    def _give_way(self) -> None:
+        """Pause one station's translation, or resume one, as the translation backlog says
+        (translate/pauses.py). From the run loop, every ``GIVE_WAY_EVERY_S``; never while a
+        translator loads. A failure here is logged, never the end of the run."""
+        now_m = time.monotonic()
+        if now_m - self._gave_way_at < GIVE_WAY_EVERY_S or self._mt_loading:
+            return
+        self._gave_way_at = now_m
+        try:
+            decided = self._pauses.step(self._backlogs(time.monotonic()))
+        except Exception:
+            if not self._give_way_failed:
+                log.exception("translation give-way failed")
+            self._give_way_failed = True
+            return
+        if decided is None:
+            return
+        what, pause = decided
+        if what == "resume":
+            event(log, "translation_resumed", station=pause.station_id,
+                  paused_s=round(time.time() - pause.since), lines=pause.lines)  # fmt: skip
+            return
+        # Its lines waiting now are left untranslated at once, so they don't wait for a turn
+        # only to be skipped; one already being translated finishes.
+        sid = pause.station_id
+        waiting = self._mt_q.take(lambda e: isinstance(e[2], Result) and e[2].station.id == sid)
+        event(log, "translation_paused", level=logging.WARNING, station=sid,
+              behind_s=round(pause.behind_s, 1), hold_s=round(pause.hold_s),
+              lines=len(waiting))  # fmt: skip
+        for _, _, result in waiting:
+            self._untranslated(result, "paused")
+
+    def _paused_names(self) -> list[str]:
+        """The stations whose translation is paused, as the load names them: those that run and
+        are translated, and another machine's followed here. One stopped, or no longer
+        translated, isn't named: it resumes on its own as the others do."""
+        names = []
+        for p in self._pauses.all():
+            live = self._live.get(p.station_id)
+            if live is not None and live.station.translation_targets:
+                names.append(live.station.name)
+            elif live is None and p.remote:
+                names.append(p.name)
+        return names
+
+    def _backlogs(self, now: float) -> list[Backlog]:
+        """The translated stations that have lines waiting for translation and aren't paused:
+        how long the oldest has waited since the translator could work on it (the line being
+        translated included), and how each ranks: priority number, then the order stations were
+        started in (another machine's station, followed here, after them)."""
+        oldest: dict[str, tuple[float, Station]] = {}
+        for _, _, item in self._mt_q.snapshot():
+            if isinstance(item, Result):
+                sid = item.station.id
+                if sid not in oldest or item.text_ready < oldest[sid][0]:
+                    oldest[sid] = (item.text_ready, item.station)
+        live = dict(self._live)
+        doing = self._mt_doing
+        if doing is not None:
+            sid, at = doing
+            known = oldest.get(sid, (at, live[sid].station if sid in live else None))
+            if known[1] is not None:
+                oldest[sid] = (min(at, known[0]), known[1])
+        order = {sid: i for i, sid in enumerate(live)}
+        out = []
+        for sid, (at, st) in oldest.items():
+            if self._pauses.paused(sid):
+                continue
+            st = live[sid].station if sid in live else st  # its priority as it is now
+            rank = (float(st.priority), float(order.get(sid, len(order))))
+            behind = max(0.0, now - max(at, self._mt_ready_at))
+            out.append(Backlog(sid, st.name, behind, rank, bool(st.remote)))
+        return out
 
     def _log_drops(self, force: bool = False) -> None:
         """One warning per stage and reason for the drops since the last one, at most every
@@ -1039,21 +1253,33 @@ class Pipeline:
                 out[sid] = pid
         return out
 
+    def _dropped_why_view(self) -> dict[str, dict[str, int]]:
+        out: dict[str, dict[str, int]] = {}
+        with self._drop_lock:
+            for (stage, why), n in sorted(self._dropped_why.items()):
+                out.setdefault(stage, {})[why] = n
+        return out
+
     def lag(self, now: float | None = None) -> dict[str, dict[str, float | int | None]]:
         """Per station over the last ten minutes: seconds from the end of an utterance to its
-        text (``text_*``) and to its translations (``translated_*``), median and 95th
-        percentile. Streams also lag the broadcast by their own buffering, which no one
-        can measure from here."""
+        text (``text_*``) and to its translations (``translated_*``), and from when the
+        segmenter handed it over to its text (``wait_*``: the queue and recognition, the part
+        that grows with load; long speech waits for a pause before it is handed over, at any
+        load), median and 95th percentile. Streams also lag the broadcast by their own
+        buffering, which no one can measure from here."""
         now = time.time() if now is None else now
         out: dict[str, dict[str, float | int | None]] = {}
         for sid, rows in list(self._lag.items()):
             recent = [r for r in list(rows) if r[0] > now - LAG_WINDOW_S]
             text = sorted(r[1] for r in recent)
-            done = sorted(r[2] for r in recent if r[2] is not None)
+            wait = sorted(r[2] for r in recent)
+            done = sorted(r[3] for r in recent if r[3] is not None)
             out[sid] = {
                 "n": len(recent),
                 "text_p50": _pct(text, 0.5),
                 "text_p95": _pct(text, 0.95),
+                "wait_p50": _pct(wait, 0.5),
+                "wait_p95": _pct(wait, 0.95),
                 "translated_p50": _pct(done, 0.5),
                 "translated_p95": _pct(done, 0.95),
             }
@@ -1100,6 +1326,7 @@ class Pipeline:
         about: Iterable[str] = (),
         put_off_s: float | None = None,
         urgent: float | None = None,
+        no_model: Callable[[str], None] | None = None,
     ) -> bool:
         """Queue ``run(translator)`` on the translation thread. False if there is no translator
         or its queue is full of other jobs (station lines make way for it). An LLM rule check
@@ -1112,7 +1339,10 @@ class Pipeline:
         ``urgent``, where it takes the place of a station line when the queue is full. A rule
         check that finds the queue full at its own priority is queued at ``urgent`` at once:
         it is never refused for a backlog of station lines. ``about`` names what the job is
-        for (rule ids, a digest's id), for ``llm_spent``."""
+        for (rule ids, a digest's id), for ``llm_spent``. ``no_model`` is told, with a plain
+        sentence (``modelload``), when the translator couldn't be loaded for the job; an LLM
+        rule check that couldn't run for that reason is counted against its station, as a
+        possibly missed alert."""
         rules = name == "llm-rules"
         if self._plan.mt is None:
             if rules:
@@ -1121,7 +1351,7 @@ class Pipeline:
         self._start_mt()
         now = self._clock()
         due = None if put_off_s is None or urgent is None else now + max(0.0, put_off_s)
-        job = LlmJob(run, name, station, now, given_up, tuple(about), due, urgent)
+        job = LlmJob(run, name, station, now, given_up, tuple(about), due, urgent, no_model)
         if due is not None and due <= now:
             tries = [urgent]
         elif rules and due is not None:
@@ -1139,6 +1369,23 @@ class Pipeline:
         elif given_up is None:  # a job that makes way says so itself to whoever waits for it
             event(log, "drop", level=logging.WARNING, stage="mt", station=name)
         return False
+
+    @property
+    def translator_planned(self) -> bool:
+        """Whether this run has a translator to ask (loaded, or loaded when first needed)."""
+        return self._plan.mt is not None
+
+    def translations_paused(self) -> bool:
+        """Whether any station's translation is paused while the translator catches up
+        (translate/pauses.py): what waits for it, on request, waits meanwhile."""
+        return bool(self._pauses.all())
+
+    def translate_text(
+        self, translator: Translator, text: str, source: str, target: str
+    ) -> tuple[str | None, str]:
+        """One translation with the checks a station's line gets (translation thread, inside a
+        job's ``run``): the text, or None and why there is none (translate/checks.py)."""
+        return self._translate(translator, text, source, target)
 
     def music_heard(self) -> dict[str, float]:
         """When the gate last dropped an utterance of each station as music in this run (epoch
@@ -1181,6 +1428,31 @@ class Pipeline:
         now = self._clock()
         self._spent.append((now, max(0.0, now - since), kind, about))
         self._llm_doing = None
+        self._llm_on = None
+
+    def llm_loading(self) -> str | None:
+        """The name of the shared language model while it is being loaded, else None: what a
+        question waits for before it begins (the first one after a start, often)."""
+        mt = self._plan.mt
+        if mt is None or self._loading != mt[0].id:
+            return None
+        return mt[0].name or mt[0].id
+
+    def stuck(self) -> dict[str, Any] | None:
+        """The language model, when it has finished nothing and written no word for STUCK_S:
+        stuck inside a call that can't be interrupted, so what waits for it (translations,
+        questions, summaries, rules in words) waits until Wavescribe is restarted. Its ``id``,
+        ``name``, ``for_s`` and ``says``, the plain sentence; None while it answers."""
+        on = self._llm_on
+        if on is None:
+            return None
+        model_id, name, began, model = on
+        alive = max(began, float(getattr(model, "alive_at", 0.0) or 0.0))
+        quiet = self._monotonic() - alive
+        if quiet < STUCK_S:
+            return None
+        return {"id": model_id, "name": name, "for_s": round(quiet),
+                "says": modelload.stuck(name, quiet)}  # fmt: skip
 
     def _busy_fraction(self, stage: str, now: float, window: float = 60.0) -> float:
         return min(1.0, sum(d for t, d in list(self._busy[stage]) if t > now - window) / window)
@@ -1307,6 +1579,11 @@ class Pipeline:
                 live.error = None  # it hears audio, so it is up
                 live.level = float(np.sqrt(np.mean(chunk.samples**2))) if len(chunk.samples) else 0
                 self._notify(self._on_audio, station.id, chunk)
+                rds = live.source.health.rds
+                if rds is not live.rds:  # a new reading: what changed in it, if anything
+                    live.rds = rds
+                    if (change := self.rds_changes.observe(station.id, rds)) is not None:
+                        self._notify(self._on_rds, change)
                 if not live.station.transcribe or self._plan.vad is None:
                     if live.segmenter is not None:  # switched off: finish what was being said
                         for utt in live.segmenter.flush():
@@ -1356,6 +1633,11 @@ class Pipeline:
             event(log, "gated", level=logging.DEBUG, station=live.station.id, kind="speech",
                   s=round(utt.duration, 1), speech=verdict.speech, music=verdict.music,
                   ms=_ms(t0))  # fmt: skip
+        # Wide FM has no squelch: how hissy the utterance is says whether it was heard through
+        # hiss (radio/weak.py). Measured here, once, and carried with it to the stored line,
+        # whose ``utterance`` log line says it.
+        if (hiss := hiss_of(live.station, utt.samples)) is not None:
+            utt = replace(utt, hiss_db=hiss)
         live.last_talk_at = time.time()
         speech = getattr(live.source, "speech", None)  # a watch notes which catches had speech
         if speech is not None:
@@ -1398,19 +1680,45 @@ class Pipeline:
         return used
 
     def _load_asr(self, loaded: dict[str, Transcriber], entry: ModelEntry, path: Path) -> None:
+        """Load an ASR model (ASR thread). One that failed lately raises ``modelload.NotNow``
+        until it is due again (``model_backoff``); a failure is kept there and raised."""
         if entry.id in loaded:
             self._asr_models[entry.id] = time.time()  # in use again: not idle
             return
+        if self.model_backoff.wait_s(entry.id, path) is not None:
+            raise modelload.NotNow(self.model_backoff.says(entry.id, path) or entry.id)
         with self._load_lock:
             self._loading = entry.id
             try:
+                # MLX's cache is emptied before a load, so the load never stacks on it, and
+                # after: Parakeet's weights arrive in float32 and are cast to bfloat16, and
+                # what that freed stayed cached (docs/MEASUREMENTS.md).
+                mlxmem.clear_cache()
                 t0 = time.perf_counter()
                 loaded[entry.id] = self._transcriber_factory(entry, path)
                 event(log, "model_loaded", model=entry.id, ms=_ms(t0))
+                mlxmem.clear_cache()
+            except Exception as e:
+                self._model_errors[entry.id] = str(e)[:300]
+                self.model_backoff.failed(entry.id, entry.name or entry.id, e, path)
+                raise
             finally:
                 self._loading = None
         self._asr_models[entry.id] = time.time()
         self._model_errors.pop(entry.id, None)
+        self.model_backoff.worked(entry.id)
+
+    def _try_load_asr(self, loaded: dict[str, Transcriber], entry: ModelEntry, path: Path) -> bool:
+        """``_load_asr``, and whether the model is loaded: a failure is logged (once per try,
+        never once per utterance) and kept, and the run goes on without it."""
+        try:
+            self._load_asr(loaded, entry, path)
+        except modelload.NotNow:
+            return False
+        except Exception:
+            log.exception("loading %s failed", entry.id)
+            return False
+        return True
 
     def _unload_idle(self, loaded: dict[str, Transcriber]) -> None:
         """Free ASR models no running station uses (Whisper alone holds ~1.6 GB)."""
@@ -1427,10 +1735,8 @@ class Pipeline:
             self._asr_models.pop(model_id, None)
             event(log, "model_unloaded", model=model_id)
         if idle:
-            gc.collect()
-            mx = sys.modules.get("mlx.core")  # only if MLX is already in use
-            if mx is not None and hasattr(mx, "clear_cache"):
-                mx.clear_cache()
+            _let_go()
+            self.model_backoff.forget(memory_only=True)
 
     def _asr_worker(self) -> None:
         try:
@@ -1451,9 +1757,9 @@ class Pipeline:
         # A station only listened to this run loads nothing, even with a model planned.
         loaded: dict[str, Transcriber] = {}
         writing = [s for s in self._stations if s.transcribe]
-        for station in writing:
+        for station in writing:  # one that fails is said in the status; the run goes on
             if station.id in self._plan.asr:
-                self._load_asr(loaded, *self._plan.asr[station.id])
+                self._try_load_asr(loaded, *self._plan.asr[station.id])
         if self._plan.recheck is not None and self._on_rechecked is not None:
             self._plan.recheck.preload(writing, self._plan.asr,
                                        lambda e, p: self._load_asr(loaded, e, p))  # fmt: skip
@@ -1477,11 +1783,7 @@ class Pipeline:
                     log.exception("ASR job failed")
                 continue
             if isinstance(item, _LoadAsr):
-                try:
-                    self._load_asr(loaded, item.entry, item.path)
-                except Exception as e:
-                    log.exception("loading %s failed", item.entry.id)
-                    self._model_errors[item.entry.id] = str(e)[:300]
+                self._try_load_asr(loaded, item.entry, item.path)
                 continue
             station, utt = item
             planned = self._plan.asr.get(station.id)
@@ -1501,14 +1803,9 @@ class Pipeline:
         planned: tuple[ModelEntry, Path],
     ) -> None:
         """Transcribe one utterance and hand it on (ASR thread)."""
-        if planned[0].id not in loaded:
-            try:
-                self._load_asr(loaded, *planned)
-            except Exception as e:
-                log.exception("loading %s failed", planned[0].id)
-                self._model_errors[planned[0].id] = str(e)[:300]
-                self._drop("asr", station.id, "failed")
-                return
+        if planned[0].id not in loaded and not self._try_load_asr(loaded, *planned):
+            self._drop("asr", station.id, "no_model")  # the status says why, and when it's tried
+            return
         self._asr_models[planned[0].id] = time.time()
         started = time.time()
         t0 = time.perf_counter()
@@ -1534,14 +1831,15 @@ class Pipeline:
                   text=logged_text(station, transcript.text, 80))  # fmt: skip
             self._notify(self._on_filtered, Result(station, utt, transcript), check.drop)
             return
-        result = Result(station, utt, transcript, flags=check.flags)
+        weak = (WEAK,) if heard_weak(utt.hiss_db) else ()
+        result = Result(station, utt, transcript, flags=(*check.flags, *weak))
         result.timings.update(
             segment_wait_ms=(utt.ready_at - utt.t_end) * 1000,
             asr_queue_ms=(started - utt.ready_at) * 1000,
             asr_ms=asr_ms,
             asr_rtf=asr_ms / (utt.duration * 1000),
         )
-        result.asr_done_at = time.time()
+        result.asr_done_at, result.text_ready = time.time(), time.monotonic()
         self._busy["asr"].append((result.asr_done_at, asr_ms / 1000))
         if check.flags and self._plan.recheck and self._on_rechecked:
             result.rechecking = self._plan.recheck.offer(
@@ -1564,35 +1862,72 @@ class Pipeline:
         station = result.station
         translate = station.translation_targets and self._plan.translator_for(station)
         if translate and result.transcript.text:
+            if self._pauses.paused(station.id):  # gave way while the translator catches up
+                self._untranslated(result, "paused")
+                return
             self._start_mt()
             try:
                 self._mt_q.put_nowait((station.priority, next(self._tiebreak), result))
             except queue.Full:
                 self._untranslated(result, "full")
         else:
+            if station.translation_targets and result.transcript.text:
+                self._left_out(result, station.translation_targets, NO_MODEL)
             self._finish(result)
+
+    @staticmethod
+    def _left_out(result: Result, targets: Iterable[str], why: str) -> None:
+        """Mark the line's translations into ``targets`` as left out, and why (the page says
+        it: a line without one never looks like one the reader overlooked)."""
+        flags = result.flags
+        for t in targets:
+            if t not in result.translations:
+                flags = (*without_flag(flags, t), left_out_flag(t, why))
+        result.flags = flags
 
     def _load_mt(self, mt: tuple[ModelEntry, Path] | None = None) -> Translator | None:
         mt = mt or self._plan.mt
         if mt is None:
             return None
         entry, path = mt
+        if self.model_backoff.wait_s(entry.id, path) is not None:
+            return None  # it failed lately: tried again later, and jobs are told why meanwhile
+        self._mt_loading = True  # lines wait meanwhile, but no station gives way for it
         with self._load_lock:
             self._loading = entry.id
             try:
+                mlxmem.clear_cache()  # before and after, as for an ASR model
                 t0 = time.perf_counter()
                 translator = self._translator_factory(entry, path)
                 event(log, "model_loaded", model=entry.id, ms=_ms(t0))
+                mlxmem.clear_cache()
             except Exception as e:
                 log.exception("loading %s failed", entry.id)
                 self._model_errors[entry.id] = str(e)[:300]
+                self.model_backoff.failed(entry.id, entry.name or entry.id, e, path)
                 return None
             finally:
                 self._loading = None
+                self._mt_ready_at = time.monotonic()
+                self._mt_loading = False
         self._model_errors.pop(entry.id, None)
+        self.model_backoff.worked(entry.id)
         if self._plan.mt is not None and entry.id == self._plan.mt[0].id:
             self._mt_model = translator.model_id
         return translator
+
+    def lost_rule_check(self, station_id: str | None) -> None:
+        """An LLM rule's check no model could take (where the assistant runs failed, and
+        nothing answered for it): counted against its station, as a possibly missed alert."""
+        self._drop("rules", station_id, "no_model")
+
+    def _no_model_why(self, chosen: tuple[ModelEntry, Path] | None) -> str:
+        """Why a job's translator isn't there, in plain words (``modelload``)."""
+        if chosen is None:
+            return "no language model is set up in this run"
+        entry, path = chosen
+        name = entry.name or entry.id
+        return self.model_backoff.says(entry.id, path) or f"{name} couldn't be loaded"
 
     def _mt_worker(self) -> None:
         # Load after the starting stations' ASR models, never alongside them (see _load_lock).
@@ -1624,13 +1959,18 @@ class Pipeline:
                 if time.time() - last_used[mid] > MT_IDLE_UNLOAD_S:
                     loaded.pop(mid, None)
                     last_used.pop(mid, None)
-                    gc.collect()
+                    _let_go()
+                    self.model_backoff.forget(memory_only=True)
                     event(log, "model_unloaded", model=mid)
 
         if any(s.translation_targets for s in self._stations):
             get(self._plan.mt)
 
+        translator: Translator | None = None
         while True:
+            # Held only for the job at hand: a model swapped or unloaded meanwhile is let go
+            # before another loads, never two of them in memory at once.
+            translator = None
             try:
                 _, _, result = self._mt_q.get(timeout=60)
             except queue.Empty:
@@ -1639,14 +1979,17 @@ class Pipeline:
             if result is None or self._stop.is_set():
                 break
             self._skip_stale()
-            if isinstance(result, Result) and time.time() - result.asr_done_at >= MT_STALE_S:
+            if isinstance(result, Result) and time.monotonic() - result.text_ready >= MT_STALE_S:
                 self._untranslated(result, "stale")
+                continue
+            if isinstance(result, Result) and self._pauses.paused(result.station.id):
+                self._untranslated(result, "paused")  # queued just as its station gave way
                 continue
             if isinstance(result, _SwapMt):
                 loaded.clear()
                 last_used.clear()
                 self._mt_model = None
-                gc.collect()
+                _let_go()
                 continue
             # A station line is translated as its station is now: languages removed while it
             # waited are left out, and with none left it goes on with its text alone.
@@ -1656,19 +1999,28 @@ class Pipeline:
             ]:
                 self._finish(result)
                 continue
-            if current is None:
-                translator = get(self._plan.mt)
-            else:
-                translator = get(self._plan.translator_for(current))
+            chosen = self._plan.mt if current is None else self._plan.translator_for(current)
+            if isinstance(result, LlmJob) and result.name == "later" and result.station:
+                chosen = self._plan.mt_station.get(result.station) or chosen
+            translator = get(chosen)
             if translator is None:  # no translator, or it failed to load: pass work through
                 if isinstance(result, TranslationJob):
                     self._notify(result.callback, {}, None)
+                elif isinstance(result, LlmJob):
+                    if result.name == "llm-rules":  # a possibly missed alert: counted
+                        self._drop("rules", result.station, "no_model")
+                    self._notify(result.no_model, self._no_model_why(chosen))
                 elif isinstance(result, Result):
+                    targets = current.translation_targets if current is not None else ()
+                    self._left_out(result, targets, NO_MODEL if chosen is None else FAILED)
                     self._finish(result)
                 continue
             began = self._clock()
             about = (current.name,) if current is not None else getattr(result, "about", ())
             self._llm_doing = (work_kind(result), about)
+            if chosen is not None:
+                entry = chosen[0]
+                self._llm_on = (entry.id, entry.name or entry.id, self._monotonic(), translator)
             if isinstance(result, TranslationJob):
                 self._run_job(translator, result)
                 self._did("alert", about, began)
@@ -1682,9 +2034,9 @@ class Pipeline:
                 self._busy["mt"].append((time.time(), _ms(t0) / 1000))
                 self._did(work_kind(result), about, began)
                 continue
-            queued_ms = (time.time() - result.asr_done_at) * 1000
+            queued_ms = (time.monotonic() - result.text_ready) * 1000
             t0 = time.perf_counter()
-            self._mt_doing = (result.station.id, result.asr_done_at)
+            self._mt_doing = (result.station.id, result.text_ready)
             try:
                 for target in current.translation_targets:
                     if target in result.translations:  # it came with this one (another node's)
@@ -1729,6 +2081,7 @@ class Pipeline:
         except Exception as e:
             with self._drop_lock:
                 self._dropped["mt"] += 1
+                self._dropped_why["mt", FAILED] += 1
             self._failed("mt", translator.model_id, f"into {target}", e)
             return None, FAILED
         self._worked(translator.model_id, f"into {target}")
@@ -1754,8 +2107,14 @@ class Pipeline:
         now = time.time()
         result.timings["total_ms"] = (now - u.t_end) * 1000
         lag = self._lag.setdefault(result.station.id, deque(maxlen=500))
-        text_s = (result.asr_done_at or now) - u.t_end
-        lag.append((now, text_s, (now - u.t_end) if result.translations else None))
+        text_at = result.asr_done_at or now
+        lag.append((now, text_at - u.t_end, max(0.0, text_at - u.ready_at),
+                    (now - u.t_end) if result.translations else None))  # fmt: skip
+        hiss = (
+            {}
+            if u.hiss_db is None
+            else {"hiss_db": round(u.hiss_db, 1), "weak": is_weak(result.flags)}
+        )
         event(
             log,
             "utterance",
@@ -1766,6 +2125,7 @@ class Pipeline:
             asr_model=result.transcript.model,
             chars=len(result.transcript.text),
             **{k: round(v, 3 if k.endswith("rtf") else 1) for k, v in result.timings.items()},
+            **hiss,
         )
         self._notify(self._on_result, result)
 
@@ -1789,13 +2149,14 @@ class Pipeline:
             asr_queue=self._asr_q.qsize(),
             mt_queue=self._mt_q.qsize(),
             dropped=dict(self._dropped),
+            translation_paused=[p.station_id for p in self._pauses.all()],
             sources=sources,
         )
 
 
 def _source_key(s: Station) -> tuple:
     """What a station listens to: when it changes, its source restarts."""
-    return (s.stream, s.stream_hls, s.sdr, s.remote, s.remote_station)
+    return (s.stream, s.stream_hls, s.accept_invalid_certificate, s.sdr, s.remote, s.remote_station)
 
 
 def _pct(values: list[float], q: float) -> float | None:

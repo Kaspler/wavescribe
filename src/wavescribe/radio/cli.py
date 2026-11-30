@@ -12,26 +12,51 @@ from wavescribe.home import given_path, holds
 from wavescribe.invocation import typed
 from wavescribe.radio.bandplan import (
     AUTO,
-    POLICIES,
     REGIONS,
+    assumed_words,
     default_region,
     mhz_text,
     region_band,
     region_bands,
 )
 from wavescribe.radio.words import masked_serial, receiver_name
+from wavescribe.ready import tool_missing
 
 
 def _region(args: argparse.Namespace, config: Any = None) -> str:
     return args.region or (config.radio_region if config is not None else None) or AUTO
 
 
+def listen_policy(freq_hz: float, mode: str, region: str | None, acknowledge: bool, where: str,
+                  width_hz: float | None = None) -> tuple[str, str | None]:  # fmt: skip
+    """``config.radio_policy`` for a command run here: refused, it quotes the one sentence
+    ``--acknowledge`` says (radio/confirmations.py); given, ``--acknowledge`` is kept for the
+    kind, as the page keeps it, by "cli", so it isn't asked again."""
+    from wavescribe.config import ConfigError, radio_policy
+    from wavescribe.radio import confirmations
+
+    try:
+        privacy, band = radio_policy(freq_hz, mode, region, acknowledge, where, width_hz,
+                                     "Pass --acknowledge")  # fmt: skip
+    except ConfigError as e:
+        if e.code != "acknowledge":
+            raise
+        said = confirmations.says(str(e.extra.get("kind")), "listen")
+        raise ConfigError(f'{e}. Passing --acknowledge says: "{said}"', e.code,
+                          **e.extra) from None  # fmt: skip
+    if acknowledge and not confirmations.confirmed(privacy, "listen"):
+        from wavescribe.settings import Settings
+
+        confirmations.record(Settings().update, privacy, "listen", "cli")
+    return privacy, band
+
+
 def _config(args: argparse.Namespace) -> Any:
-    from wavescribe.config import ConfigError, load_stations, resolve_stations_path
+    from wavescribe.config import ConfigError, read_stations
     from wavescribe.settings import Settings, effective_config
 
     try:
-        base = load_stations(resolve_stations_path(args.config))
+        base = read_stations(args.config)  # none in a new home; the page's are laid over it
     except ConfigError:
         return None
     from wavescribe.settings import apply_radio_policies
@@ -67,7 +92,7 @@ def resolve_receiver(name: str, config: Any) -> Receiver:
         return Receiver(name, 30.0, 0, f"the dongle {masked_serial(name)}")
     known = ", ".join([d.id for d in config.devices] if config else []) or "none in the config"
     plugged = ", ".join(masked_serial(s) for s in serials) or "none"
-    where = f"; Settings → Receivers and `{typed('doctor')}` show their serials" if serials else ""
+    where = f"; Radio → My setup and `{typed('doctor')}` show their serials" if serials else ""
     raise ValueError(f"no receiver {name!r} (configured: {known}; plugged in: {plugged}"
                      f"{where})")  # fmt: skip
 
@@ -78,6 +103,13 @@ def holder(rx: Receiver) -> dict[str, Any] | None:
     from wavescribe.radio import holders
 
     return holders.held_elsewhere().get(rx.serial)
+
+
+def unplugged(rx: Receiver) -> Exception:
+    """``rx`` isn't on USB (or was pulled out as it swept), in words to act on."""
+    from wavescribe.radio.scan import ScanError
+
+    return ScanError(f"{rx.name} isn't plugged in: plug it in, then run this again")
 
 
 def busy(rx: Receiver, on_the_page: str | None, held: dict[str, Any] | None = None) -> Exception:
@@ -114,8 +146,8 @@ def cmd_bands(args: argparse.Namespace) -> int:
     region = _region(args, _config(args))
     if region == AUTO:
         print(
-            f"# band plan for region {default_region()}, from this computer's locale; until "
-            "a region is set, each frequency takes the strictest class any region gives it"
+            f"# band plan for region {default_region()}, {assumed_words()}; until a region "
+            "is set, each frequency takes the strictest class any region gives it"
         )
         print(f"# set one with --region ({', '.join(REGIONS)}) or [radio] region")
     else:
@@ -143,12 +175,12 @@ def _parse_range(spec: str, region: str) -> tuple[int, int, str]:
     return lo_hz, hi_hz, band.name if band is not None else spec
 
 
-FIND = "Find → On the air, which pauses the receiver's stations for the scan"
+FIND = "Radio → Look around, which uses the receivers that write no station"
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.scan import Busy, Progress, fit_range, scan
+    from wavescribe.radio.catalog import Catalog, keeps_private
+    from wavescribe.radio.scan import Busy, Progress, Unplugged, fit_range, scan
 
     config = _config(args)
     region = _region(args, config)
@@ -182,12 +214,18 @@ def cmd_scan(args: argparse.Namespace) -> int:
                            spurs=catalog.spurs(serial), on_progress=progress)  # fmt: skip
     except Busy:
         raise busy(rx, FIND) from None
+    except Unplugged:
+        raise unplugged(rx) from None
     if sys.stderr.isatty():
         sys.stderr.write("\r" + " " * 40 + "\r")
     device = next((d.id for d in config.devices if d.serial == serial), None) if config else None
     catalog.record(signals, serial=serial, start_hz=start, stop_hz=stop, sweep=sw,
-                   device=device, what=what)  # fmt: skip
+                   device=device, what=what, region=region)  # fmt: skip
     _warn(sw)
+    if not keeps_private() and any(s.privacy == "private" and not s.spur for s in signals):
+        print("# private radio (walkie-talkies, anything unlisted) is shown here and not kept; "
+              "what is kept of it is set under Settings → Storage and privacy",
+              file=sys.stderr)  # fmt: skip
     print(f"# {_found(signals, time.time() - t0)}; kept in data/radio/heard.json",
           file=sys.stderr)  # fmt: skip
     for s in signals:
@@ -246,12 +284,12 @@ def _signal_line(s: dict[str, Any]) -> str:
     return line + (f"  · {' · '.join(extra)}" if extra else "")
 
 
-LEARN = "Settings → Receivers, Learn under the receiver's own signals"
+LEARN = "Radio → My setup, Learn them once under the receiver's own signals"
 
 
 def cmd_spurs(args: argparse.Namespace) -> int:
     from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.scan import Busy, Progress, fit_range, learn_spurs
+    from wavescribe.radio.scan import Busy, Progress, Unplugged, fit_range, learn_spurs
 
     config = _config(args)
     rx = resolve_receiver(args.receiver, config)
@@ -290,6 +328,8 @@ def cmd_spurs(args: argparse.Namespace) -> int:
                                 on_progress=progress)  # fmt: skip
     except Busy:
         raise busy(rx, LEARN) from None
+    except Unplugged:
+        raise unplugged(rx) from None
     if sys.stderr.isatty():
         sys.stderr.write("\r" + " " * 30 + "\r")
     _warn(sw)
@@ -313,7 +353,7 @@ def cmd_heard(args: argparse.Namespace) -> int:
                   file=where)  # fmt: skip
         else:
             print(f"Nothing heard yet: scan first, e.g. `{typed('radio scan <receiver> fm')}`, "
-                  "where <receiver> is a dongle's serial (Settings → Receivers) or the "
+                  "where <receiver> is a dongle's serial (Radio → My setup) or the "
                   "id of a [[device]] in the stations file.", file=where)  # fmt: skip
         return 0
     if args.json:
@@ -364,7 +404,11 @@ def cmd_rds(args: argparse.Namespace) -> int:
     rate, freq = 2_400_000, round(args.mhz * 1e6)
     centre = freq - OFF_CENTRE_HZ["wfm"]
     if shutil.which("rtl_sdr") is None:
-        raise ScanError("rtl_sdr isn't installed (brew install librtlsdr)")
+        raise ScanError(tool_missing("rtl_sdr"))
+    from wavescribe import terms
+
+    if (refusal := terms.terms_needed("receiver")) is not None:
+        raise ScanError(str(refusal))
     proc = subprocess.Popen(["rtl_sdr", "-d", device_arg(serial), "-f", str(centre), "-s",
                              str(rate), "-g", f"{args.gain or gain:g}", *ppm_args(ppm), "-n",
                              str(int(args.seconds * rate)), "-"],
@@ -390,12 +434,15 @@ def cmd_rds(args: argparse.Namespace) -> int:
                 dec(demod.mpx(iq_from_u8(np.frombuffer(bytes(buf[: rate // 2]), np.uint8))))
                 del buf[: rate // 2]
             now = dec.info.to_dict()
-            key = (now["pi"], now["ps"], now["rt"], now["ta"])
+            tags = now["rt_plus"]
+            song = " — ".join(t for t in (tags.get("item.title"), tags.get("item.artist")) if t)
+            key = (now["pi"], now["ps"], now["ptyn"], now["rt"], song, now["ta"])
             if key != shown and (now["pi"] or now["ps"]):
                 shown = key
                 print(f"{time.strftime('%H:%M:%S')}  PI {now['pi'] or '—'}  "
-                      f"{now['ps'] or '(name not yet)':10} {now['pty_name'] or ''}"
-                      f"{'  TA' if now['ta'] else ''}  {now['rt'] or ''}", flush=True)  # fmt: skip
+                      f"{now['ps'] or '(name not yet)':10} {now['ptyn'] or now['pty_name'] or ''}"
+                      f"{'  TA' if now['ta'] else ''}  {now['rt'] or ''}"
+                      f"{f'  [{song}]' if song else ''}", flush=True)  # fmt: skip
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -404,20 +451,110 @@ def cmd_rds(args: argparse.Namespace) -> int:
         listener.join(2)
         text = said.decode(errors="replace").strip()
         if claimed(text):
-            raise busy(rx, "Listen → Tune by hand shows its RDS")
+            raise busy(rx, "Radio shows its RDS when you hear it")
         raise ScanError(f"rtl_sdr gave no samples: {text[-300:] or 'and no reason'}")
     info = dec.info
+    out = info.to_dict()
+    clock = f"{out['ct']} ({out['ct_offset_min']:+d} min)" if out["ct"] else "none sent"
     print(f"# {info.groups} groups, {info.bad_blocks} bad blocks, {info.corrected} corrected; "
-          f"other frequencies: {', '.join(f'{f:g}' for f in sorted(info.af)) or 'none sent'}",
+          f"other frequencies: {', '.join(f'{f:g}' for f in sorted(info.af)) or 'none sent'}; "
+          f"country code: {out['ecc'] or 'none sent'}; its clock: {clock}",
           file=sys.stderr)  # fmt: skip
     return 0
+
+
+EVENTS_HOURS = 168.0  # a week, as far back as the Radio page looks
+
+
+def _hours_arg(text: str) -> float:
+    try:
+        return events_hours(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
+def events_hours(text: str) -> float:
+    hours = float(text)
+    if not 0 < hours <= EVENTS_HOURS:
+        raise ValueError(f"--hours: more than 0 and at most {EVENTS_HOURS:g} (a week)")
+    return hours
+
+
+def cmd_events(args: argparse.Namespace) -> int:
+    """What happened on the radio (radio/history.py), from what this machine's store keeps: as
+    ``GET /api/manage/radio/events`` gives it, without what a running serve holds in memory
+    only (private radio, unless you keep it). Digital services: never."""
+    from wavescribe.cli import DATA_DIR
+    from wavescribe.radio.history import History
+    from wavescribe.settings import Settings
+    from wavescribe.store import Store
+
+    config = _config(args)  # your policies: how long each kind of radio is kept
+    out = sys.stderr if args.json else sys.stdout  # with --json, stdout is JSON only
+    path = DATA_DIR / "wavescribe.db"
+    if not path.exists():
+        print("Nothing kept yet: what happens on the radio is written while serve runs.",
+              file=out)  # fmt: skip
+        return 0
+    store = Store(path)
+    try:
+        days = (Settings().data.get("retention") or {}).get("text_days")
+        if days is not None:
+            store.set_retention(text_days=days)
+        until = time.time()
+        view = History(store, _region(args, config)).view(until - args.hours * 3600, until)
+    finally:
+        store.close()
+    rows = [e for b in view["bands"] for e in b["events"]]
+    rows = sorted([*rows, *view["receivers"], *view["elsewhere"]], key=lambda e: e["t_start"])
+    if args.json:
+        from wavescribe.events import to_json
+
+        for e in rows:
+            print(to_json(e))
+        return 0
+    if not rows:
+        print(f"Nothing noted in the last {args.hours:g} hours.", file=out)
+    for b in view["bands"]:
+        counts = ", ".join(f"{k} {n}" for k, n in sorted(b["counts"].items()))
+        print(f"{b['band']} ({mhz_text(b['lo_hz'] / 1e6)} to {mhz_text(b['hi_hz'] / 1e6)} MHz): "
+              f"{counts}")  # fmt: skip
+        for e in b["events"]:
+            print("  " + _event_line(e))
+    for title, listed in (("receivers", view["receivers"]), ("elsewhere", view["elsewhere"])):
+        if listed:
+            print(title)
+            for e in listed:
+                print("  " + _event_line(e))
+    if view["memory_only"]:
+        from wavescribe.radio import kinds
+        from wavescribe.radio.words import joined
+
+        names = joined([kinds.name(k) for k in view["memory_only"]])
+        print(f"Not here: what was seen on {names} isn't kept; the Radio page shows it only while "
+              "serve runs.", file=sys.stderr)  # fmt: skip
+    return 0
+
+
+def _event_line(e: dict[str, Any]) -> str:
+    def clock(t: float) -> str:
+        return time.strftime("%m-%d %H:%M", time.localtime(t))
+
+    when = clock(e["t_start"])
+    if e["t_end"] - e["t_start"] >= 60:
+        when += " to " + clock(e["t_end"])[6:]
+    where = f"{mhz_text(e['freq_hz'] / 1e6)} MHz" if e.get("freq_hz") else ""
+    rx = f"receiver {receiver_name(e['receiver'])}" if e.get("receiver") else ""
+    who = e.get("station") or rx
+    times = f"{e['count']} times" if e.get("count", 1) > 1 else ""
+    return "  ".join(x for x in (f"{when:<20}", f"{e['kind']:<9}", where, who, times) if x)
 
 
 @holds("radio tune")
 def cmd_tune(args: argparse.Namespace) -> int:
     """Listen to and transcribe one frequency: the listen pipeline on a station made here."""
     from wavescribe.cli import cmd_listen
-    from wavescribe.config import Station, parse_sdr_source, radio_policy
+    from wavescribe.config import Station, parse_sdr_source
 
     config = _config(args)
     region = _region(args, config)
@@ -437,7 +574,7 @@ def cmd_tune(args: argparse.Namespace) -> int:
         q += f"&squelch={args.squelch:g}"
     spec = f"sdr:{serial}/{mhz_text(args.mhz)}?{q}"
     tuning = parse_sdr_source(spec, region)
-    privacy, band_id = radio_policy(tuning.freq_hz, mode, region, args.acknowledge, spec)
+    privacy, band_id = listen_policy(tuning.freq_hz, mode, region, args.acknowledge, spec)
     defaults = dict(config.defaults) if config is not None else {}
     station = Station(
         id="tuned", name=f"{mhz_text(args.mhz)} MHz", language=args.language,
@@ -445,16 +582,271 @@ def cmd_tune(args: argparse.Namespace) -> int:
         alert_languages=tuple(defaults.get("alert_languages", ())), sdr=tuning,
         mhz=(args.mhz,), privacy=privacy, band=band_id,
     )  # fmt: skip
-    policy = POLICIES[privacy]
-    if policy.text_days == 0:
+    from wavescribe.radio import kinds
+    from wavescribe.radio.bandplan import words_days
+
+    days = words_days(privacy)
+    if days == 0:
         args.no_store = True
-    print(f"# {mhz_text(args.mhz)} MHz {mode} on {rx.name}: {privacy} radio"
-          + ("" if policy.text_days is None else
-             " (live only, nothing stored)" if policy.text_days == 0 else
-             f" (text kept {policy.text_days:g} days, no audio)"), file=sys.stderr)  # fmt: skip
+    print(f"# {mhz_text(args.mhz)} MHz {mode} on {rx.name}: {kinds.label(privacy)}"
+          + ("" if days is None else
+             " (live only, nothing stored)" if days == 0 else
+             f" (text kept {days:g} days, no audio)"), file=sys.stderr)  # fmt: skip
     args.stations, args.source, args.tuned_stations = ["tuned"], spec, [station]
     args.realtime = False
     return cmd_listen(args)
+
+
+# What setting a receiver aside ended there (``admin.set_aside``'s ``stopped``), in words.
+ENDED = {"station": "its stations", "watch": "a band watch", "look": "a look around",
+         "hear": "Hear it", "live": "the hand tuner", "monitor": "the spectrum monitor",
+         "scan": "a scan"}  # fmt: skip
+
+
+def _set_aside(args: argparse.Namespace, client: Any) -> int:
+    from urllib.parse import quote
+
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    rid = args.receiver.strip().lower()
+    answer = ask(client, "POST", f"/api/manage/receivers/{quote(rid, safe='')}/set-aside",
+                 {"on": not args.off})  # fmt: skip
+    if args.json:
+        print(to_json(answer))
+        return 0
+    name = rid.upper()  # as the page names it: Receiver A
+    if args.off:
+        print(f"Receiver {name} is Wavescribe's again: its stations come back to it.")
+        return 0
+    print(f"Receiver {name} is set aside: Wavescribe let it go and won't open it until you use "
+          f"it again (`{typed('radio set-aside')} {rid} --off`).")  # fmt: skip
+    ended = [ENDED.get(x, x) for x in answer.get("stopped") or []]
+    if ended:
+        print(f"Ended there: {', '.join(ended)}. Another receiver writes its stations where one "
+              "hears them; the rest wait.")  # fmt: skip
+    return 0
+
+
+def cmd_set_aside(args: argparse.Namespace) -> int:
+    """Set a receiver aside for another program, or use it again, in the Wavescribe running in
+    this home (``POST /api/manage/receivers/<id>/set-aside``, as the page does)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_set_aside, args)
+
+
+def _plan_line(row: dict[str, Any], finds: dict[str, dict[str, Any]]) -> str:
+    f = finds.get(row["find"], {})
+    said = f"{mhz_text(f['mhz'])} MHz" if f.get("mhz") else row["find"]
+    if f.get("name"):
+        said += f" {f['name']}"
+    return f"  {said}: {row['words']}"
+
+
+def _plan(args: argparse.Namespace, client: Any) -> int:
+    from urllib.parse import urlencode
+
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    if args.add:
+        languages = {}
+        for pair in args.language or ():
+            fid, _, tag = pair.partition("=")
+            if not fid or not tag:
+                print(f"wavescribe: --language takes FIND=LANGUAGE (e.g. 98000000=fr-FR), not "
+                      f"{pair!r}", file=sys.stderr)  # fmt: skip
+                return 2
+            languages[fid] = tag
+        body = {"finds": [x for x in args.add.split(",") if x], "languages": languages,
+                "acknowledge": list(args.acknowledge or ()), "by": "cli"}  # fmt: skip
+        kept = ask(client, "POST", "/api/manage/radio/plan", body)
+        if args.json:
+            print(to_json(kept))
+            return 0
+        print(kept["words"])
+        later = [
+            r for r in kept["started"] if r.get("state") != "running" or r.get("station_reason")
+        ]
+        for row in (*kept["moved"], *later, *kept["waiting"]):
+            print(f"  {row['words']}")
+        for row in kept["refused"]:
+            print(f"  {row['name']}: {row['error']}")
+        return 0 if kept["started"] or kept["waiting"] else 1
+    query = {k: v for k, v in (("all", "1" if args.all else ""), ("finds", args.finds)) if v}
+    v = ask(client, "GET", "/api/manage/radio/plan" + (f"?{urlencode(query)}" if query else ""))
+    if args.json:
+        print(to_json(v))
+        return 0
+    finds = {f["id"]: f for f in v["found"]["finds"]}
+    p = v["plan"]
+    print(v["found"]["words"])
+    if not v["found"]["finds"] and not v["found"]["asks_first"]:
+        return 0  # nothing found to add: those lines say it
+    for cls in dict.fromkeys(row["class"] for row in v["found"]["asks_first"]):
+        print(f"  To confirm listening from here: `{typed(f'radio confirm {cls} listen')}`")
+    print(p["words"])
+    for w in p["windows"]:
+        print(f"  {w['words']}" + (f" {w['note']}" if w["note"] else ""))
+    if p["choose"]:
+        print("You can, but choose:")
+        for row in p["choose"]:
+            print(_plan_line(row, finds))
+    if p["not"]:
+        print("Not with this setup:")
+        for row in p["not"]:
+            print(_plan_line(row, finds))
+    print(v["capacity"]["receivers"]["words"])
+    if v["capacity"]["mac"]["words"]:
+        print(v["capacity"]["mac"]["words"])
+    if p["now"]:
+        print(f"Add these: `{typed('radio plan')} --add {','.join(p['now'])}`")
+    return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    """Stations you can add from here, from the Wavescribe running in this home, and add them
+    (``GET`` and ``POST /api/manage/radio/plan``, as the page's result of a look around)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_plan, args)
+
+
+def _role(args: argparse.Namespace, client: Any) -> int:
+    from urllib.parse import quote
+
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    rid = args.receiver.strip().lower()
+    role = None if args.role == "default" else args.role
+    answer = ask(client, "POST", f"/api/manage/receivers/{quote(rid, safe='')}/role",
+                 {"role": role})  # fmt: skip
+    if args.json:
+        print(to_json(answer))
+        return 0
+    words = {"look": "looks around", "stations": "writes stations", "both": "does both"}
+    said = words[answer["role"]] + (" (the default)" if answer["role_default"] else "")
+    print(f"Receiver {rid.upper()} {said}. Nothing was stopped or retuned.")
+    return 0
+
+
+def cmd_role(args: argparse.Namespace) -> int:
+    """What a receiver is for, in the Wavescribe running in this home
+    (``POST /api/manage/receivers/<id>/role``, as the page does)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_role, args)
+
+
+def _confirm(args: argparse.Namespace, client: Any) -> int:
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+    from wavescribe.radio.confirmations import says
+
+    kind, act = args.kind, args.act.replace("-", "_")
+    if args.withdraw and act == "keep_more" and not args.yes and not _sure(client, kind, act):
+        return 1
+    method = "DELETE" if args.withdraw else "POST"
+    answer = ask(client, method, f"/api/manage/radio/confirmations/{kind}/{act}", {"by": "cli"})
+    if args.json:
+        print(to_json(answer))
+        return 0
+    if not args.withdraw:
+        print(f'Confirmed: "{says(kind, act)}"' if answer.get("given") else
+              f'Confirmed already: "{says(kind, act)}"')  # fmt: skip
+        return 0
+    if not answer.get("withdrawn"):
+        print("It wasn't confirmed: nothing to take back.")
+        return 0
+    print(f'Taken back: "{says(kind, act)}"')
+    stopped = answer.get("stopped") or {}
+    ended = list(stopped.get("stations") or [])
+    ended += ["Hear it"] if stopped.get("ear") else []
+    ended += ["the hand tuner"] if stopped.get("tuned") else []
+    if act == "listen":
+        print(f"Stopped: {', '.join(ended)}." if ended else "Nothing of it was playing.")
+    if answer.get("taking_back"):
+        print(answer["taking_back"])
+    return 0
+
+
+def _sure(client: Any, kind: str, act: str) -> bool:
+    """Taking back keep_more removes what it kept: says what, and asks once (``--yes`` skips
+    it). On stderr, so ``--json`` keeps its one line; nobody to ask is a no."""
+    from wavescribe.agent.home_cli import ask
+
+    view = ask(client, "GET", "/api/manage/radio/confirmations")
+    said = ((view.get("kinds") or {}).get(kind) or {}).get("taking_back", {}).get(act)
+    if said is None:
+        return True  # not given: the answer says there is nothing to take back
+    print(said, file=sys.stderr)
+    sys.stderr.write("Take it back? [y/N] ")
+    sys.stderr.flush()
+    answer = sys.stdin.readline()  # "" at the end of input: nobody to ask
+    if answer.strip().lower() in ("y", "yes"):
+        return True
+    print("Nothing was taken back.", file=sys.stderr)
+    return False
+
+
+def cmd_confirm(args: argparse.Namespace) -> int:
+    """Confirm, or take back, what Wavescribe asks once per kind of radio, in the Wavescribe
+    running in this home (``/api/manage/radio/confirmations/<kind>/<act>``, as the page does);
+    each is the person's own act, said in one sentence (radio/confirmations.py)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_confirm, args)
+
+
+def _kept(args: argparse.Namespace, client: Any) -> int:
+    from wavescribe.agent.client import Refused
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    changes: dict[str, Any] = {}
+    if args.days is not None:
+        changes["text_days"] = "keep" if args.days == "keep" else float(args.days)
+    if args.sound is not None:
+        changes["audio"] = args.sound
+    if args.leaves is not None:
+        changes["export"] = args.leaves
+    if changes and not args.kind:
+        print("wavescribe: name the kind of radio to change (amateur, utility, private or "
+              "digital)", file=sys.stderr)  # fmt: skip
+        return 2
+    if changes:
+        try:
+            ask(client, "POST", f"/api/manage/radio/policy/{args.kind}", changes)
+        except Refused as e:
+            if e.code != "unconfirmed":
+                raise
+            act = "send-out" if changes.get("export") else "keep-more"
+            print(f"wavescribe: {e.message} To confirm it: "
+                  f"`{typed(f'radio confirm {args.kind} {act}')}`", file=sys.stderr)  # fmt: skip
+            return 1
+    answer = ask(client, "GET", "/api/manage/radio/confirmations")
+    rules = {k: r for k, r in answer["kind_rules"].items() if args.kind in (None, k)}
+    if args.json:
+        print(to_json({k: r["kept"] for k, r in rules.items()}))
+        return 0
+    for kind, r in rules.items():
+        label = (answer.get("kind_names") or {}).get(kind, {}).get("label", kind)
+        leaves = "; may leave this Mac" if r["kept"]["leaves"] else ""
+        print(f"{label}: {r['kept']['line']}{leaves}")
+        if r["kept"].get("found_line"):
+            print(f"  {r['kept']['found_line']}")
+    return 0
+
+
+def cmd_kept(args: argparse.Namespace) -> int:
+    """What is kept of each kind of radio, or change it for one, in the Wavescribe running in
+    this home (``/api/manage/radio/policy/<kind>``, as Settings' What's kept does). Keeping more
+    than the default, or letting a kind leave, waits for its confirmation (``radio confirm``)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_kept, args)
 
 
 def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
@@ -496,7 +888,7 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
                    help="sweep again and again for this long, to catch radio that talks "
                         "now and then (walkie-talkies, aircraft, amateurs)")  # fmt: skip
     common(p)
-    p.set_defaults(func=cmd_scan)
+    p.set_defaults(func=cmd_scan, terms_action="receiver")
 
     p = rsub.add_parser("spurs", help="the receiver's own signals, learnt with no antenna")
     receiver(p)
@@ -507,7 +899,7 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     gain(p)
     ppm(p)
     common(p)
-    p.set_defaults(func=cmd_spurs)
+    p.set_defaults(func=cmd_spurs, terms_action="receiver")
 
     p = rsub.add_parser("heard", help="everything scans have found here")
     p.add_argument(
@@ -523,12 +915,12 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     gain(p)
     ppm(p)
     common(p)
-    p.set_defaults(func=cmd_rds)
+    p.set_defaults(func=cmd_rds, terms_action="receiver")
 
     p = rsub.add_parser(
         "tune", help="listen to and transcribe one frequency",
         description="Listen to one frequency on a receiver and print what is said, as `listen` "
-        "does for a station; nothing is saved as a station (Find on the page keeps one). "
+        "does for a station; nothing is saved as a station (Add as a station on Radio adds one). "
         "Radio that isn't broadcast or amateur asks for --acknowledge. See docs/RADIO.md.",
     )  # fmt: skip
     receiver(p)
@@ -550,7 +942,104 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     add_store_args(p)
     add_alert_args(p)
     common(p)
-    p.set_defaults(func=cmd_tune)
+    p.set_defaults(func=cmd_tune, terms_action="receiver")
+
+    p = rsub.add_parser("events", help="what happened on the radio: stations on the air, "
+                        "receivers' troubles, what was seen")  # fmt: skip
+    p.add_argument("--hours", type=_hours_arg, default=24.0,
+                   help=f"this far back (24; at most {EVENTS_HOURS:g})")  # fmt: skip
+    p.add_argument("--json", action="store_true", help="one JSON object per line (experimental)")
+    common(p)
+    p.set_defaults(func=cmd_events)
+    p = rsub.add_parser(
+        "set-aside", help="let another program use a receiver, or use it again",
+        description="Set a receiver aside for another program (an SDR app, a decoder): the "
+        "Wavescribe running in this home lets it go and doesn't open it until it is used again, "
+        "a restart included; another receiver writes its stations where one hears them. From "
+        "this machine only, as moving a receiver is. See docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("receiver", help="the receiver's id, as the Radio tab names it (e.g. a)")
+    p.add_argument("--off", action="store_true", help="use it again: Wavescribe may open it")
+    p.add_argument("--json", action="store_true",
+                   help="the server's answer, as one line of JSON: the receiver, and what was "
+                   "ended there (stopped)")  # fmt: skip
+    p.set_defaults(func=cmd_set_aside)
+    p = rsub.add_parser(
+        "confirm", help="confirm you may listen to, keep or pass on a kind of radio",
+        description="Wavescribe asks once per kind of radio, at the moment it matters: before "
+        "listening to aircraft and ship radio or walkie-talkies and business radio, before "
+        "keeping more of a kind than it keeps by default, and before letting a kind other than "
+        "broadcast leave this Mac. This confirms one of them in the Wavescribe running in this "
+        "home, as the page does, and says the sentence you confirm. See docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("kind", choices=("amateur", "utility", "private", "digital"),
+                   help="the kind of radio, as the band plan names it")  # fmt: skip
+    p.add_argument("act", choices=("listen", "keep-more", "send-out"),
+                   help="listen to it; keep more of it; let it leave this Mac")  # fmt: skip
+    p.add_argument("--withdraw", action="store_true",
+                   help="take it back; says what that stops or removes, and asks first before "
+                   "taking back keep-more, which removes what it kept")  # fmt: skip
+    p.add_argument("-y", "--yes", action="store_true",
+                   help="with --withdraw: don't ask before taking back keep-more")  # fmt: skip
+    p.add_argument("--json", action="store_true",
+                   help="the server's answer, as one line of JSON")  # fmt: skip
+    p.set_defaults(func=cmd_confirm)
+
+    p = rsub.add_parser(
+        "kept", help="what is kept of each kind of radio, or change it for one",
+        description="Says what the Wavescribe running in this home keeps of each kind of radio, "
+        "as Settings shows it; with a kind and a change, changes it, as the page does. For "
+        "digital radio, which gives no words, the days are how long the frequency and time of "
+        "each find are kept. Keeping more than the default, or letting a kind leave this Mac, "
+        "waits for its confirmation (wavescribe radio confirm). See docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("kind", nargs="?", choices=("amateur", "utility", "private", "digital"),
+                   help="the kind of radio (default: every kind)")  # fmt: skip
+    p.add_argument("--days", metavar="DAYS",
+                   help='how many days its words are kept (0: not at all), or "keep": as long '
+                   "as the store keeps text")  # fmt: skip
+    p.add_argument("--sound", action=argparse.BooleanOptionalAction, default=None,
+                   help="keep its speech audio too, or not")  # fmt: skip
+    p.add_argument("--leaves", action=argparse.BooleanOptionalAction, default=None,
+                   help="let it leave this Mac (feed, webhooks, followers), or not")  # fmt: skip
+    p.add_argument("--json", action="store_true",
+                   help="what is kept of each kind, as one line of JSON")  # fmt: skip
+    p.set_defaults(func=cmd_kept)
+    p = rsub.add_parser("role", help="what a receiver is for: look around, stations or both")
+    p.add_argument("receiver", help="receiver id (e.g. a)")
+    p.add_argument("role", choices=["look", "stations", "both", "default"],
+                   help="look, stations, both, or default to go back to the default")  # fmt: skip
+    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.set_defaults(func=cmd_role)
+
+    p = rsub.add_parser(
+        "plan", help="stations you can add from here, and a plan for your receivers",
+        description="After a look around (or from everything heard, with --all): what was "
+        "found, which of it your receivers can write at once and how (which receiver moves "
+        "where), what doesn't fit and why, and what else they and this Mac could carry. With "
+        "--add, add those finds as stations: their receivers move, in "
+        "the Wavescribe running in this home. A receiver writing stations never moves. See "
+        "docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("--all", action="store_true",
+                   help="from everything heard, not only the last look around")  # fmt: skip
+    p.add_argument("--finds", metavar="IDS",
+                   help="the plan for these finds (ids, comma-separated) instead of the "
+                   "proposal, or none for nothing chosen; nothing changes")  # fmt: skip
+    p.add_argument("--add", metavar="IDS",
+                   help="add these finds as stations (ids, comma-separated, as the plan names "
+                   "them)")  # fmt: skip
+    p.add_argument("--keep", dest="add", metavar="IDS", help=argparse.SUPPRESS)  # earlier name
+    p.add_argument("--language", action="append", metavar="FIND=LANGUAGE",
+                   help="with --add: the language spoken on a find, as BCP-47 (default: "
+                   "the one you said is on the air at the first run, else told apart by "
+                   "itself); repeat for each")  # fmt: skip
+    p.add_argument("--acknowledge", action="append", metavar="KIND",
+                   choices=("utility", "private"),
+                   help="with --add: confirm you may receive this kind of radio where you "
+                   "are (docs/RADIO.md); repeat for each")  # fmt: skip
+    p.add_argument("--json", action="store_true", help="the server's answer, as one line of JSON")
+    p.set_defaults(func=cmd_plan)
 
     from wavescribe.radio.watch_cli import add_parsers  # watch, catches, note
 

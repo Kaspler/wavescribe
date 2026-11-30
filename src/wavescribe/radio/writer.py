@@ -67,7 +67,8 @@ class Kept:
 @dataclass(frozen=True)
 class Receiver:
     """A receiver and its place. ``since`` is when it came to this place: where windows
-    overlap, the receiver there longest writes. ``tunes`` is the range its tuner reaches."""
+    overlap, the receiver there longest writes. ``tunes`` is where its tuner can be set, as
+    ranges lowest first (an E4000 has a gap; an R820T's until the dongle says otherwise)."""
 
     id: str
     center_hz: int
@@ -75,11 +76,16 @@ class Receiver:
     connected: bool = True
     held_by: str | None = None  # another program that has it open
     since: float = 0.0
-    tunes: tuple[int, int] = TUNER_RANGE_HZ
+    tunes: tuple[tuple[int, int], ...] = (TUNER_RANGE_HZ,)
 
     @property
     def free(self) -> bool:
         return self.connected and self.held_by is None
+
+
+def within(hz: int, ranges: tuple[tuple[int, int], ...]) -> int:
+    """The frequency nearest ``hz`` that ``ranges`` hold (``hz`` itself if they do)."""
+    return min((min(max(hz, lo), hi) for lo, hi in ranges), key=lambda c: abs(c - hz))
 
 
 @dataclass(frozen=True)
@@ -110,12 +116,17 @@ def covers(r: Receiver, k: Kept) -> bool:
 
 
 def assign(
-    kept: Iterable[Kept], receivers: Iterable[Receiver], writers_max: int | None = None
+    kept: Iterable[Kept],
+    receivers: Iterable[Receiver],
+    writers_max: int | None = None,
+    writing: Mapping[str, str] | None = None,
 ) -> dict[str, Assignment]:
     """Who writes each kept channel, or why it waits (``REASONS``). A channel two windows hold
-    is written once: by the receiver it is pinned to, else by the one there longest. With
-    ``writers_max``, the channels beyond it wait for their turn: pinned ones first, then by
-    priority, then the most recently kept."""
+    is written once: by the receiver it is pinned to, else by the one writing it now
+    (``writing``: channel id -> receiver id) while it still holds it, else by the one there
+    longest. With ``writers_max``, the channels beyond it wait for their turn: pinned ones
+    first, then by priority, then the most recently kept."""
+    writing = writing or {}
     rs = sorted(receivers, key=lambda r: (r.since, r.id))
     out: dict[str, Assignment] = {}
     candidates: list[Kept] = []
@@ -130,7 +141,8 @@ def assign(
         able = [r for r in holding if r.free]
         if able:
             pinned = [r for r in able if r.id == k.pin]
-            out[k.id] = Written((pinned or able)[0].id)
+            now = [r for r in able if r.id == writing.get(k.id)]
+            out[k.id] = Written((pinned or now or able)[0].id)
             candidates.append(k)
         elif any(r.held_by is not None for r in holding):
             out[k.id] = Waiting(HELD)
@@ -183,7 +195,8 @@ def reconcile(
 class Move:
     """What moving ``receiver`` from ``was`` to ``to`` changes. ``refused`` lists the pinned
     channels it would leave unwritten: then nothing moved (unless forced). ``instead`` is a
-    free receiver and a centre from which it would write every channel in ``stopped``."""
+    free receiver and a centre from which it would write every channel in ``stopped``.
+    ``handed`` are the channels written on by another receiver: (channel id, receiver id)."""
 
     receiver: str
     was: int
@@ -193,6 +206,7 @@ class Move:
     refused: list[str] = field(default_factory=list)
     instead: tuple[str, int] | None = None
     assignment: dict[str, Assignment] = field(default_factory=dict)  # after the move
+    handed: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def moved(self) -> bool:
@@ -208,20 +222,23 @@ def move(
     now: float = 0.0,
     force: bool = False,
     writers_max: int | None = None,
+    writing: Mapping[str, str] | None = None,
 ) -> Move:
     """Moving receiver ``receiver_id`` to ``center_hz``: the channels it stops and starts
-    writing, and a free receiver that could take over what it stops (radio/cover.py). A move
-    that would leave a pinned channel unwritten is refused unless ``force``."""
+    writing, and a free receiver that could take over what it stops (radio/cover.py). What a
+    receiver writes now (``writing``, as ``assign`` takes it) it goes on writing while it
+    still holds it, the moved one too. A move that would leave a pinned channel unwritten is
+    refused unless ``force``."""
     from wavescribe.radio.cover import window_for
 
     rs = {r.id: r for r in receivers}
     r = rs[receiver_id]
-    lo, hi = r.tunes
-    center_hz = min(max(center_hz, lo), hi)
-    before = assign(kept, receivers, writers_max)
+    center_hz = within(center_hz, r.tunes)
+    before = assign(kept, receivers, writers_max, writing)
     after_rs = [replace(x, center_hz=center_hz, since=now) if x.id == receiver_id else x
                 for x in receivers]  # fmt: skip
-    after = assign(kept, after_rs, writers_max)
+    now_writing = {k: a.receiver for k, a in before.items() if isinstance(a, Written)}
+    after = assign(kept, after_rs, writers_max, now_writing)
     written = {k: isinstance(a, Written) for k, a in after.items()}
     stopped = [k.id for k in kept if isinstance(before[k.id], Written) and not written[k.id]]
     started = [k.id for k in kept if not isinstance(before[k.id], Written) and written[k.id]]
@@ -243,4 +260,8 @@ def move(
                 break
     if refused and not force:
         return Move(receiver_id, r.center_hz, r.center_hz, [], [], refused, instead, before)
-    return Move(receiver_id, r.center_hz, center_hz, stopped, started, [], instead, after)
+    handed = [(k.id, a.receiver) for k in kept
+              if isinstance(a := after[k.id], Written) and isinstance(before[k.id], Written)
+              and before[k.id] != a]  # fmt: skip
+    return Move(receiver_id, r.center_hz, center_hz, stopped, started, [], instead, after,
+                handed)  # fmt: skip

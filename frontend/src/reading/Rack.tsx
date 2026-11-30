@@ -1,8 +1,8 @@
 // The station list: every station as a channel on the receiver's rack, with its lamp, its level on
 // a printed scale, Start for the ones that are off and a menu for the rest. Clicking a station reads
 // it; the + beside it (or a click with Shift) adds it as a further column; the orange pointer marks
-// the stations on screen. Playing them is Listen's job. "Edit list" chooses which stations this
-// device shows.
+// the stations on screen. Each one's ⋯ opens its card, which plays it. "Edit list" chooses which
+// stations this device shows; Add a station asks whether it comes from the internet or the radio.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { A } from "../lib/audio";
 import { CAUGHT, caughtFeed } from "../lib/caught";
@@ -19,9 +19,12 @@ import { Icon } from "../components/Icon";
 import { Lamp, cx } from "../components/ui";
 import { lastTextAgo, spoken } from "./Column";
 import { held, hold, letGo } from "./held";
-import { StationMenu } from "./StationMenu";
+import { noteRunning, waits } from "./pause";
+import { StationMenu, useCardAsk } from "./StationMenu";
 import { T } from "./strings";
+import { ready, whenReady } from "./ready";
 import { withInaudible } from "./text";
+import { AddStation } from "../shell/places";
 
 // Whether the off list is open is this browser's choice, remembered.
 const OFF_KEY = "wavescribe.rack.off";
@@ -42,14 +45,11 @@ export function showHere(id: string, show: boolean) {
   setPrefs({ hidden: show ? P.hidden.filter((x) => x !== id) : [...P.hidden, id] });
 }
 
-/** What the station list says when no station is running. */
+/** What the station list says when no station is running. With none at all, the reading area
+ * beside it has the ways to a first one (FirstScreen), so the list only says so. */
 export function NoneRunning({ off }: { off: number }) {
   if (paused() && S.stations.length) return <>{T.pausedShort}</>;
-  if (!S.stations.length) {
-    return S.manage
-      ? <>{T.noStationsYet} <a href="#/add">{T.findStations}</a> {T.findStationsWhere}</>
-      : <>{T.noStationsReader}</>;
-  }
+  if (!S.stations.length) return <>{S.manage ? T.noStationsYet : T.noStationsReader}</>;
   if (!off) return <>{T.allHidden}</>;
   return <>{S.canControl ? T.noneRunning : T.noStationsReader}</>;
 }
@@ -63,6 +63,10 @@ export function Rack() {
   // say what runs all the same.
   const { on, off, live, stopped } = placeRows(S.stations.filter((s) => visible(s.id)), running,
     (id) => !!S.live[id]?.connected, (id) => held.has(id));
+  // While paused, the stations that start again on resume are listed apart from those stopped.
+  noteRunning();
+  const waiting = paused() ? off.filter((s) => waits(s.id)) : [];
+  const rest = waiting.length ? off.filter((s) => !waiting.includes(s)) : off;
   const stale = S.conn !== "live";
   const canEdit = S.stations.length > 1 || P.hidden.length > 0;
   if (editing) {
@@ -85,16 +89,12 @@ export function Rack() {
         {on.map((st, i) => <Channel key={st.id} st={st} n={i + 1} shown={V.shown.includes(st.id)} stale={stale} />)}
         {!on.length && off.length === stopped && S.loaded && <li className="rack-empty"><NoneRunning off={off.length} /></li>}
       </ol>
-      <CaughtRow shown={V.shown.includes(CAUGHT)} />
-      {off.length > 0 && <OffStations off={off} stopped={stopped} />}
+      {S.manage ? <CaughtLink /> : <CaughtRow shown={V.shown.includes(CAUGHT)} />}
+      {waiting.length > 0 && <OffStations off={waiting} stopped={waiting.length} waiting />}
+      {rest.length > 0 && <OffStations off={rest} stopped={stopped - waiting.length} />}
       {(S.manage || canEdit) && (
         <div className="rack-foot">
-          {S.manage && (
-            <a className="rack-foot-btn" href="#/add" title={T.findHint}>
-              <Icon name="plus" />
-              {T.addStation}
-            </a>
-          )}
+          {S.manage && <AddStation className="rack-foot-btn" up />}
           {canEdit && (
             <button type="button" className="rack-foot-btn" onClick={() => setEditing(true)} title={T.editListHint}>
               <Icon name="eye" />
@@ -152,9 +152,10 @@ function Channel({ st, n, shown, stale }: { st: Station; n: number; shown: boole
   const show = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setPeek(true), 380); };
   const hide = () => { clearTimeout(timer.current); setPeek(false); };
   useEffect(() => () => clearTimeout(timer.current), []);
+  const card = useCardAsk(); // a secondary click on the row opens its card, as its ⋯ does
   return (
     <li className={cx("ch", shown && "is-shown", playing && "is-playing")} onPointerEnter={show} onPointerLeave={hide}>
-      <button ref={ref} type="button" className="ch-main" aria-pressed={shown} onFocus={show} onBlur={hide}
+      <button ref={ref} type="button" className="ch-main" aria-pressed={shown} onFocus={show} onBlur={hide} {...card.context}
               onClick={(e) => { hide(); read(st.id, e.altKey || e.metaKey || e.shiftKey); }}
               aria-keyshortcuts={n <= 9 ? String(n) : undefined}
               aria-label={`${st.name}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}>
@@ -184,7 +185,7 @@ function Channel({ st, n, shown, stale }: { st: Station; n: number; shown: boole
             <Icon name={shown ? "close" : "plus"} />
           </button>
         )}
-        <StationMenu st={st} side />
+        <StationMenu st={st} side ask={card.ask} />
       </span>
       {peek && !shown && <Peek st={st} anchor={ref} />}
     </li>
@@ -233,6 +234,27 @@ function CaughtRow({ shown }: { shown: boolean }) {
   );
 }
 
+/** On the Wavescribe machine, what was caught on the air lives in Radio · Caught: the rail says how
+ * much today and leads there. Another device reads it as a column (CaughtRow). */
+function CaughtLink() {
+  useTopics(`utt:${CAUGHT}`);
+  const all = S.utts[CAUGHT];
+  if (!all?.length) return null;
+  const today = caughtToday(all.map((u) => u.t_start));
+  return (
+    <a className="rack-caught-link" href="#/radio/caught">
+      <Icon name="antenna" size={14} />
+      <span>{T.caughtLink(today)}</span>
+    </a>
+  );
+}
+
+/** How many of these times fall on today, here. */
+export function caughtToday(times: readonly (number | null)[], now = new Date()): number {
+  const day = now.toDateString();
+  return times.filter((t) => t != null && new Date(t * 1000).toDateString() === day).length;
+}
+
 /** What a station not on screen is saying now, beside its row. */
 function Peek({ st, anchor }: { st: Station; anchor: React.RefObject<HTMLButtonElement | null> }) {
   useTopics(`utt:${st.id}`);
@@ -262,25 +284,27 @@ function Peek({ st, anchor }: { st: Station; anchor: React.RefObject<HTMLButtonE
 
 /** `off`: the rows listed here; `stopped`: how many of them aren't running (a station just
  * started keeps its row for a moment). */
-function OffStations({ off, stopped }: { off: Station[]; stopped: number }) {
+function OffStations({ off, stopped, waiting }: { off: Station[]; stopped: number; waiting?: boolean }) {
   const [open, setOpenState] = useState(offOpen);
   const setOpen = (v: boolean) => {
     setOpenState(v);
     try { localStorage.setItem(OFF_KEY, v ? "open" : "closed"); } catch { /* private mode: not remembered */ }
   };
   return (
-    <section className="rack-off" aria-label={T.notRunning}>
+    <section className="rack-off" aria-label={waiting ? T.pausedHead : T.notRunning}>
       <button type="button" className="rack-head" aria-expanded={open} onClick={() => setOpen(!open)}
-              aria-label={`${T.notRunning}: ${stopped}`}>
+              aria-label={`${waiting ? T.pausedHead : T.notRunning}: ${stopped}`}>
         <Icon name="right" className="rack-chev" />
-        {T.off}
+        {waiting ? T.pausedHead : T.off}
         <span className="rack-count num" aria-hidden="true">{stopped}</span>
       </button>
       {open && (
         <ol className="rack-list">
           {off.map((st) => {
             const shown = V.shown.includes(st.id);
-            const startable = S.canControl && st.available && !st.disabled;
+            // Paused: these start on resume anyway; any other is set to start then (On resume).
+            const startable = !waiting && S.canControl && st.available && !st.disabled;
+            const later = paused();
             const started = running(st.id); // held in place after a start from here
             const state = started ? stateOf(st.id) : null;
             const away = !st.disabled && st.out_of_reach;
@@ -298,20 +322,22 @@ function OffStations({ off, stopped }: { off: Station[]; stopped: number }) {
                     <span className="ch-title" dir="auto">{st.name}</span>
                   </span>
                   <span className="ch-sub">
-                    <span>{spoken(st)}</span>
+                    {/* Paused, On resume is wider than Start: the language gives way rather than show cut. */}
+                    {!(later && (startable || there) && !started) && <span>{spoken(st)}</span>}
                     {word && <span className={cx(away && "is-trouble")}>{word}</span>}
                   </span>
                 </button>
                 {(startable || there) && !started && (
                   <span className="ch-actions">
-                    <button type="button" className="btn btn-band btn-sm ch-btn ch-start" disabled={!S.status?.ready}
-                            onClick={() => {
+                    <button type="button" className="btn btn-band btn-sm ch-btn ch-start" aria-disabled={!ready() || undefined}
+                            onClick={whenReady(() => {
                               hold(st.id);
                               if (!there) post(`/api/stations/${st.id}/start`);
                               else { startThere(st.id); read(st.id, false); }
-                            }} aria-label={T.startStation(st.name)}>
+                            })} aria-label={later ? `${T.startStation(st.name)}: ${T.onResumeHint}` : T.startStation(st.name)}
+                            title={!ready() ? T.stillStarting : later ? T.onResumeHint : undefined}>
                       <Icon name="power" />
-                      {T.start}
+                      {later ? T.onResume : T.start}
                     </button>
                   </span>
                 )}

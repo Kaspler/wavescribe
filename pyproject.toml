@@ -1,6 +1,6 @@
 [project]
 name = "wavescribe"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Offline radio listener for Apple Silicon: transcribes, translates and alerts on FM, SDR and internet radio."
 keywords = [
     "sdr", "rtl-sdr", "radio", "fm-radio", "rds", "ham-radio", "speech-to-text", "transcription",
@@ -56,11 +56,33 @@ build-backend = "hatchling.build"
 # (wavescribe/home.py). Named one by one, so a real config file never goes into a wheel.
 [tool.hatch.build.targets.wheel.force-include]
 "config/alerts.example.toml" = "wavescribe/examples/alerts.example.toml"
+"config/keywords/de.example.toml" = "wavescribe/examples/keywords/de.example.toml"
+"config/keywords/en.example.toml" = "wavescribe/examples/keywords/en.example.toml"
+"config/keywords/es.example.toml" = "wavescribe/examples/keywords/es.example.toml"
+"config/keywords/fr.example.toml" = "wavescribe/examples/keywords/fr.example.toml"
+"config/keywords/he.example.toml" = "wavescribe/examples/keywords/he.example.toml"
+"config/keywords/it.example.toml" = "wavescribe/examples/keywords/it.example.toml"
+"config/keywords/pl.example.toml" = "wavescribe/examples/keywords/pl.example.toml"
 "config/keywords/pt.example.toml" = "wavescribe/examples/keywords/pt.example.toml"
+"config/keywords/uk.example.toml" = "wavescribe/examples/keywords/uk.example.toml"
 "config/models.local.example.toml" = "wavescribe/examples/models.local.example.toml"
 "config/stations.example.toml" = "wavescribe/examples/stations.example.toml"
+"config/stations.ch.example.toml" = "wavescribe/examples/stations.ch.example.toml"
 "config/stations.es.example.toml" = "wavescribe/examples/stations.es.example.toml"
+"config/stations.pt.example.toml" = "wavescribe/examples/stations.pt.example.toml"
 "config/stations.world.example.toml" = "wavescribe/examples/stations.world.example.toml"
+# The user guides, so they read with no internet (wavescribe/guides.py lists them): named one
+# by one, as are the images they show, so nothing else in docs/ goes into a wheel.
+"docs/GETTING_STARTED.md" = "wavescribe/docs/GETTING_STARTED.md"
+"docs/HARDWARE.md" = "wavescribe/docs/HARDWARE.md"
+"docs/RADIO.md" = "wavescribe/docs/RADIO.md"
+"docs/TERMS.md" = "wavescribe/docs/TERMS.md"
+"docs/FEED.md" = "wavescribe/docs/FEED.md"
+"docs/COMMANDS.md" = "wavescribe/docs/COMMANDS.md"
+"docs/MODELS.md" = "wavescribe/docs/MODELS.md"
+"docs/LICENSING.md" = "wavescribe/docs/LICENSING.md"
+"docs/AGENT_TOOLS.md" = "wavescribe/docs/AGENT_TOOLS.md"
+"docs/API.md" = "wavescribe/docs/API.md"
 
 [tool.ruff]
 line-length = 100

@@ -1,5 +1,8 @@
 // The shapes /api/state and /api/events send (src/wavescribe/web/server.py, events.py).
+import type { KindNames, KindRules } from "./kinds";
+import type { Brief } from "./jobs";
 import type { Drops, Lag, Load } from "./behind";
+import type { Trial } from "./trials";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 export const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
@@ -99,12 +102,24 @@ export interface Alert {
    * answer (the alert was raised without it, and `reason` says why and at what severity), null
    * or absent when nothing was checked. */
   checked?: boolean | null;
+  /** Where in `quote` the words that made it match are, [start, end) in code points: a keyword's,
+   * or the exact words a rule in words relied on. Empty when the quote isn't the line. */
+  spans?: [number, number][];
+  /** A rule in words: true when `spans` are its model's own words, false when it gave none that
+   * are in the line (nothing is marked, and the alert says so); null for other rules and rows
+   * from before it was kept. */
+  exact_words?: boolean | null;
   summaries: Record<string, string>;
   /** What this event changed; live events only (lib/alerts.ts). */
   change?: "new" | "escalated" | "reminder" | "ended" | "update";
   /** The page's own note of a quiet change since the alert was announced: still being
    * mentioned, or over. */
   lately?: "reminder" | "ended";
+  /** Where the model that raised or checked it ran, kept as it was then (lib/jobs.ts, Placed);
+   * absent when no model had a part in it, and on older alerts. */
+  place?: string | null;
+  place_words?: string | null;
+  leaves?: boolean | null;
 }
 
 /** A receiver overloaded by a transmitter close by, as the server reports it: when it was last
@@ -137,7 +152,7 @@ export interface Live {
   clipped?: number;
   remote?: boolean;
   /** FM: what the station sends about itself (RDS). */
-  rds?: { pi: string | null; ps: string | null; rt: string | null; pty_name: string | null; ta: boolean } | null;
+  rds?: Record<string, unknown> | null; // as the server sends it; lib/rds.ts reads it (rdsOf)
   /** Walkie-talkie, aircraft and amateur channels: whether anyone is transmitting. */
   squelch_open?: boolean | null;
   /** A watch deaf across its whole window for 3 s or more: what keeps it from catching, in the
@@ -153,10 +168,15 @@ export interface Live {
    * 10 minutes to keep up (lib/behind.ts). */
   behind_s?: Partial<Lag> | null;
   dropped?: Partial<Drops> | null;
+  /** While its translation is paused because the machine fell behind: since when, the lines left
+   * untranslated since, and the server's sentence (lib/later.ts). */
+  translation_paused?: { since: number; lines: number; message: string } | null;
 }
 
 export interface Status {
   ready: boolean;
+  /** Files that couldn't be read at start (manage/damaged.ts). */
+  damaged_files?: unknown;
   asr_queue?: number;
   mt_queue?: number;
   asr_busy?: number;
@@ -164,15 +184,32 @@ export interface Status {
   dropped?: Record<string, number>;
   /** Whether this machine keeps up with every running station. */
   load?: Load | null;
+  /** How listening stands; "problem" while nothing (or not everything) can be heard, and why in
+   * `problem`, one plain sentence. Absent from an older server. */
+  state?: "listening" | "paused" | "loading" | "problem";
+  problem?: string | null;
   /** Changes whenever a station is added, changed or removed. */
   stations_rev?: number | string;
   stations: Record<string, Live>;
   /** All listening paused on this machine (POST /api/pause), and since when (epoch s). */
   paused?: boolean;
   paused_since?: number | null;
+  /** What plays by hand (the ear: GET /api/manage/ear's answer), on this machine only: null when
+   * nothing does, absent from a server without it and on another machine. */
+  ear?: Record<string, unknown> | null;
+  /** Internet addresses heard before anyone keeps them (Hear it): this machine's only, as
+   * `trialsOf` reads them (lib/trials.ts). */
+  trials?: Trial[];
+  /** Where the assistant runs, in brief (lib/jobs.ts): the header's mark when what it is sent
+   * leaves this Mac. Absent from a server without it, null on one without an assistant. */
+  jobs?: { assistant?: Brief } | null;
 }
 
 export interface PageState {
+  /** Every kind of radio's label, name and line (lib/kinds.ts); absent from an older server. */
+  kind_names?: KindNames;
+  /** What may be done with each kind now and what is kept of it (lib/kinds.ts); absent from an older server. */
+  kind_rules?: KindRules;
   stations: Station[];
   can_control: boolean;
   store: boolean;
@@ -211,4 +248,6 @@ export interface SearchHit {
   text: string;
   translations: Record<string, string>;
   audio: boolean;
+  /** The line's flags, as a transcript line has them ("weak": heard through hiss). */
+  flags?: string[];
 }

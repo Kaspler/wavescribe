@@ -1,0 +1,832 @@
+{
+ "defaults": {
+  "broadcast": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept · sound kept",
+    "found_line": "The frequency and time of each find are kept as long as its words.",
+    "days": null,
+    "sound": true,
+    "leaves": true
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "amateur": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 7 days",
+    "found_line": "The frequency and time of each find are kept 7 days, as its words are.",
+    "days": 7,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "utility": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 3 days",
+    "found_line": "The frequency and time of each find are kept 3 days, as its words are.",
+    "days": 3,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "digital": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Frequency and time of each find kept",
+    "found_line": null,
+    "days": null,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+   "marks_quiet": false
+  },
+  "private": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": "keep_more",
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Shown live · nothing kept",
+    "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
+    "days": 0,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": true
+  }
+ },
+ "private_listen": {
+  "broadcast": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept · sound kept",
+    "found_line": "The frequency and time of each find are kept as long as its words.",
+    "days": null,
+    "sound": true,
+    "leaves": true
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "amateur": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 7 days",
+    "found_line": "The frequency and time of each find are kept 7 days, as its words are.",
+    "days": 7,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "utility": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 3 days",
+    "found_line": "The frequency and time of each find are kept 3 days, as its words are.",
+    "days": 3,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "digital": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Frequency and time of each find kept",
+    "found_line": null,
+    "days": null,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+   "marks_quiet": false
+  },
+  "private": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": "keep_more",
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Shown live · nothing kept",
+    "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
+    "days": 0,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  }
+ },
+ "private_kept_more": {
+  "broadcast": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept · sound kept",
+    "found_line": "The frequency and time of each find are kept as long as its words.",
+    "days": null,
+    "sound": true,
+    "leaves": true
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "amateur": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 7 days",
+    "found_line": "The frequency and time of each find are kept 7 days, as its words are.",
+    "days": 7,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "utility": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Words kept 3 days",
+    "found_line": "The frequency and time of each find are kept 3 days, as its words are.",
+    "days": 3,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  },
+  "digital": {
+   "offers": {
+    "add": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "hear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "ear": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": null,
+     "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+     "setting": null
+    }
+   },
+   "kept": {
+    "line": "Frequency and time of each find kept",
+    "found_line": null,
+    "days": null,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": "Wavescribe doesn't decode digital radio: it shows that a signal is there.",
+   "marks_quiet": false
+  },
+  "private": {
+   "offers": {
+    "add": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "hear": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "scan": {
+     "now": true,
+     "after": null,
+     "fact": null,
+     "setting": null
+    },
+    "watch": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "ear": {
+     "now": true,
+     "after": "listen",
+     "fact": null,
+     "setting": null
+    },
+    "caught": {
+     "now": false,
+     "after": null,
+     "fact": null,
+     "setting": "Its words aren't kept now: set how long under What's kept."
+    }
+   },
+   "kept": {
+    "line": "Shown live · nothing kept",
+    "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
+    "days": 0,
+    "sound": false,
+    "leaves": false
+   },
+   "fact": null,
+   "marks_quiet": false
+  }
+ },
+ "kind_names": {
+  "broadcast": {
+   "label": "Broadcast radio",
+   "name": "broadcast radio",
+   "words": "FM and medium-wave stations, made for everyone to hear.",
+   "warning": "In many countries broadcast radio is meant for the public: listening is free, and recordings are for personal use (broadcasts are copyrighted)."
+  },
+  "amateur": {
+   "label": "Radio amateurs",
+   "name": "radio amateurs",
+   "words": "Licensed radio amateurs talking to each other.",
+   "warning": "In many countries amateur radio is open to listeners."
+  },
+  "utility": {
+   "label": "Aircraft and ship radio",
+   "name": "aircraft and ship radio",
+   "words": "Pilots and air traffic control, ships and harbours.",
+   "warning": "In many countries it may be received, but what is said may not be recorded, used, or passed on to anyone else."
+  },
+  "digital": {
+   "label": "Digital radio",
+   "name": "digital radio",
+   "words": "Digital broadcasts, digital TV, mobile networks and other digital signals. Wavescribe doesn't decode them: it shows that a signal is there.",
+   "warning": "Wavescribe doesn't decode digital radio: it shows that a signal is there. In some countries even passing on that a transmission was there is restricted: check yours."
+  },
+  "private": {
+   "label": "Private radio",
+   "name": "walkie-talkies, business radio and unlisted frequencies",
+   "words": "Walkie-talkies, business radio, CB and anything no band plan lists: people talking to people they know.",
+   "warning": "Fine for your own radios. Listening to, keeping or passing on other people's conversations is against the law in many countries: check yours."
+  }
+ },
+ "says": {
+  "broadcast": {},
+  "amateur": {
+   "keep_more": "I may keep more of radio amateurs on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "I may let what Wavescribe hears on radio amateurs leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+  },
+  "utility": {
+   "listen": "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.",
+   "keep_more": "I may keep more of aircraft and ship radio on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "I may let what Wavescribe hears on aircraft and ship radio leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+  },
+  "digital": {
+   "send_out": "I may let the frequencies and times at which Wavescribe found digital radio leave this Mac, to the people and programs I send them to, and I take responsibility for it."
+  },
+  "private": {
+   "listen": "I may listen to walkie-talkies, business radio and unlisted frequencies where I am, and I take responsibility for doing so.",
+   "keep_more": "I may keep more of walkie-talkies, business radio and unlisted frequencies on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "I may let what Wavescribe hears on walkie-talkies, business radio and unlisted frequencies leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+  }
+ },
+ "policies": {
+  "broadcast": {
+   "needs_ack": false,
+   "text_days": null,
+   "audio": true,
+   "export": true,
+   "online": true
+  },
+  "amateur": {
+   "needs_ack": false,
+   "text_days": 7,
+   "audio": false,
+   "export": false,
+   "online": false
+  },
+  "utility": {
+   "needs_ack": true,
+   "text_days": 3,
+   "audio": false,
+   "export": false,
+   "online": false
+  },
+  "private": {
+   "needs_ack": true,
+   "text_days": 0,
+   "audio": false,
+   "export": false,
+   "online": false
+  },
+  "digital": {
+   "needs_ack": false,
+   "text_days": null,
+   "audio": false,
+   "export": false,
+   "online": false
+  }
+ }
+}

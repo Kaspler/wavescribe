@@ -5,6 +5,7 @@ import pytest
 
 from tests.test_pipeline import station
 from wavescribe.radio.bandplan import (
+    BANDS_PATH,
     POLICIES,
     REGIONS,
     bands,
@@ -27,6 +28,17 @@ def test_every_band_is_well_formed() -> None:
         assert all(b.contains(c) for c in b.channels), b.id
     for r in REGIONS:
         assert region_bands(r)
+
+
+def test_a_band_says_the_one_kind_of_signal_its_plan_has(tmp_path) -> None:
+    only = {b.id: b.only for b in bands() if b.only}
+    wide = {k: "wide" for k in ("fm", "fm-americas", "fm-japan", "dab", "dvbt")}
+    narrow = {k: "narrow" for k in ("airband", "airband-25", "marine", "pmr446")}
+    assert only == {**wide, **narrow}
+    bad = tmp_path / "bands.toml"
+    bad.write_text(BANDS_PATH.read_text("utf-8").replace('only = "wide"', 'only = "medium"', 1))
+    with pytest.raises(ValueError, match="unknown only"):
+        bands(bad)
 
 
 def test_the_narrowest_band_names_the_channel() -> None:
@@ -149,9 +161,10 @@ def test_what_each_class_may_do() -> None:
     private = replace(station("c"), privacy="private")
     assert exportable(broadcast) and quotable(broadcast)
     assert not exportable(ham) and quotable(ham)
-    assert not exportable(private) and not quotable(private)
+    assert not exportable(private) and not quotable(private)  # its text isn't kept
     assert POLICIES["private"].text_days == 0 and not POLICIES["private"].audio
     assert POLICIES["utility"].needs_ack and not POLICIES["amateur"].needs_ack
+    assert not POLICIES["digital"].needs_ack  # noise: no decoder, nothing to confirm
     assert not exportable(replace(station("d"), privacy="made-up"))  # unknown: as private
 
 
@@ -210,10 +223,11 @@ def test_a_band_named_as_another_region_names_it_finds_this_regions(monkeypatch)
     assert region_band("pmr446", "2") is None and region_band("nonsense", "1") is None
     monkeypatch.setattr(bandplan, "system_country", lambda: "US")
     bandplan.default_region.cache_clear()
+    bandplan.assumed_country.cache_clear()
     assert band_range("airband", bandplan.AUTO)[0] < 118_000_000  # padded half a channel
     with pytest.raises(ScanError) as refused:
         band_range("pmr446", bandplan.AUTO)
     said = str(refused.value)
-    assert "ITU Region 2 (the Americas), from this computer's region setting (US)" in said
+    assert "ITU Region 2 (the Americas), from this Mac's region setting (US)" in said
     assert "region auto" not in said and "wavescribe radio bands" in said
     assert region_text("cept") == "the CEPT countries (Europe)"

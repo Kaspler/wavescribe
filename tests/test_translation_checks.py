@@ -257,6 +257,7 @@ def test_a_line_whose_translation_was_a_remark_keeps_its_words_and_says_why() ->
     ]
     # Counted with the lines left untranslated, and not as a machine that can't keep up.
     assert status["dropped"]["mt"] == 3 and status["load"]["state"] == "ok"
+    assert status["dropped_why"] == {"mt": {"declined": 1, "remark": 2}}  # none lost to load
 
 
 def test_an_alerts_translation_that_was_a_remark_is_left_out() -> None:

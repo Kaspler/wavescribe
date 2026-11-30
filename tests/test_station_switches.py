@@ -371,3 +371,51 @@ def test_a_translation_language_the_translator_lacks_is_named_and_the_station_ru
     finally:
         app.pipeline.stop()
         app.store.close()
+
+
+def registry_with_writer(tmp_path: Path) -> ModelRegistry:
+    """ "m" for speech; translators "llm" (writes, first) then "mt" (only translates), with only
+    "m" and "mt" downloaded."""
+    llm = dataclasses.replace(ENTRY, id="llm", capability="translate", backend="mlx-lm")
+    mt = dataclasses.replace(ENTRY, id="mt", capability="translate", backend="ctranslate2")
+    reg = ModelRegistry([ENTRY, llm, mt], {"vad": ["m"], "asr": ["m"], "translate": ["llm", "mt"]},
+                        models_dir=tmp_path / "models")  # fmt: skip
+    for mid in ("m", "mt"):
+        (tmp_path / "models" / mid).mkdir(parents=True)
+        (tmp_path / "models" / mid / "x").write_bytes(b"")
+    return reg
+
+
+def downloaded(app, model_id: str) -> None:
+    folder = app.registry.models_dir / model_id
+    folder.mkdir()
+    (folder / "x").write_bytes(b"")
+    app.models_changed(model_id)  # what a finished download from the page calls
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_the_model_that_writes_takes_over_once_downloaded_unless_another_was_chosen(
+    tmp_path: Path, pinned: bool
+) -> None:
+    """Summary and Ask offer the model that writes where they are off for want of it: once it
+    is downloaded, this run translates with it and they work, without a restart. A translator
+    chosen for the whole run (``--translator``) stays."""
+    from wavescribe.web.digest import unavailable
+
+    app = make_app(tmp_path, models=registry_with_writer)
+    try:
+        if pinned:
+            app.mt_model = "mt"
+        assert app.plan.mt[0].id == "mt"
+        assert app.hub.ask_unavailable() is not None and unavailable(app.hub) is not None
+        downloaded(app, "llm")
+        if pinned:
+            assert app.plan.mt[0].id == "mt" and app.hub.ask_unavailable() is not None
+        else:
+            assert app.plan.mt[0].id == "llm"
+            assert app.hub.ask_unavailable() is None and unavailable(app.hub) is None
+        app.models_changed("m")  # another download changes nothing about it
+        assert app.plan.mt[0].id == ("mt" if pinned else "llm")
+    finally:
+        app.pipeline.stop()
+        app.store.close()

@@ -367,7 +367,7 @@ def test_a_window_rising_with_no_channel_on_top_stays_deaf() -> None:
     assert c.overload["freq_hz"] is None and c.overload["on_channel"] is None
     assert c.overload["message"] == (
         "A very strong signal nearby overloaded Receiver A. Move the radio further away, or "
-        "lower the gain in Settings → Receivers."
+        "lower the gain in Radio → My setup, under the receiver's Details."
     )  # on the channels, so not said to be off them
 
     # A switching supply: lines every 50 kHz on a raised floor.

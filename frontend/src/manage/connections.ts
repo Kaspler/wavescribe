@@ -1,6 +1,7 @@
 // The kinds of connection the page sets up (outputs.py): a webhook, an ntfy topic, which is a
 // webhook whose headers carry each alert's title and priority, or one node of a LoRa mesh
 // (mesh.py). Plain functions, so they can be tested without a page.
+import type { Need } from "../lib/needs";
 
 export type Kind = "webhook" | "ntfy" | "mesh";
 
@@ -47,4 +48,17 @@ export function resultWord(d: { ok?: unknown; status?: unknown; attempts?: unkno
 /** The token as the Authorization header carries it, whether or not "Bearer" was pasted too. */
 export function bearer(token: string): string {
   return `Bearer ${token.trim().replace(/^bearer\s+/i, "")}`;
+}
+
+/** What a connection still needs before it can be saved, where it is asked (lib/needs.ts): an
+ * ntfy server and a topic, a mesh node's id, or the address a webhook goes to. */
+export function connectionNeeds(o: { ntfy: boolean; mesh: boolean; server: string; topic: string; node: string; url: string }): Need[] {
+  if (o.mesh) return nodeId(o.node) === null ? [{ id: "o-node", say: "Give the node's id: ! and 8 hexadecimal digits, as the Meshtastic app shows it." }] : [];
+  if (o.ntfy) {
+    return [
+      ...(o.server.trim() ? [] : [{ id: "o-server", say: "Give the server's address." }]),
+      ...(goodTopic(o.topic) ? [] : [{ id: "o-topic", say: "Give a topic for the phone to subscribe to." }]),
+    ];
+  }
+  return o.url.trim() ? [] : [{ id: "o-url", say: "Give the address to send to." }];
 }

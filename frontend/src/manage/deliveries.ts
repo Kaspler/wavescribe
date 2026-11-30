@@ -45,6 +45,21 @@ export function maxAge(hours: unknown): string | null {
   return `${+hours.toFixed(1)} h`;
 }
 
+/** The feed's event names in the page's words: a line, as Read calls it; a batch is only ever
+ * lines (alerts go one at a time, outputs.py). Any other name as the server sends it. */
+const EVENT_WORD: Record<string, [string, string]> = { alert: ["alert", "alerts"], utterance: ["line", "lines"], batch: ["lines", "lines"] };
+
+/** What a delivery was about, for the log: "alert 12", "line 12", "lines 7, 8", or "test alert"
+ * for the one the Test button sent (outputs.py marks it ``test``). */
+export function eventLabel(d: Fields): string {
+  const ev = typeof d.event === "string" ? d.event : "";
+  const [one, many] = EVENT_WORD[ev] ?? [ev, ev];
+  if (d.test === true) return `test ${one}`;
+  if (d.ref == null || d.ref === "") return one;
+  const refs = String(d.ref).split(",").map((r) => r.trim()).filter(Boolean);
+  return `${refs.length > 1 ? many : one} ${refs.join(", ")}`;
+}
+
 /** A delivery's key in the log: its row id in the store, else (in memory, under --no-store) the
  * output, time, event, what it was about and its delivery id, which together don't repeat. */
 export function deliveryKey(d: Fields): string {

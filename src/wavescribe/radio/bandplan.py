@@ -4,6 +4,7 @@ Wavescribe may do with what it hears there (its privacy class; docs/RADIO.md).""
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import tomllib
@@ -16,6 +17,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from wavescribe.config import Station
+
+log = logging.getLogger(__name__)
 
 BANDS_PATH = Path(__file__).with_name("bands.toml")
 PRIVACY = ("broadcast", "amateur", "utility", "private", "digital")
@@ -32,23 +35,30 @@ AUTO = "auto"
 class Policy:
     """What happens to what is heard on a channel of one privacy class."""
 
-    needs_ack: bool  # the operator confirms they may listen before a station is created
+    needs_ack: bool  # listening asks first, once per kind (radio/confirmations.py)
     text_days: float | None  # how long text is kept (None: the store's own retention; 0: never)
     audio: bool  # speech audio may be archived
     export: bool  # the text leaves the machine (feed, webhooks, remote followers)
-    quote_in_alerts: bool  # alerts carry the words heard, not just that something matched
+    # Its words may go to a model online (a job the person runs on an online service, or a
+    # model program on another computer that isn't theirs: outside/). Off for every kind but
+    # broadcast until the person turns it on and confirms that kind's ``send_out``.
+    online: bool = False
 
 
 # The defaults: conservative, because laws on radio that isn't broadcast differ by country. The
 # user can change every one but `needs_ack` ([radio.policy.<class>] in the stations file, or the
-# page's Settings → Storage and privacy), and is responsible for what the law where they are
-# allows (docs/RADIO.md).
+# page's What's kept); keeping more than the default, or letting a kind other than broadcast
+# leave this machine, waits for the person's confirmation (radio/confirmations.py), and what is
+# in effect is clamped to it. The person is responsible for what the law where they are allows
+# (docs/RADIO.md). Digital radio asks nothing to tune: no decoder exists, it gives noise.
 DEFAULT_POLICIES = {
     "broadcast": Policy(False, None, True, True, True),
-    "amateur": Policy(False, 7, False, False, True),
-    "utility": Policy(True, 3, False, False, True),
-    "private": Policy(True, 0, False, False, False),
-    "digital": Policy(True, 0, False, False, False),
+    "amateur": Policy(False, 7, False, False),
+    "utility": Policy(True, 3, False, False),
+    "private": Policy(True, 0, False, False),
+    # Digital radio gives no words (no decoder): its days are how long the frequency and time of
+    # each find are kept, by default as long as broadcast stations' words.
+    "digital": Policy(False, None, False, False),
 }
 POLICIES = dict(DEFAULT_POLICIES)  # in effect: the defaults with the user's changes over them
 # From the least strict to the most. A change of region alone never moves a station down this
@@ -57,9 +67,29 @@ STRICTNESS = ("broadcast", "amateur", "utility", "private", "digital")
 
 
 # Open radio: every kind but private and digital. What was caught of it without being kept as a
-# station is read in one feed (Read's "Caught on the air"). Private and digital radio never is,
-# whatever is kept of it: kept, its words are reached through search and Ask on this machine.
+# station is read in one feed (Read's "Caught on the air"), and private radio's too once its
+# words are kept (``caught_classes``); digital radio has no words to catch.
 OPEN_CLASSES = ("broadcast", "amateur", "utility")
+
+
+def where_days(cls: str) -> float | None:
+    """How long the frequency and time of each find of ``cls`` are kept (its marks, its
+    history, its finds), in days (0: not written; None: as long as the store keeps text): its
+    ``text_days``. For digital radio, which gives no words, that is all its days mean."""
+    return POLICIES.get(cls, POLICIES["private"]).text_days
+
+
+def words_days(cls: str) -> float | None:
+    """How long words heard on ``cls`` are kept (0: not at all; None: as long as the store keeps
+    text): its ``text_days``; digital radio none, a fact (no decoder gives it words)."""
+    return 0 if cls == "digital" else POLICIES.get(cls, POLICIES["private"]).text_days
+
+
+def caught_classes() -> tuple[str, ...]:
+    """The kinds whose catches Read's *Caught on the air* shows now: open radio, and private
+    radio while its words are kept (the person kept more of it: ``keep_more``)."""
+    keeps = POLICIES.get("private", DEFAULT_POLICIES["private"]).text_days != 0
+    return (*OPEN_CLASSES, "private") if keeps else OPEN_CLASSES
 
 
 def stricter(a: str, b: str) -> bool:
@@ -67,12 +97,16 @@ def stricter(a: str, b: str) -> bool:
     return STRICTNESS.index(a) > STRICTNESS.index(b)
 
 
-POLICY_KEYS = ("text_days", "audio", "export", "quote_in_alerts")
+POLICY_KEYS = ("text_days", "audio", "export", "online")
+# Read from an earlier version's files and left out, said once in the log: whether alerts carry
+# the words follows from whether the kind's text is kept (``quotable``), and whether they leave
+# with them from whether it may leave (``Exports.quotes``).
+RETIRED_KEYS = ("quote_in_alerts",)
 
 
 def check_policies(raw: object, where: str) -> dict[str, dict[str, object]]:
-    """``{class: {text_days, audio, export, quote_in_alerts}}`` as the user wrote it, checked.
-    ``text_days`` is a number of days (0: never kept) or "keep" (the store's own retention)."""
+    """``{class: {text_days, audio, export}}`` as the user wrote it, checked. ``text_days`` is a
+    number of days (0: never kept) or "keep" (the store's own retention)."""
     if not isinstance(raw, dict):
         raise ValueError(f"{where}: policy must be a table per class")
     out: dict[str, dict[str, object]] = {}
@@ -84,6 +118,10 @@ def check_policies(raw: object, where: str) -> dict[str, dict[str, object]]:
             )
         if not isinstance(changes, dict):
             raise ValueError(f"{where}.{cls}: expected a table")
+        retired = set(changes) & set(RETIRED_KEYS)
+        if retired:
+            _say_retired(where, retired)
+            changes = {k: v for k, v in changes.items() if k not in retired}
         bad = set(changes) - set(POLICY_KEYS)
         if bad:
             raise ValueError(
@@ -111,6 +149,8 @@ def apply_policies(*layers: dict[str, dict[str, object]] | None) -> None:
     for layer in layers:
         for cls, changes in (layer or {}).items():
             for k, v in changes.items():
+                if k in RETIRED_KEYS:  # an earlier version's, no longer used
+                    continue
                 merged[cls][k] = None if (k == "text_days" and v == "keep") else v
     POLICIES.clear()
     POLICIES.update({cls: Policy(**d) for cls, d in merged.items()})  # type: ignore[arg-type]
@@ -136,8 +176,27 @@ def exportable(station: object) -> bool:
 
 
 def quotable(station: object) -> bool:
+    """Whether an alert heard on ``station`` carries the words heard, here too: where its
+    kind's text is kept at all. An alert is kept, and its words with it, so private radio's
+    alerts (nothing kept by default) say only that a rule matched, until the person keeps its
+    text, which asks first (radio/confirmations.py)."""
     p = policy_of(station)
-    return p is None or p.quote_in_alerts
+    return p is None or words_days(class_of(station)) != 0
+
+
+_RETIRED_SAID: set[str] = set()
+
+
+def _say_retired(where: str, keys: set[str]) -> None:
+    if where in _RETIRED_SAID:
+        return
+    _RETIRED_SAID.add(where)
+    log.info(
+        "%s: %s is no longer used and is left out (alerts carry the words where the kind "
+        "may leave this machine)",
+        where,
+        ", ".join(sorted(keys)),
+    )
 
 
 def loggable(station: object) -> bool:
@@ -151,6 +210,13 @@ UNQUOTED = "(words not quoted for this kind of radio)"
 
 def logged_text(station: object, text: str, limit: int = 120) -> str:
     return text[:limit] if loggable(station) else UNQUOTED
+
+
+def logged_where(privacy: str, **fields: object) -> dict[str, object]:
+    """Fields for the log that say where something is heard (a frequency): none for a class
+    that keeps no text, private radio by default, since the log outlives what the class keeps
+    and a frequency of it is no less telling than its words."""
+    return fields if POLICIES.get(privacy, POLICIES["private"]).text_days != 0 else {}
 
 
 def redact_alert(alert: dict) -> dict:
@@ -168,14 +234,57 @@ def mhz_text(mhz: float) -> str:
 
 def outcomes_only(alert: dict) -> dict:
     """An alert's actions as they may leave: whether each worked, not how it failed (the error
-    text can hold a local path)."""
+    text can hold a local path). Who showed its notification (``shown_by``) stays here, as who
+    shows them (``notifier``) does."""
     actions = alert.get("actions")
     if not actions:
         return alert
-    return {**alert, "actions": {a: "ok" if o == "ok" else "failed" for a, o in actions.items()}}
+    return {**alert, "actions": {a: "ok" if o == "ok" else "failed"
+                                 for a, o in actions.items() if a != "shown_by"}}  # fmt: skip
 
 
-TUNER_RANGE_HZ = (24_000_000, 1_766_000_000)  # what an RTL-SDR's R820T/R828D tuner reaches
+@dataclass(frozen=True)
+class Tuner:
+    """The tuner chip beside a dongle's RTL2832U, as librtlsdr names it when it opens the
+    dongle ("Found Elonics E4000 tuner"): the ranges it tunes, lowest first (the E4000 has a
+    gap), and the gains it can be set to, in dB, as ``rtl_test`` lists them ("Supported gain
+    values"); those of 0 dB and below are left out, since a receiver's gain is above 0 (0 is
+    automatic gain to the rtl tools, and Wavescribe uses none)."""
+
+    name: str
+    ranges: tuple[tuple[int, int], ...]
+    gains_db: tuple[float, ...]
+
+    def tunes(self, hz: float) -> bool:
+        return any(lo <= hz <= hi for lo, hi in self.ranges)
+
+    @property
+    def span(self) -> tuple[int, int]:
+        """From the lowest frequency it tunes to the highest, gaps and all."""
+        return self.ranges[0][0], self.ranges[-1][1]
+
+
+def _tuner(name: str, ranges_mhz: tuple[tuple[float, float], ...], tenths: str) -> Tuner:
+    gains = tuple(int(g) / 10 for g in tenths.split() if int(g) > 0)
+    return Tuner(name, tuple((round(lo * 1e6), round(hi * 1e6)) for lo, hi in ranges_mhz), gains)
+
+
+_R82XX_GAINS = ("0 9 14 27 37 77 87 125 144 157 166 197 207 229 254 280 297 328 338 364 372 386 "
+                "402 421 434 439 445 480 496")  # fmt: skip
+# Every tuner librtlsdr recognises that Wavescribe knows the reach of. Another (the FC2580) is
+# taken to be an R820T, as a receiver is until it has been opened once (sources/sdr.py).
+TUNERS: dict[str, Tuner] = {t.name: t for t in (
+    _tuner("R828D", ((24, 1766),), _R82XX_GAINS),
+    _tuner("R820T", ((24, 1766),), _R82XX_GAINS),
+    _tuner("R820T2", ((24, 1766),), _R82XX_GAINS),
+    _tuner("E4000", ((52, 1100), (1250, 2200)),
+           "-10 15 40 65 90 115 140 165 190 215 240 290 340 420"),
+    _tuner("FC0012", ((22, 948),), "-99 -40 71 179 192"),
+    _tuner("FC0013", ((22, 1100),),
+           "-99 -73 -65 -63 -60 -58 -54 58 61 63 65 67 68 70 71 179 181 182 184 186 188 191 197"),
+)}  # fmt: skip
+R82XX = TUNERS["R820T"]  # what a receiver is taken to have while its tuner isn't known
+TUNER_RANGE_HZ = R82XX.ranges[0]  # what an RTL-SDR's R820T/R828D tuner reaches
 
 
 @dataclass(frozen=True)
@@ -190,6 +299,12 @@ class Exports:
 
     stations: frozenset[str]
     classes: frozenset[str]
+    # Kinds whose alerts stay here, words or not, until the person confirms they may pass
+    # them on (radio/confirmations.py): an alert says that a message was received.
+    silent: frozenset[str] = frozenset()
+    # The configured stations of those kinds: an alert heard on one of them and on broadcast
+    # too leaves without naming them.
+    hidden: frozenset[str] = frozenset()
 
     def heard(self, station_id: str, privacy: str | None) -> bool:
         """Whether words heard on ``station_id`` under class ``privacy`` may leave. None is a
@@ -207,17 +322,71 @@ class Exports:
         classes = alert.get("privacy") or ()
         return all(s in self.stations for s in stations) and all(c in self.classes for c in classes)
 
-    def alert(self, alert: dict) -> dict:
-        """An alert as it may leave: whole when ``quotes`` allows it, otherwise without its
-        words. Either way an action that failed says only that it failed."""
+    def stays(self, alert: dict) -> bool:
+        """Whether an alert stays on this machine altogether: heard only on kinds whose alerts
+        don't leave until confirmed (``silent``). Heard on broadcast too, it leaves, without
+        words (``quotes``)."""
+        classes = alert.get("privacy") or ()
+        return bool(classes) and all(c in self.silent for c in classes)
+
+    def alert(self, alert: dict) -> dict | None:
+        """An alert as it may leave: None when it stays here (``stays``), whole when
+        ``quotes`` allows it, otherwise without its words. Heard on a kind that stays here
+        and on broadcast too, it leaves as heard on broadcast: without words, and without the
+        stations and the kinds that stay here, so nothing says they heard it. Either way an
+        action that failed says only that it failed."""
+        if self.stays(alert):
+            return None
         alert = outcomes_only(alert)
+        classes = list(alert.get("privacy") or ())
+        if any(c in self.silent for c in classes):
+            return {**redact_alert(alert),
+                    "privacy": [c for c in classes if c not in self.silent],
+                    "stations": [s for s in alert.get("stations") or ()
+                                 if s not in self.hidden]}  # fmt: skip
         return alert if self.quotes(alert) else redact_alert(alert)
 
 
 def exports(stations: Iterable[Station]) -> Exports:
-    """What may leave this machine, with these stations configured and the policies in effect."""
+    """What may leave this machine, with these stations configured and the policies in effect
+    (clamped to what the person confirmed: radio/confirmations.py)."""
+    from wavescribe.radio.confirmations import NOT_PUBLIC, confirmed
+
+    stations = list(stations)
     classes = frozenset(cls for cls, policy in POLICIES.items() if policy.export)
-    return Exports(frozenset(s.id for s in stations if exportable(s)), classes)
+    silent = frozenset(c for c in NOT_PUBLIC if not confirmed(c, "send_out"))
+    hidden = frozenset(s.id for s in stations if s.privacy in silent)
+    return Exports(frozenset(s.id for s in stations if exportable(s)), classes, silent, hidden)
+
+
+def _online(cls: str, policy: Policy) -> bool:
+    """Whether ``cls`` radio may go to a model online: its ``online`` switch (off by default for
+    every kind but broadcast) and, as for every way out of this Mac, the kind's ``send_out``
+    confirmation (radio/confirmations.py; asked here too, not only through ``clamp``)."""
+    from wavescribe.radio.confirmations import confirmed
+
+    return policy.online and confirmed(cls, "send_out")
+
+
+def may_go_online(station: object) -> bool:
+    """Whether what ``station`` says may go to a model online (``Policy.online``)."""
+    p = policy_of(station)
+    return p is None or _online(class_of(station), p)
+
+
+def online_exports(stations: Iterable[Station]) -> Exports:
+    """What may go to a model online, with these stations configured and the policies in
+    effect: broadcast stations, and others only where the person allowed their kind and
+    confirmed they may pass it on (``send_out``)."""
+    classes = frozenset(cls for cls, policy in POLICIES.items() if _online(cls, policy))
+    return Exports(frozenset(s.id for s in stations if may_go_online(s)), classes)
+
+
+def narrower(a: Exports | None, b: Exports | None) -> Exports | None:
+    """What both let through (None lets everything through)."""
+    if a is None or b is None:
+        return b if a is None else a
+    return Exports(a.stations & b.stations, a.classes & b.classes)
 
 
 @dataclass(frozen=True)
@@ -234,6 +403,7 @@ class Band:
     channels: tuple[int, ...] = ()
     region_modes: tuple[tuple[str, str], ...] = ()  # (region, mode) where it isn't `mode`
     group: str = "other"  # where a person finds it when choosing where to look around
+    only: str | None = None  # "wide" or "narrow": the one kind of signal its plan has
 
     @property
     def width_hz(self) -> int:
@@ -312,12 +482,14 @@ def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
         for r, m in modes.items():
             if r not in REGIONS or m not in MODES:
                 raise ValueError(f"{path}: band {b['id']}: region_mode {r} = {m!r}")
+        if b.get("only") not in (None, "wide", "narrow"):
+            raise ValueError(f"{path}: band {b['id']}: unknown only {b.get('only')!r}")
         out.append(Band(
             id=b["id"], name=b["name"], start_hz=_mhz(b["start"]), stop_hz=_mhz(b["stop"]),
             privacy=b["privacy"], regions=tuple(b.get("regions", ())), mode=b.get("mode"),
             step_hz=step * 1e3 if step else None, channel_hz=width * 1e3 if width else None,
             channels=tuple(_mhz(c) for c in b.get("channels", ())),
-            region_modes=tuple(modes.items()), group=b["group"],
+            region_modes=tuple(modes.items()), group=b["group"], only=b.get("only"),
         ))  # fmt: skip
     return tuple(out)
 
@@ -370,13 +542,11 @@ REGION_NAMES = {
 
 
 def region_text(region: str) -> str:
-    """A region as a person reads it; with none chosen, the one this computer's region setting
-    gives and that it was not chosen."""
+    """A region as a person reads it; with none chosen, the one this Mac's settings give and
+    which of them gave it."""
     if region != AUTO:
         return REGION_NAMES.get(region, f"region {region}")
-    country = system_country()
-    whence = f"this computer's region setting ({country})" if country else "no region setting"
-    return f"{REGION_NAMES[default_region()]}, from {whence}"
+    return f"{REGION_NAMES[default_region()]}, {assumed_words()}"
 
 
 UNLISTED_CHANNEL_HZ = 25_000  # a channel where no plan says: as wide as narrowband FM gets
@@ -660,6 +830,31 @@ def region_for_country(country: str | None) -> str:
     return "1"
 
 
+ZONE_TAB = Path("/usr/share/zoneinfo/zone.tab")
+LOCALTIME = Path("/etc/localtime")
+
+
+def zone_country() -> str | None:
+    """The country of this Mac's time zone, from the time zone database on disk (``zone.tab``,
+    one country per zone): ``TZ`` when set, else what ``/etc/localtime`` points at. A zone
+    ``zone.tab`` doesn't list (an old link name, ``UTC``) gives none rather than a guess."""
+    name = os.environ.get("TZ", "").lstrip(":")
+    if not name:
+        try:
+            name = os.readlink(LOCALTIME)
+        except OSError:
+            return None
+    name = name.split("zoneinfo/", 1)[-1]
+    try:
+        for line in ZONE_TAB.read_text(encoding="utf-8").splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3 and not line.startswith("#") and parts[2] == name:
+                return parts[0]
+    except OSError:
+        return None
+    return None
+
+
 def system_country() -> str | None:
     """The country part of the machine's locale (macOS's AppleLocale, else $LANG)."""
     try:
@@ -673,6 +868,37 @@ def system_country() -> str | None:
     return part[1] if len(part) > 1 and len(part[1]) == 2 else None
 
 
+# Where a country is assumed when none is chosen, in this order: the time zone says where the
+# Mac is; the region setting says how its person writes dates and money, and stays after a move.
+COUNTRY_FROM = {"zone": "this Mac's time zone", "locale": "this Mac's region setting"}
+
+
+def assumed_countries() -> list[tuple[str, str]]:
+    """The countries this Mac's settings suggest, each with the setting it came from
+    (``COUNTRY_FROM``), time zone first: one when they agree, none when neither names one.
+    Read afresh each time; nothing is sent anywhere."""
+    found: list[tuple[str, str]] = []
+    for source, read in (("zone", zone_country), ("locale", system_country)):
+        code = (read() or "").upper()
+        if len(code) == 2 and code.isalpha() and code not in (c for c, _ in found):
+            found.append((code, source))
+    return found
+
+
+@cache
+def assumed_country() -> tuple[str | None, str]:
+    """The country assumed while none is chosen, and its source: ``zone``, ``locale``, or
+    ``none`` when neither setting names one. Read once a run, as the band plan it gives is."""
+    found = assumed_countries()
+    return found[0] if found else (None, "none")
+
+
+def assumed_words() -> str:
+    """Where the assumed country comes from, as a person reads it after a region's name."""
+    country, source = assumed_country()
+    return f"from {COUNTRY_FROM[source]} ({country})" if country else "with no country known"
+
+
 @cache
 def default_region() -> str:
-    return region_for_country(system_country())
+    return region_for_country(assumed_country()[0])

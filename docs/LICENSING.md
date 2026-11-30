@@ -11,17 +11,23 @@ A clone of the repository holds Wavescribe's own work under Apache-2.0: the sour
 documentation, the configuration examples in `config/`, the model registry
 (`src/wavescribe/models.toml`: ids, sources, pinned revisions and licences, no weights), the
 radio band plans (`src/wavescribe/radio/bands.toml`) and the other data files
-(`src/wavescribe/asr/junk.toml`, `src/wavescribe/translate/remarks.toml`). The example station
+(`src/wavescribe/asr/junk.toml`, `src/wavescribe/translate/remarks.toml`). The alert sounds
+(`src/wavescribe/alerts/sounds/`: four WAV files and a CAF copy of each, holding the same
+samples) were written for this project and synthesised from formulas by
+`scripts/make_alert_sounds.py`: sines, a small noise generator and simple filters, with no
+samples, recordings or model output. They are Apache-2.0 with the rest. The example station
 files name public internet stations and their stream addresses; the streams belong to their
 broadcasters. The Wavescribe name and logo are covered under [Logo and icons](#logo-and-icons).
 
-The only third-party code in the repository is in the built page, `src/wavescribe/web/dist/`:
+The only third-party code and fonts in the repository are in the built page, `src/wavescribe/web/dist/`,
+and, for the fonts, in its sources (`frontend/src/styles/fonts/`):
 
 | Third-party part | Licence | What is included for it |
 |---|---|---|
 | React (`react`, `react-dom`, `scheduler`) | MIT | Each package's copyright and licence text in [`dist/licenses.txt`](../src/wavescribe/web/dist/licenses.txt) |
 | Lucide icons (`lucide-react`; only the icons the page uses) | ISC; the icons derived from Feather: MIT | Both licence texts and the list of Feather-derived icons, in `licenses.txt` |
 | Vite's module-preload helper (a few lines Vite writes into the bundle) | MIT | Vite's licence text, in `licenses.txt` |
+| IBM Plex Sans 2.0.0 and IBM Plex Mono 2.5.0 (IBM's split woff2 files, unmodified; only the weights and scripts the page uses) | OFL-1.1, Reserved Font Name "Plex" | IBM's licence file beside the fonts (`frontend/src/styles/fonts/IBM-Plex-LICENSE.txt`) and in `licenses.txt` |
 
 `frontend/scripts/notices.mjs` writes `licenses.txt` from the packages' own licence files at
 every build, and the page links it ("Licences of the page's parts").
@@ -74,7 +80,7 @@ cover. Wavescribe never redistributes weights: each user downloads them from the
 
 - **Every entry has:** id, upstream URL, **pinned revision SHA** (a sha256 for a direct
   download), SPDX id or `LicenseRef-*`, licence URL, tier, attribution text, gated yes/no,
-  languages, data notes.
+  languages, data notes, and for the page a name and a plain summary of what it does.
 - An entry needs a licence that fits one of the tiers above; anything else is bring-your-own.
   The commit checks block a new or re-pinned model unless this file changes in the same commit.
 - **Conversions inherit the upstream licence** (mlx-community, GGUF, Core ML). Don't trust a
@@ -83,7 +89,7 @@ cover. Wavescribe never redistributes weights: each user downloads them from the
 
 ### Online model catalogue
 
-The page (Settings → Languages and models) can search Hugging Face for MLX models to add
+The page (Settings → Languages) can search Hugging Face for MLX models to add
 (`catalog/models.py`). Searching takes a click on the machine itself; LAN viewers can't trigger
 it. It sends anonymous GETs to the public API, with no token and a generic User-Agent. The rules
 match the registry's:
@@ -118,9 +124,9 @@ match the registry's:
   External programs are listed in this file.
 - `wavescribe models fetch` writes `data/THIRD_PARTY_MODELS.md`, the attribution, licence and
   source of every installed model, and `wavescribe models credits` prints it.
-- Settings → Languages and models shows every model's licence (linked to its text), tier,
-  caveats and attribution, and asks for an opt-in or restricted licence to be accepted before a
-  download.
+- Settings → Languages shows every model's licence (linked to its text), tier and
+  attribution under the model's Details, and its caveats on the row. An opt-in or restricted
+  licence is named on the row itself, beside the button, and accepted before a download.
 - While a restricted model is in use, `listen` and `serve` print "⚠ non-commercial models
   active" and the page's Settings say "Non-commercial use only" with its name.
 - The page links the notices of the packages it bundles ("Licences of the page's parts").
@@ -159,7 +165,7 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 
 | Package | What it is | Licence | How Wavescribe uses it |
 |---|---|---|---|
-| CPython 3.12 (python-build-standalone) | The Python interpreter | Python-2.0, with the licences of the libraries it includes (OpenSSL: Apache-2.0; SQLite: public domain) | Runs Wavescribe; installed by uv |
+| CPython 3.12 (python-build-standalone) | The Python interpreter | Python-2.0, with the licences of the libraries it includes (OpenSSL: Apache-2.0; SQLite: public domain) | Runs Wavescribe; installed by uv. The Mac app build (`macos/scripts/build-python.sh`) downloads the release pinned in `macos/pins.sh` and keeps its licence texts |
 | SQLite (+ FTS5, Python's `sqlite3`) | Embedded database | Public domain (SPDX `blessing`) | Imported, as part of Python: the store. The trigram tokenizer needs SQLite ≥ 3.34 (`remove_diacritics` ≥ 3.45) |
 | numpy | Arrays and maths | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Imported |
 | scipy | Scientific computing | BSD-3-Clause; the macOS wheel also contains the GCC runtime libraries (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later), which only `scipy.odr` loads | Imported: `scipy.signal` (the SDR demodulators' filters and resampling) and `scipy.ndimage`. `scipy.odr` is never loaded (`tests/test_in_process_licences.py`) |
@@ -213,10 +219,15 @@ external GPL tools: each is optional and detected at runtime.
 |---|---|---|---|
 | ffmpeg, ffprobe (Homebrew `ffmpeg`) | Audio and video converter | GPL-3.0-or-later (Homebrew builds it with `--enable-gpl --enable-version3`) | Run as a separate program: decodes internet streams (`sources/stream.py`), writes and cuts the speech archive (`store.py`), checks a pasted stream address (`catalog/stations.py`). Without it, internet stations, the speech archive and replay don't work |
 | libopus (inside ffmpeg) | Opus audio codec | BSD-3-Clause | Encodes the speech archive, inside the ffmpeg process |
+| ffmpeg, ffprobe built from FFmpeg's release source (`macos/scripts/build-ffmpeg.sh`, version pinned in `macos/pins.sh`) | Audio and video converter | LGPL-2.1-or-later: configured without `--enable-gpl` and `--enable-nonfree`, with only the protocols, formats and codecs listed in the script | The Mac app build's ffmpeg, for the same uses as the Homebrew one. The build keeps FFmpeg's licence texts, its exact configuration and the source archives it was built from. It links only macOS's own libraries |
+| libopus built from Xiph's release source (inside that ffmpeg) | Opus audio codec | BSD-3-Clause | Linked statically into the Mac app build's ffmpeg; its licence text is kept with FFmpeg's |
 | `rtl_sdr`, `rtl_power`, `rtl_test` (Homebrew `librtlsdr`, Osmocom rtl-sdr) | RTL-SDR driver library and its tools | GPL-2.0-or-later | Run as separate programs: `rtl_sdr` streams samples to the demodulators over a pipe, `rtl_power` sweeps bands for scans (`radio/scan.py`, read as CSV), `rtl_test` lists the dongles. The library itself is never loaded by Wavescribe. Without it, radio receivers don't work |
+| `rtl_sdr`, `rtl_power`, `rtl_test` built from librtlsdr's release source (`macos/scripts/build-rtlsdr.sh`, version pinned in `macos/pins.sh`) | RTL-SDR driver library and its tools | GPL-2.0-or-later | The Mac app build's receiver tools, in `Contents/Helpers` as separate programs, for the same uses as the Homebrew ones; the library beside them is loaded only by these programs, never by Wavescribe. The build keeps the licence text and the source archive |
+| libusb built from its release source (beside those tools) | USB access library | LGPL-2.1-or-later | A shared library in `Contents/Helpers`, loaded only by the receiver tools and replaceable with your own build (`macos/README.md`). The build keeps its licence text and source archive |
 | `meshtastic` (the Meshtastic® Python command-line program, installed by the user, e.g. `pipx install "meshtastic[cli]"`) | Command-line client for Meshtastic LoRa mesh nodes | GPL-3.0 | Run as a separate program, only for a mesh output (`mesh.py`): `meshtastic [--port … \| --host …] --dest !<node> --sendtext <message> --ack` sends one direct message to one node and waits for its acknowledgement. Never imported; Wavescribe doesn't ship, bundle or install it. Without it, a mesh output reports "not sent" |
 | macOS `say` | macOS text to speech | Apple's macOS Software License Agreement (section 2F in macOS Tahoe's covers the system voices) | Run as a separate program: spoken alerts on the Mac's own speakers. The voices are for local personal playback only |
-| macOS tools: `osascript`, `ioreg`, `sysctl`, `system_profiler`, `pmset`, `vm_stat`, `defaults`, `launchctl`, `lsof`, `ps` | Part of macOS | Apple's macOS Software License Agreement | Run as separate programs: notifications, USB devices and battery, memory, the locale, the background service, `wavescribe doctor` |
+| macOS tools: `osascript`, `afplay`, `ioreg`, `sysctl`, `system_profiler`, `pmset`, `vm_stat`, `defaults`, `launchctl`, `lsof`, `ps`, `security` | Part of macOS | Apple's macOS Software License Agreement | Run as separate programs: notifications and their sound, USB devices and battery, memory, the locale, the background service, `wavescribe doctor`, and the Keychain for a key the user enters for an outside model (`outside/keys.py`) |
+| Model programs the user runs (Ollama, LM Studio, the llama.cpp server, oMLX, mlx-audio, Jan, Osaurus, others) | Programs that serve models over HTTP | Each its own | Only when the user sets the assistant to run in one (`outside/`): Wavescribe sends it HTTP requests in the common chat format and lists its models through its API. It doesn't ship, install, start or manage any of them, or the models in them |
 
 Meshtastic® is a registered trademark of Meshtastic LLC.
 
@@ -226,6 +237,9 @@ Meshtastic® is a registered trademark of Meshtastic LLC.
 |---|---|---|---|
 | uv | Python installer and project manager | Apache-2.0 OR MIT | Installed by the user; installs Python and the Python packages |
 | Homebrew | macOS package manager | BSD-2-Clause | Installed by the user; installs ffmpeg, librtlsdr, uv and Node.js |
+| Xcode command-line tools (clang, make, strip, otool, codesign) | Apple's compilers and developer tools | Xcode and Apple SDKs Agreement; clang: Apache-2.0 WITH LLVM-exception | Compile FFmpeg and libopus, and check and sign the Mac app build; not shipped |
+| zstd | Compression tool | BSD-3-Clause OR GPL-2.0-only | Unpacks the full Python archive for its licence texts in the Mac app build; not shipped |
+| pkgconf (or pkg-config) | Finds installed libraries for a build | pkgconf: ISC; pkg-config: GPL-2.0-or-later | Run by FFmpeg's `configure` in the Mac app build to find libopus; not shipped |
 | Node.js, npm | JavaScript runtime and package manager | Node.js: MIT; npm: Artistic-2.0 | Build the page only; running Wavescribe doesn't need them |
 | GitHub Actions: `actions/checkout`, `actions/setup-node`, `astral-sh/setup-uv` | CI steps | MIT | Run the checks on GitHub |
 
@@ -249,6 +263,18 @@ what the bundle contains ships; the build tools run on the developer's machine.
 `scripts/commit_checks.py` checks every new package in `frontend/package-lock.json`: tier-A
 licences pass, anything else needs a row here first.
 
+### Fonts
+
+| Font | Source | Licence | How Wavescribe uses it | Ships |
+|---|---|---|---|---|
+| IBM Plex Sans 2.0.0 (Regular, Medium, SemiBold, Bold: Latin 1–3, Cyrillic, Greek, Pi) | IBM's npm package `@ibm/plex-sans`, `fonts/split/woff2/` | OFL-1.1, Reserved Font Name "Plex" | The page's typeface, bundled in the built page | Yes, unmodified, with IBM's licence text |
+| IBM Plex Mono 2.5.0 (Regular, SemiBold: Latin 1–3, Cyrillic) | IBM's npm package `@ibm/plex-mono`, `fonts/split/woff2/` | OFL-1.1, Reserved Font Name "Plex" | Figures, codes and addresses on the page | Yes, unmodified, with IBM's licence text |
+
+The files are IBM's own per-script splits, copied byte for byte. They aren't subset, renamed or
+converted here, since the licence counts any of that as modifying and a modified font can't keep
+the reserved name. The packages aren't npm dependencies: the files are committed, so the build
+stays offline. `frontend/scripts/notices.mjs` adds IBM's licence text to `licenses.txt`.
+
 ## Logo and icons
 
 The logo, the wordmark and the page's icons (`assets/`, `frontend/public/`, copied into
@@ -257,6 +283,10 @@ made from synthetic test broadcasts, and the social preview). The wordmark and t
 outlines drawn from the Inter typeface (OFL-1.1); no font file is included. As the README's
 License section says, Wavescribe's licence covers the code and documentation, not the
 Wavescribe name or logo.
+
+The antenna and receiver pictures (`frontend/src/radio/antennas/`, inlined into the built page) are
+Wavescribe's own work under Apache-2.0: drawn for this project, with AI-assisted reference for
+the scale figures.
 
 ## Radio data
 
@@ -279,6 +309,10 @@ Wavescribe name or logo.
 
 The registry's models (`src/wavescribe/models.toml`). The page shows the default tier as
 "permissive".
+
+A model the user runs in their own model program, or on an online service, is outside the
+registry: Wavescribe doesn't list, download, convert or test it, and its terms are between the
+user and whoever provides it (docs/MODELS.md, "Run a job somewhere else").
 
 | Model | Used for | Licence | Tier the app shows | Languages |
 |---|---|---|---|---|

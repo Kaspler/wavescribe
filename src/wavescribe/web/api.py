@@ -17,13 +17,19 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from wavescribe import admin, refusal
-from wavescribe.admin import AdminError
+from wavescribe import admin, refusal, setup, terms
+from wavescribe.admin import AdminError, UnknownReceiver
 from wavescribe.app import ChangeError, NotFound
 from wavescribe.config import ConfigError
-from wavescribe.radio import stills
+from wavescribe.guide_videos import VideoError
+from wavescribe.radio import achievements, stills
+from wavescribe.radio import roles as receiver_roles
+from wavescribe.radio.roles import RoleError
 from wavescribe.radio.service import RadioError
+from wavescribe.ready import mac_app
 from wavescribe.registry import ModelError
+from wavescribe.setup import SetupError
+from wavescribe.terms import TermsError, TermsNeeded
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -51,15 +57,36 @@ def dispatch(app: App, method: str, path: str, query: dict[str, str], body: Any)
             continue
         try:
             return 200, fn(app, found, query, body)
-        except NotFound as e:
+        except (NotFound, UnknownReceiver) as e:
             return 404, {"error": str(e), **refusal.fields(e)}
+        except TermsNeeded as e:  # the terms of use first (terms.py)
+            return 409, {"error": str(e), "code": "terms"}
+        except TermsError as e:
+            status = 409 if e.code == "terms_changed" else 400
+            return status, {"error": str(e), "code": e.code, **e.extra}
         except RadioError as e:  # carries what the page needs to ask (acknowledge, retune)
-            return 400, {"error": str(e), "code": e.code, **e.extra}
-        except (ChangeError, AdminError, ConfigError, ModelError) as e:
-            return 400, {"error": str(e), **refusal.fields(e)}
+            # A receiver a scan or the tuner has; something that waits for the person's
+            # confirmation, or one the stations file gives (radio/confirmations.py); a plan the
+            # receivers changed under.
+            status = (409 if e.code in ("held", "unconfirmed", "in_file", "changed")
+                      else 404 if e.code == "not_found" else 400)  # fmt: skip
+            return status, {"error": str(e), "code": e.code, **e.extra}
+        except RoleError as e:
+            return (404 if e.code == "unknown_receiver" else 400), {"error": str(e), "code": e.code}
+        except (ChangeError, AdminError, ConfigError, ModelError, SetupError, VideoError) as e:
+            status = 409 if getattr(e, "code", None) == "terms" else 400  # as TermsNeeded
+            return status, {"error": str(e), **refusal.fields(e)}
+        except refusal.Refusal as e:  # any other: its sentence, and its code for the page's words
+            status = 409 if e.code in ("terms", "unconfirmed") else 400
+            return status, {"error": str(e), **refusal.fields(e)}
         except (KeyError, TypeError, ValueError, AttributeError) as e:  # a field of the wrong type
             return 400, {"error": f"bad request: {e}"}
     return (405 if matched_path else 404), {"error": "no such endpoint"}
+
+
+def _opens_a_receiver() -> None:
+    """A route that opens a receiver waits for the terms of use (terms.py)."""
+    terms.check("receiver")
 
 
 def _body(body: Any) -> dict[str, Any]:
@@ -80,7 +107,7 @@ def _status(app: App, m, q, b) -> Any:
 def _node(app: App, m, q, b) -> Any:
     return {**app.node(), "settings": app.settings.get("node") or {},
             "lan": app.host not in ("127.0.0.1", "::1", "localhost"), "port": app.port,
-            "tokens_required": app.tokens_required()}  # fmt: skip
+            "tokens_required": app.tokens_required(), "mac_app": mac_app()}  # fmt: skip
 
 
 @route("POST", "/node")
@@ -102,6 +129,167 @@ def _stations(app: App, m, q, b) -> Any:
     return {"stations": app.stations_view(), "errors": app.config_errors,
             "devices": [d.id for d in app.config.devices],
             "defaults": app.defaults_view()}  # fmt: skip
+
+
+@route("GET", "/home-language")
+def _home_language(app: App, m, q, b) -> Any:
+    """The home's languages: ``state`` (``unset``, ``none``: the original words only, or
+    ``set``), ``translate_to`` and ``source`` (``page``, ``file`` or null)."""
+    return app.home_language_view()
+
+
+@route("POST", "/home-language")
+def _set_home_language(app: App, m, q, b) -> Any:
+    """``{"translate_to": ["fr"]}`` chooses them, ``[]`` the original words only; 400
+    ``bad_language`` (field ``translate_to``) for what isn't a list of BCP-47 tags."""
+    return app.set_home_language(dict(_body(b)))
+
+
+# -- the first run (setup.py) ----------------------------------------------------------------
+
+
+@route("GET", "/setup")
+def _setup(app: App, m, q, b) -> Any:
+    """The journey: ``steps`` (``id``, ``shown``, ``state``), ``next``, ``goals`` (each with
+    ``chosen``), ``country``, ``spoken``, ``first_screen``, ``finished`` and ``in_use``."""
+    return setup.journey(app)
+
+
+@route("POST", "/setup/steps/(?P<id>[a-z_]+)")
+def _setup_step(app: App, m, q, b) -> Any:
+    """``{"state": "done" | "skipped" | null}``; 400 ``unknown_step`` or ``bad_state``."""
+    return setup.set_step(app, m["id"], _body(b).get("state"))
+
+
+@route("POST", "/setup/skip")
+def _setup_skip(app: App, m, q, b) -> Any:
+    """Skip every step not done: nothing else changes."""
+    return setup.skip_all(app)
+
+
+@route("POST", "/setup/restart")
+def _setup_restart(app: App, m, q, b) -> Any:
+    """Every step to do again; the choices stay."""
+    return setup.restart(app)
+
+
+@route("POST", "/setup/goals")
+def _setup_goals(app: App, m, q, b) -> Any:
+    """``{"goals": ["fm_radio", …]}``, [] for none; 400 ``bad_goals`` or ``unknown_goal``."""
+    return setup.set_goals(app, _body(b).get("goals"))
+
+
+@route("GET", "/setup/terms")
+def _setup_terms(app: App, m, q, b) -> Any:
+    """The terms of use: ``heading``, ``summary`` (the three lines above the text), ``question``,
+    ``markdown``, ``sections``, ``version``, ``sha256``, and ``accepted``, ``changed``,
+    ``accepted_at``, ``via``, ``accepted_previous``, ``required``, ``gates``."""
+    return terms.view(app.settings)
+
+
+@route("POST", "/setup/terms/accept")
+def _setup_accept_terms(app: App, m, q, b) -> Any:
+    """``{"version", "sha256"}`` of the text shown: the person's explicit acceptance, logged.
+    409 ``terms_changed`` when it isn't the text here now (with its version and sha256)."""
+    b = _body(b)
+    via = b.get("via") if b.get("via") in ("page", "cli") else "api"
+    return app.accept_terms(b.get("version"), b.get("sha256"), via=via)
+
+
+@route("GET", "/setup/where")
+def _setup_where(app: App, m, q, b) -> Any:
+    """The country chosen, a suggestion from this Mac's settings, the countries by name
+    (``lang``: the language of the names), the region and its bands, and the notes (none)."""
+    return setup.where_view(app, q.get("lang"))
+
+
+@route("POST", "/setup/where")
+def _setup_set_where(app: App, m, q, b) -> Any:
+    """``{"country": "NZ"}`` (null clears it) also chooses the band plan's region; 400
+    ``bad_country``."""
+    return setup.set_country(app, _body(b).get("country"))
+
+
+@route("GET", "/setup/languages")
+def _setup_languages(app: App, m, q, b) -> Any:
+    return setup.languages_view(app)
+
+
+@route("POST", "/setup/languages")
+def _setup_set_languages(app: App, m, q, b) -> Any:
+    """``{"on_air": ["es-MX"]}``, ``"detect"`` (I don't know yet) or null: the languages on the
+    air; the languages to read in are ``/home-language``'s. 400 ``bad_language``."""
+    return setup.set_on_air(app, _body(b).get("on_air"))
+
+
+@route("POST", "/setup/jobs/(?P<job>[a-z_]+)")
+def _setup_job(app: App, m, q, b) -> Any:
+    """``{"declined": true}`` declines a job knowingly (translation, rules_in_words, summaries),
+    false takes it back; 400 ``not_declinable`` or ``bad_body``."""
+    return setup.set_declined(app, m["job"], _body(b).get("declined"))
+
+
+@route("GET", "/setup/kinds")
+def _setup_kinds(app: App, m, q, b) -> Any:
+    """Each kind of radio, its bands here, its rule and whether it is confirmed now. Nothing
+    here confirms one: that is ``/radio/look_around`` with ``acknowledge``, the person's act."""
+    return setup.kinds_view(app)
+
+
+@route("GET", "/setup/receivers")
+def _setup_receivers(app: App, m, q, b) -> Any:
+    """The receiver step: each receiver's colour order, plugged in and free, antenna and place,
+    role and whether it is the default; the dongles found but not set up."""
+    return setup.receivers_view(app)
+
+
+@route("GET", "/setup/ready")
+def _setup_ready(app: App, m, q, b) -> Any:
+    """Per goal, whether it is ready on this Mac with no internet, and the downloads in order."""
+    return setup.ready_view(app)
+
+
+@route("GET", "/setup/downloads")
+def _setup_downloads(app: App, m, q, b) -> Any:
+    return app.setup_downloads.status()
+
+
+@route("POST", "/setup/downloads")
+def _setup_start_downloads(app: App, m, q, b) -> Any:
+    """``{}`` downloads the ready order's missing models one batch after another; ``{"ids":
+    […]}`` only those. 400 ``downloads_running``, ``nothing_to_download`` or ``bad_ids``."""
+    return setup.start_downloads(app, _body(b).get("ids"))
+
+
+@route("DELETE", "/setup/downloads")
+def _setup_stop_downloads(app: App, m, q, b) -> Any:
+    return app.setup_downloads.stop()
+
+
+@route("GET", "/guides/videos")
+def _guide_videos(app: App, m, q, b) -> Any:
+    """The short videos for each screen this version lists, which are on this Mac, and their
+    download (guide_videos.py). Read from this Mac's files: nothing is fetched to list them."""
+    return app.videos.view()
+
+
+@route("POST", "/guides/videos/download")
+def _download_guide_videos(app: App, m, q, b) -> Any:
+    """Download what of the set isn't on this Mac, as one download. Refused with code
+    ``terms``, ``not_listed`` or ``no_room``."""
+    return app.videos.start()
+
+
+@route("POST", "/guides/videos/stop")
+def _stop_guide_videos(app: App, m, q, b) -> Any:
+    return app.videos.stop()
+
+
+@route("DELETE", "/guides/videos")
+def _remove_guide_videos(app: App, m, q, b) -> Any:
+    """Remove the downloaded copy, never the videos that come with Wavescribe: ``freed_mb``.
+    Refused with code ``downloading`` while they download."""
+    return app.videos.remove()
 
 
 @route("POST", "/stations")
@@ -173,12 +361,91 @@ def _catalog_refresh(app: App, m, q, b) -> Any:
     return admin.refresh_station_catalog()
 
 
+# -- hearing an internet address before keeping it (trials.py) -------------------------------
+
+
+@route("GET", "/hear")
+def _trials(app: App, m, q, b) -> Any:
+    return {"trials": app.trials.views()}
+
+
+@route("POST", "/hear")
+def _hear(app: App, m, q, b) -> Any:
+    """Hear ``url`` (named ``name``) on the page's player before keeping it: no station, nothing
+    written. ``replaced`` names the trial it stopped to make room, or is null."""
+    terms.check("listen")  # it plays the stream
+    b = _body(b)
+    return app.trials.start(b.get("url"), b.get("name"))
+
+
+@route("GET", "/hear/(?P<id>trial\\.[0-9a-f]{8})")
+def _trial(app: App, m, q, b) -> Any:
+    return {"trial": app.trials.view(m["id"])}
+
+
+@route("DELETE", "/hear/(?P<id>trial\\.[0-9a-f]{8})")
+def _trial_stop(app: App, m, q, b) -> Any:
+    app.trials.stop(m["id"])
+    return {"trial": None}
+
+
+# -- stored text translated afterwards, on request (translate/later.py) ----------------------
+
+
+@route("GET", "/translate-later")
+def _later(app: App, m, q, b) -> Any:
+    """The requests not finished, and those finished in the last ten minutes, oldest first."""
+    return {"requests": app.later.view()}
+
+
+@route("POST", "/stations/(?P<id>[a-z0-9_-]+)/translate-later")
+def _translate_later(app: App, m, q, b) -> Any:
+    """Translate the station's stored lines that have no translation, heard between ``since``
+    and ``until`` (seconds since 1970; the last 24 hours by default), the newest first, at most
+    ``limit`` (500), behind live work. 400 with ``code`` ``nothing_untranslated``,
+    ``no_languages``, ``no_translator``, ``too_many``, ``bad_range`` or ``bad_limit``; 409
+    ``terms`` until the terms of use are accepted."""
+    terms.check("assistant")  # translating afterwards is processing, as a question is
+    return {"request": app.translate_later(m["id"], _body(b))}
+
+
+@route("DELETE", "/translate-later/(?P<id>[0-9a-f]{8})")
+def _cancel_later(app: App, m, q, b) -> Any:
+    """Stop a request: the line under way finishes, no other starts."""
+    return {"request": app.cancel_later(m["id"])}
+
+
 # -- models -----------------------------------------------------------------------------------
 
 
 @route("GET", "/models")
 def _models(app: App, m, q, b) -> Any:
     return admin.models_view(app)
+
+
+@route("GET", "/recheck")
+def _recheck(app: App, m, q, b) -> Any:
+    """Whisper's second opinion on lines heard in another language (``App.recheck_view``)."""
+    return app.recheck_view()
+
+
+@route("POST", "/recheck")
+def _set_recheck(app: App, m, q, b) -> Any:
+    """``{"on": false}`` switches the re-check off, ``{"on": true}`` back on."""
+    on = _body(b).get("on")
+    if not isinstance(on, bool):
+        raise ChangeError('expected {"on": true} or {"on": false}', "bad_body")
+    return app.set_recheck(on)
+
+
+@route("GET", "/models/plan")
+def _models_plan(app: App, m, q, b) -> Any:
+    """What to download for what the person wants on this Mac, job by job (``want``,
+    ``languages``, ``into``; ``admin.models_plan``). Reads only: nothing is downloaded."""
+    from wavescribe.asr.recheck import wanted
+
+    return admin.models_plan(app.registry, q.get("want"), q.get("languages"), q.get("into"),
+                             recheck=wanted({"asr": app.settings.get("asr")}))  # fmt: skip
 
 
 @route("POST", "/models/chain")
@@ -257,11 +524,27 @@ def _enable_rule(app: App, m, q, b) -> Any:
     return app.rules_view()
 
 
+@route("POST", "/rules/(?P<id>[a-z0-9_-]+)/mute")
+def _mute_rule(app: App, m, q, b) -> Any:
+    """``{"for": "hour" | "tomorrow" | "until_unmuted"}`` mutes the rule; ``{"for": null}``
+    switches it back on (alerts/mute.py)."""
+    b = _body(b)
+    if "for" not in b:  # an empty body must not switch a mute off unasked
+        raise ChangeError('expected {"for": "hour", "tomorrow", "until_unmuted" or null}',
+                          "bad_body")  # fmt: skip
+    app.mute_rule(m["id"], None if b["for"] is None else str(b["for"]))
+    return app.rules_view()
+
+
 @route("POST", "/rules/try")
 def _try_rules(app: App, m, q, b) -> Any:
+    """The rules that ``text`` in ``language`` (required: nothing picks one) would match."""
     b = _body(b)
-    return {"hits": app.try_rules(str(b.get("text", "")), str(b.get("language", "en")),
-                                  b.get("station"))}  # fmt: skip
+    language = b.get("language")
+    if not isinstance(language, str) or not language:
+        raise ChangeError("language is needed: the language the text is in, as a BCP-47 tag, "
+                          "e.g. fr or pt-BR", "no_language", field="language")  # fmt: skip
+    return {"hits": app.try_rules(str(b.get("text", "")), language, b.get("station"))}
 
 
 @route("POST", "/rules/suggest")
@@ -279,6 +562,8 @@ def _alert_settings(app: App, m, q, b) -> Any:
         for key in ("delivery", "actions", "speak"):
             if key in b and isinstance(b[key], dict):
                 a[key] = {**a.get(key, {}), **b[key]}
+        if "sound" in b:  # valve, wood, system or none (alerts/sound.py); checked on reading
+            a["sound"] = b["sound"]
 
     app.change_alerts(mutate)
     return app.rules_view()
@@ -326,6 +611,7 @@ def _delete_output(app: App, m, q, b) -> Any:
 
 @route("POST", "/outputs/(?P<id>[a-z0-9_-]+)/test")
 def _test_output(app: App, m, q, b) -> Any:
+    terms.check("send")  # a test sends to the output's address
     return app.test_output(m["id"])
 
 
@@ -336,8 +622,18 @@ def _deliveries(app: App, m, q, b) -> Any:
 
 @route("POST", "/tokens")
 def _create_token(app: App, m, q, b) -> Any:
+    """``all_kept`` and ``remote`` are the person's choices for a token (``App.create_token``):
+    only this machine reaches this route."""
     b = _body(b)
-    return app.create_token(str(b.get("label", "")), [str(s) for s in b.get("scopes", [])])
+    for key in ("all_kept", "remote"):
+        if not isinstance(b.get(key, False), bool):
+            raise ChangeError(f"{key} must be true or false")
+    return app.create_token(
+        str(b.get("label", "")),
+        [str(s) for s in b.get("scopes", [])],
+        all_kept=b.get("all_kept", False),
+        remote=b.get("remote", False),
+    )
 
 
 @route("DELETE", "/tokens/(?P<id>[a-f0-9]+)")
@@ -368,7 +664,8 @@ def _delete_receiver(app: App, m, q, b) -> Any:
 @route("POST", "/receivers/(?P<id>[a-z0-9_-]+)")
 def _update_receiver(app: App, m, q, b) -> Any:
     """``retune: true`` answers yes to the question a retune asks before it leaves stations out
-    (code ``retune``, as ``/radio/tune`` asks it)."""
+    (code ``retune``, as ``/radio/tune`` asks it). ``antenna`` (an antenna's id, or null) says
+    which antenna feeds it, and retunes nothing."""
     b = dict(_body(b))
     retune = b.pop("retune", False)
     if not isinstance(retune, bool):
@@ -376,14 +673,50 @@ def _update_receiver(app: App, m, q, b) -> Any:
     return admin.update_device(app, m["id"], b, retune=retune)
 
 
+@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/move")
+def _move_receiver(app: App, m, q, b) -> Any:
+    """``center_mhz``: where it goes; ``force: true`` moves it although that stops stations
+    pinned to it (code ``pinned``). The answer says what stopped and started, and ``undo``."""
+    _opens_a_receiver()
+    b = _body(b)
+    force = b.get("force", False)
+    if not isinstance(force, bool):
+        raise ChangeError("force must be true or false")
+    return admin.move_receiver(app, m["id"], b.get("center_mhz"), force=force)
+
+
+@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/set-aside")
+def _set_aside(app: App, m, q, b) -> Any:
+    """``on``: true sets the receiver aside for another program (Wavescribe doesn't open it
+    until it is taken back), false takes it back. The answer is the receiver, as the radio view
+    lists it, and ``stopped``: what it ended there."""
+    return admin.set_aside(app, m["id"], _body(b).get("on"))
+
+
+@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/undo")
+def _undo_move(app: App, m, q, b) -> Any:
+    return admin.undo_move(app, m["id"])
+
+
 @route("GET", "/receivers/(?P<id>[a-z0-9_-]+)/spectrum")
 def _spectrum(app: App, m, q, b) -> Any:
     return {"spectrum": admin.spectrum(app, m["id"])}
 
 
+@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/role")
+def _receiver_role(app: App, m, q, b) -> Any:
+    """``{"role": "look" | "stations" | "both" | null}``: what the receiver is for (null: the
+    default). A preference: nothing stops or retunes. 400 ``bad_role``, 404
+    ``unknown_receiver``."""
+    return receiver_roles.set_role(app, m["id"], _body(b).get("role"))
+
+
 @route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/monitor")
 def _monitor(app: App, m, q, b) -> Any:
-    admin.monitor(app, m["id"], bool(_body(b).get("on", True)))
+    on = bool(_body(b).get("on", True))
+    if on:
+        _opens_a_receiver()
+    admin.monitor(app, m["id"], on)
     return {"ok": True}
 
 
@@ -393,6 +726,105 @@ def _monitor(app: App, m, q, b) -> Any:
 @route("GET", "/radio")
 def _radio(app: App, m, q, b) -> Any:
     return app.radio.view(dongles=q.get("dongles") == "1")
+
+
+@route("GET", "/radio/receivers/(?P<id>[a-z0-9_-]+)/waterfall")
+def _waterfall(app: App, m, q, b) -> Any:
+    """The receiver's waterfall since ``since`` (radio/views.py); a free one opens to be looked
+    at."""
+    since = q.get("since")
+    try:
+        t = float(since) if since not in (None, "") else None
+    except ValueError:
+        raise ChangeError("since is a time in seconds, as a row's first item gives it") from None
+    return app.views.waterfall(m["id"], t)
+
+
+@route("GET", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
+def _check(app: App, m, q, b) -> Any:
+    """The receiver's last check of its setup, and what a check would do now (radio/check.py)."""
+    return app.radio.check_view(m["id"])
+
+
+@route("POST", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
+def _start_check(app: App, m, q, b) -> Any:
+    """Check the receiver's setup: its stations stop for a few seconds and start again."""
+    _opens_a_receiver()
+    return app.radio.start_check(m["id"])
+
+
+@route("DELETE", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
+def _cancel_check(app: App, m, q, b) -> Any:
+    return app.radio.cancel_check(m["id"])
+
+
+@route("GET", "/radio/marks")
+def _marks(app: App, m, q, b) -> Any:
+    """What the receivers' detectors saw between ``lo`` and ``hi`` MHz (radio/marking.py), those
+    receiver ``receiver`` covers if it is given. The page asks about once a second."""
+    try:
+        lo = float(q["lo"]) * 1e6 if q.get("lo") not in (None, "") else 0.0
+        hi = float(q["hi"]) * 1e6 if q.get("hi") not in (None, "") else math.inf
+    except ValueError:
+        raise ChangeError("lo and hi must be numbers of MHz, e.g. ?lo=87.5&hi=108") from None
+    receiver = q.get("receiver") or None
+    if receiver is not None and not any(d.id == receiver for d in app.config.devices):
+        raise AdminError(f"There is no receiver {receiver!r}.")
+    return app.marks.view(lo, hi, receiver)
+
+
+@route("GET", "/radio/events")
+def _events(app: App, m, q, b) -> Any:
+    """What happened on the radio over the last ``hours`` (1, 24 or 168; at most a week), or
+    from ``since`` to ``until`` (seconds, at most a week apart), grouped by band
+    (radio/history.py). A longer range is refused, as ``radio events --hours`` refuses it."""
+    from wavescribe.radio.history import LONGEST_S
+
+    now = time.time()
+    week = LONGEST_S / 3600
+    try:
+        until = float(q["until"]) if q.get("until") not in (None, "") else now
+        since = float(q["since"]) if q.get("since") not in (None, "") else None
+        hours = float(q.get("hours") or 1)
+    except ValueError:
+        raise ChangeError("hours is a number of hours; since and until are times in seconds"
+                          ) from None  # fmt: skip
+    if since is None:
+        if not 0 < hours <= week:
+            raise ChangeError(f"hours: more than 0 and at most {week:g} (a week)")
+        since = until - hours * 3600
+    if not (math.isfinite(since) and math.isfinite(until)) or since >= until:
+        raise ChangeError("since must come before until")
+    if until - since > LONGEST_S:
+        raise ChangeError(f"since and until may be at most {week:g} hours (a week) apart")
+    return app.history.view(since, until)
+
+
+@route("DELETE", "/radio/marks/(?P<id>[0-9]{1,15})")
+def _mark_forget(app: App, m, q, b) -> Any:
+    """Forget a mark (a ghost) until it is on the air again."""
+    mark_id = int(m["id"])
+    if not app.marks.dismiss(mark_id):
+        raise NotFound(f"There is no mark {mark_id}.")
+    return {"dismissed": mark_id}
+
+
+@route("POST", "/radio/marks/(?P<id>[0-9]{1,15})/ignore")
+def _mark_ignore(app: App, m, q, b) -> Any:
+    """Ignore a mark: it stays where it is, and is never called new (the page's "New here")."""
+    return _ignoring(app, int(m["id"]), True)
+
+
+@route("DELETE", "/radio/marks/(?P<id>[0-9]{1,15})/ignore")
+def _mark_unignore(app: App, m, q, b) -> Any:
+    """Take back ignoring a mark."""
+    return _ignoring(app, int(m["id"]), False)
+
+
+def _ignoring(app: App, mark_id: int, on: bool) -> dict[str, Any]:
+    if not app.marks.ignore(mark_id, on):
+        raise NotFound(f"There is no mark {mark_id}.")
+    return {"id": mark_id, "ignored": on}
 
 
 @route("POST", "/radio/policy/(?P<cls>[a-z]+)")
@@ -413,6 +845,46 @@ def _radio_region(app: App, m, q, b) -> Any:
     return app.radio.view()
 
 
+@route("POST", "/radio/look_around")
+def _radio_look_around(app: App, m, q, b) -> Any:
+    """Where to look around: ``{groups, acknowledge?}``, one class confirmed at a time; 409
+    ``unconfirmed`` for a choice holding a class not confirmed (radio/service.py)."""
+    return app.radio.set_look_around(_body(b))
+
+
+@route("POST", "/radio/antennas")
+def _add_antenna(app: App, m, q, b) -> Any:
+    """``{name, kind, size_cm?, place?, chargers_near?, filtered?, range_mhz?, coated_glass?}``
+    → ``{antenna}``; refused with code ``kind``, ``size``, ``place``, ``filtered`` or ``range``
+    (radio/antennas.py)."""
+    return admin.add_antenna(app, _body(b))
+
+
+@route("GET", "/radio/antenna_kinds")
+def _antenna_kinds(app: App, m, q, b) -> Any:
+    """The catalogue of antennas, fetched once: ``{version, region, antenna_kinds,
+    antenna_groups, texts}`` (radio/antennas.py ``catalogue``)."""
+    return admin.antenna_catalogue(app)
+
+
+@route("GET", "/radio/antenna_reach")
+def _antenna_reach(app: App, m, q, b) -> Any:
+    """``?kind=&size_cm=&place=&filtered=&range_mhz=&coated_glass=&receiver=`` → what that
+    antenna would give, saved or not: ``{antenna, reach, tuned_mhz, texts}``."""
+    return admin.antenna_reach(app, q)
+
+
+@route("POST", "/radio/antennas/(?P<id>[a-z0-9_-]+)")
+def _change_antenna(app: App, m, q, b) -> Any:
+    return admin.change_antenna(app, m["id"], _body(b))
+
+
+@route("DELETE", "/radio/antennas/(?P<id>[a-z0-9_-]+)")
+def _delete_antenna(app: App, m, q, b) -> Any:
+    """``{unlinked: [receiver ids]}``: the receivers it fed, which have no antenna now."""
+    return admin.delete_antenna(app, m["id"])
+
+
 @route("GET", "/radio/scan")
 def _radio_scan_status(app: App, m, q, b) -> Any:
     return {"scan": app.radio.scan_status()}
@@ -420,6 +892,7 @@ def _radio_scan_status(app: App, m, q, b) -> Any:
 
 @route("POST", "/radio/scan")
 def _radio_scan(app: App, m, q, b) -> Any:
+    _opens_a_receiver()
     return {"scan": app.radio.start_scan(_body(b))}
 
 
@@ -429,8 +902,70 @@ def _radio_scan_cancel(app: App, m, q, b) -> Any:
     return {"scan": app.radio.scan_status()}
 
 
+@route("GET", "/radio/confirmations")
+def _radio_confirmations(app: App, m, q, b) -> Any:
+    """What the person confirmed for each kind of radio, and the sentence of each confirmation
+    (radio/confirmations.py)."""
+    return app.radio.confirmations()
+
+
+def _by(b: Any) -> str:
+    """Where a confirmation was given, as it is recorded: the page, or ``{"by": "cli"}`` from
+    ``wavescribe radio confirm`` on this machine. Nothing else is taken."""
+    return "cli" if isinstance(b, dict) and b.get("by") == "cli" else "page"
+
+
+@route("POST", "/radio/confirmations/(?P<kind>[a-z]+)/(?P<act>[a-z_]+)")
+def _radio_confirm(app: App, m, q, b) -> Any:
+    """The person confirms ``act`` on ``kind`` (its sentence, ``says``), with their own act on
+    the page or in the CLI: nothing confirms it for them."""
+    return app.radio.confirm(m["kind"], m["act"], _by(b))
+
+
+@route("DELETE", "/radio/confirmations/(?P<kind>[a-z]+)/(?P<act>[a-z_]+)")
+def _radio_withdraw(app: App, m, q, b) -> Any:
+    """Take a confirmation back; the answer says what that stopped."""
+    return app.radio.withdraw_confirmation(m["kind"], m["act"], _by(b))
+
+
+@route("GET", "/radio/look")
+def _radio_look_status(app: App, m, q, b) -> Any:
+    return {"look": app.radio.look_view()}
+
+
+@route("POST", "/radio/look")
+def _radio_look(app: App, m, q, b) -> Any:
+    """Look around with every free receiver: ``{groups?, rds?}`` (radio/look.py)."""
+    _opens_a_receiver()
+    return {"look": app.radio.start_look(_body(b))}
+
+
+@route("DELETE", "/radio/look")
+def _radio_look_cancel(app: App, m, q, b) -> Any:
+    app.radio.cancel_look()
+    return {"look": app.radio.look_status()}
+
+
+@route("GET", "/radio/plan")
+def _radio_plan(app: App, m, q, b) -> Any:
+    """What you can follow from here: the finds and a plan for the receivers (radio/plan.py);
+    ``all`` for everything heard, ``finds`` (ids, comma-separated) for a choice."""
+    from wavescribe.radio import plan
+
+    return plan.view(app, q)
+
+
+@route("POST", "/radio/plan")
+def _radio_plan_keep(app: App, m, q, b) -> Any:
+    """Follow the finds chosen: ``{finds, languages?, acknowledge?, plan?}`` (radio/plan.py)."""
+    from wavescribe.radio import plan
+
+    return plan.keep(app, _body(b))
+
+
 @route("POST", "/radio/tune")
 def _radio_tune(app: App, m, q, b) -> Any:
+    _opens_a_receiver()
     return app.radio.tune(_body(b))
 
 
@@ -445,7 +980,48 @@ def _radio_still(app: App, m, q, b) -> Any:
         ) from None
     if not (math.isfinite(lo) and math.isfinite(hi)):
         raise ChangeError("lo and hi must be numbers of MHz, e.g. ?lo=87.5&hi=108")
-    return {"scan": stills.still(app.radio.catalog.root / "scans", lo, hi)}
+    catalog = app.radio.catalog  # this run's scans whole, private radio included
+    return {"scan": stills.still(catalog.root / "scans", lo, hi, catalog.recent_scans())}
+
+
+# -- what plays by hand: the ear (radio/ear.py) -----------------------------------------------
+
+
+@route("GET", "/ear")
+def _ear(app: App, m, q, b) -> Any:
+    return {"ear": app.ear.view()}
+
+
+@route("POST", "/ear")
+def _ear_play(app: App, m, q, b) -> Any:
+    """Hear a frequency on the running receiver that holds it, replacing what plays."""
+    return {"ear": app.ear.play(_body(b))}
+
+
+@route("DELETE", "/ear")
+def _ear_stop(app: App, m, q, b) -> Any:
+    app.ear.stop()
+    return {"ear": None}
+
+
+@route("POST", "/ear/scan")
+def _ear_scan(app: App, m, q, b) -> Any:
+    """Hear whoever talks: ``{freqs_mhz, mode, channel_khz?, threshold_db?, hold_s?,
+    acknowledge?, receiver?}`` plays whichever of those channels someone talks on, on a receiver
+    whose window holds them, replacing what plays."""
+    return {"ear": app.ear.scan(_body(b))}
+
+
+@route("DELETE", "/ear/scan")
+def _ear_scan_stop(app: App, m, q, b) -> Any:
+    """Hear whoever talks ends; the ear goes on hearing the channel it is on."""
+    return {"ear": app.ear.stop_scan()}
+
+
+@route("POST", "/ear/scan/lockout")
+def _ear_scan_lockout(app: App, m, q, b) -> Any:
+    """``{mhz, on}``: skip (or stop skipping) one channel of Hear whoever talks."""
+    return {"ear": app.ear.lock_out(_body(b))}
 
 
 # -- listening by hand (radio/live.py) ---------------------------------------------------------
@@ -458,13 +1034,14 @@ def _live_all(app: App, m, q, b) -> Any:
 
 @route("GET", "/live/(?P<id>[a-z0-9_-]+)")
 def _live_state(app: App, m, q, b) -> Any:
-    """Polled by the Listen tab a few times a second: keeps the receiver open and the
-    waterfall computed (``lo``/``hi`` in MHz zoom it)."""
+    """Polled a few times a second while a receiver tuned by hand is shown: keeps the
+    receiver open and the waterfall computed (``lo``/``hi`` in MHz zoom it)."""
     return app.live.state(m["id"], lo_mhz=q.get("lo"), hi_mhz=q.get("hi"), watch=True)
 
 
 @route("POST", "/live/(?P<id>[a-z0-9_-]+)")
 def _live_tune(app: App, m, q, b) -> Any:
+    _opens_a_receiver()
     return app.live.tune(m["id"], _body(b))
 
 
@@ -476,6 +1053,7 @@ def _live_close(app: App, m, q, b) -> Any:
 
 @route("POST", "/live/(?P<id>[a-z0-9_-]+)/scan")
 def _live_scan(app: App, m, q, b) -> Any:
+    _opens_a_receiver()
     return app.live.start_scan(m["id"], _body(b))
 
 
@@ -534,6 +1112,14 @@ def _radio_forget(app: App, m, q, b) -> Any:
     return {"ok": True}
 
 
+@route("GET", "/radio/achievements")
+def _radio_achievements(app: App, m, q, b) -> Any:
+    """Every achievement in its order, with when it was reached or null (radio/achievements.py).
+    Read only: Wavescribe sets them itself, and no route does."""
+    reached = app.store.achievements_reached() if app.store is not None else {}
+    return {"achievements": achievements.listing(reached)}
+
+
 # -- helpers that use the LLM -----------------------------------------------------------------
 
 
@@ -551,10 +1137,11 @@ def suggest_terms(app: App, terms: list[str], languages: list[str]) -> dict[str,
     if not terms or not langs:
         raise ChangeError("give some words and at least one language")
     mt = app.plan.mt
-    if mt is None or mt[0].backend != "mlx-lm":
+    if not app.assistant.available():
         using = f"; this run translates with {mt[0].id}" if mt else ""
         raise ChangeError(f"suggestions need an LLM{using}", suggest.NO_LLM)
-    out = suggest.suggest(lambda run: app.pipeline.request_llm(run, "suggest", 0.4), terms, langs)
+    out = suggest.suggest(lambda run, **how: app.assistant.request_llm(run, "suggest", 0.4, **how),
+                          terms, langs)  # fmt: skip
     out["note"] = json.dumps(terms, ensure_ascii=False)
     out["at"] = time.time()
     if not out["count"]:
@@ -562,3 +1149,81 @@ def suggest_terms(app: App, terms: list[str], languages: list[str]) -> dict[str,
         code = suggest.NO_LLM if whys == {suggest.NO_LLM} else "no_suggestions"
         raise ChangeError(out.pop("message"), code, **out)
     return out
+
+
+# -- where jobs run: built in, a model program, online (outside/) -----------------------------
+
+
+def _jobs_call(fn: Callable[[], Any]) -> Any:
+    """A refusal that waits for a kind's confirmation is answered as the radio's are: 409, with
+    the sentence and the call that confirms it."""
+    from wavescribe.outside.manage import JobError
+    from wavescribe.radio.confirmations import Unconfirmed
+
+    try:
+        return fn()
+    except JobError as e:
+        raise ChangeError(str(e), e.code) from None
+    except Unconfirmed as e:
+        raise RadioError(str(e), e.code, **e.extra) from None
+
+
+@route("GET", "/jobs")
+def _jobs(app: App, m, q, b) -> Any:
+    """Where each job runs and how it fares, the model programs known, and which kinds of radio
+    may go online. A key is only said to be set, where, and its last four characters."""
+    from wavescribe.outside import manage
+
+    return manage.view(app)
+
+
+@route("POST", "/jobs/(?P<job>[a-z_]+)")
+def _set_job(app: App, m, q, b) -> Any:
+    """``{source, address?, model?, program?, mine?, plain_http?, fallback?}``; refused with
+    code ``bad_source`` or ``unknown_job`` (outside/source.py)."""
+    from wavescribe.outside import manage
+
+    return _jobs_call(lambda: manage.set_job(app, m["job"], _body(b)))
+
+
+@route("POST", "/jobs/(?P<job>[a-z_]+)/key")
+def _set_job_key(app: App, m, q, b) -> Any:
+    """``{key}``, kept in the Keychain (or an owner-only file) for the job's host; the answer
+    never holds it, and no route reads it back. Code ``bad_key`` or ``no_source``."""
+    from wavescribe.outside import manage
+
+    return _jobs_call(lambda: manage.set_key(app, m["job"], _body(b)))
+
+
+@route("DELETE", "/jobs/(?P<job>[a-z_]+)/key")
+def _forget_job_key(app: App, m, q, b) -> Any:
+    from wavescribe.outside import manage
+
+    return _jobs_call(lambda: manage.forget_key(app, m["job"]))
+
+
+@route("POST", "/jobs/(?P<job>[a-z_]+)/test")
+def _test_job(app: App, m, q, b) -> Any:
+    """One small request holding no radio text: whether the source answers and knows the
+    model."""
+    from wavescribe.outside import manage
+
+    return _jobs_call(lambda: manage.test(app, m["job"]))
+
+
+@route("POST", "/online/(?P<cls>[a-z]+)")
+def _set_online(app: App, m, q, b) -> Any:
+    """``{on}``: whether what this kind of radio says may go to a model online, with a
+    ``warning`` when turned on. Codes ``unconfirmed``, ``fixed``, ``unknown_class``."""
+    from wavescribe.outside import manage
+
+    return _jobs_call(lambda: manage.set_online(app, m["cls"], _body(b).get("on")))
+
+
+@route("POST", "/programs/look")
+def _look_for_programs(app: App, m, q, b) -> Any:
+    """The model programs answering on this Mac now: asked of 127.0.0.1 and ::1 only, on the
+    ports programs.toml lists, and only when the person asks."""
+    from wavescribe.outside import manage
+
+    return manage.look()

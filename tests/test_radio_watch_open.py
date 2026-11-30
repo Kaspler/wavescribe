@@ -157,6 +157,24 @@ def test_where_a_carrier_is_the_signal_a_carrier_is_caught() -> None:
     assert len(events) == 4
 
 
+def test_where_only_a_wide_signal_is_a_service_a_narrow_one_is_a_line_or_nothing() -> None:
+    """Broadcast FM (``OpenBand.lines_only``): a voice on a narrow carrier there is never a
+    transmission. One that stays is a known line (a steady carrier, counted), loud and wide
+    or not; one that passes is nothing. Outside the band the same voice is caught as always."""
+    fm = OpenBand(S.hz(-400_000), S.hz(-100_000), lines_only=True)
+    things = [
+        Tx(-300_000, 1.0, 10.0, S.amp(12), seed=1),  # stays
+        Tx(-140_000, 1.0, 10.0, S.amp(25), deviation_hz=5_000.0, seed=4),  # stays, loud, wide
+        Tx(-200_000, 1.5, 3.0, S.amp(12), seed=2),  # passes
+        Tx(200_000, 1.5, 4.5, S.amp(12), seed=3),  # outside the band
+    ]
+    detector = S.detector(open_bands=[fm])
+    events = watch(detector, S.air(10.0, things))
+    assert [e.kind for e in events] == ["start", "end"]
+    assert all(abs(e.freq_hz - S.hz(200_000)) <= 100 for e in events)
+    assert detector.open.steady == 2
+
+
 @pytest.fixture(scope="module")
 def keyed_before_speaking() -> dict:
     """Carriers keyed at 2 s that say nothing for 6 s or for 30 s and then speak for 4 s, at

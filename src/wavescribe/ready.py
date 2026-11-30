@@ -52,6 +52,25 @@ def fields(*, host: str, port: int, started: float, home: Path, pid: int | None 
     }
 
 
+def mac_app() -> bool:
+    """Whether the Mac app started this server: it sets ``WAVESCRIBE_APP=1``, and its menu,
+    not ``--lan``, is where the page sends people to let other devices read along."""
+    return os.environ.get("WAVESCRIBE_APP") == "1"
+
+
+def tool_missing(tool: str, package: str = "librtlsdr") -> str:
+    """The words for a tool (``rtl_sdr``, ``rtl_power``, ``ffmpeg``, from Homebrew's
+    ``package``) that can't be found: install it, or, in the Mac app, which carries its own,
+    reinstall the app."""
+    if mac_app():
+        kind = "receiver tools" if package == "librtlsdr" else "tools"
+        return (
+            f"{tool} couldn't be found among the app's own {kind}: reinstall "
+            "Wavescribe, and report it if it happens again"
+        )
+    return f"{tool} isn't installed (brew install {package})"
+
+
 def write(path: Path, data: dict[str, Any]) -> None:
     """Writes ``data`` to ``path`` whole: a temporary file beside it, mode 0600, then renamed
     over it, so a reader finds the old file, the new one or none, never half of one."""

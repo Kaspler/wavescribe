@@ -19,7 +19,12 @@ from wavescribe.agent import DEFAULT_URL
 from wavescribe.invocation import typed
 
 DATA_DIR = Path("data")
-SCOPES = ("read", "push")
+SCOPES = ("read", "push", "control", "admin")
+ADMIN_SAYS = ("An admin token may do what the page does through the API, also what is yours "
+              "to answer for: confirming that you may receive a kind of radio. Give it only to "
+              "a program you trust as you trust yourself, and not to an agent that acts by "
+              "itself on what it reads: what is heard on the radio can be made to read like "
+              "instructions (docs/API.md).")  # fmt: skip
 
 
 def _client(args: argparse.Namespace) -> tuple[Any, dict[str, str]] | str:
@@ -62,11 +67,39 @@ def _call(args: argparse.Namespace, method: str, path: str, body: Any = None) ->
         raise SystemExit(f"wavescribe token: {why}") from None
 
 
+def write_token_file(path: Path, token: str) -> None:
+    """The token alone, in a file only this user can read (0600), made anew or emptied first;
+    never through a link someone left at that name."""
+    import os
+
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(fd, 0o600)  # also when the file was there before, with a wider mode
+        os.write(fd, (token + "\n").encode())
+    finally:
+        os.close(fd)
+
+
 def cmd_make(args: argparse.Namespace) -> int:
-    made = _call(args, "POST", "/tokens", {"label": args.label, "scopes": args.scope or ["read"]})
-    print(made["token"])
-    print(f"# {made['id']}: {made['label']} ({', '.join(made['scopes'])}). Shown only now: "
-          f"keep it somewhere safe. {made.get('note', '')}".rstrip(), file=sys.stderr)  # fmt: skip
+    body = {"label": args.label, "scopes": args.scope or ["read"], "all_kept": args.all_kept,
+            "remote": args.remote}  # fmt: skip
+    made = _call(args, "POST", "/tokens", body)
+    if args.out:
+        try:
+            write_token_file(Path(args.out), made["token"])
+        except OSError as e:
+            _call(args, "DELETE", f"/tokens/{made['id']}")  # nobody holds it: not left behind
+            raise SystemExit(f"wavescribe token: couldn't write {args.out}: {e.strerror}") from None
+        where = f"Written to {args.out}, which only you can read"
+    else:
+        print(made["token"])
+        where = "Shown only now: keep it somewhere safe"
+    flags = [f for f, on in (("all kept", made.get("all_kept")), ("remote", made.get("remote")))
+             if on]  # fmt: skip
+    if "admin" in made["scopes"]:
+        print(f"# {ADMIN_SAYS}", file=sys.stderr)
+    print(f"# {made['id']}: {made['label']} ({', '.join(made['scopes'] + flags)}). {where}. "
+          f"{made.get('note', '')}".rstrip(), file=sys.stderr)  # fmt: skip
     return 0
 
 
@@ -80,7 +113,8 @@ def cmd_list(args: argparse.Namespace) -> int:
               "with --public-read)", file=sys.stderr)  # fmt: skip
     for t in tokens:
         made = time.strftime("%Y-%m-%d %H:%M", time.localtime(t.get("created") or 0))
-        print(f"{t['id']}  {', '.join(t.get('scopes', []))}  {made}  {t.get('label', '')}")
+        flags = [f for f in ("all_kept", "remote") if t.get(f)]
+        print(f"{t['id']}  {', '.join(t.get('scopes', []) + flags)}  {made}  {t.get('label', '')}")
     return 0
 
 
@@ -117,8 +151,26 @@ def add_parser(sub: Any) -> None:
         "--scope",
         action="append",
         choices=SCOPES,
-        help="read: read the feed and the page; push: send events here (default: read; "
-        "give it twice for both)",
+        help="read: read the feed and the API; push: send events here; control: read, and "
+        "start and stop stations through the API; admin: control, and change settings through "
+        "the API (default: read; give it again for more; docs/API.md)",
+    )
+    make.add_argument(
+        "--all-kept",
+        action="store_true",
+        help="on this machine, read everything kept, radio that stays here included (as the "
+        "page does); elsewhere it reads only what may leave, as any token",
+    )
+    make.add_argument(
+        "--remote",
+        action="store_true",
+        help="a control or admin token may also be used from other machines (without it, only "
+        "from this one, and never through a proxy)",
+    )
+    make.add_argument(
+        "--out",
+        metavar="FILE",
+        help="write the token to FILE (only you can read it) instead of printing it",
     )
     make.set_defaults(func=cmd_make)
     actions.add_parser(

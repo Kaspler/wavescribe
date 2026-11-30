@@ -40,8 +40,17 @@ Utterance fields:
   beside it, Whisper heard the station's language and the text is its transcript. A
   translation that was left out says so too: `untranslated:<language>:<why>`, where why is
   `declined` (the model said it can't translate the line), `remark` (it wrote about the text
-  instead), `too_long`, `empty` or `failed`; the line then comes without a translation into that
-  language.
+  instead), `too_long`, `empty`, `failed` (the model raised, or couldn't be loaded),
+  `no_model` (no translation model was ready when it was heard: none downloaded yet, say) or
+  `busy` (the machine was too busy: the station's translation was paused while it caught up,
+  or the line waited too long; nothing translates it later by itself); the line then comes
+  without a translation into that language. A line translated afterwards, when someone asked
+  for it (`wavescribe stations translate`), carries `translated:<language>:later` in place of
+  that flag, with the translation, when read again (`/feed/v1/utterances`, search); the live
+  stream and the webhooks carried it when it was said, and don't send it again. `weak` means the line came from a
+  broadcast FM station on a receiver and its audio was hissy: the station was only just above
+  the noise, so the words may be the speech recogniser's guesses. Such a line raises no alert
+  above `low`, and digests and Ask leave it out. Internet streams, NFM and AM never carry it.
 - `rules`: the alert rules this utterance tripped.
 - `node.id`: the sending machine's id, random, made at its first start and kept in its
   `config/ui.toml`. It says nothing about the machine. The commands' `--json` carry it too,
@@ -104,7 +113,9 @@ Alert fields:
   announcement). A station alert's `text` is Wavescribe's own wording, in English (`language`
   `en`), with no words heard and no `terms`; when a silent station's audio is back, a second
   event for the same alert carries "Audio is back on …" as its `text` and `reason`.
-- `reason`: the LLM's one-line reason, when it was involved.
+- `reason`: the LLM's one-line reason, when it was involved. While lines flagged `weak` (heard
+  through hiss on a weak FM station) hold an alert at `low`, it ends with "weak signal: capped at
+  low", or is only that; it goes once a line heard clearly raises the alert.
 - `checked`: for a keyword rule whose matches the LLM confirms (`verify`), whether it did.
   `true`: the LLM confirmed the match the alert's `severity` comes from. `false`: that match
   was raised without the LLM's answer (none loaded, too busy, a failure, no answer in time),
@@ -124,8 +135,9 @@ Alert fields:
 - `status`: where the alert stands on this machine. `pending` while it is checked or its
   translations awaited; once announced, `delivered` (every action worked), `partial` (some
   reached someone), `failed` (none did) or `logged` (it had no action but the log);
-  `covered` when another alert announced the same sentence. An alert seen as `pending` comes
-  again with its new status; only the feed sends those (`change`: `update`).
+  `covered` when another alert announced the same sentence; `muted` when its rule was muted
+  on the page, so it was kept and not announced (no push is sent for it). An alert seen as
+  `pending` comes again with its new status; only the feed sends those (`change`: `update`).
 - `cap_url`: the same alert as a CAP 1.2 document. On the Wavescribe machine,
   `uv run wavescribe alerts cap <id>` prints it, with the number `wavescribe alerts` shows.
 - `page_url`: the page, open at this alert: the alerts show it, open, and its station's column
@@ -145,14 +157,14 @@ checks it like a real one and keeps nothing.
 
 | Request | What it returns |
 |---|---|
-| `GET /feed/v1/events` | Server-Sent Events: `utterance` and `alert` by default. Filters: `?events=utterance,alert,status`, `?stations=a,b`, `?langs=en`. |
+| `GET /feed/v1/events` | Server-Sent Events: `utterance` and `alert` by default. Filters: `?events=utterance,alert,status`, `?stations=a,b`, `?langs=en`. With `notify` among the events, a program on this machine shows the notifications ([below](#showing-the-notifications-in-another-program)). |
 | `GET /feed/v1/utterances` | What was said, in the order it was stored (by `id`): `?since=<epoch>&until=<epoch>` or `?since_id=<id>` (a segment id, or a live stream's event id), `?stations=`, `?langs=`, `?limit=` (500 by default, up to 10,000; counts only what this machine may give), `?format=json\|ndjson\|csv`. A page cut at the limit goes on with `?since_id=<its last id>`, with nothing skipped. A line still being translated is there without its translations. |
 | `GET /feed/v1/alerts` | The 30 newest alerts, newest first; with `?since=<epoch>`, those raised or repeated since then (the newest 500 at most). |
 | `GET /feed/v1/catches` | What band watches caught, newest first, each with the words heard in it, in the shape `wavescribe radio catches --json` gives ([AGENT_TOOLS.md](AGENT_TOOLS.md)) but without your notes: `?hours=` (24; 0 for everything kept), `?mhz=` with `?width_khz=` either side, `?stations=`, `?limit=` (100 by default, up to 500). Only catches on radio whose text may leave this machine ([RADIO.md](RADIO.md)). |
-| `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag. |
+| `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag, and `rds`: what an FM station on a radio receiver sends about itself ([RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds)), null otherwise. |
 | `GET /feed/v1/node` | This machine: `name`, `url`, `id`, `version`, `feed_version`, `stations` (how many it shows you), `translation_languages`, `store` (whether history is kept) and `ask` (whether Ask works). |
 | `GET /healthz` | `{"ok": true}` once models are loaded (503 before). It needs no token. |
-| `GET /api/hello` | Where this Wavescribe is and how it stands: the [ready file](#starting-wavescribe-from-another-program)'s fields with `paused`, `listening` (how many stations run now), `ready` (as `/healthz`), `state` and `problem` (as in the status event). It needs no token and no header; another machine gets it without `pid` and `home`. |
+| `GET /api/hello` | Where this Wavescribe is and how it stands: the [ready file](#starting-wavescribe-from-another-program)'s fields with `paused`, `stations` (how many there are: 0 in a new home, which the page meets with its first question), `listening` (how many stations run now), `ready` (as `/healthz`), `state` and `problem` (as in the status event), the model `downloads`, `mac_app` (true when a packaged build started this server, which sets `WAVESCRIBE_APP=1`) and `notifier` (`app` while a program on this machine [shows the notifications](#showing-the-notifications-in-another-program), `none` while it says they are turned off, else `server`). It needs no token and no header; another machine gets it without `pid`, `home` and `notifier`. |
 | `GET /metrics` | Prometheus text: stations running and connected, utterances, queues, drops, lag, outputs, memory footprint, free disk, power draw. |
 
 **Resuming.** Utterances finish out of order: one whose translation waited behind a busier
@@ -188,8 +200,39 @@ once when listening is paused or resumed:
 `stations` is what `/feed/v1/stations` gives. `state` is one of `loading` (the models aren't
 loaded yet), `paused` (listening is [paused](#starting-wavescribe-from-another-program)),
 `problem` (a running station is down or reconnecting, as the page's Health tab shows it; a
-station still making its first connection isn't one) and `listening`. `problem` says which, in
-a few words, while `state` is `problem`, and is null otherwise.
+station still making its first connection isn't one; a model couldn't be loaded, said with why
+and when Wavescribe tries it again; or no station runs while radio stations that are on wait
+for a receiver, unplugged or in use by another program, say) and `listening`.
+`problem` says which, in a few words, while `state` is `problem`, and is null otherwise: for
+waiting stations, the sentence Radio says (`Receiver A isn't plugged in.`), or the first
+of them and how many others there are (`Receiver A isn't plugged in (and 1 more).`). A station
+that waits while another one runs, an internet station say, isn't one: something is heard. A
+problem is said once it has lasted 5 seconds (a handover between receivers or a stream's first
+reconnect heals sooner, and is never said), keeps its place while its sentence changes, and
+goes 2 seconds after it has gone. The page's own `status` (in `/api/state` and its `status` events) and Settings → Health's
+`/api/manage/status` carry the same `state` and `problem`. On this machine it also has
+`notifier`, as in `/api/hello`, and comes at once when that changes.
+`/api/manage/status` also has `memory`, Wavescribe's own memory in GB rounded to 0.1, which
+Health says in one line: `footprint_gb` (what Activity Monitor's Memory column shows; null off
+macOS), `peak_footprint_gb` (the most since it started; off macOS the most resident), and MLX's
+own counters, each null while MLX isn't loaded: `mlx_active_gb` (in use, the models' weights
+among it), `mlx_cache_gb` (freed and kept to use again, at most 1 GB unless
+`WAVESCRIBE_MLX_CACHE_GB` says otherwise) and `mlx_peak_gb` (the most in use at once). Beside
+them, `budget_gb` is this Mac's budget for Wavescribe as Settings → Languages counts
+it (its memory less 6 GB, within what the graphics processor may use; `WAVESCRIBE_MEMORY_GB`
+changes it), and `over_budget` whether `footprint_gb` is above it; on a Mac both stay null until
+MLX is loaded, since the budget is read through it. Health then says so on its memory line; it
+isn't an alert.
+
+Pass `?events=rds` (beside the kinds you want) to get each change in what an FM station on a
+radio receiver sends about itself ([RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds)): `changed` holds each field that
+changed, with its new value. These carry no `id:` and aren't replayed;
+`/api/v1/rds/changes` gives the last ones kept.
+
+```json
+{"type": "rds", "id": 41, "station": "fm-news", "time": 1764403205.2,
+ "changed": {"rt": "Traffic: the ring road is closed", "rt_plus": {}}, "untrusted": true}
+```
 
 ```sh
 curl -N "http://kitchen-mac.local:8765/feed/v1/events?stations=radio-example"
@@ -215,7 +258,11 @@ an EventSource on such a page.
 
 `serve` prints one line when it starts saying which of these holds.
 
-| Who | The page's data: what was said, alerts, catches, audio, live events | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`) |
+Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a feed token
+(`/feed/v1/events`, `utterances`, `alerts`, `catches`), a question and a digest answer 409
+`{"error": …, "code": "terms"}`; a reader set up before a changed text carries on.
+
+| Who | The page's data: what was said, alerts, catches, audio, live events | The feed: `/feed/v1`, `/metrics` | Asking questions and for digests (`/api/ask`, `/api/digest`, `/api/digest/<id>/cancel`) | Controls (`/api/manage/…`, start and stop, reading a digest aloud: `/api/digest/speak`, `/api/digest/speech/stop`, showing the notifications: `notify` on the live feed, `/api/notify/…`) |
 |---|---|---|---|---|
 | This machine | yes, no token; behind a proxy as through it, unless the request carries the control key (`wavescribe token`, the agent tools) | yes, no token; behind a proxy likewise | yes; behind a proxy likewise | yes; behind a proxy only with the control key (`wavescribe token`, the agent tools) |
 | The LAN (`serve --lan`) | yes, no token | no token until the first feed token is made; then a `read` token | only with `serve --allow-remote-ask` | never |
@@ -227,7 +274,8 @@ an EventSource on such a page.
   (`Content-Type: application/json`): otherwise any web page open on the machine could post
   events and set off alerts.
 - **The page's data** is every `GET` under `/api/` but the controls, and `/audio/`: among them
-  `/api/state`, `/api/events`, `/api/history`, `/api/search`, `/api/alerts`,
+  `/api/state`, `/api/events`, `/api/history`, `/api/history/days`, `/api/search`, `/api/alerts`,
+  `/api/digest/past`, `/api/guides` (the user guides),
   `/api/alerts/<id>.cap`, `/api/catches` (what radio watches caught: frequencies, times, words),
   `/api/segments/<id>/audio.wav` (the feed's `audio_url`) and `…/audio.pcm`, and
   `/audio/<station>.pcm`. Without a token where one is needed, the answer is 401 with
@@ -238,7 +286,16 @@ an EventSource on such a page.
 - **Asking** runs this machine's LLM, which is then busy for everything else, so another machine
   may ask only when `serve --allow-remote-ask` lets it. Otherwise the page there shows Ask as
   unavailable (`ask` in `/api/state` says why, `ask_code` is `remote_off`) and `POST /api/ask`
-  is 403; digests likewise (`digest` and `digest_code`).
+  is 403; digests likewise (`digest` and `digest_code`). With no model that writes in this run
+  (none downloaded, or a translator that only translates), `ask_code` and `digest_code` are
+  `no_llm`, and `POST /api/ask` and `POST /api/digest` are 409 with `"code": "no_llm"`. Once
+  the model that writes is downloaded (this machine's page offers it right there), the run takes
+  it up and both work, without a restart. When that model is there but couldn't be loaded (not
+  enough free memory, its files damaged or gone), the question ends at once with an `error`
+  event whose `code` is `no_model`, and the digest is 409 with `"code": "no_model"`, each saying
+  why in plain words and what to do; the technical text is in Settings → Health. The same when
+  the assistant runs in a model program or online and that gave no answer, with nothing to fall
+  back on; another machine is told only that no model could answer, not where it runs.
 - **The `X-Wavescribe` header.** Every request that asks, makes or cancels a digest, or uses a
   control must carry the header `X-Wavescribe: 1`, from this machine too. Without it the answer
   is 403 with `{"error": "missing X-Wavescribe header"}`. A form on another website can't set
@@ -263,10 +320,14 @@ an EventSource on such a page.
   address); from other machines a `.local` name and the public URL's host count too. Anything
   else gets 421, so a website whose name is made to resolve to 127.0.0.1 (DNS rebinding) can't
   reach the page's controls.
-- **Tokens** are made on the page (*Settings → Connections → For other programs → Feed
-  tokens*), or with `wavescribe token` on the Wavescribe machine, with a scope:
+- **Tokens** (the page calls them access codes) are made on the page (*Settings → Connections →
+  For other programs → Access codes*), or with `wavescribe token` on the Wavescribe machine, with
+  a scope:
   - `read`: the feed, and the page's data through a proxy;
-  - `push`: `/feed/v1/ingest`.
+  - `push`: `/feed/v1/ingest`;
+  - `control` and `admin`: the API for programs ([API.md](API.md#tokens)); each reads the feed
+    too. One made for the Wavescribe machine alone (the default) isn't taken from other machines
+    or through a proxy, for the feed either, and doesn't make the LAN need tokens.
 
   Behind a proxy the page's controls are off, even on the Wavescribe machine, so there the
   command is the way. Run it with the home Wavescribe runs with (its folder, or the same
@@ -308,6 +369,9 @@ an EventSource on such a page.
 Alerts can be missed, late or wrong: don't connect them to anything where a missed or a false
 alert causes harm.
 
+Nothing is sent until the terms of use are accepted ([TERMS.md](TERMS.md)): outputs wait, and a
+test answers 409 `terms`. Outputs set up before a changed text carry on.
+
 An output is a URL plus filters, set on the page (*Settings → Connections*) and saved in
 `config/ui.toml`. Its name gives its id; a new output with the name of one that exists is
 refused (400), so it never replaces that one and its secret or headers:
@@ -318,7 +382,7 @@ refused (400), so it never replaces that one and its secret or headers:
 | `events` | `alert`, `utterance`, or both |
 | `rules`, `min_severity`, `stations` | which alerts go out (all rules, medium and up, all stations, by default) |
 | `languages` | translations to include (all, by default) |
-| `format` | `json` (the events above), `cap` (CAP 1.2 XML, alerts only), `text` (a readable line or two, for chat bots), `line` (an alert as one short line, alerts only; below) |
+| `format` | `json` (the events above), `cap` (CAP 1.2 XML, alerts only), `text` (a readable line or two, for chat bots), `chat` (the same words as a chat service's incoming webhook takes them; below), `line` (an alert as one short line, alerts only; below) |
 | `max_bytes` | `line` format: the longest line, in bytes of UTF-8: 200 by default, 40 to 4096 |
 | `batch_s` | utterances: 0 sends each one; more sends one batch per window. Alerts are never batched: each goes when it is announced, which waits up to `translation_wait_s` (10 s by default, `[delivery]` in `alerts.toml`) for its translations: up to about 12 s after it was heard when the translator is busy |
 | `headers` | extra headers, e.g. `Authorization` for the receiving end |
@@ -332,7 +396,7 @@ refused (400), so it never replaces that one and its secret or headers:
   serious (`escalated`), is still being mentioned an hour later (`reminder`) or, for a station
   alert, is over (`ended`); never for each mention. In `cap` format the first is a CAP `Alert`
   and the others are an `Update` with an identifier of their own, all in the same `incidents`.
-  In `text` and `line` format the first line says "(more serious now)", "(still being
+  In `text`, `chat` and `line` format the first line says "(more serious now)", "(still being
   mentioned)" or "(over)", and "not checked" after the severity when the model couldn't check
   the match; in `cap` format that is the parameter `checked`.
 - On a network error, 408, 425, 429 or 5xx, an alert gets six tries, 2, 4, 8, 16 and 32 s
@@ -381,7 +445,10 @@ refused (400), so it never replaces that one and its secret or headers:
   are taken out before the alert is sent. The store commits as the rest of it does: a crash
   of Wavescribe loses nothing, a power cut or a system crash can lose the last moments.
 - Every request is logged, with its status, attempts and time, and for an alert its delivery
-  id and whether it had waited through a restart (`after_restart`). An alert that was given
+  id and whether it had waited through a restart (`after_restart`). A failure says what
+  happened in plain words, the technical text in brackets: "Nothing answered at that address
+  (connection refused)", "No answer in time (timed out after 10 s)", "The service refused the
+  message (HTTP 400: invalid_payload)", with the service's short answer when it gave one. An alert that was given
   up or dropped is logged as a failure with the reason. The page shows the log, an alert that
   waited through a restart marked "after a restart" and its delivery id on hover; it is also
   in the store's `deliveries` table.
@@ -389,10 +456,36 @@ refused (400), so it never replaces that one and its secret or headers:
   with its status and where it pointed (`HTTP 302: redirected to …; not followed`). The
   `Authorization` header, other headers you set and the signature go only to the URL you
   gave: set the final address.
-- The page's *Test* button sends one sample event, once, with no retries. A sample alert has
-  `"rule": "test"` and `"status": "test"`; in CAP it is `<status>Test</status>` and
+- The page's *Test* button sends one sample event, once, with no retries. It counts among the
+  output's sent or failed, and the log marks it as a test (`"test": true`, `ref` `test`). A
+  sample alert has `"rule": "test"` and `"status": "test"`; in CAP it is `<status>Test</status>` and
   `<scope>Restricted</scope>` with a `<restriction>` saying it is a test, so a CAP consumer
   never shows it to the public.
+
+**Chat.** The `chat` format posts what `text` sends, as JSON with the words under the two names
+chat services' incoming webhooks read: `text` and `content`. A batch of utterances is one
+message.
+
+```json
+{"text": "[HIGH] water · Radio Example\nWater will be cut tomorrow from 9 to 17.\n(Corte de agua mañana de 9 a 17 h.)",
+ "content": "[HIGH] water · Radio Example\nWater will be cut tomorrow from 9 to 17.\n(Corte de agua mañana de 9 a 17 h.)"}
+```
+
+Make an incoming webhook in the service, put its address in the output's URL and choose
+*Chat message* (the page chooses it by itself for Slack, Discord and Google Chat). The
+addresses look like these (made-up ids and tokens):
+
+| Service | URL |
+|---|---|
+| Slack | `https://hooks.slack.com/services/T0000000/B0000000/XXXXXXXXXXXXXXXXXXXXXXXX` |
+| Discord | `https://discord.com/api/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXX` |
+| Mattermost | `https://mattermost.example.org/hooks/xxxxxxxxxxxxxxxxxxxxxxxxxx` |
+| Rocket.Chat | `https://rocketchat.example.org/hooks/XXXXXXXXXXXXXXXXX/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` |
+| Google Chat | `https://chat.googleapis.com/v1/spaces/AAAAxxxxxxx/messages?key=XXXXXXXXXXXX&token=XXXXXXXXXXXX` |
+
+Discord reads `content`, the others `text`. Google Chat (`chat.googleapis.com`) refuses a field
+it doesn't know, so it gets `text` alone. Whoever has the address can post to the channel,
+so keep it to yourself; Wavescribe keeps it in `config/ui.toml`.
 
 **One line.** The `line` format is for channels that take small messages: an SMS gateway, a
 pager, a radio. An alert is one line of text, at most `max_bytes` bytes of UTF-8 (200 by
@@ -535,8 +628,8 @@ after a restart, is signed again with the time it is sent at.
 
 The signature covers the body, not the headers. In `json` format an alert's delivery id is
 in the body (`delivery_id`), so it is signed: dedupe on that one. In `cap` format the body's
-`<identifier>` is the same on every try and signed too. In `text` and `line` format the id is
-in the `X-Wavescribe-Delivery` header only, which the signature doesn't cover.
+`<identifier>` is the same on every try and signed too. In `text`, `chat` and `line` format the
+id is in the `X-Wavescribe-Delivery` header only, which the signature doesn't cover.
 
 ## Many places, one central server
 
@@ -544,8 +637,8 @@ Each place runs Wavescribe on its own machine with its own antenna; one machine 
 text. There are two ways to connect them.
 
 **The central server pulls.** Use this when it can reach the places, on a LAN or a VPN. Add
-a *remote station* on the central server, on the page under *Find → On the internet → Other
-ways to add → From another Wavescribe*, or in its `stations.toml`:
+a *remote station* on the central server, on the page under *Internet → Paste a link → Other
+ways → Another Wavescribe* (**Connect**), or in its `stations.toml`:
 
 ```toml
 [[station]]
@@ -610,6 +703,154 @@ event arrived.
   script). It receives the alert JSON above.
 - **Monitoring:** scrape `/metrics`; health checks use `/healthz`.
 - **Archiving:** fetch `/feed/v1/utterances?format=ndjson` by time range.
+- **Going back to a day and time** in a station's text: `/api/history?at=` and
+  `/api/history/days`, below.
+- **Summaries made earlier**, on a schedule or asked for: `/api/digest/past`, below.
+
+## Earlier: a station's text by day and time
+
+The page reads a station's text through `/api/history`, and a program can too: from this
+machine, or from another with what *Who can read what* says it needs. Each answer is a list of
+lines in the shape of the page's live ones (as in `/api/state`'s `recent`), oldest first.
+
+| Request | Lines |
+|---|---|
+| `GET /api/history?station=<id>` | the latest 300 |
+| `…&before_id=<segment id>` | the 300 before that line, to page back |
+| `…&around_id=<segment id>` | a window around that line |
+| `…&at=<seconds since 1970>` | a window around that moment |
+
+`limit` takes fewer, 300 at most; a window is 50 lines unless `limit` says. `around_id` wins
+over `at`, and both over `before_id`.
+
+**A moment** (`at=1772491265`, decimals allowed) opens the window about the line said then: the
+last one that started at or before it, or the first after it when the moment comes before
+everything kept. About half the window is before that line, the line included, and the rest
+after it, so a moment between two lines puts those two in the middle. Near either end of what
+is kept, the other side fills the window: a moment after the last line gives the last lines. A
+value that isn't a number of seconds (`at=x`, `at=-5`, `at=1e9`) is 400 with
+`"code": "bad_at"`. Caught on the air (`station=caught.air`) takes `at` too.
+
+**The days that have text:** `GET /api/history/days?station=<id>&tz=<time zone>` lists them,
+oldest first, each with when its first and last line started:
+
+```json
+{"station": "news-en", "tz": "Europe/Paris", "days": [
+  {"date": "2026-03-02", "first": 1772431092.0, "last": 1772491265.0},
+  {"date": "2026-03-03", "first": 1772493160.0, "last": 1772575051.0}]}
+```
+
+- **The time zone** is the reader's, by its IANA name, as a browser gives it
+  (`Intl.DateTimeFormat().resolvedOptions().timeZone`), so the days are those the page shows,
+  on the days the clocks change too, wherever the Wavescribe machine is. Without `tz` they are
+  the Wavescribe machine's days, and `tz` is null in the answer. A name this machine doesn't
+  know is 400 with `"code": "bad_tz"`.
+- **Going to a day:** `at=<first>` opens it at its first line.
+- A station with nothing kept has no days. A missing `station`, or `caught.air`, is 400 with
+  `"code": "bad_station"`. At most ten years are listed, the latest, and no day more than a day
+  ahead of this machine's clock (a line dated far ahead by a wrong clock would push the rest
+  out).
+- **Cheap to ask:** two seeks in the store's index per day between the station's first and last
+  line, never a pass over its lines.
+
+Without the store (`serve --no-store`) there are no days, and `at` finds no lines. Another
+machine gets days and lines only as it gets history: none of a station it doesn't see (radio
+that stays here, a station deleted since), and none heard under a class that stays here, such
+as words a station heard on amateur radio before it was moved to broadcast. A remote station's
+text is read like any other station's.
+
+## Past summaries
+
+Every summary Wavescribe makes is kept: those asked for (`POST /api/digest`, the page's
+**Summary**, `wavescribe digest`, the agent tools) and those on a schedule. They are read like
+the page's other data (*Who can read what*):
+
+| Request | Answer |
+|---|---|
+| `GET /api/digest/past` | the summaries kept, newest first, 20 at a time |
+| `…?limit=<n>&before_id=<id>` | `n` of them (at most every one kept), older than `id`, to page back |
+| `GET /api/digest/past/<id>` | one, whole |
+
+Each in the list:
+
+```json
+{"id": 41, "request_id": "5d0c2f9e-…", "made_at": 1772614803.52, "scheduled": true,
+ "kind": "digest", "language": "fr", "stations": ["news-en", "radio-example"],
+ "names": {"news-en": "News EN", "radio-example": "Radio Example"},
+ "window": {"since": 1772611200, "until": 1772614800, "minutes": 60.0},
+ "outcome": "points", "text": "- News EN: … [1]\n- Radio Example: … [2, 3]",
+ "notice": "Written by the local model from 38 of 41 lines heard between 09:00 and 10:00; …",
+ "counts": {"said": 41, "read": 38, "skipped": 2, "weak": 1, "calls": 1, "uncited": 0,
+            "stations": {"news-en": 25, "radio-example": 16}, "kept_here": 0}}
+```
+
+- `id`: its number here, for `before_id` and for fetching it; never given to another one.
+- `request_id`: the `id` its answer carried (the asker's, or one made for it).
+- `made_at`: when it was made, in seconds since 1970. `scheduled`: true for one made on a
+  schedule, false for one asked for.
+- `kind`, `language`, `stations`, `names`, `window`, `outcome`, `text`, `notice` and `counts`:
+  as the answer to `POST /api/digest` had them (`counts.weak`: the lines heard through hiss
+  left out).
+
+One by its `id` is the whole answer as `POST /api/digest` gave it, with `points`, `sources`,
+`alerts`, `unread`, `model`, `timings`, `where` and `online` (where its model ran), `place`,
+`place_words` and `leaves` (which of those, kept as it was when it was written: `built_in`,
+`this_mac`, `own_computer` or `online`, its words, and whether it left this Mac), and the
+four fields above (`id` is its number here, `request_id` the answer's id). One that isn't kept is 404 with `"code": "not_found"` and `"missing": "summary"`.
+
+- **How long:** as long as the text it was made from. A summary goes when the start of its
+  window is older than the text kept (`--text-days`, or Settings → Storage and privacy on the
+  page), or than its class's days when it carries words of radio kept only a few days, such as
+  amateur radio. The newest 200 are kept at most.
+- **Who sees which:** this machine sees them all. Another machine sees only those whose every
+  station, and the stations of every alert they quote, it may read, and whose words were all
+  heard under a class that may leave: the same as for the lines they were made from. A summary
+  asked for on this machine about radio that stays here isn't listed there, nor fetched (404).
+  Its alerts' actions say only `ok` or `failed`, as alerts do.
+- **The last one asked** stays in memory as before, for **Read it aloud** (`POST
+  /api/digest/speak` takes the answer's `id`).
+
+Without the store (`serve --no-store`) no summary can be made, and the list is empty.
+
+## The user guides
+
+The user guides come with Wavescribe, inside the package, and its own server serves them, so
+they read with no internet. They are read like the page's other data (*Who can read what*), and
+nothing can change them.
+
+| Request | Answer |
+|---|---|
+| `GET /api/guides` | every guide, in reading order, without its text |
+| `GET /api/guides/<id>` | one guide, with its Markdown |
+| `GET /api/guides/<id>/<path>` | an image that guide shows, at its path relative to the guide |
+| `GET /api/guides/video/<screen>.<mp4\|vtt\|jpg>` | a screen's short video, its captions or its still, when this version lists it and it is on this Mac (`GET /api/manage/guides/videos` lists them); whole, or one byte range when asked (`Range: bytes=…`, 206; one past the end, 416). Where reading needs a token, it goes in the Authorization header: a `?token=` in a video's address is refused (401), and the request log keeps no query of these addresses |
+
+The ids are `getting-started`, `hardware`, `radio`, `terms`, `feed`, `commands`, `models`,
+`licensing`, `agent-tools` and `api`. A packaged build may add a guide of its own to the package; where it is
+there, it comes first. One guide in the list:
+
+```json
+{"id": "radio", "file": "RADIO.md", "audience": "starting",
+ "title": "Radio: finding stations and listening to any frequency",
+ "sections": [{"anchor": "your-first-receiver", "title": "Your first receiver", "level": 2},
+              {"anchor": "achievements", "title": "Achievements", "level": 3}, …]}
+```
+
+- `audience`: `starting` for a person starting out (getting started, hardware, radio),
+  `developers` for one who builds on Wavescribe (feed, commands, models, licensing, agent
+  tools). The list keeps its order; a reader can lead with the first group.
+- `title`: the guide's first `#` heading. `sections`: each `##` (level 2) and `###` (level 3)
+  heading as it reads, with the anchor GitHub gives it, so a link such as
+  `RADIO.md#looking-around` names the same section.
+- `GET /api/guides/<id>` adds `markdown`: the file as it is, in UTF-8. Links between guides stay
+  as written.
+- An image is served only when that guide shows it (`![…](path)` or `<img src>`): PNG, JPEG,
+  GIF, SVG or WebP, from inside the guides' folder. A path with `..`, an absolute path, another
+  type or an image the guide doesn't show is 404, and so is an unknown id:
+  `{"error": "no such guide", "code": "not_found"}`.
+- Only these guides are served, never another file beside them. Each is read once, and again
+  only when it changes. An installed package has them in `wavescribe/docs/`; a Wavescribe
+  folder reads them from `docs/`.
 
 ## Starting Wavescribe from another program
 
@@ -636,7 +877,10 @@ a file), readable only by its owner:
 left behind by a crash names a pid that no longer runs.
 
 **Follow it** with `GET /api/hello` (no token, no header): the ready file's fields, and
-`paused`, `listening`, `ready`, `state`, `problem` and `downloads` as they are now.
+`paused`, `stations`, `listening`, `ready`, `state`, `problem`, `downloads` and `notifier` as
+they are now (`stations` is 0 in a new home, before the first one is added), and `mac_app`: true
+when a packaged build started this server (it sets `WAVESCRIBE_APP=1`), so that build, not
+`--lan`, decides whether other devices read along.
 `/feed/v1/events?events=status` sends `paused`, `state`, `problem` and `downloads` every 10 s,
 every 3 s while a model downloads, and at once when listening is paused or resumed, and when a
 download starts, ends or fails.
@@ -646,7 +890,7 @@ routes), always there:
 
 ```json
 "downloads": {"running": 2, "done_bytes": 1234, "total_bytes": 5678, "percent": 37.5,
-              "failed": [{"model": "qwen3.5-9b", "error": "couldn't download qwen3.5-9b: …"}]}
+              "failed": [{"model": "qwen3.5-9b", "error": "couldn't download Qwen3.5 9B: …"}]}
 ```
 
 - `running`: the downloads under way; `done_bytes` and `total_bytes`: their bytes so far and in
@@ -654,19 +898,24 @@ routes), always there:
 - `percent`: the running downloads' bytes so far over their total, to 0.1; null when none runs or
   no size is known.
 - `failed`: the downloads that failed and haven't been started again or removed since, each with
-  the sentence the Models tab shows. Another machine is told which, not why.
+  the sentence Settings → Languages shows. Another machine is told which, not why.
 - With nothing running and nothing failed:
   `{"running": 0, "done_bytes": 0, "total_bytes": 0, "percent": null, "failed": []}`.
 
 **Pause and resume it** with `POST /api/pause` and `POST /api/resume`, from this machine and with
 the header `X-Wavescribe: 1`, as every change the page makes; the body is ignored. Both answer
-`{"paused": true, "since": 1777882502.1}` (`since` is null when not paused), and asking twice
-changes nothing. Pausing stops every station, band watch and remote station, listening by hand
-on the Listen tab, a receiver's spectrum watch and a scan, and lets go of every receiver; the
-models stay loaded, and the page, history, search and Ask keep working. Stations started or
-stopped meanwhile are saved and take effect on resume, which starts again what was running.
+`{"paused": true, "since": 1777882502.1, "resumes": ["news-en"]}` (`since` is null when not
+paused; `resumes`, the stations resume starts again, is empty then), and asking twice changes
+nothing. Pausing stops every station, band watch and remote station, what *Hear it* plays on
+Radio and Internet, a receiver tuned by hand, a receiver's spectrum watch and a scan, and lets go
+of every receiver; the models stay loaded, and the page, history, search and Ask keep working.
+Stations started or stopped meanwhile are saved and take effect on resume, which starts again
+what was running.
 A pause isn't kept: the next `serve` starts as if there had been none. `/api/state` carries
-`paused` and `paused_since`.
+`paused` and `paused_since`, and its `status` (as the `status` event) also `resumes`; another
+machine sees there only the stations it may read. From the Terminal, `wavescribe pause` and
+`wavescribe resume` do the same to the `serve` running in their home
+([COMMANDS.md](COMMANDS.md#wavescribe-pause)).
 
 ```sh
 curl -X POST -H 'X-Wavescribe: 1' http://127.0.0.1:8766/api/pause
@@ -677,3 +926,121 @@ nobody reads serve's output any more; the log, `data/logs/wavescribe.jsonl`, kee
 Exit codes 2, 3 and 4 mean it didn't start: a file or an option it can't use, another
 Wavescribe on the same home, a fixed `--port` another program has
 ([COMMANDS.md](COMMANDS.md#exit-codes)).
+
+### Showing the notifications in another program
+
+A program on the Wavescribe machine, such as an app around it, can show the alerts'
+notifications in Wavescribe's place. It asks for them on the live feed:
+
+```sh
+curl -N -H 'X-Wavescribe: 1' 'http://127.0.0.1:8766/feed/v1/events?events=alert,status,notify'
+```
+
+- **Only from this machine**, with the header `X-Wavescribe: 1`, not through a proxy. A request
+  for `notify` from anywhere else, or without the header, is refused whole: 403 with
+  `{"error": …, "code": "notify_here_only"}`.
+- **The newest stream that asks holds them**; a stream holds them until it closes. While one
+  does, `notifier` is `app` in `/api/hello` and in the status event, and every notification
+  Wavescribe would post (an alert, a reminder, a station back, a digest, a test) goes to that
+  stream as a `notify` event instead:
+
+  ```json
+  {"type": "notify", "id": "8c4b2e0a-5f1d-4c7e-9a43-2d6f0b1e7c55", "kind": "alert",
+   "alert_id": 12, "severity": "critical", "rule": "water",
+   "title": "CRITICAL · water · Radio Example", "body": "Water will be cut tomorrow …",
+   "sound": "valve-critical", "page_url": "http://localhost:8766/#/alert/12"}
+  ```
+
+  - `kind`: `alert`, `digest` or `test` (`POST /api/notify/test`, from this machine with the
+    header, sends one, sounding as a high alert does, and answers `{"shown_by": …}`, with
+    `"logged_only": true` and `why` where this machine can't show notifications and only writes
+    them to the log).
+  - `alert_id`, `severity`, `rule`: the alert's, null for the other kinds.
+  - `title`, `body`: what Wavescribe would show.
+  - `sound`: null for none, `system` for the program's own notification sound, or one of
+    Wavescribe's sounds: `valve-high`, `valve-critical`, `wood-high`, `wood-critical`. They are
+    in the package, `wavescribe/alerts/sounds/<name>.wav`, and as `<name>.caf` (the same
+    samples in Apple's Core Audio Format); `GET /api/sounds/<name>.wav` serves the WAV on this
+    machine. The *Alert sound* setting and the severity choose it; *medium* and below,
+    digests, and a station back have none. A program that hasn't a sound by that name plays
+    its `system` sound.
+  - `page_url`: the page on this machine open at the alert, always on `localhost` (null for
+    the other kinds).
+- **The program answers** for each one, from this machine with the header:
+  `POST /api/notify/<id>/shown` once it showed it, or `POST /api/notify/<id>/failed`, with
+  `{"why": "…"}` if it likes, when it can't: Wavescribe then posts it itself at once. Both
+  answer 204. With no answer within 10 seconds, Wavescribe posts it itself and logs
+  `notify_fallback`. An answer after that is 409 (`"code": "late"`, with `shown_by`), and one
+  for an id it never sent is 404. So a notification is shown once, by the program or by
+  Wavescribe. An alert's other actions don't wait for the answer: its voice speaks meanwhile,
+  and the alert's delivery is judged once the notification is settled.
+- Whatever waits for an answer when Wavescribe stops is posted by Wavescribe before it ends,
+  and so is one queued for a stream that closed before it was sent.
+- Each alert's delivery keeps who showed its notification, `"shown_by": "app"` or `"server"`
+  among its `actions`, and the log says it as `notify` with `by`.
+- A stream from this machine with `X-Wavescribe: 1` and `X-Wavescribe-Notify: refused` says the
+  person turned the program's notifications off: while it is open and no stream holds them,
+  Wavescribe posts none and plays no sound, `notifier` is `none`, a delivery keeps
+  `"shown_by": "nobody"` with `"notify": "not shown: Notifications are turned off for
+  Wavescribe in System Settings"`, and `POST /api/notify/test` answers `{"shown_by": "nobody",
+  "why": …}`. That is the person's choice, not a failure: the alert's status is judged by its
+  other actions (notify and log alone read `logged`), it isn't tried again as unreached, and
+  Settings → Health says that notifications are off.
+- Elsewhere on this machine, `GET /api/manage/status` (Settings → Health) carries `notifier`
+  too.
+
+## Hearing an address before adding it
+
+The page's **Hear it** plays an internet address before anyone adds it as a station. A program
+on this machine does the same, with the header `X-Wavescribe: 1`, as every control:
+
+```sh
+curl -X POST -H 'X-Wavescribe: 1' -H 'Content-Type: application/json' \
+  -d '{"url": "https://radio.example.test/live.mp3", "name": "Radio Example"}' \
+  http://127.0.0.1:8766/api/manage/hear
+```
+
+```json
+{"trial": {"id": "trial.3f9c0a1b", "url": "https://radio.example.test/live.mp3",
+           "name": "Radio Example", "from": "internet", "written": false,
+           "audio_url": "/audio/trial.3f9c0a1b.pcm", "state": "starting", "stopped": null,
+           "error": null, "started": 1777882502.1, "listeners": 0},
+ "replaced": null}
+```
+
+- **What it takes:** `url`, http:// or https:// only; anything else is 400 with the sentence
+  **Check** gives (`POST /api/manage/probe`). `name` is optional; without it the trial is called
+  by the address's host (`radio.example.test`, without `www.`).
+- **How it plays:** Wavescribe decodes the address with ffmpeg, with the same command and
+  options as a station's, and the page's player plays `audio_url`: raw 16-bit mono PCM at
+  16 kHz, as `/audio/<station>.pcm`. So HLS, a playlist ffmpeg reads and any codec it knows play
+  the same in every browser.
+- **Nothing is kept:** `from` is always `internet` and `written` always false. Nothing of it is
+  written down, stored, transcribed or checked for alerts. It isn't a station: the stations
+  list, the feed and other devices never see it.
+- `state`: `starting` until its first audio, then `playing`, then `stopped`.
+- `stopped`: why it stopped, else null:
+  - `unheard`: nobody listened to `audio_url` for 5 s, before the first listener came or after
+    the last left;
+  - `ended`: the address ended after it played;
+  - `failed`: it never played;
+  - `replaced`: a newer trial took its place;
+  - `paused`: listening was paused.
+- `error`: why it ended or failed, in a sentence; null otherwise. For an address that never
+  played, Wavescribe asks the probe, so the sentence is the one **Check** gives for it
+  (`POST /api/manage/probe`). A failure is logged once, as `trial_failed`.
+- `started`: when it started (seconds since 1970); `listeners`: the players on `audio_url` now.
+- **Two at most:** a third replaces the oldest one nobody listens to, else the oldest, and
+  `replaced` names it (null otherwise). Asking again for an address that plays gives that
+  trial, and starts no second ffmpeg.
+- **What plays:** `GET /api/manage/hear` lists them, oldest first, as `{"trials": […]}`: those
+  that play, and up to four that stopped, to say why. `GET /api/manage/hear/<id>` gives one as
+  `{"trial": …}`, and 404 once it is forgotten. The page's status event carries the same list as
+  `trials`, on this machine only.
+- **Stopping one:** `DELETE /api/manage/hear/<id>` stops it and forgets it. It answers
+  `{"trial": null}` once its ffmpeg has ended. Every trial also stops when listening pauses (a
+  `POST` is then 400 with `"code": "paused"`) and when `serve` stops.
+- **Add as a station** is the ordinary way to add one: `POST /api/manage/stations` with the address
+  as `stream`. A trial of the same address never stands in its way.
+- **Other devices:** `/api/manage/hear` is 403 for them, as every control. `/audio/<trial
+  id>.pcm` is 404, as the ear's `/audio/ear.pcm` is: what plays by hand stays on this machine.

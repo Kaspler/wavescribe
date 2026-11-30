@@ -62,7 +62,7 @@ def test_retunes_in_place_and_draws_the_band(fake_rtl: Path) -> None:
     heard = Heard()
     rx = LiveReceiver(dev, Tuning(CENTER + 300_000, "wfm"), heard)
     dev.attach(rx)  # type: ignore[arg-type]
-    rx.watched_until = time.time() + 60
+    rx.watched_until = time.monotonic() + 60
     wait_for(lambda: len(heard.last(2.0)) >= 32_000)
     assert abs(dominant_hz(heard.last(1.5)) - 1000) < 30
 
@@ -150,6 +150,20 @@ def test_listening_from_the_page(node: Running, fake_rtl: Path) -> None:
     assert not node.app.live.is_open("x") and sdr.find_device("SN0042") is None
 
 
+def test_the_log_says_where_the_hand_tuner_listens_only_where_that_radio_is_kept(
+    node: Running, fake_rtl: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="wavescribe")
+    walkies = {"mhz": 446.00625, "acknowledge": True}
+    assert node.call("POST", "/api/manage/live/x", walkies)[0] == 200
+    assert node.call("POST", "/api/manage/live/x", {"mhz": 99.5})[0] == 200  # moves: opened again
+    node.call("DELETE", "/api/manage/live/x")
+    opened = [r.fields for r in caplog.records if r.getMessage() == "live_open"]
+    # Private radio keeps nothing, so the log doesn't say where it was listened to.
+    said = [(f["privacy"], f.get("mhz")) for f in opened]
+    assert said == [("private", None), ("broadcast", 99.5)]
+
+
 def test_listening_far_away_pauses_stations_only_when_asked(node: Running) -> None:
     body = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
     st = node.call("POST", "/api/manage/radio/tune", body)[1]
@@ -218,7 +232,7 @@ def test_a_narrow_mode_inside_a_broadcast_band_gets_a_narrow_channel(node: Runni
     wait_for(lambda: rx._applied is not None and rx._applied.mode == "am")
     assert not rx.closed and node.call("GET", "/api/manage/live/x")[1]["connected"]
 
-    # The same from the Radio tab: the station runs on the mode's own width.
+    # The same from Radio: the station runs on the mode's own width.
     body = {"device": "x", "mhz": 99.6, "mode": "nfm", "language": "pt-PT", "retune": True}
     node.call("DELETE", "/api/manage/live/x")
     status, st = node.call("POST", "/api/manage/radio/tune", body)
@@ -271,7 +285,7 @@ def test_a_receiver_overloaded_while_listening_by_hand_says_what_to_do(
     assert over["freq_hz"] is None and abs(over["t"] - time.time()) < 10
     assert over["message"] == (
         "A very strong signal nearby overloaded Receiver X. Move the radio further away, or "
-        "lower the gain in Settings → Receivers."
+        "lower the gain in Radio → My setup, under the receiver's Details."
     )
     # It stays a while after the clipping ends, then goes.
     monkeypatch.setattr(live, "CLIPPING", 2.0)
@@ -345,3 +359,24 @@ def test_an_idle_receiver_closes(node: Running, monkeypatch) -> None:
     monkeypatch.setattr(live, "REAP_EVERY_S", 0.1)
     node.call("POST", "/api/manage/live/x", {"mhz": 446.1, "acknowledge": True})
     wait_for(lambda: not node.app.live.is_open("x"))
+
+
+def test_a_scan_reads_no_level_for_a_channel_its_receiver_no_longer_hears() -> None:
+    """After the receiver moves, a channel above or below its window has no level (no empty
+    slice averaged into NaN, no warning) and is never held."""
+    import warnings
+    from types import SimpleNamespace
+
+    rx = object.__new__(LiveReceiver)
+    cfg = SimpleNamespace(center_hz=446_000_000, sample_rate=2_400_000)
+    rx.device = SimpleNamespace(config=cfg)
+    rx._demod = None
+    rx.tuning = Tuning(446_006_250, "nfm")
+    inside, above, below = 446_006_250, 449_000_000, 443_000_000
+    rx.scan = Scan([inside, above, below], "nfm", None, threshold_db=6.0)
+    power = np.ones(live.LIVE_FFT)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rx._scan_step(power, time.monotonic())
+    assert set(rx.scan.levels) == {inside}
+    assert rx.scan.holding is None

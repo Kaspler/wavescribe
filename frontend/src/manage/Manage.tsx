@@ -1,61 +1,51 @@
-// Listen (#/listen), Find stations (#/add/<page>) and Settings (#/settings/<page>): one shell, a
-// list of pages on the left (wrapping rows of tabs on phones) when an area has more than one.
-// Offered only on the Wavescribe machine itself.
-import { useEffect, useRef } from "react";
+// Settings (#/settings/<page>): a list of pages on the left (wrapping rows of tabs on phones).
+// Offered only on the Wavescribe machine itself, except Settings → Display, which every device has.
+import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "../components/Icon";
-import { Advanced, cx } from "../components/ui";
-import type { Area } from "../lib/router";
+import { Advanced, Button, cx } from "../components/ui";
+import { S, paused, setPaused } from "../lib/live";
+import { V } from "../lib/view";
 import { T } from "../reading/strings";
 import { loadModelLangs } from "./api";
 import { useTopics } from "../lib/store";
 import { AlertRules } from "./AlertRules";
 import { FeedApi } from "./FeedApi";
-import { OnTheInternet } from "./Internet";
-import { ListenPage } from "./ListenPage";
 import { Models } from "./Models";
 import { Outputs } from "./Outputs";
-import { OnTheAir, RadioKept, ReceiversPage, Responsibility } from "./Radio";
-import { Stations, TranslationLanguages } from "./Stations";
+import { RadioKept } from "./Radio";
+import { ForgetHeard } from "./ForgetHeard";
+import { DisplayPage } from "../shell/DisplayPage";
+import { HomeLanguage } from "./home";
 import { Status, Storage } from "./Status";
+import { RemoveWavescribe } from "./Remove";
+import { About } from "./About";
+import { FirstVisit } from "../help/FirstVisit";
 import "./manage.css";
 
 type Page = [id: string, label: string, icon: IconName, body: () => React.ReactNode];
 
-/** Each area's pages, the most used first; an area opens on its first. */
-const AREAS: Record<Area, { label: string; pages: Page[] }> = {
-  listen: {
-    label: "Listen",
-    pages: [["", "Listen", "speaker", () => <ListenPage />]],
-  },
-  add: {
-    label: "Find stations",
-    pages: [
-      ["air", "On the air", "antenna", () => <OnTheAir />],
-      ["internet", "On the internet", "globe", () => <OnTheInternet />],
-    ],
-  },
-  settings: {
-    label: "Settings",
-    pages: [
-      ["stations", "Stations", "live", () => <Stations />],
-      ["alerts", "Alerts", "bell", () => <AlertRules />],
-      ["languages", "Languages and models", "languages", () => <Models after={<TranslationLanguages />} />],
-      ["receivers", "Receivers", "antenna", () => <ReceiversPage />],
-      ["storage", "Storage and privacy", "storage", () => <><Storage /><RadioKept /></>],
-      ["connections", "Connections", "send", () => <><Outputs /><Advanced id="connections" label="For other programs"><FeedApi /></Advanced></>],
-      ["health", "Health", "pulse", () => <Status />],
-    ],
-  },
+/** Settings' pages, the most used first; it opens on its first. */
+const SETTINGS: { label: string; pages: Page[] } = {
+  label: "Settings",
+  pages: [
+    ["alerts", "Alerts", "bell", () => <AlertRules />],
+    ["languages", "Languages", "languages", () => <Models before={<HomeLanguage />} />],
+    ["display", "Display", "eye", () => <DisplayPage />],
+    ["storage", "Storage and privacy", "storage", () => <><Storage /><RadioKept /><ForgetHeard /><RemoveWavescribe /></>],
+    ["connections", "Connections", "send", () => <><Outputs /><Advanced id="connections" label="For other programs"><FeedApi /></Advanced></>],
+    ["health", "Health", "pulse", () => <Status />],
+    ["about", "About", "info", () => <About />],
+  ],
 };
 
-/** Pages about tuning a receiver say first that the law where you are is yours to follow (Listen
- * says it above its tuner). */
-const RADIO_PAGES = new Set(["add/air"]);
+/** Another device has Settings → Display only: how the page looks there is its own. */
+const ELSEWHERE: { label: string; pages: Page[] } = { label: "Settings", pages: SETTINGS.pages.filter(([id]) => id === "display") };
 
-export default function Manage({ area, page }: { area: Area; page: string }) {
-  useTopics("langs");
-  useEffect(loadModelLangs, []);
-  const a = AREAS[area];
+/** Settings, its one area (`area`, as the router names it). */
+export default function Manage({ page }: { area: "settings"; page: string }) {
+  useTopics("langs", "narrow", "state");
+  useEffect(() => { if (S.manage) loadModelLangs(); }, []);
+  const a = S.manage ? SETTINGS : ELSEWHERE;
   const current = a.pages.find(([id]) => id === page) || a.pages[0];
   const single = a.pages.length === 1;
   const body = useRef<HTMLElement>(null);
@@ -77,29 +67,49 @@ export default function Manage({ area, page }: { area: Area; page: string }) {
           <ul>
             {a.pages.map(([id, label, icon]) => (
               <li key={id}>
-                <a href={`#/${area}/${id}`} aria-current={id === current[0] ? "page" : undefined} className={cx(id === current[0] && "is-current")}>
+                <a href={`#/settings/${id}`} aria-current={id === current[0] ? "page" : undefined} className={cx(id === current[0] && "is-current")}>
                   <Icon name={icon} />
                   {label}
                 </a>
               </li>
             ))}
           </ul>
-          {area === "settings" && (
-            <>
-              <p className="m-nav-note">{T.byMachine}</p>
-              <a className="m-nav-foot" href="/licenses.txt" target="_blank" rel="noopener">Licences of the page's parts</a>
-            </>
-          )}
+          {V.narrow && <PauseRow />}
+          <p className="m-nav-note">{T.byMachine}</p>
+          <a className="m-nav-foot" href="/licenses.txt" target="_blank" rel="noopener">Licences of the page's parts</a>
         </nav>
       )}
       <main ref={body} className="m-body" id="main" tabIndex={-1} aria-labelledby="m-title">
         <div className="m-page">
           <h2 className="m-title" id="m-title">{current[1]}</h2>
-          {RADIO_PAGES.has(`${area}/${current[0]}`) && <Responsibility />}
+          <FirstVisit screen={current[0]} />
           {current[3]()}
-          {area === "settings" && <p className="m-page-foot">{T.byMachine}</p>}
+          {S.manage && (
+            <p className="m-page-foot">
+              {T.byMachine} <a href="/licenses.txt" target="_blank" rel="noopener">Licences of the page's parts</a>
+            </p>
+          )}
         </div>
       </main>
+    </div>
+  );
+}
+
+/** Phones: Pause listening, labelled, under Settings rather than among the header's icons. */
+function PauseRow() {
+  useTopics("status");
+  const [busy, setBusy] = useState(false);
+  // While paused, the strip under the header has Resume.
+  if (paused()) return null;
+  const press = async () => {
+    setBusy(true);
+    await setPaused(true);
+    setBusy(false);
+  };
+  return (
+    <div className="m-pause">
+      <Button size="sm" variant="secondary" icon="pause" busy={busy} onClick={press}>{T.pause}</Button>
+      <span>Stops every station and receiver until you resume.</span>
     </div>
   );
 }

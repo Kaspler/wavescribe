@@ -7,6 +7,11 @@ Environment:
     FAKE_RTL_MAX_BYTES exit after writing this many bytes (to test reconnects)
     FAKE_RTL_MISSING   if set, behave like a dongle that isn't plugged in
     FAKE_RTL_BUSY      if set, behave like a dongle another program holds
+                       (either says what rtl_sdr says then: the dongles it finds on USB first)
+    FAKE_RTL_SERIALS   "serial,...": the dongles on USB, as rtl_sdr lists them while it looks
+                       for its own (those FAKE_RTL_PLUG doesn't say are unplugged); unset, it
+                       lists only the one asked for, and one missing says no more than that
+                       none matched
     FAKE_RTL_AUDIO     float32 16 kHz mono file: broadcast it once on the first station, then exit
     FAKE_RTL_THEN      what every start after the first does (needs FAKE_RTL_SPAWNS): "missing"
                        or "busy" as above, "stream" to write without FAKE_RTL_MAX_BYTES' limit
@@ -16,11 +21,19 @@ Environment:
                        frequencies, heard from wherever -f tunes; FAKE_RTL_STATIONS, _BURSTS and
                        _AUDIO are then not used
     FAKE_RTL_PACE      if set, a world comes no faster than a dongle's samples would
+    FAKE_RTL_TUNERS    "serial=words,...": the tuner librtlsdr names when it opens that dongle,
+                       as in "Found <words> tuner" ("Elonics E4000"; "-" for no such line);
+                       others say "Found Rafael Micro R828D tuner", as an RTL-SDR Blog V4 does
+    FAKE_RTL_PLUG      a folder with a file per serial (-d) saying what that dongle does now,
+                       checked at the start and at every block: "missing" (unplugged: it isn't
+                       found, or the run ends as an unplugged dongle's does), "busy" (another
+                       program has it), "stall" (it stays open and sends nothing)
 """
 
 import argparse
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -66,13 +79,31 @@ def main() -> int:
             f.write(" ".join(sys.argv[1:]) + "\n")
         with open(spawns) as f:
             then = os.environ.get("FAKE_RTL_THEN", "") if len(f.readlines()) > 1 else ""
-    if os.environ.get("FAKE_RTL_MISSING") or then == "missing":
+    plug = plugged(args.d)
+    if plug == "stall":
+        time.sleep(3600)  # killed by the reader long before
+        return 0
+    if os.environ.get("FAKE_RTL_MISSING") or then == "missing" or plug == "missing":
+        listed = [s for s in on_usb(args.d) if s != args.d]
+        if listed:
+            search(listed, None)
+        elif os.environ.get("FAKE_RTL_SERIALS"):
+            print("No supported devices found.", file=sys.stderr)
+            return 1
         print("No matching devices found.", file=sys.stderr)
         return 1
-    if os.environ.get("FAKE_RTL_BUSY") or then == "busy":
-        print("usb_claim_interface error -6\nFailed to open rtlsdr device #0.", file=sys.stderr)
+    if os.environ.get("FAKE_RTL_BUSY") or then == "busy" or plug == "busy":
+        listed = on_usb(args.d)
+        index = search(listed, args.d)
+        print(f"Using device {index}: Generic RTL2832U OEM\nusb_claim_interface error -6\n"
+              f"Failed to open rtlsdr device #{index}.", file=sys.stderr)  # fmt: skip
         return 1
-    print(f"Found 1 device(s):\n  0:  RTLSDRBlog, Blog V4L, SN: {args.d}", file=sys.stderr)
+    index = search(on_usb(args.d), args.d)
+    print(f"Using device {index}: Generic RTL2832U OEM", file=sys.stderr)
+    tuners = dict(t.split("=", 1) for t in os.environ.get("FAKE_RTL_TUNERS", "").split(",") if t)
+    tuner = tuners.get(args.d or "", "Rafael Micro R828D")
+    if tuner != "-":
+        print(f"Found {tuner} tuner", file=sys.stderr)
 
     limit = int(os.environ.get("FAKE_RTL_MAX_BYTES", "0")) or (2 * args.n if args.n else None)
     if then == "stream":
@@ -81,8 +112,7 @@ def main() -> int:
         from tests.fake_world import World
 
         tuned = World.load(world).tune(args.f, args.s, args.d, args.p or 0)
-        write(lambda _k: tuned.u8(), limit)
-        return 0
+        return write(lambda _k: tuned.u8(), limit, args.d)
 
     if audio := os.environ.get("FAKE_RTL_AUDIO"):
         offset = float(os.environ.get("FAKE_RTL_STATIONS", "300000:1000").split(":")[0])
@@ -106,16 +136,52 @@ def main() -> int:
         quiet = round((period - on) / BLOCK_S)  # first, so a receiver learns the quiet channel
         blocks = blocks * quiet + [u8(keyed)] * round(on / BLOCK_S)
 
-    write(lambda k: blocks[k % len(blocks)], limit)
-    return 0
+    return write(lambda k: blocks[k % len(blocks)], limit, args.d)
 
 
-def write(block: Callable[[int], bytes], limit: int | None) -> None:
-    """Blocks to stdout until ``limit`` bytes (None: until the reader goes)."""
+def on_usb(asked: str | None) -> list[str]:
+    """The dongles librtlsdr would find: FAKE_RTL_SERIALS' that aren't unplugged now, or else
+    the one asked for."""
+    serials = [s for s in os.environ.get("FAKE_RTL_SERIALS", "").split(",") if s]
+    if not serials:
+        return [asked] if asked else []
+    return [s for s in serials if plugged(s) != "missing" or s == asked]
+
+
+def search(listed: list[str], asked: str | None) -> int:
+    """What rtl_sdr says as it looks for its dongle among those on USB (librtlsdr's
+    ``verbose_device_search``), each time it starts; the place of the one asked for."""
+    print(f"Found {len(listed)} device(s):", file=sys.stderr)
+    for i, serial in enumerate(listed):
+        print(f"  {i}:  RTLSDRBlog, Blog V4L, SN: {serial}", file=sys.stderr)
+    print("", file=sys.stderr)
+    return listed.index(asked) if asked in listed else 0
+
+
+def plugged(serial: str | None) -> str:
+    """What FAKE_RTL_PLUG says the dongle ``serial`` does now ("" when nothing is said)."""
+    folder = os.environ.get("FAKE_RTL_PLUG")
+    if not folder or not serial:
+        return ""
+    try:
+        return Path(folder, serial).read_text().strip()
+    except FileNotFoundError:
+        return ""
+
+
+def write(block: Callable[[int], bytes], limit: int | None, serial: str | None = None) -> int:
+    """Blocks to stdout until ``limit`` bytes (None: until the reader goes), or until
+    FAKE_RTL_PLUG unplugs the dongle (1) or stalls it."""
     written, k = 0, 0
     out = sys.stdout.buffer
     try:
         while limit is None or written < limit:
+            plug = plugged(serial)
+            if plug == "missing":  # as librtlsdr says it when the dongle goes
+                print("cb transfer status: 5, canceling...", file=sys.stderr)
+                return 1
+            if plug == "stall":
+                time.sleep(3600)
             data = block(k)
             if limit is not None:
                 data = data[: limit - written]
@@ -124,6 +190,7 @@ def write(block: Callable[[int], bytes], limit: int | None) -> None:
             written, k = written + len(data), k + 1
     except BrokenPipeError:
         pass
+    return 0
 
 
 def u8(x: np.ndarray) -> bytes:

@@ -23,6 +23,10 @@ station and in total; a line that finds no room stays flagged, and the log says 
 Whisper loads with the stations it re-checks, before their audio is read, and stays loaded
 while one of them runs (about 1.6 GB for large-v3-turbo). A station transcribed by Whisper
 itself has nothing to gain: Whisper was told its language.
+
+It can be switched off (``on``; ``[asr] recheck = false`` in config/ui.toml, ``wanted``): then
+no line is re-checked, Whisper isn't loaded for it, and one loaded already is let go as idle.
+On is the default, so an installed Whisper re-checks as before.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ from wavescribe.invocation import typed
 from wavescribe.languages import same_language
 from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_text
+from wavescribe.radio.weak import WEAK
 from wavescribe.registry import ModelEntry, ModelRegistry
 
 log = logging.getLogger(__name__)
@@ -55,6 +60,13 @@ MISSING_TTL_S = 300.0  # how long "no Whisper for this language" is believed (a 
 Model = tuple[ModelEntry, Path]
 GetModel = Callable[[ModelEntry, Path], Any]  # loads (if needed) and returns a transcriber
 Submit = Callable[[Callable[[GetModel], None], float], bool]  # (job, priority) on the ASR thread
+
+
+def wanted(settings: Any) -> bool:
+    """Whether the page's settings (config/ui.toml) leave the re-check on: everything but
+    ``[asr] recheck = false`` does."""
+    asr = settings.get("asr") if isinstance(settings, dict) else None
+    return not (isinstance(asr, dict) and asr.get("recheck") is False)
 
 
 def is_whisper(entry: ModelEntry) -> bool:
@@ -88,15 +100,24 @@ class Rechecker:
         self._found: dict[str, tuple[float, Model | None]] = {}  # language -> (when, model)
         self._broken: set[str] = set()  # models that failed to load: not tried again
         self.counts = {"replaced": 0, "kept": 0, "skipped": 0}
+        # Switched off, no line is re-checked and no Whisper is wanted for it (``wanted``).
+        self.on = True
 
     @classmethod
     def plan(
-        cls, registry: ModelRegistry, stations: Iterable[Any], asr: dict[str, Model]
-    ) -> Rechecker:
-        """The re-checker for a run. When no Whisper covers any station that could use one, say
-        once which model would."""
+        cls, registry: ModelRegistry, stations: Iterable[Any], asr: dict[str, Model],
+        on: bool = True,
+    ) -> Rechecker:  # fmt: skip
+        """The re-checker for a run, switched ``on`` or off. When it is on and no Whisper covers
+        any station that could use one, say once which model would."""
         rechecker = cls(registry)
+        rechecker.on = on
         wanting = [s for s in stations if s.id in asr and not is_whisper(asr[s.id][0])]
+        if not on:
+            if wanting:
+                log.info("lines heard in another language than their station's aren't checked "
+                         "again: the re-check is switched off")  # fmt: skip
+            return rechecker
         if wanting and not any(rechecker.model_for(s, asr[s.id][0]) for s in wanting):
             known = next((e for s in wanting for e in rechecker._candidates(s.language)), None)
             if known is not None:
@@ -112,8 +133,12 @@ class Rechecker:
         return [e for e in [*chain, *rest] if is_whisper(e) and e.supports(language)]
 
     def model_for(self, station: Any, asr: ModelEntry) -> Model | None:
-        """The installed Whisper that re-checks ``station`` (transcribed by ``asr``), or None.
-        Never downloads."""
+        """The installed Whisper that re-checks ``station`` (transcribed by ``asr``), or None,
+        as always when the re-check is switched off. Never downloads."""
+        return self.whisper_for(station, asr) if self.on else None
+
+    def whisper_for(self, station: Any, asr: ModelEntry) -> Model | None:
+        """The installed Whisper that would re-check ``station``, switched on or not."""
         if is_whisper(asr):
             return None  # Whisper was told the station's language already
         language = station.language.lower()
@@ -214,10 +239,11 @@ class Rechecker:
             else:
                 self._waiting.pop(station_id, None)
 
-    def status(self) -> dict[str, int]:
-        """Re-checks waiting now, and since the start: lines replaced, kept, skipped."""
+    def status(self) -> dict[str, Any]:
+        """Whether it is on, the re-checks waiting now, and since the start: lines replaced,
+        kept, skipped."""
         with self._lock:
-            return {"waiting": sum(self._waiting.values()), **self.counts}
+            return {"on": self.on, "waiting": sum(self._waiting.values()), **self.counts}
 
     def _skipped(self, result: Any, reason: str, **fields: Any) -> None:
         self.counts["skipped"] += 1
@@ -253,7 +279,9 @@ class Rechecker:
             if redo.text and check.drop is None and other_language(check.flags) is None:
                 fields["was"] = logged_text(station, result.transcript.text, 80)
                 result.transcript = redo
-                result.flags = (*check.flags, FLAG)
+                # Its check's flags replace the old ones; heard through hiss stays (radio/weak.py).
+                weak = tuple(f for f in result.flags if f == WEAK)
+                result.flags = (*check.flags, *weak, FLAG)
                 verdict = "replaced"
             else:
                 verdict = "kept"

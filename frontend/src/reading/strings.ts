@@ -29,6 +29,8 @@ const NO_TRANSLATION: Record<string, string> = {
   too_long: "No translation: the model's reply was far longer than the line, so it was left out.",
   empty: "No translation: the model's reply was empty.",
   failed: "No translation: translating this line failed.",
+  no_model: "No translation: no translation model was ready when this was said.",
+  busy: "No translation: the Mac was too busy to translate this line in time.",
 };
 
 export const T = {
@@ -37,14 +39,16 @@ export const T = {
   searchFor: (q: string) => `Search for “${q}”`,
   askAbout: (q: string) => `Ask: “${q}”`,
   allLive: "All live",
+  stripAll: "All",
   allLiveHint: "One column per live station that fits",
-  showingOf: (n: number, of: number) => `Showing ${n} of ${of} stations`,
-  showingAll: (n: number) => `Showing all ${n}, side by side`,
+  showingOf: (n: number, of: number) => `${n} of ${of} stations fit side by side`,
+  showingAll: (n: number) => `All ${n} stations, side by side`,
   showAll: "Show all",
   fitScreen: "Fit the screen",
   readBeside: (name: string) => `Read ${name} beside the others`,
   closeColumn: (name: string) => `Close ${name}'s column`,
-  off: "Stopped",
+  // The rail's fold for the stations not running: stopped, switched off or out of reach.
+  off: "Off",
   offCount: (n: number) => `${n} off`,
   stations: "Stations",
   alerts: "Alerts",
@@ -78,15 +82,28 @@ export const T = {
   notChecked: "not checked",
   notCheckedWhy: "The model that checks this rule's matches didn't answer in time, so it was raised without that check.",
   partlyDelivered: "partly delivered",
-  listen: "Listen",
-  stopListening: "Stop listening",
+  // A rule in words whose model named no words that are in the line as written: nothing is marked.
+  noExactWords: "The model gave no exact words.",
+  // An alert kept while its rule was muted (lib/mutes.ts): listed, quieter, never announced.
+  muted: "Muted",
+  mutedWhy: "Its rule was muted, so this alert was written down here and not announced or sent.",
+  muteThisRule: "Mute this rule…",
+  ruleMutedSays: "Its alerts are listed as muted; nothing is announced or sent.",
+  // The one verb for sound, wherever a station or an address can be heard (Read, Radio, Internet).
+  listen: "Hear it",
+  stopListening: "Stop",
   pause: "Pause listening",
-  resume: "Resume",
+  resumeListening: "Resume listening",
+  onResume: "On resume",
+  onResumeHint: "Starts when you resume listening",
+  pausedHead: "Paused",
+  pausedWord: "Paused",
   pauseHint: "Stop every station and receiver until you resume; the models stay loaded",
   resumeHint: "Start again what was running",
   paused: (since: string | null) =>
-    `Listening is paused${since ? ` since ${since}` : ""}: no station or receiver runs, and nothing is written down until it resumes.`,
+    `Listening is paused${since ? ` since ${since}` : ""}: no station or receiver runs, and nothing new is written down until it resumes. What was said stays here to read.`,
   pausedShort: "Listening is paused.",
+  pausedPhone: (since: string | null) => `Listening is paused${since ? ` since ${since}` : ""}. What was said stays here.`,
   playingNow: "Playing now",
   loadEarlier: "Load earlier",
   nothingEarlier: "Nothing earlier",
@@ -97,6 +114,9 @@ export const T = {
   // The foot of a column while no new line is coming (colNote.ts): what is happening, since when.
   colMusic: (since: string) => `Music is playing, and music is skipped. No speech since ${since}; the text goes on when speech does.`,
   colQuiet: (since: string) => `No speech since ${since}: silence, or music without a voice. The text goes on when speech does.`,
+  // The same with no line in the column yet (a station just added that starts with music).
+  colMusicYet: "Music is playing, and music is skipped. The text starts when someone speaks.",
+  colQuietYet: "No speech yet: silence, or music without a voice. The text starts when someone speaks.",
   colUnwritten: (since: string) => `Nothing written down since ${since}. Singing, jingles and sound that isn't clear speech are left out; the text goes on when speech does.`,
   colConnecting: "Connecting to the station…",
   colDown: {
@@ -107,35 +127,40 @@ export const T = {
   colKeepsTrying: "Wavescribe keeps trying.",
   colNothingSince: (since: string) => `Nothing has been heard from it since ${since}.`,
   details: "Details",
-  listenOnly: "Listen only: this station isn't written down. Turn transcription on in Settings.",
+  // A station kept for its sound only: one phrase everywhere ("sound only").
+  listenOnly: "Sound only: nothing this station says is written down.",
+  writeItDown: "Write it down…",
+  writeItDownHint: "Choose what Wavescribe does with this station, on its card",
   noText: "no text yet",
   noTextYet: "No text yet: this station plays now, and is written down once its speech model is downloaded.",
   getModels: "Get the models",
   firstRunTitle: "No text yet: Wavescribe needs its speech models",
   firstRunBody: (gb: number | null) =>
     `They are downloaded once${about(gb)}; ` +
-    "after that everything runs on this Mac without the internet. Meanwhile every station plays " +
-    "under Listen.",
+    "after that everything runs on this Mac without the internet. Meanwhile every station can be " +
+    "heard: Hear it.",
   // Only some stations wait: they are named (counted past three), with the model they wait for.
   firstRunSome: (names: string[]) => `No text yet for ${names.length > 3 ? `${names.length} stations` : and(names)}`,
   // While the models download, and when a download failed (lib/models.ts awaitedDownload).
   downloadingTitle: "No text yet: the models are downloading",
   downloadingBody: (models: string, amount: string, pace: string) =>
-    `Downloading ${models}: ${amount}, ${pace}. Text starts once it is done; meanwhile the stations play under Listen.`,
+    `Downloading ${models}: ${amount}, ${pace}. Text starts once it is done; meanwhile the stations can be heard.`,
   downloadFailed: (id: string) => `the download of ${id} failed`, // when it doesn't say why
   seeDownload: "See the download",
   retry: "Retry",
   speechModelFor: (langs: string[], id: string) => `the speech model for ${and(langs)} (${id})`,
   firstRunSomeBody: (waiting: number, models: string[], gb: number | null, ready: number) =>
     `${waiting === 1 ? "It waits" : "They wait"} for ${models.length ? and(models) : waiting === 1 ? "its speech model" : "their speech models"}` +
-    `, downloaded once${about(gb)}; meanwhile ${waiting === 1 ? "it plays" : "they play"} under Listen. ` +
+    `, downloaded once${about(gb)}; meanwhile ${waiting === 1 ? "it" : "they"} can be heard. ` +
     `The other ${ready === 1 ? "station is" : `${ready} stations are`} ready.`,
   stationOff: "This station is stopped.",
   start: "Start",
+  /** Said when a station's Start or Listen is pressed before the server is ready. */
+  stillStarting: "Wavescribe is still starting: try again in a moment.",
   startStation: (name: string) => `Start ${name}`,
   switchOn: "Switch it on",
-  startAndListenHint: "Plays it without writing it down; Start writes it down",
-  playingOnly: "playing only; Start to write it down",
+  startAndListenHint: "Hear it without writing it down; Start writes it down",
+  playingOnly: "sound only; Start to write it down",
   startWriting: (name: string) => `Start writing down ${name}`,
   notRunning: "Stations not running",
   unavailable: "unavailable",
@@ -159,16 +184,24 @@ export const T = {
   noTranslation: "no translation",
   noTranslationWhy: (why: string, lang: string) =>
     `${NO_TRANSLATION[why] ?? "No translation."} These are the words as heard, in ${lang}.`,
+  // A line heard through hiss on a weak FM station (the flag `weak`, lib/weak.ts): quiet, never
+  // the alert or trouble colour; the chip's hint says what it means.
+  weakSignal: "weak signal",
+  weakSignalWhy:
+    "Heard through hiss: the FM signal was weak here, so speech recognition may have guessed some of these words. A line like this never raises an alert above low, and summaries leave it out.",
+  /** What Ask (and a summary) left out of what it read: "12 weak-signal lines left out". */
+  weakLeftOut: (n: number) => `${n.toLocaleString("en")} weak-signal line${n === 1 ? "" : "s"} left out`,
   thinking: "Thinking… usually under a minute",
   thinkingHere: "Thinking… usually under a minute on this Mac",
   lastText: (ago: string) => `last text ${ago} ago`,
   close: "Close",
-  display: "Display",
   readIn: "Read in",
   originalLanguage: "Original language",
   textSize: "Text size",
   showOriginal: "Show the original under translations",
   theme: "Theme",
+  look: "Look",
+  waterfall: "Waterfall",
   editList: "Edit list",
   editListHint: "Choose which stations this device shows",
   showHere: "Shown on this device",
@@ -177,8 +210,8 @@ export const T = {
   done: "Done",
   hiddenNote: "Hidden stations keep running; they just aren't shown here.",
   addStation: "Add a station",
-  healthHint: "Open Health",
-  alertsCanFail: "Alerts can be missed or wrong. For anything that matters, follow official warnings.",
+  problem: "Problem",
+  problemMore: "Health has the details.",
   byMachine: "Transcripts and translations are made by machine and can be wrong. Wavescribe is not a safety system and comes without warranty.",
   alertRulesHint: "Alerts come from the rules under",
   alertRules: "Settings → Alerts",
@@ -188,6 +221,7 @@ export const T = {
   behindShort: (min: number | null) => (min ? `${min} min behind` : "Behind"),
   behindWhat: (min: number | null) => (min ? `Text is reaching the page about ${min} min after it was said.` : "Text is reaching the page late."),
   behindDo: "Too many stations for this Mac: stop one, or turn off translation for one.",
+  behindDoShort: "Stop a station, or turn off translation for one.",
   colBehind: (min: number) => `${min} min behind`,
   detected: "Language detected",
   detectedOf: (names: string) => `Detected: ${names}`,
@@ -197,37 +231,76 @@ export const T = {
   // kept as a station.
   caught: "Caught on the air",
   caughtSub: "Open radio",
+  /** The rail's link to Radio · Caught, on the Wavescribe machine. */
+  caughtLink: (today: number) => (today ? `Caught on the air: ${today} today, in Radio` : "Caught on the air, in Radio"),
   caughtAgo: (ago: string) => `${ago} ago`,
-  caughtWhat: "Open radio, not kept as a station",
-  caughtNone: "Nothing caught yet. What a watch or a scan writes down without being kept as a station comes here: open radio only, never private or digital radio.",
+  caughtWhat: "Open radio, not one of your stations",
+  caughtNone: "Nothing caught yet. What a watch or a scan writes down without being added as a station comes here: open radio only, never private or digital radio.",
+  /** Caught's empty line from the server's kind_rules: `now`, the kinds whose catches come here, in
+   * words; `after`, those a confirmation opens, each with its label and the act. */
+  caughtNoneFor: (now: string[], after: { label: string; act: "listen" | "keep_more" }[]) => {
+    const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+    const opens = after.map((a) => `${a.label} too, once you confirm you may ${a.act === "listen" ? "listen to it" : "keep its words"}.`).join(" ");
+    return `Nothing caught yet. What a watch or a scan writes down without being added as a station comes here${now.length ? `: ${and(now)}.` : "."}${opens ? ` ${opens}` : ""}`;
+  },
   outOfReach: "receiver tuned elsewhere",
   colTranslationBehind: (min: number) => `translation ${min} min behind`,
   checksSkipped: "Some alert checks were skipped in the last 10 minutes to keep up, so an alert from that time may be missing.",
   reconnecting: "Reconnecting…",
   connectionLost: "Connection to Wavescribe lost. Reconnecting; the lamps show the last known state.",
   cantConnect: "Can't connect",
-  tokenTitle: "This Wavescribe asks for a read token",
+  tokenTitle: "This Wavescribe asks for an access code",
   // Around the command, which is shown as code. Behind a proxy the page's settings are refused even
   // on the Wavescribe machine, so the command comes first.
   tokenBody: {
-    ask: "Ask its owner for a read token. They make one on the Wavescribe machine with",
+    ask: "Ask its owner for an access code (a read token). They make one on the Wavescribe machine with",
     command: (invocation?: string | null) => typed(invocation, "token make"),
-    or: "(or under Settings → Connections when it isn't behind a proxy). This browser keeps the token, so it is asked for once.",
+    or: "(or under Settings → Connections when it isn't behind a proxy). This browser keeps the code, so it is asked for once.",
   },
-  tokenLabel: "Read token",
+  tokenLabel: "Access code",
   tokenGo: "Read",
-  tokenWrong: "That token isn't accepted. Check it, or ask the owner for a new one.",
-  tokenGone: "That token isn't accepted any more. Ask the owner for a new one.",
+  tokenWrong: "That code isn't accepted. Check it, or ask the owner for a new one.",
+  tokenGone: "That code isn't accepted any more. Ask the owner for a new one.",
   askOffHere: "Asking is switched off for other devices on this Wavescribe.",
   tooManyTabs: "This tab can't connect: too many Wavescribe tabs are open in this browser. Close one.",
   read: "Read",
-  find: "Find",
-  findHint: "Find stations on the air or on the internet, and add them",
+  radio: "Radio",
+  internet: "Internet",
+  internetHint: "Stations from around the world: hear any of them, and add the ones you want written down",
+  places: "Places",
+  // The lamp's menu: how listening goes, Pause listening, Health.
+  lampHint: "Listening: pause, health",
+  lampRunning: (n: number) => (n === 0 ? "No station is running." : n === 1 ? "Listening to one station." : `Listening to ${n} stations.`),
+  pauseWhat: "Stops every station and receiver until you resume. Nothing written down is lost.",
+  health: "Health",
+  // Add a station, from the rail: which place adds it.
+  addHint: "Add a station from the internet or from the radio",
+  addFrom: "From the internet or from the radio?",
+  addInternet: "From the internet",
+  addInternetWhat: "Stations from around the world, or a link you have",
+  addRadio: "From the radio",
+  addRadioWhat: "What your receivers hear around you",
+  radioHint: "Your receivers on a map of the radio where you are: what each one hears, and what you add",
   settings: "Settings",
-  settingsHint: "Settings: stations, alerts, languages and models, receivers, storage and privacy, connections, health",
+  settingsHint: "Settings: alerts, languages, display, storage and privacy, connections, health",
+  help: "Help",
+  helpHint: "Help: guides to getting started, receivers and antennas, the radio, and troubleshooting; no internet needed",
+  aboutScreen: "About this screen",
+  helpEvery: "Every guide, on this Mac",
   noStationsYet: "No station yet.",
-  findStations: "Find stations",
-  findStationsWhere: "on the air or on the internet.",
+  // Read's first screen (firstChoices.ts): on the Wavescribe machine while it has no station.
+  firstHear: "What do you want to hear?",
+  firstHearWhat: "Choose where your first station comes from. You can add more at any time with Add a station.",
+  firstInternet: "Stations from around the world",
+  firstInternetWhat: "On the internet: news, talk and music in many languages. Hear one now, and add the ones you want written down and translated.",
+  firstInternetGo: "Internet",
+  firstRadio: "The radio around you",
+  firstRadioWhat: "With a small USB radio receiver (sold as “RTL-SDR”) and its antenna: FM stations and other radio near you, with no internet at all.",
+  firstRadioGo: "Radio",
+  firstRadioSet: (ids: string[]) => (ids.length === 1 ? `Receiver ${ids[0]} is set up` : `Receivers ${and(ids)} are set up`),
+  firstRadioNone: "No receiver set up yet: setting up takes you through it, step by step",
+  firstRadioPlugged: (n: number) => (n === 1 ? "A USB receiver is plugged in, not in use yet" : `${n} USB receivers are plugged in, not in use yet`),
+  firstRadioSetUp: "Set up my radio",
   allHidden: "Every station is hidden on this device: Edit list shows them again.",
   noneRunning: "No station is running: start one of those stopped.",
   noStationsReader: "No station is running right now.",
@@ -289,15 +362,21 @@ export const T = {
   },
   cancelledLate: "It was already written when the cancel reached Wavescribe, so here it is.",
   closeSummary: "Close the summary",
+  summaryAskLang: "Which language should it be written in?",
+  summaryWrite: "Write it",
+  summaryLangWhere: "No language is set on the Wavescribe machine, so a summary asks. This page keeps your choice for its next ones.",
+  summaryLangWhereHere: "No language is set for summaries, so one asks. This page keeps your choice for its next ones; to set one for good, choose it under Settings →",
   summaryOff: (why: string) => `Summaries aren't available: ${why}.`,
+  summaryNoModel: "Summaries aren't available yet: the model that writes them isn't running.",
+  askNoModel: "Asking needs the translation model, and none is running",
   summaryOffWhat: {
-    no_llm_here: "Summaries are written by the translation model: download it in Settings.",
+    no_llm_here: "Download it under Settings → Languages; it then starts with Wavescribe.",
     no_llm: "Whoever runs this Wavescribe can download the translation model it needs.",
-    no_store_here: "Summaries are made from what Wavescribe keeps: start it without --no-store.",
+    no_store_here: "Summaries are made from what Wavescribe keeps, and it was started this time to keep nothing: start it again the usual way.",
     no_store: "Whoever runs this Wavescribe can start it so that it keeps what it hears.",
     remote_off: "Whoever runs this Wavescribe can allow it.",
   },
-  languagesAndModels: "Languages and models",
+  languagesAndModels: "Languages",
   notRead: (list: string) => `Not read: ${list}.`,
   from: "From",
   lineAt: (who: string, t: string) => `${who}, ${t}: show in the transcript`,
@@ -332,3 +411,18 @@ export const T = {
   nowWorking: "Reading the last few minutes…",
   nowClose: "Put this away",
 };
+
+/** While only translation gave way: the load's own reason, as a sentence. */
+export function pausedLines(reason?: string | null): string[] {
+  const r = reason?.trim();
+  return r ? [/[.!?]$/.test(r) ? r : `${r}.`] : [];
+}
+
+/** Why the text is late, as sentences: how late, the server's reason (sent without a full stop)
+ * and what to do, without "Too many stations" twice when the reason already says it. */
+export function behindLines(minutes: number | null, reason?: string | null): string[] {
+  const r = reason?.trim();
+  const said = r ? (/[.!?]$/.test(r) ? r : `${r}.`) : null;
+  const todo = r && /^too many stations/i.test(r) ? T.behindDoShort : T.behindDo;
+  return [T.behindWhat(minutes), said, todo].filter((x): x is string => !!x);
+}

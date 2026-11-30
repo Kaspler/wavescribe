@@ -2,6 +2,8 @@
 data/
 recordings/
 *.wav
+# except Wavescribe's own alert sounds, made from formulas (scripts/make_alert_sounds.py)
+!src/wavescribe/alerts/sounds/*.wav
 *.flac
 *.mp3
 *.m4a
@@ -50,3 +52,6 @@ node_modules/
 
 # The lockfile pins every dependency for reproducible, offline-cacheable installs (overrides a global *.lock ignore)
 !uv.lock
+
+# Keys kept in a file when the Keychain is not used
+config/keys/

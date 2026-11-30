@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from wavescribe.asr import Transcript
+from wavescribe.mlxmem import limit_cache
 
 # Whisper's own codes where they differ from BCP-47.
 _WHISPER_CODES = {"jv": "jw"}
@@ -23,6 +24,7 @@ class MlxAudioTranscriber:
     def __init__(self, model_id: str, model_path: Path) -> None:
         from mlx_audio.stt.utils import load_model
 
+        limit_cache()
         self.model_id = model_id
         self._model = load_model(str(model_path))
         self._family = type(self._model).__module__.split(".")[-2]  # e.g. "whisper"

@@ -1,0 +1,53 @@
+/* Now playing: a row of its own at the foot of the page (.app is a column), so it never covers
+   what is above it. */
+.np {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s5);
+  align-items: center;
+  min-height: 56px;
+  padding: var(--s3) var(--s6) calc(var(--s3) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+}
+.np-ic { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-text); }
+.np-ic.off { background: var(--sunken); color: var(--ink-3); }
+.np-what { min-width: 0; display: grid; gap: 1px; }
+.np-what b { font-size: var(--t-ui); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-f { font-family: var(--mono); font-weight: 600; }
+.np-sub { font-size: var(--t-sm); color: var(--ink-3); line-height: 1.4; text-wrap: pretty; }
+.np-warn { color: var(--trouble-ink); font-weight: 600; }
+.np-note { color: var(--ink-2); }
+/* what the ear hears, beside what plays: quiet words, not a warning */
+.np-hears { color: var(--ink-2); }
+/* while it hears only noise: the station nearest, between what plays and the buttons */
+.np:has(.np-near) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.np-near { display: flex; }
+.np-ctl { display: flex; align-items: center; justify-content: flex-end; gap: var(--s3); }
+.np-vol { width: 96px; accent-color: var(--accent); }
+.np-short { display: none; }
+/* the toasts sit above it */
+.app:has(.np) .toasts { bottom: calc(56px + var(--s5) + env(safe-area-inset-bottom, 0px)); }
+
+/* a narrow window or a phone: what plays on a row of its own, the full width, then the station
+   nearest (while only noise), then the buttons on a row under them; the volume and Mute are the
+   device's own */
+@media (max-width: 640px) {
+  .np, .np:has(.np-near) { grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding-inline: var(--s4); }
+  .np-ic, .np .np-mute, .np-vol { display: none; }
+  .np-what b { white-space: normal; }
+  .np-ctl { flex-wrap: wrap; }
+  /* the toasts sit above it, two rows high now */
+  .app:has(.np) .toasts { bottom: calc(112px + var(--s5) + env(safe-area-inset-bottom, 0px)); }
+}
+/* the narrowest phones: Stop and Back to live short */
+@media (max-width: 360px) {
+  .np-long { display: none; }
+  .np-short { display: inline; }
+}
+/* touch: every target at least 44 px */
+@media (pointer: coarse) {
+  .np .btn { min-height: 44px; min-width: 44px; }
+}

@@ -11,7 +11,9 @@ action fails, and the delivery is marked partial or failed).
 
 Alert fatigue: an alert is one incident. Repeats of its rule (on any station) fold into it as
 mentions and are not announced again, unless the severity rises; once nobody has mentioned it for
-``cooldown_minutes`` the incident is over, and the next mention is a new alert. While it goes on,
+``cooldown_minutes`` the incident is over, and the next mention is a new alert (except a line a
+station says again within ``REPEAT_S``, which folds into the alert it raised while that stayed
+low: a programme broadcast again). While it goes on,
 ``remind_minutes`` (60 by default, 0 for never) after it was last announced a mention brings one
 "still being mentioned" reminder: notified, logged and sent to webhooks, never spoken. One
 utterance that trips several rules is announced once, by its most severe alert; the others are
@@ -32,35 +34,64 @@ story dozens of times.
 Station alerts (a station gone silent, a traffic announcement; ``alerts/watch.py``) take the
 same path with text worded by Wavescribe instead of words heard (``on_station``); a silence
 says once when it is over (``station_back``).
+
+A muted rule (``alerts/mute.py``) still makes its alerts and keeps them, marked ``muted``, so
+what it would have announced can be read; nothing of it is announced or sent while the mute
+lasts.
 """
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 import logging
 import queue
+import re
 import threading
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from wavescribe.alerts.actions import ActionError, Actions, platform_actions
+from wavescribe.alerts import mute
+from wavescribe.alerts import sound as sounds
+from wavescribe.alerts.actions import (
+    NOBODY,
+    TURNED_OFF,
+    ActionError,
+    Actions,
+    Notice,
+    platform_actions,
+)
 from wavescribe.asr.checks import wrong_language
 from wavescribe.config import ConfigError
 from wavescribe.home import example, packaged
 from wavescribe.languages import same_language
 from wavescribe.log import event
+from wavescribe.outside.source import place_fields
+from wavescribe.radio.weak import WEAK
 from wavescribe.rules import SEVERITIES, STATION_KINDS, Hit, RuleSet
 
 log = logging.getLogger(__name__)
 
 DEFAULT_ALERTS_PATH = Path("config/alerts.toml")
+# An alert held at low because the line was heard through hiss says so (rules.cap_weak)
+WEAK_REASON = "weak signal: capped at low"
 EXAMPLE_ALERTS_PATH = Path("config/alerts.example.toml")
 DEFAULT_KEYWORDS_DIR = Path("config/keywords")
+# A line said again on the same station (a programme broadcast again, re-segmented by the
+# speech model) that raised an alert which stayed low folds into that alert as a mention for this
+# long, instead of opening another: on held-out stations, 6 of 38 low alerts were such repeats,
+# 4 to 8 hours apart. Words compared: folded, three letters or more; a repeat shares at least
+# ``REPEAT_OVERLAP`` of the shorter line's, and that line has ``REPEAT_MIN_WORDS`` or more.
+REPEAT_S = 24 * 3600.0
+REPEAT_OVERLAP = 0.6
+REPEAT_MIN_WORDS = 8
+REPEAT_KEEP = 32  # lines remembered per station and rule
 DELIVERY_QUEUE_MAX = 50
+MUTED = "muted"  # the status of an alert its muted rule kept without announcing it
 # A delivery whose actions ran but reached nobody is tried again at a mention this long after,
 # then twice as long each time, up to RETRY_MAX_S.
 RETRY_S = 300.0
@@ -90,7 +121,9 @@ class AlertConfig:
     actions: dict[str, tuple[str, ...]]  # severity -> actions
     voices: dict[str, Voice]  # language -> voice
     notify_language: str | None = None
-    notify_sound: str | None = None  # "" for silent notifications; None: the platform's sound
+    sound: str = sounds.DEFAULT  # what high and critical alerts sound like (sound.CHOICES)
+    # The Mac's own sound that "system" plays when Wavescribe posts the notification itself
+    notify_sound: str | None = None
     translation_wait_s: float = 10.0
     cooldown_s: float = 900.0  # a quiet period this long ends an incident
     remind_s: float = 3600.0  # "still being mentioned" at most this often; 0: never
@@ -109,6 +142,11 @@ class AlertConfig:
                 out.append(lang)
         return out
 
+    def sound_for(self, severity: str | None) -> str | None:
+        """The sound a notification of an alert of ``severity`` plays (``sound.for_severity``):
+        medium and below, none."""
+        return sounds.for_severity(self.sound, severity, self.notify_sound or sounds.SYSTEM)
+
 
 def resolve_alerts_path(explicit: Path | None = None) -> Path | None:
     """An explicit path, else config/alerts.toml, else the example (the home's, else the one
@@ -121,7 +159,8 @@ def resolve_alerts_path(explicit: Path | None = None) -> Path | None:
 
 
 DELIVERY_KEYS = {
-    "notify_language", "notify_sound", "translation_wait_s", "cooldown_minutes", "remind_minutes",
+    "notify_language", "sound", "notify_sound", "translation_wait_s", "cooldown_minutes",
+    "remind_minutes",
 }  # fmt: skip
 VOICE_KEYS = {"voice", "fallback", "intro", "summary", "earlier"}
 
@@ -179,13 +218,16 @@ def load_alerts(path: Path, keywords_dir: Path = DEFAULT_KEYWORDS_DIR) -> AlertC
 
 def merge_page(raw: dict[str, Any], page: dict[str, Any]) -> tuple[dict[str, Any], list, tuple]:
     """alerts.toml with the page's changes (``[alerts]`` in config/ui.toml) laid over it: its
-    delivery settings, actions and voices per key, its own rules, file rules it switched off,
-    and its digest schedule in place of the file's whole (``off = true``: none). Returns (raw,
-    page rules, disabled rule ids)."""
+    delivery settings, actions and voices per key, the alert sound (``sound``, the file's
+    ``[delivery] sound``), its own rules, file rules it switched off, and its digest schedule
+    in place of the file's whole (``off = true``: none). Returns (raw, page rules, disabled
+    rule ids)."""
     out = {k: (dict(v) if isinstance(v, dict) else v) for k, v in raw.items()}
     for key in ("delivery", "actions", "speak"):
         if page.get(key):
             out[key] = {**out.get(key, {}), **page[key]}
+    if page.get("sound") is not None:
+        out["delivery"] = {**out.get("delivery", {}), "sound": page["sound"]}
     digest = page.get("digest")
     if isinstance(digest, dict):  # digest/schedule.py
         out.pop("digest", None)
@@ -246,10 +288,16 @@ def parse_alerts(
                 raise ConfigError(f"{where} [actions]: unknown action {name!r}")
         actions[severity] = tuple(names)
     delivery = raw.get("delivery", {})
-    sound = delivery.get("notify_sound")
-    if sound is not None and not isinstance(sound, str):
+    system = delivery.get("notify_sound")
+    if system is not None and not isinstance(system, str):
         raise ConfigError(f"{where} [delivery]: notify_sound must be a sound's name, e.g. "
                           '"Glass", or "" for silent notifications')  # fmt: skip
+    sound = delivery.get("sound")
+    if sound is None:  # notify_sound alone, as before there was a choice: "" is none
+        sound = sounds.DEFAULT if system is None else "none" if system == "" else sounds.SYSTEM
+    if sound not in sounds.CHOICES:
+        raise ConfigError(f"{where} [delivery]: sound is one of {', '.join(sounds.CHOICES)}, "
+                          f"not {sound!r}")  # fmt: skip
     missing: dict[str, list[str]] = {}  # rule id: its topics that no pack has
     for r in rules.rules:
         if r.origin == "page":
@@ -269,8 +317,11 @@ def parse_alerts(
         rules=rules,
         actions=actions,
         voices=voices,
-        notify_language=delivery.get("notify_language"),
-        notify_sound=sound,
+        # "" is the page's "the original words" over a language the file names: kept as such
+        # in ui.toml, and None to everything that reads it.
+        notify_language=delivery.get("notify_language") or None,
+        sound=sound,
+        notify_sound=system or None,
         translation_wait_s=_amount(delivery, "translation_wait_s", 10, where),
         cooldown_s=_amount(delivery, "cooldown_minutes", 15, where) * 60,
         remind_s=_amount(delivery, "remind_minutes", 60, where) * 60,
@@ -316,11 +367,22 @@ class Alert:
     heard: int = 0  # mentions that count towards confirmation (not heard as another language)
     confirmed: bool = True
     kind: str = "keyword"  # or "llm", or a station rule's kind ("silence", "traffic")
-    reason: str | None = None  # the LLM's reason, when an LLM rule or check was involved
+    # The LLM's reason, when an LLM rule or check was involved; WEAK_REASON after it while a
+    # weak signal holds the alert at low
+    reason: str | None = None
     # A rule with `verify`: whether the LLM confirmed the match the alert's severity comes
     # from (True), or that match was raised without its answer (False). None: nothing was
     # checked (the rule has no `verify`), or no answer has come yet.
     checked: bool | None = None
+    # Where the words that made the first mention match are in ``quote``: a keyword's, or the
+    # exact words the LLM relied on. None of them when the quote isn't the line (private radio).
+    spans: list[tuple[int, int]] = field(default_factory=list)
+    # A rule in words: True when ``spans`` mark the LLM's exact words, False when it gave none
+    # that are in the line. None for other rules and for a quote that isn't the line.
+    exact_words: bool | None = None
+    # Where the LLM that first made or checked a match was answered (``Hit.place``), kept with
+    # the alert as it was then. None when no LLM had a part in it.
+    place: str | None = None
     ended: bool = False  # a station alert whose cause is over (the station is back)
     languages: list[str] = field(default_factory=list)  # its stations' alert_languages
     # Deliveries (kept in memory only): the highest severity one ran at, whether or not it
@@ -357,7 +419,28 @@ class Alert:
             "kind": self.kind,
             "reason": self.reason,
             "checked": self.checked,
+            "spans": [list(s) for s in self.spans],
+            "exact_words": self.exact_words,
+            **place_fields(self.place),
         }
+
+
+def _words(text: str) -> frozenset[str]:
+    """A line's words for telling a repeat (``REPEAT_S``): folded, three letters or more."""
+    from wavescribe.rules.text import fold
+
+    return frozenset(w for w in re.findall(r"\w+", fold(text)) if len(w) >= 3)
+
+
+# A clock set back by more than this ends an incident, so the next mention is a new alert and is
+# announced, instead of folding unseen into one whose last mention reads as later than now.
+CLOCK_BACK_S = 60.0
+
+
+def _same_incident(now: float, last_at: float, cooldown_s: float) -> bool:
+    """The last mention was at most ``cooldown_s`` ago, by the wall clock: a lid closed for
+    longer ends the incident, as it should. Small corrections of the clock are let through."""
+    return -CLOCK_BACK_S <= now - last_at <= cooldown_s
 
 
 def _said(result: Any) -> str:
@@ -368,10 +451,23 @@ def _said(result: Any) -> str:
 
 
 def _reason(hit: Hit, station: Any) -> str | None:
-    """The LLM's reason sums up what was said, so it goes only where a quote may."""
+    """The LLM's reason sums up what was said, so it goes only where a quote may. A hit on a
+    line heard through hiss (radio/weak.py) says why it is low, in Wavescribe's words, after
+    it."""
     from wavescribe.radio.bandplan import quotable
 
-    return hit.reason if quotable(station) else None
+    said = hit.reason if quotable(station) else None
+    if hit.capped != WEAK:
+        return said
+    return f"{said}; {WEAK_REASON}" if said else WEAK_REASON
+
+
+def _heard_clearly(reason: str | None) -> str | None:
+    """An alert's reason once it is raised above low by a line heard clearly: without the note
+    that a weak signal held it at low."""
+    if reason is None or not reason.endswith(WEAK_REASON):
+        return reason
+    return reason.removesuffix(WEAK_REASON).removesuffix("; ") or None
 
 
 def _short_lived(station: Any) -> bool:
@@ -420,6 +516,7 @@ class Alerter:
         station_names: dict[str, str] | None = None,
         on_alert: Callable[[dict[str, Any]], None] | None = None,
         clock: Callable[[], float] = time.time,
+        muted: Mapping[str, float | None] | None = None,
     ) -> None:
         self.config = config
         self.store = store
@@ -437,6 +534,11 @@ class Alerter:
         self._clock = clock
         self._lock = threading.Lock()
         self._open: dict[str, Alert] = {}  # rule id -> its alert while inside the cooldown
+        # Muted rules (alerts/mute.py): rule id -> when the mute ends, None until switched back
+        # on. Replaced whole by ``mute``, so it is read without the lock.
+        self._muted: dict[str, float | None] = dict(muted or {})
+        # (station, rule) -> the latest lines that raised its alerts: (when, words, alert)
+        self._lines: dict[tuple[str, str], collections.deque] = {}
         self._min_mentions = {
             r.id: r.min_mentions for r in [*config.rules.rules, *config.rules.llm_rules]
         }
@@ -457,6 +559,14 @@ class Alerter:
             self.config = config
             every = [*config.rules.rules, *config.rules.llm_rules]
             self._min_mentions = {r.id: r.min_mentions for r in every}
+
+    def mute(self, muted: Mapping[str, float | None]) -> None:
+        """The rules muted from now on (alerts/mute.py): rule id -> when the mute ends, None
+        until switched back on."""
+        self._muted = dict(muted)
+
+    def is_muted(self, rule_id: str) -> bool:
+        return mute.is_muted(self._muted, rule_id, self._clock())
 
     def attach(self, translate: TranslateFn | None) -> None:
         """Give the alerter a way to translate (``Pipeline.request_translation``)."""
@@ -548,6 +658,14 @@ class Alerter:
                   text=logged_text(result.station, text))  # fmt: skip
             alert, wants = self._add(hit, result)
             {"now": now, "later": later, "remind": remind}.get(wants, []).append(alert)
+        # A muted rule's alert is kept, never announced, and speaks for no other: an alert it
+        # would have covered goes out on its own. One with a delivery in flight is held when
+        # that delivery comes to it (_deliver).
+        for alert in [a for a in now if self.is_muted(a.rule_id)]:
+            now.remove(alert)
+            self._hold_muted(alert, alert.severity, "announce")
+        later = [a for a in later if not self.is_muted(a.rule_id)]
+        remind = [a for a in remind if not self.is_muted(a.rule_id)]
         if not now and not later:
             # One reminder for a sentence, by its most severe alert; with an announcement, none.
             if remind:
@@ -588,16 +706,19 @@ class Alerter:
         wants = None
         with self._lock:
             alert = self._open.get(hit.rule_id)
-            if alert is not None and now - alert.last_at <= self.config.cooldown_s:
+            if alert is not None and _same_incident(now, alert.last_at, self.config.cooldown_s):
                 if not hit.again:  # a confirmation of an utterance already counted
                     alert.mentions += 1
                 alert.last_at = now
                 alert.last_text = _said(result)
                 # The reason is shown beside the quote, so it stays the first one given. An
                 # alert of a rule with `verify` opens before the LLM has answered and gets
-                # its reason here, with the confirmation.
-                if alert.reason is None:
+                # its reason here, with the confirmation. A weak signal's note goes only on an
+                # alert it holds at low.
+                if alert.reason is None and not (hit.capped == WEAK and _rank(alert.severity) > 0):
                     alert.reason = _reason(hit, station)
+                if alert.place is None:
+                    alert.place = hit.place
                 if station.id not in alert.station_ids:
                     alert.station_ids.append(station.id)
                 if class_of(station) not in alert.privacy:
@@ -613,6 +734,8 @@ class Alerter:
                 target = alert.wanted if alert.confirmed else "low"
                 if _rank(target) > _rank(alert.severity):
                     alert.severity = target
+                if _rank(alert.severity) > 0:
+                    alert.reason = _heard_clearly(alert.reason)
                 # Announce again only when it got more serious than what was announced, or
                 # when nobody was reached and it is time to try again.
                 if _rank(alert.severity) > _rank(alert.delivered_severity):
@@ -624,13 +747,23 @@ class Alerter:
                     alert.announced_at = now  # one reminder, whatever else is said meanwhile
                     wants = "remind"
                 self._keep("add_mention", alert, result.segment_id, hit)
+            elif (earlier := self._repeat_of(hit, station.id, _said(result), now)) is not None:
+                # Said before on this station and never more than low: the same alert, quietly.
+                alert = earlier
+                if not hit.again:
+                    alert.mentions += 1
+                if result.segment_id is not None:
+                    alert.segment_ids.append(result.segment_id)
+                self._keep("add_mention", alert, result.segment_id, hit)
             else:
+                quote = _said(result)
+                quoted = quote == result.transcript.text  # the line itself, not a placeholder
                 alert = Alert(
                     rule_id=hit.rule_id,
                     severity="low",
                     station_ids=[station.id],
                     language=station.language,
-                    quote=_said(result),
+                    quote=quote,
                     terms=list(hit.terms),
                     first_at=now,
                     last_at=now,
@@ -640,6 +773,9 @@ class Alerter:
                     reason=_reason(hit, station),
                     short_lived=_short_lived(station),
                     privacy=[class_of(station)],
+                    spans=list(hit.spans) if quoted else [],
+                    exact_words=hit.exact_words if quoted else None,
+                    place=hit.place,
                 )
                 _add_languages(alert, station)
                 self._confirm(alert, hit)
@@ -650,8 +786,32 @@ class Alerter:
             if deliver:
                 alert.status = "pending"
                 wants = "now"
+            if not hit.again:
+                lines = self._lines.setdefault((station.id, hit.rule_id),
+                                               collections.deque(maxlen=REPEAT_KEEP))  # fmt: skip
+                lines.append((now, _words(_said(result)), alert))
         self._publish(alert)
         return alert, wants
+
+    def _repeat_of(self, hit: Hit, station_id: str, text: str, now: float) -> Alert | None:
+        """The alert of ``hit``'s rule that this station's line repeats, said within
+        ``REPEAT_S`` and never raised above low; None when it isn't a repeat (caller holds the
+        lock)."""
+        lines = self._lines.get((station_id, hit.rule_id))
+        words = _words(text)
+        if not lines or not words:
+            return None
+        for at, before, alert in reversed(lines):
+            if now - at > REPEAT_S:
+                break
+            shorter = min(len(words), len(before))
+            if (
+                shorter >= REPEAT_MIN_WORDS
+                and len(words & before) >= REPEAT_OVERLAP * shorter
+                and _rank(alert.severity) == 0
+            ):
+                return alert
+        return None
 
     def _may_try(self, alert: Alert, now: float) -> bool:
         """Whether a mention may announce an alert nobody was told about at its severity (caller
@@ -692,7 +852,7 @@ class Alerter:
                 alert is not None
                 and alert.kind == rule.kind
                 and not alert.ended
-                and now - alert.last_at <= self.config.cooldown_s
+                and _same_incident(now, alert.last_at, self.config.cooldown_s)
             )
             if fold:
                 assert alert is not None
@@ -758,10 +918,14 @@ class Alerter:
         (its first write failed) is added first, so it is on record once the store recovers."""
         if self.store is None:
             return
+        from wavescribe.store import DiskFull  # (the store imports this module's types)
+
         try:
             if alert.id is None:
                 self.store.add_alert(alert)
             getattr(self.store, write)(alert, *args)
+        except DiskFull:
+            pass  # the store says that once (Store.cant_keep); the alert goes out all the same
         except Exception:
             log.exception("alert %s (%s): the store's %s failed", alert.id, alert.rule_id, write)
 
@@ -794,6 +958,9 @@ class Alerter:
         """Ask for translations of ``text``, then queue delivery when they arrive or the wait
         runs out. ``kind``: ``announce``; ``back``, a station alert saying it is over; or
         ``reminder``, still being mentioned (it says what was translated already, at once)."""
+        if self.is_muted(alert.rule_id):  # nothing to translate for: nothing goes out
+            self._hold_muted(alert, severity, kind)
+            return
         back = kind == "back"
         langs = [] if kind == "reminder" else self.config.languages_for(
             severity, alert.language, spoken=not back)  # fmt: skip
@@ -918,6 +1085,9 @@ class Alerter:
         model: str | None,
         what: str = "announce",
     ) -> None:
+        if self.is_muted(alert.rule_id):  # muted while its translations were awaited
+            self._hold_muted(alert, severity, what)
+            return
         if what == "reminder":
             self._remind(alert, severity)
             return
@@ -931,11 +1101,11 @@ class Alerter:
                 change = "update"  # tried again: the last delivery reached nobody
         checked = self._keep_summaries(alert, translations, model, keep=text == alert.quote)
         names = [self.station_names.get(s, s) for s in alert.station_ids]
-        outcomes: dict[str, str] = {}
-        for action in self.config.actions.get(severity, ()):
+        # who showed the notification: the app, Wavescribe, or nobody (turned off for the app)
+        shown: list[str | None] = []
+
+        def act(action: str) -> str:
             kind, _, lang = action.partition(":")
-            if back and kind == "speak":
-                continue
             try:
                 if kind == "notify":
                     lang_ = self.config.notify_language
@@ -943,7 +1113,13 @@ class Alerter:
                     rules = alert.rule_id + (f" + {', '.join(covers)}" if covers else "")
                     label = "BACK" if back else severity.upper() + _unchecked(alert, severity)
                     title = f"{label} · {rules} · {', '.join(names)}"
-                    self.actions.notify(title, body or text, sound=self.config.notify_sound)
+                    # The sound marks an alert: news that it is over comes without one.
+                    sound = None if back else self.config.sound_for(severity)
+                    notice = Notice("alert", alert.id, severity, alert.rule_id)
+                    shown.append(self.actions.notify(title, body or text, sound=sound,
+                                                     notice=notice))  # fmt: skip
+                    if shown[-1] == NOBODY:  # turned off: it reached nobody
+                        return f"not shown: {TURNED_OFF}"
                 elif kind == "speak":
                     self._speak(lang, alert, text, checked)
                 elif kind == "log":
@@ -953,18 +1129,43 @@ class Alerter:
                           rule=alert.rule_id, severity=severity, checked=_checked(alert, severity),
                           covers=",".join(covers), stations=",".join(alert.station_ids),
                           text=words[:200])  # fmt: skip
-                outcomes[action] = "ok"
+                return "ok"
             except Exception as e:  # ActionError, OSError, subprocess timeouts, ...
-                outcomes[action] = f"failed: {e}"[:200]
                 event(log, "alert_action_failed", level=logging.ERROR, alert=alert.id,
                       action=action, error=str(e)[:200])  # fmt: skip
-        ok = [a for a, o in outcomes.items() if o == "ok"]
+                return f"failed: {e}"[:200]
+
+        todo = [a for a in self.config.actions.get(severity, ())
+                if not (back and a.startswith("speak"))]  # fmt: skip
+        done: dict[str, str] = {}
+        # A notification may wait for the program that shows them to answer (notify.ACK_S):
+        # it goes on beside the other actions, so a voice never waits behind it.
+        beside = None
+        if "notify" in todo:
+            beside = threading.Thread(target=lambda: done.__setitem__("notify", act("notify")),
+                                      name="alert-notify", daemon=True)  # fmt: skip
+            beside.start()
+        for action in todo:
+            if action != "notify":
+                done[action] = act(action)
+        if beside is not None:
+            beside.join()
+        outcomes = {a: done[a] for a in todo}  # in the order the actions are set
+        shown_by = shown[0] if shown else None
+        # A notification the person turned off (shown_by "nobody") is their choice, not a
+        # failure: the delivery is judged by the other actions, as if it weren't asked for.
+        judged = {a: o for a, o in outcomes.items() if not (a == "notify" and shown_by == NOBODY)}
+        ok = [a for a, o in judged.items() if o == "ok"]
         reaching = [a for a in ok if a != "log"]  # log alone reaches nobody
         with self._lock:
             alert.actions.update(outcomes)
-            if not outcomes or set(outcomes) == {"log"}:
+            if shown_by:
+                alert.actions["shown_by"] = shown_by  # kept with the delivery: app, server, nobody
+            elif "notify" in outcomes:
+                alert.actions.pop("shown_by", None)  # an earlier delivery's
+            if not judged or set(judged) == {"log"}:
                 alert.status = "logged"
-            elif len(ok) == len(outcomes):
+            elif len(ok) == len(judged):
                 alert.status = "delivered"
             elif reaching:
                 alert.status = "partial"
@@ -986,7 +1187,8 @@ class Alerter:
                     alert.announced_at = now
         self._keep("update_delivery", alert)
         event(log, "alert_delivered", alert=alert.id, rule=alert.rule_id, severity=severity,
-              status=alert.status, change=change, translated=",".join(checked))  # fmt: skip
+              status=alert.status, change=change, translated=",".join(checked),
+              shown_by=shown_by)  # fmt: skip
         self._publish(alert, change)
         # Webhooks get each announcement once: not a try again of one that reached nobody here.
         if self.on_delivered is not None and change != "update":
@@ -1004,6 +1206,17 @@ class Alerter:
         if again:
             self._dispatch(alert, alert.severity, alert.last_text or alert.quote)
 
+    def _hold_muted(self, alert: Alert, severity: str, kind: str) -> None:
+        """A muted rule's alert: kept and shown as ``muted``, sent nowhere. Nothing counts as
+        tried or announced, so a mention after the mute ends announces it at once."""
+        with self._lock:
+            if alert.status == "pending":
+                alert.status = MUTED
+        self._keep("update_delivery", alert)
+        event(log, "alert_muted", alert=alert.id, rule=alert.rule_id, severity=severity,
+              kind=kind)  # fmt: skip
+        self._publish(alert)
+
     def _remind(self, alert: Alert, severity: str) -> None:
         """Still being mentioned, long after it was announced: one notification, a log line
         and the webhooks, saying how often and since when, with what was translated already.
@@ -1019,7 +1232,9 @@ class Alerter:
                 if action == "notify":
                     label = f"STILL {severity.upper()}{_unchecked(alert, severity)}"
                     title = f"{label} · {alert.rule_id} · {', '.join(names)}"
-                    self.actions.notify(title, body, sound=self.config.notify_sound)
+                    notice = Notice("alert", alert.id, severity, alert.rule_id)
+                    self.actions.notify(title, body, sound=self.config.sound_for(severity),
+                                        notice=notice)  # fmt: skip
                 elif action == "log":
                     words = "(not logged: kept only for days)" if alert.short_lived else said
                     event(log, "alert", alert=alert.id,

@@ -1,0 +1,555 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The route table of ``/api/v1`` and the dispatcher that serves it (docs/API.md).
+
+Each route is declared once, with ``route``: its method and path, the token scope it needs, a
+name (the API description's operationId, and the name programs call it by), a summary, its
+query parameters, the schema of its body and of its answer, an example answer, the codes it can
+refuse with, and the ``/api/manage`` routes of the page it stands for (``covers``: the parity
+check, ``parity.py``). The API description (``openapi.py``) is made from the table, so it says
+what the routes do.
+
+What every request goes through, in order: the route is found (404, 405); a token is checked
+(401 ``token_required`` or ``bad_token``; 403 ``remote_off`` for a control or admin token made
+for this machine alone, used from elsewhere; 403 ``scope``); the token's rate (429
+``slow_down``); the query and body are checked against the route's schemas (400
+``bad_request``, 413 ``too_large``); then the route runs. A refusal of Wavescribe's own (its
+``code`` says which) is 409, and something not found 404. Each request leaves one audit line:
+the route's path (never the request's words, query or body), the answer's status, the token's
+id and the scope, and whether it came from this machine.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
+
+from wavescribe import jsonsafe, refusal
+from wavescribe.events import to_json
+from wavescribe.web.v1.schema import validate
+
+if TYPE_CHECKING:
+    from wavescribe.app import App
+    from wavescribe.radio.bandplan import Exports
+
+log = logging.getLogger(__name__)
+audit = logging.getLogger("wavescribe.api.audit")
+
+PREFIX = "/api/v1"
+MAX_BODY = 16_384  # bytes in a request body
+RATE_PER_S = 5.0  # requests a token may make each second, on average…
+RATE_BURST = 30  # …and at once, after a quiet spell
+SCOPES = ("read", "control", "admin")
+ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
+REFUSAL = {
+    "type": "object",
+    "required": ["error", "code"],
+    "properties": {
+        "error": {"type": "string", "description": "why, in a sentence for the person"},
+        "code": {"type": "string", "description": "why, for a program (docs/API.md)"},
+    },
+}
+# Refusal codes that every route starting something (a station, listening) can answer with,
+# besides its own: listed once, here, so each such route declares them alike. ``terms``: the
+# terms of use aren't accepted yet (``wavescribe.terms``).
+STARTS: tuple[str, ...] = ("terms",)
+WRITTEN = object()  # a route that wrote its answer itself (a stream) returns this
+
+Fn = Callable[["Call"], Any]
+
+
+@dataclass(frozen=True)
+class Param:
+    """A query parameter: its name, its schema (a string, integer, number, boolean, or an array
+    of strings given comma-separated) and what it means."""
+
+    name: str
+    schema: dict[str, Any]
+    description: str
+    required: bool = False
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    path: str  # with {name} for each part of the path, as "/stations/{id}"
+    name: str
+    fn: Fn
+    scope: str | None  # None: no token needed (the API description)
+    summary: str
+    description: str = ""
+    params: tuple[Param, ...] = ()
+    body: dict[str, Any] | None = None
+    response: dict[str, Any] = field(default_factory=lambda: {"type": "object"})
+    example: Any = None
+    refusals: tuple[str, ...] = ()
+    covers: tuple[str, ...] = ()
+    tag: str = "general"
+    stream: str | None = None  # the media type of a streamed answer
+    # One of the few operations an agent is offered as its own tool by default (``wavescribe
+    # mcp``); the rest it reaches through call_operation.
+    core: bool = False
+    # What it does that waits for the terms of use (``terms.GATED``: ``send`` for an answer that
+    # holds what was said, ``assistant``, ``download``, ``listen``), checked before it runs.
+    gate: str | None = None
+    status: int = 200
+    # The schema of each part of the path, by name (ID when not given).
+    path_params: dict[str, dict[str, Any]] = field(default_factory=dict)
+    regex: re.Pattern[str] = field(default=re.compile(""), compare=False)
+
+    def path_schema(self, name: str) -> dict[str, Any]:
+        return self.path_params.get(name, ID)
+
+    @property
+    def key(self) -> str:
+        return f"{self.method} {self.path}"
+
+
+ROUTES: list[Route] = []
+
+
+def route(method: str, path: str, *, name: str, scope: str | None, summary: str,
+          **kw: Any) -> Callable[[Fn], Fn]:  # fmt: skip
+    """Declare a route of ``/api/v1`` (the module docstring says what each field is for)."""
+    if scope is not None and scope not in SCOPES:
+        raise ValueError(f"no scope {scope!r}")
+
+    if kw.get("gate") and "terms" not in kw.get("refusals", ()):
+        kw["refusals"] = (*kw.get("refusals", ()), "terms")
+
+    def add(fn: Fn) -> Fn:
+        pattern = re.sub(r"\{(\w+)\}", lambda m: f"(?P<{m[1]}>[^/]+)", path)
+        made = Route(method, path, name, fn, scope, summary,
+                     description=kw.pop("description", None) or (fn.__doc__ or "").strip(),
+                     regex=re.compile(f"^{pattern}$"), **kw)  # fmt: skip
+        if any(r.key == made.key or r.name == name for r in ROUTES):
+            raise ValueError(f"{made.key} ({name}) is declared twice")
+        ROUTES.append(made)
+        return fn
+
+    return add
+
+
+class Refused(Exception):
+    """An answer other than 200: ``status``, ``code`` and the sentence, with ``extra`` fields
+    beside them and ``headers``."""
+
+    def __init__(self, status: int, code: str, error: str, *,
+                 headers: dict[str, str] | None = None, **extra: Any) -> None:  # fmt: skip
+        super().__init__(error)
+        self.status, self.code, self.extra = status, code, extra
+        self.headers = headers or {}
+
+    def body(self) -> dict[str, Any]:
+        return {"error": str(self), "code": self.code, **self.extra}
+
+
+@dataclass
+class Call:
+    """One request to a route: the handler it came through (``h``), the parts of its path, its
+    query and body (checked), and the token that let it in."""
+
+    h: Any
+    route: Route
+    path: dict[str, str]
+    query: dict[str, Any]
+    body: Any
+    token: dict[str, Any] | None  # the token's entry, without its hash (App.token_entry)
+    here: bool  # from this machine, not through a proxy
+    acts: list[str] = field(default_factory=list)  # named in the audit line (``act``)
+
+    def may(self, scope: str) -> bool:
+        from wavescribe.app import token_grants
+
+        return self.token is not None and scope in token_grants(self.token)
+
+    def needs(self, scope: str, what: str) -> None:
+        """Refuse unless the token has ``scope``: for a field of a route that asks more than the
+        route itself, such as confirming a kind of radio while adding a station."""
+        if not self.may(scope):
+            raise Refused(403, "scope", f"{what} needs {_a(scope)} token", needs=scope)
+        self.acts.append(what)
+
+    @property
+    def hub(self) -> Any:
+        return self.h.server.hub
+
+    @property
+    def app(self) -> App:
+        return self.h.server.hub.app
+
+    def exports(self) -> Exports | None:
+        """What this request may be given of what was heard: everything (None) for a token that
+        reads all that is kept, used on this machine; otherwise what may leave this machine
+        (radio/bandplan.py), as the feed gives, also to a program here."""
+        if self.here and self.token is not None and self.token.get("all_kept"):
+            return None
+        return self.hub.exports()
+
+
+class Limiter:
+    """A bucket per token and kind: ``RATE_BURST`` requests at once, refilled at ``RATE_PER_S``
+    a second. ``take`` says how many seconds to wait, or 0 when the request may go on."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._buckets: dict[tuple[str, str], tuple[float, float]] = {}
+        self._streams: dict[str, int] = {}
+
+    def open_stream(self, token: str, most: int) -> bool:
+        """Count a stream ``token`` opens, unless it has ``most`` open already (False)."""
+        with self._lock:
+            if self._streams.get(token, 0) >= most:
+                return False
+            self._streams[token] = self._streams.get(token, 0) + 1
+            return True
+
+    def close_stream(self, token: str) -> None:
+        with self._lock:
+            left = self._streams.get(token, 1) - 1
+            if left > 0:
+                self._streams[token] = left
+            else:
+                self._streams.pop(token, None)
+
+    def take(self, token: str, kind: str = "call", *, rate: float = RATE_PER_S,
+             burst: float = RATE_BURST, now: float | None = None) -> float:  # fmt: skip
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            level, then = self._buckets.get((token, kind), (burst, now))
+            level = min(burst, level + (now - then) * rate)
+            if level < 1:
+                self._buckets[(token, kind)] = (level, now)
+                return (1 - level) / rate
+            self._buckets[(token, kind)] = (level - 1, now)
+            if len(self._buckets) > 1000:  # tokens revoked long ago
+                self._buckets = dict(list(self._buckets.items())[-500:])
+            return 0.0
+
+
+def limited(seconds: float, what: str = "requests") -> Refused:
+    wait = max(1, round(seconds + 0.5))
+    return Refused(429, "slow_down", f"too many {what} with this token; try again in {wait} s",
+                   headers={"Retry-After": str(wait)}, retry_after=wait)  # fmt: skip
+
+
+# -- serving ----------------------------------------------------------------------------------
+
+
+def handle(h: Any, method: str) -> None:
+    """Serve one request to ``/api/v1`` on the server's handler ``h``."""
+    url = urlsplit(h.path)
+    path = url.path[len(PREFIX) :] or "/"
+    found: Route | None = None
+    fields: dict[str, str] = {}
+    status, token_id, scope = 500, None, None
+    call: Call | None = None
+    try:
+        found, fields = _find(method, path)
+        scope = found.scope
+        errors = [e for k, v in fields.items() for e in validate(v, found.path_schema(k), k)]
+        if errors:
+            raise Refused(404, "not_found", f"no such {path}: {errors[0]}", fields=errors)
+        token = _token(h, found)
+        token_id = token["id"] if token else None
+        if token_id is not None:
+            wait = _limiter(h).take(token_id)
+            if wait:
+                raise limited(wait)
+        query = _query(found, url.query)
+        body = _body(h, found)
+        call = Call(h, found, fields, query, body, token, h._here())
+        answer = _run(found, call)
+        if answer is WRITTEN:
+            status = 200
+            return
+        status = found.status
+        _reply(h, status, answer)
+    except Refused as e:
+        status = e.status
+        if e.status == 413:
+            h.close_connection = True  # the body wasn't read
+        _reply(h, e.status, e.body(), e.headers)
+    finally:
+        _audit(method, f"{PREFIX}{found.path}" if found else "(no route)", status, token_id,
+               scope, "loopback" if h._here() else "other",
+               ",".join(call.acts) if call is not None else "")  # fmt: skip
+
+
+def _audit(method: str, path: str, status: int, token: str | None, scope: str | None,
+           origin: str, acts: str) -> None:  # fmt: skip
+    """One line per request, in the text log and as fields in the JSON log: the route's path as
+    declared (never the request's), never a query or a body."""
+    fields = {"method": method, "route": path, "status": status, "token": token or "-",
+              "scope": scope or "-", "origin": origin,
+              **({"act": acts} if acts else {})}  # fmt: skip
+    audit.info("api %s %s %d token=%s scope=%s from=%s%s", method, path, status, token or "-",
+               scope or "-", origin, f" act={acts}" if acts else "",
+               extra={"fields": fields})  # fmt: skip
+
+
+def no_station(sid: str) -> Refused:
+    """404 ``not_found`` for a station id no station has, with where the ids are."""
+    return Refused(404, "not_found", f"no station {sid!r}: GET {PREFIX}/stations lists them")
+
+
+def _a(word: str) -> str:
+    return f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"
+
+
+def _find(method: str, path: str) -> tuple[Route, dict[str, str]]:
+    allowed = []
+    for r in ROUTES:
+        m = r.regex.match(path)
+        if m is None:
+            continue
+        if r.method == method:
+            return r, m.groupdict()
+        allowed.append(r.method)
+    if allowed:
+        raise Refused(405, "method_not_allowed", f"{path} takes {', '.join(sorted(allowed))}",
+                      headers={"Allow": ", ".join(sorted(allowed))})  # fmt: skip
+    raise Refused(404, "no_route", f"no route {path} in {PREFIX}: GET {PREFIX}/openapi.json "
+                  "lists them")  # fmt: skip
+
+
+def bearer(h: Any) -> str | None:
+    """The token in ``Authorization: Bearer``: never one in the URL, which logs keep, and a
+    header another website's page can't send here without asking first."""
+    auth = h.headers.get("Authorization", "")
+    return (auth[7:].strip() or None) if auth.lower().startswith("bearer ") else None
+
+
+def _token(h: Any, r: Route) -> dict[str, Any] | None:
+    from wavescribe.app import token_grants
+    from wavescribe.invocation import typed
+
+    if r.scope is None:
+        return None
+    app = h.server.hub.app
+    if app is None:
+        raise Refused(409, "no_app", "this run has no API (it was started without its settings)")
+    challenge = {"WWW-Authenticate": "Bearer"}
+    given = bearer(h)
+    if given is None:
+        raise Refused(401, "token_required", "this needs a token, sent as Authorization: Bearer "
+                      "<token> (docs/API.md says how to make one)", headers=challenge)  # fmt: skip
+    entry = app.token_entry(given)
+    if entry is None:
+        raise Refused(401, "bad_token", "no such token: it was revoked, or isn't whole. Copy "
+                      "it whole, or make another on the Wavescribe machine: "
+                      f"`{typed('token make')}`", headers=challenge)  # fmt: skip
+    if not h._here() and not app.token_reaches(entry["id"]):
+        make = typed(" ".join(["token make", *(f"--scope {x}" for x in entry.get("scopes", [])),
+                               "--remote"]))  # fmt: skip
+        raise Refused(403, "remote_off", "this token is for programs on the Wavescribe machine "
+                      "itself: a control or admin token is used from elsewhere only when it was "
+                      f"made for that. On the Wavescribe machine, make one that is: `{make}` "
+                      "(docs/API.md)")  # fmt: skip
+    if r.scope not in token_grants(entry):
+        away = "" if h._here() or r.scope not in ("control", "admin") else " --remote"
+        make = typed(f"token make --scope {r.scope}{away}")
+        raise Refused(403, "scope", f"this needs {_a(r.scope)} token; this one is "
+                      f"{', '.join(entry.get('scopes', [])) or 'none'}. On the Wavescribe "
+                      f"machine, make one that may: `{make}`", needs=r.scope)  # fmt: skip
+    return entry
+
+
+def _limiter(h: Any) -> Limiter:
+    server = h.server
+    limiter = getattr(server, "api_limits", None)
+    if limiter is None:
+        with _MADE:
+            limiter = getattr(server, "api_limits", None) or Limiter()
+            server.api_limits = limiter
+    return limiter
+
+
+_MADE = threading.Lock()
+
+
+def _query(r: Route, raw: str) -> dict[str, Any]:
+    given = {k: v[-1] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+    known = {p.name: p for p in r.params}
+    unknown = sorted(set(given) - set(known))
+    if unknown:
+        raise Refused(400, "bad_request", f"{r.path} takes no parameter {unknown[0]!r}",
+                      fields=[f"{k} isn't known here" for k in unknown])  # fmt: skip
+    out: dict[str, Any] = {}
+    errors: list[str] = []
+    for p in r.params:
+        if p.name not in given:
+            if p.required:
+                errors.append(f"{p.name} is required")
+            continue
+        try:
+            value = _coerce(given[p.name], p.schema)
+        except ValueError:
+            errors.append(f"{p.name} must be {p.schema.get('type')}")
+            continue
+        errors += validate(value, p.schema, p.name)
+        out[p.name] = value
+    if errors:
+        raise Refused(400, "bad_request", errors[0], fields=errors)
+    return out
+
+
+def _coerce(text: str, schema: dict[str, Any]) -> Any:
+    kind = schema.get("type")
+    if kind == "integer":
+        return int(text)
+    if kind == "number":
+        return float(text)
+    if kind == "boolean":
+        if text in ("true", "1"):
+            return True
+        if text in ("false", "0"):
+            return False
+        raise ValueError(text)
+    if kind == "array":
+        return [s.strip() for s in text.split(",") if s.strip()]
+    return text
+
+
+def _body(h: Any, r: Route) -> Any:
+    size = h.headers.get("Content-Length") or "0"
+    if not (size.isascii() and size.isdigit()):
+        raise Refused(400, "bad_request", "Content-Length isn't a number")
+    length = int(size)
+    if length > MAX_BODY:
+        raise Refused(413, "too_large", f"a request body may have at most {MAX_BODY} bytes",
+                      limit=MAX_BODY)  # fmt: skip
+    raw = h.rfile.read(length) if length else b""
+    if r.body is None:
+        return None  # a body is read and set aside where the route takes none
+    try:
+        value = jsonsafe.loads(raw) if raw.strip() else {}
+    except (ValueError, UnicodeDecodeError) as e:
+        raise Refused(400, "bad_json", f"the body isn't JSON: {e}") from None
+    errors = validate(value, r.body, "body")
+    if errors:
+        raise Refused(400, "bad_request", errors[0], fields=errors)
+    return value
+
+
+def confirm_route(kind: str, act: str) -> str:
+    """The call that confirms ``act`` for ``kind``: an admin token's own."""
+    return f"POST {PREFIX}/radio/confirmations/{kind}/{act} (an admin token)"
+
+
+def terms_refused(error: str) -> Refused:
+    """409 ``terms``: what the request asks waits for the terms of use, with the routes that read
+    them and accept them (the person's own decision, an admin token's call)."""
+    return Refused(409, "terms", error, read=f"GET {PREFIX}/terms",
+                   accept=f"POST {PREFIX}/terms/accept")  # fmt: skip
+
+
+def _run(r: Route, call: Call) -> Any:
+    from wavescribe import terms
+    from wavescribe.admin import UnknownReceiver
+    from wavescribe.app import NotFound
+
+    if r.gate is not None:
+        # An answer with what was said: a reader set up under an older text carries on, as a
+        # feed token does.
+        waiting = terms.terms_needed(r.gate, carrying_on=r.gate == "send")
+        if waiting is not None:
+            raise terms_refused(str(waiting))
+    try:
+        return r.fn(call)
+    except Refused:
+        raise
+    except (NotFound, UnknownReceiver) as e:
+        raise Refused(404, "not_found", str(e), **_fields(e)) from None
+    except refusal.Refusal as e:  # ChangeError, AdminError, RadioError, ConfigError, ModelError
+        if e.code == "terms":  # an action inside that waits for the terms of use
+            raise terms_refused(str(e)) from None
+        extra = _fields(e)
+        kind = extra.get("kind") or extra.get("privacy")
+        if e.code in ("acknowledge", "unconfirmed") and kind:  # the call here, not the page's
+            extra["confirm"] = confirm_route(str(kind), str(extra.get("act") or "listen"))
+        raise Refused(409, e.code or "refused", str(e), **extra) from None
+    except (KeyError, TypeError, ValueError) as e:
+        raise Refused(400, "bad_request", f"bad request: {e}") from None
+
+
+def _fields(e: refusal.Refusal) -> dict[str, Any]:
+    return {k: v for k, v in {**refusal.fields(e), **getattr(e, "extra", {})}.items()
+            if k not in ("error", "code")}  # fmt: skip
+
+
+def _reply(h: Any, status: int, data: Any, headers: dict[str, str] | None = None) -> None:
+    body = to_json(data).encode()
+    h.send_response(HTTPStatus(status))
+    h.send_header("Content-Type", "application/json; charset=utf-8")
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("Cache-Control", "no-store")
+    for k, v in (headers or {}).items():
+        h.send_header(k, v)
+    h.end_headers()
+    h.wfile.write(body)
+
+
+def manage(fn: Callable[..., Any]) -> Fn:
+    """A route that does what the page's ``/api/manage`` route ``fn`` does, with the same code:
+    the parts of the path as its match, the query and the checked body."""
+
+    def run(call: Call) -> Any:
+        return fn(call.app, call.path, {k: _text(v) for k, v in call.query.items()}, call.body)
+
+    run.__doc__ = fn.__doc__
+    return run
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ",".join(map(str, value))
+    return str(value)
+
+
+def obj(required: Iterable[str] = (), additional: bool | dict[str, Any] = True, *,
+        description: str = "", **properties: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+    """An object schema: its ``properties`` as keywords (none may be called ``description``,
+    which describes the object)."""
+    out: dict[str, Any] = {"type": "object", "properties": properties}
+    if description:
+        out["description"] = description
+    if required:
+        out["required"] = list(required)
+    if additional is not True:
+        out["additionalProperties"] = additional
+    return out
+
+
+def arr(items: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    return {"type": "array", "items": items, **kw}
+
+
+def s(description: str = "", **kw: Any) -> dict[str, Any]:
+    return {"type": "string", **({"description": description} if description else {}), **kw}
+
+
+def i(description: str = "", **kw: Any) -> dict[str, Any]:
+    return {"type": "integer", **({"description": description} if description else {}), **kw}
+
+
+def n(description: str = "", **kw: Any) -> dict[str, Any]:
+    return {"type": "number", **({"description": description} if description else {}), **kw}
+
+
+def b(description: str = "", **kw: Any) -> dict[str, Any]:
+    return {"type": "boolean", **({"description": description} if description else {}), **kw}
+
+
+def nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    kinds = schema.get("type", [])
+    kinds = [kinds] if isinstance(kinds, str) else list(kinds)
+    return {**schema, "type": [*kinds, "null"]}

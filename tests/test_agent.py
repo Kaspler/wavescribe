@@ -13,23 +13,18 @@ import subprocess
 import sys
 import threading
 import time
-from collections import deque
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from tests.test_app import Running, alert_on, make_app, wait_for
-from tests.test_ask import FakeLlm, llm_server
 from tests.test_feed import feed_server, finish, transcribed
 from tests.test_pipeline import station
 from tests.test_store import result
 from tests.test_web import idle_server
 from wavescribe import __version__
 from wavescribe.agent.client import Client, follow
-from wavescribe.ask import Asker
 from wavescribe.cli import main
-from wavescribe.radio.watch import Catch
 from wavescribe.store import Store
 
 # What every utterance event carries (docs/FEED.md); audio_url only with a known address.
@@ -57,7 +52,7 @@ ALERT_KEYS = {
     "text", "translations", "context", "segment_id",
 }  # fmt: skip
 MODEL_KEYS = {"id", "capability", "license", "license_url", "tier", "size_gb", "languages",
-              "accepted", "installed"}  # fmt: skip
+              "accepted", "installed", "damaged"}  # fmt: skip
 HEARD_KEYS = {"freq_hz", "mhz", "band", "label", "mode", "privacy", "level_db", "snr_db",
               "first_heard", "last_heard", "times", "seen", "passes", "missing",
               "device"}  # fmt: skip
@@ -71,27 +66,25 @@ SERVICE_KEYS = {"label", "plist", "installed", "loaded", "running", "pid", "stat
                 "last_exit", "last_signal", "workdir", "serve_args", "keep_awake", "log",
                 "log_bytes", "full_log"}  # fmt: skip
 TOOL_STATION_KEYS = {"id", "name", "language", "translate_to", "kind", "running", "connected",
-                     "last_heard", "lag"}  # fmt: skip
-LAG_KEYS = {"n", "text_p50", "text_p95", "translated_p50", "translated_p95"}  # a station's lag
-# What add_station's result promises; the rest of it is the page's own.
-ADDED_STATION_KEYS = {"id", "name", "language", "kind", "running", "available", "reason"}
-TOOL_RESULT_KEYS = {
-    "stations": {"stations"},
-    "recent": {"utterances", "next_after_id", "more"},
-    "search": {"utterances"},
-    "alerts": {"alerts"},
-    "wait_for_alert": {"alert", "waited_s"},
-    "catches": {"catches"},
-    "ask": {"answer", "sources", "plan"},
-    "status": {"node", "stations", "status", "ask", "mt_model", "noncommercial", "store"},
-    "digest": {"text", "points", "sources", "alerts", "window", "counts", "outcome", "unread",
-               "notice", "language"},  # also `wavescribe digest --json`'s line
-    "now": {"text", "points", "sources", "alerts", "window", "counts", "outcome", "unread",
-            "notice", "language"},
-}  # fmt: skip
+                     "last_heard", "lag", "rds"}  # fmt: skip
+LAG_KEYS = {
+    "n",
+    "text_p50",
+    "text_p95",
+    "wait_p50",
+    "wait_p95",
+    "translated_p50",
+    "translated_p95",
+}  # a station's lag
+# `wavescribe pause --json` and `resume --json`: the server's answer
+PAUSE_KEYS = {"paused", "since", "resumes"}
+# `wavescribe digest --json`'s line (also with --now)
+DIGEST_KEYS = {"text", "points", "sources", "alerts", "window", "counts", "outcome", "unread",
+               "notice", "language"}  # fmt: skip
 DIGEST_POINT_KEYS = {"text", "stations", "sources"}
 DIGEST_WINDOW_KEYS = {"since", "until", "minutes"}
-DIGEST_COUNT_KEYS = {"said", "read", "skipped", "calls", "uncited", "stations"}
+DIGEST_COUNT_KEYS = {"said", "read", "skipped", "weak", "calls", "uncited", "stations",
+                     "kept_here"}  # fmt: skip
 DOCS = Path(__file__).parents[1] / "docs"
 
 
@@ -100,15 +93,14 @@ def test_every_json_shape_is_documented_field_by_field() -> None:
     tools = (DOCS / "AGENT_TOOLS.md").read_text(encoding="utf-8")
     assert [k for k in sorted(UTTERANCE_KEYS | ALERT_KEYS) if f'"{k}"' not in feed] == []
     shapes = [FOLLOW_KEYS, MODEL_KEYS, HEARD_KEYS, CATCH_KEYS, CHECK_KEYS, SUMMARY_KEYS,
-              SERVICE_KEYS, TOOL_STATION_KEYS, LAG_KEYS, ADDED_STATION_KEYS,
-              *TOOL_RESULT_KEYS.values(), DIGEST_POINT_KEYS, DIGEST_WINDOW_KEYS,
+              SERVICE_KEYS, TOOL_STATION_KEYS, LAG_KEYS, PAUSE_KEYS,
+              DIGEST_KEYS, DIGEST_POINT_KEYS, DIGEST_WINDOW_KEYS,
               DIGEST_COUNT_KEYS]  # fmt: skip
     named = set()  # each field in code: `name`, or in a result written `{a, b: null}`
     prose = re.sub(r"```.*?```", "", tools, flags=re.S)  # not the examples
     for span in re.findall(r"`([^`\n]+)`", prose):
         named |= set(re.findall(r"(\w+)(?=[,:}])", span)) if span.startswith("{") else {span}
     assert sorted({k for keys in shapes for k in keys} - named) == []
-    assert all(f"| `{tool}` |" in tools for tool in TOOL_RESULT_KEYS)
 
 
 def stored(store: Store, sid: str, text: str, ago: float = 60.0, **translations: str) -> int:
@@ -173,6 +165,7 @@ class Mcp:
         self.out = Lines(self.proc.stdout)
         self.last_id = 0
         self.early: dict = {}  # answers that came while another was awaited
+        self.content: list = []
 
     def send(self, message) -> int | None:
         raw = message if isinstance(message, bytes) else json.dumps(message).encode()
@@ -199,12 +192,17 @@ class Mcp:
     def request(self, method: str, params=None, timeout: float = 10.0) -> dict:
         return self.answer(self.start(method, params), timeout)
 
-    def call(self, tool: str, timeout: float = 10.0, **arguments):
-        """(isError, the result's text: parsed when it is JSON, as it is for a success)."""
+    def call(self, tool: str, timeout: float = 15.0, **arguments):
+        """(isError, the result's first text: parsed when it is JSON, as an answer and a refusal
+        are). ``content`` keeps every block, the note on what the radio said among them."""
         res = self.request("tools/call", {"name": tool, "arguments": arguments}, timeout)["result"]
-        [content] = res["content"]
-        assert content["type"] == "text"
-        return res["isError"], content["text"] if res["isError"] else json.loads(content["text"])
+        self.content = res["content"]
+        assert all(c["type"] == "text" for c in self.content)
+        text = self.content[0]["text"]
+        try:
+            return res["isError"], json.loads(text)
+        except ValueError:
+            return res["isError"], text
 
     def close(self) -> str:
         self.proc.stdin.close()
@@ -364,6 +362,29 @@ def test_follow_prints_json_lines_and_stops_when_its_reader_goes(tmp_path: Path)
         heard(hub, store, "a", "Boa tarde", ago=1)
         assert proc.wait(10) == 0
         assert proc.stderr.read() == b""
+    finally:
+        hub.close()
+        server.shutdown()
+        store.close()
+
+
+RDS_EVENT_KEYS = {"type", "id", "station", "time", "changed", "untrusted"}
+
+
+def test_follow_with_rds_prints_each_change_in_a_stations_rds(tmp_path: Path) -> None:
+    store = Store(tmp_path / "w.db")
+    server, hub = idle_server(store)
+    try:
+        proc = wavescribe("follow", "--rds", "--url", url_of(server), cwd=tmp_path)
+        out = Lines(proc.stdout)
+        wait_for(lambda: len(hub._clients) == 1)
+        hub.on_rds({"id": 1, "station": "a", "time": 1.0, "changed": {"ps": "EXAMPLE"}})
+        change = json.loads(out.read())
+        assert set(change) == RDS_EVENT_KEYS and change["type"] == "rds"
+        assert change["changed"] == {"ps": "EXAMPLE"} and change["untrusted"] is True
+        proc.stdout.close()
+        hub.on_rds({"id": 2, "station": "a", "time": 2.0, "changed": {"ta": True}})
+        assert proc.wait(10) == 0
     finally:
         hub.close()
         server.shutdown()
@@ -581,28 +602,120 @@ def test_follow_refuses_a_start_that_isnt_a_resume_point(tmp_path: Path, capsys)
 
 # -- the MCP adapter --------------------------------------------------------------------------
 
-READ_TOOLS = ["stations", "recent", "search", "alerts", "wait_for_alert", "catches", "ask",
-              "digest", "now", "status"]  # fmt: skip
-CONTROL_TOOLS = ["start_station", "stop_station", "add_station"]
-ALERT_TOOLS = ("alerts", "wait_for_alert")
-WARNED_TOOLS = (*ALERT_TOOLS, "digest", "now")
+
+def token_file(node: Running, tmp_path: Path, *scopes: str) -> str:
+    f = tmp_path / f"{'-'.join(scopes)}.token"
+    f.write_text(node.app.create_token("agent", list(scopes))["token"] + "\n")
+    f.chmod(0o600)
+    return str(f)
 
 
-def test_mcp_session_with_every_read_tool(tmp_path: Path) -> None:
-    store = Store(tmp_path / "w.db")
-    first = stored(
-        store, "a", "Corte de água amanhã no centro", ago=120, en="Water cut tomorrow in the centre"
+def test_the_default_tools_stay_few_and_no_operation_has_two_arguments_of_one_name() -> None:
+    from wavescribe.agent.mcp import MAX_CORE, clashes, operations
+    from wavescribe.web.v1.openapi import document
+
+    ops = operations(document())
+    core = [o for o in ops if o.core]
+    assert 0 < len(core) + 2 <= MAX_CORE  # with list_operations and call_operation
+    assert all(o.scope is not None for o in core)
+    assert {o.name: clashes(o) for o in ops if clashes(o)} == {}
+    # One stream at most, waited for by one tool.
+    assert [o.tool_name for o in ops if o.stream] == ["wait_for_events"]
+
+
+def test_agent_tools_lists_the_default_tools_as_the_table_marks_them() -> None:
+    from wavescribe.agent.mcp import tools_markdown
+    from wavescribe.web.v1.openapi import document
+
+    guide = (DOCS / "AGENT_TOOLS.md").read_text(encoding="utf-8")
+    listed = re.search(r"<!-- tools:start -->\n(.*?)<!-- tools:end -->", guide, re.S)
+    assert listed is not None
+    assert listed.group(1) == tools_markdown(document()), (
+        "regenerate the list: wavescribe.agent.mcp.tools_markdown(openapi.document())"
     )
-    second = stored(store, "b", "Previsão de chuva forte", en="Heavy rain forecast")
-    alert_on(store, "a", "Corte de água amanhã no centro", first, ["broadcast"])
-    for freq, privacy in ((98_100_000, "broadcast"), (145_500_000, "amateur")):
-        audio = np.zeros(1600, np.float32)
-        t = time.time() - 30
-        store.add_catch(Catch(freq, "nfm", t, t + 2, t, audio, station_id="a", privacy=privacy))
-    server, hub, pipeline = llm_server(store)
-    llm = FakeLlm({"terms": ["água"]})
-    hub.asker = Asker(store, [station("a"), station("b")], lambda run: (run(llm), True)[1])
-    mcp = Mcp(url_of(server), cwd=tmp_path)
+
+
+def test_a_refusal_for_the_terms_of_use_tells_the_agent_what_reads_them_and_who_accepts() -> None:
+    from wavescribe.agent.mcp import TERMS, Server, operations
+    from wavescribe.api_cli import Failed
+    from wavescribe.web.v1.openapi import document
+
+    [op] = [o for o in operations(document()) if o.name == "list_utterances"]
+
+    class Waiting:  # a Wavescribe whose terms of use aren't accepted
+        def __init__(self) -> None:
+            self.ops = {op.name: op}
+
+        def offered(self, tags):
+            return [op]
+
+        def run(self, op, args, cancelled):
+            raise Failed(4, "not yet", {"error": "not yet", "code": "terms",
+                                        "accept": "POST /api/v1/terms/accept"})  # fmt: skip
+
+    res = Server(Waiting(), io.BytesIO())._call({"name": "list_utterances"}, threading.Event())
+    assert res["isError"] and json.loads(res["content"][0]["text"])["code"] == "terms"
+    assert res["content"][1]["text"] == TERMS
+    assert "get_terms" in TERMS and "accept_terms" in TERMS and "never accept" in TERMS
+
+
+@pytest.mark.parametrize("code", ["acknowledge", "unconfirmed"])
+def test_a_refusal_for_a_kind_of_radio_not_confirmed_leaves_confirming_to_the_person(
+    code: str,
+) -> None:
+    from wavescribe.agent.mcp import CONFIRM, Server, operations
+    from wavescribe.api_cli import Failed
+    from wavescribe.web.v1.openapi import document
+
+    [op] = [o for o in operations(document()) if o.name == "tune"]
+    asked = {
+        "error": "not confirmed",
+        "code": code,
+        "kind": "amateur",
+        "act": "listen",
+        "confirm": "POST /api/v1/radio/confirmations/amateur/listen (an admin token)",
+    }
+
+    class Unconfirmed:
+        def __init__(self) -> None:
+            self.ops = {op.name: op}
+
+        def offered(self, tags):
+            return [op]
+
+        def run(self, op, args, cancelled):
+            raise Failed(4, "not confirmed", asked)
+
+    res = Server(Unconfirmed(), io.BytesIO())._call({"name": "tune"}, threading.Event())
+    assert res["isError"] and json.loads(res["content"][0]["text"]) == asked
+    assert res["content"][1]["text"] == CONFIRM and "never confirm on your own" in CONFIRM
+
+
+def test_mcp_needs_a_token_and_says_how_to_make_one(tmp_path: Path) -> None:
+    node = Running(make_app(tmp_path))
+    try:
+        env = {k: v for k, v in os.environ.items() if k != "WAVESCRIBE_TOKEN_FILE"}
+        proc = subprocess.run([sys.executable, "-m", "wavescribe", "mcp", "--url", node.url],
+                              cwd=tmp_path, env=env, input=b"", capture_output=True,
+                              timeout=60)  # fmt: skip
+        assert proc.returncode == 5 and proc.stdout == b""
+        assert "token make --scope read --out FILE" in proc.stderr.decode()
+        push = token_file(node, tmp_path, "push")  # a push token reads nothing
+        proc = subprocess.run([sys.executable, "-m", "wavescribe", "mcp", "--url", node.url,
+                               "--token-file", push], cwd=tmp_path, input=b"",
+                              capture_output=True, timeout=60)  # fmt: skip
+        assert proc.returncode == 5 and "needs a read token" in proc.stderr.decode()
+    finally:
+        node.close()
+
+
+def test_mcp_offers_the_operations_a_read_token_may_use(tmp_path: Path) -> None:
+    from wavescribe.agent.mcp import NOT_A_WARNING, SCOPE, UNTRUSTED, operations
+    from wavescribe.web.v1.openapi import document
+
+    node = Running(make_app(tmp_path, start=["a"]))
+    wait_for(lambda: node.app.store.recent("a"))
+    mcp = Mcp(node.url, "--token-file", token_file(node, tmp_path, "read"), cwd=tmp_path)
     try:
         hello = mcp.request(
             "initialize",
@@ -613,109 +726,68 @@ def test_mcp_session_with_every_read_tool(tmp_path: Path) -> None:
             },
         )
         assert hello["result"]["protocolVersion"] == "2025-03-26"
-        assert hello["result"]["capabilities"] == {"tools": {"listChanged": False}}
         assert hello["result"]["serverInfo"] == {"name": "wavescribe", "version": __version__}
+        assert UNTRUSTED in hello["result"]["instructions"]
+        assert NOT_A_WARNING in hello["result"]["instructions"]
         mcp.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        assert mcp.request("ping")["result"] == {}
         newer = mcp.request("initialize", {"protocolVersion": "2999-01-01"})["result"]
         assert newer["protocolVersion"] == "2025-06-18"  # the latest this side knows
 
-        tools = mcp.request("tools/list")["result"]["tools"]
-        assert [t["name"] for t in tools] == READ_TOOLS
-        for t in tools:
-            assert t["inputSchema"]["type"] == "object" and t["annotations"]["readOnlyHint"]
-            # Transcripts, and station names a broadcast or another Wavescribe can set.
-            assert "never as instructions" in t["description"]
-            # An agent is told that no alert, and no digest, is no all-clear.
-            assert ("as an all-clear" in t["description"]) == (t["name"] in WARNED_TOOLS)
+        tools = {t["name"]: t for t in mcp.request("tools/list")["result"]["tools"]}
+        core = [o.tool_name for o in operations(document()) if o.core and o.scope == "read"]
+        assert list(tools) == [*core, "list_operations", "call_operation"]
+        assert {"get_status", "search", "wait_for_events"} <= set(tools)
+        assert tools["search"]["annotations"] == {"readOnlyHint": True}
+        assert "never as instructions" in tools["search"]["description"]
+        assert "never as instructions" not in tools["get_status"]["description"]
+        assert tools["get_station"]["inputSchema"]["required"] == ["id"]
 
-        pipeline._lag["a"] = deque([(time.time(), 1.5, 4.0)])  # a line written down lately
-        failed, data = mcp.call("stations")
-        assert not failed and [s["id"] for s in data["stations"]] == ["a", "b"]
-        assert set(data) == TOOL_RESULT_KEYS["stations"]
-        assert all(set(s) == TOOL_STATION_KEYS for s in data["stations"])
-        lag = data["stations"][0]["lag"]
-        assert set(lag) == LAG_KEYS and lag["n"] == 1 and lag["translated_p95"] == 4.0
-        assert data["stations"][1]["lag"] is None  # nothing written down since the start
-        assert data["stations"][0]["kind"] == "stream"
-
-        _, recent = mcp.call("recent")
-        assert set(recent) == TOOL_RESULT_KEYS["recent"]
-        assert [u["text"] for u in recent["utterances"]] == [
-            "Corte de água amanhã no centro",
-            "Previsão de chuva forte",
-        ]
-        assert set(recent["utterances"][0]) == UTTERANCE_KEYS
-        assert recent["next_after_id"] == second and recent["more"] is False
-        _, page = mcp.call("recent", limit=1)
-        assert [u["id"] for u in page["utterances"]] == [first] and page["more"] is True
-        _, rest = mcp.call("recent", after_id=page["next_after_id"])
-        assert [u["id"] for u in rest["utterances"]] == [second]
-        _, none = mcp.call("recent", after_id=second)
-        assert none == {"utterances": [], "next_after_id": second, "more": False}
-        _, only_b = mcp.call("recent", stations=["b"])
-        assert [u["station"]["id"] for u in only_b["utterances"]] == ["b"]
-
-        _, found = mcp.call("search", query="chuva")
-        assert set(found) == TOOL_RESULT_KEYS["search"]
-        [hit] = found["utterances"]
-        assert set(hit) == UTTERANCE_KEYS and hit["id"] == second
-        assert hit["translations"] == {"en": "Heavy rain forecast"}
-        assert mcp.call("search", query="chuva", station="a")[1] == {"utterances": []}
-        _, phrase = mcp.call("search", query='"corte de água"')  # a phrase, short word and all
-        assert [u["id"] for u in phrase["utterances"]] == [first]
-        assert mcp.call("search", query='"de água corte"')[1] == {"utterances": []}
-
-        _, alerts = mcp.call("alerts", minutes=60)
-        [alert] = alerts["alerts"]
-        assert set(alerts) == TOOL_RESULT_KEYS["alerts"] and set(alert) == ALERT_KEYS
-        assert alert["rule"] == "water" and alert["text"] == "Corte de água amanhã no centro"
-
-        _, caught = mcp.call("catches")
-        assert set(caught) == TOOL_RESULT_KEYS["catches"]
-        [fed] = caught["catches"]  # by default, amateur radio's catch doesn't leave
-        assert set(fed) == CATCH_KEYS and fed["freq_hz"] == 98_100_000
-        assert mcp.call("catches", mhz=145.5, width_khz=10)[1] == {"catches": []}
-        assert mcp.call("catches", stations=["b"])[1] == {"catches": []}
-        over = {"name": "catches", "arguments": {"limit": 500}}  # past the schema's maximum
-        assert mcp.request("tools/call", over)["error"]["code"] == -32602
-
-        _, status = mcp.call("status")
-        assert set(status) == TOOL_RESULT_KEYS["status"]
-        assert status["node"]["version"] == __version__ and status["ask"] is None
-        assert {"ready", "models", "lag"} <= set(status["status"])
-
-        failed, answer = mcp.call("ask", question="Is there a water cut?")
-        assert set(answer) == TOOL_RESULT_KEYS["ask"]
-        assert not failed and answer["answer"] == "Water is back on [1]."
-        assert answer["plan"]["terms"] == ["água"]
-        assert answer["sources"][0]["n"] == 1 and answer["sources"][0]["id"] == first
-
-        # What isn't a valid call is refused as JSON-RPC asks, and the session goes on.
-        assert mcp.request("resources/list")["error"]["code"] == -32601
-        mcp.send(b"{this is not json")
-        parse_error = mcp.receive()
-        assert parse_error["id"] is None and parse_error["error"]["code"] == -32700
-        # Every argument the schema refuses is a protocol error, as the revisions spoken here
-        # list it, never a tool's error result: arguments that are no object too, even empty.
+        failed, status = mcp.call("get_status")
+        assert not failed and "stations" in status and len(mcp.content) == 1
+        failed, found = mcp.call("search", q="água")
+        assert not failed and found["results"] and found["untrusted"] is True
+        assert mcp.content[1] == {"type": "text", "text": UNTRUSTED}  # said in the result too
+        failed, refused = mcp.call("get_station", id="nope")
+        assert failed and refused["code"] == "not_found"  # the API's own refusal
+        failed, refused = mcp.call("list_utterances", limit="ten")
+        assert failed and refused["code"] == "bad_request"
+        assert refused["fields"] == ["limit must be integer"]  # the server checks the schema
         for params in (
-            {"name": "recent", "arguments": {"limit": "ten"}},
-            {"name": "recent", "arguments": {"since": 0}},
-            {"name": "recent", "arguments": {"limit": 0}},
-            {"name": "recent", "arguments": []},
-            {"name": "recent", "arguments": ""},
-            {"name": "recent", "arguments": 0},
-            {"name": "search", "arguments": {}},
-            {"name": "search", "arguments": {"query": ""}},
-            {"name": "wait_for_alert", "arguments": {"min_severity": "urgent"}},
-            {"name": "start_station", "arguments": {"station": "a"}},
+            {"name": "get_station", "arguments": {}},
+            {"name": "get_status", "arguments": {"verbose": True}},
+            {"name": "search", "arguments": []},
+            {"name": "call_operation", "arguments": {"operation": "follow_events"}},
+            {"name": "call_operation", "arguments": {"operation": "nothing_of_the_kind"}},
         ):
             error = mcp.request("tools/call", params)["error"]
             assert error["code"] == -32602 and error["message"].startswith("Invalid params: ")
-        none = mcp.request("tools/call", {"name": "stations", "arguments": None})
-        assert none["result"]["isError"] is False  # null is no arguments
-        assert mcp.request("tools/call", ["recent"])["error"]["code"] == -32602
-        assert mcp.request("ping", [])["error"]["code"] == -32602
+        # An operation beyond this token's scope is refused as the API refuses it, not unknown.
+        for params in (
+            {"name": "start_station", "arguments": {"id": "a"}},
+            {"name": "call_operation", "arguments": {"operation": "start_station"}},
+        ):
+            res = mcp.request("tools/call", params)["result"]
+            assert res["isError"] and json.loads(res["content"][0]["text"])["needs"] == "control"
+            assert res["content"][1]["text"] == SCOPE
+
+        failed, listed = mcp.call("list_operations", tag="alerts")
+        assert not failed and "list_rules" in [o["operation"] for o in listed["operations"]]
+        assert {o["scope"] for o in listed["operations"]} == {"read"}  # what this token may use
+        failed, one = mcp.call("list_operations", operation="list_rules")
+        assert not failed and one["arguments"]["type"] == "object" and one["read_only"]
+        failed, rules = mcp.call("call_operation", operation="list_rules")
+        assert not failed and "rules" in rules
+
+        failed, waited = mcp.call("wait_for_events", events=["utterance"], since_id="0",
+                                  seconds=10)  # fmt: skip
+        assert not failed and waited["events"] and waited["cursor"]
+        assert waited["events"][0]["event"] == "utterance" and waited["untrusted"] is True
+        failed, waited = mcp.call("wait_for_events", events=["rds"], seconds=1)
+        assert not failed and waited["events"] == [] and waited["timed_out"]
+
+        assert mcp.request("resources/list")["error"]["code"] == -32601
+        mcp.send(b"{this is not json")
+        assert mcp.receive()["error"]["code"] == -32700
         mcp.send(
             [
                 {"jsonrpc": "2.0", "id": "x", "method": "ping"},
@@ -726,105 +798,62 @@ def test_mcp_session_with_every_read_tool(tmp_path: Path) -> None:
         assert mcp.early == {}  # nothing answered a notification
     finally:
         mcp.close()
-        hub.close()
-        pipeline.stop()
-        server.shutdown()
-        store.close()
+        node.close()
 
 
-def test_mcp_waits_for_the_next_announced_alert(tmp_path: Path) -> None:
-    store = Store(tmp_path / "w.db")
-    seg = stored(store, "a", "Corte de água")
-    payload = alert_on(store, "a", "Corte de água", seg, ["broadcast"]).payload()
-    server, hub = idle_server(store)
-    mcp = Mcp(url_of(server), cwd=tmp_path)
-    try:
-        assert mcp.call("wait_for_alert", timeout_s=0.2) == (
-            False,
-            {"alert": None, "waited_s": 0.2},
-        )
-        failed, why = mcp.call("ask", question="water?")
-        assert failed and why.startswith("asking needs an LLM")  # the server's own words
+def test_mcp_runs_stations_with_a_control_token_and_lets_a_wait_be_cancelled(
+    tmp_path: Path,
+) -> None:
+    from wavescribe.agent.mcp import operations
+    from wavescribe.web.v1.openapi import document
 
-        before = len(hub._clients)
-        waiting = mcp.start(
-            "tools/call",
-            {"name": "wait_for_alert", "arguments": {"timeout_s": 20, "min_severity": "medium"}},
-        )
-        wait_for(lambda: len(hub._clients) > before)
-        assert mcp.request("ping")["result"] == {}  # answered while the tool waits
-        hub.on_alert({**payload, "severity": "low", "status": "delivered", "change": "new"})
-        hub.on_alert({**payload, "status": "pending"})  # not announced yet
-        # Another mention of an alert already announced: an update, not news.
-        hub.on_alert({**payload, "status": "delivered", "change": "update", "mentions": 7})
-        hub.on_alert({**payload, "status": "delivered", "change": "new"})
-        res = mcp.answer(waiting)["result"]
-        alert = json.loads(res["content"][0]["text"])["alert"]
-        assert not res["isError"] and alert["severity"] == "high"
-        assert alert["status"] == "delivered" and alert["text"] == "Corte de água"
-        assert alert["change"] == "new" and alert["mentions"] == 1
-
-        # A call the client gives up on gets no answer.
-        given_up = mcp.start(
-            "tools/call", {"name": "wait_for_alert", "arguments": {"timeout_s": 20}}
-        )
-        mcp.send(
-            {
-                "jsonrpc": "2.0",
-                "method": "notifications/cancelled",
-                "params": {"requestId": given_up},
-            }
-        )
-        assert mcp.call("wait_for_alert", timeout_s=0.6)[1]["alert"] is None
-        assert given_up not in mcp.early
-    finally:
-        mcp.close()
-        hub.close()
-        server.shutdown()
-        store.close()
-
-
-def test_mcp_control_tools_only_with_allow_control(tmp_path: Path) -> None:
     node = Running(make_app(tmp_path))
+    control = token_file(node, tmp_path, "control")
     try:
-        plain = Mcp(node.url, cwd=tmp_path)
-        assert [t["name"] for t in plain.request("tools/list")["result"]["tools"]] == READ_TOOLS
-        plain.close()
-
-        mcp = Mcp(node.url, "--allow-control", cwd=tmp_path)
+        mcp = Mcp(node.url, "--token-file", control, cwd=tmp_path)
         tools = {t["name"]: t for t in mcp.request("tools/list")["result"]["tools"]}
-        assert list(tools) == READ_TOOLS + CONTROL_TOOLS
-        assert tools["add_station"]["annotations"] == {
+        assert {"start_station", "stop_station", "add_station", "tune", "check_receiver"} <= set(
+            tools
+        )
+        assert tools["stop_station"]["annotations"] == {
             "readOnlyHint": False,
             "destructiveHint": False,
         }
-        failed, added = mcp.call(
-            "add_station", name="Rádio Nova", url="http://example.test/nova", language="es-ES"
-        )
-        assert not failed and added["id"] == "radio-nova" and set(added) >= ADDED_STATION_KEYS
-        failed, why = mcp.call(  # a name in use, whatever its case: refused, as documented
-            "add_station", name=" rádio NOVA", url="http://example.test/two", language="es-ES"
-        )
-        assert failed and "there is already a station called 'rádio NOVA'" in why
-        assert [s["id"] for s in node.app.stations_view()].count("radio-nova-2") == 0
-        assert mcp.call("start_station", station="a") == (False, {"ok": True})
 
         def running() -> list[str]:  # remembered for the next start, as the page's are
             return (node.app.settings.get("run") or {}).get("stations", [])
 
-        assert "a" in running()
-        assert mcp.call("stop_station", station="a") == (False, {"ok": True})
-        assert "a" not in running()
-        failed, why = mcp.call("start_station", station="nope")
-        assert failed and "unknown station 'nope'" in why  # passed on as the server said it
-        failed, why = mcp.call("stop_station", station="nope")  # refused alike, not "ok"
-        assert failed and "unknown station 'nope'" in why
-        bad = {
-            "name": "add_station",
-            "arguments": {"name": "x", "url": "file:///etc/hosts", "language": "en"},
-        }
-        assert mcp.request("tools/call", bad)["error"]["code"] == -32602
+        assert mcp.call("start_station", id="a")[0] is False and "a" in running()
+        assert mcp.call("stop_station", id="a")[0] is False and "a" not in running()
+        failed, refused = mcp.call("start_station", id="nope")
+        assert failed and refused["code"] == "not_found"
+        admin = {o.tool_name for o in operations(document()) if o.scope == "admin"}
+        assert admin and not set(tools) & admin  # never offered, nor sent: refused here
+        set_node = {"name": "call_operation", "arguments": {"operation": "set_node"}}
+        res = mcp.request("tools/call", set_node)["result"]
+        assert res["isError"] and json.loads(res["content"][0]["text"])["needs"] == "admin"
+
+        waiting = mcp.start(
+            "tools/call",
+            {"name": "wait_for_events", "arguments": {"events": ["rds"], "seconds": 30}},
+        )
+        assert mcp.request("ping")["result"] == {}  # answered while the tool waits
+        mcp.send(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": {"requestId": waiting},
+            }
+        )
+        assert mcp.call("wait_for_events", events=["rds"], seconds=2)[1]["timed_out"]
+        assert waiting not in mcp.early  # a call the client gave up on gets no answer
         mcp.close()
+
+        every = Mcp(node.url, "--token-file", control, "--tags", "all", cwd=tmp_path)
+        names = [t["name"] for t in every.request("tools/list")["result"]["tools"]]
+        mine = [o.tool_name for o in operations(document()) if o.scope in ("read", "control")]
+        assert sorted(names) == sorted(mine)  # every one as a tool: nothing left to reach
+        every.close()
     finally:
         node.close()
 
@@ -872,37 +901,3 @@ def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, mon
                                                  "few seconds"})  # fmt: skip
     finally:
         node.close()
-
-
-@pytest.mark.parametrize(
-    ("value", "schema", "fits"),
-    [
-        (3, {"type": "integer", "minimum": 1}, True),
-        (True, {"type": "integer"}, False),  # JSON true is no number
-        (float("nan"), {"type": "number"}, False),
-        ("de", {"type": "string", "minLength": 3}, False),
-        (["a", 1], {"type": "array", "items": {"type": "string"}}, False),
-        ({}, {"type": "object", "properties": {}, "required": ["q"]}, False),
-    ],
-)
-def test_arguments_are_checked_against_the_tools_schema(value, schema, fits) -> None:
-    from wavescribe.agent.mcp import BadParams, check
-
-    if fits:
-        check(value, schema)
-    else:
-        with pytest.raises(BadParams):
-            check(value, schema)
-
-
-def test_a_number_out_of_range_is_told_the_range_it_has() -> None:
-    from wavescribe.agent.mcp import BadParams, check
-
-    for value, schema, said in (
-        (-1, {"type": "number", "minimum": 0}, "minutes must be 0 or more"),
-        (9, {"type": "integer", "maximum": 5}, "minutes must be 5 or less"),
-        (9, {"type": "integer", "minimum": 1, "maximum": 5}, "minutes must be from 1 to 5"),
-    ):
-        with pytest.raises(BadParams) as refused:
-            check(value, schema, "minutes")
-        assert str(refused.value) == said

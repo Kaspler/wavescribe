@@ -179,7 +179,7 @@ def test_a_stricter_region_switches_off_what_it_makes_private() -> None:
 
     config, errors = effective_config(file, {"radio": {"region": "cept"}})
     assert config.get("repeater").disabled
-    assert "private radio" in errors["repeater"] and "acknowledge = true" in errors["repeater"]
+    assert "(Private radio)" in errors["repeater"] and "acknowledge = true" in errors["repeater"]
 
     # Switching it on isn't a confirmation; confirming is, and then it is what it is over here.
     page = {"radio": {"region": "cept"}, "overrides": {"repeater": {"disabled": False}}}
@@ -203,10 +203,12 @@ def test_a_file_stations_confirmation_is_for_the_class_it_was_given_in() -> None
 
     moved = {"overrides": {"ch16": {"mhz": [155.5]}}}  # in no band plan: private
     config, errors = effective_config(file, moved)
-    assert "confirmed as utility radio" in errors["ch16"] and "acknowledge" in errors["ch16"]
+    assert "confirmed for aircraft and ship radio" in errors["ch16"]
+    assert "acknowledge" in errors["ch16"]
     assert config.get("ch16").sdr.freq_hz == 156_800_000  # the file's definition stays
-    moved["overrides"]["ch16"]["acknowledge"] = "private"
-    config, errors = effective_config(file, moved)
+    # Confirmed for the kind it moves to (radio/confirmations.py): it moves.
+    config, errors = effective_config(file, {**moved, "radio": {"confirmed": {
+        "private": {"listen": {"at": 1.0, "by": "page"}}}}})  # fmt: skip
     assert not errors and config.get("ch16").privacy == "private"
 
     raw["station"][0]["acknowledge"] = "privat"
@@ -219,3 +221,19 @@ def test_remote_stations_need_their_id_over_there() -> None:
     config, errors = effective_config(base(), data)
     assert "far" not in {s.id for s in config.stations}
     assert "remote_station" in errors["far"]
+
+
+def test_the_page_allows_one_stations_invalid_certificate_and_takes_it_back() -> None:
+    from wavescribe.settings import OVERRIDE_KEYS, station_dict
+
+    assert "accept_invalid_certificate" in OVERRIDE_KEYS
+    config, errors = effective_config(
+        base(), {"overrides": {"two": {"accept_invalid_certificate": True}}}
+    )
+    assert not errors
+    assert config.get("two").accept_invalid_certificate
+    assert not config.get("one").accept_invalid_certificate  # the others are untouched
+    assert station_dict(config.get("two"))["accept_invalid_certificate"] is True
+    assert "accept_invalid_certificate" not in station_dict(config.get("one"))
+    back, _ = effective_config(base(), {"overrides": {"two": {}}})
+    assert not back.get("two").accept_invalid_certificate

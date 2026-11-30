@@ -1,7 +1,7 @@
 // How the page says whether the machine keeps up, from what the status carries.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BEHIND_S, columnLag, headerLag, keepsUp, skippedChecks, worstText } from "../src/lib/behind.ts";
+import { BEHIND_S, columnLag, headerLag, headerProblem, keepsUp, skippedChecks, worstText } from "../src/lib/behind.ts";
 
 test("a status without load, or with load ok, keeps up", () => {
   assert.equal(keepsUp(null), true);
@@ -36,4 +36,22 @@ test("skipped alert checks add up over stations, and a server that doesn't say c
   assert.equal(skippedChecks({ stations: { a: { dropped: { asr: 2, rules: 3 } }, b: { dropped: { rules: 1 } }, c: {} } }), 4);
   assert.equal(skippedChecks({ stations: { a: { dropped: null } } }), 0);
   assert.equal(skippedChecks(undefined), 0);
+});
+
+test("the header's problem: the server's sentence while it says so; nothing while it listens, or from an older server", () => {
+  assert.equal(headerProblem({ state: "problem", problem: "Receiver A isn't plugged in (and 2 more)." }), "Receiver A isn't plugged in (and 2 more).");
+  assert.equal(headerProblem({ state: "problem", problem: null }), "", "a problem without its sentence is still one");
+  assert.equal(headerProblem({ state: "listening", problem: null }), null);
+  assert.equal(headerProblem({ state: "paused" }), null);
+  assert.equal(headerProblem({ load: null }), null, "an older server: as today");
+  assert.equal(headerProblem(null), null);
+});
+
+test("Read's busy line says what was dropped since the start, speech and translation apart", async () => {
+  const { droppedWords } = await import("../src/lib/behind.ts");
+  assert.equal(droppedWords({ asr: 0, mt: 54 }), "since the start, 54 not translated");
+  assert.equal(droppedWords({ asr: 3, mt: 54 }), "since the start, 3 not written down and 54 not translated");
+  assert.equal(droppedWords({ asr: 2 }), "since the start, 2 not written down");
+  assert.equal(droppedWords({ asr: 0, mt: 0, rules: 4 }), "");
+  assert.equal(droppedWords(null), "");
 });

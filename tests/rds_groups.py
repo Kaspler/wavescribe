@@ -10,12 +10,14 @@ Group = tuple[int, int, int, int]  # the 16-bit words of blocks A to D
 
 
 def name_groups(pi: int, ps: str, pty: int = 1, af: tuple[int, int] = (0xE1, 52),
-                tp: int = 1, ta: int = 1) -> list[Group]:  # fmt: skip
-    """The four 0A groups that carry a name, each with a pair of alternative-frequency codes."""
+                tp: int = 1, ta: int = 1, ms: int = 1, di: int = 0) -> list[Group]:  # fmt: skip
+    """The four 0A groups that carry a name, each with a pair of alternative-frequency codes.
+    ``ms``: 1 music, 0 speech. ``di``: the decoder identification bits d3 d2 d1 d0, sent one per
+    group, d3 with the name's first segment and d0 (stereo) with its last."""
     ps = ps.ljust(8)
     return [
-        (pi, (tp << 10) | (pty << 5) | (ta << 4) | (1 << 3) | seg, (af[0] << 8) | af[1],
-         (ord(ps[2 * seg]) << 8) | ord(ps[2 * seg + 1]))
+        (pi, (tp << 10) | (pty << 5) | (ta << 4) | (ms << 3) | ((di >> (3 - seg) & 1) << 2) | seg,
+         (af[0] << 8) | af[1], (ord(ps[2 * seg]) << 8) | ord(ps[2 * seg + 1]))
         for seg in range(4)
     ]  # fmt: skip
 
@@ -30,6 +32,60 @@ def text_groups(pi: int, rt: str, pty: int = 1, ab: int = 0) -> list[Group]:
          (ord(rt[4 * seg + 2]) << 8) | ord(rt[4 * seg + 3]))
         for seg in range(len(rt) // 4)
     ]  # fmt: skip
+
+
+def country_group(pi: int, ecc: int, pty: int = 1) -> Group:
+    """A 1A group of variant 0: no paging, the extended country code in block C's low byte."""
+    return (pi, (1 << 12) | (1 << 10) | (pty << 5), ecc & 0xFF, 0)
+
+
+def mjd(year: int, month: int, day: int) -> int:
+    """The Modified Julian Date of a day, by the formula the RDS standard gives for it."""
+    leap = 1 if month <= 2 else 0
+    return (14956 + day + int((year - 1900 - leap) * 365.25)
+            + int((month + 1 + leap * 12) * 30.6001))  # fmt: skip
+
+
+def clock_group(pi: int, year: int, month: int, day: int, hour: int, minute: int,
+                offset_half_hours: int = 0, pty: int = 1) -> Group:  # fmt: skip
+    """A 4A group: the day as its Modified Julian Date, hour and minute in UTC, and the local
+    offset in half hours (negative: west of Greenwich)."""
+    m = mjd(year, month, day)
+    sign = 1 if offset_half_hours < 0 else 0
+    return (pi, (4 << 12) | (1 << 10) | (pty << 5) | (m >> 15),
+            ((m & 0x7FFF) << 1) | (hour >> 4),
+            ((hour & 15) << 12) | (minute << 6) | (sign << 5) | abs(offset_half_hours))  # fmt: skip
+
+
+def type_name_groups(pi: int, name: str, ab: int = 0, pty: int = 1) -> list[Group]:
+    """The two 10A groups of a programme type name, four characters each."""
+    name = name.ljust(8)
+    return [
+        (pi, (10 << 12) | (1 << 10) | (pty << 5) | (ab << 4) | seg,
+         (ord(name[4 * seg]) << 8) | ord(name[4 * seg + 1]),
+         (ord(name[4 * seg + 2]) << 8) | ord(name[4 * seg + 3]))
+        for seg in range(2)
+    ]  # fmt: skip
+
+
+RT_PLUS_AID = 0x4BD7
+
+
+def announce_group(pi: int, group_type: int, aid: int = RT_PLUS_AID, pty: int = 1) -> Group:
+    """A 3A group announcing an open data application (``aid``) on group ``group_type`` A."""
+    return (pi, (3 << 12) | (1 << 10) | (pty << 5) | (group_type << 1), 0, aid)
+
+
+def rt_plus_group(pi: int, group_type: int, first: tuple[int, int, int],
+                  second: tuple[int, int, int] = (0, 0, 0), toggle: int = 0, running: int = 1,
+                  pty: int = 1) -> Group:  # fmt: skip
+    """A RadioText Plus group: two tags, each (content type, start, length marker), the length
+    marker being the number of characters after the first."""
+    (t1, s1, l1), (t2, s2, l2) = first, second
+    return (pi, (group_type << 12) | (1 << 10) | (pty << 5) | (toggle << 4) | (running << 3)
+            | (t1 >> 3),
+            ((t1 & 7) << 13) | (s1 << 7) | (l1 << 1) | (t2 >> 5),
+            ((t2 & 31) << 11) | (s2 << 5) | l2)  # fmt: skip
 
 
 def bits_of(sent: list[Group], blocks: Callable[[int, str], int] = encode_block) -> list[int]:

@@ -4,26 +4,32 @@ import { useState } from "react";
 import { CAUGHT, caughtFeed } from "../lib/caught";
 import { pick, shownLang } from "../lib/lang";
 import { placeRows } from "../lib/hold";
-import { S, post, running, startThere } from "../lib/live";
+import { S, paused, post, running, startThere } from "../lib/live";
+import { noteRunning, readLive, waits as waitsResume } from "./pause";
 import { P, visible } from "../lib/prefs";
 import { go, setCols } from "../lib/router";
 import { noText, stateOf } from "../lib/station";
 import { useTopics } from "../lib/store";
-import type { Station } from "../lib/types";
+import type { Station, Utterance } from "../lib/types";
+import { weakStarts } from "../lib/weak";
 import { Icon } from "../components/Icon";
-import { Button, Check, Lamp, LinkButton, cx } from "../components/ui";
+import { Button, Check, Lamp, cx } from "../components/ui";
 import { AlertList, recentAlerts } from "./Alerts";
 import { lastTextAgo, spoken } from "./Column";
 import { held, hold, letGo } from "./held";
-import { NoneRunning, showHere } from "./Rack";
+import { NoneRunning, caughtToday, showHere } from "./Rack";
+import { AddStation } from "../shell/places";
 import { T } from "./strings";
+import { ready, whenReady } from "./ready";
 import { withInaudible } from "./text";
 
 export function PhoneList() {
   useTopics("state", "status", "prefs", "conn", "held");
   const [editing, setEditing] = useState(false);
-  // A station just started keeps its row among the stopped ones for a moment (held.ts).
-  const { on, off, stopped } = placeRows(S.stations.filter((s) => visible(s.id)), running,
+  // A station just started keeps its row among the stopped ones for a moment (held.ts). While
+  // paused, those that start again on resume keep their place and their last lines.
+  noteRunning();
+  const { on, off, stopped } = placeRows(S.stations.filter((s) => visible(s.id)), readLive,
     (id) => !!S.live[id]?.connected, (id) => held.has(id));
   const canEdit = S.stations.length > 1 || P.hidden.length > 0;
   return (
@@ -63,7 +69,7 @@ export function PhoneList() {
               </details>
             )}
             {S.manage && S.stations.length > 0 && (
-              <p className="phone-add"><LinkButton size="sm" variant="ghost" icon="plus" href="#/add">{T.addStation}</LinkButton></p>
+              <p className="phone-add"><AddStation size="sm" /></p>
             )}
           </>
         )}
@@ -78,11 +84,14 @@ function Row({ st }: { st: Station }) {
   const stale = S.conn !== "live";
   const state = stateOf(st.id);
   const shown = shownLang(st, P.lang);
-  const last = (S.utts[st.id] || []).slice(-2).map((u) => pick(u, st, shown)).filter(([, , s]) => s !== "pending");
   const speech = on && !stale && state.lamp === "speech";
   const ago = on && !speech ? lastTextAgo(st.id) : null;
   // Out of reach, on this machine: Start opens it, where the move is pressed (as on the rail).
   const there = S.manage && !st.disabled && !!st.out_of_reach && !!st.device && st.reach_center_mhz != null;
+  // All listening paused: the last lines stay; one that starts again on resume says so.
+  noteRunning();
+  const later = !on && paused();
+  const waits = later && waitsResume(st.id);
   return (
     <li className="phone-item">
       <button type="button" className={cx("phone-row", !on && "is-off")} onClick={() => setCols([st.id])}>
@@ -90,7 +99,7 @@ function Row({ st }: { st: Station }) {
           <Lamp state={stale || !on ? "off" : state.lamp} />
           <span className="phone-name" dir="auto">{st.name}</span>
           {!speech && (
-            <span className={cx("phone-state", state.lamp === "trouble" && "is-trouble")}>{stale ? T.reconnecting : on ? state.label : T.off.toLowerCase()}</span>
+            <span className={cx("phone-state", state.lamp === "trouble" && "is-trouble")}>{stale ? T.reconnecting : on ? state.label : waits ? T.pausedWord.toLowerCase() : T.off.toLowerCase()}</span>
           )}
         </span>
         <span className="phone-sub">
@@ -98,23 +107,41 @@ function Row({ st }: { st: Station }) {
           {!on && !st.disabled && st.out_of_reach ? ` · ${T.outOfReach}` : !on && !st.available ? ` · ${T.unavailable}` : !on && noText(st) ? ` · ${T.noText}` : ""}
           {ago ? ` · ${T.lastText(ago)}` : ""}
         </span>
-        {on && last.length > 0 && (
-          <span className="phone-cap" dir="auto">
-            {last.map(([text, lang], i) => <span key={i} lang={lang}>{withInaudible(text)} </span>)}
-          </span>
-        )}
+        {(on || waits) && <PhoneCap utts={S.utts[st.id] || []} st={st} shown={shown} />}
       </button>
-      {!on && ((S.canControl && st.available && !st.disabled) || there) && (
-        <Button size="sm" variant="ghost" icon="power" className="phone-start" disabled={!S.status?.ready}
-                onClick={() => {
+      {!on && !waits && ((S.canControl && st.available && !st.disabled) || there) && (
+        <Button size="sm" variant="ghost" icon="power" className={cx("phone-start", later && "is-later")} aria-disabled={!ready() || undefined}
+                onClick={whenReady(() => {
                   hold(st.id);
                   if (!there) post(`/api/stations/${st.id}/start`);
                   else { startThere(st.id); setCols([st.id]); }
-                }} aria-label={T.startStation(st.name)}>
-          {T.start}
+                })} aria-label={later ? `${T.startStation(st.name)}: ${T.onResumeHint}` : T.startStation(st.name)}
+                title={!ready() ? T.stillStarting : later ? T.onResumeHint : undefined}>
+          {later ? T.onResume : T.start}
         </Button>
       )}
     </li>
+  );
+}
+
+/** A row's last two lines, those still being translated left out. A run heard through hiss
+ * starts with the quiet "weak signal" mark (lib/weak), as words: the row is a button, so the
+ * column's chip, which says what it means, can't sit in it. */
+function PhoneCap({ utts, st, shown }: { utts: Utterance[]; st: Station; shown: string }) {
+  const recent = utts.slice(-2).filter((u) => pick(u, st, shown)[2] !== "pending");
+  if (!recent.length) return null;
+  return (
+    <span className="phone-cap" dir="auto">
+      {recent.map((u, i) => {
+        const [text, lang] = pick(u, st, shown);
+        return (
+          <span key={i} lang={lang}>
+            {weakStarts(recent, i) && <span className="u-lang" lang="en" dir="ltr">{T.weakSignal}</span>}
+            {withInaudible(text)}{" "}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
@@ -125,21 +152,19 @@ function CaughtRow() {
   if (!lines.length) return null;
   const st = caughtFeed(T.caught, P.lang);
   const shown = shownLang(st, P.lang);
-  const last = lines.slice(-2).map((u) => pick(u, st, shown)).filter(([, , s]) => s !== "pending");
   const ago = lastTextAgo(CAUGHT);
   return (
     <li className="phone-item">
-      <button type="button" className="phone-row" onClick={() => setCols([CAUGHT])}>
+      {/* On the Wavescribe machine it lives in Radio · Caught; another device reads its column. */}
+      <button type="button" className="phone-row" onClick={() => (S.manage ? go("#/radio/caught") : setCols([CAUGHT]))}>
         <span className="phone-row-head">
           <Icon name="antenna" size={12} className="col-mark" />
           <span className="phone-name">{st.name}</span>
         </span>
-        <span className="phone-sub">{T.caughtSub}{ago ? ` · ${T.lastText(ago)}` : ""}</span>
-        {last.length > 0 && (
-          <span className="phone-cap" dir="auto">
-            {last.map(([text, lang], i) => <span key={i} lang={lang}>{withInaudible(text)} </span>)}
-          </span>
-        )}
+        <span className="phone-sub">
+          {S.manage ? T.caughtLink(caughtToday(lines.map((u) => u.t_start))) : T.caughtSub}{ago ? ` · ${T.lastText(ago)}` : ""}
+        </span>
+        <PhoneCap utts={lines} st={st} shown={shown} />
       </button>
     </li>
   );
@@ -148,15 +173,22 @@ function CaughtRow() {
 /** On a phone's transcript: the other stations, one tap away. */
 export function StationStrip({ current }: { current: string }) {
   useTopics("state", "status", "conn", "alerts", `utt:${CAUGHT}`);
-  const list = S.stations.filter((s) => visible(s.id) && (running(s.id) || s.id === current));
+  const list = S.stations.filter((s) => visible(s.id) && (readLive(s.id) || s.id === current));
   const n = recentAlerts().length;
   const caught = current === CAUGHT || !!S.utts[CAUGHT]?.length;
   return (
     <nav className="strip" aria-label={T.stations}>
-      <button type="button" className="strip-home" onClick={() => go("#/")} aria-label={`All stations${n ? ` and ${n} recent alerts` : ""}`}>
+      {/* Back to every station, and apart from it the recent alerts, which head that list. */}
+      <button type="button" className="strip-home" onClick={() => go("#/")} aria-label="All stations">
         <Icon name="back" size={14} />
-        {n > 0 && <span className="count num">{n}</span>}
+        {T.stripAll}
       </button>
+      {n > 0 && (
+        <button type="button" className="strip-alerts" onClick={() => { go("#/"); scrollTo(0, 0); }} aria-label={T.alertsCount(n)}>
+          <Icon name="bell" size={14} />
+          <span className="count num">{n}</span>
+        </button>
+      )}
       {list.map((st) => (
         <button key={st.id} type="button" aria-current={st.id === current ? "true" : undefined} onClick={() => setCols([st.id])}>
           <Lamp state={S.conn !== "live" ? "off" : stateOf(st.id).lamp} />

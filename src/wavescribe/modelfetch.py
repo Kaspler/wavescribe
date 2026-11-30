@@ -27,7 +27,6 @@ import logging
 import os
 import re
 import shutil
-import socket
 import ssl
 import stat
 import sys
@@ -63,6 +62,12 @@ SO_FAR = "what was downloaded is kept"
 CONTINUES = f"{RETRY} and it continues where it stopped"
 CUT_OFF = "a file that was cut off starts again from its beginning"
 RETRY_ON_PAGE = "start the download again"
+UNEXPECTED = "something unexpected went wrong; the log says what"
+# A download the page started asks for the error's own text on the line before the sentence,
+# for the server's log only (downloads.py); the command line shows only the sentence.
+DETAIL_ENV = "WAVESCRIBE_FETCH_DETAIL"
+DETAIL_PREFIX = "detail: "
+DETAIL_MAX_CHARS = 2000
 
 PROGRESS_EVERY_S = 15.0  # between progress lines when the output isn't a terminal
 STALE_PART_S = 3600.0  # a part-file of the library's that nobody has written to for this long
@@ -268,17 +273,22 @@ def survey(registry: ModelRegistry, entries: list[ModelEntry]) -> list[Item]:
     return items
 
 
-def no_room_on_page(registry: ModelRegistry, entry: ModelEntry) -> str | None:
-    """``no_room`` for one model the page is about to download, in the page's words."""
+def no_room_on_page(registry: ModelRegistry, entry: ModelEntry,
+                    running: list[ModelEntry] | None = None) -> str | None:  # fmt: skip
+    """``no_room`` for one model the page is about to download, in the page's words, counting
+    what the downloads already ``running`` still have to write on the same disk."""
     if entry.kind == "local" or registry.local_path(entry) is not None:
         return None
-    item = Item(entry, target_dir(registry, entry), None, to_download(registry, entry))
-    refusal = no_room([item])
+    items = [Item(entry, target_dir(registry, entry), None, to_download(registry, entry))]
+    items += [Item(e, target_dir(registry, e), None, to_download(registry, e))
+              for e in running or () if e.id != entry.id]  # fmt: skip
+    refusal = no_room(items, also=sum(1 for i in items[1:] if i.left))
     return refusal.replace(RETRY, RETRY_ON_PAGE) if refusal else None
 
 
-def no_room(items: list[Item]) -> str | None:
-    """One sentence when a disk clearly can't take what is about to be downloaded, else None."""
+def no_room(items: list[Item], *, also: int = 0) -> str | None:
+    """One sentence when a disk clearly can't take what is about to be downloaded, else None.
+    ``also``: how many of ``items`` are downloads already running, said in the sentence."""
     needed: dict[int, tuple[int, Path]] = {}
     for item in items:
         if item.installed or not item.left:
@@ -286,12 +296,14 @@ def no_room(items: list[Item]) -> str | None:
         place = _existing(item.folder)
         device = place.stat().st_dev
         needed[device] = (needed.get(device, (0, place))[0] + item.left, place)
+    running = ("" if not also else " with the download already running" if also == 1
+               else f" with the {also} downloads already running")  # fmt: skip
     for need, place in needed.values():
         free = free_bytes(place)
         if free < need:
             return (
-                f"not enough room on the disk: {size_text(need)} to download and "
-                f"{size_text(free)} free at {place}; nothing was downloaded: make "
+                f"Not enough room on the disk: {size_text(need)} to download{running} and "
+                f"{size_text(free)} free at {place}. Nothing was downloaded. Make "
                 f"{size_text(need - free)} of room, then {RETRY}."
             )
     return None
@@ -318,15 +330,6 @@ def _names(e: BaseException) -> set[str]:
     return {c.__name__ for c in type(e).__mro__}
 
 
-def _plain(e: BaseException) -> str:
-    """An error's own words on one line, without ``[Errno 61]`` and the like."""
-    text = (e.strerror if isinstance(e, OSError) and e.strerror else str(e)) or type(e).__name__
-    text = " ".join(text.split())
-    if text.startswith("[") and "] " in text[:40]:
-        text = text.split("] ", 1)[1]
-    return text[:160].rstrip(" .")
-
-
 def _host(entry: ModelEntry) -> str:
     if entry.kind == "hf":
         endpoint = os.environ.get("HF_ENDPOINT") or "https://huggingface.co"
@@ -351,69 +354,84 @@ def _status(e: BaseException) -> int | None:
     return code if isinstance(code, int) else None
 
 
+def named(entry: ModelEntry) -> str:
+    """A model as a person knows it: its name, else its id."""
+    return entry.name or entry.id
+
+
+def _then(todo: str | None, retry: str) -> str:
+    return f"{todo}, then {retry}." if todo else f"{retry[0].upper()}{retry[1:]}."
+
+
 def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None) -> str:
-    """Why a download failed and what to do, as one sentence (no traceback, no library text).
-    With ``folder``, it says whether the next download continues a part-file kept there."""
+    """Why a download failed and what to do, in plain sentences a newcomer reads: the model by
+    its name, one plain cause (this Mac couldn't reach the site, the download was cut off, the
+    site's certificate isn't trusted, the disk is full, the site is having trouble or doesn't
+    offer it, what came isn't the model), that nothing is broken and what is kept, and what to
+    do. No mechanism (which lookup, which error code) and never the library's own text, an
+    address or a checksum: those go to the log (``detail``). It starts with a capital, so it
+    stands alone as a row. With ``folder``, it says whether the next download continues a
+    part-file kept there."""
     chain = _chain(exc)
     host = _host(entry)
-    head = f"couldn't download {entry.id}: "
+    head = f"Couldn't download {named(entry)}: "
     continues = folder is not None and kept_bytes(folder) > 0
     what, retry = (SO_FAR, CONTINUES) if continues else (FINISHED, AGAIN)
-    kept = f"nothing is broken and {what}"
-    again = f"; {kept}: "
+    kept = f"Nothing is broken; {what}."
+
+    def said(cause: str, todo: str | None) -> str:
+        return f"{head}{cause}. {kept} {_then(todo, retry)}"
 
     cert = next((e for e in chain if isinstance(e, ssl.SSLCertVerificationError)), None)
     if cert is None:
         cert = next((e for e in chain if "CERTIFICATE_VERIFY_FAILED" in str(e)), None)
     if cert is not None:
-        why = getattr(cert, "verify_message", None) or _plain(cert)
-        return (
-            f"{head}this computer doesn't trust the certificate that {host} presented ({why}); "
-            "check the date and time, and if a proxy or a security program inspects HTTPS add "
-            f"its certificate to the system keychain, then {retry} ({kept})."
+        return said(
+            f"this Mac doesn't trust {host}'s certificate",
+            "Check the date and time; if a proxy or a security program inspects HTTPS, add its "
+            "certificate to the system keychain",
         )
 
     full = next((e for e in chain if isinstance(e, OSError) and e.errno == errno.ENOSPC), None)
     if full is not None:
         free = f" ({size_text(free_bytes(folder))} free)" if folder is not None else ""
-        return f"{head}the disk is full{free}{again}make room, then {retry}."
+        return said(f"the disk is full{free}", "Make room")
 
     status = next((code for e in chain if (code := _status(e)) is not None), None)
     if status is not None:
-        answered = f"{head}{host} answered with an error (HTTP {status})"
         if status >= 500 or status in (408, 429):
-            return f"{answered}{again}wait a few minutes, then {retry}."
+            return said(f"{host} is busy or having trouble", "Wait a few minutes")
+        if status in (401, 403):
+            return (
+                f"{head}{host} wants you to log in for it. Nothing on this Mac is broken; "
+                f"{what}. Log in there (`hf auth login`), then {retry}."
+            )
         return (
-            f"{answered}: nothing on this computer is broken and {what}, but the same command "
-            f"will get the same answer until {host} offers {entry.location} again"
-            + (" or you log in there (`hf auth login`)" if status in (401, 403) else "")
-            + "."
+            f"{head}{host} doesn't offer it now. Nothing on this Mac is broken; {what}. Trying "
+            f"again gets the same answer until {host} offers {named(entry)} again."
         )
 
-    if isinstance(exc, ModelError):  # ours, and a sentence already
+    if isinstance(exc, ModelError):  # ours, and plain sentences already
         return str(exc)
 
     for e in chain:
         if _names(e) & _NO_CONNECTION or type(e) is urllib.error.URLError:
-            if any(isinstance(x, socket.gaierror) for x in chain):
-                why = "its name couldn't be looked up, as when this computer is offline"
-            elif any("Timeout" in type(x).__name__ for x in chain):
-                why = "no answer in time"
-            else:
-                why = _plain(chain[-1])
-            return f"{head}no connection to {host} ({why}){again}check the network, then {retry}."
+            if any("OfflineModeIsEnabled" in _names(x) for x in chain):
+                return said("downloads are switched off here (HF_HUB_OFFLINE is set)",
+                            "Run it without HF_HUB_OFFLINE")  # fmt: skip
+            return said(f"this Mac couldn't reach {host}, as when it is offline",
+                        "Check the internet")  # fmt: skip
     for e in chain:
         if _names(e) & _BROKE_OFF or isinstance(e, http.client.HTTPException):
-            why = _plain(chain[-1])
-            if any("Timeout" in type(x).__name__ for x in chain):
-                why = "no answer in time"
-            elif "peer closed" in why or isinstance(e, http.client.IncompleteRead):
-                why = "the other end closed it before the file was whole"
-            return f"{head}the connection to {host} broke off ({why}){again}{retry}."
+            return said(f"the download from {host} was cut off", None)
     if "LocalEntryNotFoundError" in _names(exc):  # the library's word for "couldn't reach it"
-        return f"{head}no connection to {host}{again}check the network, then {retry}."
-    inner = chain[-1]
-    return f"{head}{type(inner).__name__}: {_plain(inner)}{again}{retry}."
+        return said(f"this Mac couldn't reach {host}, as when it is offline", "Check the internet")
+    return said(UNEXPECTED, None)
+
+
+def detail(exc: BaseException) -> str:
+    """The error's own text, for the log only: each error in the chain, on one line."""
+    return " <- ".join(f"{type(e).__name__}: {' '.join(str(e).split())}" for e in _chain(exc))
 
 
 # -- Quiet where the library is loud ---------------------------------------------------------------
@@ -611,6 +629,9 @@ def run(registry: ModelRegistry, entries: list[ModelEntry]) -> int:
             _leave(e.code if isinstance(e.code, int) else 1, item, not_ours)
         except Exception as e:
             sentence = explain(entry, e, folder=item.folder)
+            if os.environ.get(DETAIL_ENV) or UNEXPECTED in sentence:  # the raw text, for the log
+                print(f"{below_bars}{DETAIL_PREFIX}{detail(e)[:DETAIL_MAX_CHARS]}", file=sys.stderr)
+                below_bars = ""
             print(f"{below_bars}wavescribe: {sentence}", file=sys.stderr)
             return 1
         done.append(item)

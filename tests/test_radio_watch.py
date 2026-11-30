@@ -20,6 +20,7 @@ from wavescribe.asr.language import AUTO, likeliest, plan_detecting, transcribe_
 from wavescribe.config import ConfigError, SdrDevice, Station, build_station
 from wavescribe.events import station_ref
 from wavescribe.pipeline import Pipeline, Plan, Result
+from wavescribe.radio import confirmations
 from wavescribe.radio import watch as watches
 from wavescribe.radio.bandplan import privacy_of
 from wavescribe.radio.watch import Catch, WatchError, plan_centre, plan_window
@@ -90,9 +91,9 @@ def test_a_window_wider_than_one_receiver_is_refused_with_a_slice_that_fits(
     ("band", "region", "kind", "other"),
     [
         ("marine", "1", "utility",
-         "157.45-160.6 MHz is Business and public-service radio (VHF), private radio"),
+         "157.45-160.6 MHz, Business and public-service radio (VHF), counts as Private radio"),
         ("70cm", "1", "amateur",
-         "433.05-434.7875 MHz is 433 MHz short-range devices, private radio"),
+         "433.05-434.7875 MHz, 433 MHz short-range devices, counts as Private radio"),
     ],
 )  # fmt: skip
 def test_a_band_of_two_classes_suggests_the_slice_with_most_of_its_own_channels(
@@ -136,13 +137,13 @@ def test_a_watch_takes_the_strictest_class_and_the_acknowledgement() -> None:
     s = watch_station()
     assert s.privacy == "private" and s.band == "pmr446" and s.sdr is not None
     assert s.sdr.watch is not None and s.sdr.watch.channels == PMR and s.sdr.mode == "nfm"
-    with pytest.raises(ConfigError, match=r"private radio.*acknowledge = true"):
+    with pytest.raises(ConfigError, match=r"\(Private radio\).*acknowledge = true"):
         watch_station(acknowledge=False)
     # A range across amateur 70 cm and the 433 MHz devices band is as private as its most
     # private channel.
     near = SdrDevice("c", "00001234", 433_256_250, 30.0, RATE)
     d = {"id": "w", "language": AUTO, "device": "c", "watch": [432.5, 434.0]}
-    with pytest.raises(ConfigError, match="private radio"):
+    with pytest.raises(ConfigError, match=r"\(Private radio\)"):
         build_station(d, "test", {"c": near}, "cept")
     assert build_station({**d, "acknowledge": True}, "test", {"c": near}, "cept").privacy == (
         "private"
@@ -272,6 +273,8 @@ def test_language_auto_suits_any_station_and_round_trips() -> None:
             {"id": "x", "language": "en", "languages": ["en"], "stream": "https://e.x/s"}, "test"
         )
     s = watch_station(languages=["pt-PT", "es"], threshold_db=10)
+    # A station's yes is kept for its kind, not in the station (radio/confirmations.py).
+    confirmations.CONFIRMED["private"] = {"listen": confirmations.Given(1.0, "page")}
     again = build_station(station_dict(s), "again", {"a": DEVICE}, "cept")
     assert again == s
     assert station_ref(s.id, {s.id: s})["language"] is None  # not a language tag elsewhere
@@ -413,7 +416,8 @@ def test_a_watch_overloaded_by_a_walkie_talkie_says_so_and_what_to_do() -> None:
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
     said = watches.overloaded("Receiver A")
     assert said == ("A very strong signal nearby overloaded Receiver A. Move the radio further "
-                    "away, or lower the gain in Settings → Receivers.")  # fmt: skip
+                    "away, or lower the gain in Radio → My setup, under the receiver's "
+                    "Details.")  # fmt: skip
     seen = []
     heard: list[watches.Hearing] = []
     stop_listening = watches.subscribe_hearing(heard.append)
@@ -443,8 +447,8 @@ def test_a_watch_overloaded_from_off_its_channels_says_where_and_catches_nothing
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
     said = ("A very strong signal nearby overloaded Receiver A. It was at about 445.906 MHz, not "
             "on one of the channels of PMR446 walkie-talkies (446.00625 to 446.19375 MHz), so "
-            "nothing was caught. Move the radio further away, or lower the gain in Settings → "
-            "Receivers.")  # fmt: skip
+            "nothing was caught. Move the radio further away, or lower the gain in Radio → My "
+            "setup, under the receiver's Details.")  # fmt: skip
     seen = []
     heard: list[watches.Hearing] = []
     stop_listening = watches.subscribe_hearing(heard.append)
@@ -485,7 +489,7 @@ def test_an_overload_off_the_channels_names_the_watchs_own_band_and_range() -> N
     assert watches.overloaded("Receiver A", also=watches.off_channels(slice_, None)) == (
         "A very strong signal nearby overloaded Receiver A. It wasn't on one of the channels "
         "watched (144.6 to 145.4 MHz), so nothing was caught. Move the radio further away, or "
-        "lower the gain in Settings → Receivers."
+        "lower the gain in Radio → My setup, under the receiver's Details."
     )
 
 

@@ -32,6 +32,7 @@ from typing import Any
 
 from wavescribe.languages import language_name
 from wavescribe.log import event
+from wavescribe.modelload import CantAnswer
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ UNREADABLE = "unreadable"  # the reply was no list
 BUSY = "busy"  # the LLM's queue had no room
 TIMEOUT = "timeout"  # the time for the whole request ran out first
 NO_LLM = "no_llm"  # no LLM in this run
+NO_MODEL = "no_model"  # there is one, but it couldn't be loaded (its message says why)
 NONE = "none"  # the model answered with no words
 SCRIPT = "script"  # every word was in another script than the language's
 
@@ -62,6 +64,7 @@ _SAYS = {
     BUSY: "the model was busy",
     TIMEOUT: "the time ran out before the model got to it",
     NO_LLM: "there is no LLM in this run",
+    NO_MODEL: "the model couldn't be loaded",
     NONE: "the model had no suggestion",
     SCRIPT: "the model's words weren't in this language's script",
 }
@@ -76,7 +79,7 @@ _WITH = {
     "Kore": {"HANGUL", "CJK"},
 }
 
-Submit = Callable[[Callable[[Any], None]], bool]
+Submit = Callable[..., bool]  # submit(run, no_model=told_why)
 
 
 def suggest(
@@ -89,7 +92,8 @@ def suggest(
     wait: Callable[[threading.Event, float], bool] = lambda done, s: done.wait(s),
 ) -> dict[str, Any]:
     """Ask the LLM for ``terms`` in each of ``languages``, one queued job per language.
-    ``submit(run)`` queues ``run(llm)`` and says whether it could.
+    ``submit(run, no_model=...)`` queues ``run(llm)`` and says whether it could; ``no_model``
+    is told why, in plain words, when the model couldn't be loaded for it.
 
     Returns ``terms`` ({language: words}), ``languages`` ({language: {words, why, dropped,
     message}}), ``count`` (words in all), ``empty`` (the languages with none) and ``message``
@@ -100,11 +104,12 @@ def suggest(
     deadline = started + total_s
     per: dict[str, dict[str, Any]] = {}
     stop = None  # why no further language is asked
+    stopped: dict[str, Any] | None = None  # the answer that stopped them, when it says more
     for lang in langs:
         if stop is None and clock() >= deadline:
             stop = TIMEOUT
         if stop is not None:
-            per[lang] = _entry([], stop)
+            per[lang] = dict(stopped) if stopped is not None else _entry([], stop)
             continue
         done, box, gave_up = threading.Event(), {}, threading.Event()
 
@@ -112,19 +117,26 @@ def suggest(
             try:
                 if not gave_up.is_set():  # nobody waits for it any more
                     box.update(_ask(llm, terms, lang))
+            except CantAnswer as e:  # no model could take it: as one not loaded
+                box.update(_entry([], NO_MODEL), message=str(e))
             except Exception:
                 log.exception("suggesting words in %s failed", lang)
                 box.update(_entry([], UNREADABLE))
             finally:
                 done.set()
 
-        if not submit(run):
+        def no_model(why: str, done=done, box=box) -> None:
+            box.update(_entry([], NO_MODEL), message=why or _SAYS[NO_MODEL])
+            done.set()
+
+        if not submit(run, no_model=no_model):
             per[lang] = _entry([], BUSY)
             stop = BUSY  # a full queue is full for the next language too
         elif wait(done, max(0.0, deadline - clock())) and box:
             per[lang] = dict(box)
-            if box["why"] == NO_LLM:
-                stop = NO_LLM
+            if box["why"] in (NO_LLM, NO_MODEL):
+                stop = box["why"]
+                stopped = dict(box) if box["why"] == NO_MODEL else None
         else:
             gave_up.set()
             per[lang] = _entry([], TIMEOUT)

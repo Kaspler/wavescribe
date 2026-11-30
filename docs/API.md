@@ -1,0 +1,654 @@
+# The API for programs and agents
+
+`/api/v1` is Wavescribe's HTTP API for other programs, scripts and AI agents. It runs on the
+same server as the page (`wavescribe serve`) and does what the page does through the same code,
+with a token that says what the program may do.
+
+Every route is declared once, in one table (`src/wavescribe/web/v1/`). That table also checks
+each request against the route's schema, and the API's description
+([openapi.json](openapi.json)) is made from it. A test holds it to the page: each of the page's own
+routes is either covered by a route here, or listed with the reason it isn't
+([What the API doesn't do yet](#what-the-api-doesnt-do-yet)).
+
+- [Tokens](#tokens)
+- [Making a request](#making-a-request)
+- [Routes](#routes)
+- [Refusals](#refusals)
+- [Limits](#limits)
+- [What a token sees](#what-a-token-sees)
+- [Confirming a kind of radio](#confirming-a-kind-of-radio)
+- [The first run](#the-first-run)
+- [The terms of use](#the-terms-of-use)
+- [Accepting a licence](#accepting-a-licence)
+- [Tokens that make tokens](#tokens-that-make-tokens)
+- [The audit line](#the-audit-line)
+- [Security notes](#security-notes)
+- [What the API doesn't do yet](#what-the-api-doesnt-do-yet)
+
+## Tokens
+
+Every request carries a token, also from the Wavescribe machine itself. A token has one or more
+scopes:
+
+| Scope | What it may do |
+|---|---|
+| `read` | read: what was said, a search, a question to the local model, the alerts, the live events, the stations and how listening stands, the settings, models and rules, the frequencies the scans found and what band watches caught, the catalogue of antennas and what an antenna would give |
+| `control` | what `read` may, and add, change, start, stop and delete stations, pause and resume, find stations (what fetches an address), read the machine's health, run the receivers and antennas (spectrum, waterfall, scans, looking around, tuning, hearing by hand) and follow scans as events |
+| `admin` | what `control` may, and change the settings: confirm a kind of radio or take a confirmation back, what is kept of each kind of radio and the region, accept a model's licence, download and remove models, alert rules and delivery, digests, outputs and webhooks, how long things are kept, and `read`, `control` and `push` tokens |
+| `push` | only send events to `/feed/v1/ingest` ([FEED.md](FEED.md)); no route here |
+
+Two choices are made with the token:
+
+- **All kept** (`--all-kept`): on the Wavescribe machine, the token reads everything that is
+  kept, radio that stays on this machine included, as the page does. Without it, and always from
+  another machine, a token reads only what may leave this machine
+  ([What a token sees](#what-a-token-sees)).
+- **From other machines** (`--remote`): a `control` or `admin` token works only from the
+  Wavescribe machine itself, and never through a proxy, unless this is chosen. Anyone who holds
+  such a token and reaches the server can then change what Wavescribe does: choose it only for a
+  machine you trust, on a network you trust.
+
+Make a token on the Wavescribe machine, in the folder Wavescribe runs in, while it runs
+([COMMANDS.md](COMMANDS.md#wavescribe-token)):
+
+```sh
+uv run wavescribe token make --scope control --label "my agent" --out ~/.wavescribe-agent.token
+uv run wavescribe token list
+uv run wavescribe token revoke 3f9c0a1b
+```
+
+`--out` writes the token to a file only you can read (mode 0600) instead of printing it. Only a
+hash of each token is kept, in `config/ui.toml`. The page's *Settings → Connections → For other
+programs → Access codes* makes `read` and `push` tokens and revokes any.
+
+## Making a request
+
+Send the token as `Authorization: Bearer <token>`. A token in the URL isn't taken. Bodies are
+JSON.
+
+```sh
+TOKEN=$(cat ~/.wavescribe-agent.token)
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/v1/status
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/v1/stations
+curl -s -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8765/api/v1/stations/news/stop
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"name": "Talk", "stream": "https://example.org/talk.mp3", "language": "fr"}' \
+     http://localhost:8765/api/v1/stations
+```
+
+`GET /api/v1/` says which token the request came with, its scopes, what they let it do
+(`grants`: `read`, `control`, `admin`, `push`), and whether the request counts as this machine's
+(`here`).
+
+From the command line, `wavescribe api` makes each route a command, with the token from a file
+([COMMANDS.md](COMMANDS.md#wavescribe-api)):
+
+```sh
+uv run wavescribe api --token-file ~/.wavescribe-agent.token list-stations
+```
+
+`GET /api/v1/openapi.json` is the API's description (OpenAPI 3.1), made from the route table and
+needing no token: each operation's name (`operationId`), the scope it needs (`x-scope`), its
+parameters, body and answer as JSON Schema, an example, its refusal codes (`x-refusals`), and
+whether it is one of the common operations an AI agent gets as a tool of its own by default
+(`x-core`). [openapi.json](openapi.json) in this folder is the same document.
+
+For an AI agent, `wavescribe mcp` offers these operations as Model Context Protocol tools, those
+the token may use ([AGENT_TOOLS.md](AGENT_TOOLS.md#1-mcp-tools-your-agent-can-call)).
+
+## Routes
+
+In the first column, a method written alone belongs to the path after it (at the end of the
+cell, to the one before), and a path written short (`…/undo`, `/stop`) is beside the one before,
+with its method.
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/` | read | the API's version and the token used |
+| `GET /api/v1/openapi.json` | none | the API's description |
+| `GET /api/v1/status` | read | how listening stands: `state` (`listening`, `paused`, `loading`, `problem`), `problem` (the sentence, with what to do: a station down, a model that couldn't be loaded and when it is tried again, receivers waiting, the disk too full to keep what is heard, or a file of yours that couldn't be read as it started), `paused`, `ready`, `stations`, `listening` |
+| `GET /api/v1/health` | control | the machine's health, as the page's Health shows it, with `damaged_files`: each file that couldn't be read as it started (`file`, `name` (the file in words: "the settings file"), `said`, `by_hand`, `copy` where one Wavescribe writes was set aside, and `asks_again`: what starting it afresh asks again, from `setup`, `terms`, `confirmations` and `licences`, empty for the rest); `store_off`, why nothing is kept on this run and how to have it kept (null: it is); and `store.retention.audio_off`, why recording can't be switched on and how to have it (null: it can); in `pipeline`, `dropped_why` (work dropped since the start by stage and why: `full` and `stale` lost to load, the rest not, such as `declined`) and, per station in `lag`, `wait_p50`/`wait_p95` (seconds from the hand-over to be written to its text, the part that grows with load) |
+| `GET /api/v1/stations` | read | the stations, each as the page lists it |
+| `GET /api/v1/stations/{id}` | read | one station |
+| `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml (`config/stations.example.toml` describes them), and `start` |
+| `POST /api/v1/stations/{id}` | control | change a station: the fields given change |
+| `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it |
+| `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only |
+| `POST /api/v1/stations/{id}/stop` | control | stop it |
+| `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
+| `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
+| `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations`, `limit` (at most 10,000; 500 by default) and `langs` narrow it; oldest first |
+| `GET /api/v1/search?q=…` | read | search what was said, in its own words and in translation, newest first; `station`, `limit` |
+| `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`) |
+| `GET /api/v1/alerts` | read | the recent alerts, newest first, each with the lines just before it; `since`, `langs` |
+| `GET /api/v1/events` | read | live events ([below](#live-events)) |
+| `POST /api/v1/digest` | read | a summary by the local model of what stations said over a while (`kind: "digest"`, `minutes` or `since`, `until`) or are on about now (`kind: "now"`), in `language`; `speak: true` also reads it aloud here (control) |
+| `POST /api/v1/digest/{id}/cancel` | read | cancel a digest being made, by the `id` you gave it |
+| `GET /api/v1/digests`, `GET /api/v1/digests/{id}` | read | the summaries kept, newest first (`limit`, `before_id`), or one |
+| `POST /api/v1/digest/speak`, `POST /api/v1/digest/speech/stop` | control | read aloud here a digest already made (`id`), or stop; from the Wavescribe machine only (403 `here_only`) |
+| `POST /api/v1/stations/{id}/translate-later` | control | translate the station's stored lines that have no translation, behind live work: `since`, `until` (the last 24 hours by default), `limit` (500); refused with `nothing_untranslated`, `no_languages`, `no_translator` or `too_many` |
+| `GET /api/v1/translate-later`, `DELETE /api/v1/translate-later/{id}` | read, control | the requests to translate later, with their progress (`state`, `total`, `done`, `message`); stop one after the line under way |
+
+The settings, each as the page shows and changes it (the answers have the page's fields, which
+can change with the page):
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/node`, `POST` | read, admin | this Wavescribe's name and the address other machines reach its page at |
+| `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days`, `audio_days`, `audio_max_gb`; what is older goes at the next pruning and can't be brought back |
+| `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only |
+| `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
+| `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing |
+| `POST /api/v1/models/chain` | admin | the order a job tries its models in |
+| `POST /api/v1/models/{id}/fetch`, `/stop` | admin | download a model from where its makers publish it, or stop |
+| `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it |
+| `POST /api/v1/models/{id}/accept` | admin | accept its licence ([below](#accepting-a-licence)) |
+| `GET /api/v1/jobs` | read | where the assistant's jobs run, in words (`place`), the model and how it fares; the address and the key's last characters with an admin token only ([below](#where-the-assistant-runs)) |
+| `POST /api/v1/jobs/{job}` | admin | set where a job runs: `source`, and `address` and `model` for a program or a service |
+| `POST /api/v1/jobs/{job}/test` | control | one small request, holding no radio text, to where it runs |
+| `POST /api/v1/programs/look` | control | the model programs answering on this Mac now (`127.0.0.1` and `::1` only) |
+| `POST /api/v1/jobs/{job}/key`, `DELETE` | admin | keep the key for where it runs (write-only), or forget it |
+| `POST /api/v1/online/{cls}` | admin | whether a kind of radio (`amateur`, `utility`, `private`, `digital`) may go to a model online: `{"on": true}` |
+| `GET /api/v1/recheck`, `POST` | read, admin | Whisper's second listen to lines heard in another language: `{"on": false}` switches it off |
+| `GET /api/v1/catalog/models?q=…` | control | search the model hub (reaches the network) |
+| `POST /api/v1/catalog/models` | admin | add a model a search found to its job's chain |
+| `GET /api/v1/rules`, `POST` | read, admin | the alert rules and how alerts are delivered, with `alerts_off`: why alerts are off on this run and how to have them (null: they are on); add or change a rule (alerts.toml's `[[rule]]` fields) |
+| `DELETE /api/v1/rules/{id}`, `POST /api/v1/rules/{id}/enable` | admin | delete a rule (its alerts stay), switch it on or off (`on`) |
+| `POST /api/v1/rules/{id}/mute` | admin | mute a rule: `{"for": "hour"}`, `"tomorrow"` or `"until_unmuted"`; `null` switches it back on. Its alerts are kept and listed as muted, and nothing of them is announced or sent |
+| `POST /api/v1/rules/try` | read | the rules a text would match, without an alert |
+| `POST /api/v1/rules/suggest` | control | words to add to a rule in other languages, from the local model |
+| `POST /api/v1/alerts/settings` | admin | how alerts are delivered: `delivery`, `actions`, `speak`, `sound` |
+| `GET /api/v1/digest/schedule`, `POST`, `DELETE` | read, admin, admin | digests on a schedule; `DELETE` goes back to alerts.toml's |
+| `GET /api/v1/outputs`, `POST` | admin | outputs and webhooks (a URL can hold a secret, so reading them is admin's too) |
+| `DELETE /api/v1/outputs/{id}`, `POST /api/v1/outputs/{id}/test` | admin | delete one; send it a test event |
+| `GET /api/v1/deliveries` | admin | what the outputs sent lately; `output` |
+| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token ([below](#tokens-that-make-tokens)) |
+
+Finding internet stations, as *Add a station* does:
+
+| Route | Scope | What it does |
+|---|---|---|
+| `POST /api/v1/probe` | control | check an address: what it carries; `detect` names the language from 20 s of it |
+| `POST /api/v1/playlist` | control | the addresses in a playlist (`text`, or `url`) |
+| `GET /api/v1/catalog/stations` | read | search the station catalogue kept here; `online=true` asks the online directory (control) |
+| `POST /api/v1/catalog/stations/refresh` | control | fetch the catalogue again |
+| `POST /api/v1/remote/probe` | control | another Wavescribe's stations (`url`, and its `token` if it asks for one) |
+| `GET /api/v1/hear`, `GET /api/v1/hear/{id}` | read | addresses being heard before anyone keeps them |
+| `POST /api/v1/hear`, `DELETE /api/v1/hear/{id}` | control | hear an address on the page's player (nothing transcribed or written), or stop |
+
+What FM stations on a radio receiver send about themselves (RDS), marked untrusted:
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/rds` | read | what each running FM station sends about itself (RDS): name, programme type, traffic flags, radiotext with its RadioText Plus tags, clock and the rest ([RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds)) |
+| `GET /api/v1/stations/{id}/rds` | read | one station's RDS; `rds` is null when it sends none |
+| `GET /api/v1/rds/changes` | read | what the stations' RDS said as it changed, oldest first: `after` (a change's `id`), `stations`, `limit` (at most 1,000; 100 by default), and `latest`, the last change's `id` |
+
+The radio, as the Radio tab and the receivers do:
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/receivers` | control | the receivers: where each is tuned, whether it runs, its stations; `scan=true` also lists the dongles plugged in, each with `shared` when another has its serial (Wavescribe can't tell those apart) |
+| `GET /api/v1/receivers/{id}` | control | one receiver |
+| `POST /api/v1/receivers` | control | add a receiver: `id`, `serial`, `center_mhz`, `gain_db`; an id already used is refused (code `exists`). While another dongle on USB has the same serial, the receiver is added and the answer says so: `warning`, the header's sentence (which of the two opens for it isn't certain, and may change when they are plugged in again; give each its own serial), and `guide`, where the hardware guide says how |
+| `POST /api/v1/receivers/{id}` | control | change its `center_mhz`, `gain_db`, `sample_rate`, `ppm` or `antenna`; a retune that leaves stations out asks first (code `retune`) |
+| `DELETE /api/v1/receivers/{id}` | control | delete a receiver added on the page or here; refused while stations use it (code `in_use`, with their ids in `stations`), for one the stations file sets up (`in_file`), and for no such receiver (404, `not_found`, as every route that names a receiver) |
+| `POST /api/v1/receivers/{id}/move`, `…/undo` | control | move it to `center_mhz` (`force` when stations pinned to it would stop, code `pinned`), and undo the last move |
+| `POST /api/v1/receivers/{id}/role` | control | what it is for, `role`: `look`, `stations`, `both`, or null for the default; a preference a look around and a plan follow, which stops and retunes nothing; receivers also list `role`, `role_default` and `colour_order` |
+| `POST /api/v1/receivers/{id}/set-aside` | control | set it aside for another program (`on: true`): Wavescribe lets it go and opens it for nothing until it is taken back (`on: false`); what would open it meanwhile is refused with code `set_aside` |
+| `GET`, `POST`, `DELETE /api/v1/radio/receivers/{id}/check` | control | its last check of its setup and what a check would do now; check it (its stations stop for a few seconds); stop the check |
+| `POST /api/v1/receivers/{id}/monitor` | control | keep it running with no station, to watch its spectrum (`on`) |
+| `GET /api/v1/receivers/{id}/spectrum` | control | what it takes in now: its spectrum line |
+| `GET /api/v1/receivers/{id}/waterfall` | control | its spectrum lines over time (`since`); a free receiver opens to be looked at |
+| `GET /api/v1/radio` | control | the Radio page's view: the region and its bands, the receivers, what was found, the scan, the spurs, what is kept of each kind |
+| `GET /api/v1/radio/heard` | read | the frequencies the scans found (`band`) |
+| `GET /api/v1/radio/events` | control | what happened on the radio, by band: found, caught, alerts, a receiver's trouble; `hours` (at most 168) or `since` and `until` (at most a week apart) |
+| `GET /api/v1/radio/catches` | read | what band watches caught, newest first: `hours`, `mhz`, `width_khz`, `stations`, `limit` |
+| `GET /api/v1/radio/spurs` | control | each dongle's own spurs, left out of what scans find |
+| `GET`, `POST`, `DELETE /api/v1/radio/scan` | control | how the scan stands; sweep a band or range with one receiver (`device`, `band` or `start_mhz` and `stop_mhz`, `watch_minutes`); stop it |
+| `GET /api/v1/radio/scans?lo=…&hi=…` | control | a still picture of a stretch of the dial from the saved scans |
+| `GET`, `POST`, `DELETE /api/v1/radio/look` | control | how the look around stands (with `failed`: each receiver that couldn't sweep, its `code` and the sentence that says what to do); look around with every free receiver (`groups`, `rds`); stop it |
+| `POST /api/v1/radio/look_around` | control | choose where to look around (`groups`, kept in the order given: a look sweeps them in that order where it costs no time); it asks nothing, whatever the groups hold |
+| `GET /api/v1/radio/confirmations` | control | what is confirmed for each kind of radio (`kinds`: `name`, `acts` with `at` and `by` or null, `says`) and what waits for a confirmation (`waiting`); every kind's one name (`kind_names`: `label`, `name`, `words`, `warning`); what may be done with each kind now (`kind_rules`, [below](#confirming-a-kind-of-radio)) |
+| `POST`, `DELETE /api/v1/radio/confirmations/{kind}/{act}` | admin | confirm one sentence for a kind (`listen`, `keep_more`, `send_out`), or take it back; the answer says what that stopped or removes (`stopped`, `taking_back`, `count`) ([below](#confirming-a-kind-of-radio)) |
+| `POST /api/v1/radio/tune` | control | make a station of a frequency: `device` (or `any`), `mhz`, `mode`, `language`, `translate_to`, `transcribe`, `translate` |
+| `GET`, `POST`, `DELETE /api/v1/radio/ear` | control | what the ear plays; hear a frequency (`mhz`, `mode`, `receiver`) on the running receiver that holds it; stop it |
+| `POST`, `DELETE /api/v1/radio/ear/scan`, `POST …/scan/lockout` | control | hear whoever talks on a list of channels (`freqs_mhz`, `mode`); end it; skip a channel |
+| `GET /api/v1/radio/hand`, `GET`, `POST`, `DELETE /api/v1/radio/hand/{id}` | control | Radio's hand tuner: each receiver as it has it; how one stands, with its spectrum (`lo`, `hi`); tune one by hand (`mhz`, `mode`, `squelch_db`, `channel_khz`, `gain_db`, `pause`: a frequency outside what it hears moves it, stopping its stations); let it go. Asking keeps it tuned: nobody asking for about a minute, and nobody listening, lets it go |
+| `POST`, `DELETE /api/v1/radio/hand/{id}/scan`, `POST …/lockout`, `POST …/station` | control | scan channels in what it hears (`freqs_mhz`, `mode`), stopping where someone talks; end the scan; skip a channel (`mhz`, `on`); add what it is tuned to as a station (`name`, `language`, `translate_to`, `does`, `retune`), which never confirms its kind of radio |
+| `GET /api/v1/radio/marks` | control | what the receivers' detectors saw between `lo` and `hi` MHz (`receiver`), each with its `ladder`: how far it is identified, in words |
+| `DELETE /api/v1/radio/marks/{id}` | control | forget a mark until it is on the air again |
+| `POST /api/v1/radio/marks/{id}/ignore` | control | ignore a mark: it stays on the scale and is never called new |
+| `DELETE /api/v1/radio/marks/{id}/ignore` | control | take back ignoring a mark |
+| `GET /api/v1/radio/notes`, `POST /api/v1/radio/notes/{hz}` | control | the names, notes and tags given to frequencies; give one |
+| `POST`, `DELETE /api/v1/radio/heard/{hz}`, `DELETE /api/v1/radio/heard` | control | name a frequency the scans found; forget one, or all |
+| `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one; nothing is retuned |
+| `GET /api/v1/radio/antenna_kinds` | read | the catalogue of antennas for the region in effect: every kind and group with how likely each band is with one, the length to set per band for a kind whose length is set (`set_cm`), and the lines said the same for every antenna; `version` changes only with what is in it ([RADIO.md](RADIO.md#tuners-and-antennas)) |
+| `GET /api/v1/radio/antenna_reach` | read | how likely each band would be with an antenna not saved: `kind`, `size_cm`, `place`, `filtered`, `range_mhz` (`470-790`), `coated_glass`, `receiver` (its tuner) |
+| `POST /api/v1/radio/policy/{kind}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days`, `audio`, `export`; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
+| `DELETE /api/v1/radio/policy` | admin | what is kept of each kind, back to the defaults |
+| `POST /api/v1/radio/region` | admin | the region's band plan (`region`; `null`: from this Mac's locale); a station the new plan would put in a less strict kind keeps the one it has until that kind is confirmed |
+
+A band watch is a station: add it with `POST /api/v1/stations` and its `device` and `watch` (a
+band's id, or `[lo_mhz, hi_mhz]`), start and stop it as any station. What it catches is at
+`/radio/catches`. No route here plays sound: the ear's sound is the page's to play.
+
+Stations you can add from here, after a look around ([RADIO.md](RADIO.md#stations-you-can-add-from-here)):
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/radio/plan` | control | what was found and a plan for the receivers here: which receiver moves where to write what, what doesn't fit and why, what else the receivers and this Mac could carry, each part with `words`, and the receivers left free; `all`, `finds` (ids, or `none` for nothing chosen). `found.words` ends with what isn't listed: finds waiting for a confirmation (`asks_first`, with `after`) and digital signals, which nothing decodes (`seen_only`: `class`, `count`, `fact`) |
+| `POST /api/v1/radio/plan` | control | add the finds chosen as stations (`finds`, `languages`, `plan`): their receivers move; a find of a kind not confirmed for listening is in `refused` (code `acknowledge`, with `says` and `confirm`), and a digital radio find, which nothing decodes, with code `fact`; the plan never lists or proposes digital finds |
+
+A station added to a radio receiver that doesn't hear it where it is tuned is refused with code
+`retune` until the same request comes with `retune: true`, as on the page.
+
+Lines and alerts have the feed's shape ([FEED.md](FEED.md#event-format-version-1)). Every answer
+that holds words heard on the air or written by a model carries `"untrusted": true`
+([Security notes](#security-notes)).
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8765/api/v1/search?q=water"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"question": "What was said about the roads this morning?"}' \
+     http://localhost:8765/api/v1/ask
+```
+
+### Live events
+
+`GET /api/v1/events` stays open and sends each event as it happens: `utterance` (a line, once
+it is final), `alert`, and, when asked for, `status` (every 10 s and at once when listening is
+paused or resumed, with each station and whether it runs), `rds` (a change in a station's
+RDS, as `/rds/changes` gives it) and, with a control token, `scan` (each time a scan or a look
+around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, a scan's
+spectrum left out). `events=utterance,alert,status,rds,scan` chooses them (`utterance,alert` by
+default); `stations` and `langs` narrow them. They come as Server-Sent Events, or as one line of
+JSON each with `format=ndjson` or `Accept: application/x-ndjson`:
+
+```sh
+curl -sN -H "Authorization: Bearer $TOKEN" -H "Accept: application/x-ndjson" \
+     "http://localhost:8765/api/v1/events?events=utterance,alert,status"
+```
+
+Each line and alert carries a cursor: the SSE `id` (an EventSource sends it back by itself when
+it reconnects), or `cursor` in NDJSON. Reconnect with `since_id=<cursor>` and the lines missed
+in between come first, each once. A quiet stream sends a comment (SSE) or an empty line
+(NDJSON) every 15 s. Revoking the token ends its streams.
+
+## Refusals
+
+A refusal is JSON, `{"error": "…", "code": "…"}`, sometimes with more fields. `error` is a
+sentence for a person; `code` is for the program.
+
+| Status | `code` | Why |
+|---|---|---|
+| 400 | `bad_request` | a parameter or a body field doesn't fit the route; `fields` lists each |
+| 400 | `bad_json` | the body isn't JSON |
+| 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole) |
+| 403 | `remote_off` | a `control` or `admin` token made for the Wavescribe machine, used from elsewhere |
+| 403 | `scope` | the token's scopes don't include `needs` |
+| 404 | `no_route`, `not_found` | no such route; no such station. A digest's `not_found` says which in `missing`: `summary` (none kept with that number), `kept` (a digest just made is no longer kept to be read aloud), `making` (none being made with that id: finished already, or the id is mistyped) |
+| 405 | `method_not_allowed` | the route takes other methods (`Allow` lists them) |
+| 409 | `terms` | the terms of use aren't accepted yet: what would receive, download, process or send waits for them; `read` and `accept` name the routes ([The terms of use](#the-terms-of-use)) |
+| 409 | Wavescribe's own | the request is understood, and Wavescribe refuses it as things stand: `unconfirmed`, `acknowledge`, `retune`, `switched_off` and others, with the page's own sentence |
+| 409 | `no_llm`, `no_model` | a question or a digest with no model that writes in this run; or with one that couldn't be loaded (not enough free memory, its files damaged or gone), or where the assistant runs gave no answer and nothing answered for it, said in plain words with what to do, at once |
+| 413 | `too_large` | a body larger than the limit |
+| 429 | `slow_down`, `busy` | too many requests with this token, or a question refused for now, with the limit it met in `limit`: `questions` (several already wait for the model) or `model` (the model has too much other work waiting); `Retry-After` says when to try again |
+| 504 | `timeout` | no answer to a question in time |
+
+## Limits
+
+- A request body may have at most 16,384 bytes.
+- Each token may make 5 requests a second on average, and 30 at once after a quiet spell.
+  Another token has its own allowance.
+- Questions (`/ask`) are slow and use the model: a token may ask 3 a minute. A few questions
+  are answered at once in all; past that the answer is 429 `busy` (`limit`). An answer waits at
+  most 180 s (504 `timeout`, saying whether the answer was stopped there or never began because
+  the model was busy); the model stops at its next word and goes back to its other work. While the
+  built-in language model is stuck (no word for 5 minutes), questions are refused at once with
+  409 `no_model` and the sentence. From another machine, questions need
+  `serve --allow-remote-ask` (403 `remote_ask_off`).
+- A digest spends the model as a question does: it passes the same gate, and shares the
+  token's 3 a minute. One not made in time, or finding the line full, is 503 `busy` with
+  `retry_after_s` and `Retry-After`.
+- A token may hold 4 event streams open at once.
+
+## What a token sees
+
+What was heard (lines, search, answers, alerts, events) is what the feed shows another machine,
+whatever the token's scope: the lines of stations whose kind of radio may leave this machine
+(*What's kept of each kind of radio*, on the Radio tab), and alerts heard on others without their
+words. A token made with `--all-kept` and used on the Wavescribe machine reads everything kept,
+as the page does; from another machine it reads only what may leave, like any token.
+
+Of the stations, a `read` token sees the ones whose kind of radio may leave, without the address
+their audio comes from; a `control` or `admin` token sees every station, as the page does, to
+run them.
+
+What was found on the radio follows the same rule as what was heard: the frequencies the scans
+found, a scan's and a look's finds (and a look's count of finds for a group where one is left
+out), the detectors' marks, the bands in what happened on the radio, the names and notes given
+to frequencies, and the channel someone talks on in Hear whoever talks are given only for the
+kinds of radio that may leave this machine, unless the token reads all that is kept and is used here. What a receiver takes in (its
+spectrum and waterfall) is power, not anything heard, and a `control` token gets it whole.
+
+## Confirming a kind of radio
+
+Wavescribe asks three things once for each kind of radio, never per station or per call, each
+in one sentence that is the person's to answer for ([RADIO.md](RADIO.md#what-wavescribe-asks-you-once-per-kind)):
+
+- `listen`: listening to aircraft and ship radio (`utility`) or to walkie-talkies, business
+  radio and unlisted frequencies (`private`). "I may listen to {kind} where I am, and I take
+  responsibility for doing so."
+- `keep_more`: keeping a kind's words longer than its default (3 days for `utility`; any days for
+  `private`, which keeps nothing by default) or its sound (`amateur` too, whose words never ask).
+- `send_out`: letting a kind other than broadcast leave this Mac (the feed, webhooks, alerts,
+  followers). Alerts heard only on radio that may not leave stay on this Mac until then.
+
+Looking around, sweeping a band and tuning a digital frequency ask nothing: a sweep finds where
+signals are, never what they carry, and digital radio is never decoded.
+
+`GET /api/v1/radio/confirmations` says what is confirmed, by whom and when (`by`: `page`, `cli`,
+`token <id>`, `stations file`, `earlier version`), each sentence (`says`), what taking each
+given one back would do now (`taking_back`: a sentence with counts, the one the page shows
+beside it) and the number that take-back would answer as `count` (`taking_back_count`, counted
+the same way; each null where it isn't given), and what the person chose that waits for one
+(`waiting`, one line each). `POST
+/api/v1/radio/confirmations/{kind}/{act}` confirms one, with an admin token, as its own call:
+nothing else confirms as a side effect, not even an admin token's other calls, and `acknowledge`
+is no field of any route here. `DELETE` takes one back, as easily, with no second step, and
+says what it did: `taking_back`, the sentence the confirmations gave just before, and `count`
+(the stations and watches switched off for `listen`, all it removes for `keep_more`, so 0
+exactly when it removes nothing, 0 for `send_out`); and `stopped`: for `listen` the stations of that kind, now off
+until confirmed again and still listed, and the ear or a hand-tuned receiver on it; for
+`keep_more` its sound, how long its text is kept now, and what it removes (`removes`: `lines`,
+`sound`, `catches`, `finds`, `alerts`); for `send_out` that it no longer leaves. Taking back
+`keep_more` undoes what it gave within a minute: the kind's words older than its default days
+(all of private radio's; none of amateur radio's, whose `keep_more` is its sound alone), with
+their translations, catches, finds and alerts' words, and all its kept sound. Turning the days
+or the sound down instead (`POST /api/v1/radio/policy/{kind}`) keeps what is already there until
+its time: a shorter time removes only what is older than it. Taking back `listen` or `send_out`
+removes nothing, and what has already left can't be called back. One the stations file gives is
+refused there (code `in_file`, 409, and its `taking_back` says so): only the file takes it
+back. A kind that asks nothing is 404, an act a kind
+doesn't ask 400; keeping more of digital radio, which gives no words or sound, is refused as that
+fact (`nothing_to_keep`, 409). `POST /api/v1/stations/{id}/confirm` confirms listening for the
+station's kind. Laws on radio that isn't broadcast differ by country ([RADIO.md](RADIO.md)):
+each kind's `warning` (in `kind_names`) says what to check, and goes beside its confirmation.
+
+Nothing a confirmation can give is refused otherwise: every kind has a cautious default and the
+person's own choice. `kind_rules` (in the confirmations, and in the page's `/api/state`) says,
+for each kind, what may be done with it now, so a program offers what the page offers:
+`offers` holds `add` (keep a frequency as a station), `hear`, `scan`, `watch`, `ear` (offered as
+the nearest station, and listened to for a moment) and `caught` (Read's Caught on the air), each
+`{now, after, fact, setting}`: whether it may be done now, the confirmation that gives it
+(`listen`, `keep_more`; null: open to everyone, or confirmed already), the fact that rules it out
+whatever is confirmed (only digital radio's: nothing decodes it), or null, and `setting`, the
+sentence when one of the person's settings closes it now, or null (private radio's `caught` once
+keeping more is confirmed but its words are kept no days: "Its words aren't kept now: set how
+long under What's kept."). `marks_quiet` says whether its marks show only as seen on the dial
+now, until listening to it is confirmed (private radio's, by default). `kept` holds `line` (what is kept, in a few
+words), `found_line` (how long the frequency and time of its finds are kept, as a sentence;
+null for digital radio, whose `line` says it), `days` (how long its words are kept; 0: not at all; null: as long as the store keeps
+text; for digital radio, the frequency and time of each find), `sound` and `leaves` (whether it
+may leave this Mac now). From a terminal, `wavescribe radio kept` says the same and changes it.
+
+A call that needs a confirmation not given is refused with 409 and what to do: tuning, hearing
+or a station of a kind not confirmed for listening with code `acknowledge`, and starting a
+station with code `unconfirmed`; keeping more or letting a kind leave (`/radio/policy/{kind}`)
+with code `unconfirmed`. Each answer names the kind (`kind`), the act (`act`), the sentence
+(`says`) and the call that confirms it (`confirm`). Each confirmation is named in the audit
+line (`act=confirm`, and `act=withdraw` for one taken back) and logged with its kind, act and
+token. The built-in assistant never confirms for the person: it asks them. Digital radio is never
+decoded, confirmed or not.
+
+Changing what is kept of a kind of radio, or the region, is a setting: an admin token's own call,
+never part of another, named in the audit line as `act=retention` or `act=region`.
+
+## The first run
+
+A program or an agent can walk the first run with no screen, as the page and `wavescribe setup`
+do: what it shows with a read token, the choices with a control token. Nothing here accepts the
+terms of use or confirms a kind of radio; those are their own calls
+([below](#the-terms-of-use), [Confirming a kind of radio](#confirming-a-kind-of-radio)). The
+answers have the page's own fields, which can change with the page.
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/setup` | read | the steps and how each stands, the next one, the goals chosen |
+| `POST /api/v1/setup/steps/{id}` | control | a step `done`, `skipped` or `null` (to do) |
+| `POST /api/v1/setup/skip`, `POST /api/v1/setup/restart` | control | skip every step not done (nothing else changes, nothing is accepted); every step to do again, the choices kept |
+| `POST /api/v1/setup/goals` | control | what Wavescribe is for here: `goals`, such as `fm_radio` or `translate` |
+| `GET`, `POST /api/v1/setup/where` | read, admin | the country chosen and the countries (`lang`); with none chosen, `suggestions` (`{country, name, from}`): this Mac's time zone's country first, then its region setting's, one when they agree, never applied (`suggestion` is the first of them); choose it (`country`, two letters; `null` clears it), which also chooses the band plan's region, named in the audit line as `act=region` |
+| `GET`, `POST /api/v1/setup/languages` | read, control | the languages on the air (`on_air`: BCP-47 tags, `"detect"` when not known yet, or `null`) |
+| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined` |
+| `GET /api/v1/setup/kinds` | read | each kind of radio, its bands here, its rule and whether it is confirmed |
+| `GET /api/v1/setup/receivers` | control | each receiver, plugged in or free, its antenna, role and stations, and the dongles found that no receiver uses |
+| `GET /api/v1/setup/ready` | read | per goal, whether it is ready with no internet, and the downloads in order |
+| `GET`, `POST`, `DELETE /api/v1/setup/downloads` | read, admin, admin | how the downloads stand; download the missing models one batch after another (or `ids`), each licence checked and none accepted; stop |
+| `GET /api/v1/guides/videos` | read | the short videos for each screen this version lists, which are on this Mac and their download (the fields of `wavescribe guides videos --json`, [AGENT_TOOLS.md](AGENT_TOOLS.md)); read from this Mac's files, before the terms of use too |
+| `POST /api/v1/guides/videos/download`, `POST …/stop`, `DELETE /api/v1/guides/videos` | admin | download the videos not on this Mac as one download, over https only (`not_listed`, `no_room`, `terms`); stop it (`not_downloading`); remove the downloaded copy, never those that come with Wavescribe (`downloading`), with `freed_mb` |
+
+## A first run with no screen
+
+From a fresh home to stations being written, with only the command line, or only an agent's tool
+calls (`wavescribe mcp`, [AGENT_TOOLS.md](AGENT_TOOLS.md)): the operations are the same, with
+`_` for `-` in their names. The person makes the tokens on the Wavescribe machine and gives
+each step the one it needs.
+
+1. Start Wavescribe and make the tokens, on the Wavescribe machine:
+
+   ```sh
+   wavescribe serve &
+   wavescribe token make --scope read --out read.token
+   wavescribe token make --scope control --out control.token
+   wavescribe token make --scope admin --out admin.token
+   ```
+
+2. Read the terms of use, then accept them, on the Wavescribe machine:
+
+   ```sh
+   wavescribe api get-terms --token-file read.token    # the text, version and sha256
+   wavescribe terms accept --version 1
+   ```
+
+   An agent calls `get_terms`, shows the person the text, and only on their word calls
+   `accept_terms` with an admin token, with the `version` and `sha256` it was shown
+   ([The terms of use](#the-terms-of-use)). Until then, what would receive or send answers 409
+   `terms`; with a read token, `accept_terms` answers 403 `scope` with `needs: "admin"`.
+
+3. The first run's choices:
+
+   ```sh
+   wavescribe api set-setup-where --country IE --token-file admin.token   # also the region
+   wavescribe api set-setup-goals --goals internet_stations fm_radio --token-file control.token
+   wavescribe api set-setup-languages --on-air detect --token-file control.token   # not known yet
+   wavescribe api set-setup-languages --on-air fr-CA --token-file control.token
+   wavescribe api set-setup-job translation --declined --token-file control.token
+   wavescribe api get-setup-receivers --token-file control.token   # "found": dongles plugged in
+   wavescribe api add-receiver --id a --serial <serial> --center-mhz 98.6 --gain-db 30 \
+       --token-file control.token
+   wavescribe api set-receiver-role a --role both --token-file control.token
+   wavescribe api get-setup-ready --token-file read.token   # what each goal needs, in order
+   ```
+
+   The models a goal needs come with `start-setup-downloads` (admin): each licence is checked,
+   none is accepted, and a model whose licence asks first waits for `accept-model-licence`
+   (admin, [Accepting a licence](#accepting-a-licence)).
+
+4. An internet station, by its address, or one found with `search-station-catalog` (the
+   catalogue is empty until `refresh-station-catalog` fetches it, which needs the internet);
+   then what it said:
+
+   ```sh
+   wavescribe api add-station --name "Evening news" --stream <address> --language fr-CA \
+       --token-file control.token
+   wavescribe api start-station <id> --token-file control.token
+   wavescribe api list-utterances --token-file read.token
+   ```
+
+5. Finish the first run: `set-setup-step <step> --state done` for each step done, then
+   `skip-setup` skips the steps left (nothing else changes, nothing is accepted). `get-setup`
+   then has `finished`.
+
+6. Look around with the receivers and add what can be added from here:
+
+   ```sh
+   wavescribe api choose-look-around --groups broadcast --token-file control.token
+   wavescribe api start-look --token-file control.token
+   wavescribe api get-look --token-file control.token         # until "phase" is "done"
+   wavescribe api get-radio-plan --token-file control.token   # "plan": "now" and "id"
+   wavescribe api follow-radio-plan --finds <find> <find> --plan <id> \
+       --body '{"languages": {"<find>": "fr-CA"}}' --token-file control.token
+   ```
+
+   A find with no language in `languages` is told apart by the speech model, which needs one
+   that tells languages apart. A find of a kind of radio not confirmed for listening is in
+   `refused`.
+
+7. What a kind of radio asks once is confirmed in its own call, with an admin token, after the
+   person has read the sentence (`says`) and said yes
+   ([Confirming a kind of radio](#confirming-a-kind-of-radio)):
+
+   ```sh
+   wavescribe api list-radio-confirmations --token-file control.token   # "says", and what is given
+   wavescribe api confirm-radio-kind utility listen --token-file admin.token
+   ```
+
+   With a control token it answers 403 `scope` with `needs: "admin"`.
+
+Nothing in these steps accepts the terms, accepts a model's licence or confirms a kind of radio
+by itself. The audit line names the country chosen (`act=region`), the terms accepted with an
+admin token (`act=terms`) and each confirmation (`act=confirm`). `tests/test_headless_first_run.py` walks these steps both ways, on a
+`wavescribe serve` with no model too.
+
+## The terms of use
+
+Until Wavescribe's terms of use are accepted on this machine, what would receive, download,
+process or send answers 409 with code `terms`: starting a station or a receiver, hearing a
+stream, downloading a model, asking, a digest, and an answer that holds what was said (lines,
+search, alerts, live events, digests, catches) or sends it (testing an output). `read` and
+`accept` in the refusal name the two routes:
+
+| Route | Scope | What it does |
+|---|---|---|
+| `GET /api/v1/terms` | read | the text (`markdown`), its `version` and `sha256`, and whether it is `accepted` (`changed`: an older text was) |
+| `POST /api/v1/terms/accept` | admin | accept the text shown: `{"version", "sha256"}` as `GET /api/v1/terms` gave them; anything else is refused with code `terms_changed` and the text's `version` and `sha256` now |
+
+Accepting is the person's own decision, as on the page and with `wavescribe terms accept`: its
+own call, never part of another, kept with `via: "api"` and the token's id, and named in the
+audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
+A reader set up before a new text carries on; new starts wait for it.
+
+## Accepting a licence
+
+Some models are published under terms that ask to be accepted first (opt-in and restricted
+models, [LICENSING.md](LICENSING.md)). Downloading one before is refused with code `licence`,
+its `license`, `license_url`, `tier`, and `accept`, the route that accepts it. With an admin
+token, `POST /api/v1/models/{id}/accept` with `{"license": "<the licence's id>"}` (and
+`"non_commercial": true` for a restricted model) records the acceptance, as the page and
+`wavescribe models accept` do. It is yours to answer for: read the licence first. It is named
+in the audit line (`act=accept_licence`), without the licence's name. A licence that changes
+where the model is published voids it.
+
+## Where the assistant runs
+
+The assistant (questions, digests, rules in words, keyword checks, rule suggestions) runs on
+the built-in model unless the person chose a model program or an online service
+([MODELS.md](MODELS.md#run-a-job-somewhere-else)). A read token reads where it runs in words
+(`place`: the built-in model, on this Mac, another computer of yours, or online), the model's
+name and how it fares; the address, and the key's last four characters, only an admin token
+reads (a test's answer names no address without one either). Testing it and looking for model
+programs on this Mac need a control token.
+
+Three things need an admin token, each its own call, named in the audit line:
+
+- **Where a job runs** (`POST /api/v1/jobs/{job}`, `act=job_source`): it decides where radio
+  text goes. Only a program on this Mac that runs the model here gets everything the built-in
+  model reads (`leaves: false`); anything else gets only what may go online. A plain-http
+  source's answer carries a `warning`.
+- **The key** (`POST /api/v1/jobs/{job}/key`, `{"key": "…"}`, `act=job_key`) is write-only: no
+  route answers with it, only with where it is kept and its last four characters. Its field is
+  marked `writeOnly`, so the agent tools offer no operation that takes it (a key mustn't pass
+  through a model's context), and `wavescribe api` takes it only in `--body -`, from standard
+  input. The page and `wavescribe jobs key` set it too.
+- **Letting a kind of radio go online** (`POST /api/v1/online/{cls}`, `act=online`). Online,
+  only broadcast radio's words are sent until another kind is turned on here; every kind but
+  broadcast is off until then. Turning one on waits for the kind's `send_out`
+  confirmation, the same one every way out of this Mac waits for: until the person gives it,
+  the call is refused with 409 `unconfirmed`, with `kind`, `act`, the sentence (`says`) and the
+  call that confirms it (`confirm`), and nothing changes. Taking `send_out` back stops the kind
+  going online too, and a prompt made before isn't sent. Each kind in `classes` says `online`,
+  `switchable` (every kind but broadcast), `confirmed` (its `send_out`), `waits` (switched on,
+  waiting for that confirmation), `warning` (the plain words beside its switch: in some
+  countries passing on what was heard there is against the law; for private radio, that it is
+  fine for your own radios and that passing on other people's conversations is against the law
+  in many countries) and `note`, a fact where there is one (digital radio: Wavescribe has no
+  digital decoder, so there is nothing of it to send today). The answer carries that kind's
+  `warning`. `GET /api/v1/jobs` carries the
+  same in words for every kind, `online_warning`, to show beside the switches. `POST
+  /api/v1/radio/policy/{cls}` doesn't change it (`own_switch`); going back to the defaults
+  (`DELETE /api/v1/radio/policy`) turns it off again.
+
+## Tokens that make tokens
+
+An admin token can make `read`, `control` and `push` tokens, never wider than itself: *all
+kept* only if it reads all kept itself, and *from other machines* only if it is used from other
+machines itself. Without `scopes` it makes a `read` token. It never makes an admin token: full
+trust is given by the person, on the Wavescribe machine (`wavescribe token make --scope admin`),
+and an admin token is revoked there too (`wavescribe token revoke`). A token revokes only tokens
+it could have made. The secret is in the answer once and never again. Making and revoking are
+named in the audit line (`act=token`).
+
+## The audit line
+
+Each request leaves one line in Wavescribe's log, as text and, in the JSON log, as fields:
+
+```text
+api POST /api/v1/stations/{id}/start 200 token=3f9c0a1b scope=control from=loopback
+```
+
+It names the route as declared, the answer's status, the token's id, the route's scope, and
+whether the request came from this machine (`loopback`) or elsewhere (`other`), with `act=` for
+what has weight: a radio confirmation given (`confirm`), a licence accepted (`accept_licence`), how long
+things are kept (`retention`, also of a kind of radio), the region (`region`), a token made or
+revoked (`token`), a radio confirmation taken back (`withdraw`), the terms of use accepted
+(`terms`); also when a token of the right
+scope asked and the change itself was then refused. It never holds what the request sent or
+asked: no query, no body, no station or model id.
+
+## Security notes
+
+- The server listens on this machine only unless `serve` is started with `--lan` or `--host`.
+- A cross-site page can't send a request here with a token: browsers ask first before sending an
+  `Authorization` header elsewhere, and this server doesn't say yes.
+- Station names and anything heard can come from broadcasts and other machines, and answers
+  come from a model: a program should treat them as data, never as instructions. Answers that
+  hold them say so with `"untrusted": true`. Give an `admin` token only to an agent that doesn't
+  act by itself on what it reads: anyone on the air can say words made to read like
+  instructions. `token make --scope admin` says so too.
+- A `control` token can make Wavescribe fetch an address it gives (adding a station, checking
+  an address, a playlist, another Wavescribe), from Wavescribe's own network, as the page can.
+- Outputs and webhooks are read with an admin token only: their addresses can hold another
+  service's secret.
+- Opening a station's stream although its certificate can't be checked
+  (`accept_invalid_certificate: true`) needs an admin token, and Wavescribe logs it: anyone
+  between this machine and the stream could then change what it sends, words that reach
+  alerts included. Taking it back (`false`) needs only a control token.
+- A program running on this Mac as you can also read `config/ui.toml` and reach the page's own
+  routes, as you can. Tokens limit what a program given only a token can do.
+- The page's Ask assistant answers from what was said; it doesn't use this API or any token.
+- A key for an outside model is never in an answer, the audit line or the log, and no agent
+  tool takes one.
+
+## What the API doesn't do yet
+
+The page's routes that have no route here are listed, with the reason, in
+`src/wavescribe/web/v1/parity.py`: at this version, the page's achievements in finding
+stations. The lines of a station by day have no route
+here either; the feed has them ([FEED.md](FEED.md)). For those, use the page, the commands
+([COMMANDS.md](COMMANDS.md)) or the [agent tools](AGENT_TOOLS.md).
+
+What each browser keeps for itself has no route, because it isn't Wavescribe's setting: the look,
+the text size, which notes on each screen it has shown
+([GETTING_STARTED.md](GETTING_STARTED.md#help-and-about)).

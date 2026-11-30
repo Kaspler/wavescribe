@@ -1,81 +1,107 @@
-// A station's "more" menu, the same from the station list and from a column's head; a column's
-// also asks what the station is talking about now, or for a summary of it.
-import { useLayoutEffect, useRef, useState } from "react";
-import { S, post, running } from "../lib/live";
-import { go, setCols } from "../lib/router";
+// A station's ⋯, the same from the station list and from a column's head: it opens the one
+// station card (shell/StationCard.tsx), beside the list or under the column's button. A
+// secondary click on the station itself, or Shift+F10 / the context-menu key, opens the same card
+// (useCardAsk): its menu is the card, item for item.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isMenuKey } from "../lib/menu";
+import { keepsSystemMenu } from "../lib/ownMenu";
+import { useTopics } from "../lib/store";
 import type { Station } from "../lib/types";
-import { Icon } from "../components/Icon";
-import { Button, ConfirmButton, cx, useDismiss } from "../components/ui";
-import { T } from "./strings";
-import { Chooser } from "./Summary";
-import { askNow } from "./summaries";
+import { Button, cx, useDismiss } from "../components/ui";
+import { StationCard } from "../shell/StationCard";
+import { takeAsk } from "../shell/cardAsk";
 
-export function StationMenu({ st, onlyOne, side }: { st: Station; onlyOne?: boolean; side?: boolean }) {
+/** The card asked for from the station itself; `from` takes the focus back when it closes. */
+export type CardAsk = { n: number; from: HTMLElement | null };
+
+/** Props for the station itself (a row, a column's head) that open its card, as its ⋯ does: a
+ * secondary click, Ctrl-click, Shift+F10 or the context-menu key. Selected text, fields and the
+ * open card keep the system's menu. `within`: keys pressed on anything inside count too (a
+ * column's head, whose buttons have the focus), not only on the thing itself. */
+export function useCardAsk(within = false) {
+  const [ask, setAsk] = useState<CardAsk | null>(null);
+  const skip = (t: EventTarget | null) => keepsSystemMenu(t) || !!(t as Element | null)?.closest?.(".card-pop");
+  const open = (t: EventTarget | null) =>
+    setAsk((a) => ({ n: (a?.n ?? 0) + 1, from: (t as Element | null)?.closest?.<HTMLElement>("button, a, [tabindex]") ?? null }));
+  return {
+    ask,
+    context: {
+      onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+        if (skip(e.target)) return;
+        e.preventDefault();
+        open(e.target);
+      },
+      onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+        if (!isMenuKey(e) || (!within && e.target !== e.currentTarget) || skip(e.target)) return;
+        e.preventDefault();
+        open(e.target);
+      },
+    },
+  };
+}
+
+/** `ask`: a card asked for from the station itself (useCardAsk). */
+export function StationMenu({ st, onlyOne, side, ask }: { st: Station; onlyOne?: boolean; side?: boolean; ask?: CardAsk | null }) {
+  useTopics("cardask");
   const [open, setOpen] = useState(false);
-  // The summary's choice of window, in place of the menu.
-  const [pick, setPick] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const back = useRef<HTMLElement | null>(null); // where the focus goes when it closes, if not the ⋯
+  useEffect(() => {
+    if (!ask) return;
+    back.current = ask.from;
+    setEdit(false);
+    setOpen(true);
+  }, [ask?.n]);
+  // A card asked for from elsewhere (shell/cardAsk.ts) opens under the column's ⋯.
+  useEffect(() => {
+    const a = side ? null : takeAsk(st.id);
+    if (!a) return;
+    back.current = null;
+    setEdit(a.edit);
+    setOpen(true);
+  });
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const shut = () => { setOpen(false); setPick(false); };
-  useDismiss(open, shut, [btn, menu]);
+  const shut = () => { setOpen(false); setEdit(false); };
+  // Escape gives the focus back to what opened it: the station itself, or the ⋯
+  const home = { get current() { return back.current?.isConnected ? back.current : btn.current; } };
+  useDismiss(open, shut, [home, menu, btn]);
 
-  // From the station list the menu opens beside it, outside the list's scrolling box.
+  // From the station list the card opens beside it, outside the list's scrolling box.
+  // It is placed again as it grows (its Details arrive, the editor opens).
   useLayoutEffect(() => {
     if (!open) return setPos(null);
-    if (side && btn.current && menu.current) {
+    const place = () => {
+      if (!side || !btn.current || !menu.current) return;
       const r = btn.current.getBoundingClientRect();
       const h = menu.current.offsetHeight;
       setPos({ left: r.right + 6, top: Math.max(8, Math.min(innerHeight - h - 8, r.top - 4)) });
-    }
-    // In the summary's choice, the first window: the last summary's buttons come before it.
-    menu.current?.querySelector<HTMLElement>(pick ? ".sum-pick-list :is(button, input):not(:disabled)" : "[role=menuitem], button")?.focus();
-  }, [open, side, pick]);
+    };
+    place();
+    // Hear it first, or the first thing that can be pressed.
+    menu.current?.querySelector<HTMLElement>(".card-acts button:not(:disabled), button:not(:disabled)")?.focus();
+    if (!side || !menu.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(menu.current);
+    return () => ro.disconnect();
+  }, [open, side]);
 
-  const close = () => { shut(); btn.current?.focus(); };
-  const sums = !side && S.hasStore && !S.digest;
-  if (onlyOne && !S.manage && !(S.canControl && running(st.id)) && !sums) return null; // nothing to offer
+  const close = () => {
+    shut();
+    (back.current?.isConnected ? back.current : btn.current)?.focus();
+    back.current = null;
+  };
+  const labelId = `card-${st.id}${side ? "-side" : ""}`;
   return (
     <span className="menu-anchor">
       <Button ref={btn} size="sm" variant={side ? "band" : "ghost"} icon="more" className={cx(side && "ch-btn ch-more")}
-              aria-label={`More for ${st.name}`} aria-expanded={open} aria-haspopup="menu"
-              onClick={() => setOpen(!open)} />
-      {open && pick ? (
-        <div ref={menu} className="pop sum-pop menu-pick" role="dialog" aria-label={T.summaryOf(st.name)}>
-          <Chooser one={st.id} onDone={close} />
-        </div>
-      ) : open && (
-        <div ref={menu} className={cx("pop", "menu", side && "menu-side")} role="menu" aria-label={st.name}
+              aria-label={`More for ${st.name}`} aria-expanded={open} aria-haspopup="dialog"
+              onClick={() => { back.current = null; setOpen(!open); }} />
+      {open && (
+        <div ref={menu} className={cx("pop", "card-pop", side && "menu-side")} role="dialog" aria-labelledby={labelId}
              style={side ? { left: pos?.left ?? -9999, top: pos?.top ?? 0 } : undefined}>
-          {sums && running(st.id) && (
-            <button role="menuitem" type="button" onClick={() => { close(); askNow(st.id); }}>
-              <Icon name="ask" /> {T.nowAsk}
-            </button>
-          )}
-          {sums && (
-            <button role="menuitem" type="button" onClick={() => setPick(true)}>
-              <Icon name="summary" /> {T.summaryOfThis}
-            </button>
-          )}
-          {!onlyOne && (
-            <button role="menuitem" type="button" onClick={() => { close(); setCols([st.id]); }}>
-              <Icon name="columns" /> {T.showOnly}
-            </button>
-          )}
-          {S.manage && (
-            <button role="menuitem" type="button" onClick={() => { setOpen(false); go("#/settings/stations"); }}>
-              <Icon name="gear" /> {T.stationSettings}
-            </button>
-          )}
-          {S.canControl && running(st.id) && (
-            <div className="menu-confirm">
-              <p>{T.stopStationWhat(st.name)}</p>
-              <ConfirmButton size="sm" variant="secondary" icon="power" confirm={T.stopStationConfirm}
-                             onConfirm={async () => { await post(`/api/stations/${st.id}/stop`); close(); }}>
-                {T.stopStation}
-              </ConfirmButton>
-            </div>
-          )}
+          <StationCard st={st} onlyOne={onlyOne} onClose={close} labelId={labelId} editFirst={edit} />
         </div>
       )}
     </span>

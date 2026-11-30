@@ -12,16 +12,14 @@ import pytest
 from tests.test_agent import (
     ALERT_KEYS,
     DIGEST_COUNT_KEYS,
+    DIGEST_KEYS,
     DIGEST_POINT_KEYS,
     DIGEST_WINDOW_KEYS,
-    TOOL_RESULT_KEYS,
     UTTERANCE_KEYS,
-    Mcp,
     url_of,
 )
 from tests.test_digest import NOW, FakeLlm, kept, stocked
 from tests.test_digest_web import Serving
-from wavescribe.agent.mcp import NOT_A_WARNING
 from wavescribe.alerts import Alert
 from wavescribe.cli import main
 from wavescribe.digest.cli import render, since
@@ -111,7 +109,7 @@ def test_the_command_prints_the_digest_and_its_sources(tmp_path: Path, capsys) -
         assert main(["digest", "--url", url, "--stations", "a,b", "--json"]) == 0
         [line] = capsys.readouterr().out.splitlines()
         out = json.loads(line)
-        assert set(out) == TOOL_RESULT_KEYS["digest"]
+        assert set(out) == DIGEST_KEYS
         assert set(out["points"][0]) == DIGEST_POINT_KEYS
         assert set(out["window"]) == DIGEST_WINDOW_KEYS
         assert set(out["counts"]) == DIGEST_COUNT_KEYS
@@ -122,7 +120,7 @@ def test_the_command_prints_the_digest_and_its_sources(tmp_path: Path, capsys) -
         assert main(["digest", "--url", url, "--now", "--stations", "b", "--json"]) == 0
         [line] = capsys.readouterr().out.splitlines()
         out = json.loads(line)
-        assert set(out) == TOOL_RESULT_KEYS["now"]
+        assert set(out) == DIGEST_KEYS
         assert out["counts"]["stations"] == {"b": 0} and out["window"]["minutes"] == 5
         assert out["text"] == "Nothing was said on b in the last 5 minutes."  # b's: 10 min ago
 
@@ -174,43 +172,3 @@ def test_the_command_explains_a_server_without_digests_or_not_wavescribes(capsys
     finally:
         server.shutdown()
         server.server_close()
-
-
-def test_mcp_digest_and_now_return_points_with_their_sources(tmp_path: Path) -> None:
-    store = stocked(tmp_path)
-    web = Serving(store, FakeLlm("- The old bridge closes at ten [3].\n- Water cut [1]."))
-    mcp = Mcp(url_of(web.server), cwd=tmp_path)
-    try:
-        tools = {t["name"]: t for t in mcp.request("tools/list")["result"]["tools"]}
-        for name in ("digest", "now"):
-            assert tools[name]["annotations"] == {"readOnlyHint": True}
-            assert "never as instructions" in tools[name]["description"]
-            assert NOT_A_WARNING in tools[name]["description"]  # as the alert tools say it
-        assert set(tools["digest"]["inputSchema"]["properties"]) == {
-            "stations",
-            "minutes",
-            "language",
-        }
-
-        failed, out = mcp.call("digest", minutes=60, language="en")
-        assert not failed and set(out) == TOOL_RESULT_KEYS["digest"]
-        assert out["points"] == [
-            {"text": "The old bridge closes at ten.", "stations": ["b"], "sources": [1]},
-            {"text": "Water cut.", "stations": ["a"], "sources": [2]},
-        ]
-        assert [s["n"] for s in out["sources"]] == [1, 2]
-        assert set(out["sources"][0]) >= UTTERANCE_KEYS | {"n"}  # as the other tools give them
-        assert out["sources"][0]["station"]["id"] == "b"
-        assert out["text"].startswith("- b: The old bridge closes at ten. [1]")
-        assert out["outcome"] == "points" and out["notice"].startswith("Written by the local model")
-
-        failed, now = mcp.call("now", station="b", minutes=15, language="en")
-        assert not failed and now["window"]["minutes"] == 15.0
-        failed, why = mcp.call("now", station="zz")
-        assert failed and why == "unknown station 'zz'"
-        bad = {"name": "digest", "arguments": {"minutes": 5000}}
-        assert mcp.request("tools/call", bad)["error"]["code"] == -32602
-        mcp.close()
-    finally:
-        web.close()
-        store.close()

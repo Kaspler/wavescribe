@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import re
 import select
@@ -24,27 +25,41 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.ndimage import percentile_filter, uniform_filter1d
 
 from wavescribe.invocation import typed
 from wavescribe.log import event
+from wavescribe.radio import holders
 from wavescribe.radio.bandplan import (
     TUNER_RANGE_HZ,
     Band,
     channel_of,
     channel_width,
     lookup,
+    privacy_of,
     region_band,
     region_bands,
     region_text,
 )
-from wavescribe.sources.sdr import claimed, device_arg, ppm_args
+from wavescribe.radio.ladder import WIDE_HZ
+from wavescribe.ready import tool_missing
+from wavescribe.sources.sdr import (
+    claimed,
+    device_arg,
+    is_set_aside,
+    missing,
+    note_tuner,
+    ppm_args,
+)
+
+if TYPE_CHECKING:
+    from wavescribe.radio.scope import Run
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +72,14 @@ MAX_RATE_HZ = 2_800_000  # the highest sample rate rtl_power gives a hop
 # rtl_power prints every hop at once when a sweep ends, so a stall shows as silence. A hop
 # (retune, settle, read) takes about 40 ms: the whole tuner range, 778 hops, in about 30 s.
 HOP_S = 0.05  # a hop, with room to spare
+HOP_TYPICAL_S = 0.04  # a hop, typically (for estimates)
+OPEN_TYPICAL_S = 0.5  # rtl_power or rtl_sdr opening the dongle and setting up its tuner, typically
+# Naming the FM stations of one cluster (``name_fm``) reads at least 4 s of IQ, until each name
+# has been read twice, and 12 s whenever a station in it sends no RDS or is too weak to read. On
+# the air a cluster nearly always holds one of those: eight clusters of a real look took 12.5 s
+# each (2026-11-29). So the 12 s: a look that ends early is better than a countdown run out.
+RDS_CLUSTER_S = 12.0
+NAMING_RATE = 2_400_000  # the sample rate naming reads its IQ at
 START_S = 10.0  # opening the dongle and setting up the tuner, with room to spare
 STALL_SWEEPS = 3  # silent for this many sweeps' worth of time: rtl_power has stalled
 POLL_S = 0.1  # how often a running sweep looks at its cancel flag
@@ -84,6 +107,16 @@ class ScanError(RuntimeError):
     dongle: the caller knows which receiver it gave, and a serial has no place in them."""
 
 
+def _terms_guard() -> None:
+    """The last guard before a receiver opens: never before the terms of use were
+    accepted (an older version accepted covers what carries on; terms.py)."""
+    from wavescribe import terms
+
+    refusal = terms.terms_needed("receiver", carrying_on=True)
+    if refusal is not None:
+        raise ScanError(str(refusal))
+
+
 class Busy(ScanError):
     """Another process has the dongle open."""
 
@@ -92,6 +125,63 @@ class Busy(ScanError):
 
 
 BUSY = "the receiver is busy: another program has it open"
+
+
+class Unplugged(ScanError):
+    """The receiver isn't on USB: the rtl tool found none with its serial, or macOS's USB
+    registry says no device has it once the tool gave nothing (pulled out as it swept)."""
+
+    def __init__(self) -> None:
+        super().__init__(UNPLUGGED)
+
+
+UNPLUGGED = "the receiver isn't plugged in: plug it in, then try again"
+
+
+def _gone(serial: str, said: str) -> bool:
+    """Whether a sweep that gave nothing (or stopped giving) did so because the dongle isn't on
+    USB: the tool says none has its serial, or the registry, read without opening anything,
+    plainly says no device has it (radio/holders.py; where it can't tell: not said)."""
+    from wavescribe.radio import holders
+    from wavescribe.sources import sdr
+
+    if missing(said):
+        return True
+    return holders.plainly(serial, holders.on_usb()) == sdr.UNPLUGGED
+
+
+# Every rtl tool a scan has started (``rtl_power``, and ``rtl_sdr`` to read RDS): what
+# ``stop_all`` stops when serve ends and one hasn't stopped by itself.
+_tools: weakref.WeakSet[subprocess.Popen[Any]] = weakref.WeakSet()
+_tools_lock = threading.Lock()
+
+
+def _started(proc: subprocess.Popen[Any]) -> subprocess.Popen[Any]:
+    with _tools_lock:
+        _tools.add(proc)
+    return holders.own(proc)
+
+
+def stop_all(grace_s: float = 2.0) -> int:
+    """Stop every rtl tool a scan started that still runs: terminated, then killed after
+    ``grace_s`` if it hasn't exited, and reaped. The backstop for serve's end, after a scan
+    was cancelled and given time to stop its own. Returns how many were still running."""
+    with _tools_lock:
+        running = [p for p in _tools if p.poll() is None]
+    for p in running:
+        with contextlib.suppress(ProcessLookupError):
+            p.terminate()
+    deadline = time.monotonic() + grace_s
+    for p in running:
+        try:
+            p.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                p.kill()
+            p.wait()
+    if running:
+        log.warning("%d rtl tool(s) of a scan stopped at the end", len(running))
+    return len(running)
 
 
 class Cancelled(ScanError):
@@ -216,6 +306,39 @@ def hop_count(start_hz: float, stop_hz: float) -> int:
     return next(n for n in range(1, 1500) if int(span // n / (1 - CROP)) <= MAX_RATE_HZ)
 
 
+def integration_s(hops: int) -> float:
+    """How long a sweep of this many hops averages: enough for a steady spectrum, quick for
+    wide sweeps."""
+    return 1.0 if hops > 50 else max(2.0, 0.3 * hops)
+
+
+def sweep_seconds(start_hz: float, stop_hz: float, bin_hz: float) -> float:
+    """How long ``sweep`` typically takes over a range: each ``rtl_power`` run opens the
+    dongle, then sweeps every hop again and again until its interval (whole seconds) has
+    passed; at ``FINE_BIN_HZ`` or finer a second run, of a second, fills in the hops' centres."""
+    start, stop, _ = fit_range(start_hz, stop_hz)
+    hops = hop_count(start, stop)
+    once = hops * HOP_TYPICAL_S
+
+    def run(interval: float) -> float:
+        return OPEN_TYPICAL_S + max(1, math.ceil(max(1, round(interval)) / once)) * once
+
+    return run(integration_s(hops)) + (run(FILL_INTEGRATE_S) if bin_hz <= FINE_BIN_HZ else 0.0)
+
+
+def naming_seconds(freqs: Sequence[int]) -> float:
+    """How long naming FM stations at ``freqs`` from their RDS typically takes (``name_fm``):
+    each cluster of them in turn."""
+    return len(clusters(list(freqs))) * (OPEN_TYPICAL_S + RDS_CLUSTER_S)
+
+
+def _refuse_aside(serial: str) -> None:
+    """ScanError for a dongle the person set aside for another program: no rtl tool opens it
+    (``sdr.set_aside``)."""
+    if is_set_aside(serial):
+        raise ScanError("This receiver is set aside: Wavescribe isn't using it.")
+
+
 def sweep(
     serial: str,
     start_hz: float,
@@ -230,6 +353,7 @@ def sweep(
     cancel: threading.Event | None = None,
     stall_s: float | None = None,
     fill_centres: bool | None = None,
+    room: tuple[int, int] | None = None,
 ) -> Sweep:
     """One pass of ``rtl_power`` over the part of the range the tuner reaches (``fit_range``).
     ``on_progress(hops_done, hops_total)``. ``cancel`` stops it at once. A run silent for
@@ -239,14 +363,17 @@ def sweep(
     Each hop's centre holds the dongle's DC offset, bridged over ``DC_HZ`` either side, and a
     carrier there would be lost. ``fill_centres`` (by default at ``FINE_BIN_HZ`` or finer,
     where a narrow carrier fits in that bridge) runs ``rtl_power`` a second time, for a second,
-    with the hops a quarter of a hop away, and fills each centre in from it."""
+    with the hops a quarter of a hop away, and fills each centre in from it. That second run
+    stays within ``room`` (by default what the tuner reaches): where neither a quarter of a hop
+    higher nor lower fits, the centres stay bridged."""
+    _refuse_aside(serial)
     start_hz, stop_hz, _ = fit_range(start_hz, stop_hz)
     if shutil.which(command) is None:
-        raise ScanError("rtl_power isn't installed (brew install librtlsdr)")
+        raise ScanError(tool_missing("rtl_power"))
     bin_hz = bin_hz or bin_for(start_hz, stop_hz)
     total = hop_count(start_hz, stop_hz)
-    if integrate_s is None:  # enough averaging for a steady spectrum, quick for wide sweeps
-        integrate_s = 1.0 if total > 50 else max(2.0, 0.3 * total)
+    if integrate_s is None:
+        integrate_s = integration_s(total)
     fill = bin_hz <= FINE_BIN_HZ if fill_centres is None else fill_centres
     runs = 2 if fill else 1
 
@@ -271,12 +398,16 @@ def sweep(
     if not rows:
         if claimed(text):
             raise Busy()
+        if _gone(serial, text):
+            raise Unplugged()
         raise ScanError(f"rtl_power found nothing to report: {text.strip()[-300:] or 'no output'}")
     sw = _assemble(rows, start_hz, stop_hz, bin_hz, 0.0)
     _unlocked(sw, err, rows)
     if fill:
         shift = (stop_hz - start_hz) // total / 4  # the same hops, a quarter of one higher
         lo, hi = SWEEP_LIMITS_HZ
+        if room is not None:
+            lo, hi = max(lo, room[0]), min(hi, room[1])
         lo2, hi2 = start_hz + shift, stop_hz + shift
         if hi2 > hi:
             lo2, hi2 = start_hz - shift, stop_hz - shift
@@ -407,14 +538,16 @@ def _run(
     cancel: threading.Event | None,
 ) -> tuple[list[Row], list[str]]:
     """Run one ``rtl_power`` and read its rows, with a deadline: the hops and its stderr."""
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE)  # fmt: skip
+    _terms_guard()
+    proc = _started(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE))  # fmt: skip
     assert proc.stdout is not None and proc.stderr is not None
     err: list[str] = []
 
     def drain(pipe: Any = proc.stderr) -> None:
         for raw in pipe:
-            err.append(raw.decode(errors="replace"))
+            err.append(line := raw.decode(errors="replace"))
+            note_tuner(serial, line)  # librtlsdr names the tuner as rtl_power opens the dongle
 
     drainer = threading.Thread(target=drain, daemon=True)
     drainer.start()
@@ -429,6 +562,8 @@ def _run(
             ready, _, _ = select.select([fd], [], [], POLL_S)
             if not ready:
                 if time.monotonic() - heard > stall_s:
+                    if _gone(serial, "".join(err)):  # pulled out as it swept
+                        raise Unplugged()
                     raise ScanError(
                         f"rtl_power stopped reporting (nothing for "
                         f"{stall_s:.0f} s), so it was stopped. Try again; if it keeps "
@@ -514,6 +649,8 @@ def _floor(sw: Sweep, bin_hz: float) -> np.ndarray:
     noise can sit well above its neighbours' (the V4 switches to its HF input below 28.8 MHz,
     and a hop the tuner didn't settle on reads high throughout); a floor that reached into a
     quieter hop would turn the louder hop's noise into signals."""
+    from scipy.ndimage import percentile_filter  # here: importing the scanner stays light
+
     floor = np.empty_like(sw.db)
     for a, b in pairwise([0, *sw.hop_starts, len(sw.db)]):
         window = int(min(b - a, max(31, 2e6 / bin_hz))) | 1
@@ -526,6 +663,8 @@ def find_signals(
 ) -> list[Signal]:
     """Peaks a margin above the local noise floor, one per channel, with what the band plan
     says about each. ``spurs``: this receiver's own signals, learnt with no antenna."""
+    from scipy.ndimage import uniform_filter1d  # here: importing the scanner stays light
+
     if len(sw.db) < 5:
         return []
     bin_hz = float(np.median(np.diff(sw.freqs)))
@@ -602,6 +741,73 @@ def find_signals(
     return out
 
 
+WIDE_SMOOTH_HZ = 10_000  # what a wide signal's extent is measured on: its spikes smoothed away
+SKIRT_DB = 3.0  # a wide signal reaches as far as it stands over the floor by the margin less this
+
+
+@dataclass(frozen=True)
+class WideFind:
+    """A wide signal a sweep saw whole, and how far it reaches either side: as far as it stands
+    over the floor by the margin less ``SKIRT_DB`` (its skirts, where a peak over the margin is
+    still part of it)."""
+
+    signal: Signal
+    lo_hz: float
+    hi_hz: float
+
+
+def wide_signals(sw: Sweep, region: str, min_snr_db: float = 8.0) -> list[WideFind]:
+    """The wide signals in a sweep, wherever they are: each a stretch whose power over the
+    floor stays within 6 dB of its peak, on a spectrum smoothed to ``WIDE_SMOOTH_HZ``, at least
+    ``ladder.WIDE_HZ`` wide (as the detector notes them). ``find_signals`` measures each signal
+    within its band's channel, so in a band of narrow channels a wide one shows there as narrow
+    ones side by side; this sees it whole. A sweep too coarse to tell (bins over a quarter of
+    ``WIDE_HZ``) has none. Each has the class of the strictest band it reaches."""
+    from scipy.ndimage import uniform_filter1d  # here: importing the scanner stays light
+
+    if len(sw.db) < 5:
+        return []
+    bin_hz = float(np.median(np.diff(sw.freqs)))
+    if bin_hz > WIDE_HZ / 4:
+        return []
+    floor = _floor(sw, bin_hz)
+    under = 10 ** (floor / 10)
+    above = np.maximum(10 ** (sw.db / 10) - under, 0.0)
+    seg = uniform_filter1d(above, max(1, round(WIDE_SMOOTH_HZ / bin_hz)), mode="nearest")
+    excess = 10 * np.log10(1 + seg / under)
+    taken = np.zeros(len(seg), dtype=bool)
+    out: list[WideFind] = []
+    over = np.flatnonzero(excess >= min_snr_db)
+    for j in over[np.argsort(-seg[over], kind="stable")]:
+        if taken[j]:
+            continue
+        a = b = lo = hi = int(j)
+        while a > 0 and seg[a - 1] >= seg[j] / 4:
+            a -= 1
+        while b < len(seg) - 1 and seg[b + 1] >= seg[j] / 4:
+            b += 1
+        while lo > 0 and excess[lo - 1] >= min_snr_db - SKIRT_DB and not taken[lo - 1]:
+            lo -= 1
+        while hi < len(seg) - 1 and excess[hi + 1] >= min_snr_db - SKIRT_DB and not taken[hi + 1]:
+            hi += 1
+        taken[lo : hi + 1] = True
+        width = float(sw.freqs[b] - sw.freqs[a] + bin_hz)
+        if width < WIDE_HZ or any(sw.in_gap(f) for f in (sw.freqs[a], sw.freqs[b])):
+            continue
+        p = above[a : b + 1] + 1e-30
+        centre = float(np.sum(sw.freqs[a : b + 1] * p) / np.sum(p))
+        band = lookup(centre, region, width)
+        signal = Signal(
+            freq_hz=round(centre), level_db=round(float(np.max(sw.db[a : b + 1])), 1),
+            snr_db=round(float(excess[j]), 1), width_hz=round(width),
+            band=band.id if band else None, label=band.label(centre) if band else None,
+            privacy=privacy_of(centre, region, width),
+        )  # fmt: skip
+        out.append(WideFind(signal, float(sw.freqs[lo]), float(sw.freqs[hi])))
+    out.sort(key=lambda w: w.signal.freq_hz)
+    return out
+
+
 def _clock_lines(lines: list[tuple[Signal, float]], bin_hz: float) -> list[tuple[Signal, float]]:
     """Which of these narrow lines are harmonics of a receiver's 2.4 MHz sample clock, each
     with the clock it fits.
@@ -663,19 +869,22 @@ def name_fm(
     gain_db: float = 30.0,
     ppm: int = 0,
     seconds: float = 12.0,
-    rate: int = 2_400_000,
+    rate: int = NAMING_RATE,
     command: str = "rtl_sdr",
     on_progress: Callable[[int, int], None] | None = None,
     cancel: threading.Event | None = None,
+    on_iq: Callable[[int, np.ndarray], None] | None = None,
 ) -> None:
     """Decode RDS from every FM signal: a few seconds of IQ per cluster, all its stations
     demodulated at once. Fills ``signal.rds``; a cluster ends early once every station in it has
-    a stable name."""
+    a stable name. ``on_iq`` gets each quarter second of IQ once it is decoded, with the centre
+    it was taken at (a picture of it: ``receiver.IqLines``)."""
+    _refuse_aside(serial)
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 
     if shutil.which(command) is None:
-        raise ScanError("rtl_sdr isn't installed (brew install librtlsdr)")
+        raise ScanError(tool_missing("rtl_sdr"))
     fm = {s.freq_hz: s for s in signals if s.mode == "wfm" and not s.spur}
     groups = clusters(list(fm), rate)
     for k, (centre, members) in enumerate(groups):
@@ -687,15 +896,17 @@ def name_fm(
         decoders = {f: RdsDecoder() for f in members}
         cmd = [command, "-d", device_arg(serial), "-f", str(centre), "-s", str(rate), "-g",
                f"{gain_db:g}", *ppm_args(ppm), "-n", str(int(seconds * rate)), "-"]  # fmt: skip
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)  # fmt: skip
+        out, errs = subprocess.PIPE, subprocess.PIPE
+        _terms_guard()
+        proc = _started(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=errs))
         assert proc.stdout is not None and proc.stderr is not None
         err = bytearray()
 
         def drain(p: subprocess.Popen[bytes] = proc, into: bytearray = err) -> None:
             into.extend(p.stderr.read())  # type: ignore[union-attr]
 
-        threading.Thread(target=drain, daemon=True).start()
+        drainer = threading.Thread(target=drain, daemon=True)
+        drainer.start()
         chunk = 2 * rate // 4  # 0.25 s of 8-bit IQ
         buf = bytearray()
         fd = proc.stdout.fileno()
@@ -717,14 +928,22 @@ def name_fm(
                     got += chunk
                     for f in members:
                         decoders[f](demods[f].mpx(iq))
+                    if on_iq is not None:
+                        on_iq(centre, iq)
                 if got >= 4 * rate and all(_settled(d.info) for d in decoders.values()):
                     break
         finally:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        if got == 0 and claimed(err.decode(errors="replace")):
+            drainer.join(timeout=2)
+        said = err.decode(errors="replace")
+        for line in said.splitlines():  # the tuner, as librtlsdr named it opening the dongle
+            note_tuner(serial, line)
+        if got == 0 and claimed(said):
             raise Busy()
+        if got == 0 and _gone(serial, said):  # pulled out as it named: the rest can't be named
+            raise Unplugged()
         for f in members:
             info = decoders[f].info
             if info.pi is not None or info.groups:
@@ -810,6 +1029,82 @@ def scan(
     return hold, found
 
 
+def run_hops(run: Run) -> int:
+    """The hops a look around's run takes, its second run filling in the centres included."""
+    lo, hi, _ = fit_range(run.lo_hz, run.hi_hz)
+    return hop_count(lo, hi) * (2 if run_bin(run) <= FINE_BIN_HZ else 1)
+
+
+def run_seconds(run: Run) -> float:
+    """How long sweeping a look around's run typically takes (``sweep_seconds``)."""
+    return sweep_seconds(run.lo_hz, run.hi_hz, run_bin(run))
+
+
+def run_bin(run: Run) -> float:
+    """A look around run's resolution: the finest its bands want (``bin_for``)."""
+    return min(bin_for(b.start_hz, b.stop_hz, b) for b in run.bands)
+
+
+def scan_runs(
+    serial: str,
+    runs: Sequence[Run],
+    region: str,
+    *,
+    gain_db: float = 30.0,
+    ppm: int = 0,
+    rds: bool = True,
+    rds_seconds: float = 12.0,
+    min_snr_db: float = 8.0,
+    spurs: list[int] | tuple[int, ...] = (),
+    keep: Callable[[Signal], bool] = lambda s: True,
+    on_progress: ProgressFn | None = None,
+    cancel: threading.Event | None = None,
+    on_iq: Callable[[int, np.ndarray], None] | None = None,
+) -> list[tuple[Sweep, list[Signal]]]:
+    """Look around: one sweep per run (``scope.runs``), lowest first, each at the resolution
+    its bands want and with its hop centres filled in only within its room; of each, the
+    signals inside its bands' edges that ``keep`` keeps; then the FM ones named from their RDS.
+    Progress counts the hops of every run (``done`` of ``total``), the note says which run.
+    ``cancel`` stops it between runs and within one; ``on_iq`` gets naming's IQ (``name_fm``).
+    Each run's sweep with its signals."""
+    prog = Progress()
+
+    def report(phase: str, done: int, total: int, note: str = "") -> None:
+        prog.phase, prog.done, prog.total, prog.note = phase, done, total, note
+        if on_progress is not None:
+            on_progress(prog)
+
+    plans = [(r, run_bin(r), run_hops(r)) for r in runs]
+    total = sum(hops for *_, hops in plans)
+    done = 0
+    out: list[tuple[Sweep, list[Signal]]] = []
+    for k, (r, bin_hz, hops) in enumerate(plans):
+        if cancel is not None and cancel.is_set():
+            raise Cancelled("scan cancelled")
+        note = f"{k + 1} of {len(plans)}: {', '.join(dict.fromkeys(b.name for b in r.bands))}"
+
+        def hop(d: int, t: int, base: int = done, n: int = hops, note: str = note) -> None:
+            report("sweep", base + min(d, n), total, note)
+
+        report("sweep", done, total, note)
+        sw = sweep(serial, r.lo_hz, r.hi_hz, gain_db=gain_db, ppm=ppm, bin_hz=bin_hz,
+                   cancel=cancel, on_progress=hop, room=r.room)  # fmt: skip
+        found = [s for s in find_signals(sw, region, min_snr_db, spurs)
+                 if r.start_hz <= s.freq_hz <= r.stop_hz and keep(s)]  # fmt: skip
+        out.append((sw, found))
+        done += hops
+        prog.signals = sorted((s for _, f in out for s in f), key=lambda s: s.freq_hz)
+        report("sweep", done, total, note)
+    found = [s for _, f in out for s in f]
+    if rds and any(s.mode == "wfm" and not s.spur for s in found):
+        report("rds", 0, 1)
+        name_fm(serial, found, gain_db=gain_db, ppm=ppm, seconds=rds_seconds, cancel=cancel,
+                on_progress=lambda d, t: report("rds", d, t), on_iq=on_iq)  # fmt: skip
+    warnings = dict.fromkeys(w for sw, _ in out for w in sw.warnings)
+    report("done", total, total, "; ".join(warnings))
+    return out
+
+
 def _merge(into: list[Signal], new: list[Signal], bin_hz: float) -> None:
     """Fold one sweep's signals into those of earlier sweeps: the same channel counts once,
     with how often it was heard and its strongest reading."""
@@ -882,8 +1177,8 @@ def band_range(band_id: str, region: str) -> tuple[int, int]:
     if b is None:
         raise ScanError(
             f"no band {band_id!r} in {region_text(region)}: `{typed('radio bands')}` lists those "
-            'there, and [radio] region in the stations file (e.g. region = "2") or the page\'s '
-            "Radio tab sets the region"
+            'there, and [radio] region in the stations file (e.g. region = "2") or '
+            "Radio → My setup on the page sets the region"
         )
     fit_range(b.start_hz, b.stop_hz)  # refuses a band the tuner doesn't reach at all
     pad = int(channel_width(b) / 2)

@@ -6,10 +6,9 @@
 import { useEffect, useRef, useState } from "react";
 import { S, loadState } from "../lib/live";
 import { langNameEn } from "../lib/lang";
-import { type Need, type ModelsView, awaitedDownload, awaitedModels, neededModels, progressText, sentence, totalGb } from "../lib/models";
+import { type Need, type ModelsView, asksForModels, awaitedDownload, awaitedModels, neededModels, noText, progressText, sentence, totalGb } from "../lib/models";
 import { get, post } from "../manage/api";
 import { go } from "../lib/router";
-import { noText } from "../lib/station";
 import { useTopics } from "../lib/store";
 import { Icon } from "../components/Icon";
 import { ActButton, Button } from "../components/ui";
@@ -21,7 +20,7 @@ export function FirstRun() {
   useTopics("state");
   // Only this machine can download; readers on other devices see "no text yet" per station.
   const without = S.stations.filter(noText);
-  const waiting = S.manage && without.length > 0;
+  const waiting = asksForModels(S.stations, S.manage);
   // Written down already: a station whose speech model is here (another machine's comes as text).
   const ready = S.stations.filter((s) => s.transcribe && !!s.asr_model && s.kind !== "remote" && s.available && !s.disabled).length;
   const [needs, setNeeds] = useState<Need[] | null>(null);

@@ -59,6 +59,20 @@ def detects_languages(entry: ModelEntry, path: Path | None) -> bool:
     return entry.capability == "asr" and path is not None and can_detect(entry, path)
 
 
+def may_detect(entry: ModelEntry) -> bool:
+    """Whether a speech model not downloaded yet will tell languages apart once it is: a Whisper
+    run by mlx-audio that knows more than one language (on disk, ``can_detect`` then asks the
+    model itself). What the page offers a station in language ``auto`` to download."""
+    return (entry.capability == "asr" and entry.backend == "mlx-audio"
+            and "whisper" in entry.id.lower() and len(entry.languages) > 1)  # fmt: skip
+
+
+def tells_languages(entry: ModelEntry, path: Path | None) -> bool:
+    """Whether a speech model tells languages apart: as the model on disk says once downloaded
+    (``detects_languages``), as ``may_detect`` expects before."""
+    return detects_languages(entry, path) if path is not None else may_detect(entry)
+
+
 def _advice(registry: ModelRegistry) -> str:
     """What to do about a chosen model that can't serve language ``auto``: choose an installed
     one that tells languages apart, or, with none installed, fetch one (``NEEDS``)."""

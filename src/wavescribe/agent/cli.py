@@ -13,12 +13,22 @@ from typing import Any
 
 from wavescribe.agent import DEFAULT_URL, TOKEN_ENV
 from wavescribe.home import given_path
+from wavescribe.invocation import typed
 
 
 def _client(args: argparse.Namespace) -> Any:
     from wavescribe.agent.client import Client
 
-    return Client(args.url, args.token or os.environ.get(TOKEN_ENV) or None)
+    return Client(_url(args), args.token or os.environ.get(TOKEN_ENV) or None)
+
+
+def _url(args: argparse.Namespace) -> str:
+    """``--url``, else the serve running in this home's address (``home_cli.own_url``)."""
+    if args.url is None:
+        from wavescribe.agent.home_cli import own_url
+
+        args.url = own_url()
+    return str(args.url)
 
 
 def server_url(text: str) -> str:
@@ -62,6 +72,8 @@ def cmd_follow(args: argparse.Namespace) -> int:
     from wavescribe.agent.client import ResumeFile, follow
 
     query = {"events": "alert"} if args.alerts_only else {}
+    if args.rds:
+        query["events"] = f"{query.get('events') or 'utterance,alert'},rds"
     for key in ("stations", "langs", "since"):
         if getattr(args, key) is not None:
             query[key] = str(getattr(args, key))
@@ -83,9 +95,15 @@ def cmd_follow(args: argparse.Namespace) -> int:
         return 0
 
 
+NO_DIGEST_LANGUAGE = (
+    "no language has been chosen for this Wavescribe yet, so give the one to write it in: "
+    "--language fr, for example (Settings > Languages on the page chooses one)"
+)
+
+
 def cmd_digest(args: argparse.Namespace) -> int:
     from wavescribe.agent.client import Refused, Unreachable
-    from wavescribe.agent.mcp import Tools
+    from wavescribe.agent.shapes import digested
     from wavescribe.digest.cli import body, render
     from wavescribe.events import to_json
 
@@ -93,8 +111,10 @@ def cmd_digest(args: argparse.Namespace) -> int:
     try:
         out = client.digest(body(args))
         dated = args.until is not None  # a window that ended earlier: its day, not "today"
-        shown = to_json(Tools(client).digested(out)) if args.json else render(out, dated=dated)
+        shown = to_json(digested(client, out)) if args.json else render(out, dated=dated)
     except (Unreachable, Refused) as e:
+        if isinstance(e, Refused) and "language is needed" in e.message:
+            e = NO_DIGEST_LANGUAGE  # the server's words name its field; this names the option
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1
     print(shown)
@@ -107,6 +127,8 @@ def cmd_digest(args: argparse.Namespace) -> int:
 
 def cmd_mcp(args: argparse.Namespace) -> int:
     from wavescribe.agent.mcp import run
+    from wavescribe.api_cli import TOKEN_ENV as TOKEN_FILE_ENV
+    from wavescribe.api_cli import Failed, read_token
 
     # The protocol owns stdout. Anything else that prints, here or in a library, goes to
     # stderr, which MCP clients keep as the server's log.
@@ -114,9 +136,19 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     logging.basicConfig(
         stream=sys.stderr, level=logging.WARNING, format="wavescribe mcp: %(message)s"
     )
-    control = "on" if args.allow_control else "off"
-    print(f"wavescribe mcp: tools for {args.url}; control {control}", file=sys.stderr)
-    return run(_client(args), sys.stdin.buffer, protocol, allow_control=args.allow_control)
+    try:
+        token = read_token(args.token_file)
+    except Failed as e:
+        print(f"wavescribe mcp: {e}", file=sys.stderr)
+        return e.code
+    if token is None:
+        print("wavescribe mcp: no token: make one on the Wavescribe machine with "
+              f"`{typed('token make --scope read --out FILE')}` (control to run the stations), "
+              f"then give --token-file FILE or ${TOKEN_FILE_ENV}", file=sys.stderr)  # fmt: skip
+        return 5
+    tags = [t for t in (args.tags or "").split(",") if t]
+    print(f"wavescribe mcp: tools for {_url(args)}", file=sys.stderr)
+    return run(_url(args), token, sys.stdin.buffer, protocol, tags=tags)
 
 
 def add_parser(sub: Any) -> None:
@@ -124,8 +156,8 @@ def add_parser(sub: Any) -> None:
         p.add_argument(
             "--url",
             type=server_url,
-            default=DEFAULT_URL,
-            help=f"the running `wavescribe serve` (default: {DEFAULT_URL}, this machine's)",
+            help="the running `wavescribe serve` (default: the one running in this home, at the "
+            f"address its page has; else {DEFAULT_URL}, this machine's default)",
         )
         p.add_argument(
             "--token",
@@ -146,6 +178,9 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--stations", metavar="IDS", help="only these stations, comma-separated")
     p.add_argument("--langs", metavar="LANGS", help="only these translations, comma-separated")
     p.add_argument("--alerts-only", action="store_true", help="alerts, no utterances")
+    p.add_argument("--rds", action="store_true",
+                   help="also each change in what the FM stations send about themselves (RDS: "
+                   "name, traffic announcement, radiotext), as type rds")  # fmt: skip
     p.add_argument(
         "--since-id",
         type=since_id,
@@ -203,7 +238,8 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--language",
         metavar="LANG",
-        help="write it in this language, as BCP-47 (default: the stations' translations)",
+        help="write it in this language, as BCP-47 (default: the language chosen for this "
+        "Wavescribe; needed while none is)",
     )
     p.add_argument(
         "--now",
@@ -224,16 +260,21 @@ def add_parser(sub: Any) -> None:
         "mcp",
         help="tools for an AI agent: an MCP server on stdin and stdout (experimental)",
         description="A Model Context Protocol server over stdio for an AI agent, in front of "
-        "a running Wavescribe on this machine; experimental. Its tools read stations, what "
-        "was said, search, alerts, what band watches caught (catches) and status, wait for "
-        "the next alert, ask the local model, and have it sum up what was said (digest) or "
-        "what a station is on about (now). See docs/AGENT_TOOLS.md.",
+        "a running Wavescribe's API (/api/v1); experimental. Its tools are the API's "
+        "operations the token may use: the common ones as tools of their own, and every "
+        "other through list_operations and call_operation. The token decides what the agent "
+        "may do. See docs/AGENT_TOOLS.md.",
     )
-    server(p)
     p.add_argument(
-        "--allow-control",
-        action="store_true",
-        help="also offer tools that start and stop stations and add an internet station, and "
-        "let digest and now read their answer aloud on the Wavescribe machine (speak)",
+        "--url",
+        type=server_url,
+        help="the running `wavescribe serve` (default: the one running in this home, at the "
+        f"address its page has; else {DEFAULT_URL}, this machine's default)",
     )
+    p.add_argument("--token-file", metavar="FILE",
+                   help="the file holding the API token (default: $WAVESCRIBE_TOKEN_FILE); "
+                   "`token make --out FILE` writes one")  # fmt: skip
+    p.add_argument("--tags", metavar="TAGS",
+                   help="also offer these groups of operations as tools of their own, "
+                   "comma-separated (e.g. radio,alerts), or all")  # fmt: skip
     p.set_defaults(func=cmd_mcp)

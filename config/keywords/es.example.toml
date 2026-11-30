@@ -1,0 +1,31 @@
+# Keyword pack for Spanish (es), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: plurals match), "=" matches
+# only as written, terms in CAPITALS match exactly, and a phrase matches word by word.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "es"
+
+[topics]
+power = ["apagón", "corte de luz", "corte eléctrico", "sin luz", "sin electricidad", "suministro eléctrico"]
+water = ["hervir el agua", "no apta para el consumo", "no es apta para el consumo", "no potable", "no es potable", "corte de agua", "sin agua", "falta de agua", "agua contaminada"]
+water_weak = ["=agua", "=aguas", "suministro", "=grifo"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["estado de alarma", "estado de emergencia", "estado de excepción", "orden de evacuación", "aviso rojo", "alerta roja", "=confinamiento"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["Protección Civil", "emergencias", "evacuación", "evacuar", "desalojo", "desalojados"]
+# "temporal" is also "temporary"; "tornado" is also "turned" (se ha tornado).
+hazards = ["incendio", "terremoto", "sismo", "inundación", "riada", "tormenta", "huracán", "deslizamiento de tierra", "DANA"]
+hazards_weak = ["aviso naranja", "aviso amarillo", "alerta naranja", "rachas de viento", "lluvias intensas", "lluvias torrenciales", "fuerte oleaje"]
+comms = ["red móvil", "sin cobertura", "sin señal", "sin internet", "caída de la red", "sin comunicaciones"]
+# Bare "ataque" is mostly football.
+conflict_weak = ["guerra", "bombardeo", "ataque aéreo"]
+infrastructure_attack = ["ciberataque", "ataque informático", "sabotaje", "cables submarinos"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Mira would match "mira" ("look").
+local = ["Villa Ejemplo", "Valle del Ejemplo"]

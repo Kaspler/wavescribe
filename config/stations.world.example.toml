@@ -5,13 +5,13 @@
 #   uv run wavescribe serve --config config/stations.world.example.toml
 #   uv run wavescribe listen bbc-ws dlf --config config/stations.world.example.toml
 #
-# Every station sets its own `language`, so one file holds them all. English stations translate
-# to nothing: a target in the station's own language is skipped, and if no running station needs
-# a translation the translator isn't even loaded.
+# Every station sets its own `language`, so one file holds them all. A station already in the
+# language to read in translates to nothing: a target in its own language is skipped, and if no
+# running station needs a translation the translator isn't even loaded.
 #
 # Bandwidth. The bitrate in each comment is the audio rate measured from the stream; HLS adds
 # ~10% for its container. Low-bitrate variants (HE-AAC at 32-64 kbps) were picked wherever the
-# broadcaster offers one; HE-AAC at 48 kbps is still fine for speech recognition. All 18 at once
+# broadcaster offers one; HE-AAC at 48 kbps is still fine for speech recognition. All 17 at once
 # need ~1.7 Mbit/s. A ~500 kbit/s link (a satellite dish on a low-data plan, for example) carries
 # about 6-8 of the light ones (<= 64 kbps), or 2-3 of the 128+ kbps ones, with room to spare.
 # HLS stations point at one variant playlist, not the master: with a master playlist ffmpeg
@@ -24,13 +24,18 @@
 # as usual.
 #
 # Stream URLs are the broadcasters' own endpoints (or their official CDN), each verified on
-# 2026-11-21 by pulling 10 s with ffmpeg and transcribing a minute of each. Broadcasters move and
-# geo-restrict streams without notice: re-check with ffprobe if one fails. Each stream comes with
-# its broadcaster's terms of use, which can limit where and how it may be played: check them.
+# 2026-11-21 by pulling 10 s with ffmpeg and transcribing a minute of each, and checked again on
+# 2026-11-29 from Europe: every one answered with audio, and its certificate was valid for an
+# ffmpeg that checks it. Broadcasters move and geo-restrict streams without notice: re-check
+# with ffprobe if one fails. Each stream comes with its broadcaster's terms of use, which can
+# limit where and how it may be played: check them.
 
+# The languages to read them in: left out here, so the stations follow the languages chosen for
+# this Wavescribe (Settings > Languages and models), or are kept in their own words while none is
+# chosen. `wavescribe stations add --list world --translate fr` gives them one as they're added.
 [defaults]
-translate_to = ["en"]          # continuous; skipped for stations already in English
-alert_languages = ["en"]
+# translate_to = ["fr"]          # continuous; skipped for stations already in that language
+# alert_languages = ["fr"]
 priority = 3
 
 # -- English -------------------------------------------------------------------------------------
@@ -70,13 +75,6 @@ language = "en-AU"
 priority = 2                   # HE-AACv2 ~32 kbps audio (playlist says 82 kbps with overhead)
 # Variant of https://streaming.abc-cdn.net.au/audio/hls/newsradio.m3u8; use that if this one moves.
 stream_hls = "https://mediaserviceslive.akamaized.net/hls/live/2109425/newsradio/v0-222.m3u8"
-
-[[station]]
-id = "cbc1"
-name = "CBC Radio One (Montréal)"
-language = "en-CA"
-priority = 3                   # AAC-LC 48 kbps
-stream_hls = "https://cbcradiolive.akamaized.net/hls/live/2041030/ES_R1EMT/adaptive_48/chunklist_ao.m3u8"
 
 [[station]]
 id = "npr"

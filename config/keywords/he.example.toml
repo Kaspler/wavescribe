@@ -1,0 +1,34 @@
+# Keyword pack for Hebrew (he), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# vowel points don't matter, "=" matches only as written, and a phrase matches word by word.
+# Hebrew words are not stemmed (there is no stemmer for it here), so a term matches only as
+# written: a word with a prefix letter attached (ו, ה, ב, ל, מ, ש, כ) is another word, and the
+# common prefixed forms are listed where the news uses them.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "he"
+
+[topics]
+power = ["הפסקת חשמל", "הפסקות חשמל", "ללא חשמל", "בלי חשמל"]
+water = ["להרתיח", "הרתחת מים", "אינם ראויים לשתייה", "לא ראויים לשתייה", "הפסקת מים", "הפסקות מים", "ללא מים"]
+water_weak = ["מים", "המים", "אספקת המים"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["מצב חירום", "מצב מיוחד בעורף", "צו פינוי"]
+# Named in everyday news: it matters near home. "פינוי" alone is also urban renewal.
+civil_protection_weak = ["פיקוד העורף", "מפונים"]
+# "סופה" (storm) is also "its end", so it isn't listed.
+hazards = ["שריפה", "שרפה", "רעידת אדמה", "רעידות אדמה", "הצפה", "הצפות", "שיטפון", "שיטפונות"]
+hazards_weak = ["רוחות חזקות", "סכנת שיטפונות", "ים סוער"]
+comms = ["רשת הסלולר", "אין קליטה"]
+# Written without vowel points, "הפצצה" (bombing) is also "the bomb", said of any surprise.
+conflict_weak = ["מלחמה", "המלחמה", "תקיפה אווירית", "תקיפות אוויריות"]
+# "חבלה" is also bodily harm, so it isn't listed for sabotage.
+infrastructure_attack = ["מתקפת סייבר", "מתקפות סייבר", "כבלים תת-ימיים"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words, and list a place with the prefixes the news puts on it ("ב", "מ").
+local = ["כפר דוגמה", "בכפר דוגמה", "עמק הדוגמה"]

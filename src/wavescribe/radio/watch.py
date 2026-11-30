@@ -23,6 +23,7 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ, NARROW_MARGIN_HZ, OFF_CENTRE_HZ
 from wavescribe.dsp.activity import THRESHOLD_DB
 from wavescribe.invocation import typed
+from wavescribe.radio import kinds
 from wavescribe.radio.bandplan import (
     AUTO,
     EDGE_HZ,
@@ -196,9 +197,9 @@ def _about_the_middle(
 
 
 def other_kinds(watch: Watch, region: str, width: float) -> str:
-    """Where a window is another kind of radio than its band, in words ("157.45-160.6 MHz is
-    Business and public-service radio (VHF), private radio"); "" when it is one kind all
-    through."""
+    """Where a window is another kind of radio than its band, in words ("157.45-160.6 MHz,
+    Business and public-service radio (VHF), counts as Private radio"); "" when it is one kind
+    all through."""
     band = _asked(watch, region)
     own_class = band.privacy if band is not None else None
     runs: list[tuple[int, int, str, list[str]]] = []  # first Hz, last Hz, class, band names
@@ -218,7 +219,7 @@ def other_kinds(watch: Watch, region: str, width: float) -> str:
         # A channel of the band itself counts as the other kind when its edges reach that.
         names = [n for n in names if band is None or n != band.name] or names
         span = mhz_text(lo / 1e6) if lo == hi else f"{mhz_text(lo / 1e6)}-{mhz_text(hi / 1e6)}"
-        said.append(f"{span} MHz is {' and '.join(names)}, {cls} radio")
+        said.append(f"{span} MHz, {' and '.join(names)}, counts as {kinds.label(cls)}")
     return "; ".join(said)
 
 
@@ -403,7 +404,10 @@ def overload_report(
             "message": overloaded(receiver, also=also)}  # fmt: skip
 
 
-def overloaded(receiver: str, where: str = "in Settings → Receivers", also: str = "") -> str:
+GAIN_WHERE = "in Radio → My setup, under the receiver's Details"  # where the page sets the gain
+
+
+def overloaded(receiver: str, where: str = GAIN_WHERE, also: str = "") -> str:
     """What a watch says when a transmitter close by overloads its receiver: ``receiver`` as
     the sentence names it ("Receiver A"), ``where`` its gain is set, and ``also`` a sentence
     said before what to do (``off_channels``)."""

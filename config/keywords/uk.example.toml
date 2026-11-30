@@ -1,0 +1,31 @@
+# Keyword pack for Ukrainian (uk), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, "=" matches only as written, terms in CAPITALS match exactly,
+# and a phrase matches word by word. Ukrainian words are not stemmed (there is no stemmer for
+# it here), so a term matches only the form written: the forms the news uses most are listed.
+# A word with an apostrophe is listed twice, with ' and with ʼ, since transcripts write either.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "uk"
+
+[topics]
+power = ["знеструмлення", "відключення світла", "відключення електроенергії", "графік відключень", "графіки відключень", "аварійні відключення", "без світла", "без електроенергії", "блекаут"]
+water = ["без води", "відключення води", "немає води", "непридатна для пиття", "перебої з водопостачанням"]
+water_weak = ["вода", "води", "воду", "водопостачання"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["надзвичайний стан", "надзвичайного стану", "режим надзвичайної ситуації", "примусова евакуація", "примусову евакуацію", "пункт незламності", "пункти незламності"]
+# Named in everyday news (and in public-service announcements): it matters near home.
+civil_protection_weak = ["надзвичайна ситуація", "надзвичайної ситуації", "ДСНС", "рятувальники", "евакуація", "евакуації", "евакуацію"]
+hazards = ["пожежа", "пожежі", "пожежу", "землетрус", "повінь", "повені", "паводок", "підтоплення", "ураган", "буревій", "смерч"]
+hazards_weak = ["штормове попередження", "сильний вітер", "сильного вітру", "сильні дощі", "зливи", "ожеледиця", "негода"]
+comms = ["без зв'язку", "без звʼязку", "мобільний зв'язок", "мобільний звʼязок", "мобільного зв'язку", "мобільного звʼязку", "без інтернету"]
+conflict_weak = ["війна", "війни", "обстріл", "обстріли", "обстрілу", "авіаудар", "ракетний удар", "ракетна атака"]
+infrastructure_attack = ["кібератака", "кібератаки", "кібератаку", "хакерська атака", "диверсія", "диверсії", "підводні кабелі"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: list each place in the forms the news uses ("у Прикладівці").
+local = ["Прикладівка", "Прикладівці", "Прикладівку"]

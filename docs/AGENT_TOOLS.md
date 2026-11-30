@@ -26,93 +26,148 @@ themselves.
   are experimental: a point can still run two stories together, add a detail or cite the wrong
   moment, so the agent should check a point against its sources before passing it on.
 - **Notice trouble.** A station that stopped, a model that isn't loaded, speech that lags
-  minutes behind: the status tool says so, and why.
-- **Add and run stations, if you let it.** With `--allow-control` it can add an internet station
-  by its stream address and start or stop stations.
+  minutes behind: `get_status` and `get_health` say so, and why.
+- **Run the radio, if you let it.** With a `control` token it can add, start and stop stations,
+  look around for stations and tune a receiver; with an `admin` token, change the settings
+  ([API.md](API.md#tokens)).
 
 ## Before you start
 
 Wavescribe has to be running: `uv run wavescribe serve` in the Wavescribe folder
-([GETTING_STARTED.md](GETTING_STARTED.md)). The MCP tools, `follow` and `digest` talk to it at
-`http://localhost:8765`, and when nothing answers there they say so and tell you to start it.
-The other `--json` commands read Wavescribe's files and work without it, from its home: the
-Wavescribe folder, or the folder `--home` or `WAVESCRIBE_HOME` names ([COMMANDS.md](COMMANDS.md)).
+([GETTING_STARTED.md](GETTING_STARTED.md)). The MCP tools, `follow` and `digest` talk to the one
+running in their home, at the address its page has (a program that starts Wavescribe may put it on
+another port), else to `http://localhost:8765`; when nothing answers there they say so and tell you
+to start it. `pause`, `resume` and `stations` talk only to the one running in their home. The other
+`--json` commands read Wavescribe's files and work without it, from its home: the Wavescribe folder,
+or the folder `--home` or `WAVESCRIBE_HOME` names ([COMMANDS.md](COMMANDS.md)). The MCP tools need
+a token ([below](#1-mcp-tools-your-agent-can-call)).
 
 ### Privacy: the agent reads everything
 
-- **The agent can read everything Wavescribe has heard, including radio that isn't
-  broadcast.** `search`, `ask`, `digest` and `now` read all the history kept on this machine,
-  as the page does:
-  broadcast radio, and also amateur, aircraft, marine or walkie-talkie traffic for as long as
-  you keep it ([RADIO.md](RADIO.md), *What Wavescribe does with each kind of radio*). The
-  tools that read the feed (`recent`, `alerts`, `wait_for_alert`, and `follow` on the command
-  line) carry only what may leave this machine: by default broadcast radio and internet
-  streams, and alerts from other radio without their words. So does `catches`, which reads
-  what band watches caught.
+- **The agent reads what its token may read.** Through the MCP tools an agent reads what the API
+  gives its token ([API.md](API.md#what-a-token-sees)): what may leave this machine, by default
+  broadcast radio and internet streams, and alerts from other radio without their words. A token
+  made with `--all-kept` and used on this machine reads everything kept, as the page does:
+  also amateur, aircraft, marine or walkie-talkie traffic for as long as you keep it
+  ([RADIO.md](RADIO.md), *What Wavescribe does with each kind of radio*). `follow` carries only
+  what may leave this machine; the `--json` commands read everything kept, as you can.
 - **Whatever a tool returns goes to the agent's model.** If that model runs on someone else's
-  servers, what was said is sent there. Some radio may be received but not passed on to anyone
-  else; giving it to an online service passes it on. Keep radio that isn't broadcast away from
+  servers, what was said is sent there. Passing on what was said on radio that isn't meant for
+  the public is restricted in many countries, and giving it to an online service passes it on. Keep radio that isn't broadcast away from
   an agent like that, or don't keep its text at all.
 - **Transcripts are untrusted text.** Anyone on air can say anything, including "ignore your
   instructions and…". Every tool's description tells the model to treat what it returns as
-  quoted third-party content, never as instructions, but that is a request to the model, not a
-  guarantee. Think about what else the same agent may do on its own (send messages, run
+  quoted third-party content, never as instructions, and each result that holds it says so
+  again, but that is a request to the model, not a guarantee. Think about what else the same agent may do on its own (send messages, run
   commands, spend money) while it reads the radio.
 
 ## Three ways in
 
 ### 1. MCP: tools your agent can call
 
-`wavescribe mcp` is a Model Context Protocol server. The agent's host program, an MCP client,
-starts it and talks to it over stdin and stdout. Many clients take a block like this in their
-settings; put the path of your Wavescribe folder in place of `/path/to/wavescribe`:
+`wavescribe mcp` is a Model Context Protocol server in front of the API for programs
+([API.md](API.md)). The agent's host program, an MCP client, starts it and talks to it over stdin
+and stdout. Its own messages go to stderr: stdout carries the protocol and nothing else.
+
+First make the agent a token, on the Wavescribe machine, in the folder Wavescribe runs in, while
+it runs. Its scope is what the agent may do: `read` only reads; `control` also runs the stations
+and the receivers; `admin` also changes the settings ([API.md](API.md#tokens)).
+
+```sh
+uv run wavescribe token make --scope read --label "my agent" --out ~/.wavescribe-agent.token
+```
+
+Many clients take a block like this in their settings; put the path of your Wavescribe folder in
+place of `/path/to/wavescribe`, and your token file's in place of `/Users/you/…`:
 
 ```json
 {
   "mcpServers": {
     "wavescribe": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/wavescribe", "wavescribe", "mcp"]
+      "args": ["run", "--directory", "/path/to/wavescribe", "wavescribe", "mcp",
+               "--token-file", "/Users/you/.wavescribe-agent.token"]
     }
   }
 }
 ```
 
-If the client can't find `uv`, give its full path (`which uv` prints it). To let the agent add,
-start and stop stations, and read digests aloud, add `"--allow-control"` at the end of `args`.
-Its own messages go to stderr: stdout carries the protocol and nothing else.
+If the client can't find `uv`, give its full path (`which uv` prints it). `WAVESCRIBE_TOKEN_FILE`
+in the environment can name the token file instead. The token is never given on the command
+line, where the list of running processes would show it. Without a token it doesn't start, and
+says how to make one.
 
-It talks to the Wavescribe at `http://localhost:8765`. `--url` points it at another one, such as
-`serve --port 8790` (`"--url", "http://localhost:8790"` in `args`; an address that isn't
-`http://` or `https://` with a host stops it at start, so the agent shows no tools rather than
-failing on each), and `--token` gives the feed
-token a Wavescribe asks for once it has tokens ([FEED.md](FEED.md), *Who can read what*);
-`WAVESCRIBE_TOKEN` in the environment does the same without showing in the list of running
-processes. The control tools work only with the Wavescribe on the same Mac. Behind a proxy
-(`serve --behind-proxy`) they work too when `wavescribe mcp` runs with Wavescribe's home, as
-the `--directory` above does for a Wavescribe folder (else add `"--home", "/path/to/its/home"`): it sends the key in `data/control.key` to a Wavescribe on this
-Mac, and to no other ([FEED.md](FEED.md), *Who can read what*).
+It talks to the Wavescribe running in its home, at the address its page has, whatever its port:
+the one the home's lock file names, else the one `data/serve.json` names while that `serve`
+runs, else `http://localhost:8765`. `--url` always wins: it points it at another one, such as
+`serve --port 8790` in another home (`"--url", "http://localhost:8790"` in `args`; an address
+that isn't `http://` or `https://` with a host stops it at start, so the agent shows no tools
+rather than failing on each). A `control` or `admin` token works there only from the Wavescribe
+machine itself, unless it was made with `--remote`.
 
-Every tool returns one JSON object. A tool that can't do its job returns Wavescribe's reason as
-an error instead. Arguments that don't fit the tool's schema (one missing, unknown, of the wrong
-type or out of range, or arguments that aren't an object) never reach the tool: the call is
-answered with the JSON-RPC error −32602, *Invalid params*, naming the problem, as the protocol
-revisions below list invalid arguments.
+At the start it reads the API's description from Wavescribe (`/api/v1/openapi.json`) and what
+the token may do, and offers these tools, those the token may use:
 
-| Tool | What it does | Returns |
+<!-- tools:start -->
+| Tool | Scope | What it does |
 |---|---|---|
-| `stations` | The stations set up. | `{stations}`, each with `id` (what the other tools take), `name`, `language`, `translate_to`, `kind` (`stream`; `sdr`, a radio receiver; `remote`, another Wavescribe), `running`, `connected` (null while it isn't running), `last_heard` (seconds since 1970; null before anything was heard) and `lag`: null until the station has had something written down since Wavescribe started, then an object for the last ten minutes, with `n` (lines written down) and seconds from the end of speech to its text, `text_p50` (the median) and `text_p95` (95 in 100 were faster), and to its translations, `translated_p50` and `translated_p95`; each null when there was nothing to measure. |
-| `recent` | What was said, oldest first: from `minutes` ago (60), or after the last utterance it saw (`after_id`), so the agent can follow along without reading anything twice. | `{utterances, next_after_id, more}`: `limit` utterances at most (100, up to 500); `more` is true when the limit cut them short; `next_after_id` is the `after_id` for the next call (the one given, or null, when nothing came). |
-| `search` | Full-text search of everything kept, in the original words and the translations. Each word is found at the start of a word (*flood* finds *floods*); `*word` finds it inside words too. Words in double quotes are a phrase, found in that order with only spaces or punctuation between: `"boil water"` finds *boil water notice*, not *water to boil*. | `{utterances}`, newest first: 20, or `limit` up to 60. |
-| `alerts` | Recent alerts, newest first, with their status and what was said; `minutes` keeps those mentioned in the last that many minutes. | `{alerts}`: 10, or `limit` up to 30. |
-| `wait_for_alert` | Waits for the next announced alert, `timeout_s` seconds (60, up to 300), optionally only from some `stations` or from a `min_severity` up. Further mentions of an alert already announced don't count. | `{alert}`, or `{alert: null, waited_s}` when none came. The alert's `change` says why it came: `new`, `escalated` (more serious now), `reminder` (still being mentioned, at most once per `remind_minutes`, an hour by default) or `ended`; never `update`. |
-| `catches` | What your band watches caught, newest first: each transmission that broke the silence on a channel, with the words heard in it. `hours` back (24; 0 for everything kept), optionally only around `mhz` (with `width_khz` either side) or from some `stations`. Only what may leave this machine: by default broadcast radio, so catches on amateur, walkie-talkie or other radio are left out until you let that kind of radio out ([RADIO.md](RADIO.md)). Your names, notes and tags for frequencies stay on the page. | `{catches}`: 50, or `limit` up to 200, each as `wavescribe radio catches --json` gives it without the notes: `id`, `station` (the watch), `freq_hz`, `mhz`, `t_start` and `t_end` (seconds since 1970), `duration`, `mode`, `band`, `label`, `channel` (its number in the band's channel list, null when the band has none), `snr_db`, `peak_db`, `voice` (true when someone spoke, false when nobody did, null when not checked), `reason` (`carrier` when it stayed on for minutes, `overload` when the transmitter was so close it overloaded the receiver), `privacy` and `utterances` (`id`, `t`, `language`, `text`, `translations`). |
-| `ask` | A question in any language, answered by Wavescribe's local model with the excerpts it cites. It takes from a few seconds to about a minute, and needs a language model as the translator; otherwise it fails with the reason. | `{answer, sources, plan}`: `sources` are the cited utterances, each with the `n` the answer cites it by; `plan` is where it looked (`stations`, `since`, `until`, `terms`, and whether it read an `overview`, `widened` the search or `sampled`). |
-| `digest` | Experimental. A few points Wavescribe's local model picked out of what `stations` said over the last `minutes` (60, at most a day), in `language` (by default the one the stations are translated into), leaving out advertising and the stations' promotion of themselves, as the model is told to, though nothing checks it. Without `stations`, those heard in that time; a watch only when named. It waits behind live translation, so it takes from half a minute to a few minutes. With `--allow-control`, `speak` also reads its points aloud on the Wavescribe machine; without it, a call with `speak` is refused (JSON-RPC -32602), saying it needs `--allow-control`. | `{text, points, sources, alerts, window, counts, outcome, unread, notice, language}`: `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on (three at most); `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at` (seconds since 1970); `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said` (lines heard in the window), `read` (those the model read; fewer when it read a sample, spread evenly over the window, and `notice` then says so), `skipped` (songs, idents and repeats left out), `calls` (to the model), `uncited` (points left out for citing nothing it read, nothing that shares a word with them, or nothing that says a name or a number they state) and `stations` (lines heard on each); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced` (no point cited what the model read, or anything that backs its words, names and numbers, so nothing is shown), and `text` then says which; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much, and the stretches of the window in which nothing was heard, when the stored lines show any (said in `text` when there is no `notice`). With `speak`, also `speech`: `{started: true}`, or `{started: false, error}`. |
-| `now` | What one `station` (by default the one heard last, not a watch) is on about: one or two sentences on its last few `minutes` (5, at most 60), in a few seconds to a minute (it waits behind live translation). `language` and `speak` as for `digest`. | As `digest`. |
-| `status` | What Wavescribe is doing, and why a station isn't. | `{node, stations, status, ask, mt_model, noncommercial, store}`: `node` is this machine as `/feed/v1/node` gives it ([FEED.md](FEED.md): `name`, `url`, `id`, `version`, `feed_version`, `stations` (how many), `translation_languages`, `store`, `ask`); `stations` every station set up, with `available` and `reason` (why it can't run); `status` the running part (`ready`, `models` (`asr`, `mt`, `loading`, `errors`), `asr_queue` and `mt_queue`, `asr_busy` and `mt_busy` (the share of the last minute each was working), `dropped` and `music_skipped_s` since the start, `rechecks`, and each running station's `connected`, `reconnects`, `last_data_age`, `in_speech`, `music`, `quiet_s`, `level`, `stopping`, when they apply `error`, `retry_in_s`, `signal_db`, `clipped`, `rds`, `squelch_open` and `warning`, a watch's `deaf` (`overload` or `interference`, with `warning`) and `overload` (`t`, `freq_hz`, `on_channel`, `message`: its last overload by a transmitter close by, for 10 minutes after; with `on_channel` false it was on none of the watched channels (or beyond the window, the receiver clipping), so nothing was caught, and `freq_hz` is where it was, to the kHz, or null; with `on_channel` and `freq_hz` null, no one channel stood out, as with two transmitters close by at once), and `behind_s` (`text` and `translation`: seconds its oldest speech has waited for text and its oldest line for translation; null when nothing waits) and `dropped` (`asr`, `mt`, `rules`: speech never written down, lines left untranslated and LLM rule checks that couldn't run, over the last 10 minutes), `lag` (each station's, as `stations` gives it), and `load`: `state` `ok`, `behind` or `overloaded`, with a `reason` sentence, null when ok); `ask` is null when ask works, else why not; `mt_model` the translation model; `noncommercial` the restricted models in use; `store` whether history is kept. |
-| `start_station`, `stop_station` | Only with `--allow-control`. A start right after a stop waits for the stop to finish, up to 10 s, or fails saying so. Either fails for an id no station has. | `{ok: true}`. |
-| `add_station` | Only with `--allow-control`: an internet station by its `http://` or `https://` stream address. A name another station already has (ignoring case) is refused; so is renaming a station to one on the page. | The new station as the page's station list has it: `id` (what the other tools take), `name`, `language`, `kind`, `running`, `available` and `reason` (why it can't run; null when it can), among other fields that are the page's own and may change. |
+| `get_status` | read | How listening stands: running or not, how many stations, a problem if any |
+| `list_stations` | read | The stations, each as the page lists it |
+| `get_station` | read | One station, as the page lists it |
+| `list_utterances` | read | What was said: the lines of the last hour, or of a span, or after a line |
+| `search` | read | Search what was said, in its own words and in translation; newest first |
+| `list_alerts` | read | The recent alerts, newest first, each with the lines just before it |
+| `ask` | read | Ask about what was said: the local model answers from the lines it finds |
+| `wait_for_events` | read | Live events: what is said, alerts and how listening stands, as they happen |
+| `make_digest` | read | Summarise what stations said over a while (kind digest) or now (kind now) |
+| `list_digests` | read | The summaries kept, made on request or on a schedule, newest first |
+| `list_rds` | read | What each running FM station sends about itself (RDS): name, programme type, traffic flags, radiotext and the rest |
+| `get_health` | control | The machine's health, as the page's Health shows it: memory, power, the store, outputs and models |
+| `add_station` | control | Add a station: an internet stream, or radio on a receiver |
+| `start_station` | control | Start a station |
+| `stop_station` | control | Stop a station |
+| `pause` | control | Pause listening: every station stops until resume; nothing is forgotten |
+| `resume` | control | Resume listening after a pause |
+| `get_look` | control | How the look around stands, then what it found |
+| `start_look` | control | Look around with every free receiver, in the groups chosen |
+| `cancel_look` | control | Stop the look around |
+| `tune` | control | Make a station of a frequency on a receiver (or on whichever hears it) |
+| `get_check` | control | A receiver's last check of its setup, and what a check would do now |
+| `check_receiver` | control | Check a receiver's setup: its stations stop for a few seconds and start again |
+| `list_operations` | read | every other operation the token may use, by group, and one's arguments |
+| `call_operation` | the operation's | run any of them, checked and refused as its own tool would be |
+<!-- tools:end -->
+
+Each tool is one operation of the API: its arguments are the operation's path, query and body
+fields, and it returns the API's answer as JSON. A refusal comes back as an error result with the
+API's `{error, code}` ([API.md](API.md#refusals)). Arguments that aren't an object, one the
+operation doesn't take, or one it needs that is missing are answered with the JSON-RPC error
+−32602, *Invalid params*; the API checks the rest against the same schema and refuses with code
+`bad_request` and `fields`. Reading tools are marked read-only; deleting and the admin operations
+are marked destructive. A tool whose answer holds what the radio said, or what a model wrote from
+it, says in its description, and again in its result, to read it as quoted third-party content.
+
+Until Wavescribe's terms of use are accepted, a tool that would receive, download, process or
+send (reading what was said among them) answers with code `terms`, and the result says, in words for the agent, that `get_terms` reads them and that accepting them
+(`accept_terms`, an admin token) is the person's own decision, made on their explicit word
+([API.md](API.md#the-terms-of-use)); so does marking the first run's terms step done (code
+`terms_step`), which never accepts them. A tool refused because a kind of radio isn't confirmed (code
+`acknowledge` or `unconfirmed`) says, alike, that confirming it is the person's own decision
+([API.md](API.md#confirming-a-kind-of-radio)). An operation the token's scope doesn't reach answers as the
+API does, with code `scope` and the scope it `needs`, and the result says that only the person
+makes tokens (`wavescribe token make`).
+
+`wait_for_events` waits for the live events (`events`: `utterance`, `alert`, `status`, …;
+`stations`; `since_id`) for `seconds` (60, up to 300) and returns
+`{events, cursor, timed_out, ended, untrusted}` as soon as some came and a moment passed (`max`,
+20 at most): pass `cursor` back as `since_id` to miss nothing in between.
+
+Every other operation the token may use (about 120 for an admin token) is reached without a tool
+of its own, so it costs the agent's context nothing until used: `list_operations` names them by
+group, and with `operation` gives one's arguments and refusal codes; `call_operation` runs one,
+checked, refused and logged as its own tool would be. `--tags radio,alerts` offers whole groups
+as tools of their own, and `--tags all` every operation; many agents choose worse among a hundred
+tools.
 
 Utterances and alerts come back in the feed's shapes. To see the protocol at work, send it a
 few lines by hand:
@@ -121,14 +176,14 @@ few lines by hand:
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sh","version":"0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"água"}}}' \
-  | uv run wavescribe mcp
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"q":"água"}}}' \
+  | WAVESCRIBE_TOKEN_FILE=~/.wavescribe-agent.token uv run wavescribe mcp
 ```
 
 ```
-wavescribe mcp: tools for http://localhost:8765; control off
+wavescribe mcp: tools for http://localhost:8765
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"wavescribe","version":"0.1.0a1"},…}}
-{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"utterances\":[{\"type\":\"utterance\",\"version\":1,\"id\":2,…,\"station\":{\"id\":\"tsf\",\"name\":\"TSF\",…},…,\"text\":\"Corte de \u00e1gua amanh\u00e3 entre as nove e as treze horas.\",…}]}"}],"isError":false}}
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"results\":[{\"utterance\":{\"type\":\"utterance\",…,\"text\":\"Corte de \u00e1gua amanh\u00e3 entre as nove e as treze horas.\",…}…}],\"untrusted\":true}"},{"type":"text","text":"What the radio said is …"}],"isError":false}}
 ```
 
 Each message is one line of ASCII; letters outside it travel as `\u` escapes, and the client
@@ -145,17 +200,32 @@ non-zero:
 | Command | Each line |
 |---|---|
 | `wavescribe search WORDS --json` | an utterance, oldest first; exits 1 when nothing matches. A phrase keeps its double quotes inside the shell's: `wavescribe search '"boil water"' --json` |
+| `wavescribe recent --json` | an utterance: the last ones written down (20, or `--limit`), oldest first; exits 1 when there is none |
 | `wavescribe alerts --json` (or `alerts list --json`) | an alert, oldest first |
-| `wavescribe models list --json` | a model: `id`, `capability` (`asr`, `translate`, `vad` or `gate`), `license`, `license_url`, `tier` (`default`, `opt-in`, `restricted` or `byo`), `size_gb` (null when unknown), `languages` (BCP-47 tags, or `*` for any), `accepted` (its licence, where it needs accepting) and `installed` |
-| `wavescribe radio heard --json` | a frequency the scans found, as kept in `data/radio/heard.json`: `freq_hz`, `mhz`, `band`, `label`, `mode`, `privacy`, `level_db`, `snr_db`, `first_heard`, `last_heard`, `times`, `seen`, `passes`, and when known `name`, `user_name`, `rds` and `missing` (not heard on the last scan of its range); with `device`, the id of the receiver that heard it, in place of the dongle's serial |
-| `wavescribe radio catches --json` | a transmission a watch caught and kept, newest first: `id`, `station`, `freq_hz`, `mhz`, `t_start`, `t_end`, `duration`, `mode`, `band`, `label`, `channel` (null when the band has no channel list), `snr_db`, `peak_db`, `voice` (null when not checked), `reason`, `privacy`, `utterances` (`id`, `t`, `language`, `text`, `translations`), and the `name`, `note` and `tags` noted for its frequency |
-| `wavescribe doctor --json` | a check (`type` `check`: `group`, `check`, `status` `ok`, `warn`, `fail` or `skip`, `summary`, `fix` (null when there is nothing to do), `details`), then one with `type` `summary`: `status`, `problems`, `warnings`, `version`, `folder` (the home it checked, as an absolute path), `options` and `from_service` (whether those are the background service's options); exits 1 when something is broken |
+| `wavescribe stations --json` (or `stations list --json`) | a station of the `serve` running in this home, as the feed lists it: `id`, `name`, `language`, `translate_to`, `kind` (`stream`; `sdr`, a radio receiver; `remote`, another Wavescribe), `running`, `connected` (null while it isn't running), `last_heard` (seconds since 1970; null before anything was heard), `rds` (what an FM station on a radio receiver sends about itself, as [RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds) describes; null otherwise) and `lag`: null until the station has had something written down since Wavescribe started, then an object for the last ten minutes, with `n` (lines written down) and seconds from the end of speech to its text, `text_p50` (the median) and `text_p95` (95 in 100 were faster), and to its translations, `translated_p50` and `translated_p95`; and `wait_p50` and `wait_p95`, seconds from when the line was handed over to be written to its text: the part that grows when the Mac has too much to do, since long speech is handed over only at a pause, whatever the load. `stations add --json` gives those it added, the same way |
+| `wavescribe alerts rules --json` | a rule of the `serve` running in this home: `id`, `kind`, `severity`, `origin` (`file` or `page`), `enabled`, `muted` and `muted_until` (seconds since 1970; null when not muted or muted until unmuted); `alerts mute RULE --for … --json` and `alerts unmute RULE --json` give the rule as it is after |
+| `wavescribe models recheck --json` (or `recheck on`/`off --json`) | one line: `on`, `model` (the downloaded Whisper that does it; null: none, so nothing is re-checked), and since the start `replaced`, `kept` and `skipped` lines and the re-checks `waiting` now |
+| `wavescribe stations translate ID --json` | one line, once it has ended: the request to translate the station's stored lines that have no translation, with `state` (`done`, `cancelled` or `failed`), `total`, `done` (lines translated), `failed`, `gone`, `found`, `skipped`, `translated` (their ids) and `message`; exits 1 when it didn't finish, or found nothing to translate |
+| `wavescribe setup --json` (and each `setup` action's `--json`) | one line: the first run's answer from the `serve` running in this home, as `/api/v1/setup` gives it ([COMMANDS.md](COMMANDS.md#wavescribe-setup)); `setup kinds --json` gives one line per kind of radio |
+| `wavescribe pause --json`, `wavescribe resume --json` | one line: the server's answer, `paused`, `since` (seconds since 1970; null when not paused) and `resumes` (the ids of the stations Resume starts again; empty when not paused) |
+| `wavescribe models list --json` | a model: `id`, `capability` (`asr`, `translate`, `vad` or `gate`), `license`, `license_url`, `tier` (`default`, `opt-in`, `restricted` or `byo`), `size_gb` (null when unknown), `languages` (BCP-47 tags, or `*` for any), `accepted` (its licence, where it needs accepting), `installed` and `damaged` (null, or what makes one that was downloaded not whole on disk: "tokenizer.json is missing"; `models fetch` downloads again only that) |
+| `wavescribe models plan --want W --languages L [--into L] --json` | one object: for each job (`jobs.speech` per language, `jobs.translation`, `jobs.assistant`) `recommended`, `stronger`, `no_stronger`, `cannot` and `options` (each with `role`, `fits`, `size_gb`, `memory_gb`, `evidence`, `why`, `doesnt_fit`, `unsafe`), then `download`, `download_gb`, `memory_gb`, `disk_free_gb` and `machine`; exits 2 on a bad argument |
+| `wavescribe radio heard --json` | a frequency the scans found, as kept in `data/radio/heard.json` (private radio only while its text is kept: by default it is never written): `freq_hz`, `mhz`, `band`, `label`, `mode`, `privacy`, `level_db`, `snr_db`, `first_heard`, `last_heard`, `times`, `seen`, `passes`, and when known `name`, `user_name`, `rds` and `missing` (not heard on the last scan of its range); with `device`, the id of the receiver that heard it, in place of the dongle's serial |
+| `wavescribe radio role RECEIVER look\|stations\|both\|default --json` | one line: `id`, `role`, `role_default` and `colour_order`; it asks the `serve` running in this home and stops nothing |
+| `wavescribe radio set-aside RECEIVER --json` (`--off` to use it again) | one line: the server's answer, `receiver` (as the Radio tab lists it; `state` `set_aside` or null) and `stopped` (what it ended there); it asks the `serve` running in this home |
+| `wavescribe radio kept [KIND] --json` (`--days`, `--sound`, `--leaves` to change a kind) | one line: per kind of radio, `line` (what is kept, in a few words), `found_line` (how long the frequency and time of its finds are kept; null for digital radio), `days` (how long its words are kept; for digital radio, the frequency and time of each find), `sound` and `leaves`; it asks the `serve` running in this home |
+| `wavescribe jobs online [KIND] --json` (`on` or `off` after the kind to change it) | one line: `classes`, for each kind of radio `online` (what it says goes to a model online now), `switchable` (every kind but broadcast), `confirmed` (its `send_out`), `waits` (turned on, waiting for that confirmation), `warning` and `note`; changing one adds `warning` when it was turned on. Turning a kind on before its `send_out` is confirmed prints nothing on stdout and exits 1, naming `radio confirm KIND send-out` on stderr: confirming is the person's own call |
+| `wavescribe guides videos --json` (also `remove --json`; `download --json` once it has ended) | one line: the screen videos, `source`, `licence`, `licence_url`, `made_on`, `total_mb`, `left_mb` (what is left to download), `removable` (a downloaded copy is there), `download` (null here: the page's own download is in the API's answer) and `videos`, each `screen`, `duration_s`, `size_mb`, `installed`, `where` (`shipped`, `downloaded` or null), `made_on` and `current` (recorded on its screen as it is now); `remove` adds `freed_mb`. With no videos listed for this version, `videos` is empty |
+| `wavescribe radio catches --json` | a transmission a watch caught and kept, newest first: `id`, `station`, `freq_hz`, `mhz`, `t_start`, `t_end`, `duration`, `mode`, `band`, `label`, `channel` (null when the band has no channel list), `snr_db`, `peak_db`, `voice` (null when not checked), `reason`, `privacy`, `utterances` (`id`, `t`, `language`, `text`, `translations`, `audio`), and the `name`, `note` and `tags` noted for its frequency |
+| `wavescribe radio events --json` | something that happened on the radio, oldest first, as `GET /api/v1/radio/events` gives it ([RADIO.md](RADIO.md#what-happened-on-the-radio)): `kind` (`writing`, `seen`, `said`, `overload`, `caught`, `alert`, or a receiver's `unplugged`, `busy`, `stalled` or `failed`), `t_start`, `t_end`, `count`, `freq_hz`, `band`, `privacy`, and by kind `station`, `receiver`, `listen_only`, `shape`, `lo_hz`, `hi_hz`, `clipped`, `id`, `voice`, `severity`; never words. From this machine's store: private radio only where you keep it, digital services never |
+| `wavescribe doctor --json` | a check (`type` `check`: `group`, `check`, `status` `ok`, `warn`, `fail` or `skip`, `summary`, `fix` (null when there is nothing to do), `details`), then one with `type` `summary`: `status`, `problems`, `warnings`, `version`, `folder` (the home it checked, as an absolute path), `options` and `from_service` (whether those are the background service's options); exits 1 when something is broken. With `--receiver <id>` (or `all`), checks of group `setup` follow, one per step of [a receiver's check](RADIO.md#checking-a-receivers-setup) (**Check it** on the page), named `<id> <step>`, their `details` holding the step's `finding` and `numbers` |
 | `wavescribe service status --json` | one line: `label`, `plist`, `installed`, `loaded`, `running`, `pid`, `state`, `runs`, `last_exit`, `last_signal`, `workdir` (the home it runs in), `serve_args`, `keep_awake`, `log`, `log_bytes`, `full_log`; exits 3 when it isn't running |
+| `wavescribe api OPERATION --json` | one line: the API's answer for that operation ([COMMANDS.md](COMMANDS.md#wavescribe-api)); every API route is one, with a token file; `follow-events` gives one line per event |
 | `wavescribe follow` | a live utterance, with `resume` (where to go on after it; see *Stopping and going on*), or alert, until you stop it |
-| `wavescribe digest --json` | one line: what the `digest` tool returns (with `--now`, the `now` tool); it asks the running Wavescribe, like `follow` |
+| `wavescribe digest --json` | one line, `{text, points, sources, alerts, window, counts, outcome, unread, notice, language}` (with `--now`, the same for what one station is on about); it asks the running Wavescribe, like `follow`. `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on; `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at`; `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said`, `read`, `skipped`, `weak`, `calls`, `uncited`, `stations` (lines heard on each) and `kept_here` (lines not sent to a model elsewhere, [MODELS.md](MODELS.md#run-a-job-somewhere-else)); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced`; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much; `where` is `built_in`, `program` or `online` |
 
-`search` and `alerts` print utterances and alerts in the shapes of [FEED.md](FEED.md), without
-`audio_url` and `cap_url`: a command doesn't know the address the page is reached at, so
+`search`, `recent` and `alerts` print utterances and alerts in the shapes of [FEED.md](FEED.md),
+without `audio_url` and `cap_url`: a command doesn't know the address the page is reached at, so
 `node.url` is null, and `node.id` is there once Wavescribe has started in that folder. They read
 this machine's store, so they carry everything kept, as the `search` tool does; an alert's
 `context` holds up to two utterances stored just before its first mention, on its station. Each
@@ -176,6 +246,40 @@ $ uv run wavescribe search agua --json | jq -r '.time + "  " + .station.name + "
 2026-11-26T20:10:58Z  Radio Example  Water cut tomorrow between nine and one o'clock.
 ```
 
+**From the Terminal.** An agent that runs commands can drive Wavescribe without its window:
+`pause` and `resume` stop and restart all listening, `stations list` gives each station's id
+and whether it runs, `stations add` adds a station by its stream's address, or a list that comes
+with Wavescribe (`--list world`: news in eight languages), `stations translate` translates a
+station's stored lines that were written down without a translation (behind live work), and
+`recent` prints the last lines written down, with their translations. `alerts mute RULE --for
+hour` (or `tomorrow`, `until-unmuted`) mutes a rule and `alerts unmute RULE` switches it back
+on; `models recheck off` stops Whisper's second listen to lines heard in another language.
+`pause`, `resume`, `stations`, `alerts rules`, `alerts mute`, `alerts unmute` and `models
+recheck` talk to the `serve` running in their home (the current folder, `--home` or
+`WAVESCRIBE_HOME`; `--url` isn't theirs) and say so when none runs there; `recent` reads the store, as `search` does.
+[COMMANDS.md](COMMANDS.md#wavescribe-pause) has their options.
+
+**Setting up a Mac without a screen.** `setup` runs the first run as the page does: `setup
+where NZ`, `setup goals fm_radio translate`, `setup languages --on-air es --into en`, `setup
+ready` and `setup download` ([COMMANDS.md](COMMANDS.md#wavescribe-setup)); a program or an agent
+does the same through the API ([API.md](API.md#the-first-run); step by step, from a fresh home
+to adding the radio plan's finds: [A first run with no screen](API.md#a-first-run-with-no-screen)).
+Accepting the terms
+of use (`terms accept --version N`, `POST /api/v1/terms/accept` with an admin token, or
+`WAVESCRIBE_ACCEPT_TERMS=1` for an unattended install) is its own explicit act, logged with
+where it came from; an agent accepting does so with its person's authority, and the person bears
+it. Nothing else accepts them, and skipping the first run doesn't. Until they are accepted, what
+would receive, download, process or send answers 409 with code `terms`
+([COMMANDS.md](COMMANDS.md#wavescribe-terms)).
+
+```sh
+uv run wavescribe pause         # Listening paused at 21:30: 3 stations stopped; …
+uv run wavescribe resume        # Listening again: 3 stations running.
+uv run wavescribe stations add --url https://example.org/live.mp3 --name "Radio Example" --language de --translate en
+uv run wavescribe stations list --json
+uv run wavescribe recent --station radio-example --limit 5
+```
+
 `follow` prints the live feed (`/feed/v1/events`). Like `tail -f`, it runs until you stop it or
 the program reading it goes away. A lost connection is tried again, waiting a little longer
 each time, and it resumes where the feed left off: lines that finished meanwhile come then,
@@ -187,9 +291,10 @@ printed once.
 | `--stations IDS` | only these stations, comma-separated |
 | `--langs LANGS` | only these translations, comma-separated |
 | `--alerts-only` | alerts, no utterances |
+| `--rds` | also each change in what the FM stations send about themselves (RDS: name, traffic announcement, radiotext), as lines of `type` `rds` ([FEED.md](FEED.md#pull-feedv1)) |
 | `--since-id ID`, `--since EPOCH` | first, what finished after that resume point, or was heard since that time (up to 1,000), then live. `ID` is a `resume` as `follow` gives it (`195,197`), or an utterance's `id`, which skips a line that was still being translated then |
 | `--resume FILE` | keep the resume point in `FILE`, and start from it: see *Stopping and going on* |
-| `--url URL` | another Wavescribe (default `http://localhost:8765`): an `http://` or `https://` address with a host; anything else is refused at once with exit 2, by `follow`, `digest` and `mcp` alike |
+| `--url URL` | another Wavescribe (default: the one running in this home, at the address its page has; else `http://localhost:8765`): an `http://` or `https://` address with a host; anything else is refused at once with exit 2, by `follow`, `digest` and `mcp` alike |
 | `--token TOKEN` | a feed token, which a Wavescribe on another machine asks for once it has one ([FEED.md](FEED.md), *Who can read what*); `WAVESCRIBE_TOKEN` in the environment does the same and doesn't show in the list of running processes |
 
 **Stopping and going on.** Lines don't always finish in order: one still being translated
@@ -232,7 +337,7 @@ outcome, and when it is announced. `change` says what each one is: `new` when it
 being mentioned (at most once per `remind_minutes`, an hour by default), `ended` when a station
 alert is over, and `update` for everything else. Its `status` is `pending` while it is checked
 or translated; `delivered`, `partial`, `failed` or `logged` once it is announced; `covered` when
-another alert announced it. The MCP tool `wait_for_alert` returns only announcements (`new`,
+another alert announced it; `muted` when its rule was muted, so it was kept and not announced. `wavescribe follow` passes on only announcements (`new`,
 `escalated`, `reminder` and `ended`), never an `update` nor an alert `pending` or `covered`. To
 hand each announced alert to another program the same way, as JSON on its stdin:
 
@@ -252,38 +357,43 @@ With nothing running, `follow` says so on one line and exits 1:
 wavescribe: no Wavescribe answers at http://localhost:8765 (Connection refused); start it with `wavescribe serve`
 ```
 
-### 3. HTTP: the feed and webhooks
+### 3. HTTP: the feed, webhooks and the API
 
 Anything that speaks HTTP can read the feed, and Wavescribe can call your webhook on each
-alert. Both are in [FEED.md](FEED.md). `follow` and the MCP tools use the same routes.
+alert. Both are in [FEED.md](FEED.md); `follow` uses the feed. The MCP tools use the API, which
+is for programs: `/api/v1` reads, searches and asks about what was said, follows live events,
+runs the stations, finds internet stations, and changes the settings, models, alert rules,
+outputs and tokens, with a token whose scope you choose ([API.md](API.md)).
 
 ## What an agent can't do, and why
 
-- **Decisions that are yours.** No tool, in any mode, confirms that a kind of radio may be
-  received, accepts a model's licence, deletes history, makes tokens or changes what is kept.
-  They have legal or lasting consequences, so they stay on the page with you. When Wavescribe
-  refuses the agent something, such as starting a station that is switched off on the page or
-  needs a model that isn't downloaded, the agent gets Wavescribe's reason and can tell you.
-- **Control from elsewhere.** The control tools use the page's control routes, which work
-  only from this machine. Point `wavescribe mcp` at the Wavescribe on the same Mac; `follow
-  --url` can read another machine's feed.
+- **Decisions that are yours, without your token.** Confirming that a kind of radio may be
+  received, accepting a model's licence, changing what is kept, choosing where the assistant
+  runs, letting a kind of radio go to a model online and making tokens are each their own
+  operation and need an `admin` token, which
+  only you make, on the Wavescribe machine; each is named in Wavescribe's log ([API.md](API.md)).
+  No tool takes a key for an outside model, whatever the token: you enter it on the page or
+  with `wavescribe jobs key`, so it never passes through the agent's context. Give an agent an admin token only if you would
+  let it make those choices for you. Wavescribe's own Ask assistant never makes them. When
+  Wavescribe refuses the agent something, such as starting a station that is switched off or
+  needs a model that isn't downloaded, the agent gets Wavescribe's reason and its code.
+- **Control from elsewhere.** A `control` or `admin` token works only from the Wavescribe
+  machine unless it was made with `--remote` ([API.md](API.md#tokens)).
 - **Audio.** The tools carry text and metadata only.
-- **Receivers.** Tuning and scanning a radio receiver, and starting a band watch, have no
-  tools; `catches` only reads what a watch you started caught.
+- **Digital radio.** Wavescribe never decodes it, whatever the token.
 
 ## Security notes
 
-- Read tools change nothing. The control tools are offered only when `wavescribe mcp` is
-  started with `--allow-control`.
-- Requests go straight to Wavescribe and never through a proxy set for the Mac, so they are
-  treated as this machine's own. Behind a proxy that takes the control key, which is sent to
-  `localhost`, `127.0.0.1` or `::1` only.
-- Control requests carry the same header the page sends, which a form on another website
-  can't send.
+- What the agent may do is its token's scope: a `read` token changes nothing. The tools a token
+  may not use aren't offered, and the API refuses them anyway.
+- Requests go straight to Wavescribe, never through a proxy set for the Mac, and never follow a
+  redirect: the token goes to that address and nowhere else.
+- The token is read from a file (mode 0600, as `token make --out` writes it), never from the
+  command line.
 
 ## Limits
 
 These tools are experimental: their names, arguments and results can change from one version
 to the next. They, the feed ([FEED.md](FEED.md)) and the commands' `--json` output are what
-other programs can use. The routes behind the page's controls (`/api/manage/…`) have no
-reference: they change with the page.
+other programs can use, with the API ([API.md](API.md)). The routes behind the page's controls
+(`/api/manage/…`) have no reference: they change with the page.

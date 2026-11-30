@@ -146,6 +146,20 @@ def memory_from_vm_stat(pages: Mapping[str, int], total_bytes: int) -> dict[str,
     }
 
 
+def available_bytes() -> int | None:
+    """Memory macOS can hand out now without compressing or swapping (``memory_from_vm_stat``),
+    in bytes; None where it can't be read (another system, ``vm_stat`` missing)."""
+    if not IS_MAC:
+        return None
+    try:
+        total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError):
+        return None
+    text = run_command(["vm_stat"])
+    gb = memory_from_vm_stat(parse_vm_stat(text), total).get("available_gb") if text else None
+    return None if gb is None else int(gb * GB)
+
+
 def parse_sysctl(text: str) -> dict[str, str]:
     """``sysctl name ...`` output as {name: value}."""
     return dict(
@@ -424,6 +438,53 @@ def _libsystem() -> _LibSystem | None:
     except (OSError, AttributeError):
         log.warning("libSystem calls unavailable; CPU and process figures will be missing")
         return None
+
+
+# -- Wavescribe's own memory ----------------------------------------------------------------------
+
+
+def process_memory(process: Mapping[str, Any]) -> dict[str, Any]:
+    """Wavescribe's own memory for Health, in GB rounded to 0.1, from a snapshot's ``process``
+    section and MLX's counters (``mlxmem.counters``, which never imports MLX).
+
+    ``footprint_gb`` is macOS's ``phys_footprint``, what Activity Monitor's Memory column shows
+    (Metal buffers included, which resident size leaves out); None elsewhere.
+    ``peak_footprint_gb`` is its highest since the start (``lifetime_max_phys_footprint``), or
+    elsewhere the highest resident size (``ru_maxrss``). ``mlx_active_gb``, ``mlx_cache_gb`` and
+    ``mlx_peak_gb`` are None while MLX isn't in use. ``budget_gb`` is this machine's budget for
+    Wavescribe as Settings → Languages counts it (``_budget_gb``), and ``over_budget`` whether the
+    footprint is above it (None while either is unknown).
+    """
+    from wavescribe import mlxmem
+
+    def gb(mb: Any) -> float | None:
+        return round(mb / 1024, 1) if isinstance(mb, int | float) else None
+
+    peak = process.get("peak_footprint_mb")
+    mlx = mlxmem.counters() or {}
+    footprint = gb(process.get("footprint_mb"))
+    budget = _budget_gb()
+    return {
+        "footprint_gb": footprint,
+        "peak_footprint_gb": gb(peak if peak is not None else process.get("peak_rss_mb")),
+        "mlx_active_gb": mlx.get("active"),
+        "mlx_cache_gb": mlx.get("cache"),
+        "mlx_peak_gb": mlx.get("peak"),
+        "budget_gb": budget,
+        "over_budget": None if footprint is None or budget is None else footprint > budget,
+    }
+
+
+def _budget_gb() -> float | None:
+    """``catalog.models.machine().budget_gb`` (``WAVESCRIBE_MEMORY_GB`` included), rounded to
+    0.1. On a Mac the machine is read through MLX (the GPU's working-set limit), so it is asked
+    only once MLX is in use: reporting never imports MLX, and before a model loads there is
+    little to compare."""
+    if IS_MAC and sys.modules.get("mlx.core") is None:
+        return None
+    from wavescribe.catalog import models as catalog
+
+    return round(catalog.machine().budget_gb, 1)
 
 
 # -- the monitor ----------------------------------------------------------------------------------

@@ -1,8 +1,10 @@
 // Questions answered from what the stations said, with the excerpts the answer cites.
+import { TERMS_WAIT, isTermsRefusal } from "../terms/words";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
 import { fetchRead } from "../lib/auth";
 import { sameLang, shownLang } from "../lib/lang";
+import { type Answered, type Placed, answeredBy, leftOutLine } from "../lib/jobs";
 import { S } from "../lib/live";
 import { P } from "../lib/prefs";
 import { go } from "../lib/router";
@@ -11,6 +13,7 @@ import { hm, whenLabel } from "../lib/time";
 import type { Station } from "../lib/types";
 import { Icon } from "../components/Icon";
 import { Button, cx } from "../components/ui";
+import { LlmOfferView, useLlmOffer } from "./LlmOffer";
 import { goToLine } from "../lib/view";
 import { T } from "./strings";
 
@@ -33,15 +36,23 @@ interface Plan {
   sampled?: boolean;
   overview?: boolean;
   widened?: boolean;
+  /** Lines heard through hiss among what it found, left out. */
+  weak?: number;
 }
 interface Turn {
   q: string;
   plan: Plan | null;
+  /** While the built-in model loads, before the plan: the server's sentence (`waiting`). */
+  waiting?: string | null;
   sources: Source[];
   text: string;
   done: boolean;
   error: string | null;
-  meta: { model: string; total_ms: number } | null;
+  meta: ({ model: string; total_ms: number; where?: string; left_out?: string[] } & Placed) | null;
+  /** Where its model ran, said when it was answered (lib/jobs.ts): null for the built-in model as
+   * set. `left`: the stations it didn't read because their radio doesn't go online, by name. */
+  by?: Answered | null;
+  left?: string | null;
 }
 
 // This tab's conversation survives a reload, not a new tab.
@@ -67,10 +78,17 @@ export function sendQuestion(q: string) {
   CHAT.push(turn);
   emit("ask");
   const handle = (name: string, data: Record<string, unknown>) => {
-    if (name === "plan") turn.plan = data as unknown as Plan;
+    if (name !== "waiting") turn.waiting = null;
+    if (name === "waiting") turn.waiting = typeof data.says === "string" && data.says.trim() ? data.says : null;
+    else if (name === "plan") turn.plan = data as unknown as Plan;
     else if (name === "sources") turn.sources = data.sources as Source[];
     else if (name === "text") turn.text += data.text as string;
-    else if (name === "done") { turn.meta = data as Turn["meta"]; turn.done = true; save(); }
+    else if (name === "done") {
+      turn.meta = data as unknown as Turn["meta"];
+      turn.by = turn.meta ? answeredBy(turn.meta, S.status?.jobs?.assistant) : null;
+      turn.left = leftOutLine((turn.meta?.left_out || []).map((id) => S.byId[id]?.name || id));
+      turn.done = true; save();
+    }
     else if (name === "error") { turn.error = data.error as string; turn.done = true; save(); }
     emit("ask");
   };
@@ -84,7 +102,8 @@ export function sendQuestion(q: string) {
       // 403: this Wavescribe lets only its own machine ask (asking runs its model).
       if (r.status === 403) return handle("error", { error: T.askOffHere });
       if (!r.ok || !r.body) {
-        handle("error", { error: (await r.json().catch(() => ({}))).error || r.statusText });
+        const d = await r.json().catch(() => ({}));
+        handle("error", { error: isTermsRefusal(r.status, d) ? TERMS_WAIT : d.error || r.statusText });
         return;
       }
       const reader = r.body.getReader();
@@ -115,7 +134,9 @@ export function sendQuestion(q: string) {
 
 /** Why Ask is unavailable, in the reader's terms: on another device, mostly because the owner
  * keeps asking to the Wavescribe machine (it runs that machine's model). */
-const askOff = (why: string) => (!S.manage && S.askCode === "remote_off" ? T.askOffHere : `Ask isn't available: ${why}`);
+const askOff = (why: string, offered = false) => (!S.manage && S.askCode === "remote_off" ? T.askOffHere
+  : S.askCode === "no_llm" ? `${T.askNoModel}${S.manage && !offered ? ": download it under Settings → Languages" : ""}`
+  : `Ask isn't available: ${why}`);
 
 function examples(): string[] {
   const names = S.stations.filter((s) => S.live[s.id]).map((s) => s.name);
@@ -132,6 +153,7 @@ export function Ask() {
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
+  const offer = useLlmOffer(S.manage && S.askCode === "no_llm");
   const stick = useRef(true);
   useLayoutEffect(() => {
     const l = list.current;
@@ -181,11 +203,12 @@ export function Ask() {
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(draft); }}>
         <textarea ref={input} rows={1} value={draft} disabled={!!S.ask} enterKeyHint="send"
-                  placeholder={S.ask ? askOff(S.ask) : CHAT.length ? "Ask a follow-up…" : "Ask about what was said…"}
+                  placeholder={S.ask ? askOff(S.ask, !!offer) : CHAT.length ? "Ask a follow-up…" : "Ask about what was said…"}
                   aria-label="Your question" onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }} />
         <Button type="submit" variant="primary" icon="ask" disabled={!draft.trim() || !!S.ask}>Ask</Button>
       </form>
+      {offer && <LlmOfferView o={offer} what="questions" className="ask-llm" />}
     </section>
   );
 }
@@ -199,7 +222,8 @@ function planLabel(plan: Plan): string {
   const what = plan.sampled ? `nothing matched ${terms}, so a sample of everything said`
     : plan.overview ? "a sample of everything said" : terms;
   const wide = plan.widened ? " · nothing in the time asked about, so the last 24 h" : "";
-  return `Looked in ${where} · ${when} · ${what}${wide}`;
+  const weak = plan.weak ? ` · ${T.weakLeftOut(plan.weak)}` : "";
+  return `Looked in ${where} · ${when} · ${what}${wide}${weak}`;
 }
 
 function TurnView({ t }: { t: Turn }) {
@@ -215,12 +239,14 @@ function TurnView({ t }: { t: Turn }) {
   return (
     <article className="turn">
       <p className="turn-q" dir="auto">{t.q}</p>
-      <p className="turn-plan">{t.plan ? planLabel(t.plan) : t.done ? "" : "Working out where to look…"}</p>
+      <p className="turn-plan">{t.plan ? planLabel(t.plan) : t.done ? "" : t.waiting || "Working out where to look…"}</p>
       <div className="turn-a" dir="auto" aria-live="polite" aria-busy={!t.done}>
         {t.error ? <p className="turn-err"><Icon name="warn" /> {t.error}</p>
           : t.text ? <Answer text={t.text} onCite={cite} />
           : t.plan && !t.done ? <p className="turn-reading">{S.manage ? T.thinkingHere : T.thinking}</p> : null}
       </div>
+      {t.done && !t.error && t.by && <p className="turn-where"><Icon name={t.by.icon} size={14} /><span>{t.by.text} <span className="mono">{t.by.model}</span></span></p>}
+      {t.done && !t.error && t.left && <p className="turn-left" dir="auto">{t.left}</p>}
       {t.sources.length > 0 && (
         <details className="turn-srcs" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>{t.sources.length} excerpt{t.sources.length > 1 ? "s" : ""} it read</summary>

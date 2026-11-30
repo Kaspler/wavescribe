@@ -42,7 +42,7 @@ class Llm:
 
 
 def at_once(llm) -> suggest.Submit:
-    def submit(run) -> bool:
+    def submit(run, **_) -> bool:
         run(llm)
         return True
 
@@ -135,7 +135,7 @@ def test_a_full_queue_and_a_request_out_of_time_say_so_and_ask_no_further() -> N
     llm = Llm(REPLIES)
     turns = iter([True, False])
 
-    def one_then_full(run) -> bool:
+    def one_then_full(run, **_) -> bool:
         ok = next(turns)
         if ok:
             run(llm)
@@ -151,7 +151,7 @@ def test_a_full_queue_and_a_request_out_of_time_say_so_and_ask_no_further() -> N
     queued: list = []
     llm = Llm(REPLIES)
 
-    def submit(run) -> bool:
+    def submit(run, **_) -> bool:
         if not queued:
             run(llm)
         queued.append(run)
@@ -213,7 +213,11 @@ def fake_app(llm, backend: str = "mlx-lm", accept: bool = True) -> SimpleNamespa
         return accept
 
     mt = (SimpleNamespace(id="some-model", backend=backend), None) if llm else None
-    return SimpleNamespace(pipeline=SimpleNamespace(request_llm=request_llm),
+    # Where the assistant's jobs go (outside/assistant.py): the built-in model here.
+    assistant = SimpleNamespace(
+        request_llm=request_llm, available=lambda: mt is not None and backend == "mlx-lm"
+    )
+    return SimpleNamespace(pipeline=SimpleNamespace(request_llm=request_llm), assistant=assistant,
                            plan=SimpleNamespace(mt=mt))  # fmt: skip
 
 

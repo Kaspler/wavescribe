@@ -7,12 +7,16 @@ import { awaySince, looked } from "../lib/away";
 import { S } from "../lib/live";
 import { go, parse } from "../lib/router";
 import { useTopics } from "../lib/store";
+import { SEVERITIES, type Severity } from "../lib/types";
 import { hm, hms, whenLabel } from "../lib/time";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
-import { Button, Check, ChoiceChips, LinkButton, cx, useDismiss } from "../components/ui";
+import { Button, Check, ChoiceChips, LangPicker, LinkButton, cx, useDismiss } from "../components/ui";
+import { offerLanguages } from "../lib/offer";
 import { SEV_WORD, human } from "./Alerts";
+import { quoteSpans } from "./alertText";
 import { SourceRow } from "./Ask";
+import { LlmOfferView, useLlmOffer } from "./LlmOffer";
 import { langNameEn } from "../lib/lang";
 import { Aloud, readAloud, stopReading } from "./aloud";
 import {
@@ -20,6 +24,8 @@ import {
   shown, sinceClock, untilClock, waitOf, windowProblem,
 } from "./digest";
 import { T } from "./strings";
+import { quoteWords } from "./text";
+import { answeredBy } from "../lib/jobs";
 import {
   type Job, Now, Sm, askNow, askSummary, cancelSummary, dropNow, followedStations, openLine, pickStations, showSummary, speakNext, summaryStations,
 } from "./summaries";
@@ -96,7 +102,11 @@ function offWhat(code: string | null): { text: string; settings: boolean } | nul
 }
 
 function OffWhat({ code }: { code: string | null }) {
+  // On this machine the model is offered where the person is; a server that doesn't name it
+  // (or before the first look) leaves the sentence and the way to Settings as they were.
+  const offer = useLlmOffer(code === "no_llm" && S.manage);
   const what = offWhat(code);
+  if (offer) return <LlmOfferView o={offer} what="summaries" />;
   if (!what) return null;
   return (
     <>
@@ -110,7 +120,8 @@ function OffWhat({ code }: { code: string | null }) {
  * its column is on screen, unless the reader leaves some out here (`one`: the station whose menu
  * it came from, alone). The last summary asked comes first, whatever became of it, as it may
  * have been answered while closed; another waits until one being made is cancelled. */
-export function Chooser({ onDone, one }: { onDone: () => void; one?: string }) {
+/** `titled={false}` where the panel around it already says Summary, so the heading isn't said twice. */
+export function Chooser({ onDone, one, titled = true }: { onDone: () => void; one?: string; titled?: boolean }) {
   useTopics("summary", "state", "status", "prefs");
   const uid = useId();
   const [time, setTime] = useState("");
@@ -142,7 +153,7 @@ export function Chooser({ onDone, one }: { onDone: () => void; one?: string }) {
   const night = lastNight(new Date(), longest);
   return (
     <div className="sum-pick">
-      <h2 className="sum-pick-h" dir="auto">{one ? T.summaryOf(list[0] ?? "") : T.summary}</h2>
+      {titled && <h2 className="sum-pick-h" dir="auto">{one ? T.summaryOf(list[0] ?? "") : T.summary}</h2>}
       <p className="sum-pick-what">{T.summaryWhat}</p>
       {job && (
         <div className="sum-pick-job">
@@ -158,7 +169,7 @@ export function Chooser({ onDone, one }: { onDone: () => void; one?: string }) {
       )}
       {S.digest ? (
         <div className="sum-off">
-          <p className="sum-said">{T.summaryOff(S.digest)}</p>
+          <p className="sum-said">{S.digestCode === "no_llm" ? T.summaryNoModel : T.summaryOff(S.digest)}</p>
           <OffWhat code={S.digestCode} />
         </div>
       ) : !one && !followed.length ? (
@@ -230,16 +241,32 @@ export function Chooser({ onDone, one }: { onDone: () => void; one?: string }) {
 }
 
 /** The answer, beside the columns, or alone on a phone. */
-export function SummaryPanel({ phone }: { phone?: boolean }) {
+export function SummaryPanel({ phone, asked }: { phone?: boolean; asked?: boolean }) {
   useTopics("summary", "state", "prefs");
   const job = Sm.job;
   if (!job) {
-    // A phone opened at #/summary before anything was asked: the choice, as the page.
-    return phone ? (
-      <section className="sum is-phone" aria-label={T.summary}>
-        <div className="sum-body"><Chooser onDone={() => {}} /></div>
+    // Opened at #/summary before anything was asked: the choice, as the page on a phone and
+    // beside the columns elsewhere.
+    if (phone) {
+      return (
+        <section className="sum is-phone" aria-label={T.summary}>
+          <div className="sum-body"><Chooser onDone={() => {}} /></div>
+        </section>
+      );
+    }
+    if (!asked) return null;
+    return (
+      <section className="sum" aria-labelledby="sum-h"
+               onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.stopPropagation(); go("#/"); } }}>
+        <header className="sum-head">
+          <div className="sum-title">
+            <h2 id="sum-h" tabIndex={-1}>{T.summary}</h2>
+            <Button size="sm" variant="ghost" icon="close" aria-label={T.closeSummary} title={T.closeSummary} onClick={() => go("#/")} />
+          </div>
+        </header>
+        <div className="sum-body"><Chooser onDone={() => {}} titled={false} /></div>
       </section>
-    ) : null;
+    );
   }
   const close = () => {
     showSummary(false);
@@ -332,6 +359,7 @@ function Body({ job }: { job: Job }) {
     );
   }
   if (job.state === "cancelled") return <p className="sum-said">{cancelText(job)}</p>;
+  if (job.state === "failed" && job.failure?.code === "no_language") return <AskLanguage job={job} />;
   if (job.state === "failed" && job.failure) return <Failed f={job.failure} again={() => askSummary(job.choice, job.stations, job.followed)} />;
   if (!job.answer) return null;
   return (
@@ -403,6 +431,27 @@ function ReadAloud({ a, compact }: { a: Answer; compact?: boolean }) {
 
 /** The server's sentence as it is (a window too long in the page's words, with how long one may
  * be), then what can be done about it. */
+/** No language is set for the whole Wavescribe and the page's own doesn't apply: the summary asks
+ * which one to write in, where it would be, and is asked for again in it. Nothing is chosen for
+ * the reader; their own languages come first in the list. */
+function AskLanguage({ job }: { job: Job }) {
+  const [lang, setLang] = useState("");
+  const id = useId();
+  const write = () => { if (lang) void askSummary(job.choice, job.stations, job.followed, lang); };
+  return (
+    <form className="sum-ask" onSubmit={(e) => { e.preventDefault(); write(); }}>
+      <label className="sum-said" htmlFor={id}>{T.summaryAskLang}</label>
+      <div className="sum-ask-row">
+        <LangPicker id={id} value={lang} onChange={setLang} options={offerLanguages()} />
+        <Button type="submit" size="sm" variant="primary" disabled={!lang}>{T.summaryWrite}</Button>
+      </div>
+      <p className="sum-cost">
+        {S.manage ? <>{T.summaryLangWhereHere} <a href="#/settings/languages">{T.languagesAndModels}</a>.</> : T.summaryLangWhere}
+      </p>
+    </form>
+  );
+}
+
 function Failed({ f, again }: { f: Failure; again: () => void }) {
   return (
     <div className="sum-failed">
@@ -437,7 +486,8 @@ function Again({ f, again, variant }: { f: Failure; again: () => void; variant: 
 function AnswerView({ a, took }: { a: Answer; took: number | null }) {
   const v = shown(a);
   const uid = useId();
-  const foot = [took != null ? T.took(Math.max(1, Math.round(took / 1000))) : null, a.model].filter(Boolean).join(" · ");
+  const by = answeredBy(a);
+  const foot = [took != null ? T.took(Math.max(1, Math.round(took / 1000))) : null, by ? `${by.text.replace(/^Answered/, "answered")} ${by.model}` : a.model].filter(Boolean).join(" · ");
   return (
     <>
       {v.notice && <p className="sum-notice">{v.notice}</p>}
@@ -555,7 +605,11 @@ function WindowAlerts({ a }: { a: Answer }) {
           const where = (al.names?.length ? al.names : names(al.stations)).join(", ");
           const sev = SEV_WORD[al.severity as keyof typeof SEV_WORD] || al.severity;
           const head = <span className="num">{hm(al.announced_at)} · {sev} · {human(al.rule)} · <span dir="auto">{where}</span></span>;
-          const body = words && <span className="sum-alert-words" dir="auto">{words}</span>;
+          // The quote itself has what matched marked, as in the alerts; a translation doesn't.
+          const quoted = !!al.quote && words === al.quote && SEVERITIES.includes(al.severity as Severity);
+          const body = words && (
+            <span className="sum-alert-words" dir="auto">{quoted ? quoteWords(words, quoteSpans(al), al.severity as Severity) : words}</span>
+          );
           const station = al.stations[0];
           return (
             <li key={al.id}>

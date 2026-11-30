@@ -53,10 +53,11 @@ class Unreachable(Exception):
 class Refused(Exception):
     """The server answered with an error status; ``message`` is its own reason."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, code: str | None = None) -> None:
         super().__init__(f"{message} (HTTP {status})")
         self.status = status
         self.message = message
+        self.code = code  # the server's ``code`` for it, when it gave one
 
 
 class Client:
@@ -104,7 +105,8 @@ class Client:
             raise Refused(e.status, str(e)) from None
         except urllib.error.HTTPError as e:
             moved = httpclient.redirected(e)
-            raise Refused(e.code, str(moved) if moved else _reason(e)) from None
+            reason, code = (str(moved), None) if moved else _reason(e)
+            raise Refused(e.code, reason, code) from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             why = getattr(e, "reason", None) or e
             why = getattr(why, "strerror", None) or str(why) or type(why).__name__
@@ -116,9 +118,20 @@ class Client:
         with self.open("GET", path, query) as resp:
             return json.loads(resp.read())
 
+    def manage(self, path: str) -> Any:
+        """A read of the control centre (``/api/manage``), which needs the page's header on
+        every request, as the page sends it: some of its reads open a receiver."""
+        with self.open("GET", path, control=True) as resp:
+            return json.loads(resp.read())
+
     def post(self, path: str, body: Any) -> Any:
         """A change through the control centre (``/api/manage``), as the page makes it."""
         with self.open("POST", path, body=body, control=True) as resp:
+            return json.loads(resp.read())
+
+    def change(self, method: str, path: str, body: Any = None) -> Any:
+        """A change through the control centre with another verb (DELETE)."""
+        with self.open(method, path, body=body, control=True) as resp:
             return json.loads(resp.read())
 
     def digest(self, body: dict[str, Any]) -> Any:
@@ -143,16 +156,18 @@ class Client:
                 ) from None
 
 
-def _reason(e: urllib.error.HTTPError) -> str:
-    """The server's own words for an error: the ``error`` of its JSON, else its text."""
+def _reason(e: urllib.error.HTTPError) -> tuple[str, str | None]:
+    """The server's own words for an error (the ``error`` of its JSON, else its text) and its
+    ``code``, when it gave one."""
     raw = e.read(4096)
     try:
         data = json.loads(raw)
     except ValueError:
         data = None
     if isinstance(data, dict) and isinstance(data.get("error"), str):
-        return data["error"]
-    return raw.decode("utf-8", errors="replace").strip()[:300] or str(e.reason)
+        code = data.get("code")
+        return data["error"], code if isinstance(code, str) else None
+    return raw.decode("utf-8", errors="replace").strip()[:300] or str(e.reason), None
 
 
 class ResumeFile:
@@ -280,7 +295,7 @@ def follow(
                 try:
                     with resp:
                         for name, data, event_id in sse_events(feed_lines(resp)):
-                            if name not in ("utterance", "alert"):
+                            if name not in ("utterance", "alert", "rds"):
                                 continue
                             try:
                                 ev = json.loads(data)

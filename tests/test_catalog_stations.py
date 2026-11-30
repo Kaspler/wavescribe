@@ -683,3 +683,4 @@ def test_a_web_url_is_probed_and_sampled_with_web_protocols_only(tmp_path: Path)
     runs = args.read_text().splitlines()
     assert len(runs) == 2
     assert all("-protocol_whitelist http,https,tcp,tls,crypto" in r for r in runs)
+    assert not any("-tls_verify" in r or "-ca_file" in r for r in runs)  # would refuse http

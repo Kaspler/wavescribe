@@ -4,8 +4,11 @@ runs, and what a move changes."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
+from wavescribe.radio.bandplan import TUNERS
 from wavescribe.radio.writer import (
     ANY,
     CONFIRM,
@@ -145,7 +148,22 @@ def test_a_channel_another_window_holds_neither_stops_nor_starts() -> None:
     receivers = [rx("a", 92.0, since=0.0), rx("c", 92.6, since=5.0)]
     there = move(KEPT, receivers, "a", 98_000_000, now=10.0)
     assert there.stopped == [] and there.started == ["r"]
-    assert there.assignment["v"] == Written("c")
+    assert there.assignment["v"] == Written("c") and there.handed == [("v", "c"), ("h", "c")]
+
+
+def test_the_receiver_writing_a_channel_keeps_it_while_it_holds_it() -> None:
+    v = [fm("v", 92.4)]
+    both = [rx("a", 92.0, since=0.0), rx("c", 92.6, since=5.0)]
+    assert assign(v, both) == {"v": Written("a")}  # there longest
+    assert assign(v, both, writing={"v": "c"}) == {"v": Written("c")}  # writing it now
+    assert assign(v, both, writing={"v": "z"}) == {"v": Written("a")}  # gone: as if new
+    pinned = [fm("v", 92.4, pin="a")]
+    assert assign(pinned, both, writing={"v": "c"}) == {"v": Written("a")}  # a pin first
+    # A moved receiver that still holds what it writes goes on writing it, though another
+    # holds it too and has been at its place longer.
+    still = move(v, both, "a", 92_200_000, now=10.0, writing={"v": "a"})
+    assert still.assignment == {"v": Written("a")} and still.handed == []
+    assert still.stopped == still.started == []
 
 
 def test_a_pinned_channel_refuses_a_move_unless_forced() -> None:
@@ -162,3 +180,8 @@ def test_a_pinned_channel_refuses_a_move_unless_forced() -> None:
 
 def test_a_move_is_clamped_to_the_tuners_range() -> None:
     assert move(KEPT, PLACES, "a", 10_000_000).to == 24_000_000
+    # Into a gap: the nearer edge of what the tuner reaches.
+    gap = [replace(r, tunes=TUNERS["E4000"].ranges) if r.id == "a" else r for r in PLACES]
+    assert move(KEPT, gap, "a", 1_110_000_000).to == 1_100_000_000
+    assert move(KEPT, gap, "a", 1_240_000_000).to == 1_250_000_000
+    assert move(KEPT, gap, "a", 3_000_000_000).to == 2_200_000_000

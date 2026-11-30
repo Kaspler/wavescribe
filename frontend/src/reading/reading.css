@@ -30,11 +30,11 @@
   height: var(--header-h);
   padding: 0 var(--s5) 0 var(--s6);
   background: var(--body);
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule-step);
 }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; flex: none; }
 .brand h1 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
-/* The three places: Read, Listen and Find. The current one is underlined in ink, like a tab. */
+/* The three places: Read, Radio and Internet. The current one is underlined in ink, like a tab. */
 .hdr-nav { display: flex; align-self: stretch; flex: none; gap: var(--s1); }
 .hdr-nav a {
   display: flex;
@@ -48,10 +48,10 @@
   transition: color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
 }
 .hdr-nav a:hover { color: var(--ink); }
-.hdr-nav a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.hdr-nav a[aria-current="page"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--place-mark); }
 .hdr-nav a:focus-visible { outline-offset: -4px; }
 .hdr-end { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
-.hdr-gear.is-on { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-strong); }
+:is(.hdr-gear, .hdr-help).is-on { background: var(--sel); color: var(--sel-ink); box-shadow: var(--sel-ring); }
 
 .cmd {
   position: relative;
@@ -97,8 +97,22 @@ a.conn-link:hover .conn-label { text-decoration: underline; }
 .conn-reconnecting, .conn-blocked { color: var(--trouble-ink); }
 .conn-blocked .conn-dot { background: var(--lamp-trouble); }
 .conn { position: relative; }
+/* Where the assistant runs, while what it is sent leaves this Mac (Header.tsx, JobMark): a quiet
+   outlined chip before the lamp; paused, it takes the trouble ink like the lamp's words. */
+.job-mark { position: relative; display: inline-flex; flex: none; }
+.job-mark-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 1px solid var(--rule-strong); border-radius: 999px; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-sm); white-space: nowrap; cursor: pointer; }
+.job-mark-btn:hover, .job-mark-btn[aria-expanded="true"] { background: var(--sunken); color: var(--ink); }
+.job-mark-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.job-mark-btn > svg { color: var(--ink-3); }
+.job-mark.is-trouble .job-mark-btn { border-color: color-mix(in oklab, var(--lamp-trouble) 55%, var(--rule-strong)); color: var(--trouble-ink); }
+.job-mark.is-trouble .job-mark-btn > svg { color: var(--lamp-trouble); }
+.job-mark .lamp-pop .btn { justify-self: start; text-decoration: none; }
+/* Only a station's translation gave way: words still come live, so nothing alarmed. */
+.conn-paused { color: var(--ink-2); }
 .conn-behind { color: var(--trouble-ink); }
 .conn-behind .conn-dot { background: var(--lamp-trouble); }
+.conn-problem { color: var(--trouble-ink); }
+.conn-problem .conn-dot { background: var(--lamp-trouble); }
 /* Why it is behind and what helps, on hover and on focus; Health says the same at length. */
 .conn-tip {
   display: none;
@@ -114,28 +128,11 @@ a.conn-link:hover .conn-label { text-decoration: underline; }
 .conn-tip > span + span { margin-top: 6px; }
 .conn:hover .conn-tip, .conn:focus-within .conn-tip { display: block; }
 
-.playing {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 2px 0 10px;
-  margin-right: 4px;
-  border-radius: var(--r-control);
-  background: var(--accent-wash);
-  box-shadow: inset 0 0 0 1px var(--accent-tint);
-  color: var(--ink);
-  font-size: var(--t-sm);
-  font-weight: 600;
-  animation: pop-in var(--med) var(--ease);
-}
-.playing svg { color: var(--accent); }
-.playing-label { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-a.playing-label { color: inherit; text-decoration: none; }
-a.playing-label:hover { text-decoration: underline; }
 
-.alerts-toggle[aria-pressed="true"] { background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); }
+.alerts-toggle[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); box-shadow: var(--sel-ring); }
 .alerts-toggle { width: auto; padding: 0 8px; }
+.hdr-later { display: contents; }
+.hdr-later.is-waiting > * { visibility: hidden; }
 .alerts-toggle .count {
   display: inline-grid;
   place-items: center;
@@ -164,9 +161,9 @@ a.playing-label:hover { text-decoration: underline; }
 .notice span { flex: 1; }
 .notice.is-lost { background: color-mix(in oklab, var(--lamp-trouble) 14%, var(--body)); color: var(--trouble-ink); }
 .notice.is-lost svg { color: var(--trouble-ink); animation: spin 2.4s linear infinite; }
-/* All listening paused: the whole strip in ink, so it can't be missed on any page. */
-.notice.is-paused { background: var(--ink); border-bottom-color: var(--ink); color: var(--ink-inverse); font-weight: 600; }
-.notice.is-paused svg { color: var(--ink-inverse); }
+/* All listening paused: a quiet strip on every page, with Resume in it; the text stays readable. */
+.notice.is-paused { background: var(--body-2); border-bottom-color: var(--rule-step); color: var(--ink); }
+.notice.is-paused svg { color: var(--ink-2); }
 
 /* -- the station rack ----------------------------------------------------------------------- */
 /* Dark in both themes, like a receiver's printed scale: lamps, lettering, and a fine tick scale
@@ -210,7 +207,7 @@ a.playing-label:hover { text-decoration: underline; }
 .rack-head[aria-expanded="true"] .rack-chev { transform: rotate(90deg); }
 .rack-empty { padding: var(--s4) var(--s6); color: var(--band-ink-2); text-wrap: pretty; }
 .rack-empty a, .rack-foot-btn { color: var(--band-ink); }
-/* Below the list, its two ways out: Find stations, and which stations this device shows. */
+/* Below the list, its two ways out: Add a station, and which stations this device shows. */
 .rack-foot { display: grid; gap: 2px; margin-top: auto; padding-top: var(--s3); border-top: 1px solid var(--band-tick); }
 .rack-foot-btn {
   display: flex;
@@ -368,6 +365,11 @@ a.playing-label:hover { text-decoration: underline; }
 .reading-area { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .reading.has-sum { flex-direction: row; }
 .reading-empty { margin: auto; padding: var(--s10); max-width: 44ch; color: var(--ink-3); font-size: var(--t-md); text-align: center; text-wrap: balance; }
+/* The first screen (FirstScreen.tsx): a question and two doors, at a reading measure; the doors'
+   own styles are the shell's (shell/shell.css). */
+.first { flex: 1; min-height: 0; width: 100%; max-width: calc(var(--measure) + 2 * var(--s7)); margin: 0 auto; padding: var(--s10) var(--s7); overflow-y: auto; }
+.first h2 { font-size: var(--t-xl); font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+.first-what { margin-top: var(--s3); color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
 .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); }
 .cols.is-all { grid-template-columns: repeat(var(--n), minmax(calc(var(--read) * 22 + 64px), 1fr)); overflow-x: auto; }
 .cols-note { padding: 6px var(--s7); border-bottom: 1px solid var(--rule); font-size: var(--t-sm); color: var(--ink-3); }
@@ -395,6 +397,13 @@ a.playing-label:hover { text-decoration: underline; }
 .is-trouble { color: var(--trouble-ink); }
 /* Why its receiver doesn't hear it, and the move back (on the Wavescribe machine). */
 .col-head > .ovl { padding-left: 16px; }
+/* A station's translation that gave way, and translating its lines afterwards: quiet, never the
+   trouble or alert colour, since its words are still written down and alerts still work. */
+.col-meta .col-paused { color: var(--ink-2); }
+.col-tr { max-width: 72ch; margin-top: 6px; padding-left: 16px; font-size: var(--t-sm); line-height: 18px; color: var(--ink-2); text-wrap: pretty; }
+.col-tr p + p { margin-top: 4px; }
+.col-tr-req { color: var(--ink); font-variant-numeric: tabular-nums; }
+.col-tr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .col-reach { max-width: 72ch; margin-top: 4px; padding-left: 16px; font-size: var(--t-sm); line-height: 18px; color: var(--ink-2); text-wrap: pretty; }
 .col-reach [role="status"] { margin-top: var(--s3); }
 .col-reach .m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--s3); }
@@ -603,7 +612,7 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
   overflow-y: auto;
   padding: var(--s5) var(--s6) var(--s5);
   background: var(--body);
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--rule-step);
 }
 .alerts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; margin-bottom: 4px; }
 .alerts-head h2 { font-size: var(--t-md); font-weight: 650; }
@@ -614,7 +623,6 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
 .alerts-more { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--ink-2); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .alerts-foot { margin-top: var(--s4); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
 .alerts-foot.is-trouble { color: var(--trouble-ink); }
-.alerts-foot.is-trouble + .alerts-foot { margin-top: var(--s2); }
 
 .alert { border-bottom: 1px solid var(--rule); }
 .alert-sum {
@@ -675,7 +683,15 @@ mark.found { color: inherit; background: var(--accent-tint); border-radius: 2px;
 .alert-terms mark { margin-right: 6px; }
 .alert-reason { font-size: var(--t-ui); color: var(--ink-2); }
 .alert-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.alert-delivery { font-size: var(--t-sm); color: var(--ink-3); }
+.alert-delivery, .alert-note { font-size: var(--t-sm); color: var(--ink-3); }
+/* Kept while its rule was muted (lib/mutes.ts): listed, never hidden, and quieter. The severity
+   keeps its shape in grey ink, the words step down a tone, and "Muted" says why beside it. */
+.alert-muted { flex: none; color: var(--ink-2); font-weight: 600; }
+.alert.is-muted .sev, .alert.is-muted .alert-rule { color: var(--ink-3); }
+.alert.is-muted .sev i { background: var(--ink-3); }
+.alert.is-muted .sev-medium i { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.alert.is-muted .alert-text { color: var(--ink-2); }
+.alert.is-muted mark.kw { background: transparent; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--alert) 60%, transparent); }
 
 .health { display: flex; gap: 6px; margin-top: auto; padding-top: var(--s5); font-size: var(--t-sm); color: var(--ink-3); }
 .health svg { flex: none; margin-top: 1px; }
@@ -753,6 +769,11 @@ button.cite:hover { border-color: var(--accent); color: var(--ink); }
 .turn-srcs summary { cursor: pointer; font-size: var(--t-ui); font-weight: 600; color: var(--ink-2); }
 .turn-srcs summary:hover { color: var(--ink); }
 .turn-srcs ol { margin-top: 6px; }
+/* Where an answer's model ran, when not the built-in model as set; the stations it didn't read. */
+.turn-where { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: var(--t-sm); color: var(--ink-3); }
+.turn-where > svg { flex: none; }
+.turn-where .mono, .job-mark .mono { font-family: var(--mono); font-size: 0.92em; }
+.turn-left { margin-top: 4px; font-size: var(--t-sm); color: var(--ink-3); text-wrap: pretty; }
 .turn-meta { margin-top: 10px; font-size: var(--t-sm); color: var(--ink-3); }
 .turn-meta summary { cursor: pointer; width: fit-content; }
 .turn-meta p { margin-top: 4px; }
@@ -780,7 +801,8 @@ button.cite:hover { border-color: var(--accent); color: var(--ink); }
 .sum-pop { right: 0; top: 38px; width: 340px; }
 .sum-pick { display: grid; gap: var(--s4); padding: var(--s6); }
 .sum-pick-h { font-size: var(--t-md); font-weight: 650; overflow-wrap: anywhere; }
-.sum-pick-what { margin-top: calc(-1 * var(--s2)); font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.sum-pick-what { font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.sum-pick-h + .sum-pick-what { margin-top: calc(-1 * var(--s2)); }
 .sum-pick-for { font-size: var(--t-ui); font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 /* Which stations: said in a line, with the choice of fewer folded under it. */
 .sum-pick-who { display: grid; gap: var(--s2); justify-items: start; }
@@ -868,6 +890,11 @@ button.sum-line:hover { color: var(--ink); text-decoration-color: currentColor; 
 .sum-working-line .sum-elapsed { color: var(--ink-3); font-weight: 500; }
 .sum-cost { font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
 .sum-working .btn, .sum-failed .btn { margin-top: var(--s2); }
+/* No language set anywhere: the summary asks for one where it would be. */
+.sum-ask { display: grid; gap: var(--s3); padding: var(--s3) 0; }
+.sum-ask .sum-said { color: var(--ink); font-weight: 600; }
+.sum-ask-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.sum-ask-row .lang-pick { flex: 1 1 200px; min-width: 0; }
 /* Alerts announced in the window: listed in ink, as facts. The alerts list is where they ring. */
 .sum-alerts { padding: var(--s4) 0; border-bottom: 1px solid var(--rule); }
 .sum-label { margin-bottom: 2px; font-size: var(--t-sm); font-weight: 600; color: var(--ink-3); }
@@ -893,8 +920,8 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
 }
 
 /* -- keyboard shortcuts --------------------------------------------------------------------- */
-.scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgb(20 18 15 / 0.32); animation: toast-in var(--med) var(--ease); }
-.keys { position: static; width: min(400px, calc(100vw - 32px)); padding: var(--s7); }
+.scrim { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: var(--scrim); animation: toast-in var(--med) var(--ease); }
+.keys { position: static; width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: var(--s7); }
 .keys h2 { font-size: var(--t-lg); font-weight: 650; margin-bottom: var(--s5); }
 .keys dl { display: grid; gap: 10px; margin-bottom: var(--s6); }
 .keys dl div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -906,7 +933,8 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
 .phone { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s5) var(--s6) var(--s9); }
 .alerts.is-compact { margin-bottom: var(--s7); }
 /* On phones, the alert a link opened, above its station's column. */
-.alerts.is-focused { display: flex; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s5); }
+/* On phones, above the column: the column's own side gutter, so the open card bleeds 8px into it as in the list. */
+.alerts.is-focused { display: flex; align-items: flex-start; gap: var(--s2); margin-bottom: var(--s5); padding: var(--s5) var(--s6) 0; }
 .alerts.is-focused .alert-list { flex: 1; min-width: 0; }
 .phone-h { font-size: var(--t-md); font-weight: 650; margin-bottom: 4px; }
 .phone-row {
@@ -952,6 +980,7 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
 .phone-off summary { padding: 14px 0; color: var(--ink-2); font-weight: 600; }
 .phone-item { position: relative; }
 .phone-item:has(.phone-start) .phone-row-head { padding-right: 76px; }
+.phone-item:has(.phone-start.is-later) .phone-row-head { padding-right: 112px; }
 .phone-start { position: absolute; top: 10px; right: 0; }
 .phone-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .phone-edit { display: grid; gap: 4px; padding: var(--s2) 0; }
@@ -965,7 +994,7 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
   overflow-x: auto;
   scrollbar-width: none;
   background: var(--body);
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule-step);
 }
 .strip::-webkit-scrollbar { display: none; }
 .strip button {
@@ -975,21 +1004,24 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
   flex: none;
   height: 32px;
   padding: 0 12px 0 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--btn2-edge);
   border-radius: var(--r-control);
-  background: var(--raised);
+  background: var(--btn2);
   color: var(--ink-2);
   font-weight: 600;
 }
-.strip .strip-home { padding: 0 10px; color: var(--ink-2); }
-.strip .strip-home .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--alert); color: var(--alert-ink); font-size: var(--t-xs); font-weight: 700; display: inline-grid; place-items: center; }
+.strip .strip-home { padding: 0 10px 0 8px; color: var(--ink-2); }
+.strip .strip-alerts { padding: 0 8px; color: var(--ink-2); }
+.strip .strip-alerts .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--alert); color: var(--alert-ink); font-size: var(--t-xs); font-weight: 700; display: inline-grid; place-items: center; }
 .strip button[aria-current="true"] { background: var(--accent-wash); border-color: var(--accent); color: var(--ink); }
 
 .manage-loading { padding: var(--s10); color: var(--ink-3); }
 .crashed { padding: var(--s10); color: var(--ink-2); display: grid; gap: var(--s4); justify-items: start; }
 #main:focus { outline: none; }
 
-/* Below 1600px the rail floats over the columns while the reader has it open (bell or A). */
+/* Below 1440px the rail floats over the columns while the reader has it open (bell or A). Until
+   1600 it is a little narrower, so two columns of 22 em still fit beside it at the default size. */
+@media (max-width: 1599px) { :root { --rail-w: 296px; } }
 .rail.is-overlay {
   position: fixed;
   right: 0;
@@ -1014,10 +1046,11 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
   .hdr:has(.hdr-nav):has(.cmd) { flex-wrap: wrap; height: auto; padding-bottom: var(--s3); row-gap: 0; }
   .hdr:has(.hdr-nav) .hdr-nav { height: var(--header-h); }
   .hdr:has(.hdr-nav) .cmd { order: 1; flex: 1 0 100%; }
-  .conn:not(.conn-behind) .conn-label { display: none; }
   .conn { padding: 0 6px; }
+  .job-mark-btn { width: 30px; padding: 0; justify-content: center; }
+  .job-mark-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .job-mark .lamp-pop { position: fixed; top: calc(var(--header-h) + 4px); left: var(--s5); right: var(--s5); width: auto; }
   .conn-tip { position: fixed; top: calc(var(--header-h) + 4px); left: var(--s5); right: var(--s5); width: auto; }
-  .playing-label { max-width: 90px; }
   .col-head { padding: 10px var(--s6) 9px; }
   .transcript { padding: var(--s5) var(--s6) var(--s10); }
   .para { grid-template-columns: 1fr; }
@@ -1030,6 +1063,8 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
      stations and the model would be a narrow column of short lines. */
   .firstrun-text { flex-basis: calc(100% - 16px - var(--s6)); }
   .firstrun .btn { margin-left: calc(16px + var(--s6)); }
+  .first { padding: var(--s8) var(--s6) var(--s10); }
+  .first-choice { padding: var(--s6) var(--s2); }
   .panel-head { padding: var(--s5) var(--s6) var(--s4); }
   .panel-body { padding: var(--s4) var(--s6) var(--s9); }
   .composer { padding: var(--s4) var(--s6) var(--s5); }
@@ -1050,3 +1085,21 @@ button.sum-alert:hover > .num { color: var(--ink); text-decoration: underline; t
 .gate-box .field { justify-self: stretch; }
 .gate-box p.gate-why { color: var(--trouble-ink); font-size: var(--t-sm); }
 @media (max-width: 719px) { .gate { padding: var(--s8) var(--s6); } }
+
+/* The model that writes, offered in place where Summary or Ask is off for want of it (LlmOffer). */
+.llm-offer { display: grid; gap: var(--s3); justify-items: start; max-width: 60ch; }
+.llm-line:focus { outline: none; }
+.llm-line { margin: 0; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-3); text-wrap: pretty; }
+.llm-line .is-trouble, .llm-line.is-trouble { color: var(--trouble-ink); }
+.llm-progress { display: grid; gap: var(--s2); font-size: var(--t-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.llm-progress progress { display: block; width: 240px; max-width: 100%; height: 6px; accent-color: var(--accent); }
+.llm-accept { display: grid; gap: var(--s3); justify-items: start; }
+.llm-acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.ask-llm { width: 100%; max-width: calc(760px + 2 * var(--s8)); margin: calc(-1 * var(--s3)) auto 0; padding: 0 var(--s8) var(--s6); box-sizing: border-box; }
+@media (max-width: 719px) {
+  .ask-llm { padding: 0 var(--s6) var(--s5); margin-top: calc(-1 * var(--s2)); }
+}
+
+/* The header's ? on a screen with a first-visit note: two choices, opening under it to the left. */
+.hdr-help-pop { left: auto; right: 0; width: 300px; transform-origin: top right; }
+.hdr-help-pop .add-door { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }

@@ -18,6 +18,7 @@ from tests.test_web import start_server
 from wavescribe.config import StationsConfig
 from wavescribe.digest import MAX_RUNNING, MAX_WAITING, Digester
 from wavescribe.store import Store
+from wavescribe.web.digest import NO_LLM
 from wavescribe.web.server import REMOTE_ASK_OFF, Handler
 
 LOCAL = {"X-Wavescribe": "1", "Content-Type": "application/json"}
@@ -52,6 +53,7 @@ class Serving:
             store,
             lambda: self.hub.config.stations,
             submit or at_once(self.llm),
+            home=digester.pop("home", lambda: "en"),  # a language chosen, unless a test says not
             clock=lambda: NOW,
             **digester,
         )
@@ -121,7 +123,10 @@ def test_another_machine_gets_only_what_may_leave(tmp_path: Path) -> None:
         store.close()
 
 
-def test_why_a_digest_failed_stays_on_this_machine(tmp_path: Path) -> None:
+def test_why_a_digest_failed_stays_in_the_log(tmp_path: Path) -> None:
+    """Asked here or from another machine, the same plain sentence; the log says what."""
+    from wavescribe.digest import FAILED
+
     class Broken(FakeLlm):
         def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
             raise OSError("cannot read /home/owner/models/llm/tokenizer.json")
@@ -130,10 +135,9 @@ def test_why_a_digest_failed_stays_on_this_machine(tmp_path: Path) -> None:
     web = Serving(store, Broken())
     try:
         status, here = post(web.server, {})
-        assert status == 500 and "/home/owner/models" in here["error"]
+        assert status == 500 and here["error"] == FAILED
         status, elsewhere = post(web.server, {}, FROM_LAN)
-        assert status == 500 and "owner" not in elsewhere["error"]
-        assert "log on the Wavescribe machine" in elsewhere["error"]
+        assert status == 500 and elsewhere["error"] == FAILED
     finally:
         web.close()
         store.close()
@@ -181,9 +185,9 @@ def test_without_an_llm_there_are_no_digests(tmp_path: Path) -> None:
     store = stocked(tmp_path)
     server, hub, pipeline = start_server(np.zeros(1), store)  # its translator isn't an LLM
     try:
-        assert "needs an LLM translator" in hub.state()["digest"]
+        assert hub.state()["digest"] == NO_LLM
         status, out = post(server, {})
-        assert status == 409 and "needs an LLM translator" in out["error"]
+        assert status == 409 and out["error"] == NO_LLM
     finally:
         hub.close()
         pipeline.stop()
@@ -201,7 +205,8 @@ def test_the_app_queues_digests_on_the_translation_model(tmp_path: Path) -> None
         app.hub.plan = dataclasses.replace(app.hub.plan, mt=(entry, Path()))
         status, out = post(node.server, {"minutes": 10})
         # It reached the model through the pipeline's queue: this run's model isn't an LLM.
-        assert status == 409 and out["error"].startswith("a digest needs an LLM; this run")
+        assert status == 409
+        assert out["error"].startswith("summaries need a language model that answers; this run")
     finally:
         node.close()
 
@@ -212,7 +217,7 @@ def test_a_digest_passes_the_gate_a_question_does(tmp_path: Path, monkeypatch) -
     web.server.remote_ask = web.server.public_read = False
 
     class Tokens:
-        def token_id(self, token, scope) -> str | None:
+        def token_id(self, token, scope, *, here: bool = True) -> str | None:
             return "viewer" if (token, scope) == ("secret", "read") else None
 
     web.hub.app = Tokens()

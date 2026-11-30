@@ -177,7 +177,8 @@ def test_failures_retry_with_backoff_and_are_logged(tmp_path: Path) -> None:
     rec.statuses = [404]  # a client error isn't retried
     outs.on_alert(ALERT, "high", "x", {})
     wait_for(lambda: outs.status()["hook"]["failed"] == 1)
-    assert outs.status()["hook"]["last_error"] == "HTTP 404" and sleeps == [2.0, 4.0]
+    assert outs.status()["hook"]["last_error"] == "Nothing at that address on the server (HTTP 404)"
+    assert sleeps == [2.0, 4.0]
     outs.close()
     store.close()
 

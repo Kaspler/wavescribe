@@ -2,9 +2,9 @@
 """``POST /api/digest``: what some stations said while nobody was listening, or what one is on
 about now, as JSON (``wavescribe/digest`` makes it).
 
-    {"stations": ["tsf", "rr"], "minutes": 60, "language": "en"}     what did I miss?
-    {"stations": ["tsf"], "minutes": 60, "until": 1772614800}       the hour before then
-    {"kind": "now", "stations": ["tsf"], "language": "en"}          what are they on about?
+    {"stations": ["example-fm", "radio-example"], "minutes": 60}    what did I miss?
+    {"stations": ["example-fm"], "minutes": 60, "until": 1772614800}  the hour before then
+    {"kind": "now", "stations": ["example-fm"], "language": "en"}   what are they on about?
 
 It spends the model as a question does, so it passes the gate a question does (server.py,
 ``do_POST``): the ``X-Wavescribe`` header, so that another website can't spend the model;
@@ -39,6 +39,14 @@ reading:
     POST /api/digest/speak          {"id": "…"}  ->  {"id": "…", "speech": {"started": true}}
     POST /api/digest/speech/stop                 ->  {"stopped": true}
 
+Every digest made, asked for or on a schedule, is kept (``Store.add_digest``) as long as the
+text it was made from, the newest 200 at most, and read back like the page's other data:
+
+    GET /api/digest/past?limit=20&before_id=…   the summaries kept, newest first
+    GET /api/digest/past/<id>                     one, in the answer's shape
+
+Another machine gets only those whose every station and class may leave this one.
+
 Refusals carry a ``code`` beside the sentence where a program needs one (wavescribe/refusal.py).
 """
 
@@ -49,7 +57,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import refusal
-from wavescribe.digest import Busy, Cancelled, Failed, RequestError, Unavailable
+from wavescribe.digest import Busy, Cancelled, Failed, NoModel, RequestError, Unavailable
 from wavescribe.events import to_json
 
 if TYPE_CHECKING:
@@ -59,10 +67,14 @@ PATH = "/api/digest"
 SPEAK_PATH = "/api/digest/speak"
 STOP_PATH = "/api/digest/speech/stop"
 CANCEL_PATH = re.compile(r"/api/digest/(?P<id>[A-Za-z0-9_-]{8,64})/cancel")  # REQUEST_ID
+PAST_PATH = "/api/digest/past"
+PAST_ONE = re.compile(r"/api/digest/past/(?P<id>[0-9]{1,18})")
+PAST_LIMIT = 20  # summaries in a page of the list unless limit says
 RETRY_AFTER_S = 60
 
 NO_STORE = "a digest needs the store (this run was started with --no-store)"
-NO_LLM = "a digest needs an LLM translator such as qwen3.5-9b (none is loaded)"
+NO_LLM = ("summaries need the translation model, and none is running: download it under "
+          "Settings → Languages on the Wavescribe machine")  # fmt: skip
 NOT_SET_UP = "digests aren't set up in this run"
 # Why digests are off, as a code beside the sentence in /api/state (digest_code), so the page
 # needn't read the words; "remote_off" for another machine without --allow-remote-ask, and
@@ -70,14 +82,21 @@ NOT_SET_UP = "digests aren't set up in this run"
 CODES = {NO_STORE: "no_store", NO_LLM: "no_llm", NOT_SET_UP: "not_set_up"}
 NO_SPEECH = "reading aloud isn't set up in this run"
 NOT_KEPT = "no digest with this id is kept here: make it again"
-NOT_MADE = "no digest with this id is being made"
+NO_PAST = "no summary with this number is kept here; the list of summaries shows those that are"
+NOT_MADE = ("no digest with this id is being made: it may have finished already, or the id is "
+            "mistyped")  # fmt: skip
+FINISHED = ("the digest was made already, so there is nothing to cancel: the request that asked "
+            "for it has its answer")  # fmt: skip
+# Which of the three a 404 ``not_found`` is (its ``missing`` field), for a program to tell apart:
+# a summary kept, by its number; a digest just made, kept a while to be read aloud; one being made.
+MISSING_SUMMARY, MISSING_KEPT, MISSING_MAKING = "summary", "kept", "making"
 
 
 def unavailable(hub: WebHub) -> str | None:
     """Why digests can't be made in this run, or None when they can."""
     if hub.store is None:
         return NO_STORE
-    if hub.plan.mt is None or hub.plan.mt[0].backend != "mlx-lm":
+    if not hub.llm_available():
         return NO_LLM
     if hub.digester is None:
         return NOT_SET_UP
@@ -117,7 +136,7 @@ def handle(h: Handler) -> None:
         body = None
     if not isinstance(body, dict):
         h._json(
-            {"error": 'send a JSON object, e.g. {"stations": ["tsf"], "minutes": 60}'},
+            {"error": 'send a JSON object, e.g. {"stations": ["example-fm"], "minutes": 60}'},
             HTTPStatus.BAD_REQUEST,
         )
         return
@@ -142,6 +161,8 @@ def handle(h: Handler) -> None:
         digest = hub.digester.run(request, exports)
     except RequestError as e:  # the id is in use
         h._json({"error": str(e), **refusal.fields(e), **rid}, HTTPStatus.BAD_REQUEST)
+    except NoModel as e:  # there is one, but it couldn't be loaded: why, in plain words
+        h._json({"error": str(e), "code": "no_model", **rid}, HTTPStatus.CONFLICT)
     except Unavailable as e:
         h._json({"error": str(e), "code": "no_llm", **rid}, HTTPStatus.CONFLICT)
     except Cancelled as e:
@@ -165,6 +186,43 @@ def handle(h: Handler) -> None:
         h._json(out)
 
 
+def past_id(path: str) -> int | None:
+    """The number in ``GET /api/digest/past/<id>``, or None for any other path."""
+    m = PAST_ONE.fullmatch(path)
+    return int(m["id"]) if m else None
+
+
+def past(h: Handler, *, limit: int | None, before_id: int | None) -> None:
+    """``GET /api/digest/past``: the summaries kept, newest first, ``limit`` at most (20 by
+    default, at most every one kept), older than ``before_id``; for another machine only those
+    it may read (``Store.digests``). Empty without the store."""
+    from wavescribe.store import DIGESTS_KEPT
+
+    store = h.server.hub.store
+    if store is None:
+        h._json([])
+        return
+    limit = min(limit or PAST_LIMIT, DIGESTS_KEPT)
+    h._json(store.digests(limit=limit, before_id=before_id, exports=h._exports()))
+
+
+def past_one(h: Handler, digest_id: int) -> None:
+    """``GET /api/digest/past/<id>``: one summary kept, in the answer's shape (``Store.digest``);
+    404 ``not_found`` when it isn't kept, or this viewer may not read it. Another machine gets
+    its alerts as it gets alerts: an action's failure only as "failed"."""
+    store = h.server.hub.store
+    exports = h._exports()
+    found = store.digest(digest_id, exports=exports) if store is not None else None
+    if found is None:
+        h._json({"error": NO_PAST, "code": "not_found", "missing": MISSING_SUMMARY},
+                HTTPStatus.NOT_FOUND)  # fmt: skip
+        return
+    if exports is not None:
+        found["alerts"] = [s for a in found.get("alerts") or []
+                           if (s := exports.alert(a)) is not None]  # fmt: skip
+    h._json(found)
+
+
 def cancel(h: Handler, request_id: str) -> None:
     """``POST /api/digest/<id>/cancel`` (past the gate a question passes): 200 ``{"id",
     "cancelled": true}``; 409 ``finished`` when it was made already, 404 ``not_found`` when no
@@ -175,11 +233,12 @@ def cancel(h: Handler, request_id: str) -> None:
         h._json({"id": request_id, "cancelled": True})
     elif state == "finished":
         h._json(
-            {"error": "the digest was made already", "code": "finished", "id": request_id},
+            {"error": FINISHED, "code": "finished", "id": request_id},
             HTTPStatus.CONFLICT,
         )
     else:
-        h._json({"error": NOT_MADE, "code": "not_found", "id": request_id}, HTTPStatus.NOT_FOUND)
+        h._json({"error": NOT_MADE, "code": "not_found", "id": request_id,
+                 "missing": MISSING_MAKING}, HTTPStatus.NOT_FOUND)  # fmt: skip
 
 
 def speak(h: Handler) -> None:
@@ -201,7 +260,8 @@ def speak(h: Handler) -> None:
         return
     digest = hub.digester.kept(request_id) if hub.digester is not None else None
     if digest is None:
-        h._json({"error": NOT_KEPT, "code": "not_found", "id": request_id}, HTTPStatus.NOT_FOUND)
+        h._json({"error": NOT_KEPT, "code": "not_found", "id": request_id,
+                 "missing": MISSING_KEPT}, HTTPStatus.NOT_FOUND)  # fmt: skip
         return
     if hub.speaker is None:
         h._json({"error": NO_SPEECH, "code": "no_speech", "id": request_id}, HTTPStatus.CONFLICT)

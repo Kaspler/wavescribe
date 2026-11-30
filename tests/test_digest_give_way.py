@@ -76,7 +76,9 @@ def pipeline_with(llm: SlowLlm) -> Pipeline:
 
 
 def digester_on(store, pipeline: Pipeline) -> Digester:
-    return Digester(store, lambda: STATIONS, clock=lambda: NOW, **model_of(pipeline))
+    return Digester(
+        store, lambda: STATIONS, home=lambda: "en", clock=lambda: NOW, **model_of(pipeline)
+    )
 
 
 def test_an_alerts_translation_waits_for_a_token_not_for_a_digest(tmp_path: Path) -> None:
@@ -119,7 +121,9 @@ def test_a_digest_gives_up_when_alerts_keep_coming(tmp_path: Path) -> None:
         return True
 
     # Something that goes first is always waiting once the model has started a reply.
-    d = Digester(store, lambda: STATIONS, submit, clock=lambda: NOW, ahead=lambda: llm.mid)
+    d = Digester(
+        store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW, ahead=lambda: llm.mid
+    )
     with pytest.raises(Busy, match="alerts and questions kept the model busy"):
         d.run(d.request({"minutes": 60}), timeout=10)
     assert llm.stopped == GIVE_WAY_TIMES + 1
@@ -195,7 +199,9 @@ def test_a_call_that_made_way_in_a_full_queue_is_queued_again(tmp_path: Path) ->
             run(llm)
         return True
 
-    d = Digester(store, lambda: STATIONS, submit, clock=lambda: NOW, poll_s=0.001)
+    d = Digester(
+        store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW, poll_s=0.001
+    )
     digest = d.run(d.request({"minutes": 60}), timeout=60)
     assert [p.text for p in digest.points] == ["Water is cut tomorrow."]
     assert len(taken) == 2 and len(llm.prompts) == 1
@@ -238,7 +244,7 @@ def test_a_digest_cancelled_while_queued_never_reaches_the_model(tmp_path: Path)
         queued.append(run)  # behind a backlog that isn't worked through here
         return True
 
-    d = Digester(store, lambda: STATIONS, submit, clock=lambda: NOW)
+    d = Digester(store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW)
     worker, out = running(d, d.request({"minutes": 60, "id": "cancel-me-1"}))
     until(lambda: queued, "the digest's call was never queued")
     assert d.cancel("cancel-me-1") == "cancelled"
@@ -283,7 +289,7 @@ def test_a_digest_is_kept_by_its_id_and_an_id_is_one_digests(tmp_path: Path) -> 
         threading.Thread(target=lambda: (go.wait(5), run(llm)), daemon=True).start()
         return True
 
-    d = Digester(store, lambda: STATIONS, submit, clock=lambda: NOW)
+    d = Digester(store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW)
     worker, out = running(d, d.request({"minutes": 60, "id": "same-id-123"}))
     until(lambda: "same-id-123" in d._live, "the digest was never begun")
     with pytest.raises(RequestError, match="already being made") as refused:

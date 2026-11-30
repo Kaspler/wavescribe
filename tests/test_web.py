@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import http.client
 import json
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -105,6 +107,24 @@ def test_page_state_start_station_and_live_events() -> None:
         hub.close()
         pipeline.stop()
         server.shutdown()
+
+
+def test_the_page_state_of_internet_stations_loads_no_radio_numerics() -> None:
+    """A page with only internet stations never loads the radio scanner's numerics (scipy): on
+    a first start, before Python has compiled them, that import alone outlasted a page's wait.
+    In a fresh interpreter, since other tests here load scipy."""
+    code = (
+        "import sys\n"
+        "from tests.test_web import request, silence, start_server\n"
+        "server, hub, pipeline = start_server(silence(1.0))\n"
+        "assert request(server, 'GET', '/api/state')[0] == 200\n"
+        "hub.close(); pipeline.stop(); server.shutdown()\n"
+        "print(sorted(m for m in sys.modules if m.split('.')[0] == 'scipy'))\n"
+    )
+    root = Path(__file__).resolve().parent.parent
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True,
+                         timeout=120, check=True)  # fmt: skip
+    assert out.stdout.strip().splitlines()[-1] == "[]"
 
 
 def wait_for_finals(hub: WebHub, n: int, timeout: float = 15) -> list[dict]:
@@ -354,8 +374,17 @@ def test_other_machines_get_only_so_many_connections(monkeypatch) -> None:
             request(server, "GET", "/api/state")
         for conn in (*held, turned_away):
             conn.close()
-        deadline = time.time() + 5
-        while (status := request(server, "GET", "/api/state")[0]) != 200:
+        # Until the server has noticed those closes it still counts them, and a request may be
+        # refused (503) or turned away unanswered, as above: both mean "not yet".
+        deadline = time.time() + 10
+
+        def answered() -> bool:
+            try:
+                return request(server, "GET", "/api/state")[0] == 200
+            except (ConnectionError, TimeoutError):
+                return False
+
+        while not answered():
             assert time.time() < deadline
             time.sleep(0.05)
 
@@ -536,3 +565,39 @@ def test_why_a_model_did_not_load_stays_on_this_machine(monkeypatch) -> None:
         hub.close()
         pipeline.stop()
         server.shutdown()
+
+
+def test_every_kind_of_file_the_built_page_holds_is_served() -> None:
+    """A file type the server doesn't know is a 404, and the page quietly does without it (a
+    font falls back to the system face)."""
+    from wavescribe.web.server import PAGE_TYPES
+
+    dist = Path(__file__).resolve().parent.parent / "src" / "wavescribe" / "web" / "dist"
+    kinds = {f.suffix[1:] for f in dist.rglob("*") if f.is_file() and f.name != ".sources"}
+    assert kinds <= set(PAGE_TYPES), sorted(kinds - set(PAGE_TYPES))
+
+
+def test_a_font_in_the_built_page_is_served_as_a_font_and_cached_like_the_other_assets(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from wavescribe.web import server as web
+
+    (tmp_path / "dist" / "assets").mkdir(parents=True)
+    (tmp_path / "dist" / "assets" / "plex-sans-a1b2c3.woff2").write_bytes(b"wOF2font")
+    (tmp_path / "dist" / "assets" / "index-a1b2c3.js").write_bytes(b"0")
+    monkeypatch.setattr(web.resources, "files", lambda _package: tmp_path)
+    server, _hub = idle_server()
+    try:
+        heads = {}
+        for name in ("plex-sans-a1b2c3.woff2", "index-a1b2c3.js"):
+            conn = http.client.HTTPConnection(*server.server_address, timeout=10)
+            conn.request("GET", f"/assets/{name}")
+            resp = conn.getresponse()
+            assert resp.status == 200 and resp.read()
+            heads[name] = (resp.getheader("Content-Type"), resp.getheader("Cache-Control"))
+        assert heads["plex-sans-a1b2c3.woff2"][0] == "font/woff2"
+        assert heads["plex-sans-a1b2c3.woff2"][1] == heads["index-a1b2c3.js"][1]
+        assert "immutable" in heads["plex-sans-a1b2c3.woff2"][1]
+    finally:
+        server.shutdown()
+        server.server_close()

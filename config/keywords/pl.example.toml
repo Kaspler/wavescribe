@@ -1,0 +1,29 @@
+# Keyword pack for Polish (pl), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: most cases match), "="
+# matches only as written, terms in CAPITALS match exactly, and a phrase matches word by word.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "pl"
+
+[topics]
+power = ["blackout", "brak prądu", "bez prądu", "przerwa w dostawie prądu", "przerwy w dostawie prądu", "awaria zasilania"]
+water = ["przegotować", "niezdatna do picia", "brak wody", "bez wody", "przerwa w dostawie wody", "skażenie wody"]
+water_weak = ["woda", "wodociągi"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["stan wyjątkowy", "stanu wyjątkowego", "stan klęski żywiołowej", "stanu klęski żywiołowej", "nakaz ewakuacji", "=lockdown"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["obrona cywilna", "sztab kryzysowy", "zarządzanie kryzysowe", "ewakuacja"]
+hazards = ["pożar", "trzęsienie ziemi", "powódź", "fala powodziowa", "podtopienia", "wichura", "nawałnica", "trąba powietrzna", "osuwisko"]
+hazards_weak = ["ostrzeżenie meteorologiczne", "silny wiatr", "silnego wiatru", "ulewy", "ulewne deszcze", "burze"]
+comms = ["brak zasięgu", "sieć komórkowa", "awaria sieci", "brak internetu", "bez łączności"]
+conflict_weak = ["wojna", "bombardowanie", "nalot", "atak rakietowy"]
+infrastructure_attack = ["cyberatak", "atak hakerski", "sabotaż", "dywersja", "kable podmorskie"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Wola would match "wola" ("will").
+local = ["Wola Przykładowa", "Dolina Przykładu"]

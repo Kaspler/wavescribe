@@ -11,12 +11,14 @@ from pathlib import Path
 import numpy as np
 
 from wavescribe.asr import Transcript
+from wavescribe.mlxmem import limit_cache
 
 
 class ParakeetMlx:
     def __init__(self, model_id: str, model_path: Path) -> None:
         from parakeet_mlx import from_pretrained
 
+        limit_cache()
         self.model_id = model_id
         self._model = from_pretrained(str(model_path))
         # The first call compiles Metal kernels (~3 s); pay that now, not on live audio.

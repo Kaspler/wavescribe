@@ -38,6 +38,14 @@ test("a reminder for an alert the page never had doesn't ring", () => {
   assert.equal(takeAlert(undefined, alert("reminder")).rings, false);
 });
 
+test("an alert kept while its rule was muted never rings, whatever the event says", () => {
+  for (const change of ["new", "escalated", "update", undefined]) {
+    const { alert: a, rings } = takeAlert(undefined, alert(change, { status: "muted" }));
+    assert.equal(rings, false, String(change));
+    assert.equal(a.status, "muted");
+  }
+});
+
 test("without a change, only an alert not seen before rings", () => {
   const first = takeAlert(undefined, alert(undefined));
   assert.equal(first.rings, true);

@@ -23,9 +23,11 @@ stops at once (``HomeInUse``).
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
+import shutil
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -108,6 +110,11 @@ def enter(flag: Path | None) -> Home:
     except FileExistsError:
         raise HomeError(f"the home {home.path} isn't a folder") from None
     except OSError as e:
+        if not home.path.exists() and unplugged(home.path):
+            raise HomeError(
+                f"the home {home.path} can't be reached: its disk may not be plugged in. Plug it "
+                "in and start again, or choose another home (--home)"
+            ) from None
         raise HomeError(f"the home {home.path} can't be used: {e.strerror or e}") from None
     _current = Home(Path.cwd().resolve(), home.source)
     os.environ[ENV] = str(_current.path)
@@ -174,6 +181,68 @@ def in_use(holder: dict[str, Any], *, installing: bool = False) -> str:
     return f"Wavescribe is already running with this home{who}; {then}"
 
 
+# What a data folder that can't be used says: the folder, one plain cause, that nothing in it
+# was lost, and what to do. The raw error stays in the exception's cause.
+FOLDER_SAID = {
+    "read_only": "The data folder ({folder}) can't be written to: it, or its disk, is "
+    "read-only. Nothing in it was changed. Make it writable, or start with another home "
+    "(--home).",
+    "no_disk": "The data folder ({folder}) can't be reached: its disk may have been "
+    "unplugged. Nothing in it was changed. Plug the disk back in and start again, or start "
+    "with another home (--home).",
+    "full": "The data folder ({folder}) has no room left: the disk is full. Nothing in it was "
+    "lost. Free some space, then start again.",
+    "other": "The data folder ({folder}) couldn't be used. Nothing in it was lost. Start "
+    "again; if it says this again, start with another home (--home).",
+}
+
+
+FULL_BYTES = 16 * 1024**2  # less free than this, and a folder that can't be used is full
+MOUNT_ROOTS = ("/Volumes", "/media", "/mnt", "/run/media")  # where the system mounts disks
+
+
+def unplugged(path: Path) -> bool:
+    """Whether ``path`` is on a disk that isn't there: the nearest folder of it that exists is
+    where disks are mounted (``/Volumes``, or a user's folder under ``/media``)."""
+    for parent in path.absolute().parents:
+        if parent.exists():
+            return parent.as_posix() in MOUNT_ROOTS or parent.parent.as_posix() in MOUNT_ROOTS
+    return False
+
+
+def _free(folder: Path) -> int:
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return FULL_BYTES  # not known: not taken as full
+
+
+class FolderUnusable(RuntimeError):
+    """The home's data folder can't be used: read-only, its disk unplugged or full, or not
+    this user's. ``code`` is one of ``FOLDER_SAID``."""
+
+    def __init__(self, folder: Path, cause: BaseException) -> None:
+        self.folder, self.code = folder, folder_problem(folder, cause)
+        super().__init__(FOLDER_SAID[self.code].format(folder=folder))
+
+
+def folder_problem(folder: Path, e: BaseException) -> str:
+    """Why ``folder`` couldn't be used, from the folder itself first, then the error."""
+    number, text = getattr(e, "errno", None), str(e).lower()
+    refused = number in (errno.EACCES, errno.EPERM, errno.EROFS)
+    if not folder.exists() and (unplugged(folder) or not refused):
+        return "no_disk"  # an unplugged disk's folder is gone, and can't be made again
+    if refused or "readonly" in text:
+        return "read_only"
+    if number == errno.ENOSPC or "disk is full" in text or _free(folder) < FULL_BYTES:
+        return "full"  # SQLite may say only "disk I/O error" when it can't make its files
+    if number in (errno.EIO, errno.ENXIO, errno.ENODEV, errno.ENOENT) or "disk i/o" in text:
+        return "no_disk"
+    if not os.access(folder, os.W_OK):  # SQLite's "unable to open database file" says less
+        return "read_only"
+    return "other"
+
+
 def _read(fd: int) -> dict[str, Any]:
     try:
         data = json.loads(os.pread(fd, 65536, 0) or b"{}")
@@ -195,8 +264,11 @@ class Lock:
         if self.fd is None:
             return
         data = (json.dumps(self.info, ensure_ascii=False) + "\n").encode()
-        os.ftruncate(self.fd, 0)
-        os.pwrite(self.fd, data, 0)
+        # On a full disk, or one unplugged, what it says isn't written; the lock holds all the
+        # same, and the store says what can't be kept.
+        with contextlib.suppress(OSError):
+            os.ftruncate(self.fd, 0)
+            os.pwrite(self.fd, data, 0)
 
     def note(self, **fields: Any) -> None:
         self.info.update(fields)
@@ -207,7 +279,8 @@ class Lock:
         if self.fd is None:
             return
         try:
-            os.ftruncate(self.fd, 0)  # nobody holds it now: say nothing about anyone
+            with contextlib.suppress(OSError):  # its disk unplugged: nothing to say it on
+                os.ftruncate(self.fd, 0)  # nobody holds it now: say nothing about anyone
         finally:
             os.close(self.fd)  # closing lets go of the flock
             self.fd = None
@@ -222,8 +295,11 @@ def hold(command: str) -> Lock:
     """Takes the home's lock for ``command`` (``serve``, ``listen``…), or raises HomeInUse."""
     global _held
     path = LOCK_PATH.absolute()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)  # not inherited by the programs it starts
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)  # not inherited by programs it starts
+    except OSError as e:
+        raise FolderUnusable(path.parent, e) from e
     if fcntl is not None:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

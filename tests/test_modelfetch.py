@@ -40,10 +40,10 @@ NOTICE = (
     "to enable higher rate limits and faster downloads."
 )
 AGAIN = "run the same command again and it downloads only what is missing"
-KEPT = "nothing is broken and the files that finished are kept"
+KEPT = "Nothing is broken; the files that finished are kept."
 CONTINUES = (
-    "nothing is broken and what was downloaded is kept: run the same command again and it "
-    "continues where it stopped"
+    "Nothing is broken; what was downloaded is kept. Run the same command again and it "
+    "continues where it stopped."
 )
 
 
@@ -315,8 +315,8 @@ def test_fetch_refuses_before_downloading_when_the_disk_has_no_room(
     out, err = capsys.readouterr()
     assert out == "Downloading 3 models, 7.0 GB in all; 3.0 GB free on the disk.\n"
     assert one_sentence(err) == (
-        f"not enough room on the disk: 7.0 GB to download and 3.0 GB free at {setup.tmp}; "
-        "nothing was downloaded: make 4.0 GB of room, then run the same command again."
+        f"Not enough room on the disk: 7.0 GB to download and 3.0 GB free at {setup.tmp}. "
+        "Nothing was downloaded. Make 4.0 GB of room, then run the same command again."
     )
     assert setup.web.opened == [] and setup.hub.transferred == []
 
@@ -353,11 +353,9 @@ def test_a_certificate_that_isnt_trusted_is_one_sentence(
     setup.web.error = urllib.error.URLError(cert_error())
     assert main(["models", "fetch", "small"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download small: this computer doesn't trust the certificate that "
-        "models.example presented (certificate verify failed: unable to get local issuer "
-        "certificate (_ssl.c:1000)); check the date and time, and if a proxy or a security "
-        f"program inspects HTTPS add its certificate to the system keychain, then {AGAIN} "
-        f"({KEPT})."
+        f"Couldn't download small: this Mac doesn't trust models.example's certificate. {KEPT} "
+        "Check the date and time; if a proxy or a security program inspects HTTPS, add its "
+        f"certificate to the system keychain, then {AGAIN}."
     )
     # The hub library wraps the same failure in its own errors.
     wrapped = because(LocalEntryNotFoundError("Got: ConnectError"), ConnectError(str(cert_error())))
@@ -365,8 +363,7 @@ def test_a_certificate_that_isnt_trusted_is_one_sentence(
     assert main(["models", "fetch", "big"]) == 1
     sentence = one_sentence(capsys.readouterr().err)
     assert sentence.startswith(
-        "couldn't download big: this computer doesn't trust the certificate that "
-        "huggingface.co presented ("
+        "Couldn't download big: this Mac doesn't trust huggingface.co's certificate. "
     )
     assert AGAIN in sentence
 
@@ -377,8 +374,8 @@ def test_no_network_is_one_sentence(setup: Setup, capsys: pytest.CaptureFixture[
     assert main(["models", "fetch"]) == 1
     out, err = capsys.readouterr()
     assert one_sentence(err) == (
-        "couldn't download small: no connection to models.example (Connection refused); "
-        f"{KEPT}: check the network, then {AGAIN}."
+        "Couldn't download small: this Mac couldn't reach models.example, as when it is offline. "
+        f"{KEPT} Check the internet, then {AGAIN}."
     )
     assert "big" not in out  # it stops at the first model that fails
 
@@ -389,8 +386,8 @@ def test_no_network_is_one_sentence(setup: Setup, capsys: pytest.CaptureFixture[
     setup.hub.fail = {"example-org/big/config.json": wrapped}
     assert main(["models", "fetch", "big"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download big: no connection to huggingface.co (Connection refused); "
-        f"{KEPT}: check the network, then {AGAIN}."
+        "Couldn't download big: this Mac couldn't reach huggingface.co, as when it is offline. "
+        f"{KEPT} Check the internet, then {AGAIN}."
     )
 
 
@@ -399,9 +396,7 @@ def test_a_name_that_cant_be_looked_up_reads_as_being_offline(setup: Setup) -> N
 
     lookup = socket.gaierror(8, "nodename nor servname provided, or not known")
     sentence = modelfetch.explain(SMALL, urllib.error.URLError(lookup))
-    assert "no connection to models.example (its name couldn't be looked up, as when this " in (
-        sentence
-    )
+    assert "this Mac couldn't reach models.example, as when it is offline." in sentence
     assert "nodename" not in sentence and "Errno" not in sentence
 
 
@@ -417,8 +412,8 @@ def test_a_download_that_breaks_off_midway_is_one_sentence(
     setup.web.answer = CutShort(b"x" * 64)
     assert main(["models", "fetch", "small"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download small: the connection to models.example broke off (the other end "
-        f"closed it before the file was whole); {KEPT}: {AGAIN}."
+        f"Couldn't download small: the download from models.example was cut off. {KEPT} "
+        f"{AGAIN[0].upper()}{AGAIN[1:]}."
     )
     assert list((setup.tmp / "models" / "small").iterdir()) == []  # no part of it is left
 
@@ -430,8 +425,8 @@ def test_a_download_that_breaks_off_midway_is_one_sentence(
     }
     assert main(["models", "fetch", "big"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download big: the connection to huggingface.co broke off (the other end "
-        f"closed it before the file was whole); {KEPT}: {AGAIN}."
+        f"Couldn't download big: the download from huggingface.co was cut off. {KEPT} "
+        f"{AGAIN[0].upper()}{AGAIN[1:]}."
     )
     # The file that finished before the break is kept, and the next run starts from it.
     setup.hub.fail = {}
@@ -448,22 +443,23 @@ def test_a_full_disk_is_one_sentence(setup: Setup, capsys: pytest.CaptureFixture
     setup.registry.fetch = fill_up  # type: ignore[method-assign]
     assert main(["models", "fetch", "big"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        f"couldn't download big: the disk is full (12 MB free); {KEPT}: make room, then {AGAIN}."
+        f"Couldn't download big: the disk is full (12 MB free). {KEPT} Make room, then {AGAIN}."
     )
 
 
 @pytest.mark.parametrize(
     ("status", "expect"),
     [
-        (503, f"answered with an error (HTTP 503); {KEPT}: wait a few minutes, then {AGAIN}."),
-        (404, "answered with an error (HTTP 404): nothing on this computer is broken and the "
-              "files that finished are kept, but the same command will get the same answer "
-              "until models.example offers https://models.example/small.bin again."),
+        (503, f"is busy or having trouble. {KEPT} Wait a few minutes, then {AGAIN}."),
+        (404, "doesn't offer it now. Nothing on this Mac is broken; the files that finished are "
+              "kept. Trying again gets the same answer until models.example offers small again."),
+        (401, "wants you to log in for it. Nothing on this Mac is broken; the files that "
+              f"finished are kept. Log in there (`hf auth login`), then {AGAIN}."),
     ],
 )  # fmt: skip
 def test_an_error_answer_says_whether_trying_again_helps(status: int, expect: str) -> None:
     error = urllib.error.HTTPError("https://models.example/small.bin", status, "x", None, None)
-    assert modelfetch.explain(SMALL, error) == (f"couldn't download small: models.example {expect}")
+    assert modelfetch.explain(SMALL, error) == (f"Couldn't download small: models.example {expect}")
 
 
 # -- Ctrl-C ----------------------------------------------------------------------------------------
@@ -585,8 +581,7 @@ def test_a_large_hub_file_that_broke_off_says_the_rerun_continues(
     setup.hub.fail = {"example-org/big/weights.bin": broke}
     assert main(["models", "fetch", "big"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download big: the connection to huggingface.co broke off (the other end "
-        f"closed it before the file was whole); {CONTINUES}."
+        f"Couldn't download big: the download from huggingface.co was cut off. {CONTINUES}"
     )
     setup.hub.fail = {}
     assert main(["models", "fetch", "big"]) == 0
@@ -604,9 +599,10 @@ def test_a_continued_file_that_isnt_the_model_starts_again(
     part.write_bytes(b"x" * 1000)  # not how the file begins
     assert main(["models", "fetch", "big"]) == 1
     sentence = one_sentence(capsys.readouterr().err)
-    assert sentence.startswith("couldn't download big: what cdn.example sent isn't the model ")
-    assert sentence.endswith("nothing was installed: open a web page in a browser to check the "
+    assert sentence.startswith("Couldn't download big: what cdn.example sent isn't the model, ")
+    assert sentence.endswith("Nothing was installed. Open a web page in a browser to check the "
                              "connection, then run the same command again.")  # fmt: skip
+    assert "sha256" not in sentence and "checksum" not in sentence  # in the log, not here
     assert not part.exists()  # so the next download starts from the beginning
     assert main(["models", "fetch", "big"]) == 0
     assert setup.hub.ranges == [("weights.bin", 1000), ("weights.bin", 0)]
@@ -631,8 +627,7 @@ def test_a_url_model_that_broke_off_continues_where_it_stopped(
     setup.web.cut_after = 300_000
     assert main(["models", "fetch", "checked"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download checked: the connection to models.example broke off (the other end "
-        f"closed it before the file was whole); {CONTINUES}."
+        f"Couldn't download checked: the download from models.example was cut off. {CONTINUES}"
     )
     assert part.stat().st_size == 300_000 and not target.exists()
     setup.web.cut_after = None
@@ -666,8 +661,8 @@ def test_a_file_another_download_is_writing_is_left_to_it(
     with partfiles.held(part):  # the page's download, say
         assert main(["models", "fetch", "checked"]) == 1
     assert one_sentence(capsys.readouterr().err) == (
-        "couldn't download checked: another download of it is under way (on the page or in "
-        "another window); nothing is broken: let that one finish, or stop it, then run the "
+        "Couldn't download checked: another download of it is under way (on the page or in "
+        "another window). Nothing is broken. Let that one finish, or stop it, then run the "
         "same command again."
     )
     assert setup.web.opened == [] and not target.exists()

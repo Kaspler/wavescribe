@@ -1,0 +1,577 @@
+// The Radio screen's data. Everything the screen reads or changes goes through the adapters
+// here, so the screen keeps one shape whatever the server's answers look like:
+// - radioView(): the bands, the receivers and what was heard (GET /api/manage/radio);
+// - waterfallSource(id): a receiver's waterfall as rows arrive (GET …/radio/receivers/<id>/
+//   waterfall; from a server without it, the receiver's spectrum, polled);
+// - moveReceiver(id, mhz): a receiver's window moved, and what that changed for the kept stations
+//   (POST /api/manage/receivers/<id>/move); undoMove(id) puts it back (…/undo);
+// - marksSource(lo, hi): what the detector marked on the air (GET /api/manage/radio/marks), none
+//   while the server has no such endpoint; dismissMark(id) forgets a ghost;
+// - ear: one frequency heard live (POST, GET and DELETE /api/manage/ear); a server without it
+//   answers 404, and the screen offers no Hear;
+// and beside them the kept stations, what the store keeps, Keep itself, and what a reader on
+// another machine may see (/api/state, since /api/manage answers only this machine).
+import { fetchRead } from "../lib/auth";
+import type { KindRule, KindRules } from "../lib/kinds";
+import { S } from "../lib/live";
+import type { Band } from "../manage/bands";
+import type { Catch, Note } from "../manage/catches";
+import type { EventsAnswer } from "./eventMap";
+import { earClient } from "./ear";
+import { groupsOf, type Look, type LookAround, lookAroundOf, type LookGroup, lookOf } from "./look";
+import { fetchMarks, type Ladder, ladderOf, type Marks } from "./marks";
+import { type MoveResult, moveResultOf } from "./moved";
+import { type Followed, followedOf, findsQuery, type PlanAnswer, planOf } from "./plan";
+import type { Span } from "./scale";
+import { type Achievement, achievementsFrom } from "./setup/achievements";
+import type { Antenna, AntennaKind, ReachRow, Texts } from "./setup/model";
+import { type Reach, reachOf } from "./travel";
+import { type HeldElsewhere, heldOf, type Trouble, troubleOf } from "./trouble";
+import { fallOf, type Row, rowFromSpectrum } from "./waterfall";
+import { type Usb, usbOf } from "./usb";
+import { type Covering, coveringOf, hearsNothingOf, policiesOf } from "./words";
+
+/** What is kept of a kind of radio (What's kept in Settings), what listening to it asks, and what
+ * may be done with it now: the server's rule for it (`offers`, `kept`, `fact`: lib/kinds.ts, read
+ * through offers.ts), the sentence of each confirmation not given yet (`says`, by act) and the
+ * kind's warning beside each tick. */
+export interface Policy extends Partial<KindRule> {
+  says?: Readonly<Record<string, string>> | null;
+  warning?: string | null;
+  /** Listening to this kind asks first, once for the kind: true while it is confirmed too. */
+  needs_ack: boolean;
+  /** null: as long as any station's text; 0: shown live, never stored. */
+  text_days: number | null;
+  audio: boolean;
+  /** The sentence the person confirms before listening to this kind, as the server words it
+   * (the radio view's `confirmations`), while that isn't confirmed yet; null (or absent) when
+   * listening to it asks nothing now. The tick shows it as it is (need.tsx ListenTick). */
+  asks?: string | null;
+}
+export type Policies = Record<string, Policy>;
+
+/** What the store keeps of any station: `text_days` 0 keeps text for good. */
+export interface Retention {
+  recording: boolean;
+  audio_days: number | null;
+  text_days: number | null;
+}
+
+/** A frequency heard on the air (the heard catalogue). */
+export interface Heard {
+  freq_hz: number;
+  mhz: number;
+  band: string | null;
+  label?: string | null;
+  mode: string | null;
+  privacy: string;
+  level_db?: number | null;
+  snr_db?: number | null;
+  first_heard?: number | null;
+  last_heard?: number | null;
+  times?: number;
+  rds?: { ps?: string | null } | null;
+  name?: string | null;
+  user_name?: string | null;
+  /** The station it is, when it is one of this machine's. */
+  station?: string | null;
+  /** How far it is identified, in the server's words (null from a server that doesn't say). */
+  ladder?: Ladder | null;
+}
+
+export interface RxStation {
+  id: string;
+  name: string;
+  mhz: number;
+  running: boolean;
+  out_of_reach: string | null;
+  reach_center_mhz: number | null;
+}
+
+export interface RadioReceiver {
+  id: string;
+  center_mhz: number;
+  /** What it sees now, lowest and highest MHz. */
+  span_mhz: Span;
+  /** What its tuner reaches, as ranges of MHz, lowest first; between two is a gap. */
+  tunes_mhz: Reach;
+  busy: string[];
+  busy_code: string | null;
+  scanning: boolean;
+  /** Held by a look around (then busy_code is "scan"). */
+  looking?: boolean;
+  stations: RxStation[];
+  /** Another program holding it, as far as the server can tell. */
+  held_elsewhere: HeldElsewhere | null;
+  /** "set_aside" while the person has set it aside for another program (Wavescribe doesn't open
+   * it until it is taken back), else null; absent from an older server, which can't set one
+   * aside. Read before `held_elsewhere`, which may still name the program that has it. */
+  state?: "set_aside" | null;
+  /** What keeps it from sending, as the server says now (the page holds it a little longer:
+   * trouble.ts). */
+  trouble: Trouble | null;
+  /** Its detector: settling (its window just came to rest) or deaf; null where the server says
+   * nothing of it. */
+  session: { settling: boolean; deaf: boolean } | null;
+  /** In broadcast FM, it has heard nothing in its window for a while (since when, if the server
+   * says): likely no antenna, or one that doesn't suit the band. Not a trouble: it works. */
+  hears_nothing?: { since: number | null } | null;
+  /** Sent by the server to cover for a receiver that can't run: for which, and where it goes
+   * back to once that one is back (words.ts); null while it isn't. */
+  covering?: Covering | null;
+  /** The antenna chosen for it, by id; null for none chosen yet, absent where the server doesn't
+   * say. */
+  antenna?: string | null;
+  /** With an antenna, how likely each band of the region's plan is on it where it stands (one
+   * row a band: the server's level and why), and the antenna's own lines (what it is tuned for,
+   * what its place costs); null with none chosen, absent where the server doesn't say. */
+  reach?: ReachRow[] | null;
+  texts?: Texts | null;
+  /** Its dongle's serial number, as the server lists it. */
+  serial?: string;
+}
+
+export interface RadioView {
+  bands: Band[];
+  receivers: RadioReceiver[];
+  heard: Heard[];
+  policies: Policies;
+  /** Receivers on USB that none set up uses yet, as the server lists them while none is set up
+   * (listing them opens none); absent otherwise. */
+  dongles?: Dongle[];
+  /** Beside them, why the radio tools' listing failed, how many receivers macOS itself sees and
+   * what holds one the tools didn't list (usb.ts); absent with them. */
+  usb?: Usb;
+  /** Whether the tools that see and tune a receiver are there (none can be seen without them). */
+  tools?: { rtl_sdr: boolean; mac_app: boolean };
+  /** The groups of bands to look around in, in the server's order, and where a look looks. */
+  groups?: LookGroup[];
+  look_around?: LookAround | null;
+  /** The region whose band plan names the bands, and where that came from (page, config, locale). */
+  region?: string;
+  region_source?: string;
+  /** The kinds of antenna and the antennas known, as the server sends them; absent from a server
+   * that doesn't keep antennas (this browser keeps them then: setup/api.ts setupOf). */
+  antenna_kinds?: AntennaKind[];
+  antennas?: Antenna[];
+  /** The version of the antenna catalogue that goes with it (GET /radio/antenna_kinds gives the
+   * catalogue: setup/api.ts useCatalogue). */
+  antenna_catalogue?: string;
+}
+
+/** A receiver on USB, not set up yet: what the server lists of it. */
+export interface Dongle {
+  serial: string;
+  vendor?: string;
+  product?: string;
+  held_elsewhere?: unknown;
+  /** Another dongle on USB has its serial: Wavescribe, which opens one by its serial, can't tell
+   * them apart until each has its own. */
+  shared?: boolean;
+}
+
+/** A station as Settings lists it; the screen uses its radio stations as the kept list. */
+export interface KeptStation {
+  id: string;
+  name: string;
+  kind: string;
+  device: string | null;
+  fm_mhz?: number[] | null;
+  mhz?: number[] | null;
+  watch?: string | [number, number] | null;
+  privacy: string;
+  running: boolean;
+  available: boolean;
+  disabled?: boolean;
+  reason: string | null;
+  out_of_reach: string | null;
+  /** The receiver writing it, where the server says so; else its own receiver while it runs. */
+  written_by?: string | null;
+  /** Why it waits, where the server says so. */
+  waiting?: "off" | "confirm" | "no_receiver" | "unplugged" | "held" | "turn" | null;
+  /** The server's sentence for why it waits, where it sends one ("Receiver C isn't plugged in."). */
+  waiting_why?: string | null;
+  /** The one receiver it waits for, by id, where the server says so: the one `waiting_why` names. */
+  waiting_on?: string | null;
+  /** The receiver it was given, or "any": whichever covers it. */
+  receiver?: string | null;
+  /** The receiver it keeps on it (or "any"), if pinned. */
+  pinned?: string | null;
+  /** Switched on: written whenever a receiver covers it. */
+  kept?: boolean;
+}
+
+/** A refusal, with the server's sentence as its message and its `code` (busy, acknowledge,
+ * pinned…) for what the screen asks next. */
+export class Refused extends Error {
+  code: string | null;
+  data: Record<string, unknown>;
+  status: number;
+  constructor(message: string, data: Record<string, unknown>, status: number) {
+    super(message);
+    this.code = typeof data.code === "string" ? data.code : null;
+    this.data = data;
+    this.status = status;
+  }
+}
+
+async function manage<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { "X-Wavescribe": "1" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(`/api/manage${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Refused(data.error || `${r.status} ${r.statusText}`, data, r.status);
+  return data as T;
+}
+
+
+const LEVELS = ["likely", "possible", "unlikely"] as const;
+const FITS = ["tuned", "near", "off", "deaf", "unknown"] as const;
+
+/** A receiver's reach as the server gives it, rows it can't read left out; null with no antenna. */
+export function reachRowsOf(v: unknown): ReachRow[] | null {
+  if (!Array.isArray(v)) return null;
+  return v.flatMap((x): ReachRow[] => {
+    if (!x || typeof x !== "object") return [];
+    const o = x as Record<string, unknown>;
+    if (typeof o.band !== "string" || !LEVELS.includes(o.level as ReachRow["level"])) return [];
+    return [{ band: o.band, level: o.level as ReachRow["level"], why: typeof o.why === "string" ? o.why : "",
+              score: typeof o.score === "number" && Number.isFinite(o.score) ? o.score : null,
+              fit: FITS.includes(o.fit as (typeof FITS)[number]) ? (o.fit as ReachRow["fit"]) : null }];
+  });
+}
+
+/** An antenna's own lines, as given; null with none. */
+export function textsOf(v: unknown): Texts | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>, s = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
+  return { tuned: s(o.tuned), place: s(o.place) };
+}
+
+export async function radioView(dongles = false): Promise<RadioView> {
+  // with dongles: the USB receivers plugged in and not used yet, even where receivers are set up
+  const v = await manage<Record<string, any>>("GET", dongles ? "/radio?dongles=1" : "/radio");
+  // what may be done with each kind now, fresher here than in the page's state (a tick just given):
+  // every page that reads the table (Caught, the narrow list) reads it again
+  if (v.confirmations?.kind_rules) S.kindRules = v.confirmations.kind_rules as KindRules;
+  return {
+    bands: v.bands || [],
+    heard: (v.heard || []).map((h: Heard & { ladder?: unknown }) => ({ ...h, ladder: ladderOf(h.ladder) })),
+    policies: policiesOf(v.policies, v.confirmations),
+    receivers: (v.receivers || []).map((r: any): RadioReceiver => ({
+      id: r.id,
+      center_mhz: r.center_mhz,
+      span_mhz: [r.span_mhz[0], r.span_mhz[1]],
+      tunes_mhz: reachOf(r.tunes_mhz),
+      busy: r.busy || [],
+      busy_code: r.busy_code ?? null,
+      scanning: !!r.scanning,
+      looking: !!r.looking,
+      stations: r.stations || [],
+      held_elsewhere: heldOf(r.held_elsewhere),
+      ...("state" in r ? { state: r.state === "set_aside" ? "set_aside" as const : null } : {}),
+      trouble: troubleOf(r.trouble),
+      session: r.session && typeof r.session === "object" ? { settling: !!r.session.settling, deaf: !!r.session.deaf } : null,
+      hears_nothing: hearsNothingOf(r.hears_nothing),
+      covering: coveringOf(r.covering),
+      ...("antenna" in r ? { antenna: typeof r.antenna === "string" ? r.antenna : null } : {}),
+      ...("reach" in r ? { reach: reachRowsOf(r.reach), texts: textsOf(r.texts) } : {}),
+      ...(typeof r.serial === "string" ? { serial: r.serial } : {}),
+    })),
+    ...(Array.isArray(v.antenna_kinds) ? { antenna_kinds: v.antenna_kinds, antennas: Array.isArray(v.antennas) ? v.antennas : [] } : {}),
+    ...(typeof v.antenna_catalogue === "string" ? { antenna_catalogue: v.antenna_catalogue } : {}),
+    ...(Array.isArray(v.dongles) ? { dongles: v.dongles.filter((d: any) => d && typeof d.serial === "string"), usb: usbOf(v) } : {}),
+    ...(v.tools && typeof v.tools === "object" ? { tools: { rtl_sdr: v.tools.rtl_sdr !== false, mac_app: !!v.tools.mac_app } } : {}),
+    ...(Array.isArray(v.groups) ? { groups: groupsOf(v.groups) } : {}),
+    ...(typeof v.region === "string" ? { region: v.region, region_source: typeof v.region_source === "string" ? v.region_source : "" } : {}),
+    ...("look_around" in v ? { look_around: lookAroundOf(v.look_around) } : {}),
+  };
+}
+
+/** The look around now, or the last one; null before the first (GET /api/manage/radio/look). */
+export async function lookNow(): Promise<Look | null> {
+  return lookOf((await manage<{ look?: unknown }>("GET", "/radio/look")).look);
+}
+
+/** Looks around with every free receiver in `groups`, naming FM stations as it goes, and keeps
+ * them as where to look; it asks no confirmation. Refused with 400 paused, looking, no_receiver,
+ * out_of_band, or set_aside. */
+export async function startLook(groups: string[]): Promise<Look | null> {
+  return lookOf((await manage<{ look?: unknown }>("POST", "/radio/look", { groups, rds: true })).look);
+}
+
+/** Stops all of it; what it found so far stays. */
+export async function stopLook(): Promise<Look | null> {
+  return lookOf((await manage<{ look?: unknown }>("DELETE", "/radio/look")).look);
+}
+
+/** Looks around with receiver `device` alone, in the groups chosen to look in (a scan of the
+ * look-around bands, POST /radio/scan with band "look_around"): refused while it runs stations
+ * (busy), looks around already (looking), another scan runs (scanning), or listening is paused. */
+export async function lookAlone(device: string): Promise<void> {
+  await manage("POST", "/radio/scan", { device, band: "look_around" });
+}
+
+/** What a receiver set aside, or taken back, ended there, as the server names it. */
+export type AsideStopped = "look" | "hear" | "watch" | "station" | "live" | "monitor" | "scan" | "check";
+
+/** Sets receiver `id` aside for another program (`on`), or takes it back: Wavescribe lets go of it
+ * at once and doesn't open it until then, a restart included. The answer is what that ended there
+ * (setting aside can take some seconds: rtl_sdr is let go first). */
+export async function setAside(id: string, on: boolean): Promise<{ stopped: AsideStopped[] }> {
+  const r = await manage<{ stopped?: unknown }>("POST", `/receivers/${encodeURIComponent(id)}/set-aside`, { on });
+  const known: readonly string[] = ["look", "hear", "watch", "station", "live", "monitor", "scan", "check"];
+  return { stopped: (Array.isArray(r?.stopped) ? r.stopped : []).filter((x): x is AsideStopped => typeof x === "string" && known.includes(x)) };
+}
+
+/** Stops the scan running (a receiver looking around alone); what it found so far stays. */
+export async function stopLookAlone(): Promise<void> {
+  await manage("DELETE", "/radio/scan");
+}
+
+/** What you can follow from here (plan.ts): the server's proposal, or with `finds` its plan for
+ * that choice (in the order ticked). Nothing changes. Null for an answer that can't be read. */
+export async function planNow(finds?: readonly string[]): Promise<PlanAnswer | null> {
+  return planOf(await manage<unknown>("GET", `/radio/plan${finds ? `?finds=${encodeURIComponent(findsQuery(finds))}` : ""}`));
+}
+
+/** Follows the finds chosen, as the plan `plan` (its id) has them, with the kinds of radio that
+ * ask first the person has confirmed here. Refused as a whole with the server's sentence; 409
+ * `changed` carries the plan as it stands now (`data.plan`). */
+export async function followPlan(body: { finds: readonly string[]; acknowledge: readonly string[]; plan: string }): Promise<Followed> {
+  return followedOf(await manage<unknown>("POST", "/radio/plan", body));
+}
+
+/** The achievements, as My setup lists them (GET /radio/achievements); null from a server without
+ * them (404) or an answer that can't be read. */
+export async function achievementsNow(): Promise<Achievement[] | null> {
+  try {
+    return achievementsFrom(await manage<unknown>("GET", "/radio/achievements"));
+  } catch {
+    return null;
+  }
+}
+
+/** The person confirms that they may listen to a kind of radio (POST /radio/confirmations/<kind>/
+ * listen): their own tick, sent as they give it, kept for the kind. The answer is every kind's
+ * confirmations; `given` is false where it was given already. */
+export async function confirmListen(kind: string): Promise<void> {
+  await manage("POST", `/radio/confirmations/${encodeURIComponent(kind)}/listen`, {});
+}
+
+/** Takes back the person's confirmation that they may listen to a kind of radio (DELETE
+ * /radio/confirmations/<kind>/listen), as easily as it was given: the kind as the server names
+ * it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
+export async function withdrawListen(kind: string): Promise<{ name: string; withdrawn: boolean; stopped: { stations: string[]; ear: boolean; tuned: string[] } }> {
+  const r = await manage<Record<string, any>>("DELETE", `/radio/confirmations/${encodeURIComponent(kind)}/listen`);
+  const s = r?.stopped && typeof r.stopped === "object" ? r.stopped : {};
+  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const name = r?.kinds?.[kind]?.name;
+  return { name: typeof name === "string" ? name : kind, withdrawn: r?.withdrawn !== false, stopped: { stations: strs(s.stations), ear: s.ear === true, tuned: strs(s.tuned) } };
+}
+
+/** What band watches caught in the last `hours` (GET /api/catches): the list Find's Caught here
+ * reads. A server that watches no band answers 404: nothing caught. */
+export async function caughtList(hours: number): Promise<Catch[]> {
+  const r = await fetchRead(`/api/catches?hours=${hours}&limit=500`);
+  if (r.status === 404) return [];
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Refused(body.error || `${r.status} ${r.statusText}`, body, r.status);
+  return Array.isArray(body.catches) ? body.catches : [];
+}
+
+/** What happened by band over the last `hours` (GET /api/manage/radio/events): null where the
+ * server doesn't answer it yet, and Events makes do with Caught's catches and the alerts. */
+export async function radioEvents(hours: number): Promise<EventsAnswer | null> {
+  try {
+    return await manage<EventsAnswer>("GET", `/radio/events?hours=${hours}`);
+  } catch (e) {
+    if (e instanceof Refused && (e.status === 404 || e.status === 405)) return null;
+    throw e;
+  }
+}
+
+/** What the person noted about frequencies (GET /api/manage/radio/notes). */
+export async function radioNotes(): Promise<Note[]> {
+  const v = await manage<{ notes?: Note[] }>("GET", "/radio/notes");
+  return v.notes || [];
+}
+
+/** Notes a frequency: its name, tags and note, as Find's Caught here saves them. */
+export async function saveNote(freq_hz: number, n: { name: string; note: string; tags: string[] }): Promise<void> {
+  await manage("POST", `/radio/notes/${freq_hz}`, n);
+}
+
+/** This machine's radio stations: the kept list. */
+export async function keptStations(): Promise<KeptStation[]> {
+  const v = await manage<{ stations: KeptStation[] }>("GET", "/stations");
+  return (v.stations || []).filter((s) => s.kind === "sdr");
+}
+
+/** What the store keeps; null when this run keeps nothing, or it can't be told. */
+export async function retention(): Promise<Retention | null> {
+  try {
+    const v = await manage<{ store?: { retention?: Retention } }>("GET", "/status");
+    return v.store?.retention ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** How old a spectrum may be and still count as what the receiver sees now, in seconds. */
+const STALE_S = 5;
+
+/** How long a lane may go without a row before it says it has no picture, in ms. */
+const QUIET_MS = 3000;
+
+/** What a lane's waterfall says of its receiver, beside the rows. */
+export interface FallState {
+  /** Nothing has come from the receiver for a while. */
+  idle: boolean;
+  /** Open only while its lane is looked at: nothing else runs on it. */
+  viewing: boolean;
+  /** Listening is paused. */
+  paused: boolean;
+  /** The server keeps a waterfall; false: the rows are built from its spectrum now and then. */
+  ring: boolean;
+  /** What a look around does with it, where the server says: "sweeping" (no rows meanwhile) or
+   * "naming" (the rows are of the part it listens to for the names FM stations send). */
+  looking: "sweeping" | "naming" | null;
+}
+
+const sameState = (a: FallState | null, b: FallState) => !!a && a.idle === b.idle && a.viewing === b.viewing && a.paused === b.paused && a.ring === b.ring && a.looking === b.looking;
+
+/** A receiver's waterfall as it arrives: `onRows` with each answer's new rows, oldest first, and
+ * `onState` whenever what it says of the receiver changes. The rows come from the server's
+ * waterfall (eight a second, asked for every `everyMs` with the time of the last one), or, where
+ * the server has no waterfall (404), from its spectrum, about twice a second. Asking keeps a free
+ * receiver open to be looked at, so it goes on, every `idleMs`, while nothing comes. `hold(true)`
+ * asks nothing while the receiver is in trouble (the server tries it again by itself);
+ * `hold(false)` asks again, at once. Asks only while the page is visible, never two at once;
+ * `stop()` ends it. */
+export function waterfallSource(id: string, onRows: (rows: Row[]) => void, onState: (s: FallState) => void, everyMs = 500, idleMs = 2000): { stop(): void; hold(on: boolean): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null, stopped = false, asking = false, state: FallState | null = null;
+  let ring: boolean | null = null, since: number | null = null, lastRow = 0, empty = 0, held = false;
+  const rx = encodeURIComponent(id);
+  const tell = (got: boolean, viewing = false, paused = false, looking: FallState["looking"] = null) => {
+    const now = Date.now();
+    if (got) lastRow = now;
+    empty = got ? 0 : empty + 1;
+    const s = { idle: now - lastRow > QUIET_MS, viewing, paused, ring: ring === true, looking };
+    if (!sameState(state, s)) onState((state = s));
+  };
+  const fromRing = async () => {
+    try {
+      const v = await manage<Record<string, unknown>>("GET", `/radio/receivers/${rx}/waterfall${since != null ? `?since=${since}` : ""}`);
+      const f = fallOf(v);
+      ring = true;
+      if (stopped) return;
+      if (f.rows.length) {
+        since = f.rows[f.rows.length - 1].t;
+        onRows(f.rows);
+      }
+      tell(f.rows.length > 0, f.viewing, f.paused, f.looking);
+    } catch (e) {
+      // no such route: this server has no waterfall yet
+      if (e instanceof Refused && e.status === 404 && !e.code && ring === null) ring = false;
+      else throw e;
+    }
+  };
+  const fromSpectrum = async () => {
+    const { spectrum } = await manage<{ spectrum: any }>("GET", `/receivers/${rx}/spectrum`);
+    if (stopped) return;
+    // a spectrum left from before (the receiver stopped making them a while ago) isn't now
+    const fresh = !!spectrum?.db?.length && spectrum.t > Date.now() / 1000 - STALE_S;
+    if (fresh) onRows([rowFromSpectrum(spectrum)]);
+    tell(fresh);
+  };
+  const next = () => {
+    if (stopped || asking || timer || document.hidden || held) return;
+    timer = setTimeout(tick, empty > 6 ? idleMs : ring === false ? 450 : everyMs);
+  };
+  const tick = async () => {
+    timer = null;
+    if (stopped || asking || document.hidden || held) return;
+    asking = true;
+    try {
+      if (ring !== false) await fromRing();
+      if (ring === false && !stopped) await fromSpectrum();
+    } catch {
+      /* the next ask tries again */
+    }
+    asking = false;
+    next();
+  };
+  const wake = () => {
+    if (!document.hidden && !timer) tick();
+  };
+  document.addEventListener("visibilitychange", wake);
+  tick();
+  return {
+    hold(on: boolean) {
+      if (on === held) return;
+      held = on;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (!on) wake(); // the trouble is over: ask now
+    },
+    stop() {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+    },
+  };
+}
+
+/** The ear: one frequency heard live on whichever running receiver covers it (ear.ts). Never moves
+ * a receiver: with none covering it, refused with code no_receiver and the nearest receiver that
+ * could go there. Nothing heard is kept or written. */
+export const ear = earClient(manage);
+
+/** The marks between `lo` and `hi` MHz (the whole dial), polled about once a second. A server
+ * without the marks endpoint answers 404: that is no marks (`available` false), not an error. */
+export function marksSource(lo: number, hi: number): Promise<Marks> {
+  return fetchMarks(async (path) => {
+    const r = await fetch(`/api/manage${path}`, { headers: { "X-Wavescribe": "1" } });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  }, lo, hi);
+}
+
+/** Ignores a mark (`on`), or takes that back; says whether it is ignored now. Ignoring only stops
+ * its New: it stays on the scale and its ladder goes on. */
+export async function ignoreMark(id: number, on: boolean): Promise<boolean> {
+  const r = on ? await manage<{ ignored?: unknown }>("POST", `/radio/marks/${id}/ignore`, {}) : await manage<{ ignored?: unknown }>("DELETE", `/radio/marks/${id}/ignore`);
+  return r.ignored === true;
+}
+
+/** Forgets a ghost: the server hides it until it is on the air again. */
+export async function dismissMark(id: number): Promise<void> {
+  await manage<{ dismissed: unknown }>("DELETE", `/radio/marks/${id}`);
+}
+
+/** Moves a receiver's window to centre on `mhz`, and says what that changed (moved.ts). Refused
+ * with code "pinned" (`pinned`, the stations it would stop) when it would stop stations pinned to
+ * it, unless `force`; with 409 (code "held") while a scan or the hand tuner holds it. */
+export async function moveReceiver(id: string, mhz: number, force = false): Promise<MoveResult> {
+  const r = await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/move`, { center_mhz: mhz, force });
+  return moveResultOf(r, id, mhz);
+}
+
+/** Puts a receiver back where it was before its last move; the answer is a move's. */
+export async function undoMove(id: string): Promise<MoveResult> {
+  return moveResultOf(await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/undo`), id);
+}
+
+/** What a reader on another machine may see: the stations it may read, and what was caught on
+ * the air lately. */
+export interface ReaderView {
+  stations: { id: string; name: string; kind: string; device?: string | null; privacy?: string; running: boolean; available: boolean; out_of_reach?: string | null; reason: string | null; disabled?: boolean; fm_mhz?: number[] | null }[];
+  caught: { key: string; station: string; t_start: number | null; text: string; band?: string | null; label?: string | null; freq_hz?: number | null }[];
+}
+
+export async function readerView(): Promise<ReaderView> {
+  const r = await fetchRead("/api/state");
+  if (!r.ok) throw new Refused(`${r.status} ${r.statusText}`, {}, r.status);
+  const v = await r.json();
+  return { stations: v.stations || [], caught: v.caught || [] };
+}

@@ -2,9 +2,12 @@
 # Matching ignores case and accents, stems words (so list base forms: plurals match), and respects
 # word boundaries. Terms in CAPITALS (acronyms) match exactly. Phrases match word by word.
 # A term starting with "=" matches only as written (case and accents still don't matter): use it
-# when the stem is shared by a common word. Stemming makes "tornado" match "torna" ("becomes")
-# and "água" match "águias" ("eagles"); `uv run wavescribe alerts replay` shows what each term catches.
-# Add a pack for another language as config/keywords/<lang>.toml, e.g. es.toml or uk.toml.
+# when the stem is shared by a common word. Stemming makes "tornado" match "torna" ("becomes"),
+# "água" match "águias" ("eagles") and "torneira" (tap) match "torneiro" (turner);
+# `uv run wavescribe alerts replay` shows what each term catches. Words joined with a hyphen
+# ("E-Redes") match only joined so, or as one word: apart they can be other words.
+# Add a pack for another language as config/keywords/<lang>.toml, e.g. ja.toml; a <lang>.toml
+# of your own takes the place of that language's example.
 # Strong topics are phrases that rarely appear by chance; weak topics are common words that only
 # matter with context (rules raise them when a local place is named in the same utterance).
 
@@ -13,7 +16,7 @@ language = "pt"
 [topics]
 power = ["apagão", "corte de energia", "falha de energia", "falha elétrica", "reposição da energia", "sem eletricidade", "E-Redes", "REN"]
 water = ["ferver a água", "imprópria para consumo", "corte de água", "falta de água", "sem água", "água contaminada", "abastecimento de água"]
-water_weak = ["=água", "=águas", "abastecimento", "torneira"]
+water_weak = ["=água", "=águas", "abastecimento", "=torneira", "=torneiras"]
 # Declared states and instructions: what the authorities say when it is real.
 civil_protection = ["estado de emergência", "estado de calamidade", "situação de calamidade", "situação de contingência", "aviso vermelho", "alerta vermelho", "ordem de evacuação", "centro de acolhimento", "=confinamento"]
 # Named in everyday news (a new law, a house fire far away): it matters near home.

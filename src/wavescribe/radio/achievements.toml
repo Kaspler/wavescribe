@@ -1,0 +1,36 @@
+# Achievements: a few small firsts Wavescribe notes when they happen (radio/achievements.py).
+#
+# Each one is set only by Wavescribe itself, at the moment it checks the fact: nothing on the
+# page, in the API or on the command line writes one. Only radio open to everyone counts
+# (broadcast and amateur): never a kind that asks "I may receive this" first, and never private
+# or digital radio. `takes` is what the page says each one needs. They are listed in this order.
+
+[[achievement]]
+id = "first_words"
+title = "First words written"
+takes = "A line of broadcast or amateur radio written down from one of your receivers."
+
+[[achievement]]
+id = "name_off_the_air"
+title = "A name off the air"
+takes = "A broadcast station's own name, read from what it sends beside its sound (RDS)."
+
+[[achievement]]
+id = "two_receivers"
+title = "Two receivers at once"
+takes = "Two receivers writing down broadcast or amateur radio within the same minute."
+
+[[achievement]]
+id = "amateurs_talking"
+title = "Amateurs talking"
+takes = "A line of amateur radio written down from one of your receivers."
+
+[[achievement]]
+id = "first_translation"
+title = "A first translation"
+takes = "A line from a broadcast or amateur station put into another language."
+
+[[achievement]]
+id = "up_with_the_birds"
+title = "Up with the birds"
+takes = "A line from a broadcast or amateur station written down between four and six in the morning."

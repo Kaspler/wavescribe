@@ -13,8 +13,13 @@ import {
 } from "react";
 import { emit, useTopics } from "../lib/store";
 import { findLangs, langName, langNameEn, resolveLang } from "../lib/lang";
+import { type Need, needAt } from "../lib/needs";
 import type { Lamp as LampState } from "../lib/station";
 import { Icon, type IconName } from "./Icon";
+import { waitsForTerms } from "../terms/words";
+import { type PickOption, findPicks, folded } from "../lib/pick";
+export type { PickOption } from "../lib/pick";
+export { findPicks } from "../lib/pick";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
@@ -115,14 +120,98 @@ export function Switch({ checked, onChange, label, hideLabel }: { checked: boole
   );
 }
 
-export function Field({ label, hint, children, wide, id }: { label: ReactNode; hint?: ReactNode; children: ReactNode; wide?: boolean; id?: string }) {
+export function Field({ label, hint, children, wide, id, need, told }: {
+  label: ReactNode; hint?: ReactNode; children: ReactNode; wide?: boolean; id?: string;
+  /** Still unanswered (lib/needs.ts): marked Needed, with what it needs said under it. */
+  need?: Need | null;
+  /** The form's button was pressed meanwhile: what it needs is said as a problem. */
+  told?: boolean;
+}) {
   const auto = useId();
   const hintId = hint ? `${id || auto}-hint` : undefined;
   return (
-    <div className={cx("field", wide && "field-wide")}>
-      <label className="field-label" htmlFor={id}>{label}</label>
+    <div className={cx("field", wide && "field-wide", need && "is-needed")} data-need={need?.id}>
+      <label className="field-label" htmlFor={id}>{label}{need && <span className="field-need">Needed</span>}</label>
       {children}
+      {need && <NeedLine need={need} told={told} />}
       {hint && <p className="field-hint" id={hintId}>{hint}</p>}
+    </div>
+  );
+}
+
+/** What an unanswered question needs, in words: calm until the form's button is pressed, then
+ * said as a problem (and read out). */
+export function NeedLine({ need, told }: { need: Need; told?: boolean }) {
+  return (
+    <p className={cx("need-line", told && "is-told")} id={`${need.id}-need`} role={told ? "alert" : undefined}>
+      <Icon name={told ? "warn" : "info"} size={14} />
+      <span>{need.say}</span>
+    </p>
+  );
+}
+
+/** A form whose button is never greyed out for want of an answer (lib/needs.ts): `need(id)` for
+ * each question's Field, `told` once the button was pressed, and `press(run)`, which, while
+ * anything is missing, goes to the first question and says it there instead of running. */
+export function useNeeds(missing: readonly Need[]) {
+  const [told, setTold] = useState(false);
+  const press = (run: () => unknown) => async () => {
+    const first = missing[0];
+    if (first) {
+      setTold(true);
+      if (!goToNeed(first.id)) toast(first.say, true);
+      return;
+    }
+    await run();
+  };
+  return { told, need: (id: string) => needAt(missing, id), press };
+}
+
+/** Moves to the question asked at `id` (its `data-need`): opens the fold it is in, brings it into
+ * view and focuses its first control. False when no such question is on the page. */
+export function goToNeed(id: string): boolean {
+  const box = document.querySelector<HTMLElement>(`[data-need="${CSS.escape(id)}"]`);
+  if (!box) return false;
+  const fold = box.closest("details");
+  if (fold && !fold.open) fold.open = true;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  box.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  const control = box.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])");
+  (control || box).focus({ preventScroll: true });
+  return true;
+}
+
+/** What was pressed for meanwhile, by the id of what it needs: told as a problem from then on
+ * (NeedTick). */
+export function useTold() {
+  const [told, setTold] = useState<{ id: string; n: number } | null>(null);
+  return {
+    told: told?.id ?? null,
+    /** Moves to what `id` needs (its `data-need`), where it is on the page, and says it there. */
+    tell: (id: string) => {
+      setTold((t) => ({ id, n: (t?.n ?? 0) + 1 }));
+      goToNeed(id);
+    },
+    is: (id: string) => told?.id === id,
+    /** The key of `id`'s need line: new with each press, so a screen reader reads it out again,
+     * and already where it is calm before the press. */
+    key: (id: string) => (told?.id === id ? `told-${told.n}` : "calm"),
+  };
+}
+export type Told = ReturnType<typeof useTold>;
+
+/** The person's own tick, never ticked for them: the one tick for a confirmation, wherever it is
+ * asked. Where a button waits for it (`told`, from useTold), it is marked as needed while it isn't
+ * given, and once that button was pressed, `say` is said under it, read out; the button is never
+ * greyed out for it. Without `told`, ticking it is the act itself. */
+export function NeedTick({ id, checked, onChange, told, say, children, disabled }: {
+  id: string; checked: boolean; onChange: (v: boolean) => void; told?: Told; say?: string; children: ReactNode; disabled?: boolean;
+}) {
+  const needed = !!told && !checked;
+  return (
+    <div className={cx("need-tick", needed && "is-needed")} data-need={needed ? id : undefined}>
+      <Check checked={checked} onChange={onChange} disabled={disabled}>{children}</Check>
+      {needed && say && told.is(id) && <NeedLine key={told.key(id)} need={{ id, say }} told />}
     </div>
   );
 }
@@ -242,15 +331,94 @@ export function LangPicker({ id, value, onChange, options, label, placeholder = 
   );
 }
 
+/** One choice from a long list, found by typing (the WAI-ARIA combobox with a list box): letters
+ * narrow the list; the arrows move, Enter picks, Escape closes it with the choice as it was. Opened
+ * empty, it shows the whole list at the choice. Nothing is chosen by leaving it, except a name
+ * typed whole. */
+export function ListPick({ id, value, onChange, options, label, placeholder, none, className }: {
+  id?: string; value: string; onChange: (v: string) => void; options: PickOption[]; label: string; placeholder?: string;
+  /** What is said when nothing is found for the text typed. */
+  none: (text: string) => string; className?: string;
+}) {
+  const [text, setText] = useState<string | null>(null); // null: closed, the choice's name shows
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const open = text !== null;
+  const hits = open ? findPicks(text, options) : [];
+  const chosen = options.find((o) => o.value === value);
+  const start = (t: string) => {
+    setText(t);
+    const h = findPicks(t, options);
+    setActive(Math.max(0, t.trim() ? 0 : h.findIndex((o) => o.value === value)));
+  };
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, active, listId, text]);
+  const choose = (o: PickOption) => {
+    setText(null);
+    if (o.value !== value) onChange(o.value);
+  };
+  const leave = () => {
+    if (text === null) return;
+    const whole = text.trim() ? findPicks(text, options).filter((o) => [o.label, ...(o.also ?? [])].some((n) => folded(n) === folded(text))) : [];
+    if (whole.length === 1) choose(whole[0]);
+    else setText(null);
+  };
+  const said = open ? (hits.length ? `${hits.length} ${hits.length === 1 ? "match" : "matches"}` : text.trim() ? none(text.trim()) : "") : "";
+  return (
+    <span className={cx("lang-pick list-pick", className)}>
+      <input id={id} className="input" role="combobox" aria-autocomplete="list" aria-label={label} autoComplete="off" spellCheck={false}
+             aria-expanded={open && hits.length > 0} aria-controls={listId}
+             aria-activedescendant={open && hits[active] ? `${listId}-${active}` : undefined}
+             value={text ?? chosen?.label ?? ""} placeholder={placeholder}
+             onFocus={(e) => e.currentTarget.select()}
+             onClick={() => { if (!open) start(""); }}
+             onChange={(e) => start(e.target.value)}
+             onBlur={leave}
+             onKeyDown={(e) => {
+               const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];
+               if (step) {
+                 e.preventDefault();
+                 if (!open) start("");
+                 else setActive((a) => Math.max(0, Math.min(hits.length - 1, a + step)));
+               } else if (e.key === "Enter" && open) {
+                 e.preventDefault();
+                 if (hits[active]) choose(hits[active]);
+               } else if (e.key === "Escape" && open) {
+                 e.preventDefault();
+                 e.stopPropagation(); // closes the list, not the page
+                 setText(null);
+               }
+             }} />
+      <Icon name="down" size={14} />
+      <ul id={listId} role="listbox" className="pop lang-list" aria-label={label} hidden={!open || !hits.length}>
+        {open && hits.map((o, i) => (
+          <li key={o.value} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={cx(i === active && "is-active", o.value === value && "is-chosen")}
+              onPointerDown={(e) => { e.preventDefault(); choose(o); }} onPointerEnter={() => setActive(i)}>
+            <span dir="auto">{o.label}</span>
+            {o.hint && <span className="lang-tag">{o.hint}</span>}
+          </li>
+        ))}
+      </ul>
+      {open && !hits.length && text.trim() && <p className="pop lang-list list-pick-none">{none(text.trim())}</p>}
+      <span className="sr-only" aria-live="polite">{said}</span>
+    </span>
+  );
+}
+
 /** Several languages: each a removable chip, and a picker that adds one. `offer`: languages to
  * add with one click, such as the reader's own. */
 export function LangChips({ value, onChange, known, label, offer = [] }: { value: string[]; onChange: (v: string[]) => void; known: string[]; label: string; offer?: string[] }) {
   const add = (t: string) => { if (t && !value.includes(t)) onChange([...value, t]); };
   const quick = [...new Set(offer)].filter((t) => t && !value.includes(t));
+  // Chosen and offered never look alike: a chosen language is filled and ticked, inside the box,
+  // with × to remove it; a suggestion stays outside the box, under "Suggested", outlined, with +.
   return (
+    <div className="lang-chips">
     <div className="chips chips-edit">
       {value.map((t) => (
-        <span key={t} className="chip" title={t}>
+        <span key={t} className="chip chip-chosen" title={t}>
+          <Icon name="check" size={12} />
           {langNameEn(t)}
           <button type="button" className="chip-x" aria-label={`Remove ${langNameEn(t)}`}
                   onClick={() => onChange(value.filter((x) => x !== t))}>
@@ -258,13 +426,19 @@ export function LangChips({ value, onChange, known, label, offer = [] }: { value
           </button>
         </span>
       ))}
-      {quick.map((t) => (
-        <button key={t} type="button" className="chip chip-toggle chip-offer" onClick={() => add(t)} aria-label={`Add ${langNameEn(t)}`}>
-          <Icon name="plus" size={12} />
-          {langNameEn(t)}
-        </button>
-      ))}
-      <LangPicker value="" onChange={add} options={[...quick, ...known].filter((t) => !value.includes(t))} label={label} placeholder="Add a language" className="chip-input" />
+      <LangPicker value="" onChange={add} options={[...quick, ...known].filter((t) => !value.includes(t))} label={label} placeholder={value.length ? "Add another" : "Add a language"} className="chip-input" />
+    </div>
+      {quick.length > 0 && (
+        <div className="chip-offers" role="group" aria-label={`Suggested: ${label.toLowerCase()}`}>
+          <span className="chip-offers-label">Suggested</span>
+          {quick.map((t) => (
+            <button key={t} type="button" className="chip chip-offer" onClick={() => add(t)} aria-label={`Add ${langNameEn(t)}`}>
+              <Icon name="plus" size={12} />
+              {langNameEn(t)}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -288,6 +462,12 @@ export function Section({ title, description, actions, children, id }: { title: 
 type FoldBody = ReactNode | ((open: boolean) => ReactNode); // a function renders what polls only while open
 
 /** A disclosure whose open state this browser remembers, per `id`. */
+/** Opens fold `id` where it is next shown, as the person's own opening of it is remembered: for a
+ * link that leads to what it holds. */
+export function openFold(id: string) {
+  try { localStorage.setItem(`wavescribe.fold.${id}`, "1"); } catch { /* it opens closed then */ }
+}
+
 export function Fold({ id, summary, children, open: initial = false, className }: { id: string; summary: ReactNode; children: FoldBody; open?: boolean; className?: string }) {
   const key = `wavescribe.fold.${id}`;
   const [open, setOpen] = useState(() => {
@@ -312,8 +492,9 @@ export function Fold({ id, summary, children, open: initial = false, className }
 }
 
 /** A section's rarely needed controls, folded away until asked for. Closed at first; each section
- * remembers whether it was left open. */
-export const Advanced = ({ id, children, label = "Advanced" }: { id: string; children: FoldBody; label?: string }) => (
+ * remembers whether it was left open. `label` may carry words only a screen reader hears, where
+ * several of them sit on one page ("Advanced settings of Receiver B"). */
+export const Advanced = ({ id, children, label = "Advanced" }: { id: string; children: FoldBody; label?: ReactNode }) => (
   <Fold id={`adv.${id}`} summary={label} className="adv">{children}</Fold>
 );
 
@@ -396,7 +577,8 @@ export async function act<T>(fn: () => Promise<T>, done?: string): Promise<T | u
     if (done) toast(done);
     return r;
   } catch (e) {
-    toast((e as Error).message, true);
+    // Refused for the terms: their panel asks (terms/TermsAsk.tsx), and nothing else says it.
+    if (!waitsForTerms(e)) toast((e as Error).message, true);
     return undefined;
   }
 }

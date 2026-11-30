@@ -1,0 +1,27 @@
+# Example station list for Portugal (pt-PT): national broadcasters' news and talk. Copy and adapt
+# like stations.example.toml, or add it to the running Wavescribe:
+# `uv run wavescribe stations add --list pt`.
+# Stream URLs were verified 2026-11-09 and checked again 2026-11-29. Each stream comes with its
+# broadcaster's terms of use, which can limit where and how it may be played: check them.
+
+[defaults]
+language = "pt-PT"
+# translate_to = ["fr"]     # left out: the languages chosen for this Wavescribe, if any
+
+[[station]]
+id = "tsf"
+name = "TSF Rádio Notícias"
+priority = 2                   # all-news
+stream = "https://directo.tsf.pt/tsfdirecto.mp3"
+
+[[station]]
+id = "renascenca"
+name = "Rádio Renascença"
+priority = 2
+stream = "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_RENASCENCA.mp3"
+
+[[station]]
+id = "observador"
+name = "Rádio Observador"
+priority = 3
+stream = "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSERVADOR.mp3"

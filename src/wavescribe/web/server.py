@@ -21,33 +21,40 @@ import functools
 import hmac
 import io
 import ipaddress
-import json
 import logging
 import math
+import os
 import queue
 import re
 import socket
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import tzinfo
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
-from wavescribe import jsonsafe
+from wavescribe import damaged, jsonsafe, refusal, terms
+from wavescribe.ask import GONE, TIME_UP
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
-from wavescribe.config import Station, StationsConfig, transcribed_languages
+from wavescribe.config import EAR_ID, Station, StationsConfig, transcribed_languages
 from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json
 from wavescribe.invocation import typed
 from wavescribe.pipeline import Pipeline, Plan, Result
+from wavescribe.radio import kinds, offers
+from wavescribe.trials import PREFIX as TRIAL_PREFIX
 from wavescribe.web import digest, feed, ports
 from wavescribe.web.audio import AudioTap
 from wavescribe.web.ports import AutoPort, PortInUseError
 
 if TYPE_CHECKING:
+    from wavescribe.alerts.notify import Notifier
     from wavescribe.app import App
     from wavescribe.ask import Asker
     from wavescribe.digest import Digester
@@ -56,17 +63,29 @@ if TYPE_CHECKING:
     from wavescribe.store import Store
 
 log = logging.getLogger(__name__)
+API_V1 = "/api/v1"  # web/v1/table.py PREFIX, without importing the routes
 
 # Utterances kept in memory per station for page loads, in front of the SQLite store. Per
 # station, so a chatty station never pushes a quiet one's history out.
 RECENT_PER_STATION = 300
-AROUND_DEFAULT = 50  # utterances in a /api/history?around_id= window unless limit says
+AROUND_DEFAULT = 50  # utterances in a /api/history?around_id= (or at=) window unless limit says
+MOMENT = re.compile(r"[0-9]{1,12}(\.[0-9]{1,9})?")  # /api/history?at=, in seconds since 1970
+AT_WRONG = "at must be a moment in seconds since 1970, e.g. 1772614800"
+# /api/history/days?tz=: an IANA time zone name, as a browser gives it
+# (Intl.DateTimeFormat().resolvedOptions().timeZone).
+TZ_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}")
+TZ_WRONG = "tz must be a time zone name this machine knows, e.g. Europe/Paris or UTC"
 # Read's feed of what was caught on the air and isn't kept as a station (``WebHub.caught``), as
 # /api/history's ``station``. A station id has no dot (config._STATION_ID), so none is this.
 CAUGHT = "caught.air"
 RECENT_ALERTS = 30
 CLIENT_BACKLOG = 1000  # events per browser before we drop
 STATUS_INTERVAL_S = 1.0
+# A problem is said once it has lasted this long (a handover between receivers, or a stream's
+# first reconnect, heals within a second or two), and goes once it has been gone this long (a
+# reconnect between two of its sentences doesn't flash "listening" in between).
+PROBLEM_AFTER_S = 5.0
+PROBLEM_CLEAR_S = 2.0
 # Utterances transcribed and not final yet (waiting for a translation or a re-check), which the
 # feed's event ids wait for (feed.Mark). One waiting longer, or past the count, isn't waited for.
 INFLIGHT_MAX = 1024
@@ -87,6 +106,23 @@ SECURITY_HEADERS = (
     ("Referrer-Policy", "no-referrer"),
 )  # fmt: skip
 
+# The screen videos (guide_videos.py). A <video> can't send a header, and its token must never
+# travel in its address, where proxies, browsers and logs keep it: refused there, said so.
+VIDEO_PREFIX = "/api/guides/video/"
+VIDEO_NO_URL_TOKEN = ("a token never goes in a video's address: read the video with it in the "
+                      "Authorization header")  # fmt: skip
+# What the request log leaves out of a request line: a token's or a ticket's value, and the
+# whole query of a screen video's address.
+_SECRET_VALUES = re.compile(r"((?:^|[?&])(?:token|ticket)=)[^&\s]*")
+
+
+def _without_secrets(line: str) -> str:
+    """A logged request line with no token or ticket in it."""
+    if VIDEO_PREFIX in line:
+        return re.sub(r"(/api/guides/video/[^?\s]*)\?\S*", r"\1", line)
+    return _SECRET_VALUES.sub(r"\1…", line)
+
+
 # A proxy adds one of these: its visitors are other machines even when it runs on this one.
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Via")
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
@@ -94,7 +130,8 @@ ASK_TIMEOUT_S = 180.0  # a question waits at most this long for its answer
 REMOTE_ASK_OFF = ("asking from another machine is off: it spends this machine's model, so the "
                   "Wavescribe machine turns it on with serve --allow-remote-ask")  # fmt: skip
 ASK_NO_STORE = "asking needs the store (this run was started with --no-store)"
-ASK_NO_LLM = "asking needs an LLM translator such as qwen3.5-9b (none is loaded)"
+ASK_NO_LLM = ("asking needs the translation model, and none is running: download it under "
+              "Settings → Languages on the Wavescribe machine")  # fmt: skip
 ASK_NOT_SET_UP = "asking isn't set up in this run"
 # Why Ask is off, as a code beside its sentence in /api/state (ask_code), so the page needn't
 # read the words; "unavailable" for a reason this list doesn't know.
@@ -105,9 +142,35 @@ ASK_CODES = {ASK_NO_STORE: "no_store", ASK_NO_LLM: "no_llm", ASK_NOT_SET_UP: "no
 # as /feed/v1 does (feed.page_grant). /api/manage/ is this machine's alone, before this.
 PAGE_READ_PREFIXES = ("/api/", "/audio/")
 MAX_ASKS = 3  # questions queued or being answered at once
+ASK_LOOK_S = 2.0  # until its answer begins, a question looks this often at what it waits for
+# A question refused for now (``busy``), and which limit it met (``limit``): too many questions
+# already waiting for the model, or the model's own line too full to take one.
+ASK_WAITING = {"error": f"Several questions are already waiting for the model, {MAX_ASKS} at "
+               "most. Ask again in a minute.", "code": "busy", "limit": "questions"}  # fmt: skip
+ASK_MODEL_FULL = {"error": "The model has too much other work waiting to take a question now. "
+                  "Ask again in a minute.", "code": "busy", "limit": "model"}  # fmt: skip
+
+
+def ask_code(reason: str) -> str:
+    """The code of why questions can't be asked (``ASK_CODES``). Any other reason is a model
+    that can't answer now, one stuck inside a call (``WebHub.model_stuck``): ``no_model``."""
+    return ASK_CODES.get(reason, "no_model")
+
+
+def ask_time_up(started: bool) -> str:
+    """What a question whose time ran out says (the page's and the API's): an answer begun was
+    stopped there; one never begun waited for a model busy with other work all that time."""
+    limit = f"{round(ASK_TIMEOUT_S / 60)} minutes"
+    if started:
+        return (f"The answer took longer than {limit}, so it was stopped there and the model went "
+                "back to its other work. Ask again, or ask something narrower.")  # fmt: skip
+    return (f"No answer in {limit}: the model was busy with other work all that time, so the "
+            "question was dropped. Ask again in a few minutes.")  # fmt: skip
+
+
 MAX_BODY = 16_384
 LOAD_FAILED = "could not be loaded; the log on the Wavescribe machine says why"
-DOWNLOAD_FAILED = "the download failed; the Models tab on the Wavescribe machine says why"
+DOWNLOAD_FAILED = "the download failed; Settings → Languages on the Wavescribe machine says why"
 
 # What other machines may hold at once. Each limit is far above what a household's phones and
 # tablets use, so only a stuck or hostile device on the LAN meets one; this machine's own
@@ -146,9 +209,16 @@ class WebHub:
         self.asker: Asker | None = None
         self.digester: Digester | None = None
         self.speaker: Speaker | None = None  # reads digests aloud
+        # Shows notifications, or hands them to the program on this machine that took them
+        # over (alerts/notify.py, feed.events)
+        self.notifier: Notifier | None = None
         self.final_hooks: list[Any] = []  # called with each finished utterance's payload
         self.counts: dict[str, int] = {}  # finished utterances per station since start
         self.asks = threading.BoundedSemaphore(MAX_ASKS)
+        # condition()'s hold, per viewer (None: this machine; else what another may see).
+        self._held: dict[Any, _Held] = {}
+        self._held_lock = threading.Lock()
+        self.clock: Callable[[], float] = time.monotonic
         self.decodes = threading.BoundedSemaphore(MAX_REMOTE_DECODES)
         self.tickets = feed.Tickets()  # one-time ?ticket= for clients that can't send headers
         self._lock = threading.Lock()
@@ -221,13 +291,14 @@ class WebHub:
 
     def caught_line(self, u: dict[str, Any]) -> bool:
         """Whether a line was caught on the air without being kept: heard on a frequency, of
-        open radio (``bandplan.OPEN_CLASSES``), by something that isn't a station here (a
-        look-around, a scan, a watch nobody kept). Read shows such lines in Caught on the air."""
-        from wavescribe.radio.bandplan import OPEN_CLASSES
+        open radio or of private radio while its words are kept (``bandplan.caught_classes``),
+        by something that isn't a station here (a look-around, a scan, a watch nobody kept).
+        Read shows such lines in Caught on the air."""
+        from wavescribe.radio.bandplan import caught_classes
 
         return (
             u.get("freq_hz") is not None
-            and u.get("privacy") in OPEN_CLASSES
+            and u.get("privacy") in caught_classes()
             and all(s.id != u.get("station") for s in self.config.stations)
         )
 
@@ -236,6 +307,7 @@ class WebHub:
         *,
         before_id: int | None = None,
         around_id: int | None = None,
+        at: float | None = None,
         limit: int = RECENT_PER_STATION,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
@@ -245,11 +317,11 @@ class WebHub:
         For another machine, only what ``exports`` lets leave."""
         if self.store is not None:
             kept = [s.id for s in self.config.stations]
-            rows = self.store.caught(kept, before_id=before_id, around_id=around_id,
+            rows = self.store.caught(kept, before_id=before_id, around_id=around_id, at=at,
                                      limit=limit, exports=exports)  # fmt: skip
             return [{**u, "caught": True} for u in self.labelled(rows)]
-        if before_id is not None or around_id is not None:
-            return []  # nothing older to page to, nor ids to look around
+        if before_id is not None or around_id is not None or at is not None:
+            return []  # nothing older to page to, nor ids or times to look around
         with self._lock:
             lines = [u for recent in self._recent.values() for u in recent.values()
                      if u.get("caught")]  # fmt: skip
@@ -288,7 +360,9 @@ class WebHub:
         else:
             with self._lock:
                 alerts = list(reversed(self._alerts.values()))
-        return alerts if exports is None else [exports.alert(a) for a in alerts]
+        if exports is None:
+            return alerts
+        return [s for a in alerts if (s := exports.alert(a)) is not None]
 
     def alert(self, alert_id: int, exports: Exports | None = None) -> dict[str, Any] | None:
         """One alert, as ``alerts`` lists them, or None when there is no such alert (or no
@@ -302,10 +376,17 @@ class WebHub:
             return None
         return alert if exports is None else exports.alert(alert)
 
+    def on_rds(self, change: dict[str, Any]) -> None:
+        """A change in a station's RDS (radio/rds_changes.py), for the event streams."""
+        self.publish("rds", change)
+
     def on_audio(self, station_id: str, chunk: AudioChunk) -> None:
         tap = self._taps.get(station_id)
         if tap is not None:
             tap.feed(chunk.samples)
+        ear = getattr(self.app, "_ear", None)
+        if ear is not None and ear.kept == station_id:  # the ear plays this kept station
+            ear.feed(chunk.samples)
 
     def _remember(self, payload: dict[str, Any]) -> None:
         with self._lock:
@@ -435,8 +516,8 @@ class WebHub:
     def exports(self) -> Exports:
         """What may leave this machine as things stand (radio/bandplan.py). Everything another
         machine is given goes through it: a station it doesn't list isn't shown at all (radio
-        that stays here, the Listen tab, a spectrum monitor, a station that was deleted), and
-        stored words are judged by the class they were heard under."""
+        that stays here, a receiver tuned by hand, a spectrum monitor, a station that was
+        deleted), and stored words are judged by the class they were heard under."""
         from wavescribe.radio.bandplan import exports
 
         return exports(self.config.stations)
@@ -451,13 +532,21 @@ class WebHub:
             return leaving.alert(data)  # an action's failure text stays here: only ok/failed
         if event == "status":
             return self._lan_status(data, leaving)
+        if event == "rds":  # what a station sends about itself, of a station that may be seen
+            return data if data.get("station") in leaving.stations else None
         return None
 
     def _lan_status(self, status: dict[str, Any], leaving: Exports) -> dict[str, Any]:
         out = dict(status)
+        out.pop("ear", None)  # what plays by hand on this machine, which only it can start
+        out.pop("trials", None)  # internet addresses heard before they are kept: likewise
+        # Judged by the stations it may see, from the whole status (errors included).
+        out["state"], out["problem"] = self.condition(leaving, status)
         for key in ("stations", "listeners", "lag"):
             if isinstance(out.get(key), dict):
                 out[key] = {k: v for k, v in out[key].items() if k in leaving.stations}
+        if isinstance(out.get("resumes"), list):
+            out["resumes"] = [k for k in out["resumes"] if k in leaving.stations]
         models = out.get("models")
         if isinstance(models, dict) and models.get("errors"):
             # Why a model didn't load is the exception's own text, which may name folders of
@@ -471,6 +560,7 @@ class WebHub:
             out["stations"] = {k: {f: v for f, v in s.items() if f not in ("remote", "error")}
                                if isinstance(s, dict) else s
                                for k, s in out["stations"].items()}  # fmt: skip
+        out.pop("notifier", None)  # who shows notifications here is this machine's business
         if isinstance(out.get("digests"), list):
             # A digest's id cancels it: another machine sees those other machines asked for,
             # without their ids, and nothing of this machine's.
@@ -542,34 +632,106 @@ class WebHub:
             "manage": can_control and self.app is not None,
             "paused": status["paused"],
             "paused_since": status["paused_since"],
+            "kind_names": kinds.view(),  # each kind of radio's one name (radio/kinds.py)
+            "kind_rules": offers.kind_rules(),  # what may be done with each now (radio/offers.py)
         }
 
     def condition(self, exports: Exports | None = None, status: dict[str, Any] | None = None
                   ) -> tuple[str, str | None]:  # fmt: skip
-        """How listening stands, in one word, with a short text for ``problem``: ``paused``;
-        ``loading`` until the models are loaded (``/healthz``); ``problem`` while a station
-        that runs is down or reconnecting, as the Health tab shows it (``trouble``); else
+        """How listening stands (``condition_now``), held so that what heals by itself isn't
+        said: a problem is said once it has lasted ``PROBLEM_AFTER_S`` (a handover between
+        receivers, a stream's first reconnect), and then stays, its sentence as it is now,
+        until it has been gone ``PROBLEM_CLEAR_S``. Everything ``condition_now`` calls a
+        problem can heal by itself; hello, the status events, Health and the feed all ask
+        here, so they agree. Each viewer (this machine, each set of ``exports``) is held apart."""
+        state, said = self.condition_now(exports, status)
+        now = self.clock()
+        with self._held_lock:
+            held = self._held.setdefault(exports, _Held())
+            if state == "problem":
+                held.clear_since = None
+                held.since = now if held.since is None else held.since
+                held.said = said
+                if held.shown or now - held.since >= PROBLEM_AFTER_S:
+                    held.shown = True
+                    return state, said
+                return "listening", None
+            if held.shown:
+                held.clear_since = now if held.clear_since is None else held.clear_since
+                if now - held.clear_since < PROBLEM_CLEAR_S and state == "listening":
+                    return "problem", held.said
+            self._held.pop(exports, None)
+            return state, said
+
+    def condition_now(self, exports: Exports | None = None,
+                      status: dict[str, Any] | None = None) -> tuple[str, str | None]:  # fmt: skip
+        """How listening stands now, in one word, with a short text for ``problem``:
+        ``paused``; ``loading`` until the models are loaded (``/healthz``); ``problem`` while
+        the disk is too full to keep what is heard (``Store.cant_keep``), while a station that
+        runs is down or reconnecting, as the Health tab shows it (``trouble``), while the
+        language model is stuck (``stuck_model``), while a model couldn't be loaded
+        (``not_loaded``), while no station runs and kept radio stations
+        wait for a receiver (``waiting``), or while a receiver set up shares its serial with
+        another dongle on USB (``RadioService.shared_words``); else
         ``listening``. For another machine (``exports``), only the stations that may leave."""
         status = status or self.status()
         if status.get("paused"):
             return "paused", None
         if not status.get("ready"):
             return "loading", None
+        if self.store is not None and (full := self.store.cant_keep()):
+            return "problem", full["said"]  # every station loses it: before any one's trouble
+        if wrong := damaged.problem():  # a person's file that couldn't be read, until corrected
+            return "problem", wrong
         names = {s.id: s.name for s in self.config.stations}
         troubles = [
             f"{names.get(sid, sid)}: {why}"
             for sid, st in status.get("stations", {}).items()
             if (exports is None or sid in exports.stations) and (why := trouble(st))
         ]
-        if not troubles:
-            return "listening", None
-        more = f" (and {len(troubles) - 1} more)" if len(troubles) > 1 else ""
-        return "problem", troubles[0] + more
+        if troubles:
+            more = f" (and {len(troubles) - 1} more)" if len(troubles) > 1 else ""
+            return "problem", troubles[0] + more
+        if said := stuck_model(status, here=exports is None):
+            return "problem", said
+        if said := not_loaded(status, here=exports is None):
+            return "problem", said
+        if said := self.waiting(exports, status):
+            return "problem", said
+        if said := self._shared_serial():
+            return "problem", said
+        return "listening", None
+
+    def _shared_serial(self) -> str | None:
+        """``RadioService.shared_words``, asked only once a receiver is set up."""
+        radio = getattr(self.app, "radio", None) if self.config.devices else None
+        return None if radio is None else radio.shared_words()
+
+    def waiting(self, exports: Exports | None, status: dict[str, Any]) -> str | None:
+        """Why nothing is heard while no station runs (``listening`` in hello is 0) and kept
+        radio stations wait for a receiver: the sentence their ``waiting_why`` says
+        (``App.waiting_why``), or the first of them and how many others there are, as
+        "Receiver A isn't plugged in (and 1 more)." None while any station runs (an internet
+        station, say: something is heard) or none waits."""
+
+        def shown(sid: str) -> bool:
+            return exports is None or sid in exports.stations
+
+        stations = status.get("stations", {})
+        if any(not st.get("pushed") and shown(sid) for sid, st in stations.items()):
+            return None
+        why = getattr(self.app, "waiting_why", None)
+        said = list(dict.fromkeys(w for sid, w in (why() if why else {}).items() if shown(sid)))
+        if len(said) <= 1:
+            return said[0] if said else None
+        return f"{said[0].removesuffix('.')} (and {len(said) - 1} more)."
 
     def hello(self, exports: Exports | None, address: tuple[Any, ...]) -> dict[str, Any]:
-        """``GET /api/hello``: the ready file's fields and how things stand, the model downloads
-        included; for another machine (``exports``), without the process id, the home, and why
-        a download failed."""
+        """``GET /api/hello``: the ready file's fields and how things stand (``stations`` how many
+        there are, none in a new home; ``listening`` how many run now), the model downloads
+        included, ``mac_app`` (the Mac app started it) and ``notifier`` (who shows
+        notifications); for another machine (``exports``), without the process id, the home,
+        who shows notifications, and why a download failed."""
         from wavescribe import ready
         from wavescribe.home import current
 
@@ -585,23 +747,55 @@ class WebHub:
             for sid, st in status.get("stations", {}).items()
             if not st.get("pushed") and (exports is None or sid in exports.stations)
         ]
-        out.update(paused=status["paused"], listening=len(running),
+        kept = [s for s in self.config.stations if exports is None or s.id in exports.stations]
+        out.update(paused=status["paused"], stations=len(kept), listening=len(running),
                    ready=bool(status.get("ready")), state=state, problem=problem,
-                   downloads=status["downloads"])  # fmt: skip
+                   downloads=status["downloads"], mac_app=ready.mac_app(),
+                   notifier=status["notifier"])  # fmt: skip
         if exports is not None:
-            del out["pid"], out["home"]
+            del out["pid"], out["home"], out["notifier"]
             out["downloads"] = lan_downloads(out["downloads"])
         return out
+
+    def llm_available(self) -> bool:
+        """Whether the assistant's jobs can be answered: by the built-in model (one that
+        answers, not only translates), or where the person chose to run them (outside/)."""
+        assistant = getattr(self.app, "assistant", None)
+        if assistant is not None:
+            return bool(assistant.available())
+        return self.plan.mt is not None and self.plan.mt[0].backend == "mlx-lm"
 
     def ask_unavailable(self) -> str | None:
         """Why questions can't be asked in this run, or None when they can."""
         if self.store is None:
             return ASK_NO_STORE
-        if self.plan.mt is None or self.plan.mt[0].backend != "mlx-lm":
+        if not self.llm_available():
             return ASK_NO_LLM
         if self.asker is None:
             return ASK_NOT_SET_UP
-        return None
+        return self.model_stuck()  # a question would only wait for it, then run out of time
+
+    def model_loading(self) -> str | None:
+        """What a question waits for before it begins, when the built-in language model is
+        loading and the assistant's jobs run on it; None otherwise."""
+        name = self.pipeline.llm_loading() if self.pipeline is not None else None
+        if name is None:
+            return None
+        assistant = getattr(self.app, "assistant", None)
+        if assistant is not None and assistant.source().where != "built_in":
+            return None
+        return f"{name} is loading, which takes a minute or so; the answer begins once it's ready."
+
+    def model_stuck(self) -> str | None:
+        """Why the built-in language model can't answer now, when it is stuck inside a call
+        (``Pipeline.stuck``) and the assistant's jobs run on it; None otherwise."""
+        stuck = self.pipeline.stuck() if self.pipeline is not None else None
+        if stuck is None:
+            return None
+        assistant = getattr(self.app, "assistant", None)
+        if assistant is not None and assistant.source().where != "built_in":
+            return None  # questions go where the person chose, not to the stuck model
+        return str(stuck["says"])
 
     def history(
         self,
@@ -609,20 +803,25 @@ class WebHub:
         *,
         before_id: int | None = None,
         around_id: int | None = None,
+        at: float | None = None,
         limit: int = RECENT_PER_STATION,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
         """Recent utterances (oldest first), at most ``limit`` per station: from the store when
         there is one, else memory. ``around_id``: one station's window around that segment
-        instead (``Store.around``). ``CAUGHT`` is Caught on the air (``caught``). For another
+        instead (``Store.around``); else ``at``, around the line said at that moment (seconds
+        since 1970, ``Store.near``). ``CAUGHT`` is Caught on the air (``caught``). For another
         machine, only what ``exports`` lets leave."""
         if station_id == CAUGHT:
-            return self.caught(before_id=before_id, around_id=around_id, limit=limit,
+            return self.caught(before_id=before_id, around_id=around_id, at=at, limit=limit,
                                exports=exports)  # fmt: skip
         ids = [station_id] if station_id else [s.id for s in self.config.stations]
         if self.store is not None:
             if around_id is not None and station_id:
                 rows = self.store.around(station_id, around_id, limit=limit, exports=exports)
+                return self.labelled(rows)
+            if at is not None and station_id:
+                rows = self.store.near(station_id, at, limit=limit, exports=exports)
                 return self.labelled(rows)
             return self.labelled([
                 u
@@ -634,11 +833,22 @@ class WebHub:
                 u
                 for sid in ids
                 for u in list(self._recent.get(sid, {}).values())[-limit:]
-                # without a store there is nothing older to page to, nor ids to look around
+                # without a store there is nothing older to page to, nor ids or times to look
+                # around
                 if before_id is None
                 and around_id is None
+                and at is None
                 and (exports is None or exports.utterance(u))
             ]
+
+    def days(
+        self, station_id: str, *, tz: tzinfo | None = None, exports: Exports | None = None
+    ) -> list[dict[str, Any]]:
+        """The days on which a station has text, as ``Store.days`` gives them; none without a
+        store, since ``history`` then has nothing to go to."""
+        if self.store is None:
+            return []
+        return self.store.days(station_id, tz=tz, exports=exports)
 
     def status(self) -> dict[str, Any]:
         status = self.pipeline.status() if self.pipeline else {"ready": False, "stations": {}}
@@ -646,10 +856,28 @@ class WebHub:
             status["stations"].update(self.app.remote_status())
         since = getattr(self.app, "paused_since", None)
         status["paused"], status["paused_since"] = since is not None, since
+        # What resume starts again, so a page opened during a pause can tell them from the rest.
+        resumes = getattr(self.app, "resumes", None)
+        status["resumes"] = resumes() if resumes is not None else []
         status["listeners"] = {sid: t.listeners for sid, t in list(self._taps.items())}
         status["downloads"] = downloads_now(self.app)
         # The digests asked for and not made yet, and where each stands (Digester.status).
         status["digests"] = self.digester.status() if self.digester is not None else []
+        # Who shows notifications: a program on this machine that took them over (app), nobody
+        # while it says they are turned off (none), or this one (server)
+        status["notifier"] = self.notifier.who if self.notifier is not None else "server"
+        if self.app is not None:  # what plays by hand: this machine's only (for_lan)
+            ear = getattr(self.app, "_ear", None)
+            status["ear"] = ear.view() if ear is not None else None
+            trials = getattr(self.app, "_trials", None)  # Hear it, before Keep (trials.py)
+            status["trials"] = trials.views() if trials is not None else []
+        status["damaged_files"] = damaged.view()  # what couldn't be read as it started
+        # Where the assistant's jobs run, for the header's mark: the built-in model, a model
+        # program, or online (outside/assistant.py; no address in it).
+        assistant = getattr(self.app, "assistant", None)
+        status["jobs"] = assistant.brief() if assistant is not None else None
+        # How listening stands, as /api/hello says it; another machine's is its own (for_lan).
+        status["state"], status["problem"] = self.condition(status=status)
         return status
 
     def start_station(self, station_id: str) -> None:
@@ -663,6 +891,9 @@ class WebHub:
 
     def stop_station(self, station_id: str) -> None:
         assert self.pipeline is not None
+        ear = getattr(self.app, "_ear", None)
+        if ear is not None:  # before it stops: the ear goes on from its receiver, if it can
+            ear.kept_stopped(station_id)
         self.pipeline.remove_station(station_id)
         tap = self._taps.pop(station_id, None)
         if tap is not None:
@@ -682,6 +913,27 @@ class WebHub:
             self.publish("status", self.status())
 
 
+def test_notification(hub: WebHub) -> dict[str, str]:
+    """A test notification, sounding as a high alert does: ``{"shown_by": "app"|"server"}``;
+    ``{"shown_by": "nobody", "why": …}`` while the person has them turned off; with
+    ``"logged_only": true`` and ``why`` where this machine can only write it to the log."""
+    from wavescribe.alerts import sound
+    from wavescribe.alerts.actions import LOGGED_ONLY, NOBODY, TURNED_OFF, Notice
+    from wavescribe.alerts.notify import SERVER
+
+    assert hub.notifier is not None
+    alerter = getattr(hub.app, "alerter", None)
+    chosen = alerter.config.sound_for("high") if alerter is not None else (
+        sound.for_severity(sound.DEFAULT, "high"))  # fmt: skip
+    by = hub.notifier.notify("Wavescribe test", "Alerts can reach this screen.", sound=chosen,
+                             notice=Notice("test"))  # fmt: skip
+    if by == NOBODY:
+        return {"shown_by": by, "why": TURNED_OFF}
+    if by == SERVER and not getattr(hub.notifier.actions, "shows", True):
+        return {"shown_by": by, "logged_only": True, "why": LOGGED_ONLY}  # no screen to show it
+    return {"shown_by": by}
+
+
 def downloads_now(app: Any) -> dict[str, Any]:
     """The model downloads in ``/api/hello`` and the status event: ``Downloads.summary``, or
     the shape of none when there is no app to download with (docs/FEED.md)."""
@@ -696,6 +948,43 @@ def lan_downloads(downloads: dict[str, Any]) -> dict[str, Any]:
     this machine's folders)."""
     failed = [{"model": f["model"], "error": DOWNLOAD_FAILED} for f in downloads["failed"]]
     return {**downloads, "failed": failed}
+
+
+@dataclass
+class _Held:
+    """A viewer's problem as ``WebHub.condition`` holds it."""
+
+    since: float | None = None  # when the problem began, as seen here
+    shown: bool = False  # said: it lasted long enough
+    said: str | None = None  # its sentence, as last seen
+    clear_since: float | None = None  # when it went, once said
+
+
+def not_loaded(status: dict[str, Any], *, here: bool = True) -> str | None:
+    """A model that couldn't be loaded (``status["models"]["retry"]``, modelload.py): why in
+    plain words and when it is tried again; to another machine, only that one wasn't."""
+    from wavescribe.modelload import about
+
+    retry = (status.get("models") or {}).get("retry") or {}
+    if not retry:
+        return None
+    if not here:
+        return "a model couldn't be loaded on the Wavescribe machine"
+    first = next(iter(retry.values()))
+    says = str(first["says"])
+    left = int(first.get("next_in_s") or 0)
+    more = f" (and {len(retry) - 1} more)" if len(retry) > 1 else ""
+    when = about(left) if left else "at the next need"
+    return f"{says[:1].upper()}{says[1:]}; Wavescribe tries again {when}{more}"
+
+
+def stuck_model(status: dict[str, Any], *, here: bool = True) -> str | None:
+    """The language model stuck inside a call (``status["models"]["stuck"]``, Pipeline.stuck):
+    its plain sentence; to another machine, only that it isn't answering."""
+    stuck = (status.get("models") or {}).get("stuck")
+    if not stuck:
+        return None
+    return str(stuck["says"]) if here else "The Wavescribe machine's language model isn't answering"
 
 
 def trouble(st: dict[str, Any]) -> str | None:
@@ -721,8 +1010,6 @@ def _radio_fields(s: Station, stations: Any = (), running: Any = ()) -> dict[str
     back (``reach_center_mhz``, radio/service.py ``reach_centre``: ``stations`` and the
     ``running`` ids are what that planner tries to keep). None where they don't apply (a
     stream, a fixed frequency, a station in one language)."""
-    from wavescribe.radio.service import reach_center_mhz
-
     t = s.sdr
     watch = t.watch if t is not None else None
     spec = None
@@ -735,8 +1022,17 @@ def _radio_fields(s: Station, stations: Any = (), running: Any = ()) -> dict[str
         "privacy": s.privacy,
         # A station switched off is in nobody's way, and its reach says nothing until it is on.
         "out_of_reach": None if s.disabled else s.out_of_reach,
-        "reach_center_mhz": reach_center_mhz(s, stations, running),
+        "reach_center_mhz": _reach(s, stations, running) if t is not None else None,
     }
+
+
+def _reach(s: Station, stations: Any, running: Any) -> float | None:
+    """A radio station's ``reach_center_mhz``. Imported here, for radio stations only: the radio
+    service loads the scanner's numerics, and a page with only internet stations never needs
+    them (on a first start, before Python has compiled them, that import alone takes seconds)."""
+    from wavescribe.radio.service import reach_center_mhz
+
+    return reach_center_mhz(s, stations, running)
 
 
 def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> dict[str, Any]:
@@ -777,6 +1073,7 @@ PAGE_TYPES = {
     "png": "image/png",
     "ico": "image/x-icon",
     "webmanifest": "application/manifest+json",
+    "woff2": "font/woff2",
 }
 # The built page's files at its root (frontend/public/): icons, the web manifest, licences.
 PAGE_ROOT_FILES = frozenset({
@@ -834,7 +1131,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(why.encode())
 
     def log_message(self, format: str, *args: Any) -> None:
-        log.debug("%s %s", self.address_string(), format % args)
+        log.debug("%s %s", self.address_string(), _without_secrets(format % args))
 
     def version_string(self) -> str:
         return self.server_version  # no Python version in the Server header
@@ -877,7 +1174,7 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self) -> None:
-        if not self._admit():
+        if not self._admit() or self._api_v1("GET"):
             return
         url = urlsplit(self.path)
         path, query = url.path, {k: v[-1] for k, v in parse_qs(url.query).items()}
@@ -887,10 +1184,18 @@ class Handler(BaseHTTPRequestHandler):
             self._page(path[1:])
         elif path.startswith("/api/manage/"):
             self._manage("GET", path, query)
+        elif path.startswith("/api/sounds/"):
+            self._sound(path)
         elif path == "/api/hello":  # like /healthz: no header, no token
             self._json(self.server.hub.hello(self._exports(), self.server.server_address))
+        elif path.startswith(VIDEO_PREFIX) and "token" in query:  # never a token in an address
+            self._unauthorised(VIDEO_NO_URL_TOKEN)
         elif feed.handle_get(self, path, query) or self._refused_read(path, query):
             pass
+        elif path.startswith(VIDEO_PREFIX):
+            self._guide_video(path[len(VIDEO_PREFIX) :])
+        elif path == "/api/guides" or path.startswith("/api/guides/"):
+            self._guides(path)
         elif path.startswith("/api/segments/") and path.endswith("/audio.wav"):
             self._wav(path[len("/api/segments/") : -len("/audio.wav")])
         elif path == "/api/state":
@@ -903,14 +1208,21 @@ class Handler(BaseHTTPRequestHandler):
             self._events()
         elif path.startswith("/audio/") and path.endswith(".pcm"):
             self._audio(path[len("/audio/") : -len(".pcm")])
+        elif path == "/api/history/days":
+            self._days(query)
         elif path == "/api/history" and query.get("station"):
             before_id = _row_id(query.get("before_id", ""))
             around_id = _row_id(query.get("around_id", ""))
-            default = RECENT_PER_STATION if around_id is None else AROUND_DEFAULT
+            at = _moment(query["at"]) if "at" in query else None
+            if "at" in query and at is None:
+                self._json({"error": AT_WRONG, "code": "bad_at"}, HTTPStatus.BAD_REQUEST)
+                return
+            near = around_id is not None or at is not None
+            default = AROUND_DEFAULT if near else RECENT_PER_STATION
             limit = min(_row_id(query.get("limit", "")) or default, RECENT_PER_STATION)
             hub = self.server.hub
             self._json(hub.history(query["station"], before_id=before_id, around_id=around_id,
-                                   limit=limit, exports=self._exports()))  # fmt: skip
+                                   at=at, limit=limit, exports=self._exports()))  # fmt: skip
         elif path == "/api/search":
             self._search(query.get("q", ""), query.get("station"))
         elif path.startswith("/api/segments/") and path.endswith("/audio.pcm"):
@@ -925,19 +1237,36 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(alert)
         elif path == "/api/catches":
             self._catches(query)
+        elif path == digest.PAST_PATH:
+            digest.past(self, limit=_row_id(query.get("limit", "")),
+                        before_id=_row_id(query.get("before_id", "")))  # fmt: skip
+        elif (past := digest.past_id(path)) is not None:
+            digest.past_one(self, past)
         elif path.startswith("/api/alerts/") and path.endswith(".cap"):
             self._cap(path[len("/api/alerts/") : -len(".cap")])
         else:
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     def do_DELETE(self) -> None:
-        if not self._admit():
+        if not self._admit() or self._api_v1("DELETE"):
             return
         url = urlsplit(self.path)
         if url.path.startswith("/api/manage/"):
             self._manage("DELETE", url.path, {})
         else:
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+
+    def _api_v1(self, method: str) -> bool:
+        """``/api/v1`` (web/v1/): served here whoever asks, since each request carries a token
+        that says what it may do; whether it was served. Imported only for such a request: its
+        routes bring in the radio's numerics, which a page of internet stations never needs."""
+        path = urlsplit(self.path).path
+        if path != API_V1 and not path.startswith(API_V1 + "/"):
+            return False
+        from wavescribe.web import v1
+
+        v1.handle(self, method)
+        return True
 
     def _manage(self, method: str, path: str, query: dict[str, str]) -> None:
         """The control centre: only from this machine, and every request needs the header (some
@@ -963,7 +1292,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(data, HTTPStatus(status))
 
     def do_POST(self) -> None:
-        if not self._admit():
+        if not self._admit() or self._api_v1("POST"):
             return
         url = urlsplit(self.path)
         query = {k: v[-1] for k, v in parse_qs(url.query).items()}
@@ -985,6 +1314,10 @@ class Handler(BaseHTTPRequestHandler):
             if feed.page_grant(self, query) is None:  # an answer quotes what was said
                 self._unauthorised()
                 return
+            waiting = None if cancelled is not None else terms.terms_needed("assistant")
+            if waiting is not None:  # nothing is processed until the terms are accepted
+                self._json({"error": str(waiting), **refusal.fields(waiting)}, HTTPStatus.CONFLICT)
+                return
             if cancelled is not None:
                 digest.cancel(self, cancelled)
             elif url.path == digest.PATH:
@@ -1004,6 +1337,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == digest.STOP_PATH:
             digest.stop_speech(self)
             return
+        if url.path.startswith("/api/notify/"):  # alerts/notify.py
+            self._notify(url.path)
+            return
         if url.path in ("/api/pause", "/api/resume"):  # the body is ignored
             app = self.server.hub.app
             if app is None:
@@ -1021,12 +1357,66 @@ class Handler(BaseHTTPRequestHandler):
                     hub.app.stop_station(parts[2])
                 else:
                     hub.stop_station(parts[2])
-            except ValueError as e:
-                self._json({"error": str(e)}, HTTPStatus.CONFLICT)
+            except ValueError as e:  # with its code (terms, unconfirmed…), as api.dispatch's
+                self._json({"error": str(e), **refusal.fields(e)}, HTTPStatus.CONFLICT)
                 return
             self._json({"ok": True})
         else:
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+
+    def _notify(self, path: str) -> None:
+        """A program on this machine that took the notifications over says what became of one:
+        ``/api/notify/<id>/shown`` (204), or ``…/failed`` with ``{"why": …}`` (204, and it is
+        posted here at once); 409 when it was settled already, 404 for an id never sent.
+        ``/api/notify/test`` sends a test notification, as a high alert sounds."""
+        from wavescribe.alerts.notify import Late, Unknown
+
+        notifier = self.server.hub.notifier
+        if notifier is None:
+            self._json({"error": "this run shows no notifications"}, HTTPStatus.CONFLICT)
+            return
+        if path == "/api/notify/test":
+            self._json(test_notification(self.server.hub))
+            return
+        found = re.fullmatch(r"/api/notify/([0-9a-f-]{36})/(shown|failed)", path)
+        if found is None:
+            self._json({"error": "no such notification", "code": "unknown"}, HTTPStatus.NOT_FOUND)
+            return
+        why = None
+        if found[2] == "failed":
+            try:
+                body = self._read_json()
+            except ValueError:
+                body = None
+            why = str(body.get("why") or "") if isinstance(body, dict) else None
+        try:
+            notifier.answer(found[1], found[2] == "shown", why)
+        except Unknown:
+            self._json({"error": "no such notification", "code": "unknown"}, HTTPStatus.NOT_FOUND)
+            return
+        except Late as e:
+            self._json({"error": f"too late: it was shown by the {e.by}", "code": "late",
+                        "shown_by": e.by}, HTTPStatus.CONFLICT)  # fmt: skip
+            return
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _days(self, query: dict[str, str]) -> None:
+        """``GET /api/history/days?station=&tz=``: the days a station has text on, as the page
+        shows days: in ``tz``, the reader's time zone by its name, else this machine's."""
+        station = query.get("station", "")
+        if not station or station == CAUGHT:
+            self._json({"error": "days are listed for one station: station=<id>",
+                        "code": "bad_station"}, HTTPStatus.BAD_REQUEST)  # fmt: skip
+            return
+        name = query.get("tz") or None
+        zone = _zone(name) if name is not None else None
+        if name is not None and zone is None:
+            self._json({"error": TZ_WRONG, "code": "bad_tz"}, HTTPStatus.BAD_REQUEST)
+            return
+        days = self.server.hub.days(station, tz=zone, exports=self._exports())
+        self._json({"station": station, "tz": name, "days": days})
 
     def _exports(self) -> Exports | None:
         """What this request may be given: everything (None) on this machine, and for another
@@ -1096,6 +1486,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return not self._proxied() or self._holds_key()
 
+    def _here(self) -> bool:
+        """The request comes from this machine and not through a proxy: where a token kept to
+        this machine is taken (``App.token_id``). Unlike ``_is_local``, the control key doesn't
+        make a proxied request this machine's here."""
+        return _loopback(self.client_address[0]) and not self._proxied()
+
     def _controls_off(self) -> str:
         """Why this request may not change anything, as true for a proxy as for the LAN."""
         if self._proxied():
@@ -1120,6 +1516,86 @@ class Handler(BaseHTTPRequestHandler):
             return
         cache = "public, max-age=31536000, immutable" if parts[0] == "assets" else "no-store"
         self._send(HTTPStatus.OK, file.read_bytes(), kind, cache)
+
+    def _guides(self, path: str) -> None:
+        """The user guides that come with Wavescribe (wavescribe/guides.py), read-only, as the
+        page's other data: ``/api/guides`` lists them, ``/api/guides/<id>`` gives one with its
+        Markdown, ``/api/guides/<id>/<path>`` an image it references; anything else is 404."""
+        from wavescribe import guides
+
+        if path == "/api/guides":
+            self._json({"guides": guides.index()})
+            return
+        guide_id, _, src = path[len("/api/guides/") :].partition("/")
+        if not src:
+            one = guides.read(guide_id)
+            if one is None:
+                self._json({"error": "no such guide", "code": "not_found"}, HTTPStatus.NOT_FOUND)
+            else:
+                self._json(one)
+            return
+        found = guides.image(guide_id, src)
+        if found is None:
+            self._json({"error": "no such image in this guide", "code": "not_found"},
+                       HTTPStatus.NOT_FOUND)  # fmt: skip
+            return
+        self._send(HTTPStatus.OK, *found)
+
+    def _guide_video(self, name: str) -> None:
+        """A screen's video, its captions or its still (guide_videos.py), from this Mac only: a
+        file of a screen the list names that matched its sha256, from one of its two folders.
+        One range of bytes when one is asked (a video element asks), the whole file when what
+        is asked is several or malformed, 416 past its end; anything else is 404."""
+        from wavescribe import guide_videos
+
+        app = self.server.hub.app
+        opened = guide_videos.open_file(app.videos.data_dir, name) if app is not None else None
+        if opened is None:
+            self._json({"error": "no such video on this Mac", "code": "not_found"},
+                       HTTPStatus.NOT_FOUND)  # fmt: skip
+            return
+        fd, size, kind = opened
+        with os.fdopen(fd, "rb") as f:
+            asked = guide_videos.byte_range(self.headers.get("Range"), size)
+            if asked == "unsatisfiable":
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            first, last = asked if isinstance(asked, tuple) else (0, size - 1)
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if asked else HTTPStatus.OK)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(last - first + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if asked:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            f.seek(first)
+            left = last - first + 1
+            while left > 0 and (block := f.read(min(WRITE_SLICE, left))):
+                self.wfile.write(block)
+                left -= len(block)
+
+    def _sound(self, path: str) -> None:
+        """One of Wavescribe's alert sounds (alerts/sound.py), for the Play buttons beside the
+        Alert sound setting: on this machine only, where the setting is, and cached as the
+        page's assets are (the files change only with the package). No header: an <audio>
+        element can't send one, and playing it changes nothing."""
+        from wavescribe.alerts import sound
+
+        if not self._is_local():
+            self._json({"error": "the alert sounds play on the Wavescribe machine only"},
+                       HTTPStatus.FORBIDDEN)  # fmt: skip
+            return
+        found = re.fullmatch(r"/api/sounds/([a-z-]+)\.wav", path)
+        file = sound.wav(found[1]) if found and found[1] in sound.NAMES else None
+        if file is None:
+            self._json({"error": "no such sound"}, HTTPStatus.NOT_FOUND)
+            return
+        self._send(HTTPStatus.OK, file.read_bytes(), "audio/wav",
+                   "public, max-age=31536000, immutable")  # fmt: skip
 
     def _send(
         self, status: HTTPStatus, body: bytes, content_type: str, cache: str = "no-store"
@@ -1184,8 +1660,9 @@ class Handler(BaseHTTPRequestHandler):
         """A question in, the answer out as Server-Sent Events while the LLM writes it."""
         hub = self.server.hub
         reason = hub.ask_unavailable()
-        if reason:
-            self._json({"error": reason}, HTTPStatus.CONFLICT)
+        if reason:  # with its code, as a digest's refusal: no_llm when no model writes here
+            code = ask_code(reason)
+            self._json({"error": reason, "code": code}, HTTPStatus.CONFLICT)
             return
         try:
             body = self._read_json()
@@ -1198,8 +1675,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "ask a question"}, HTTPStatus.BAD_REQUEST)
             return
         if not hub.asks.acquire(blocking=False):
-            msg = "several questions are already waiting; try again in a moment"
-            self._json({"error": msg}, HTTPStatus.TOO_MANY_REQUESTS)
+            self._json(ASK_WAITING, HTTPStatus.TOO_MANY_REQUESTS)
             return
         events: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
         released = threading.Event()
@@ -1211,35 +1687,56 @@ class Handler(BaseHTTPRequestHandler):
                 hub.asks.release()
 
         assert hub.asker is not None
-        if not hub.asker.ask(question, history, emit, exports=self._exports()):
+        halt: list[str] = []  # why the question stops early: the page closed, or its time is up
+        stop = lambda: halt[0] if halt else None  # noqa: E731
+        if not hub.asker.ask(question, history, emit, exports=self._exports(), stop=stop):
             released.set()
             hub.asks.release()
-            self._json({"error": "the model's queue is full; try again"}, HTTPStatus.CONFLICT)
+            self._json(ASK_MODEL_FULL, HTTPStatus.CONFLICT)
             return
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         deadline = time.monotonic() + ASK_TIMEOUT_S
+        started = finished = False
+        told: str | None = None  # what the "waiting" event last said
+
+        def waiting() -> None:  # before the answer begins: what it waits for, when known
+            nonlocal told
+            says = hub.model_loading()
+            if says is not None and says != told:
+                self.wfile.write(f"event: waiting\ndata: {to_json({'says': says})}\n\n".encode())
+                told = says
+
         try:
             self.wfile.write(b": queued\n\n")
+            waiting()
             self.wfile.flush()
-            while time.monotonic() < deadline:
+            while (left := deadline - time.monotonic()) > 0:
                 try:
-                    name, data = events.get(timeout=10)
+                    name, data = events.get(timeout=min(left, 10 if started else ASK_LOOK_S))
                 except queue.Empty:
-                    self.wfile.write(b": waiting\n\n")
+                    self.wfile.write(b": waiting\n\n")  # a page that closed is found here
+                    if not started:
+                        waiting()
                     self.wfile.flush()
                     continue
+                started = True
                 payload = to_json(data)
                 self.wfile.write(f"event: {name}\ndata: {payload}\n\n".encode())
                 self.wfile.flush()
                 if name in ("done", "error"):
+                    finished = True
                     return
-            msg = json.dumps({"error": "no answer in time; the model may be busy"})
+            halt.append(TIME_UP)  # the model stops at its next word, and frees the slot
+            msg = to_json({"error": ask_time_up(started), "code": "timeout"})
             self.wfile.write(f"event: error\ndata: {msg}\n\n".encode())
         except (BrokenPipeError, ConnectionResetError):
-            pass  # the job finishes on its own and releases its slot
+            pass
+        finally:
+            if not finished and not halt:  # the page closed: nobody reads the rest
+                halt.append(GONE)
 
     def _search(self, q: str, station_id: str | None) -> None:
         store = self.server.hub.store
@@ -1279,6 +1776,9 @@ class Handler(BaseHTTPRequestHandler):
         leaving = self._exports()
         if leaving is not None:
             alert = leaving.alert(alert)
+            if alert is None:
+                self._send(HTTPStatus.NOT_FOUND, b"no such alert", "text/plain")
+                return
         names = {s.id: s.name for s in hub.config.stations}
         body = to_cap(alert, station_names=names).encode()
         self._send(HTTPStatus.OK, body, "application/xml; charset=utf-8")
@@ -1331,6 +1831,12 @@ class Handler(BaseHTTPRequestHandler):
         live = station_id.startswith("live.") and app is not None
         live = live and getattr(app, "_live", None) is not None
         live = live and app.live.is_open(station_id[5:])
+        ear = getattr(app, "_ear", None) if station_id == EAR_ID else None
+        live = live or (ear is not None and ear.playing())
+        # An address heard before it is kept (trials.py): its own tap, never the hub's.
+        trials = getattr(app, "_trials", None) if station_id.startswith(TRIAL_PREFIX) else None
+        trial_tap = trials.tap(station_id) if trials is not None else None
+        live = live or trial_tap is not None
         if self._hidden_here(station_id):
             self._send(HTTPStatus.NOT_FOUND, b"no such station", "text/plain")
             return
@@ -1342,7 +1848,7 @@ class Handler(BaseHTTPRequestHandler):
             log.info("audio %s refused: station not running (%s)", station_id, agent)
             self._send(HTTPStatus.CONFLICT, b"station is not running", "text/plain")
             return
-        tap = hub.tap(station_id)
+        tap = trial_tap if trial_tap is not None else hub.tap(station_id)
         if tap.listeners >= MAX_LISTENERS:
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"too many listeners", "text/plain")
             return
@@ -1428,6 +1934,25 @@ def _row_id(text: str) -> int | None:
     return int(text) if text.isascii() and text.isdigit() else None
 
 
+def _moment(text: str) -> float | None:
+    """A moment from a URL, in seconds since 1970 (``1772614800``, ``1772614800.5``), or None
+    when it isn't one."""
+    return float(text) if MOMENT.fullmatch(text) else None
+
+
+def _zone(name: str) -> tzinfo | None:
+    """The time zone of an IANA name (``Europe/Paris``, ``UTC``), or None when this machine
+    doesn't know it."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    if not TZ_NAME.fullmatch(name):
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
 def _topic_languages(app: Any) -> list[str] | None:
     """``topic_languages`` in ``/api/state``: the languages (primary subtags) in which a rule
     that listens for topics has a word list, so the page can say when none of the running
@@ -1447,7 +1972,7 @@ def _ask_fields(reason: str | None) -> dict[str, str | None]:
     """``ask`` (why questions can't be asked here, None when they can) and its ``ask_code``."""
     return {
         "ask": reason,
-        "ask_code": None if reason is None else ASK_CODES.get(reason, "unavailable"),
+        "ask_code": None if reason is None else ask_code(reason),
     }
 
 
@@ -1472,6 +1997,10 @@ def check_port(host: str, port: int) -> None:
 
 class WebServer(ThreadingHTTPServer):
     daemon_threads = True
+    # Connections waiting to be taken: socketserver's 5 is passed by two tabs opening at once or
+    # a reload while the event stream reconnects, and macOS resets the rest. The system caps it
+    # (kern.ipc.somaxconn, 128 by default), so asking for that much costs nothing.
+    request_queue_size = socket.SOMAXCONN
 
     def __init__(
         self,

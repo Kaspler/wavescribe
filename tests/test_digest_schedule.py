@@ -221,7 +221,14 @@ def scheduled(
     speaker = Speaker(Speech(actions), lambda: VOICES, threading.Event())
     return Scheduler(
         schedule,
-        Digester(store, lambda: STATIONS, submit or at_once, clock=clock, **(digester or {})),
+        Digester(
+            store,
+            lambda: STATIONS,
+            submit or at_once,
+            home=lambda: "en",
+            clock=clock,
+            **(digester or {}),
+        ),
         speaker,
         exports=lambda: exports(STATIONS),
         closed=threading.Event(),

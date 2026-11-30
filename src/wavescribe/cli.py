@@ -52,6 +52,58 @@ def _licence_note(registry: ModelRegistry, e: ModelEntry) -> str:
     return ("non-commercial use only, " if e.tier == "restricted" else "") + state
 
 
+def cmd_models_plan(args: argparse.Namespace) -> int:
+    """The models for what you want on this Mac, job by job: the one recommended, a stronger one
+    where this Mac has room for it, and the others, each with why and what it costs; as the
+    first start's plan (``GET /api/manage/models/plan``). Reads only: nothing is downloaded."""
+    from wavescribe.admin import AdminError, models_plan
+    from wavescribe.asr.recheck import wanted
+    from wavescribe.registry import ModelRegistry
+    from wavescribe.settings import Settings
+
+    try:
+        plan = models_plan(ModelRegistry.load(), args.want, args.languages, args.into,
+                           recheck=wanted(Settings().data))  # fmt: skip
+    except AdminError as e:
+        print(f"wavescribe: {e}", file=sys.stderr)
+        return 2
+    if args.json:
+        from wavescribe.events import to_json
+
+        print(to_json(plan))
+        return 0
+    m = plan["machine"]
+    print(f"This Mac: {m['memory_gb']:g} GB; Wavescribe may use {m['budget_gb']:g} GB for models, "
+          f"and the recommended ones need about {plan['memory_gb']:g} GB together.")  # fmt: skip
+    for ms in plan["memory_measured"]:
+        print(f"Measured by us loaded together: {' and '.join(ms['models'])}, "
+              f"{ms['peak_gb']:g} GB at the peak; the rest is estimated.")  # fmt: skip
+    jobs = plan["jobs"]
+    listed = [(f"Speech, {s['language']}", s) for s in jobs["speech"]]
+    titles = {"translation": "Translation", "assistant": "Summaries and answers"}
+    listed += [(t, jobs[k]) for k, t in titles.items() if jobs[k]]
+    for title, job in listed:
+        print(f"\n{title}")
+        if job.get("same_as"):
+            print("  the translation model writes them too")
+            continue
+        if job["cannot"]:
+            print(f"  {job['cannot']}")
+        for o in job["options"]:
+            size = f"{o['size_gb']:g} GB" if o["size_gb"] is not None else "size unknown"
+            print(f"  {o['role'].replace('_', ' '):<12} {o['id']} ({size})")
+            print(f"               {o['why']}")
+            print(f"               {o['evidence']}")
+            if o["unsafe"]:
+                print(f"               {o['unsafe']}")
+        if job["no_stronger"]:
+            print(f"  {job['no_stronger']}")
+    left = f", {plan['disk_free_gb']:g} GB free" if plan["download"] else ""
+    print(f"\nTo download: {', '.join(plan['download']) or 'nothing'} "
+          f"({plan['download_gb']:g} GB{left}). `models fetch` downloads them.")  # fmt: skip
+    return 0
+
+
 def cmd_models_list(args: argparse.Namespace) -> int:
     from wavescribe.registry import ModelRegistry
 
@@ -64,6 +116,7 @@ def cmd_models_list(args: argparse.Namespace) -> int:
             row = {k: getattr(e, k) for k in keys}
             row["accepted"] = registry.licenses.accepted(e)
             row["installed"] = registry.local_path(e) is not None
+            row["damaged"] = registry.damaged.get(e.id)  # downloaded, not whole: what is wrong
             print(to_json(row))
         return 0
     rows = [("ID", "FOR", "LANGUAGES", "SIZE", "LICENCE", "INSTALLED", "NOTE")]
@@ -74,7 +127,8 @@ def cmd_models_list(args: argparse.Namespace) -> int:
             "any" if "*" in e.languages else str(len(e.languages)),
             _size(e.size_gb),
             e.license,
-            "yes" if registry.local_path(e) is not None else "-",
+            "yes" if registry.local_path(e) is not None
+            else "not whole" if e.id in registry.damaged else "-",
             _licence_note(registry, e),  # only for licences that need your agreement
         ))  # fmt: skip
     if not any(r[-1] for r in rows[1:]):
@@ -82,6 +136,9 @@ def cmd_models_list(args: argparse.Namespace) -> int:
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip())
+    for mid, wrong in registry.damaged.items():
+        print(f"{mid} isn't whole on disk ({wrong}); download it again: "
+              f"{typed('models fetch ' + mid)}")  # fmt: skip
     return 0
 
 
@@ -284,9 +341,9 @@ def cmd_models_remove(args: argparse.Namespace) -> int:
         names.append(model_id)
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     again = typed(f"models fetch {names[0]}" if len(names) == 1 else "models fetch <id>")
-    print(f"Removed {listed}: {size_text(freed)} freed. To download "
-          f"{'it' if len(names) == 1 else 'one'} again: {again}, or under Settings → Languages "
-          "and models.")  # fmt: skip
+    one = "it" if len(names) == 1 else "one"
+    print(f"Removed {listed}: {size_text(freed)} freed. To download {one} again: {again}, "
+          "or under Settings → Languages.")  # fmt: skip
     return 0
 
 
@@ -307,21 +364,30 @@ def warn_noncommercial(plan: Plan) -> list[str]:
 
 @holds("listen")
 def cmd_listen(args: argparse.Namespace) -> int:
-    from wavescribe.config import load_stations, resolve_stations_path
+    from wavescribe.asr.recheck import wanted as recheck_wanted
+    from wavescribe.config import no_stations_hint, read_stations
     from wavescribe.log import setup_logging
     from wavescribe.pipeline import Pipeline, fan_out, plan_models
     from wavescribe.registry import ModelRegistry
+    from wavescribe.settings import Settings, apply_radio_policies, effective_config
     from wavescribe.sources.stream import StreamSource
 
     setup_logging(
         DATA_DIR / "logs", console_level=logging.INFO if args.verbose else logging.WARNING
     )
-    config = load_stations(resolve_stations_path(args.config))
-    from wavescribe.settings import Settings, apply_radio_policies
-
-    apply_radio_policies(config, Settings().data)  # what is kept of radio that isn't broadcast
+    page = Settings().data
+    # The stations file's stations and the ones added on the page, as serve has them.
+    config, errors = effective_config(read_stations(args.config), page)
+    apply_radio_policies(config, page)  # what is kept of radio that isn't broadcast
     # `wavescribe radio tune` passes a station it made for one frequency.
-    stations = getattr(args, "tuned_stations", None) or [config.get(sid) for sid in args.stations]
+    tuned = getattr(args, "tuned_stations", None)
+    if not tuned and not config.stations:
+        print(f"wavescribe: {no_stations_hint()}", file=sys.stderr)
+        return USAGE
+    for sid in args.stations if not tuned else ():
+        if sid in errors:
+            print(f"# page change to {sid} not applied: {errors[sid]}", file=sys.stderr)
+    stations = tuned or [config.get(sid) for sid in args.stations]
     if args.source and len(stations) != 1:
         raise ValueError("--source needs exactly one station")
     for s in stations:  # `listen` prints what is transcribed here, and these never are
@@ -349,6 +415,13 @@ def cmd_listen(args: argparse.Namespace) -> int:
         # The frequency's class, not the configured station's, decides what is kept.
         privacy, band = radio_policy(tuning.freq_hz, tuning.mode, region, True, args.source)
         stations = [replace(stations[0], sdr=tuning, privacy=privacy, band=band)]
+    elif args.source and stations[0].sdr is not None:
+        from dataclasses import replace
+
+        # A file or a stream given for a radio station is not what its receiver hears: its
+        # lines keep the station's class (and so what is kept of them), but no receiver and no
+        # frequency, so nothing reads them as heard on the air here.
+        stations = [replace(stations[0], sdr=None, receiver=None, pin=False, out_of_reach=None)]
 
     # Before the models load, which takes a while: the tools the sources run.
     import shutil
@@ -370,6 +443,7 @@ def cmd_listen(args: argparse.Namespace) -> int:
         asr_model=args.asr,
         mt_model=args.translator,
         use_gate=not args.no_gate,
+        recheck=recheck_wanted(page),  # [asr] recheck in config/ui.toml, as serve reads it
     )
     warn_noncommercial(plan)
     for s in stations:
@@ -463,10 +537,16 @@ def _no_port(e: OSError) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     import webbrowser
 
+    from wavescribe import damaged
     from wavescribe import ready as ready_file
     from wavescribe.alerts import resolve_alerts_path
     from wavescribe.app import App
-    from wavescribe.config import ConfigError, load_stations, resolve_stations_path
+    from wavescribe.config import (
+        ConfigError,
+        StationsConfig,
+        read_stations,
+        resolve_stations_path,
+    )
     from wavescribe.log import setup_logging
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings
@@ -479,12 +559,21 @@ def cmd_serve(args: argparse.Namespace) -> int:
     setup_logging(
         DATA_DIR / "logs", console_level=logging.INFO if args.verbose else logging.WARNING
     )
+    from wavescribe.service import LOG_NAME, watch_log
+
+    watch_log(DATA_DIR / "logs" / LOG_NAME)  # run as the service: keep its log bounded
     try:
-        base = load_stations(resolve_stations_path(args.config))
-        settings = Settings(args.settings)
+        base = read_stations(args.config)  # none in a new home: the page adds them
     except ConfigError as e:
-        print(f"wavescribe: {e}", file=sys.stderr)
-        return USAGE
+        path = resolve_stations_path(args.config)
+        if not path.exists():  # (a --config that names no file: a typo, refused)
+            print(f"wavescribe: {e}", file=sys.stderr)
+            return USAGE
+        # A person's file: never touched. What it holds waits until it is corrected.
+        damaged.by_hand(path, e.__cause__ or e, "Wavescribe started without the stations and "
+                        "receivers it lists", name="the stations file")  # fmt: skip
+        base = StationsConfig(stations=(), path=path)
+    settings = Settings(args.settings, set_aside=True)
     host = "0.0.0.0" if args.lan else args.host
     auto = args.port if isinstance(args.port, AutoPort) else None
     try:  # before loading anything
@@ -509,7 +598,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if store is not None:
             store.close()
         return USAGE
+    app.keep_finds_pruned()  # private radio an earlier run wrote, when it is no longer kept
     ready_path = args.ready_file or Path.cwd() / DATA_DIR / "serve.json"
+    for wrong in damaged.view():  # said on the page and in Health too
+        print(f"# {wrong['said']}", file=sys.stderr)
     for sid, reason in app.unavailable.items():
         print(f"# {sid}: unavailable ({reason})", file=sys.stderr)
     for sid, reason in app.config_errors.items():
@@ -526,6 +618,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
             ready_file.write(ready_path, ready_file.fields(
                 host=host, port=app.port, started=app.started_at, home=Path.cwd()))  # fmt: skip
         except OSError as e:
+            from wavescribe.home import FolderUnusable
+
+            if args.ready_file is None:  # the data folder's own: say what is wrong with it
+                raise FolderUnusable(ready_path.parent, e) from e
             raise RuntimeError(f"can't write the ready file {ready_path}: {e.strerror or e}"
                                ) from e  # fmt: skip
         print(f"Wavescribe is running at {url}  (Ctrl-C to stop)", file=sys.stderr)
@@ -534,6 +630,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
         print(access_line(host, behind_proxy=args.behind_proxy, public_read=args.public_read,
                           remote_ask=args.allow_remote_ask), file=sys.stderr)  # fmt: skip
+        from wavescribe import terms
+
+        if terms.ENFORCED and not terms.state(app.settings)["accepted"]:
+            print(f"Nothing receives, downloads or sends until the terms of use are accepted, "
+                  f"on the page or in the Terminal: {terms.needed_words(terms.record())}",
+                  file=sys.stderr)  # fmt: skip
         if args.open:
             webbrowser.open(url)
 
@@ -658,6 +760,24 @@ def _alert_config(
     return parse_alerts(merged, path, DEFAULT_KEYWORDS_DIR, rules, disabled), path
 
 
+def _notify_test_running() -> dict[str, Any] | None:
+    """The test notification shown by the Wavescribe running on this machine, the way it shows
+    a real alert (by the Mac app while the app shows them, by nobody while the person turned
+    them off): its answer (``POST /api/notify/test``), or None when none answers here."""
+    from wavescribe.agent.client import Client, Refused, Unreachable
+    from wavescribe.agent.home_cli import own_url
+    from wavescribe.control import is_local_url
+
+    url = own_url()
+    if not is_local_url(url):
+        return None
+    try:
+        answer = Client(url).post("/api/notify/test", {})
+    except (Unreachable, Refused):
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
 def cmd_alerts(args: argparse.Namespace) -> int:
     from wavescribe.store import Store
 
@@ -692,10 +812,32 @@ def cmd_alerts(args: argparse.Namespace) -> int:
         config, _ = _alert_config(args.alerts, args.settings)  # with the page's voices
         actions = platform_actions()
         installed = actions.voices()
-        sound = config.notify_sound if config else None
-        actions.notify("Wavescribe test", "Alerts can reach this screen.", sound=sound)
-        quiet = " (without a sound: notify_sound is empty)" if sound == "" else ""
-        print(f"notification sent{quiet} (check the top right of the screen)")
+        from wavescribe.alerts import sound as sounds
+        from wavescribe.alerts.actions import ActionError, Notice
+
+        shown = _notify_test_running()
+        if shown is None and not getattr(actions, "shows", True):  # nothing here shows them
+            from wavescribe.alerts.actions import LOGGED_ONLY
+
+            actions.notify("Wavescribe test", "Alerts can reach this screen.",
+                           notice=Notice("test"))  # fmt: skip
+            print(f"no notification on screen: {LOGGED_ONLY}")
+        elif shown is None:  # no Wavescribe here: this command posts it itself
+            # As a high alert sounds; a choice of none sends it silent
+            sound = (config.sound_for("high") if config
+                     else sounds.for_severity(sounds.DEFAULT, "high"))  # fmt: skip
+            actions.notify("Wavescribe test", "Alerts can reach this screen.", sound=sound,
+                           notice=Notice("test"))  # fmt: skip
+            quiet = " (without a sound: the alert sound is none)" if sound is None else ""
+            print(f"notification sent{quiet} (check the top right of the screen)")
+        elif shown.get("shown_by") == "nobody":
+            print(f"no notification: {shown.get('why') or 'nobody showed it'}")
+        elif shown.get("logged_only"):
+            print(f"no notification on screen: {shown.get('why') or 'it was only logged'}")
+        else:
+            by = " by the Mac app" if shown.get("shown_by") == "app" else ""
+            print(f"notification sent through the Wavescribe running here{by} "
+                  "(check the top right of the screen)")  # fmt: skip
         for lang, voice in config.voices.items() if config else []:
             if args.language and lang != args.language:
                 continue
@@ -703,8 +845,12 @@ def cmd_alerts(args: argparse.Namespace) -> int:
                 where = "System Settings > Accessibility > Spoken Content > Manage voices"
                 print(f"{lang}: voice {voice.voice!r} is NOT installed ({where})")
                 continue
-            print(f"{lang}: speaking with {voice.voice}: {voice.fallback}")
-            actions.speak(voice.voice, voice.fallback)
+            try:
+                actions.speak(voice.voice, voice.fallback)
+            except ActionError as e:  # no speech here (no `say`): each voice says so, and on
+                print(f"{lang}: can't speak with {voice.voice} here: {e}")
+                continue
+            print(f"{lang}: spoke with {voice.voice}: {voice.fallback}")
         return 0
 
     path = DATA_DIR / "wavescribe.db"
@@ -767,12 +913,15 @@ def open_store(args: argparse.Namespace) -> Store | None:
             max_age_days=args.audio_days,
         )
     text_days = args.text_days if args.text_days > 0 else None
-    return Store(
+    store = Store(
         DATA_DIR / "wavescribe.db",
         archive=archive,
         audio_dir=DATA_DIR / "audio",
         max_text_age_days=text_days,
     )
+    if archive is None:  # which option switched recording off, for the page to say
+        store.audio_off = "--audio-days 0" if args.audio_days <= 0 else "--audio-max-gb 0"
+    return store
 
 
 def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, Any], dict]:
@@ -786,7 +935,7 @@ def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, A
     store doesn't know either, by its id, as the feed names one it doesn't know. A stations
     file asked for by name that can't be read is an error. There is no URL, so no audio links:
     nothing here knows the address a server would be reached at."""
-    from wavescribe.config import ConfigError, load_stations, resolve_stations_path
+    from wavescribe.config import ConfigError, read_stations
     from wavescribe.events import NODE_ID
     from wavescribe.settings import Settings, effective_config
 
@@ -796,7 +945,7 @@ def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, A
         page = {}
     stations: dict[str, Any] = dict(store.stations())
     try:
-        config, _ = effective_config(load_stations(resolve_stations_path(stations_file)), page)
+        config, _ = effective_config(read_stations(stations_file), page)
     except ConfigError:
         if stations_file is not None:
             raise
@@ -851,16 +1000,51 @@ def cmd_search(args: argparse.Namespace) -> int:
     return 0 if hits else 1
 
 
+def cmd_recent(args: argparse.Namespace) -> int:
+    """The last lines written down, newest last, from the store, as ``search`` reads it: with
+    Wavescribe running or not."""
+    from wavescribe.store import Store
+
+    path = DATA_DIR / "wavescribe.db"
+    if not path.exists():
+        print(f"wavescribe: nothing stored yet ({path} doesn't exist)", file=sys.stderr)
+        return 1
+    store = Store(path)
+    try:
+        context = event_context(store, args.config) if args.json else None
+        rows = store.latest(station_ids=args.stations, since=args.since, limit=args.limit)
+    finally:
+        store.close()
+    if context is not None:
+        from wavescribe.events import utterance_event
+
+        print_events(rows, utterance_event, context)
+    else:
+        for u in rows:
+            head = f"[{local_time(u['t_start'], '%Y-%m-%d %H:%M:%S')}] {u['station']:<10}"
+            print(f"{head} {_lang(u['language'])}  {u['text']}")
+            for lang, translated in u["translations"].items():
+                print(f"{'':<{len(head)}} {_lang(lang)}  {translated}")
+    if not rows:
+        on = f" on {', '.join(args.stations)}" if args.stations else ""
+        since = f" since {local_time(args.since, '%Y-%m-%d %H:%M')}" if args.since else ""
+        print(f"nothing written down{on}{since}", file=sys.stderr)
+    return 0 if rows else 1
+
+
 def cmd_record(args: argparse.Namespace) -> int:
     import wave
 
     import numpy as np
 
     from wavescribe.audio import SAMPLE_RATE
-    from wavescribe.config import load_stations, resolve_stations_path
+    from wavescribe.config import read_stations
+    from wavescribe.settings import Settings, effective_config
     from wavescribe.sources.stream import StreamSource
 
-    station = load_stations(resolve_stations_path(args.config)).get(args.station)
+    # A station from the stations file or one added on the page, as serve has them.
+    config, _ = effective_config(read_stations(args.config), Settings().data)
+    station = config.get(args.station)
     url = station.stream or station.stream_hls
     if not url:
         raise ValueError(f"station {station.id!r} has no stream URL")
@@ -870,7 +1054,9 @@ def cmd_record(args: argparse.Namespace) -> int:
     target = int(args.minutes * 60 * SAMPLE_RATE)
     written = 0
     print(f"recording {station.id} for {args.minutes} min -> {out} (local only, never commit)")
-    source = StreamSource(station.id, url)
+    source = StreamSource(
+        station.id, url, accept_invalid_certificate=station.accept_invalid_certificate
+    )
     with wave.open(str(out), "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
@@ -1042,6 +1228,19 @@ def build_parser() -> argparse.ArgumentParser:
     add_json_arg(p)
     p.set_defaults(func=cmd_models_list)
     p = models_sub.add_parser(
+        "plan", help="which models suit this Mac for what you want, with the choice and why"
+    )
+    p.add_argument("--want", required=True, choices=("read", "translate", "assist"),
+                   help="written down; also translated; also summaries and answers")  # fmt: skip
+    p.add_argument(
+        "--languages",
+        required=True,
+        help="the languages spoken, comma-separated BCP-47 (or auto), e.g. es-ES,auto",
+    )
+    p.add_argument("--into", help="from translate on: the languages to translate into, e.g. en")
+    add_json_arg(p)
+    p.set_defaults(func=cmd_models_plan)
+    p = models_sub.add_parser(
         "fetch", help="download models (the only command that downloads by itself)"
     )
     p.add_argument("ids", nargs="*", help="model ids (default: the first model of each chain)")
@@ -1049,7 +1248,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--accept-license", metavar="LICENCE", help="accept an opt-in or restricted licence"
     )
     p.add_argument("--non-commercial", action="store_true", help=NC_HELP)
-    p.set_defaults(func=cmd_models_fetch, network=True)
+    p.set_defaults(func=cmd_models_fetch, network=True, terms_action="download")
     p = models_sub.add_parser("accept", help="accept an opt-in or restricted model's licence")
     p.add_argument("id", help="the model's id, as `models list` shows it")
     p.add_argument("--license", required=True, help="the licence id, as `models list` shows it")
@@ -1057,6 +1256,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_models_accept)
     p = models_sub.add_parser("credits", help="attribution for the installed models (Markdown)")
     p.set_defaults(func=cmd_models_credits)
+    from wavescribe.agent import home_cli
+
+    p = models_sub.add_parser(
+        "recheck", help="whether Whisper listens again to lines heard in another language; "
+        "on or off switches it, in the Wavescribe running in this home",
+    )  # fmt: skip
+    p.add_argument("state", nargs="?", choices=["on", "off"], help="switch it (default: say)")
+    add_json_arg(p)
+    p.set_defaults(func=home_cli.cmd_models_recheck)
     p = models_sub.add_parser(
         "remove", help="delete downloaded models from this disk and say how much that frees"
     )
@@ -1085,9 +1293,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_gate_arg(p)
     add_store_args(p)
     add_alert_args(p)
-    p.set_defaults(func=cmd_listen)
+    p.set_defaults(func=cmd_listen, terms_action="station")
 
-    p = sub.add_parser("serve", help="local web page: pick stations, read and listen live")
+    p = sub.add_parser("serve", help="local web page: pick stations, read and hear live")
     p.add_argument("stations", nargs="*", metavar="STATION", help="stations to start right away")
     p.add_argument(
         "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
@@ -1170,6 +1378,24 @@ def build_parser() -> argparse.ArgumentParser:
     add_settings_arg(p)
     p.add_argument("--hours", type=float, help="only the last HOURS (default: everything)")
     p.add_argument("--examples", type=int, default=0, help="also show the last N announcements")
+    p = alerts_sub.add_parser(
+        "rules", help="the rules of the Wavescribe running in this home: on, off or muted"
+    )
+    add_json_arg(p)
+    p.set_defaults(func=home_cli.cmd_alerts_rules)
+    p = alerts_sub.add_parser(
+        "mute", help="mute a rule for a while: its alerts are kept, marked muted, and nothing "
+        "of them is announced or sent",
+    )  # fmt: skip
+    p.add_argument("rule", help="the rule's id, as `alerts rules` shows it")
+    p.add_argument("--for", dest="for_", required=True, choices=list(home_cli.MUTE_FOR),
+                   help="an hour, until 07:00 the next morning, or until unmuted")  # fmt: skip
+    add_json_arg(p)
+    p.set_defaults(func=home_cli.cmd_alerts_mute)
+    p = alerts_sub.add_parser("unmute", help="switch a muted rule back on")
+    p.add_argument("rule", help="the rule's id, as `alerts rules` shows it")
+    add_json_arg(p)
+    p.set_defaults(func=home_cli.cmd_alerts_mute)
     p = alerts_sub.add_parser("test", help="send a test notification and speak each voice")
     p.add_argument("--language", help="only this voice's language")
     p.add_argument(
@@ -1186,6 +1412,11 @@ def build_parser() -> argparse.ArgumentParser:
     from wavescribe.service import add_parser as add_service_parser
 
     add_service_parser(sub)
+    from wavescribe.agent.setup_cli import add_parser as add_setup_parser
+    from wavescribe.agent.terms_cli import add_parser as add_terms_parser
+
+    add_terms_parser(sub)
+    add_setup_parser(sub)
     add_doctor_parser(sub)
 
     p = sub.add_parser("search", help="search everything heard so far, in any language")
@@ -1200,6 +1431,24 @@ def build_parser() -> argparse.ArgumentParser:
     add_names_arg(p)
     p.set_defaults(func=cmd_search)
 
+    from wavescribe.digest.cli import since
+
+    p = sub.add_parser(
+        "recent", help="the last lines written down, with their translations, newest last"
+    )
+    p.add_argument(
+        "--station", dest="stations", nargs="+", action="extend", metavar="ID",
+        help="only these stations (their ids)",
+    )  # fmt: skip
+    p.add_argument("--limit", type=at_least_one, default=20, help="at most this many (20)")
+    p.add_argument(
+        "--since", type=since, metavar="TIME",
+        help="only lines heard since this time: a time of day like 21:30, or seconds since 1970",
+    )  # fmt: skip
+    add_json_arg(p)
+    add_names_arg(p)
+    p.set_defaults(func=cmd_recent)
+
     p = sub.add_parser("record", help="save a station's stream to a local WAV clip")
     p.add_argument("station", help="station id from the config")
     p.add_argument("--minutes", type=float, default=15.0, help="how long to record (15)")
@@ -1207,19 +1456,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
     )
-    p.set_defaults(func=cmd_record)
+    p.set_defaults(func=cmd_record, terms_action="listen")
 
     p = sub.add_parser("bakeoff", help="compare ASR models on recorded clips")
     p.add_argument("clips", nargs="+", type=given_path, help="16 kHz mono WAVs from `record`")
     p.add_argument("--models", required=True, help="comma-separated model ids")
     p.add_argument("--language", required=True, help="BCP-47 language of the clips, e.g. pt-PT")
-    p.set_defaults(func=cmd_bakeoff)
+    p.set_defaults(func=cmd_bakeoff, terms_action="station")
 
     from wavescribe.agent.cli import add_parser as add_agent_parser
+    from wavescribe.agent.home_cli import add_parser as add_home_parser
+    from wavescribe.api_cli import add_parser as add_api_parser
+    from wavescribe.guide_videos_cli import add_parser as add_videos_parser
+    from wavescribe.outside.cli import add_parser as add_jobs_parser
     from wavescribe.token_cli import add_parser as add_token_parser
 
     add_agent_parser(sub)
+    add_home_parser(sub)
     add_token_parser(sub)
+    add_api_parser(sub)
+    add_jobs_parser(sub)
+    add_videos_parser(sub)
     _describe(parser)
     add_home_arg(parser)
     return parser
@@ -1258,8 +1515,8 @@ def install_stop_signals() -> None:
     """Stop cleanly on SIGINT and SIGTERM: workers, ffmpeg and sockets close.
 
     A process started in the background by a non-interactive shell inherits SIGINT as ignored,
-    and Python then installs no Ctrl-C handler. The 2026-11-22 soak ran 10 hours past its end
-    that way, ignoring the sampler's SIGINT. So SIGINT is re-armed explicitly, and SIGTERM
+    and Python then installs no Ctrl-C handler. A long run started that way ignores the SIGINT
+    meant to end it and goes on for hours. So SIGINT is re-armed explicitly, and SIGTERM
     (launchd, kill) exits through the same cleanup.
     """
     signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -1336,6 +1593,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 2
     install_stop_signals()
+    gated = getattr(args, "terms_action", None)
+    if gated:  # until the terms of use are accepted, nothing receives, downloads or processes
+        from wavescribe.agent import terms_cli
+
+        if not terms_cli.ensure(gated):
+            return 1
     if not getattr(args, "network", False):
         # Offline at runtime: only explicit setup commands may reach the network.
         os.environ.setdefault("HF_HUB_OFFLINE", "1")

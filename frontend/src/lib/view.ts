@@ -44,8 +44,9 @@ function watch(query: string, set: (on: boolean) => void) {
   });
 }
 watch("(max-width: 719px)", (on) => (V.narrow = on));
-// Wide enough to keep the alerts rail beside the station list and two readable columns.
-watch("(min-width: 1600px)", (on) => (V.wide = on));
+// Wide enough to keep the alerts rail beside the station list and two readable columns (a
+// common laptop's 1440, with the rail a little narrower until 1600: reading.css).
+watch("(min-width: 1440px)", (on) => (V.wide = on));
 
 /** The rail sits beside the columns on wide screens (a saved choice) and floats over them on
  *  narrower ones, only while the reader has it open. */

@@ -11,6 +11,8 @@ import { useTopics } from "../lib/store";
 import { hm, whenLabel } from "../lib/time";
 import type { SearchHit, Station } from "../lib/types";
 import { Button } from "../components/ui";
+import { weakSignal } from "../lib/weak";
+import { HintChip } from "./Column";
 import { markWords, snippet } from "./text";
 import { T } from "./strings";
 
@@ -79,6 +81,7 @@ function HitRow({ h, q }: { h: SearchHit; q: string }) {
         ) : (
           <time className="num">{whenLabel(h.t_start)}</time>
         )}
+        {weakSignal(h) && <HintChip label={T.weakSignal} hint={T.weakSignalWhy} />}
         {h.audio && (
           <Button size="sm" variant="ghost" icon="play" onClick={() => playReplay([h.id], `${st.name} ${hm(h.t_start)}`)}>Play</Button>
         )}

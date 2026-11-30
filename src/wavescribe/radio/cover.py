@@ -13,14 +13,17 @@ channels, as near as it goes to where a receiver usually sits for them: a little
 the spike, rather than at the very edge.
 
 What it can't say: whether a receiver hears a channel well there (only measurements say that:
-``strength_db`` and ``snr_db`` on each channel), or why a channel is weak.
+``strength_db`` and ``snr_db`` on each channel), or why a channel is weak. What it can say, when
+it is told each receiver's antenna (radio/antennas.py), is whether that antenna is made for the
+channels: a receiver whose antenna suits them goes first, one with none or the wrong one last,
+and its placement says so.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 from wavescribe.dsp import NARROW_MARGIN_HZ, OFF_CENTRE_HZ, margin_hz
 from wavescribe.radio.writer import CONFIRM, Kept, Receiver, Written, assign, covers
@@ -30,6 +33,13 @@ OUT_OF_RANGE = "out_of_range"  # no receiver's tuner reaches a place that hears 
 DIGITAL = "digital"  # digital radio: Wavescribe has no reader for it
 BUSY = "busy"  # every receiver that could go is writing kept channels
 COMPETE = "compete"  # its window is one more than the free receivers
+
+# Why a placement is worse than it might be, from the receiver's antenna.
+NO_ANTENNA = "no_antenna"  # no antenna is set on the receiver
+ANTENNA_UNSUITED = "antenna_unsuited"  # its antenna isn't made for these channels (``better``)
+# An antenna's ranges, in MHz: what it suits and where it is weak (radio/antennas.py).
+AntennaRanges = tuple[Sequence[tuple[float, float]], Sequence[tuple[float, float]]]
+_FIT_ORDER = {"suits": 0, "weak": 1, "unsuited": 2, "none": 3}  # the first goes first
 
 # An 8-bit converter spans about 48 dB: a channel this far under the strongest signal in its
 # window may be lost under the noise of the gain that signal needs (one gain per receiver).
@@ -55,9 +65,9 @@ def feasible(k: Kept, r: Receiver) -> list[Interval]:
             else:  # off the centre's spike by a whole channel width (``dsp.off_centre``)
                 w = k.width_hz
                 parts += [(f - reach, f - w), (f + w, f + reach)]
-    lo, hi = r.tunes
-    clipped = [(max(math.ceil(a), lo), min(math.floor(b), hi)) for a, b in parts]
-    return _union([p for p in clipped if p[0] <= p[1]])
+    whole = [(math.ceil(a), math.floor(b)) for a, b in parts]
+    # Only centres the tuner can be set to: never in a gap between its ranges.
+    return _intersect([p for p in whole if p[0] <= p[1]], list(r.tunes))
 
 
 def _union(parts: list[Interval]) -> list[Interval]:
@@ -126,6 +136,8 @@ class Placement:
     moves: bool = True
     outshone: list[str] = field(default_factory=list)
     weak: list[str] = field(default_factory=list)
+    reason: str | None = None  # NO_ANTENNA or ANTENNA_UNSUITED, when antennas were given
+    better: str | None = None  # with ANTENNA_UNSUITED: a receiver whose antenna suits them
 
 
 @dataclass(frozen=True)
@@ -150,11 +162,14 @@ def cover(
     *,
     kept: Sequence[Kept] = (),
     others: Sequence[tuple[int, float]] = (),
+    antennas: Mapping[str, AntennaRanges | None] | None = None,
 ) -> Cover:
     """Where to place the receivers so that ``chosen`` (in the order the user chose them) is
     heard. Receivers writing ``kept`` channels stay where they are; a channel one of them
     already holds needs no move. ``others`` are signals measured in the sky (frequency, dBFS),
-    for saying when a channel shares a window with something much stronger."""
+    for saying when a channel shares a window with something much stronger. ``antennas``, by
+    receiver id (None or absent: no antenna), puts each window on the free receiver whose
+    antenna suits it best, and says of a placement on one with none or the wrong one why."""
     unplaced: dict[str, str] = {}
     rest: list[Kept] = []
     already: dict[str, list[str]] = {}
@@ -184,15 +199,54 @@ def cover(
     placements = []
     for rid, ids in already.items():
         r = next(r for r in receivers if r.id == rid)
-        placements.append(_placement(r, r.center_hz, [by_id[i] for i in ids], others, False))
-    for r, g in zip(free, placed, strict=False):
-        c = window_for(g, r)
-        if c is None:  # a receiver unlike the first: its window is narrower
+        group = [by_id[i] for i in ids]
+        placements.append(_said(_placement(r, r.center_hz, group, others, False), group,
+                                receivers, antennas))  # fmt: skip
+    pool = list(free)
+    for g in placed:
+        order = pool
+        if antennas is not None:  # the best antenna for it; among as good, the first receiver
+            order = sorted(pool, key=lambda x: _FIT_ORDER[_fit(antennas.get(x.id), g)])
+        # The first that can hold it: a receiver unlike the first may have a narrower window,
+        # or a tuner kept away from where it heard nothing (radio/plan.py ``Setup.deaf``).
+        r, c = next(((x, w) for x in order if (w := window_for(g, x)) is not None),
+                    (None, None))  # fmt: skip
+        if r is None or c is None:
             for k in g:
                 unplaced[k.id] = COMPETE
             continue
-        placements.append(_placement(r, c, g, others, True))
+        pool.remove(r)
+        placements.append(_said(_placement(r, c, g, others, True), g, receivers, antennas))
     return Cover(placements, unplaced, competition)
+
+
+def _fit(ranges: AntennaRanges | None, group: Sequence[Kept]) -> str:
+    """How an antenna fits a window's channels: ``suits`` every one, ``weak`` (each within
+    what it suits or hears weakly), ``unsuited``, or ``none`` (no antenna)."""
+    if ranges is None:
+        return "none"
+    suits, weak = ranges
+    freqs = [f / 1e6 for k in group for f in k.freqs]
+
+    def within(spans: Sequence[tuple[float, float]]) -> bool:
+        return all(any(lo <= f <= hi for lo, hi in spans) for f in freqs)
+
+    return "suits" if within(suits) else "weak" if within([*suits, *weak]) else "unsuited"
+
+
+def _said(p: Placement, group: Sequence[Kept], receivers: Sequence[Receiver],
+          antennas: Mapping[str, AntennaRanges | None] | None) -> Placement:  # fmt: skip
+    """``p`` with why its receiver's antenna makes it worse than it might be, if it does."""
+    if antennas is None:
+        return p
+    fit = _fit(antennas.get(p.receiver), group)
+    if fit == "none":
+        return replace(p, reason=NO_ANTENNA)
+    if fit == "unsuited":
+        better = next((r.id for r in receivers if r.id != p.receiver
+                       and _fit(antennas.get(r.id), group) == "suits"), None)  # fmt: skip
+        return replace(p, reason=ANTENNA_UNSUITED, better=better)
+    return p
 
 
 def _groups(items: list[Kept], r: Receiver | None) -> list[list[Kept]]:

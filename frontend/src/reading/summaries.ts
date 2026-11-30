@@ -51,6 +51,9 @@ export const Sm = {
   /** The reader's own choice of stations for the next summary, by id: in or out. A station not
    * named here is in, a watch out (digest.ts, coveredStations). Kept for this tab. */
   picked: {} as Record<string, boolean>,
+  /** The language the reader chose when a summary asked for one (no language is set for the
+   * whole Wavescribe): used for the next ones in this tab, unless the page's own applies. */
+  lang: null as string | null,
 };
 
 let ctl: AbortController | null = null;
@@ -166,7 +169,7 @@ async function tellCancel(id: string, keepalive = false): Promise<string | null>
 
 /** Asks for a summary of `stations` over `choice`; the answer opens beside the columns.
  * `followed`: how many running stations the reader's list has, when the summary is of them. */
-export async function askSummary(choice: Choice, stations: string[], followed?: number) {
+export async function askSummary(choice: Choice, stations: string[], followed?: number, language?: string) {
   if (Sm.job?.state === "working") return;
   const speak = Sm.speak && S.canControl;
   const id = newId();
@@ -179,7 +182,8 @@ export async function askSummary(choice: Choice, stations: string[], followed?: 
   Sm.job = job;
   Sm.open = true;
   emit("summary");
-  await fetchAnswer(job, digestBody(choice, { id, stations, language: readerLanguage(stations), speak }), mine.signal);
+  if (language) Sm.lang = language;
+  await fetchAnswer(job, digestBody(choice, { id, stations, language: language ?? readerLanguage(stations) ?? Sm.lang ?? undefined, speak }), mine.signal);
   const speech = job.answer && speechOf(job.answer);
   if (job.answer && speech) heard(job.answer, speech);
   if (ctl === mine) ctl = null;
@@ -233,7 +237,7 @@ export async function askNow(station: string) {
   };
   Now[station] = job;
   emit(`now:${station}`);
-  await fetchAnswer(job, nowBody(id, station, readerLanguage([station])), job.ctl.signal);
+  await fetchAnswer(job, nowBody(id, station, readerLanguage([station]) ?? Sm.lang ?? undefined), job.ctl.signal);
   emit(`now:${station}`);
 }
 

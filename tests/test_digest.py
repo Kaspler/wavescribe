@@ -121,12 +121,14 @@ def stocked(tmp_path: Path) -> Store:
 STATIONS = [station("a"), station("b"), station("c", language="uk")]
 
 
-def digester(store: Store, llm=None, *, stations=STATIONS, submit=None) -> Digester:
+def digester(store: Store, llm=None, *, stations=STATIONS, submit=None, home="en") -> Digester:
     def at_once(run, given_up) -> bool:
         run(llm)
         return True
 
-    return Digester(store, lambda: stations, submit or at_once, clock=lambda: NOW)
+    return Digester(
+        store, lambda: stations, submit or at_once, home=lambda: home, clock=lambda: NOW
+    )
 
 
 def line(i: int, sid: str = "a", size: int = 300) -> Line:
@@ -348,6 +350,8 @@ def test_every_point_cites_the_utterances_it_rests_on(tmp_path: Path) -> None:
         "said": 6,
         "read": 3,
         "skipped": 3,
+        "weak": 0,
+        "kept_here": 0,
         "calls": 1,
         "uncited": 0,
         "stations": {"a": 3, "b": 3},  # c said nothing, so the digest isn't about it
@@ -834,8 +838,8 @@ def test_a_window_of_only_music_says_so(tmp_path: Path) -> None:
     def music() -> dict[str, float]:
         return played
 
-    d = Digester(store, lambda: STATIONS, lambda run, given_up: True, clock=lambda: NOW,
-                 music=music, started=NOW - 60 * MIN)  # fmt: skip
+    d = Digester(store, lambda: STATIONS, lambda run, given_up: True, home=lambda: "en",
+                 clock=lambda: NOW, music=music, started=NOW - 60 * MIN)  # fmt: skip
     out = d.run(d.request({"kind": "now", "stations": ["a"], "minutes": 2})).payload()
     assert out["outcome"] == "nothing_said"
     assert out["text"] == (
@@ -862,8 +866,8 @@ def talk(store: Store, sid: str, since: float, until: float, every: float = 2 * 
 def started(store: Store, llm: FakeLlm, at: float | None) -> Digester:
     """A digester of a run that started at ``at``."""
     return Digester(
-        store, lambda: STATIONS, lambda run, given_up: run(llm) or True, clock=lambda: NOW,
-        started=at,
+        store, lambda: STATIONS, lambda run, given_up: run(llm) or True, home=lambda: "en",
+        clock=lambda: NOW, started=at,
     )  # fmt: skip
 
 
@@ -1046,6 +1050,7 @@ def test_a_station_that_keeps_no_text_or_isnt_running_is_not_read(tmp_path: Path
         store,
         lambda: stations,
         lambda run, given_up: True,
+        home=lambda: "en",
         clock=lambda: NOW,
         running=lambda: {"a"},
         started=NOW - 60 * MIN,
@@ -1327,15 +1332,21 @@ def test_requests_that_cant_be_served_say_why(tmp_path: Path, body: dict, why: s
     store.close()
 
 
-def test_defaults_every_station_the_last_hour_and_the_stations_language(tmp_path) -> None:
+def test_defaults_every_station_the_last_hour_and_the_homes_language(tmp_path) -> None:
     store = stocked(tmp_path)
-    d = digester(store, stations=[*STATIONS, station("d", translate_to=("uk",))])
+    d = digester(store, stations=[*STATIONS, station("d", translate_to=("uk",))], home="fr")
     r = d.request({})
-    assert r.kind == "digest" and r.stations == ("a", "b") and r.language == "en"  # heard
+    assert r.kind == "digest" and r.stations == ("a", "b") and r.language == "fr"  # heard
     assert r.minutes == 60 and r.until == NOW
     assert d.request({"minutes": 5}).stations == ("a", "b", "c", "d")  # none was heard
     since = d.request({"since": NOW - 600})
     assert since.since == NOW - 600 and since.minutes == 10
+    # No language chosen for this Wavescribe: one is asked for, never picked.
+    unchosen = digester(store, home=None)
+    with pytest.raises(RequestError, match="language is needed") as refused:
+        unchosen.request({})
+    assert refused.value.code == "no_language" and refused.value.extra["field"] == "language"
+    assert unchosen.request({"language": "uk"}).language == "uk"
     store.close()
 
 
@@ -1362,7 +1373,7 @@ def test_a_translator_that_isnt_an_llm_cant_make_digests(tmp_path: Path) -> None
 
     store = stocked(tmp_path)
     d = digester(store, Madlad())
-    with pytest.raises(Unavailable, match="needs an LLM; this run translates with madlad"):
+    with pytest.raises(Unavailable, match="a language model that answers; this run translates"):
         d.run(d.request({}))
     store.close()
 
@@ -1377,6 +1388,7 @@ def test_a_full_queue_and_a_model_that_never_gets_to_it_are_busy(tmp_path: Path)
         store,
         lambda: STATIONS,
         lambda run, given_up: tries.append(run) or False,
+        home=lambda: "en",
         clock=lambda: NOW,
         timer=lambda: next(looks) / 100,
         poll_s=0.001,
@@ -1402,8 +1414,8 @@ def test_a_full_queue_and_a_model_that_never_gets_to_it_are_busy(tmp_path: Path)
     store.close()
 
 
-def test_a_model_that_fails_says_why(tmp_path: Path) -> None:
-    from wavescribe.digest import Failed
+def test_a_model_that_fails_says_so_and_the_log_says_why(tmp_path: Path, caplog) -> None:
+    from wavescribe.digest import FAILED, Failed
 
     class Broken(FakeLlm):
         def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
@@ -1411,8 +1423,10 @@ def test_a_model_that_fails_says_why(tmp_path: Path) -> None:
 
     store = stocked(tmp_path)
     d = digester(store, Broken())
-    with pytest.raises(Failed, match="out of memory"):
+    with caplog.at_level("ERROR", logger="wavescribe.digest"), pytest.raises(Failed) as e:
         d.run(d.request({}))
+    assert str(e.value) == FAILED
+    assert any("out of memory" in r.exc_text for r in caplog.records if r.exc_text)
     store.close()
 
 

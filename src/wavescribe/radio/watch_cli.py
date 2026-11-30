@@ -12,7 +12,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from wavescribe.home import holds
-from wavescribe.radio.bandplan import POLICIES, lookup, mhz_text
+from wavescribe.radio import kinds
+from wavescribe.radio.bandplan import lookup, mhz_text
 from wavescribe.radio.watch import (
     CATCHES,
     MAX_CATCHES,
@@ -217,9 +218,17 @@ def tunable_mhz(text: str) -> float:
 def cmd_watch(args: argparse.Namespace) -> int:
     """Watch every channel of a band (or a range) and transcribe whatever is said on any."""
     from wavescribe.cli import cmd_listen
-    from wavescribe.config import DEFAULT_SAMPLE_RATE, build_device, build_station, radio_policy
+    from wavescribe.config import DEFAULT_SAMPLE_RATE, build_device, build_station
     from wavescribe.radio.catalog import Catalog
-    from wavescribe.radio.cli import _config, _old_spurs, _region, busy, holder, resolve_receiver
+    from wavescribe.radio.cli import (
+        _config,
+        _old_spurs,
+        _region,
+        busy,
+        holder,
+        listen_policy,
+        resolve_receiver,
+    )
     from wavescribe.radio.scan import ScanError
     from wavescribe.radio.watch import plan_centre, plan_window, subscribe, subscribe_hearing
     from wavescribe.sources.sdr import claimed, forget_device, shared_device
@@ -235,9 +244,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
     centre = plan_centre(watch, width, rate)
     # The acknowledgement as this command takes it, before the station checks it again.
     strictest = watch.strictest_in(region, width)
-    radio_policy(
-        strictest, mode, region, args.acknowledge, "radio watch", width, "Pass --acknowledge"
-    )
+    listen_policy(strictest, mode, region, args.acknowledge, "radio watch", width)
     dev_id = rx.id or "cli"
     device = build_device(
         {
@@ -271,20 +278,22 @@ def cmd_watch(args: argparse.Namespace) -> int:
     held = holder(rx)  # read without opening it, so a held receiver is refused at once
     if held is not None:
         raise busy(rx, None, held)
-    policy = POLICIES[station.privacy]
-    if policy.text_days == 0:
+    from wavescribe.radio.bandplan import words_days
+
+    days = words_days(station.privacy)
+    if days == 0:
         args.no_store = True
     kept = (
         ""
-        if policy.text_days is None
+        if days is None
         else ": shown as it's caught, nothing written down"
-        if policy.text_days == 0
-        else f": catches and text kept {policy.text_days:g} days, no audio"
+        if days == 0
+        else f": catches and text kept {days:g} days, no audio"
     )
     print(
         f"# watching {watch.label}: {len(watch.channels)} channels, "
         f"{mhz_text(watch.lo_hz / 1e6)}-{mhz_text(watch.hi_hz / 1e6)} MHz {mode}, on "
-        f"{rx.name}; {station.privacy} radio{kept}",
+        f"{rx.name}; {kinds.label(station.privacy)}{kept}",
         file=sys.stderr,
     )
     catalog = Catalog()
@@ -456,7 +465,7 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
     add_store_args(p)
     add_alert_args(p)
     common(p)
-    p.set_defaults(func=cmd_watch)
+    p.set_defaults(func=cmd_watch, terms_action="receiver")
 
     p = rsub.add_parser("catches", help="what watches caught and kept, with what was said")
     p.add_argument("--mhz", type=_arg(tunable_mhz), help="one channel only")

@@ -1,0 +1,875 @@
+/* The Radio screen. The dial sits on the scale band's dark in both themes; the band names and the
+   panel are on the page's own surface. Each receiver keeps one colour (--c) for its handle,
+   window, funnel and lane. Nothing on the dial selects as text: it is drawn, and dragged. */
+
+.rd { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--body); outline: none; }
+.rd-loading { display: grid; place-items: center; color: var(--ink-3); }
+
+/* the receivers, as chips */
+.rd-rxbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--s3); padding: 7px var(--s6); border-bottom: 1px solid var(--rule); background: var(--body); }
+.rd-rxchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 9px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--raised); color: var(--ink); font-size: var(--t-sm); box-shadow: inset 3px 0 0 var(--c); transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
+.rd-rxchip:hover { border-color: var(--field-edge); }
+.rd-rxchip b { font-weight: 700; }
+.rd-rxchip .w { color: var(--ink-2); max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-rxchip.is-sel { border-color: var(--accent); background: var(--accent-wash); }
+/* a receiver in trouble says it in a word beside its lamp */
+/* the chip and, joined to it, the opener of what that receiver can do (RxMenu.tsx) */
+.rd-rxpair { display: inline-flex; align-items: stretch; }
+.rd-rxpair .rd-rxchip { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 8px; }
+.rd-rxmenu-btn { display: inline-grid; place-items: center; width: 26px; height: 30px; margin-left: -1px; padding: 0 2px 0 0; border: 1px solid var(--rule-strong); border-radius: 0 999px 999px 0; background: var(--raised); color: var(--ink-2); cursor: pointer; transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
+.rd-rxmenu-btn:hover { border-color: var(--field-edge); color: var(--ink); }
+.rd-rxchip.is-sel + .rd-rxmenu-btn { border-color: var(--accent); }
+.rd-rxmenu-btn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-wash); color: var(--ink); }
+.rd-rxmenu-btn:focus-visible { position: relative; outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-rxmenu { width: 340px; }
+/* Add a receiver, after the last chip: what the Mac sees that isn't used yet (AddReceiver.tsx) */
+.rd-add { position: relative; display: inline-flex; }
+.rd-addpop { top: calc(100% + 6px); left: 0; width: min(560px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto; padding: 14px 16px 16px; transform-origin: top left; }
+.rd-addpop h2 { margin: 0 0 4px; font-size: var(--t-md); font-weight: 650; }
+.rd-addpop h2:focus { outline: none; }
+/* A heading the page moves the focus to for a screen reader (tabindex -1, never reached by Tab)
+   shows no ring: the focus moves, nothing is drawn. */
+.rd-bhead h2[tabindex="-1"]:focus-visible, .rd-none-h[tabindex="-1"]:focus-visible, .rd-la-h[tabindex="-1"]:focus-visible, .rd-found-g h3[tabindex="-1"]:focus-visible { outline: none; }
+.rd-addpop .m-actions { margin-top: var(--s3); }
+.rd-mi .t { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.rd-mi .l { display: block; margin-top: 2px; color: var(--ink-2); line-height: 1.35; text-wrap: pretty; }
+.rd-mi-now { margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--accent-wash); color: var(--ink-2); font-size: var(--t-xs); font-weight: 600; }
+.rd-mi.now { margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.rd-mi .need-line { margin: 0 10px 6px; }
+/* the same items in Selected, for the receiver chosen: each a quiet row with its line */
+.rd-rxacts ul { list-style: none; margin: var(--s4) 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.rd-rxacts li { border-bottom: 1px solid var(--rule); }
+.rd-rxa { display: block; width: 100%; padding: 10px 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rd-rxa:hover .t { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.rd-rxa:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-control); }
+.rd-rxa[aria-busy="true"] { cursor: progress; }
+.rd-rxacts .rd-mi .need-line { margin: 0 2px 10px; }
+.rd-rxacts .rd-mi-ask { padding: 0 2px 12px; }
+.rd-rxacts .rd-mi-ask p { margin: 0 0 var(--s3); }
+.rd-rxchip .rd-rxt { color: var(--trouble-ink); font-weight: 600; white-space: nowrap; }
+/* set aside for another program: the person's choice, said in a word, nothing lit */
+.rd-rxchip .rd-rxt.aside { color: var(--ink-2); font-weight: 500; }
+.rd-rxchip.is-aside > b, .rd-rxchip.is-aside > .w { color: var(--ink-2); }
+/* Set aside…, asked in the menu: the question, then its two answers */
+.rd-mi-ask { margin: 4px 0 2px; padding: 8px 0 0; border-top: 1px solid var(--rule); }
+.rd-mi-ask p { margin: 0 10px 6px; color: var(--ink-2); line-height: 1.4; text-wrap: pretty; }
+.rd-mi-ask p b { display: block; margin-bottom: 2px; color: var(--ink); font-weight: 600; }
+.rd-mi-ask .rd-mi-yes { width: calc(100% - 12px); margin: 0 6px 2px; border-radius: 6px; background: var(--accent-wash); font-weight: 600; }
+/* one that hears nothing in FM says it quietly: it works, so not in the trouble colour */
+.rd-rxchip .rd-rxq { color: var(--ink-2); white-space: nowrap; }
+.rd-rxchip:focus-visible, .rd-blab:focus-visible, .rd-ent:focus-visible, .rd-kli-b:focus-visible, .rd-back:focus-visible, .rd-ptabs [role="tab"]:focus-visible, .rd-sv-row:focus-visible, .rd-setup:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-steady { margin-left: auto; color: var(--ink-3); font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* My setup: a quiet link at the bar's right end, after the steady-carriers line when there is one */
+.rd-setup { flex: none; margin-left: auto; color: var(--ink-2); font-size: var(--t-sm); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; white-space: nowrap; border-radius: 2px; }
+.rd-setup:hover { color: var(--ink); text-decoration-color: currentColor; }
+/* while My setup has something to ask (a receiver not plugged in, or with no antenna chosen) */
+.rd-setup.is-ask, .rd-setup.is-ask:hover { color: var(--ink); text-decoration: none; border-radius: var(--r-control); }
+.rd-sv-head .rd-setup.is-ask { margin: 0; padding: 0 9px; font-size: var(--t-sm); }
+.rd-steady + .rd-setup, .rd-steady + .rd-steady { margin-left: var(--s2); }
+/* the marks let go, after what is ignored: the two quiet lines apart by a dot no one hears */
+.rd-steady + .rd-steady::before { content: "·"; content: "·" / ""; margin-right: var(--s4); }
+/* the line after a move: it keeps its place in the row (the rest of the row's width, the chips'
+   height); a longer one lies over the top of the dial, floating, rather than pushing it down */
+.rd-rxbar { position: relative; z-index: 6; }
+/* Add a receiver's panel lies over the dial, its zoom included */
+.rd-rxbar:has(.rd-addpop) { z-index: 8; }
+.rd-gslot { position: relative; flex: 1 1 0; min-width: 0; align-self: stretch; }
+.rd-guard { position: absolute; top: 0; left: 0; width: max-content; min-height: 100%; max-width: min(100%, 1040px); display: flex; align-items: center; gap: var(--s3) var(--s4); padding: 2px 2px 2px 10px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--raised); color: var(--ink); font-size: var(--t-ui); line-height: 1.4; outline: none; animation: rd-fade 200ms var(--ease) backwards; }
+.rd-guard.t-trouble { border-color: color-mix(in srgb, var(--lamp-trouble) 55%, var(--rule-strong)); }
+.rd-guard.t-on { border-color: color-mix(in srgb, var(--lamp-on) 45%, var(--rule-strong)); }
+.rd-guard.over { box-shadow: var(--shadow-pop); padding-top: 5px; padding-bottom: 5px; }
+.rd-guard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-guard > .lamp { flex: none; }
+.rd-g-t { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+.rd-g-t b { font-weight: 600; }
+.rd-g-act { flex: none; display: flex; align-items: center; gap: var(--s2); }
+@keyframes rd-fade { from { opacity: 0; } }
+
+.rd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 440px; }
+@media (max-width: 1279px) { .rd-work { grid-template-columns: minmax(0, 1fr) 372px; } }
+
+/* the dial */
+.rd-dial { min-height: 0; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--rule); }
+.rd-dial, .rd-dial * { -webkit-user-select: none; user-select: none; }
+.rd-tbar { flex: none; height: 30px; display: grid; border-bottom: 1px solid var(--band-tick); }
+.rd-tb-time { position: relative; background: var(--band); overflow: hidden; cursor: default; }
+.rd-tb-time span { position: absolute; top: 9px; font: var(--t-xs)/1 var(--mono); color: var(--band-ink-2); transform: translateX(-50%); white-space: nowrap; }
+.rd-tb-time span.now { color: var(--band-ink); font-weight: 600; transform: translateX(-100%); padding-right: 4px; }
+.rd-tb-time span.end { transform: none; padding-left: 6px; opacity: 0.8; }
+.rd-tb-mid { background: var(--band); color: var(--band-ink-2); font-size: var(--t-xs); display: flex; align-items: center; justify-content: flex-end; padding: 0 calc(var(--s3) + 8px) 0 6px; }
+.rd-tb-lab { background: var(--surface); border-bottom: 1px solid var(--rule); }
+/* Go to a frequency, at the head of the dial over the band names; what it can't go to is said
+   under it, over the names, until the field changes or is left */
+.rd-tbar { position: relative; z-index: 3; }
+.rd-tb-lab { position: relative; display: flex; align-items: center; padding: 0 var(--s3); }
+.rd-goto { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); }
+.rd-goto label { flex: none; color: var(--ink-2); font-size: var(--t-sm); }
+.rd-goto .input { flex: 1; font-family: var(--mono); }
+.rd-dial .rd-goto .input { -webkit-user-select: text; user-select: text; }
+.rd-tb-lab .rd-goto .input { height: 22px; padding: 0 6px; font-size: var(--t-sm); }
+.rd-goto .input[aria-invalid="true"] { border-color: var(--lamp-trouble); }
+.rd-goto-msg { position: absolute; top: 100%; left: var(--s2); right: var(--s2); margin: 0; }
+.rd-goto-err { display: block; margin-top: 4px; padding: 6px 9px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font-size: var(--t-sm); line-height: 1.4; text-wrap: pretty; box-shadow: var(--shadow-pop); }
+
+.rd-lz { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--surface); }
+.rd-dark { position: absolute; inset: 0 calc(var(--lab) - var(--rail, 0px)) 0 0; background: var(--band); }
+
+/* a lane: waterfall, level, its own scale */
+.rd-lane { position: absolute; left: 0; display: grid; grid-template-columns: minmax(0, 1fr) 40px 52px; border-radius: 0 7px 7px 0; overflow: hidden; background: var(--band); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 34%, transparent), 0 18px 40px -18px rgb(0 0 0 / 0.7); z-index: 1; }
+.rd-wf, .rd-lvl, .rd-tks { position: relative; overflow: hidden; touch-action: none; cursor: ns-resize; }
+.rd-lane.fixed .rd-wf, .rd-lane.fixed .rd-lvl, .rd-lane.fixed .rd-tks { cursor: default; }
+.rd-wf canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55) 26%, #000 52%); mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55) 26%, #000 52%); }
+.rd-desat { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(128 128 128 / 0.9), rgb(128 128 128 / 0) 50%); mix-blend-mode: saturation; pointer-events: none; }
+.rd-lvl { border-left: 1px solid color-mix(in srgb, var(--band-ink) 8%, transparent); }
+.rd-lvl canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.rd-tks { border-left: 1px solid var(--band-tick); background: color-mix(in srgb, var(--band) 88%, var(--c)); }
+.rd-tks span { position: absolute; left: 8px; transform: translateY(-50%); font: var(--t-xs)/1 var(--mono); color: var(--band-ink-2); white-space: nowrap; }
+.rd-tks i { position: absolute; left: -8px; top: 50%; width: 5px; height: 1px; background: var(--band-ink-2); }
+.rd-ov { position: absolute; inset: 0 92px 0 0; pointer-events: none; }
+/* The words on a lane (its caption and its names) sit on one backing of the band's dark, so they
+   never depend on what the air draws behind them: on it, --band-ink-2 is 4.5:1 or more even over
+   the waterfall's brightest colour, in every look and either map. Solid where the system is asked
+   for less transparency. */
+.rd-lane { --rd-back: color-mix(in srgb, var(--band) 90%, transparent); }
+@media (prefers-reduced-transparency: reduce) { .rd-lane { --rd-back: var(--band); } }
+.rd-cap { position: absolute; left: 5px; top: 7px; z-index: 3; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 10px); padding: 1px 5px; border-radius: 4px; background: var(--rd-back); font-size: var(--t-sm); color: var(--band-ink); white-space: nowrap; }
+/* one line, never wrapping under the names: its words give way first, ending in an ellipsis */
+.rd-cap > * { flex: none; }
+.rd-cap > .rd-cap-w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.rd-cap-w { color: var(--band-ink-2); }
+/* the lane's notes under its caption, one or two stacked: covering for another receiver, hearing
+   nothing in FM (with the way to its antenna); the picture left as it is. Their ground is the
+   lane's own, solid (the caption's surface without its see-through), so neither the waterfall nor
+   a mark shows through the words; they end 160 px short of the "now" edge, where the marks' names
+   are drawn, so the names nearest it stay in sight beside them. */
+.rd-notes { position: absolute; left: 5px; top: 34px; z-index: 4; display: grid; justify-items: start; gap: 4px; max-width: min(560px, calc(100% - 92px - 5px - 160px)); }
+.rd-note { margin: 0; padding: 3px 7px; border-radius: 4px; background: var(--band); color: var(--band-ink-2); font-size: var(--t-sm); line-height: 1.45; text-wrap: pretty; }
+.rd-hn-a { color: var(--band-ink); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--band-ink) 45%, transparent); text-underline-offset: 3px; white-space: nowrap; border-radius: 2px; }
+.rd-hn-a:hover { text-decoration-color: currentColor; }
+.rd-hn-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-rxc { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px; background: var(--c); color: var(--band); font: 700 var(--t-xs)/1 var(--font); text-shadow: none; }
+.rd-dcl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed color-mix(in srgb, var(--band-ink) 22%, transparent); }
+/* swept by a look: no waterfall can be had, so the canvas gives way to the stretch's spectrum once
+   it is swept, and its finds */
+/* a sweep takes in no picture; naming the FM stations it found does: the part it listens to,
+   in its place in the stretch, edged in the receiver's colour (Lane.tsx) */
+.rd-lane.no-pic .rd-wf canvas, .rd-lane.no-pic .rd-lvl canvas { visibility: hidden; }
+.rd-naming { position: absolute; left: 0; right: 0; pointer-events: none; border-block: 1px solid color-mix(in srgb, var(--c) 70%, transparent); }
+.rd-spec { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.rd-spec .f { fill: color-mix(in srgb, var(--c) 16%, transparent); stroke: none; }
+.rd-spec .l { fill: none; stroke: var(--c); stroke-width: 1.25; stroke-linejoin: round; opacity: 0.9; }
+.rd-cap-sw { color: var(--band-ink); }
+.rd-brk.sweeping { background: color-mix(in srgb, var(--c) 18%, var(--band)); box-shadow: inset 0 0 0 1.5px var(--c); }
+.rd-tab.sweeping { background: var(--band); color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c), 0 1px 3px rgb(0 0 0 / 0.4); }
+/* a stretch it finished, held a moment: done, so no longer drawn as the one being swept */
+.rd-brk.sweeping.done { background: color-mix(in srgb, var(--c) 8%, var(--band)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+.rd-tab.sweeping.done { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent), 0 1px 3px rgb(0 0 0 / 0.4); }
+/* what you hear, in the lane: a line across, and the ear with its frequency under it */
+.rd-ear-l { position: absolute; left: 0; right: 0; height: 1px; margin-top: -0.5px; background: var(--accent); opacity: 0.85; z-index: 2; }
+.rd-ear-chip { position: absolute; right: 6px; z-index: 4; transform: translateY(3px); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--band) 86%, transparent); color: var(--accent); font-size: var(--t-xs); white-space: nowrap; }
+.rd-ear-chip b { font: 600 var(--t-xs)/1 var(--mono); color: var(--band-ink); }
+/* A name sits on that backing, so it reads the same over the picture, over the empty ground left of
+   a young picture, or across the edge between them. */
+.rd-tname { position: absolute; right: 6px; z-index: 3; transform: translateY(-100%); padding: 1px 5px; border-radius: 4px; background: var(--rd-back); font-size: var(--t-sm); line-height: 1.35; font-weight: 650; color: var(--band-ink); white-space: nowrap; }
+.rd-tname.below { transform: none; }
+.rd-tname.dim { font-weight: 500; color: var(--band-ink-2); font-family: var(--mono); font-size: var(--t-xs); }
+.rd-tname.sel { color: var(--accent); }
+.rd-tname.kept::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--band-lamp-speech); margin-right: 5px; vertical-align: 1px; }
+/* a mark on a lane: its state after its name, quieter; New before it, except on a kind that stays
+   quiet until hearing it is confirmed (.only); a ghost outlined, fading as it ages (--fade), with
+   its ×. */
+.rd-tname.mk.s-quiet, .rd-tname.mk.s-missing, .rd-tname.mk.s-seen, .rd-tname.mk.only { font-weight: 500; }
+.rd-tname.mk.only:not(.sel) .tn-l { color: var(--band-ink-2); }
+.rd-after { font-family: var(--font); font-size: var(--t-xs); font-weight: 500; color: var(--band-ink-2); }
+.rd-tname.s-ghost { display: flex; align-items: center; }
+.rd-tname.s-ghost > .rd-after { white-space: pre; }
+/* the name fades (ghostFade, never below GHOST_FLOOR, where its outline is still 4.5:1); the words
+   after it stay whole */
+.rd-tname.s-ghost > .tn-l { opacity: var(--fade, 0.8); transition: opacity 400ms var(--ease); }
+.rd-tname.s-ghost:not(.sel) > .tn-l { color: transparent; -webkit-text-stroke: 1px var(--band-ink); }
+.rd-tname.new { animation: rd-in 300ms var(--ease) backwards; }
+@keyframes rd-in { from { opacity: 0; translate: 14px 0; } }
+.rd-new { display: inline-block; margin-right: 5px; padding: 0 4px; border-radius: 3px; background: var(--band-lamp-speech); color: var(--band); font: 700 var(--t-xs)/1.45 var(--font); vertical-align: 1px; }
+.rd-x { pointer-events: auto; position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; margin: -2px -3px -2px 5px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--band-ink) 12%, transparent); color: var(--band-ink); cursor: pointer; }
+.rd-x::before { content: ""; position: absolute; inset: -4px; }
+.rd-x:hover { background: color-mix(in srgb, var(--band-ink) 24%, transparent); }
+.rd-lane.moving .rd-tname.mk:not(.kept) { opacity: 0.3; }
+/* the detector learning a window that came to rest: a line fills along the lane's foot */
+.rd-cap-l { color: var(--band-ink); }
+.rd-look { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--c); opacity: 0.8; transform-origin: left; animation: rd-look 1.4s linear both; pointer-events: none; }
+@keyframes rd-look { from { transform: scaleX(0); } }
+.rd-quiet { position: absolute; inset: 34px 16px 12px; display: grid; place-content: center; text-align: center; gap: 2px; color: var(--band-ink-2); font-size: var(--t-ui); line-height: 1.5; text-wrap: pretty; }
+.rd-quiet b { color: var(--band-ink); font-weight: 600; }
+/* a receiver in trouble: its lane says why, and what happens next, instead of a picture */
+.rd-lane.in-trouble .rd-wf canvas, .rd-lane.in-trouble .rd-lvl canvas { visibility: hidden; }
+/* not plugged in: dimmed, named so in its caption, with Remove… (it opens My setup at it) */
+.rd-lane.gone > .rd-wf, .rd-lane.gone > .rd-lvl, .rd-lane.gone > .rd-tks { opacity: 0.35; }
+.rd-lane.gone .rd-cap { color: var(--band-ink-2); }
+.rd-lane.gone .rd-cap .rd-rxc { opacity: 0.6; }
+.rd-tab.gone, .rd-brk.gone { opacity: 0.45; }
+.rd-lane .rd-gone-rm { pointer-events: auto; justify-self: center; margin-top: 10px; background: color-mix(in srgb, var(--band-ink) 12%, transparent); border-color: color-mix(in srgb, var(--band-ink) 35%, transparent); color: var(--band-ink); }
+.rd-lane .rd-gone-rm:hover:not(:disabled) { background: color-mix(in srgb, var(--band-ink) 20%, transparent); border-color: color-mix(in srgb, var(--band-ink) 55%, transparent); }
+.rd-lane .rd-gone-rm:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-lane.in-trouble .rd-quiet b { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+/* while it moves: the picture dims and says so */
+.rd-lane.moving .rd-wf::after { content: "settling…"; position: absolute; top: 34px; left: 50%; transform: translateX(-50%); padding: 2px 8px; border-radius: 4px; background: color-mix(in srgb, var(--band) 80%, transparent); color: var(--band-ink-2); font-size: var(--t-xs); pointer-events: none; z-index: 4; }
+.rd-lane.moving .rd-wf canvas, .rd-lane.moving .rd-lvl canvas { opacity: 0.55; transition: opacity var(--fast) var(--ease); }
+
+/* the funnels */
+.rd-funnels { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 2; }
+
+/* the ruler */
+.rd-ruler { position: absolute; top: 0; bottom: 0; width: var(--rul); cursor: pointer; z-index: 3; }
+/* the scale itself, cut off where the view ends when zoomed in (the handles stay outside it) */
+.rd-strip { position: absolute; inset: 0; }
+.rd-lz.zoomed .rd-ruler { cursor: grab; touch-action: none; }
+.rd-lz.zoomed .rd-ruler:active { cursor: grabbing; }
+/* the reach light, beside the scale on the dark: one receiver's (setup/light.ts litStyle: its
+   colour, as in My setup), each band full where likely, half where possible, dark where unlikely,
+   soft at its edges; the other antennas as thin marks at its edge; whose it is above it */
+.rd-rl { position: absolute; top: 0; bottom: 0; left: calc(100% + 4px); width: 10px; pointer-events: none; }
+.rd-rl-bed { position: absolute; left: 0; right: 0; border-radius: 3px; background: color-mix(in srgb, var(--band) 55%, #000); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--band-tick) 60%, transparent); }
+.rd-rl i { position: absolute; left: 0; right: 0; border-radius: 3px; background: linear-gradient(to bottom, transparent, var(--ant-lit) 30%, var(--ant-lit) 70%, transparent); pointer-events: auto; cursor: pointer; transition: opacity var(--fast) var(--ease); }
+.rd-rl-o { left: calc(100% + 17px + var(--k, 0) * 4px); width: 3px; }
+.rd-rl-o i { border-radius: 2px; }
+.rd-rl-who { position: absolute; left: calc(100% + 3px); font: 700 var(--t-xs)/1 var(--font); color: var(--ant-lit); white-space: nowrap; pointer-events: none; }
+/* what you hear: a triangle at the axis, pointing at it */
+.rd-ear { position: absolute; right: 15px; width: 0; height: 0; margin-top: -5px; border: 5px solid transparent; border-left: 8px solid var(--accent); border-right: 0; filter: drop-shadow(0 0 2px var(--band)); pointer-events: none; z-index: 2; }
+.rd-ear::after { content: ""; position: absolute; left: 0; top: -0.5px; width: 14px; height: 1px; background: var(--accent); }
+.rd-axis { position: absolute; top: 14px; bottom: 14px; right: 14px; width: 1px; background: var(--band-tick); }
+.rd-tick { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+.rd-tick i { position: absolute; right: 14px; width: 6px; height: 1px; background: var(--band-tick); }
+.rd-tick.major i { width: 10px; background: var(--band-ink-2); opacity: 0.7; }
+.rd-tick b { position: absolute; right: 28px; top: -6px; font: 500 var(--t-xs)/1 var(--mono); color: var(--band-ink); }
+.rd-bar { position: absolute; right: 4px; width: 8px; min-height: 2px; border-radius: 2px; background: var(--band-ink-2); opacity: 0.62; pointer-events: none; transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease); }
+.rd-bar.l1 { right: -1px; width: 4px; }
+.rd-bar.unheard { background: none; box-shadow: inset 0 0 0 1px var(--band-ink-2); opacity: 0.55; }
+.rd-bar.heard { background: var(--band-ink); opacity: 0.8; }
+.rd-bar.sel { opacity: 1; background: var(--accent); box-shadow: none; }
+/* a mark on the ruler: a dot on its band's bar, wherever a receiver is; marks too close to tell
+   apart share one */
+.rd-mk { position: absolute; right: 5px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--band-ink); box-shadow: 0 0 0 1.5px var(--band); cursor: pointer; z-index: 1; transition: transform var(--fast) var(--ease), opacity 400ms var(--ease); }
+.rd-mk::after { content: ""; position: absolute; inset: -4px -6px; }
+.rd-mk:hover { transform: scale(1.35); }
+.rd-mk.d-lit { background: var(--band-lamp-speech); }
+.rd-mk.d-dim { background: var(--band-ink-2); }
+.rd-mk.d-ring, .rd-mk.d-faint { background: var(--band); box-shadow: inset 0 0 0 1.5px var(--band-ink-2), 0 0 0 1px var(--band); }
+.rd-mk.new { box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--band-lamp-speech); animation: rd-pop 300ms var(--ease) backwards; }
+.rd-mk.sel { box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--accent); }
+@keyframes rd-pop { from { opacity: 0; transform: scale(0.3); } }
+/* a receiver's window, true to size, and its handle beside the ruler */
+.rd-brk { position: absolute; left: 0; width: 7px; min-height: 3px; border-radius: 2px; background: var(--c); box-shadow: 0 0 6px color-mix(in srgb, var(--c) 80%, transparent); cursor: grab; touch-action: none; z-index: 2; }
+.rd-brk::after { content: ""; position: absolute; left: -6px; right: -8px; top: -10px; bottom: -10px; }
+.rd-brk.fixed { cursor: default; }
+.rd-brk:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* a handle that can't move says why while it has the keys */
+.rd-why { display: none; position: absolute; right: calc(100% + 72px); transform: translateY(-50%); width: max-content; max-width: 250px; padding: 6px 9px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--raised); color: var(--ink); font-size: var(--t-sm); line-height: 1.4; text-wrap: pretty; box-shadow: var(--shadow-pop); pointer-events: none; z-index: 6; }
+.rd-brk:focus-visible + .rd-why { display: block; }
+.rd-tab { position: absolute; left: calc(-21px - var(--x, 0) * 20px); transform: translateY(-50%); z-index: 5; display: inline-flex; align-items: center; gap: 4px; height: 17px; min-width: 17px; padding: 0 4px; border-radius: 4px; background: var(--c); color: var(--band); font: 700 10.5px/1 var(--font); cursor: grab; touch-action: none; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.rd-tab::after { content: ""; position: absolute; right: -5px; top: 50%; transform: translateY(-50%); border: 4.5px solid transparent; border-left: 5px solid var(--c); border-right: 0; }
+.rd-tab::before { content: ""; position: absolute; inset: -6px; min-width: 28px; min-height: 28px; }
+@media (pointer: coarse) { .rd-tab::before { inset: -14px; min-width: 44px; min-height: 44px; } }
+.rd-tab.live { cursor: grabbing; left: auto; right: calc(100% + 5px); }
+.rd-tab.fixed { cursor: default; opacity: 0.75; }
+.rd-tab-f { font: 600 10px/1 var(--mono); }
+
+/* the band names */
+.rd-leaders { position: absolute; top: 0; right: calc(var(--lab) - var(--rail, 0px) - 26px); width: 32px; pointer-events: none; overflow: visible; z-index: 2; }
+.rd-leaders path { fill: none; stroke: var(--rule-strong); stroke-width: 1; }
+.rd-leaders path.sel { stroke: var(--accent); stroke-width: 1.5; }
+.rd-blabels { position: absolute; top: 0; bottom: 0; right: 0; width: var(--lab); }
+.rd-blab-li { position: absolute; left: calc(26px + var(--rail, 0px)); right: 6px; }
+.rd-blab { display: grid; width: 100%; padding: 3px 8px 4px; border: 0; border-radius: 6px; background: none; text-align: left; transition: background-color var(--fast) var(--ease); }
+.rd-blab:hover { background: var(--sunken); }
+.rd-blab.sel { background: var(--accent-wash); box-shadow: inset 2px 0 0 var(--accent); }
+.rd-blab .n { display: flex; align-items: center; gap: 5px; font-weight: 650; font-size: var(--t-ui); line-height: 1.3; }
+.rd-blab .r { font: var(--t-xs)/1.35 var(--mono); color: var(--ink-3); }
+.rd-blab .r em { font-style: normal; font-family: var(--font); white-space: nowrap; }
+.rd-blab .r .rg { white-space: nowrap; } /* "87.5–108" never broken at its dash when the count goes under it */
+.rd-blab.unheard .n { font-weight: 500; color: var(--ink-2); }
+/* a band the antennas aren't made for fades with the light (never below 4.5:1 on the page) */
+.rd-blab:not(.unheard):not(.sel) .nt { color: color-mix(in srgb, var(--ink) calc(60% + 40% * var(--lv, 1)), var(--surface)); }
+.rd-blab.far:not(.unheard):not(.sel) .n { font-weight: 500; }
+.rd-blab .hc { display: inline-block; padding: 0 4px; border-radius: 4px; font: 600 10.5px/1.45 var(--mono); color: var(--ink-2); background: var(--sunken); }
+.rd-blab .rd-rxc { height: 15px; min-width: 15px; font-size: 10px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--band) 25%, transparent); }
+.rd-blabels.tight .rd-blab { padding-top: 1px; padding-bottom: 1px; }
+.rd-blabels.tight .rd-blab .n, .rd-blabels.tight .rd-blab .r { line-height: 1.2; }
+.rd-end { position: absolute; left: calc(26px + var(--rail, 0px)); right: 8px; font-size: var(--t-xs); line-height: 1.3; color: var(--ink-3); pointer-events: none; }
+.rd-end.top { transform: translateY(calc(-100% - 3px)); }
+
+/* the panel */
+.rd-panel { min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--surface); padding: var(--s7) var(--s8) var(--s10); }
+.rd-ptabs { display: flex; gap: 2px; margin: calc(-1 * var(--s3)) 0 var(--s6); border-bottom: 1px solid var(--rule); }
+.rd-ptabs [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--ink-3); font-weight: 600; }
+.rd-ptabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.rd-ptabs [role="tab"]:hover { color: var(--ink); }
+.rd-cnt { font: 600 var(--t-xs)/1 var(--mono); color: var(--ink-3); background: var(--sunken); padding: 3px 5px; border-radius: 4px; }
+.rd-intro p { font-size: var(--t-md); color: var(--ink-2); max-width: 54ch; text-wrap: pretty; }
+.rd-intro p + p { margin-top: var(--s4); }
+.rd-bhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.rd-bhead h2 { font-size: 22px; font-weight: 650; letter-spacing: -0.015em; text-wrap: balance; }
+.rd-mono { font-family: var(--mono); color: var(--ink-2); font-size: var(--t-md); }
+.rd-what { margin-top: var(--s3); font-size: var(--t-md); color: var(--ink-2); max-width: 60ch; text-wrap: pretty; }
+.rd-what .lamp { margin-right: 8px; vertical-align: 0.08em; }
+/* what a fact rules out (no decoder: no sound, no words), said once in place of Hear it and Add */
+.rd-fact { margin: var(--s2) 0 0; font-size: var(--t-sm); color: var(--ink-2); max-width: 60ch; text-wrap: pretty; }
+.rd-mstate { margin-top: var(--s3); font-size: var(--t-ui); color: var(--ink); }
+/* in a band's view, how likely it is with the antenna lit beside the scale, marked in its colour */
+.rd-reach-why { --ant-lit: var(--lit, #f1e6d2); margin: var(--s3) 0 0; padding-left: var(--s3); border-left: 3px solid var(--ant-lit); color: var(--ink-2); font-size: var(--t-ui); }
+.rd-where, .rd-state { margin-top: var(--s3); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--t-ui); }
+.rd-state { flex-wrap: nowrap; align-items: flex-start; line-height: 1.4; }
+.rd-kline { margin-top: var(--s2); font-size: var(--t-sm); color: var(--ink-3); line-height: 1.4; text-wrap: pretty; }
+.rd-block { margin-top: var(--s6); }
+.rd-block > .check { margin-bottom: var(--s4); }
+.rd-h3 { font-size: var(--t-md); font-weight: 650; }
+.rd-hint { color: var(--ink-3); font-size: var(--t-sm); text-wrap: pretty; }
+.rd-actions { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; margin: var(--s4) 0 var(--s3); }
+.rd-ask { margin-bottom: var(--s3); font-size: var(--t-ui); text-wrap: pretty; }
+/* what the ear says about the frequency: playing, or why not; its lamp stays on the first line */
+.rd-hear-l { display: flex; align-items: flex-start; gap: 6px; margin-bottom: var(--s3); font-size: var(--t-ui); line-height: 1.4; text-wrap: pretty; }
+.rd-hear-l > .lamp { margin-top: calc(0.7em - 4px); }
+.rd-hear-k { color: var(--ink-2); }
+.rd-hear + .rd-actions { margin-top: 0; }
+.rd-block .rd-hint + .rd-hint { margin-top: var(--s2); }
+.rd-link { font-weight: 600; color: inherit; text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.rd-link:hover { text-decoration-color: currentColor; }
+.rd-back { display: inline-flex; margin-bottom: var(--s3); padding: 0; border: 0; background: none; color: var(--ink-3); font-size: var(--t-sm); }
+.rd-back:hover { color: var(--ink); }
+.rd-ents { margin-top: var(--s3); border-top: 1px solid var(--rule); }
+.rd-ents li { border-bottom: 1px solid var(--rule); }
+.rd-ent { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 0 var(--s4); align-items: center; width: 100%; min-height: 40px; padding: 4px var(--s3); border: 0; background: none; text-align: left; transition: background-color var(--fast) var(--ease); }
+.rd-ent:hover { background: var(--sunken); }
+.rd-f { font: 500 var(--t-ui)/1.2 var(--mono); }
+.rd-ent-t { min-width: 0; }
+.rd-nm { display: block; font-weight: 600; }
+.rd-nm.un { color: var(--ink-3); font-weight: 400; }
+.rd-sub { display: block; font-size: var(--t-xs); color: var(--ink-3); }
+.rd-ksum { margin-bottom: var(--s3); }
+.rd-kl { margin-top: var(--s3); border-top: 1px solid var(--rule); }
+.rd-kli { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s3); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+.rd-kli-b { display: grid; gap: 2px; min-width: 0; padding: 2px var(--s3); border: 0; border-radius: 6px; background: none; text-align: left; }
+.rd-kli-b:hover:not(:disabled, .is-row) { background: var(--sunken); }
+.rd-kt { display: flex; flex-wrap: wrap; gap: 0 var(--s3); align-items: baseline; }
+.rd-kt b { font-weight: 600; }
+.rd-kt .rd-mono { font-size: var(--t-sm); color: var(--ink-3); }
+.rd-st { display: flex; align-items: flex-start; gap: 6px; font-size: var(--t-sm); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
+/* a lamp before words that may wrap stays on their first line */
+.rd-st > .lamp, .rd-state > .lamp { margin-top: calc(0.7em - 4px); }
+.rd-kli .rd-link { font-size: var(--t-sm); margin-right: 4px; }
+
+/* the simple list */
+.rd-sv { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--surface); padding: var(--s6) 16px var(--s9); }
+.rd-sv > * { max-width: 680px; margin-left: auto; margin-right: auto; }
+.rd-sv-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s4); }
+.rd-sv-head h1 { flex: 1 1 auto; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+/* on a phone the link's touch target reaches 44px without moving anything */
+.rd-sv-head .rd-setup { font-size: var(--t-ui); padding: 13px 0; margin: -13px 0; }
+/* Add a receiver in the narrow list: the bar's own popover (it slides back inside the window) */
+.rd-sv-head .rd-add { margin-left: auto; }
+.rd-sv-note { flex-basis: 100%; }
+.rd-sv-note { margin-top: 4px; color: var(--ink-3); font-size: 15px; }
+/* on a phone, Go to on a line of its own under the head; what it can't go to is said under it */
+.rd-sv-head .rd-goto { flex-basis: 100%; flex-wrap: wrap; margin-top: var(--s4); }
+.rd-sv-head .rd-goto label { font-size: 15px; }
+.rd-sv-head .rd-goto-msg { position: static; flex-basis: 100%; }
+.rd-sv-head .rd-goto-err { margin-top: 0; box-shadow: none; font-size: 15px; }
+/* Hear it under a frequency gone to, as in the panel; what a move made from there did, under it */
+.rd-sv-hear { margin-top: var(--s4); }
+.rd-sv-ladder { padding: 0 2px; }
+.rd-sv-ladder .rd-ladder li { font-size: 15px; }
+@media (pointer: coarse) { .rd-sv-hear .rd-actions button { min-height: 44px; } }
+.rd-sv-moved { margin: 0; }
+.rd-sv-moved > span { display: block; margin-top: var(--s3); color: var(--ink-2); font-size: 15px; line-height: 1.45; text-wrap: pretty; }
+.rd-sv-sec { margin-top: var(--s7); }
+.rd-sv-sec h2 { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s2); font-size: 15px; font-weight: 650; color: var(--ink-2); }
+.rd-sv-rows { border-top: 1px solid var(--rule); }
+.rd-sv-rows > li { border-bottom: 1px solid var(--rule); }
+.rd-sv-row { display: grid; gap: 2px; min-height: 52px; padding: 12px 2px; align-content: center; color: inherit; text-decoration: none; font-size: 16px; }
+a.rd-sv-row { min-height: 64px; }
+a.rd-sv-row:active { background: var(--sunken); }
+.rd-sv-t { font-weight: 650; font-size: 17px; overflow-wrap: anywhere; }
+.rd-sv-l { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 15px; }
+.rd-sv-s { color: var(--ink-3); font-size: 15px; }
+.rd-sv-a { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.rd-sv-acts { justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
+.rd-sv-acts .btn { min-height: 44px; }
+.rd-sv-empty { color: var(--ink-3); font-size: 15px; padding: var(--s3) 0; }
+.rd-sv-end { margin-top: var(--s7); }
+.rd-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--lamp-off); }
+.rd-dot.on { background: var(--lamp-on); box-shadow: none; }
+.rd-dot.wait { background: var(--lamp-trouble); box-shadow: none; }
+
+/* No receiver to show (NoReceiver.tsx): what a receiver is, where the lanes would be, beside the
+   dial greyed (its bands only: nothing on it can be chosen); in the list, the same without it */
+.rd-work-none { grid-template-columns: minmax(0, 1fr); }
+.rd-idle-in { position: absolute; top: 0; bottom: 0; left: 0; z-index: 4; display: grid; place-items: center; overflow: auto; padding: var(--s8) var(--s8) var(--s8) var(--s9); }
+.rd-idle .rd-bar { opacity: 0.28; }
+.rd-idle .rd-tick b { color: var(--band-ink-2); }
+.rd-idle .rd-leaders path { stroke: var(--rule); }
+.rd-idle .rd-blab { cursor: pointer; }
+.rd-idle .rd-blab .n { font-weight: 500; color: var(--ink-3); }
+/* a band chosen there: marked on the scale as with receivers */
+.rd-idle .rd-blab:hover .n { color: var(--ink-2); }
+.rd-idle .rd-blab.sel .n { font-weight: 650; color: var(--ink); }
+.rd-idle .rd-bar.sel { opacity: 1; }
+.rd-idle .rd-leaders path.sel { stroke: var(--accent); }
+.rd-idle-cap { font-size: var(--t-xs); line-height: 1.2; color: var(--ink-2); text-wrap: balance; }
+.rd-none { width: min(620px, 100%); display: grid; gap: var(--s6); }
+/* the receiver's pictures: each sized by its width, its height following what is drawn */
+.rd-none-pic { margin: 0; }
+.rd-none-pic .ap { display: block; color: var(--ink-3); }
+.rd-none-pic svg { display: block; width: 100%; height: auto; }
+.rd-none-pic g.antenna { color: var(--accent); }
+.rd-none-pic g.figure, .rd-none-pic g.context { color: var(--ink-3); }
+.rd-none-main { width: 280px; max-width: 100%; margin-bottom: calc(-1 * var(--s2)); }
+.rd-none-get { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--s6); align-items: center; margin-top: var(--s3); }
+.rd-none-get p { margin: 0; }
+.rd-none-side { width: 132px; }
+@media (max-width: 479px) { .rd-none-get { grid-template-columns: minmax(0, 1fr); gap: var(--s4); } .rd-none-side { width: 120px; } }
+.rd-none-h { font-size: 26px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.2; }
+.rd-none-lead { color: var(--ink-2); font-size: var(--t-lg); line-height: 1.5; max-width: 60ch; text-wrap: pretty; }
+.rd-none-note { padding: var(--s5) var(--s6); border-radius: var(--r-control); background: var(--sunken); color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.rd-none-note b { color: var(--ink); font-weight: 600; }
+.rd-none-note .m-line { margin: 0; max-width: 64ch; }
+.rd-none-note .m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-top: var(--s5); }
+.rd-none-note .m-hint { margin-top: var(--s3); font-size: var(--t-sm); color: var(--ink-3); }
+.rd-none-more .fold-body p { color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; max-width: 60ch; text-wrap: pretty; }
+.rd-none-acts { display: flex; flex-wrap: wrap; gap: var(--s4); }
+.rd-sv-none .rd-sv-head { justify-content: flex-end; margin-bottom: var(--s4); }
+.rd-sv-none .rd-none-main { width: 236px; }
+.rd-sv-none .rd-none-h { font-size: 22px; }
+.rd-sv-none .rd-none-lead { font-size: 16px; }
+.rd-sv-none .rd-none-note, .rd-sv-none .rd-none-more .fold-body p { font-size: 15px; }
+@media (pointer: coarse) { .rd-none .btn, .rd-none .fold > summary { min-height: 44px; } }
+/* once a receiver is set up from here: what to do next with it */
+.rd-next { position: relative; margin-bottom: var(--s5); padding: var(--s4) calc(var(--s6) + 24px) var(--s4) var(--s5); border-radius: var(--r-control); background: var(--accent-wash); color: var(--ink); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.rd-next-x { position: absolute; top: var(--s2); right: var(--s2); width: 28px; height: 28px; border: 0; border-radius: var(--r-control); background: none; color: var(--ink-3); font-size: 18px; line-height: 1; }
+.rd-next-x:hover { color: var(--ink); background: var(--sunken); }
+@media (pointer: coarse) { .rd-next-x { width: 44px; height: 44px; top: 0; right: 0; } }
+.rd-sv-head .rd-next { flex-basis: 100%; margin: var(--s4) 0 0; font-size: 15px; }
+
+/* with reduced motion, marks only show or dim: nothing slides, pops or fills */
+/* Radio · Caught: in the panel's tab and the narrow list's section */
+.rd-cg { display: grid; gap: var(--s5); }
+.rd-cg-lead { margin: 0; }
+/* How far back, the band and With speech only: one row, wrapping on a narrow screen */
+.rd-cg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
+button.rd-link { padding: 0; border: 0; background: none; font-size: var(--t-sm); cursor: pointer; }
+.rd-cg-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.rd-cg-spot { padding: var(--s5) 0; border-top: 1px solid var(--rule); }
+.rd-cg-spot:first-child { border-top: 0; padding-top: 0; }
+.rd-cg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
+.rd-cg-head b { font-weight: 650; overflow-wrap: anywhere; }
+.rd-cg-sub { color: var(--ink-3); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.rd-cg-tags { display: inline-flex; flex-wrap: wrap; gap: var(--s2); }
+.rd-cg-catches { list-style: none; margin: var(--s4) 0 0; padding: 0; display: grid; gap: var(--s4); }
+.rd-cg-catch { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) auto; gap: var(--s4); align-items: baseline; }
+.rd-cg-catch time { color: var(--ink-3); font-size: var(--t-sm); }
+.rd-cg-catch p { margin: 0; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.rd-cg-catch .btn { align-self: center; }
+.rd-cg-none { color: var(--ink-3); font-style: italic; }
+/* a band's view: Hear whoever talks, then Watch this band, each with its line */
+.rd-bacts { display: grid; gap: var(--s5); }
+.rd-bacts .rd-actions { margin-top: 0; }
+.rd-bacts .rd-hint { margin: 0; }
+.rd-watch > .m-panel { margin: 0; }
+/* the channels someone talked on: frequency, channel and what it did, Skip */
+.rd-scan-rows { margin-top: var(--s4); }
+.rd-scan-rows li.rd-scan-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto auto; gap: 0 var(--s3); align-items: center; min-height: 40px; padding: 2px 0 2px var(--s3); }
+.rd-scan-row.is-off .rd-f, .rd-scan-row.is-off .rd-nm { color: var(--ink-3); }
+@media (pointer: coarse) { .rd-scan-rows li.rd-scan-row { min-height: 48px; } .rd-bacts .btn { min-height: 44px; } }
+.rd-noted { display: grid; justify-items: start; gap: var(--s2); margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.rd-noted .rd-cg-note { margin: 0; }
+.rd-noted .rd-cg-form { justify-self: stretch; }
+.rd-cg-note { margin: var(--s4) 0 0; padding-left: var(--s4); border-left: 2px solid var(--rule-strong); color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.rd-cg-acts { margin: var(--s4) 0 0; gap: var(--s3) var(--s5); }
+.rd-cg-form { display: grid; gap: var(--s2); margin-top: var(--s4); padding: var(--s5); border-radius: var(--r-control); background: var(--sunken); }
+.rd-cg-form label { font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); margin-top: var(--s3); }
+.rd-cg-form label:first-child { margin-top: 0; }
+.rd-cg-form .rd-actions { margin-bottom: 0; }
+.rd-cg-empty { margin: 0; }
+.rd-cg-phone .rd-cg-catch { grid-template-columns: 3.6em minmax(0, 1fr); }
+.rd-cg-phone .rd-cg-catch .btn { grid-column: 2; justify-self: start; }
+@media (pointer: coarse) {
+  .rd-cg button.rd-link, .rd-cg .seg button { min-height: 44px; }
+  .rd-cg-acts .btn, .rd-cg-catch .btn { min-height: 44px; }
+}
+
+/* Look around: its row under the head of the dial (Look around for me, a look's state with Stop,
+   what it found), its stretches lit on the scale, its line in a band's view, Hear it and Keep on
+   a band's rows, and where to look (#/radio/look) in place of the dial */
+/* the antenna line over the map: whose antenna lights the scale, and the way to My setup */
+.rd-ant { --ant-lit: var(--lit, #f1e6d2); flex: none; display: flex; align-items: baseline; gap: var(--s3); margin: 0; padding: 6px var(--s6); border-bottom: 1px solid var(--rule); background: var(--surface); color: var(--ink-2); font-size: var(--t-sm); line-height: 1.4; }
+.rd-ant::before { content: ""; flex: none; align-self: center; width: 14px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--ant-lit) 30%, var(--ant-lit) 70%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); }
+.rd-ant.ask::before { background: none; box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.rd-ant-t { min-width: 0; text-wrap: pretty; }
+.rd-ant-t b { color: var(--ink); font-weight: 650; }
+.rd-ant-w { color: var(--ink-3); }
+.rd-ant-a { flex: none; margin-left: auto; color: var(--accent-text); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; white-space: nowrap; border-radius: 2px; }
+.rd-ant-a:hover { text-decoration-color: currentColor; }
+/* zooming the scale: − whole + over the ruler, and a word at either end of the zoom */
+.rd-zoom { position: absolute; top: 4px; z-index: 6; display: flex; align-items: center; gap: 1px; padding: 1px; border-radius: 6px; background: color-mix(in srgb, var(--band) 88%, transparent); box-shadow: inset 0 0 0 1px var(--band-tick); }
+.rd-zoom button { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--band-ink-2); font: 500 var(--t-xs)/1 var(--mono); cursor: pointer; }
+.rd-zoom button:hover { background: color-mix(in srgb, var(--band-ink) 12%, transparent); color: var(--band-ink); }
+.rd-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-zoom .rd-zv { min-width: 44px; }
+.rd-lz.zoomed .rd-zoom .rd-zv { color: var(--band-ink); font-weight: 650; }
+.rd-zoom-note { position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%); padding: 3px 8px; border-radius: 4px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop); font-size: var(--t-xs); white-space: nowrap; pointer-events: none; }
+/* a receiver outside the part in view: its handle at the edge, with an arrow */
+.rd-tab.off { cursor: pointer; opacity: 0.9; }
+.rd-tab.off::after { display: none; }
+.rd-brk.off { min-height: 0; height: 0; box-shadow: none; cursor: pointer; }
+.rd-brk.off::after { top: -8px; bottom: -8px; }
+.rd-lookbar { flex: none; position: relative; z-index: 4; padding: 6px var(--s6); border-bottom: 1px solid var(--rule); background: var(--surface); }
+.rd-lookbar { display: flex; align-items: center; gap: var(--s3) var(--s5); }
+.rd-lookbar > .rd-lookhead { flex: 1 1 auto; min-width: 0; }
+/* where Look around for me looks without asking, and the way to change it */
+.rd-lh-in { margin: 0; color: var(--ink-2); font-size: var(--t-sm); text-wrap: pretty; }
+.rd-lh-said { flex-basis: 100%; margin: 0; font-size: var(--t-sm); color: var(--trouble-ink); text-wrap: pretty; }
+/* an achievement the moment it is reached: calm, in the row above the map, at its right */
+.rd-ach-at { flex: none; margin-left: auto; }
+.rd-ach { display: inline-flex; align-items: center; gap: 6px; max-width: 360px; padding: 3px 10px 3px 8px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--raised); color: var(--ink-2); font: inherit; font-size: var(--t-sm); line-height: 1.4; text-align: left; cursor: pointer; animation: rd-ach-in 240ms var(--ease) both; }
+.rd-ach:hover { color: var(--ink); border-color: var(--ink-3); }
+.rd-ach:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-ach b { color: var(--ink); font-weight: 600; }
+.rd-ach svg { flex: none; color: var(--accent); }
+@keyframes rd-ach-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+/* a pinned receiver: a pin by its window on the scale (why, in its tip and as it takes the keys) */
+.rd-pin { position: absolute; left: 10px; transform: translateY(-50%); z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 4px; background: var(--c); color: var(--band); box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); pointer-events: none; }
+.rd-lookhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); min-height: 30px; font-size: var(--t-ui); line-height: 1.4; }
+.rd-lh-state { flex: 1 1 280px; min-width: 0; margin: 0; display: flex; align-items: center; gap: var(--s4); color: var(--ink-2); text-wrap: pretty; }
+.rd-lh-state b { color: var(--ink); font-weight: 600; }
+.rd-lh-found { flex: 1 1 320px; min-width: 0; margin: 0; color: var(--ink-2); text-wrap: pretty; }
+.rd-lh-found button.rd-link { font-size: inherit; color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.rd-lh-found button.rd-link:hover { text-decoration-color: currentColor; }
+.rd-lh-found button.rd-link:focus-visible, .rd-lh-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.rd-lh-more { flex: none; margin-left: auto; }
+.rd-lh-more summary { cursor: pointer; color: var(--ink-2); font-size: var(--t-sm); padding: 4px 0; }
+.rd-lh-more summary:hover { color: var(--ink); }
+.rd-lh-runs { list-style: none; margin: 0; padding: var(--s3) var(--s5); display: grid; }
+.rd-lookbar .rd-lh-more[open] .rd-lh-runs { position: absolute; top: 100%; right: var(--s6); width: min(560px, calc(100% - 2 * var(--s6))); max-height: 50vh; overflow: auto; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--raised); box-shadow: var(--shadow-pop); }
+.rd-lh-run { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; gap: var(--s5); align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--rule); font-size: var(--t-sm); }
+.rd-lh-run:last-child { border-bottom: 0; }
+.rd-lh-run .num { color: var(--ink); font-variant-numeric: tabular-nums; }
+.rd-lh-run.is-sweeping .rd-hint, .rd-lh-run.is-naming .rd-hint { color: var(--ink); font-weight: 600; }
+.rd-lh-run .rd-lh-spec { grid-column: 1 / -1; }
+.rd-lh-spec summary { cursor: pointer; width: max-content; color: var(--ink-2); font-size: var(--t-sm); }
+.rd-lh-spec summary:hover { color: var(--ink); }
+.rd-lh-spec summary:focus-visible, .rd-lh-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.rd-spec { position: relative; margin: var(--s3) 0 var(--s2); }
+.rd-spec-c { display: block; width: 100%; height: 120px; border-radius: 6px; background: var(--band); }
+.rd-spec-read { margin: 0 0 var(--s1); min-height: 1.5em; font: var(--t-xs)/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-spec-read.is-idle { color: var(--ink-3); font-family: inherit; }
+.rd-spec figcaption { margin-top: var(--s2); }
+.rd-lh-a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; white-space: nowrap; }
+.rd-lh-a:hover { text-decoration-color: currentColor; }
+.rd-la-region { margin: var(--s4) 0 0; }
+.rd-lookhead.rd-phone { flex-basis: 100%; margin-top: var(--s5); font-size: 15px; }
+.rd-lookhead.rd-phone .rd-lh-more { flex-basis: 100%; margin-left: 0; }
+.rd-lookhead.rd-phone .rd-lh-run { grid-template-columns: 1fr; gap: 2px; }
+.rd-ruler.looking .rd-bar:not(.sel) { opacity: 0.3; }
+.rd-sweep { position: absolute; right: 3px; width: 10px; border-radius: 2px; background: var(--accent); opacity: 0.75; pointer-events: none; }
+.rd-sweep.now { opacity: 1; box-shadow: 0 0 0 3px var(--accent-tint); }
+.rd-sweep.wait { background: none; box-shadow: inset 0 0 0 1px var(--band-ink-2); opacity: 0.6; }
+.rd-lookline { margin: var(--s3) 0 0; font-size: var(--t-ui); color: var(--ink); text-wrap: pretty; }
+.rd-ents li.rd-ent-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.rd-ent-acts { display: flex; gap: var(--s3); padding: 0 var(--s3) 0 var(--s2); }
+.rd-lookpage { overflow-y: auto; background: var(--surface); }
+.rd-la { width: 100%; max-width: 760px; padding: var(--s8) var(--s8) var(--s10); }
+.rd-lookpage.rd-sv .rd-la { padding: 0; }
+.rd-la-h { margin-top: var(--s5); font-size: 24px; font-weight: 650; letter-spacing: -0.015em; outline: none; }
+.rd-la-lead { margin: var(--s4) 0 0; max-width: 62ch; color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.rd-la-groups { list-style: none; margin: var(--s7) 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.rd-la-g { padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+.rd-la-gl { display: flex; align-items: flex-start; gap: var(--s5); padding: var(--s3) 0; cursor: pointer; }
+.rd-la-gl input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.rd-la-gl input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-la-gt { display: grid; gap: 2px; min-width: 0; }
+.rd-la-gt b { font-weight: 600; color: var(--ink); }
+.rd-la-gt span { color: var(--ink-3); font-size: var(--t-sm); text-wrap: pretty; }
+.rd-la-note { margin: var(--s5) 0 0; max-width: 62ch; }
+.rd-la-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s5); margin-top: var(--s6); }
+.rd-la-go .rd-hint { flex: 1 1 260px; }
+.rd-la-said { min-height: 1.4em; margin: var(--s5) 0 0; font-size: var(--t-ui); color: var(--ink-2); }
+.rd-la-said.bad { color: var(--trouble-ink); }
+
+/* What you can follow from here (PlanSheet.tsx): the server's plan, rows that stay where they are
+   while ticks change, a little map of where the receivers would go */
+.rd-lh-plan { font-weight: 600; }
+.rd-plan-says { margin: var(--s4) 0 0; max-width: 62ch; color: var(--ink); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.rd-plan-h { margin: var(--s7) 0 0; font-size: var(--t-sm); font-weight: 650; color: var(--ink-3); }
+.rd-plan-rows { list-style: none; margin: var(--s3) 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.rd-plan-r { padding: var(--s2) 0 var(--s3); border-bottom: 1px solid var(--rule); }
+.rd-plan-r.is-not { padding: var(--s4) 0; }
+.rd-plan-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); min-width: 0; }
+.rd-plan-n { font-weight: 600; color: var(--ink); }
+.rd-plan-n.un { font-weight: 400; color: var(--ink-3); }
+.rd-plan-t .num { color: var(--ink-2); font-size: var(--t-sm); }
+.rd-plan-t .rd-rxc { align-self: center; }
+.rd-plan-more { display: grid; gap: 2px; padding-left: calc(16px + var(--s5)); font-size: var(--t-sm); line-height: 1.45; text-wrap: pretty; }
+.rd-plan-r.is-not .rd-plan-more { padding-left: 0; margin-top: var(--s1); }
+.rd-plan-w { color: var(--ink-3); }
+.rd-plan-l { color: var(--ink-2); }
+.rd-plan-cf { color: var(--trouble-ink); font-weight: 500; }
+.rd-plan-more > .need-tick { margin-top: var(--s2); }
+.rd-plan-foot { margin: var(--s4) 0 0; max-width: 62ch; }
+/* a kind's finds only counted, with that kind's tick under the count (PlanSheet.tsx) */
+.rd-plan-kind { display: grid; gap: var(--s2); }
+.rd-plan-kind > p { margin: 0; }
+.rd-plan-done { list-style: none; margin: var(--s5) 0 0; padding: 0; display: grid; gap: var(--s2); font-size: var(--t-ui); color: var(--ink-2); }
+.rd-plan-done .bad { color: var(--trouble-ink); }
+.rd-pmap { margin: var(--s6) 0 0; padding: var(--s5) var(--s5) var(--s4); border-radius: var(--r-control); background: var(--band); color: var(--band-ink); }
+.rd-pm-axis { position: relative; height: 44px; margin: 0 var(--s4) 0 var(--s2); border-bottom: 1px solid color-mix(in srgb, var(--band-ink) 30%, transparent); }
+.rd-pm-t { position: absolute; bottom: -18px; transform: translateX(-50%); font: var(--t-xs)/1 var(--mono); color: var(--band-ink-2); }
+.rd-pm-t::before { content: ""; position: absolute; left: 50%; top: -5px; height: 4px; border-left: 1px solid color-mix(in srgb, var(--band-ink) 30%, transparent); }
+.rd-pm-u { position: absolute; right: calc(-1 * var(--s4)); bottom: -18px; font: var(--t-xs)/1 var(--mono); color: var(--band-ink-2); }
+.rd-pm-d { position: absolute; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--band-ink); }
+.rd-pm-d.cf { background: transparent; box-shadow: inset 0 0 0 1.5px var(--band-lamp-trouble); }
+.rd-pm-w { position: absolute; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--c); color: var(--band); font: 700 var(--t-xs)/1 var(--font); box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.rd-pm-w.stays { background: var(--band); color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); }
+.rd-pm-cap { list-style: none; margin: var(--s7) 0 0; padding: 0; display: grid; gap: var(--s2); font-size: var(--t-sm); line-height: 1.45; color: var(--band-ink); }
+.rd-pm-cap li { display: flex; align-items: baseline; gap: var(--s3); }
+.rd-pm-cap .rd-rxc { flex: none; transform: translateY(2px); }
+.rd-pm-cap .rd-hint { color: var(--band-ink-2); }
+.rd-pm-cap .cf { color: var(--band-lamp-trouble); }
+.rd-pm-cap .idle { color: var(--band-ink-2); }
+.rd-found { display: grid; gap: var(--s6); }
+.rd-found .rd-h3 { outline: none; }
+.rd-found .rd-h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-sv .rd-found .rd-h3 { font-size: 15px; color: var(--ink-2); }
+.rd-sv .rd-found .rd-ent { min-height: 52px; font-size: 15px; }
+.rd-sv .rd-found .rd-nm { font-size: 16px; }
+.rd-sv .rd-found .rd-sub { font-size: 14px; }
+.rd-phone.rd-la .rd-la-h { font-size: 20px; }
+.rd-phone.rd-la .rd-la-gt b, .rd-phone.rd-la .rd-la-lead { font-size: 15px; }
+/* Details under Hear it while it plays: level, kind of signal, squelch, step */
+.rd-tune { margin-top: var(--s3); }
+.rd-tune > summary { cursor: pointer; width: max-content; color: var(--ink-2); font-size: var(--t-sm); padding: 4px 0; }
+.rd-tune > summary:hover { color: var(--ink); }
+.rd-tune > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.rd-tune-body { display: grid; gap: var(--s3); margin-top: var(--s2); }
+.rd-tune-f { display: grid; gap: var(--s1); }
+.rd-tune-f > label { font-size: var(--t-sm); color: var(--ink-2); }
+.rd-tune-f .rd-hint { margin: 0; }
+.rd-tune-range { width: 100%; accent-color: var(--accent); }
+.rd-tune-adv > summary { cursor: pointer; width: max-content; color: var(--ink-2); font-size: var(--t-sm); padding: 4px 0; }
+.rd-tune-adv > summary:hover { color: var(--ink); }
+.rd-tune-adv > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.rd-tune-adv > .rd-tune-f { margin-top: var(--s2); }
+.rd-tune-range:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rd-tune-lv { display: grid; gap: var(--s1); }
+.rd-tune-sq { margin: 0; min-height: 1.5em; font-size: var(--t-sm); color: var(--ink-2); }
+.rd-tune-level { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); min-height: 1.5em; }
+.rd-meter { flex: none; width: 96px; height: 6px; border-radius: 3px; background: var(--rule-strong); overflow: hidden; }
+.rd-meter > span { display: block; height: 100%; background: var(--lamp-on); transform-origin: left; transition: transform 0.2s ease-out; }
+@media (pointer: coarse) {
+  .rd-tune > summary, .rd-tune-adv > summary { padding: 12px 0; }
+  .rd-la-gl { min-height: 44px; }
+  .rd-la .btn, .rd-lookhead .btn, .rd-lh-more summary, .rd-lh-found button.rd-link { min-height: 44px; }
+  .rd-lookhead .rd-lh-go { display: inline-flex; align-items: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd *, .rd *::before, .rd *::after { transition: none !important; animation: none !important; }
+  .rd-look { opacity: 0.6; }
+}
+
+/* A band explained (BandGuide.tsx): the same three answers wherever a band is chosen */
+.rd-guide { display: grid; gap: var(--s4); margin-top: var(--s4); max-width: 62ch; }
+.rd-guide dt { font-size: var(--t-sm); font-weight: 650; color: var(--ink); }
+.rd-guide dd { margin: 2px 0 0; color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+/* what taking back a kind's confirmation stopped, said under its line (BandGuide.tsx) */
+.rd-g-said { display: block; margin-top: var(--s2); color: var(--ink-2); }
+.rd-g-said.bad { color: var(--trouble-ink); }
+.rd-g-tip { display: block; margin-top: var(--s2); }
+.rd-g-ants { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.rd-g-ants li { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-sm); color: var(--ink); line-height: 1.35; max-width: 30ch; }
+.rd-guide .ap, .rd-gcard .ap { color: var(--ink-3); }
+.rd-guide .ap svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rd-guide .ap g.antenna, .rd-gcard .ap g.antenna { color: var(--accent); }
+.rd-guide .ap g.figure, .rd-guide .ap g.context, .rd-gcard .ap g.figure, .rd-gcard .ap g.context { color: var(--ink-3); }
+.rd-gcard .ap text { font-family: var(--font); stroke: none; fill: currentColor; }
+.rd-gcard .ap .ap-len { font-size: 11px; font-weight: 600; fill: var(--ink); }
+.rd-gcard .ap .ap-mark { font-size: 9px; fill: var(--ink-3); }
+.rd-g-ap { flex: none; display: block; width: 56px; height: 56px; }
+.rd-gcard { display: grid; gap: var(--s4); }
+.rd-gcard .rd-guide { margin-top: 0; }
+.rd-gcard-ant { width: 168px; max-width: 100%; margin-bottom: calc(-1 * var(--s2)); }
+.rd-gcard-head { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); padding-right: 40px; }
+.rd-gcard-head .num { color: var(--ink-3); font-size: var(--t-sm); }
+.rd-gcard-x { position: absolute; top: -2px; right: 0; width: 32px; height: 32px; border: 0; border-radius: var(--r-control); background: none; color: var(--ink-3); font-size: 20px; line-height: 1; cursor: pointer; }
+.rd-gcard-x:hover { color: var(--ink); background: var(--sunken); }
+.rd-gcard-x:focus-visible, .rd-gl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .rd-gcard-x { width: 44px; height: 44px; top: -8px; right: -6px; } }
+/* on a phone with no receiver: the bands as rows, each opening beneath it */
+.rd-gl-row { width: 100%; border: 0; background: none; text-align: left; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s4); cursor: pointer; }
+.rd-gl-row .rd-sv-t, .rd-gl-row .rd-sv-s { grid-column: 1; }
+.rd-gl-chev { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--ink-3); transition: transform var(--fast) var(--ease); }
+.rd-gl-row[aria-expanded="true"] .rd-gl-chev { transform: rotate(90deg); }
+.rd-gl-row:active { background: var(--sunken); }
+.rd-gl-body { padding: 0 2px var(--s5); }
+.rd-gl-body .rd-guide { margin-top: 0; }
+.rd-sv-none .rd-guide dd { font-size: 15px; }
+.rd-gfold { margin-top: var(--s4); }
+.rd-gfold .rd-guide { margin-top: var(--s2); }
+@media (prefers-reduced-motion: reduce) { .rd-gl-chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rd-ach { animation: none; } }
+
+
+/* Events (Events.tsx): the map side of Caught. Signal | Events sits in the time row by the scale's
+   MHz, on the band's dark; in Events, How far back and what the map holds take the place of the
+   waterfall's times, and the lanes, funnels and receivers' windows give way to a row per band
+   where something happened, at its height on the scale, time running to "now" at the scale */
+.rd-tb-mid { gap: 8px; }
+.rd-mapsw { margin-right: auto; }
+.rd-tbar .seg { padding: 1px; gap: 1px; background: color-mix(in srgb, var(--band) 88%, transparent); border-color: var(--band-tick); }
+.rd-tbar .seg button { flex: none; min-height: 20px; padding: 0 7px; font-size: var(--t-xs); color: var(--band-ink-2); }
+.rd-tbar .seg button:hover { color: var(--band-ink); }
+.rd-tbar .seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--band-ink) 16%, transparent); color: var(--band-ink); box-shadow: inset 0 0 0 1px var(--band-tick); }
+.rd-tbar .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-tb-ev { display: flex; align-items: center; }
+.rd-evbar { display: flex; align-items: center; gap: 12px; min-width: 0; height: 100%; padding: 0 10px; }
+.rd-tb-time.rd-tb-ev span.rd-evbar-n { position: static; transform: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--t-xs)/1.2 var(--font); color: var(--band-ink-2); }
+.rd-tm { position: absolute; top: 0; left: 0; z-index: 2; color: var(--band-ink); }
+.rd-tm-svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.rd-tm-tick { stroke: var(--band-tick); stroke-opacity: 0.55; }
+.rd-tm-row { stroke: var(--band-tick); }
+.rd-tm-guide { fill: none; stroke: var(--band-tick); stroke-dasharray: 2 3; }
+.rd-tm .sel .rd-tm-row, .rd-tm .sel .rd-tm-guide { stroke: var(--accent); }
+.rd-tm-rowbg { fill: var(--accent); fill-opacity: 0.13; }
+.rd-tm-now { stroke: var(--accent); stroke-width: 1.5; }
+.rd-tm-t { position: absolute; top: 9px; transform: translateX(3px); font: var(--t-xs)/1 var(--mono); color: var(--band-ink-2); white-space: nowrap; pointer-events: none; }
+.rd-tm-nowt { position: absolute; transform: translateX(-100%); padding-right: 4px; font: 600 var(--t-xs)/1 var(--mono); color: var(--band-ink); pointer-events: none; }
+.rd-tm-name { position: absolute; font-size: var(--t-xs); font-weight: 600; color: var(--band-ink-2); white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--band), 0 0 3px var(--band); }
+.rd-tm-name.sel { color: var(--band-ink); }
+.rd-tm-empty { position: absolute; padding: 0 24px; text-align: center; color: var(--band-ink-2); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
+.rd-tm-key { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--t-xs); line-height: 1.5; color: var(--band-ink-2); pointer-events: none; }
+/* the foot: the receivers' troubles and the key, from the bottom up; a longer key rises over the
+   map's lowest part on the band's glass */
+.rd-tm-foot { position: absolute; left: 0; bottom: 6px; display: flex; flex-direction: column; gap: 3px; padding-top: 4px; background: var(--band-glass); }
+.rd-tm-foot .rd-tm-key { padding-left: var(--l); }
+.rd-tm-key span { display: inline-flex; align-items: center; gap: 6px; }
+.rd-evk { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--band-ink); }
+.rd-evk.k-alert { border-radius: 1.5px; background: var(--alert); transform: rotate(45deg) scale(0.9); }
+/* a dot: what was caught; a diamond in the alerts' own red: an alert; one chosen, in the pointer's
+   colour with a ring; several that would sit on each other, one a little larger with their count */
+.rd-ev { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; z-index: 1; }
+.rd-ev i { display: block; width: 10px; height: 10px; border-radius: 50%; background: var(--band-ink); box-shadow: 0 0 0 1.5px var(--band); transition: transform var(--fast) var(--ease); }
+.rd-ev.many i { width: 13px; height: 13px; }
+.rd-ev.k-alert i { border-radius: 2px; background: var(--alert); transform: rotate(45deg) scale(0.9); }
+.rd-ev:hover i { transform: scale(1.25); }
+.rd-ev.k-alert:hover i { transform: rotate(45deg) scale(1.1); }
+.rd-ev.sel i { background: var(--accent); box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3.5px var(--band-ink); }
+.rd-ev.k-alert.sel i { background: var(--alert); }
+.rd-ev:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.rd-ev b { position: absolute; left: calc(50% + 8px); top: -4px; font: 650 10px/1 var(--mono); color: var(--band-ink-2); pointer-events: none; }
+.rd-ev b.l { left: auto; right: calc(50% + 8px); }
+.rd-ev.sel b { color: var(--band-ink); }
+/* an alert chosen: a small card pointing to Alerts, its home */
+.rd-ev-card { position: absolute; z-index: 7; width: 290px; padding: 10px 12px 12px; border: 1px solid var(--pop-border); border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop); font-size: var(--t-sm); -webkit-user-select: text; user-select: text; }
+.rd-ev-card.up { transform: translateY(-100%); }
+.rd-ev-card.is-static { position: static; width: auto; margin: var(--s3) 0 var(--s2); box-shadow: none; border-color: var(--rule-strong); }
+.rd-ev-card-h { display: flex; align-items: flex-start; gap: 8px; }
+.rd-ev-when { flex: 1; margin: 0; color: var(--ink-2); }
+.rd-ev-more { color: var(--ink-3); }
+.rd-ev-x { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -3px -4px 0 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-2); cursor: pointer; }
+.rd-ev-x:hover { color: var(--ink); background: var(--accent-wash); }
+.rd-ev-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-ev-what { margin: 4px 0 10px; text-wrap: pretty; overflow-wrap: anywhere; }
+.rd-ev-card .rd-actions { margin: 0; flex-wrap: wrap; }
+/* in Caught: a catch chosen here or on the map; its time chooses it */
+.rd-cg-catch.is-sel { margin: -4px -8px; padding: 4px 8px; border-radius: 6px; background: var(--accent-wash); box-shadow: inset 3px 0 var(--accent); }
+.rd-cg-at { justify-self: start; padding: 0 2px; margin: 0 -2px; border: 0; border-radius: 3px; background: none; color: var(--ink-3); font: inherit; cursor: pointer; text-decoration: underline dotted var(--rule-strong); text-underline-offset: 3px; }
+.rd-cg-at time { color: inherit; }
+.rd-cg-at:hover { color: var(--ink); text-decoration-color: currentColor; }
+.rd-cg-at[aria-pressed="true"] { color: var(--accent-text); font-weight: 600; text-decoration: none; }
+.rd-cg-at:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the narrow list: a row per band with a small timeline, on the page's own surface */
+.rd-evrows[hidden] { display: none; }
+.rd-evrow { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--rule); }
+.rd-evrow.sel { background: var(--accent-wash); }
+.rd-evrow-n { font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); line-height: 1.2; }
+.rd-evrow.sel .rd-evrow-n { color: var(--ink); }
+.rd-evrow-n small { display: block; font-size: var(--t-xs); font-weight: 400; color: var(--ink-3); }
+.rd-evrow-t { position: relative; height: 32px; }
+.rd-evrow-t::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--rule-strong); }
+.rd-evrows .rd-ev { top: 50%; width: 32px; height: 32px; margin: -16px 0 0 -16px; }
+.rd-evrows .rd-ev i { background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface); }
+.rd-evrows .rd-ev.k-alert i { background: var(--alert); }
+.rd-evrows .rd-ev.sel i { background: var(--accent); box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3.5px var(--ink); }
+.rd-evrows .rd-ev.k-alert.sel i { background: var(--alert); }
+.rd-evrows .rd-ev b { left: calc(50% + 9px); top: 2px; color: var(--ink-2); }
+.rd-evrows .rd-ev b.l { left: auto; right: calc(50% + 9px); }
+.rd-evaxis { padding: 0 4px 2px; border-bottom: 0; font-size: var(--t-xs); color: var(--ink-3); }
+.rd-evaxis div { display: flex; justify-content: space-between; }
+.rd-evrows .rd-tm-key { padding: var(--s3) 4px 0; color: var(--ink-2); }
+.rd-evrows .rd-evk { background: var(--ink); }
+.rd-evrows .rd-evk.k-alert { background: var(--alert); }
+@media (prefers-reduced-motion: reduce) { .rd-ev i { transition: none; } }
+/* what the server's record adds: something said where its words aren't kept (grey: when, not
+   what), seen (a ring), a receiver overloaded (a frame), a kept station writing (a bar over its
+   hours; quieter where it is only listened to), and the receivers' troubles, a line each along the
+   foot */
+.rd-ev.k-said i { background: var(--band-ink-2); opacity: 0.8; }
+.rd-ev.k-seen i { background: var(--band); box-shadow: inset 0 0 0 1.5px var(--band-ink-2); }
+.rd-ev.k-overload i { border-radius: 2px; background: none; box-shadow: inset 0 0 0 1.5px var(--band-lamp-trouble); }
+.rd-ev.k-said.sel i, .rd-ev.k-seen.sel i, .rd-ev.k-overload.sel i { box-shadow: inset 0 0 0 1.5px var(--band-ink-2), 0 0 0 1.5px var(--band), 0 0 0 3.5px var(--band-ink); }
+.rd-ev.k-writing { z-index: 0; width: auto; height: 8px; margin: -4px 0 0; border-radius: 4px; }
+.rd-ev.k-writing i { width: 100%; height: 4px; border-radius: 3px; background: color-mix(in srgb, var(--band-lamp-speech) 60%, transparent); box-shadow: none; }
+.rd-ev.k-writing.quiet i { background: color-mix(in srgb, var(--band-lamp-speech) 30%, transparent); }
+.rd-ev.k-writing:hover i { transform: none; filter: brightness(1.2); }
+.rd-ev.k-writing.sel i { box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--band-ink); }
+.rd-evk.k-said { background: var(--band-ink-2); }
+.rd-evk.k-seen { background: none; box-shadow: inset 0 0 0 1.5px var(--band-ink-2); }
+.rd-evk.k-overload { border-radius: 1.5px; background: none; box-shadow: inset 0 0 0 1.5px var(--band-lamp-trouble); }
+.rd-evk.k-writing { width: 14px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--band-lamp-speech) 60%, transparent); }
+.rd-evk.k-rx { width: 14px; height: 3px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--band-lamp-trouble) 0 3px, transparent 3px 5px); }
+.rd-tm-mem { flex-basis: 100%; }
+.rd-tm-rxl { position: relative; height: 9px; }
+.rd-tm-rxn { position: absolute; left: 2px; top: 0; font: 700 9px/1 var(--mono); color: var(--c, var(--band-ink-2)); }
+.rd-tm-rx { position: absolute; top: -1px; height: 10px; padding: 0; border: 0; background: none; cursor: pointer; }
+.rd-tm-rx::before { content: ""; position: absolute; left: 0; right: 0; top: 3.5px; height: 3px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--band-lamp-trouble) 0 3px, transparent 3px 5px); }
+.rd-tm-rx.sel::before { box-shadow: 0 0 0 1.5px var(--band-ink); }
+.rd-tm-rx:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-evrows .rd-ev.k-said i { background: var(--ink-3); }
+.rd-evrows .rd-ev.k-seen i { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.rd-evrows .rd-ev.k-overload i { box-shadow: inset 0 0 0 1.5px var(--lamp-trouble); }
+.rd-evrows .rd-ev.k-writing { top: calc(50% + 7px); height: 8px; margin: -4px 0 0; }
+.rd-evrows .rd-ev.k-writing i { background: color-mix(in srgb, var(--lamp-speech) 55%, transparent); }
+.rd-evrows .rd-evk.k-said { background: var(--ink-3); }
+.rd-evrows .rd-evk.k-seen { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.rd-evrows .rd-evk.k-overload { background: none; box-shadow: inset 0 0 0 1.5px var(--lamp-trouble); }
+.rd-evrows .rd-evk.k-writing { background: color-mix(in srgb, var(--lamp-speech) 55%, transparent); }
+.rd-evrow-rx .rd-evrow-t { height: auto; min-height: 20px; display: flex; flex-direction: column; justify-content: center; }
+.rd-evrow-rx .rd-evrow-t::before { display: none; }
+.rd-evrow-rx .rd-tm-rxn { display: none; }
+.rd-evrows .rd-tm-rx::before { background: repeating-linear-gradient(90deg, var(--lamp-trouble) 0 3px, transparent 3px 5px); }
+.rd-ev-fs { flex-wrap: wrap; align-items: center; }
+.rd-ev-fs > span { font-size: var(--t-xs); color: var(--ink-2); }
+/* the moment a line in Read was shown on the dial for */
+.rd-tm-at { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; }
+.rd-tm-att { position: absolute; z-index: 1; transform: translateX(4px); padding: 1px 5px; border-radius: 4px; background: var(--band); font: 600 var(--t-xs)/1.3 var(--font); color: var(--band-ink); white-space: nowrap; pointer-events: none; }
+.rd-cg-w { min-width: 0; }
+.rd-cg-read { margin-top: 2px; padding: 0; border: 0; background: none; font-size: var(--t-xs); color: var(--ink-2); cursor: pointer; }
+.rd-cg-read:hover { color: var(--ink); }
+/* Radio's context menus (CtxMenu.tsx): the line before what removes something */
+.rd-ctx-sep { height: 1px; margin: 4px 6px; background: var(--rule); }
+
+/* A find's identification ladder (FindLadder.tsx): the status chip, what to try, four numbered
+   rungs (a waiting one greyed), the same for every kind of radio. */
+.rd-idst-p { margin: var(--s2) 0 0; }
+.rd-idst { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--sunken); color: var(--ink-2); font-size: var(--t-sm); }
+.rd-idtry { margin: var(--s2) 0 0; }
+.rd-ladder { list-style: none; margin: var(--s3) 0 var(--s3); padding: 0; }
+.rd-ladder li { position: relative; display: grid; grid-template-columns: 92px 1fr; gap: var(--s3); padding: 8px 0 8px 22px; border-top: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.rd-ladder li::before { content: attr(data-n); position: absolute; left: 0; top: 10px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font: 600 9.5px/1 var(--mono); color: var(--surface); background: var(--ink-2); }
+.rd-ladder li b { font-weight: 600; color: var(--ink); }
+.rd-ladder li span { color: var(--ink); }
+.rd-ladder li.waits::before { background: none; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.rd-ladder li.waits b, .rd-ladder li.waits span { color: var(--ink-3); }
+.rd-ign { margin-top: var(--s3); }
+.rd-others ul { list-style: none; margin: var(--s2) 0 0; padding: 0; display: grid; gap: 4px; }
+.rd-others .rd-link { font-weight: 400; font-size: var(--t-sm); text-align: left; }
+.rd-others .rd-mono { margin-right: 6px; }
+@media (max-width: 420px) { .rd-ladder li { grid-template-columns: 1fr; gap: 2px; } }

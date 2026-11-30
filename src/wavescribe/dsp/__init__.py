@@ -5,8 +5,10 @@ The constants live here, free of scipy, so config validation can use them cheapl
 """
 
 import math
+from itertools import pairwise
 
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ
+from wavescribe.radio.bandplan import TUNER_RANGE_HZ, Tuner
+from wavescribe.radio.words import joined
 
 IF_RATE = 240_000  # Hz: the WFM demodulator's working rate; device rates are multiples of it
 NARROW_IF_RATE = 48_000  # Hz: where NFM and AM channels are filtered (IF_RATE is a multiple)
@@ -55,19 +57,34 @@ def frequency_hz(mhz: object) -> int:
     return round(value * 1e6)
 
 
-def check_tunable(hz: float) -> None:
-    """ValueError unless an RTL-SDR's tuner reaches ``hz``."""
-    lo, hi = TUNER_RANGE_HZ
-    if not lo <= hz <= hi:
-        below = "; medium wave and shortwave aren't received" if hz < lo else ", no higher"
-        raise ValueError(f"the receiver tunes {lo / 1e6:g} to {hi / 1e6:g} MHz{below}")
+def check_tunable(hz: float, tuner: Tuner | None = None, who: str = "the receiver") -> None:
+    """ValueError unless the receiver's tuner reaches ``hz``: ``tuner`` where it is known
+    (``sources.sdr.tuner_for``), else the range of an RTL-SDR's R820T/R828D. A tuner with
+    another range is named in the words, with every range it tunes; ``who`` is the receiver in
+    them."""
+    if tuner is None or tuner.ranges == (TUNER_RANGE_HZ,):  # most dongles: the words of before
+        lo, hi = TUNER_RANGE_HZ
+        if not lo <= hz <= hi:
+            below = "; medium wave and shortwave aren't received" if hz < lo else ", no higher"
+            raise ValueError(f"{who} tunes {lo / 1e6:g} to {hi / 1e6:g} MHz{below}")
+        return
+    if tuner.tunes(hz):
+        return
+    ranges = tuner.ranges
+    tunes = joined([f"{lo / 1e6:g} to {hi / 1e6:g}" for lo, hi in ranges]) + " MHz"
+    who = f"{who}'s {tuner.name} tuner"
+    gap = next(((a[1], b[0]) for a, b in pairwise(ranges) if a[1] < hz < b[0]), None)
+    if gap is not None:
+        raise ValueError(f"{who} doesn't tune {gap[0] / 1e6:g} to {gap[1] / 1e6:g} MHz: it "
+                         f"tunes {tunes}")  # fmt: skip
+    raise ValueError(f"{who} tunes {tunes}, no {'higher' if hz > ranges[-1][1] else 'lower'}")
 
 
-def tunable_hz(mhz: object) -> int:
+def tunable_hz(mhz: object, tuner: Tuner | None = None) -> int:
     """A frequency someone gave in MHz that the receiver tunes, as whole Hz (``frequency_hz``
     and ``check_tunable``): the same words wherever one is given."""
     hz = frequency_hz(mhz)
-    check_tunable(hz)
+    check_tunable(hz, tuner)
     return hz
 
 

@@ -106,9 +106,11 @@ def test_a_kept_band_reads_like_any_station_each_line_with_its_channel(tmp_path:
 
 def test_caught_on_the_air_holds_open_radio_caught_without_being_kept(tmp_path: Path) -> None:
     """What watches nobody kept (a watch run from a terminal, one deleted since) caught of open
-    radio, as one feed, each line with where it was heard. Private and digital catches never
-    are, even where their class keeps text; neither is a station's own line, frequency or not."""
-    apply_policies(None, {"private": {"text_days": 3}, "digital": {"text_days": 3}})
+    radio, as one feed, each line with where it was heard. Private radio isn't, by default (its
+    words aren't kept: tests/test_kind_rules.py has it once they are); digital radio has no
+    words to catch, even where a stations file says to keep its text; and a station's own line
+    isn't, frequency or not."""
+    apply_policies(None, {"digital": {"text_days": 3}})
     ham = watch_station(id="ham", watch=[145.2, 145.8], acknowledge=False)
     store = Store(tmp_path / "w.db")
     now = time.time()
@@ -145,6 +147,12 @@ def test_caught_on_the_air_holds_open_radio_caught_without_being_kept(tmp_path: 
         assert [u["id"] for u in older] == [first, ships]
         window = get(server, f"/api/history?station={CAUGHT}&around_id={ships}&limit=2")
         assert [u["id"] for u in window] == [ships, gone]  # as a station's: Store.around
+        # Or at a moment, about the line said then, as a station's: Store.near.
+        moment = get(server, f"/api/history?station={CAUGHT}&at={now - 450}&limit=2")
+        assert [u["id"] for u in moment] == [ships, gone]  # not the walkie-talkie's, said then
+        assert [u["id"] for u in get(server, f"/api/history?station={CAUGHT}&at=0&limit=1")] == [
+            first
+        ]
         assert b"trae pan" not in request(server, "GET", "/api/state")[1]
     finally:
         hub.close()

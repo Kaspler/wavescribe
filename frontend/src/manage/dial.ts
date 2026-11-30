@@ -241,17 +241,6 @@ export interface Receiver {
   [field: string]: Any;
 }
 
-/** A receiver as the hand tuner sees it (`/api/manage/live`): where the dongle is tuned now, which
- * may be where listening by hand moved it. Open, it also carries what it is tuned to and hears. */
-export interface LiveReceiver {
-  id: string;
-  open: boolean;
-  center_mhz: number;
-  span_mhz: Span;
-  holders: string[];
-  [field: string]: Any;
-}
-
 /** How far inside a receiver's edges a channel must sit to be heard, in MHz. Broadcast FM keeps
  * half the demodulator's 240 kHz working rate from the edge (CHANNEL_STOP_HZ), so the whole
  * 200 kHz channel is inside; a narrow channel keeps 60 kHz from it, clear of where the dongle's

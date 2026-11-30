@@ -1,0 +1,156 @@
+/* The first run's journey: the whole window, a rail of five pages at the top, one column of reading
+   width, and the one primary action at the foot. */
+.jy { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--body); color: var(--ink); }
+.jy-loading { margin: auto; color: var(--ink-3); }
+.jy-top { flex: none; display: flex; align-items: center; gap: var(--s6); padding: 12px 20px; border-bottom: 1px solid var(--rule); }
+.jy-brand { font-weight: 650; }
+.jy-rail { list-style: none; margin: 0 auto; padding: 0; display: flex; gap: var(--s6); }
+.jy-rail button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 2px; font-size: var(--t-ui); color: var(--ink-2); cursor: pointer; }
+.jy-rail button:disabled { cursor: default; }
+.jy-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--rule-strong); font-size: var(--t-xs); font-weight: 650; font-variant-numeric: tabular-nums; }
+.jy-rail .is-now button { color: var(--ink); font-weight: 650; }
+.jy-rail .is-now .jy-n { border-color: var(--accent); color: var(--accent-text); }
+.jy-rail .is-done .jy-n { background: var(--ink-2); border-color: var(--ink-2); color: var(--ink-inverse); }
+.jy-rail .is-skipped .jy-n { color: var(--ink-3); }
+.jy-phone-step { display: none; font-size: var(--t-ui); color: var(--ink-2); }
+.jy-sp { flex: 1; }
+.jy-top .jy-sp { flex: 0; }
+.jy-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; font-size: var(--t-sm); color: var(--ink-2); white-space: nowrap; }
+.jy-pill-bar { width: 54px; height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.jy-pill-bar i { display: block; height: 100%; background: var(--lamp-on); transition: width .4s ease; }
+
+.jy-main { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
+.jy-col { max-width: 760px; margin: 0 auto; padding: var(--s9) var(--s6) var(--s10); }
+.jy-col.is-wide { max-width: 1120px; }
+.jy-eyebrow { font-size: var(--t-sm); color: var(--ink-3); }
+.jy h1 { margin-top: var(--s3); font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.jy h2 { margin: var(--s9) 0 0; font-size: var(--t-lg); font-weight: 650; }
+.jy h2.jy-h-top { margin-top: 0; }
+.jy-lead { margin-top: var(--s4); max-width: 62ch; font-size: var(--t-lg); line-height: 1.5; color: var(--ink-2); }
+.jy-lead + .jy-lead { margin-top: var(--s2); }
+.jy-q { margin-top: var(--s2); color: var(--ink-2); max-width: 62ch; }
+.jy-said { margin-top: var(--s4); font-size: var(--t-ui); color: var(--ink-2); max-width: 62ch; }
+
+.jy-art { display: block; width: 96px; flex: none; color: var(--ink-2); }
+.jy-art svg { display: block; width: 100%; height: auto; }
+.jy-art svg .antenna { color: var(--accent); }
+.jy-art.is-small { width: 56px; }
+
+.jy-goals { display: grid; gap: var(--s5); margin-top: var(--s5); }
+.jy-goals.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.jy-goals.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.jy-goal { position: relative; display: grid; align-content: start; gap: 6px; padding: var(--s5) var(--s5) var(--s6); text-align: left; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.jy-goal:hover { border-color: var(--rule-strong); }
+.jy-goal[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.jy-goal .jy-art { width: 100%; max-width: 112px; justify-self: center; margin-bottom: var(--s3); }
+.jy-goal-t { font-weight: 650; }
+.jy-goal-d { font-size: var(--t-ui); color: var(--ink-2); line-height: 1.45; }
+.jy-tick { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--rule-strong); color: transparent; }
+.jy-goal[aria-pressed="true"] .jy-tick { background: var(--accent); border-color: var(--accent); color: var(--ink-inverse); }
+.jy-sum { margin-top: var(--s7); padding: var(--s5) var(--s6); border-radius: 10px; background: var(--sunken); font-size: var(--t-ui); color: var(--ink-2); }
+
+.jy-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s8); margin-top: var(--s8); align-items: start; }
+.jy-row .list-pick { margin-top: var(--s5); }
+/* The reading languages (HomeChoiceEdit) on its question: the controls a step below the lead, as
+   the spoken languages are, and "None" a step below them. */
+.jy .m-home { display: grid; margin-top: var(--s5); gap: var(--s5); } /* manage.css isn't always loaded here */
+.jy .m-home .lang-chips { width: 100%; } /* as wide as the spoken languages', whichever loaded first */
+.jy-suggest { margin-top: var(--s5); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: var(--t-ui); color: var(--ink-2); }
+.jy-terms { margin-top: var(--s6); display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: center; font-size: var(--t-ui); color: var(--ink-2); max-width: 66ch; }
+.jy-langs { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: flex-start; margin-top: var(--s5); }
+.jy-langs > .chip-box, .jy-langs > div { flex: 1 1 320px; }
+.jy-dk { flex: none; }
+.jy-dk[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+
+.jy-plan { margin-top: var(--s7); display: grid; gap: var(--s4); }
+.jy-job { padding: var(--s5) var(--s6); border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+.jy-job.is-off { background: none; border-style: dashed; }
+.jy-job-what { font-weight: 650; }
+/* What to download: one card per model. Its name is the card's title, beside its tick. */
+.jy-card-name { font-weight: 650; }
+.jy-card-does { margin-top: var(--s3); padding-left: 24px; font-size: var(--t-ui); color: var(--ink-2); max-width: 64ch; text-wrap: pretty; }
+.jy-card-not { margin-top: var(--s3); padding-left: 24px; }
+.jy-job .jy-job-way, .jy-job > .jy-more { padding-left: 24px; }
+.jy-more .jy-job-acts { margin-top: var(--s4); }
+.jy-job.no-tick .jy-card-does, .jy-job.no-tick .jy-card-not, .jy-job.no-tick .jy-job-way { padding-left: 0; }
+.jy-radio { display: flex; align-items: baseline; gap: 8px; font-size: var(--t-ui); cursor: pointer; }
+.jy-radio input { margin: 0; accent-color: var(--accent); }
+.jy-apart { margin-top: var(--s5); padding: var(--s4) 0 0 24px; border-top: 1px solid var(--rule); }
+.jy-apart-what { font-size: var(--t-ui); font-weight: 600; }
+.jy-opts { list-style: none; margin: var(--s4) 0 0; padding: 0; display: grid; gap: var(--s3); }
+.jy-opt-x { font-size: var(--t-sm); color: var(--ink-3); font-weight: 400; }
+.jy-opt-on { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-ui); }
+.jy-job-no { margin-top: var(--s3); font-size: var(--t-ui); color: var(--ink-2); }
+.jy-link { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); cursor: pointer; }
+.jy-link:hover { color: var(--ink); }
+.jy-more { margin-top: var(--s4); }
+.jy-more > summary { cursor: pointer; font-size: var(--t-ui); color: var(--ink-2); }
+.jy-job-way { margin-top: var(--s3); max-width: 64ch; text-wrap: pretty; }
+.jy-job-acts { margin-top: var(--s4); display: flex; gap: var(--s6); font-size: var(--t-ui); }
+.jy-total { margin-top: var(--s3); font-size: var(--t-ui); }
+.jy-warn { margin-top: var(--s5); padding: var(--s4) var(--s5); border-left: 3px solid var(--lamp-trouble); background: var(--raised); font-size: var(--t-ui); max-width: 66ch; }
+.jy-note { margin-top: var(--s7); display: flex; gap: var(--s6); align-items: center; font-size: var(--t-ui); color: var(--ink-2); max-width: 66ch; }
+
+.jy-kinds { margin-top: var(--s9); padding: var(--s6) var(--s7); border: 1px solid var(--rule); border-radius: 12px; max-width: 760px; }
+.jy-kinds h2 { margin-top: 0; }
+.jy-kinds .jy-q + .jy-q { margin-top: var(--s3); }
+.jy-confirm { margin-top: var(--s5); display: grid; gap: var(--s2); }
+.jy-confirm .jy-said { margin-top: 0; padding-left: 24px; }
+.jy-kinds details { margin-top: var(--s5); }
+.jy-kinds summary { cursor: pointer; font-size: var(--t-ui); color: var(--ink-2); }
+.jy-kinds ul { list-style: none; margin: var(--s4) 0 0; padding: 0; display: grid; gap: var(--s3); }
+.jy-kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: var(--s4) var(--s5); border: 1px solid var(--rule); border-radius: 8px; font-size: var(--t-ui); }
+.jy-kinds li small { display: block; color: var(--ink-3); font-size: var(--t-sm); }
+.jy-tag { align-self: center; font-size: var(--t-xs); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--rule-strong); color: var(--ink-2); white-space: nowrap; }
+.jy-legal { margin-top: var(--s4); font-size: var(--t-sm); color: var(--ink-3); }
+
+.jy-ready { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s8); margin-top: var(--s8); align-items: start; }
+.jy-verdict { font-weight: 650; font-size: var(--t-lg); }
+.jy-verdict.is-yes { color: var(--lamp-on); }
+/* Ready: one row per goal, its state beside it (under it on a phone), a thin bar while its
+   download runs. */
+.jy-backs { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s5); }
+.jy-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); font-size: var(--t-ui); max-width: 600px; }
+.jy-checks li { display: grid; grid-template-columns: 14px minmax(10em, 1fr) minmax(0, 1fr); gap: 4px 8px; align-items: baseline; }
+.jy-check-what { font-weight: 600; }
+.jy-check-state { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.jy-checks .is-stuck .jy-check-state { color: var(--trouble-ink); }
+.jy-checks progress { display: block; width: 100%; max-width: 180px; height: 4px; margin-top: var(--s2); appearance: none; border: 0; border-radius: 2px; background: var(--rule); overflow: hidden; }
+.jy-checks progress::-webkit-progress-bar { background: var(--rule); border-radius: 2px; }
+.jy-checks progress::-webkit-progress-value { background: var(--lamp-on); border-radius: 2px; transition: width .4s ease; }
+.jy-checks progress::-moz-progress-bar { background: var(--lamp-on); }
+@media (prefers-reduced-motion: reduce) { .jy-checks progress::-webkit-progress-value { transition: none; } }
+@media (max-width: 560px) { .jy-checks li { grid-template-columns: 14px minmax(0, 1fr); } .jy-check-state { grid-column: 2; } }
+.jy-dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--rule-strong); }
+.jy-checks .is-ready .jy-dot { background: var(--lamp-on); border-color: var(--lamp-on); }
+.jy-checks .is-online .jy-dot, .jy-checks .is-coming .jy-dot { border-color: var(--lamp-on); }
+.jy-checks .is-stuck .jy-dot { border-color: var(--lamp-trouble); }
+.jy-after { margin-top: var(--s5); font-size: var(--t-ui); color: var(--ink-2); max-width: 64ch; text-wrap: pretty; }
+.jy-after + .jy-after { margin-top: var(--s2); }
+.jy-here { margin-top: var(--s6); }
+.jy-here ul { margin: var(--s4) 0 0; padding-left: var(--s7); display: grid; gap: var(--s2); font-size: var(--t-ui); color: var(--ink-2); }
+.jy-queue { list-style: none; margin: var(--s4) 0; padding: 0; display: grid; gap: var(--s3); max-width: 640px; }
+.jy-queue li { display: grid; grid-template-columns: minmax(11em, 1fr) minmax(0, 1.6fr); gap: var(--s6); padding: var(--s4) 0; border-bottom: 1px solid var(--rule); font-size: var(--t-ui); }
+.jy-queue li .is-failed { color: var(--trouble-ink); }
+@media (max-width: 560px) { .jy-queue li { grid-template-columns: minmax(0, 1fr); gap: var(--s2); } }
+.jy-queue small { display: block; color: var(--ink-3); font-size: var(--t-sm); }
+
+/* The terms' panel, asked from here, stands above the foot: its button stays in sight. */
+.app:has(.jy) .terms-ask { bottom: 72px; }
+.jy-foot { flex: none; display: flex; align-items: center; gap: var(--s5); padding: 12px 20px; border-top: 1px solid var(--rule); background: var(--body); }
+
+@media (max-width: 1100px) { .jy-rail { display: none; } .jy-phone-step { display: block; } .jy-top .jy-sp { flex: 1; } .jy-eyebrow.is-step { display: none; } }
+@media (max-width: 860px) { .jy-goals.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .jy-goals.is-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .jy-top { gap: var(--s4); padding: 10px 16px; }
+  .jy-brand, .jy-pill-bar { display: none; }
+  .jy-col { padding: var(--s7) var(--s6) var(--s9); }
+  .jy h1 { font-size: 24px; }
+  .jy-goals.is-four, .jy-goals.is-three { grid-template-columns: 1fr; }
+  .jy-goal { grid-template-columns: 64px minmax(0, 1fr); column-gap: var(--s5); }
+  .jy-goal .jy-art { grid-row: span 2; max-width: 64px; margin: 0; }
+  .jy-row, .jy-ready { grid-template-columns: 1fr; gap: var(--s4); }
+  .jy-row > .jy-art, .jy-ready > .jy-art { width: 64px; }
+  .jy-back-word { display: none; }
+  .jy-foot { padding: 10px 16px; }
+}

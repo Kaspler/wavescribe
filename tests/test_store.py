@@ -11,7 +11,7 @@ from tests.test_pipeline import station
 from wavescribe.asr import Transcript
 from wavescribe.pipeline import Result
 from wavescribe.segment import Utterance
-from wavescribe.store import HIT_END, HIT_START, AudioArchive, Store
+from wavescribe.store import HIT_END, HIT_START, SCHEMA_VERSION, AudioArchive, Store
 
 
 def result(sid: str, text: str, t: float, lang: str = "pt-PT", **translations: str) -> Result:
@@ -297,7 +297,7 @@ def test_opens_a_version_8_database_and_adds_whether_an_alert_was_checked(tmp_pa
     assert store.alert(plain.id)["checked"] is None
     store.close()
     db = sqlite3.connect(tmp_path / "w.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 17
     assert db.execute("SELECT checked FROM alerts ORDER BY id").fetchall() == [
         (None,), (1,), (None,),
     ]  # fmt: skip
@@ -409,6 +409,40 @@ def test_a_row_dated_in_the_future_does_not_hold_back_pruning(tmp_path: Path) ->
     store.close()
 
 
+@pytest.mark.parametrize("version", [13, 14])
+def test_an_older_database_gains_where_an_alert_matched(tmp_path: Path, version: int) -> None:
+    from wavescribe.alerts import Alert
+
+    Store(tmp_path / "w.db").close()
+    old = sqlite3.connect(tmp_path / "w.db")
+    if version == 13:  # before the radio's events: both migrations run, in order
+        old.execute("DROP TABLE radio_events")
+    # The alerts table as schemas 13 and 14 made it (DROP COLUMN trips over its comments).
+    sql = old.execute("SELECT sql FROM sqlite_master WHERE name = 'alerts'").fetchone()[0]
+    old.execute("DROP TABLE alerts")
+    old.execute(sql[: sql.index(",", sql.index("checked INTEGER"))] + "\n)")
+    old.execute(
+        "INSERT INTO alerts (rule_id, severity, first_at, last_at, stations, language, "
+        "quote, terms, kind) VALUES ('leave', 'high', 1000, 1000, 'a', 'nl-NL', "
+        "'van eerder', '[]', 'llm')"
+    )
+    old.execute(f"PRAGMA user_version = {version}")
+    old.commit()
+    old.close()
+    store = Store(tmp_path / "w.db")
+    tables = {r[0] for r in store._db.execute("SELECT name FROM sqlite_master")}
+    assert "radio_events" in tables
+    assert store._db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 17
+    [before] = store.alerts()
+    assert (before["spans"], before["exact_words"]) == ([], None)  # nothing is claimed
+    alert = Alert("leave", "high", ["a"], "nl-NL", "verlaat het gebied", [], 2000.0, 2000.0,
+                  kind="llm", spans=[(0, 7)], exact_words=True)  # fmt: skip
+    store.add_alert(alert)
+    assert (store.alert(alert.id)["spans"], store.alert(alert.id)["exact_words"]) == (
+        [[0, 7]], True)  # fmt: skip
+    store.close()
+
+
 def test_an_alert_on_an_utterance_pruned_already_is_still_recorded(tmp_path: Path) -> None:
     from wavescribe.alerts import Alert
     from wavescribe.rules import Hit
@@ -425,3 +459,37 @@ def test_an_alert_on_an_utterance_pruned_already_is_still_recorded(tmp_path: Pat
     kept = store.alert(alert.id)
     assert kept["rule"] == "water" and kept["segment_id"] is None
     store.close()
+
+
+def test_a_store_a_newer_wavescribe_wrote_is_left_as_it_is_and_says_which_to_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from wavescribe import __version__
+    from wavescribe.cli import main
+    from wavescribe.store import NewerData
+
+    home = tmp_path / "h"
+    path = home / "data" / "wavescribe.db"
+    path.parent.mkdir(parents=True)
+    Store(path).close()
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT value FROM meta WHERE key = 'written_by'").fetchone() == (
+        __version__,
+    )
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")  # as a newer one leaves it
+    db.execute("UPDATE meta SET value = '9.9.9' WHERE key = 'written_by'")
+    db.commit()
+    db.close()
+    with pytest.raises(NewerData, match=r"Use Wavescribe 9\.9\.9 or newer, or choose another"):
+        Store(path)
+    assert main(["search", "x", "--home", str(home)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("wavescribe: data/wavescribe.db was written by a newer Wavescribe")
+    assert "Use Wavescribe 9.9.9 or newer" in err and "(--home)" in err and "Traceback" not in err
+    db = sqlite3.connect(path)  # left as it was
+    assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION + 1,)
+    db.execute("DROP TABLE meta")  # one from before the version was noted
+    db.commit()
+    db.close()
+    with pytest.raises(NewerData, match="Use the newer Wavescribe that wrote it, or choose"):
+        Store(path)

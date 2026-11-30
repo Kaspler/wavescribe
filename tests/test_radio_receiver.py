@@ -108,6 +108,37 @@ def test_the_ring_is_bounded_and_empty_after_a_move_until_settled() -> None:
     assert len(after) > 0 and after[0] > sky.t - 1.5
 
 
+def test_the_waterfall_has_eight_lines_a_second() -> None:
+    """One line per eighth of a second, whatever the detector's frame (0.05 s here): never an
+    eighth plus a frame."""
+    session, sky = session_at(92.0)
+    sky.run(1.024)
+    since = sky.t
+    sky.run(4.096)
+    times, _ = session.lines()
+    fresh = times[times > since]
+    assert len(fresh) == pytest.approx(4.096 * LINES_PER_S, abs=1)
+    assert np.all(np.abs(np.diff(fresh) - 1 / LINES_PER_S) < 0.05 + 1e-6)  # within a frame
+    # Blocks dropped for a while (a busy machine): the lines after start afresh, no burst.
+    sky.t += 3.0
+    gap = sky.t
+    sky.run(2.048)
+    times, _ = session.lines()
+    after = times[times > gap]
+    assert len(after) == pytest.approx(2.048 * LINES_PER_S, abs=2)
+    assert np.all(np.diff(after) > 1 / LINES_PER_S - 0.05)
+
+
+def test_lines_never_go_back_in_time_when_blocks_come_late_and_together() -> None:
+    session, sky = session_at(92.0)
+    sky.run(1.0)
+    for k in range(40):  # a busy machine: blocks of 0.256 s come 0.01 s apart, then catch up
+        sky.t += 0.01 if k % 8 else 0.256 * 8
+        session._feed(iq_from_u8(sky.tuned.u8()), sky.t, False)
+    times, _ = session.lines()
+    assert len(times) > 8 and np.all(np.diff(times) > 0)
+
+
 def test_the_same_place_after_a_gap_keeps_its_place_and_learns_again() -> None:
     session, sky = session_at(92.0)
     sky.run(1.0)
@@ -241,3 +272,29 @@ def test_what_was_there_when_the_window_landed_and_doesnt_talk_starts_nothing(
     transmitters: list[dict],
 ) -> None:
     assert landing_on(transmitters, 6.0) == []
+
+
+def test_the_shape_of_each_wide_station_is_measured_at_each_look() -> None:
+    session, sky = session_at(92.0, look_s=1.0)
+    shapes: list[tuple[float, bool, object]] = []
+    session.on_shape = lambda _r, f, _w, wide, s: shapes.append((f, wide, s))
+    sky.run(5.0)
+    valley = [s for f, wide, s in shapes if wide and abs(f - 92_400_000) < 20_000]
+    assert valley and valley[-1].kind == "wide_fm" and valley[-1].steady  # type: ignore[attr-defined]
+    assert len(session._frames) <= session._frames.maxlen <= 81  # four seconds of frames
+
+
+def test_the_shape_of_a_voice_now_and_then_is_measured_when_it_ends() -> None:
+    sky = {"transmitters": [{"kind": "nfm", "mhz": 446.0571, "voice": 3, "period_s": 6.0,
+                             "on_s": 3.0, "level": 0.01}]}  # fmt: skip
+    session = ReceiverSession(Dongle(446_100_000), region="cept")  # type: ignore[arg-type]
+    shapes: list = []
+    session.on_shape = lambda _r, f, _w, wide, s: shapes.append((f, wide, s))
+    tuned, t = World(sky).tune(446_100_000, RATE), 1000.0
+    for i in range(round(14.0 / 0.256)):
+        t += 0.256
+        session._feed(iq_from_u8(tuned.u8()), t, i == 0)
+    [(f, wide, shape)] = shapes  # once: its place is measured at most every SHAPE_EVERY_S
+    assert abs(f - 446_057_100) < 1_500 and not wide
+    # A quiet FM voice's carrier stands out between its words: narrow, either way not steady.
+    assert shape.kind in ("narrow_fm", "am") and not shape.steady and shape.width_hz < 25_000

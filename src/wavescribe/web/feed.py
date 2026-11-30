@@ -2,9 +2,11 @@
 """``/feed/v1``: Wavescribe as a component of something else. Text and metadata only.
 
     GET  /feed/v1/events      live Server-Sent Events: utterance, alert (and status every 10 s
-                              and on pause or resume, with events=status); resumes after
+                              and on pause or resume, with events=status; rds, a station's
+                              RDS as it changes, with events=rds); resumes after
                               Last-Event-ID or ?since_id=,
-                              or from ?since=<epoch> after a restart
+                              or from ?since=<epoch> after a restart; with events=notify, a
+                              program on this machine shows the notifications (alerts/notify.py)
     GET  /feed/v1/utterances  what was said, as JSON, NDJSON or CSV (?since_id=, ?since=,
                               ?until=, ?stations=, ?langs=, ?limit=, ?format=), in the order
                               stored: a page goes on with ?since_id=<its last id>
@@ -37,6 +39,8 @@ import json
 import logging
 import queue
 import secrets
+import select
+import socket
 import threading
 import time
 from collections.abc import Callable
@@ -59,6 +63,8 @@ from wavescribe.events import (
 if TYPE_CHECKING:
     from wavescribe.web.server import Handler
 
+_REQUEST = object()  # what may be read is as the request says (``Handler._exports``)
+NDJSON = "application/x-ndjson; charset=utf-8"
 log = logging.getLogger(__name__)
 
 REPLAY_MAX = 1000  # utterances replayed on (re)connect
@@ -67,8 +73,12 @@ CONTEXT = 2  # utterances before an alert's, in its feed event (as an output's d
 MAX_INGEST = 2 * 1024 * 1024
 KEEPALIVE_S = 15.0  # a comment line on a live stream after this long without a write
 STATUS_S = 10.0  # between status events
+SCAN_S = 2.0  # between looks at how a scan or a look around stands (/api/v1 only)
 DOWNLOADING_STATUS_S = 3.0  # between status events while a model downloads
 TICKET_TTL_S = 60.0  # a ticket is for the request it was got for, made straight away
+# A stream that holds the notifications looks this often whether its program went away, so a
+# notification isn't handed to a stream nobody reads (alerts/notify.py)
+CLAIM_CHECK_S = 1.0
 MAX_TICKETS = 256  # unused at once; past it, the oldest goes
 URL_TOKEN_WARN_S = 3600.0  # a token sent in a URL is logged at most this often
 _url_token_warned = [-URL_TOKEN_WARN_S]
@@ -221,11 +231,15 @@ def _read_token(h: Handler, query: dict[str, str]) -> Grant | None:
     app = h.server.hub.app
     if app is None:
         return None
-    token_id = app.token_id(token_of(h, query), "read")
+    # Only asked of other machines and of requests through a proxy, where a control or admin
+    # token made for this machine alone isn't taken (app.token_id).
+    token_id = app.token_id(token_of(h, query), "read", here=False)
     if token_id is None:
         token_id = h.server.hub.tickets.take(query.get("ticket"))
         if token_id is not None and h.server.hub.revoked(token_id):
             token_id = None  # made just before its token went
+        elif token_id is not None and not app.token_reaches(token_id):
+            token_id = None  # made here from a token kept to this machine
     return Grant(token_id) if token_id is not None else None
 
 
@@ -240,7 +254,7 @@ def grant(h: Handler, query: dict[str, str], scope: str) -> Grant | None:
     if app is None:
         return OPEN if scope == "read" and not proxied else None
     if scope == "push":
-        token_id = app.token_id(token_of(h, query), "push")
+        token_id = app.token_id(token_of(h, query), "push", here=h._here())
         return Grant(token_id) if token_id is not None else None
     if proxied or app.tokens_required():
         return _read_token(h, query)
@@ -265,7 +279,10 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
         return True
     if path != "/metrics" and not path.startswith("/feed/v1/"):
         return False
-    if not h._let_in(grant(h, query, "read")):
+    g = grant(h, query, "read")
+    if not h._let_in(g):
+        return True
+    if g is not None and g.token is not None and path in CONTENT and _terms_refused(h):
         return True
     if path == "/metrics":
         body = metrics(h).encode()
@@ -284,6 +301,23 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
         h._json(node(h))
     else:
         h._json({"error": "no such feed endpoint"}, HTTPStatus.NOT_FOUND)
+    return True
+
+
+# What a feed token is answered with that was said here: it leaves this computer.
+CONTENT = frozenset({"/feed/v1/events", "/feed/v1/utterances", "/feed/v1/alerts",
+                     "/feed/v1/catches"})  # fmt: skip
+
+
+def _terms_refused(h: Handler) -> bool:
+    """409 ``terms`` for a token's read of what was said, until the terms of use are accepted
+    (an older acceptance lets a reader set up before carry on)."""
+    from wavescribe import terms
+
+    refusal = terms.terms_needed("send", carrying_on=True)
+    if refusal is None:
+        return False
+    h._json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
     return True
 
 
@@ -338,7 +372,7 @@ def ticket(h: Handler) -> None:
     never one in the URL, which is what tickets keep out of logs, and never without a token, even
     from this machine (which reads without one: it has no need of a ticket)."""
     app = h.server.hub.app
-    token_id = app.token_id(token_of(h, {}), "read") if app is not None else None
+    token_id = app.token_id(token_of(h, {}), "read", here=h._here()) if app is not None else None
     if token_id is None:
         h._unauthorised("a ticket is had for a read token, sent as Authorization: Bearer …")
         return
@@ -375,10 +409,11 @@ def node(h: Handler) -> dict[str, Any]:
     }
 
 
-def stations(h: Handler) -> list[dict[str, Any]]:
-    """The stations, without the ones whose radio stays here when another machine asks."""
+def stations(h: Handler, leaving: Any = _REQUEST) -> list[dict[str, Any]]:
+    """The stations, without the ones whose radio stays here when another machine asks
+    (``leaving``: what may leave, None for all; by default as the request says)."""
     hub = h.server.hub
-    leaving = h._exports()
+    leaving = h._exports() if leaving is _REQUEST else leaving
     ok = None if leaving is None else leaving.stations
     status = hub.status()
     running = status.get("stations", {})
@@ -392,14 +427,17 @@ def stations(h: Handler) -> list[dict[str, Any]]:
         "connected": running.get(s.id, {}).get("connected"),
         "last_heard": heard.get(s.id),
         "lag": lag.get(s.id),
+        # What an FM station on a radio receiver sends about itself (dsp/rds.py), else null.
+        "rds": running.get(s.id, {}).get("rds"),
     } for s in hub.config.stations if ok is None or s.id in ok]  # fmt: skip
 
 
-def _select(h: Handler, query: dict[str, str]) -> list[dict[str, Any]]:
+def _select(h: Handler, query: dict[str, str], leaving: Any = _REQUEST) -> list[dict[str, Any]]:
     """The feed is what leaves this machine, so it carries only what may (``WebHub.exports``),
-    also when a program on this machine reads it."""
+    also when a program on this machine reads it. ``leaving``: another rule for what may be
+    read, None for everything (the API's, web/v1)."""
     hub = h.server.hub
-    leaving = hub.exports()
+    leaving = hub.exports() if leaving is _REQUEST else leaving
     ids = _list(query.get("stations")) or None
     try:
         limit = max(1, min(10000, int(query.get("limit") or 500)))
@@ -408,7 +446,7 @@ def _select(h: Handler, query: dict[str, str]) -> list[dict[str, Any]]:
     # What may not leave is left out before the limit, so a page is never empty while more
     # follows: a client paging with since_id would otherwise stop at a run of hidden rows.
     if hub.store is None:
-        rows = [r for r in hub.history() if leaving.utterance(r)]
+        rows = [r for r in hub.history() if leaving is None or leaving.utterance(r)]
         if ids:
             rows = [r for r in rows if r["station"] in ids]
         rows.sort(key=lambda r: r["t_start"])
@@ -530,12 +568,30 @@ def _before(hub: Any, alert: dict[str, Any], leaving: Any) -> list[dict[str, Any
     return [r for r in rows if r["id"] != seg]
 
 
-def events(h: Handler, query: dict[str, str]) -> None:
+def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | None = None,
+           extra: dict[str, Any] | None = None, lines: bool = False,
+           scans: Callable[[Any], dict[str, Any]] | None = None) -> None:  # fmt: skip
     """Live events. Subscribes first, then reads where things stand (``WebHub.mark``) and
     replays what the client missed: the utterances final by then, up to that mark. Those still
-    in flight, and everything after the mark, come live, each once (docs/FEED.md, Resuming)."""
+    in flight, and everything after the mark, come live, each once (docs/FEED.md, Resuming).
+
+    For the API (web/v1): ``leaving`` says what may be read as things stand (None from it: all),
+    instead of what may leave this machine; ``extra`` goes into each utterance and alert;
+    ``lines`` writes each event as a line of JSON (NDJSON) with its ``event`` and ``cursor``;
+    ``scans``, given what may be read, says how a scan and a look around stand: a ``scan`` event
+    each time that changes, looked at every ``SCAN_S``."""
     hub = h.server.hub
+    exports_now = leaving or hub.exports
+    write = _write_line if lines else _write
     want = set(_list(query.get("events")) or ["utterance", "alert"])
+    allowed = notify_allowed(h)
+    if "notify" in want and not allowed:
+        h._json({"error": NOTIFY_HERE_ONLY, "code": "notify_here_only"}, HTTPStatus.FORBIDDEN)
+        return
+    # The program on this machine says the person turned its notifications off: none is posted
+    # another way while this stream is open (alerts/notify.py); from anywhere else, ignored
+    refused = allowed and h.headers.get(NOTIFY_HEADER, "").strip().lower() == "refused"
+    notifier = hub.notifier if "notify" in want or refused else None
     only = set(_list(query.get("stations")))
     langs = _list(query.get("langs"))
     try:
@@ -557,7 +613,7 @@ def events(h: Handler, query: dict[str, str]) -> None:
         hub.unsubscribe(q)
         h._unauthorised()
         return
-    leaving = hub.exports()
+    leaving_ = exports_now()
     try:
         mark = hub.mark(sync=True)
         waiting = {i for i, _ in mark.inflight}
@@ -567,11 +623,11 @@ def events(h: Handler, query: dict[str, str]) -> None:
             ids = sorted(only) or None
             if start is not None:
                 rows = hub.store.after(start[0], station_ids=ids, limit=REPLAY_MAX,
-                                       exports=leaving)  # fmt: skip
+                                       exports=leaving_)  # fmt: skip
             else:
                 assert since is not None
                 rows = hub.store.between(since, time.time() + 60, station_ids=ids,
-                                         limit=REPLAY_MAX, exports=leaving)  # fmt: skip
+                                         limit=REPLAY_MAX, exports=leaving_)  # fmt: skip
             if len(rows) >= REPLAY_MAX:
                 cursor.cap = rows[-1]["id"]  # the rest is replayed on the next resume
             have = start[1] if start else frozenset()
@@ -579,45 +635,71 @@ def events(h: Handler, query: dict[str, str]) -> None:
             replay = [r for r in rows if r["id"] <= mark.highest and r["id"] not in waiting
                       and r["id"] not in have and r.get("text")]  # fmt: skip
         h.send_response(HTTPStatus.OK)
-        h.send_header("Content-Type", "text/event-stream")
+        h.send_header("Content-Type", NDJSON if lines else "text/event-stream")
         h.send_header("Cache-Control", "no-store")
         h.send_header("X-Accel-Buffering", "no")  # behind nginx: don't buffer the stream
         h.end_headers()
-        h.wfile.write(b"retry: 3000\n\n")
+        h.wfile.write(b"\n" if lines else b"retry: 3000\n\n")
+        if notifier is not None and refused:
+            notifier.refuse(q)  # turned off, until this stream ends; a claim goes over it
+        elif notifier is not None:
+            notifier.claim(q)  # the newest stream that asks holds them, until it ends
         stations_, node_ = _context(h)
-        replay = [row for row in replay if leaving.utterance(row)]
+        replay = [row for row in replay if leaving_ is None or leaving_.utterance(row)]
+        more = extra or {}
         for row, then in zip(replay, [*replay[1:], None], strict=False):  # then: the next
-            _write(h, "utterance", utterance_event(row, stations_, node_, languages=langs,
-                                                   via=_via(h)(row["station"])),
-                   cursor.sent(row["id"], mark, then["id"] if then else None))  # fmt: skip
+            write(h, "utterance", {**utterance_event(row, stations_, node_, languages=langs,
+                                                     via=_via(h)(row["station"])), **more},
+                  cursor.sent(row["id"], mark, then["id"] if then else None))  # fmt: skip
         h.wfile.flush()
-        next_status = wrote = time.monotonic()
+        next_status = next_scan = wrote = time.monotonic()
         said: tuple[Any, ...] | None = None  # as the last status event said it (_turns)
+        scanned: dict[str, Any] | None = None  # as the last scan event said it
+        scanning = scans is not None and "scan" in want
         local = h._is_local()
         while True:
             now = time.monotonic()
             if "status" in want and now >= next_status:
                 now_status = hub.status()
-                state, problem = hub.condition(leaving, now_status)
+                leaving_ = exports_now()
+                state, problem = hub.condition(leaving_, now_status)
                 downloads = now_status["downloads"]
                 if not local:
                     downloads = lan_downloads(downloads)
-                _write(h, "status", {"type": "status", "stations": stations(h),
-                                     "time": time.time(), "paused": now_status["paused"],
-                                     "state": state, "problem": problem,
-                                     "downloads": downloads})  # fmt: skip
+                listed = stations(h) if leaving is None else stations(h, leaving_)
+                said_status = {"type": "status", "stations": listed, "time": time.time(),
+                               "paused": now_status["paused"], "state": state,
+                               "problem": problem, "downloads": downloads}  # fmt: skip
+                if local:  # who shows notifications: this machine's business only
+                    said_status["notifier"] = now_status.get("notifier", "server")
+                write(h, "status", said_status)
                 h.wfile.flush()
                 wrote = now
-                said = _turns(now_status)
+                said = _turns(now_status, local)
                 next_status = now + (DOWNLOADING_STATUS_S if downloads["running"] else STATUS_S)
+            if scanning and now >= next_scan:
+                assert scans is not None
+                stands = scans(exports_now())
+                if stands != scanned:
+                    write(h, "scan", {"type": "scan", "time": time.time(), **stands})
+                    h.wfile.flush()
+                    wrote, scanned = now, stands
+                next_scan = now + SCAN_S
             # Timed from the last write to this client: events its filter drops don't count,
             # or a stream of one station's alerts would go quiet until the client gives up.
             if now - wrote >= KEEPALIVE_S:
-                h.wfile.write(b": keepalive\n\n")
+                h.wfile.write(b"\n" if lines else b": keepalive\n\n")
                 h.wfile.flush()
                 wrote = now
+            wait = max(0.1, min(5.0, wrote + KEEPALIVE_S - now))
+            if scanning:
+                wait = min(wait, max(0.1, next_scan - now))
+            if notifier is not None:
+                if _hung_up(h):
+                    break
+                wait = min(wait, CLAIM_CHECK_S)
             try:
-                item = q.get(timeout=max(0.1, min(5.0, wrote + KEEPALIVE_S - now)))
+                item = q.get(timeout=wait)
             except queue.Empty:
                 continue
             if item is None or ended.is_set():
@@ -629,30 +711,45 @@ def events(h: Handler, query: dict[str, str]) -> None:
                     continue
                 if only and data["station"] not in only:
                     continue
-                if not hub.exports().utterance(data):
+                leaving_ = exports_now()
+                if leaving_ is not None and not leaving_.utterance(data):
                     continue
                 seg = data.get("id")
                 if type(seg) is int and seg <= mark.highest and seg not in waiting:
                     continue  # final before this stream began: replayed, or not asked for
                 stations_, node_ = _context(h)
-                _write(h, "utterance", utterance_event(data, stations_, node_, languages=langs,
-                                                       via=_via(h)(data["station"])),
-                       cursor.sent(seg, queued_at) if type(seg) is int else None)  # fmt: skip
+                write(h, "utterance", {**utterance_event(data, stations_, node_, languages=langs,
+                                                         via=_via(h)(data["station"])), **more},
+                      cursor.sent(seg, queued_at) if type(seg) is int else None)  # fmt: skip
             elif name == "alert" and "alert" in want:
                 data = json.loads(text)
                 if only and not only & set(data.get("stations") or []):
                     continue
-                leaving_now = hub.exports()
-                data = leaving_now.alert(data)
+                leaving_ = exports_now()
+                if leaving_ is not None:
+                    shown = leaving_.alert(data)
+                    if shown is None:  # heard on radio whose alerts stay here until confirmed
+                        continue
+                    data = shown
                 stations_, node_ = _context(h)
-                before = _before(hub, data, leaving_now)
-                _write(
-                    h, "alert", alert_event(data, stations_, node_, languages=langs, context=before)
-                )
+                before = _before(hub, data, leaving_)
+                write(h, "alert", {**alert_event(data, stations_, node_, languages=langs,
+                                                 context=before), **more})  # fmt: skip
+            elif name == "rds" and "rds" in want:
+                data = json.loads(text)
+                if only and data.get("station") not in only:
+                    continue
+                leaving_ = exports_now()
+                if leaving_ is not None and data.get("station") not in leaving_.stations:
+                    continue
+                # A station's own text, whoever reads it: anyone on the air can write it.
+                write(h, "rds", {"type": "rds", **data, "untrusted": True, **more})
+            elif name == "notify" and notifier is not None:
+                h.wfile.write(f"event: notify\ndata: {text}\n\n".encode())
             elif name == "status" and "status" in want:
                 # Paused or resumed, a download started, ended or failed: said at once rather
                 # than at the next 10 s.
-                if _turns(json.loads(text)) != said:
+                if _turns(json.loads(text), local) != said:
                     next_status = 0.0
                 continue
             else:
@@ -663,21 +760,54 @@ def events(h: Handler, query: dict[str, str]) -> None:
         pass
     finally:
         hub.unsubscribe(q)
+        if notifier is not None:
+            notifier.release(q)  # what was queued for it and never sent is posted now
         hub.let_go(token, q)
 
 
-def _turns(status: dict[str, Any]) -> tuple[Any, ...]:
-    """What in a status, once changed, is said at once: paused, how many downloads run, and
-    which failed."""
+def _hung_up(h: Handler) -> bool:
+    """Whether the client closed its end. A stream's client sends nothing after its request, so
+    its connection turns readable when it closes, and reading then finds nothing."""
+    try:
+        readable, _, _ = select.select([h.connection], [], [], 0)
+        return bool(readable) and not h.connection.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
+
+
+NOTIFY_HEADER = "X-Wavescribe-Notify"  # "refused": the person turned the app's notifications off
+NOTIFY_HERE_ONLY = ("only a program on this machine takes the notifications over, with the "
+                    "header X-Wavescribe: 1")  # fmt: skip
+
+
+def notify_allowed(h: Handler) -> bool:
+    """Whether a request may take the notifications over, or answer for one: from this machine
+    (not through a proxy), with the header a page on another site can't set."""
+    from wavescribe.web.server import CONTROL_HEADER
+
+    return h._is_local() and h.headers.get(CONTROL_HEADER) == "1"
+
+
+def _turns(status: dict[str, Any], local: bool) -> tuple[Any, ...]:
+    """What in a status, once changed, is said at once: paused, how many downloads run, which
+    failed, and, on this machine, who shows notifications."""
     downloads = status.get("downloads") or {}
     failed = tuple(f.get("model") for f in downloads.get("failed") or [])
-    return status.get("paused"), downloads.get("running"), failed
+    notifier = status.get("notifier") if local else None
+    return status.get("paused"), downloads.get("running"), failed, notifier
 
 
 def _write(h: Handler, name: str, data: dict[str, Any], event_id: str | None = None) -> None:
     head = f"id: {event_id}\n" if event_id is not None else ""
     payload = to_json(data)
     h.wfile.write(f"{head}event: {name}\ndata: {payload}\n\n".encode())
+
+
+def _write_line(h: Handler, name: str, data: dict[str, Any], event_id: str | None = None) -> None:
+    """An event as one line of JSON: ``event`` its name, ``cursor`` where to resume after it
+    (``since_id``), when it has one."""
+    line = {"event": name, **({"cursor": event_id} if event_id is not None else {}), **data}
+    h.wfile.write((to_json(line) + "\n").encode())
 
 
 def metrics(h: Handler) -> str:

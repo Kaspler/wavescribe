@@ -254,7 +254,7 @@ def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, mon
     question = {"question": "What was said about water?"}
     try:
         state = node.call("GET", "/api/state")[1]
-        assert state["ask_code"] == "no_llm" and "needs an LLM" in state["ask"]
+        assert state["ask_code"] == "no_llm" and "none is running" in state["ask"]
         node.app.hub.ask_unavailable = lambda: None  # as if an LLM were loaded
         state = node.call("GET", "/api/state")[1]
         assert state["ask"] is None and state["ask_code"] is None

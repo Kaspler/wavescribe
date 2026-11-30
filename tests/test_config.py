@@ -1,30 +1,55 @@
 # SPDX-License-Identifier: Apache-2.0
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from wavescribe.config import (
+    DEFAULT_STATIONS_PATH,
     EXAMPLE_STATIONS_PATH,
     ConfigError,
     load_stations,
+    no_stations_hint,
     parse_sdr_source,
     parse_stations,
+    read_stations,
 )
 
 P = Path("test.toml")
 
 
 def test_example_config_loads() -> None:
+    """The general example names no country or language first: each station sets its own, one
+    language per station and none of them Portuguese (that is stations.pt.example.toml), and no
+    language to read in is picked for whoever copies it."""
+    text = EXAMPLE_STATIONS_PATH.read_text(encoding="utf-8")
+    raw = tomllib.loads(text)
+    assert "language" not in (raw.get("defaults") or {})
+    assert all("language" in s for s in raw["station"])
     cfg = load_stations(EXAMPLE_STATIONS_PATH)
-    antena1 = cfg.get("antena1")
-    assert antena1.language == "pt-PT"
-    assert antena1.translate_to == ("en",)
-    assert antena1.alert_languages == ("en", "es")
-    assert antena1.priority == 1
-    assert antena1.stream and antena1.stream.startswith("https://")
-    assert antena1.fm_mhz == (99.0,)
-    assert {s.id for s in cfg.stations} >= {"antena1", "tsf"}
+    languages = [s.language.split("-")[0] for s in cfg.stations]
+    assert 4 <= len(languages) <= 5 and len(set(languages)) == len(languages)
+    assert "pt" not in languages
+    for s in cfg.stations:
+        # No language to read in is picked for whoever copies it: it follows the home's.
+        assert s.translate_to == () and s.alert_languages == () and s.id in cfg.follows_home
+        assert (s.stream or s.stream_hls or "").startswith(("https://", "http://"))
+        assert s.fm_mhz == () and s.sdr is None  # a frequency only once you give yours
+    assert [s.priority for s in cfg.stations].count(1) == 1
+    # The file the doctor, the home hint and the API guide point to for a station's fields.
+    for field in ("deemphasis_us", "priority", "stream_hls", "accept_invalid_certificate",
+                  "fm_mhz", "[[device]]", "[[antenna]]", "[radio.confirmed]"):  # fmt: skip
+        assert field in text, field
+
+
+def test_the_portugal_example_keeps_its_three_stations() -> None:
+    cfg = load_stations(Path("config/stations.pt.example.toml"))
+    assert [s.id for s in cfg.stations] == ["tsf", "renascenca", "observador"]
+    tsf = cfg.get("tsf")
+    assert tsf.language == "pt-PT" and tsf.priority == 2
+    assert tsf.translate_to == () and "tsf" in cfg.follows_home
+    assert tsf.stream and tsf.stream.startswith("https://")
 
 
 def test_a_medium_wave_frequency_is_still_read_from_files_that_have_one() -> None:
@@ -77,7 +102,6 @@ def test_station_overrides_defaults() -> None:
             "duplicate",
         ),
         ({"station": [{"id": "a", "language": "pt", "priority": 0}]}, "priority"),
-        ({"station": []}, "no \\[\\[station\\]\\]"),
         ({"stations": []}, "unknown top-level"),
         # A value of the wrong shape is named, never read letter by letter or key by key.
         (
@@ -121,6 +145,44 @@ def test_unknown_station_lists_known_ids() -> None:
         cfg.get("zz")
 
 
+def test_a_home_without_a_stations_file_has_no_stations_not_the_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    cfg = read_stations()
+    assert cfg.stations == () and cfg.devices == () and dict(cfg.defaults) == {}
+    assert cfg.path == DEFAULT_STATIONS_PATH and cfg.radio_region is None
+    with pytest.raises(ConfigError, match="unknown station 'news': there are no stations yet"):
+        cfg.get("news")
+    # A file asked for by name is read, and must be there.
+    with pytest.raises(ConfigError, match=r"mine\.toml: not found"):
+        read_stations(tmp_path / "mine.toml")
+    (tmp_path / "config").mkdir()
+    DEFAULT_STATIONS_PATH.write_text('[[station]]\nid = "uno"\nlanguage = "es-ES"\n')
+    assert [s.id for s in read_stations().stations] == ["uno"]
+
+
+def test_a_stations_file_with_no_stations_is_a_home_with_none_yet() -> None:
+    """Receivers and defaults in the file, stations added on the page: none here is no fault."""
+    device = {"id": "a", "serial": "00001234", "center_mhz": 98.0, "gain_db": 20}
+    cfg = parse_stations({"defaults": {"language": "es-ES"}, "device": [device]}, P)
+    assert cfg.stations == () and [d.id for d in cfg.devices] == ["a"]
+    assert parse_stations({}, P).stations == ()
+
+
+def test_the_hint_for_no_stations_names_the_page_and_the_example_to_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe.home import packaged
+
+    monkeypatch.chdir(tmp_path)  # a home with no config/: the example that comes with Wavescribe
+    hint = no_stations_hint()
+    assert hint.startswith("there are no stations yet: add one on the page (")
+    assert "serve --open), or copy " in hint
+    assert hint.endswith(f"copy {packaged('stations.example.toml')} to config/stations.toml and "
+                         "edit it")  # fmt: skip
+
+
 @pytest.mark.parametrize("path", sorted(Path("config").glob("stations*.example.toml")), ids=str)
 def test_every_example_config_loads(path: Path) -> None:
     cfg = load_stations(path)
@@ -128,10 +190,18 @@ def test_every_example_config_loads(path: Path) -> None:
         assert s.stream or s.stream_hls or s.fm_mhz or s.mw_khz, s.id
 
 
-def test_english_station_needs_no_translation_to_english() -> None:
-    cfg = load_stations(Path("config/stations.world.example.toml"))
-    assert cfg.get("bbc-ws").translation_targets == ()
+def test_a_list_names_no_language_to_read_in_and_its_stations_follow_the_homes() -> None:
+    from wavescribe.settings import effective_config
+
+    base = load_stations(Path("config/stations.world.example.toml"))
+    assert all(s.translate_to == () for s in base.stations)  # in their own words, until chosen
+    cfg, errors = effective_config(base, {"home": {"translate_to": ["en"]}})
+    assert not errors
+    assert cfg.get("bbc-ws").translation_targets == ()  # already in English
     assert cfg.get("dlf").translation_targets == ("en",)
+    assert cfg.get("dlf").alert_languages == ("en",)
+    none, _ = effective_config(base, {"home": {"translate": False}})
+    assert none.get("dlf").translation_targets == ()
 
 
 SDR_RAW = {
@@ -170,7 +240,7 @@ def test_station_on_a_device_gets_the_frequency_it_can_hear() -> None:
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
                       "sample_rate": 2_048_000}]}, "multiple of 240000"),
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "sample_rate": 720_000}]}, "that the dongle takes"),
+                      "sample_rate": 720_000}]}, "isn't one the receiver takes"),
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20},
                      {"id": "b", "serial": "00001234", "center_mhz": 103.5, "gain_db": 20}]},
          "already used"),
@@ -184,9 +254,9 @@ def test_station_on_a_device_gets_the_frequency_it_can_hear() -> None:
          "looks like kHz; frequencies are in MHz: 145.5"),
         ({"station": [{"id": "s", "mhz": float("inf"), "device": "a"}]}, "give a frequency in MHz"),
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "ppm": 1.5}]}, "'ppm' must be a whole number"),
+                      "ppm": 1.5}]}, "must be a whole number"),
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "ppm": 5200}]}, "between -500 and 500"),
+                      "ppm": 5200}]}, "from -500 to 500"),
         ({"station": [{"id": "s", "fm_mhz": -94.4, "device": "a"}]}, "give a frequency in MHz"),
     ],
 )  # fmt: skip
@@ -214,9 +284,9 @@ def test_a_narrowband_channel_on_the_devices_centre_is_out_of_reach() -> None:
         return parse_stations(station(*a, **more), P).get("s").out_of_reach
 
     # Walkie-talkie channel 1 on a device set to the round number next to it: 6.25 kHz off.
-    assert re.search(r"tuned right onto s .*Centre it on 445\.75625 MHz", unheard(446.00625, 446.0))
+    assert re.search(r"tuned exactly to s .*Centre it on 445\.75625 MHz", unheard(446.00625, 446.0))
     # A 25 kHz channel reaches further.
-    assert "right onto" in unheard(156.8, 156.78, channel_khz=25)
+    assert "tuned exactly to" in unheard(156.8, 156.78, channel_khz=25)
     assert unheard(446.00625, 445.99) is None  # 16 kHz off, a 12.5 kHz channel
     assert unheard(118.1, 118.075, mode="am") is None  # the next 25 kHz airband channel
     # A broadcast station is far above the spike and may sit on it.
@@ -244,8 +314,8 @@ def test_sdr_source_override() -> None:
         ("sdr:00001234/94400000", "looks like Hz"),
         ("sdr:00001234/nan", "give a frequency in MHz"),
         # librtlsdr takes 225-300 kHz and 0.9-3.2 MHz only; rtl_sdr would exit at once.
-        ("sdr:00001234/94.4?rate=480000", "multiple of 240000 that the dongle takes"),
-        ("sdr:00001234/94.4?rate=3360000", "multiple of 240000 that the dongle takes"),
+        ("sdr:00001234/94.4?rate=480000", "isn't one the receiver takes: leave it out"),
+        ("sdr:00001234/94.4?rate=3360000", "isn't one the receiver takes: leave it out"),
         # A narrowband channel on the dongle's own spike, as stations.toml refuses it.
         ("sdr:00001234/446.00625?mode=nfm&ack=1&center=446.00625", "at the centre"),
         # Checked as stations.toml checks them, not on the dongle's thread.
@@ -274,3 +344,18 @@ def test_a_stations_class_goes_by_its_channel_width() -> None:
     assert privacy() == "digital"
     assert privacy(channel_khz=2.5) == "private"
     assert privacy(channel_khz=25) == "digital"
+
+
+def test_an_invalid_certificate_is_allowed_per_station_and_off_by_default() -> None:
+    station = {"id": "a", "language": "es-ES", "stream": "https://example.org/a.mp3"}
+    allowed = {**station, "id": "b", "accept_invalid_certificate": True}
+    cfg = parse_stations({"station": [station, allowed]}, P)
+    assert cfg.get("a").accept_invalid_certificate is False
+    assert cfg.get("b").accept_invalid_certificate is True
+    with pytest.raises(ConfigError, match="'accept_invalid_certificate' must be true or false"):
+        parse_stations({"station": [{**station, "accept_invalid_certificate": "yes"}]}, P)
+    with pytest.raises(ConfigError, match="is for a station heard from its internet address"):
+        parse_stations({"station": [{"id": "c", "language": "es", "fm_mhz": [99.0],
+                                     "accept_invalid_certificate": True}]}, P)  # fmt: skip
+    with pytest.raises(ConfigError, match="unknown keys"):  # never one for every station
+        parse_stations({"defaults": {"accept_invalid_certificate": True}, "station": [station]}, P)

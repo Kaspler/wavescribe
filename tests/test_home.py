@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import free_port
 from wavescribe import cli, home
 from wavescribe.cli import build_parser, main
 
@@ -134,25 +135,23 @@ def test_how_a_command_is_typed_does_not_follow_the_folder(start: Path) -> None:
 # -- the examples that come with Wavescribe ---------------------------------------------------
 
 
-def test_a_home_without_config_runs_on_the_examples_that_come_with_wavescribe(
-    start: Path,
-) -> None:
+def test_a_home_without_config_has_no_stations_and_the_example_alert_rules(start: Path) -> None:
     from wavescribe.alerts import load_alerts, resolve_alerts_path
-    from wavescribe.config import load_stations, resolve_stations_path
+    from wavescribe.config import no_stations_hint, read_stations
 
     home.enter(start.parent / "new")
     assert not Path("config").exists()
-    stations = resolve_stations_path()
-    assert stations.is_absolute() and stations.name == "stations.example.toml"
-    assert load_stations(stations).stations
+    assert read_stations().stations == ()  # never the example's: it is there to copy
+    assert str(home.packaged("stations.example.toml")) in no_stations_hint()
     alerts = resolve_alerts_path()
     assert alerts is not None and alerts.is_absolute()
     assert "pt" in load_alerts(alerts).rules.packs  # its keyword packs come along
 
-    own = Path("config/stations.example.toml")  # the home's own example wins
+    own = Path("config/stations.example.toml")  # the home's own example: the one to copy
     own.parent.mkdir()
     own.write_text('[[station]]\nid = "mine"\nlanguage = "es"\nstream = "https://r.test/a"\n')
-    assert resolve_stations_path() == own
+    assert read_stations().stations == ()
+    assert f"copy {own} to config/stations.toml" in no_stations_hint()
 
 
 def test_an_installed_package_reads_its_examples_from_wavescribe_examples(
@@ -173,7 +172,8 @@ def test_the_wheel_carries_every_tracked_example() -> None:
     import tomllib
 
     shipped = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    mapped = shipped["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    every = shipped["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    mapped = {k: v for k, v in every.items() if k.startswith("config/")}  # guides: test_guides
     tracked = subprocess.run(["git", "ls-files", "config"], capture_output=True, text=True,
                              check=True).stdout.split()  # fmt: skip
     assert sorted(mapped) == sorted(tracked)
@@ -197,7 +197,7 @@ def test_a_second_serve_on_the_same_home_stops_at_once_with_code_3(
     held = home.hold("serve")  # a descriptor of its own: as another process would hold it
     held.note(url="http://localhost:8791/")
     os.chdir(start)
-    argv = ["serve", "--home", str(h), "--port", "8792", "--no-store", "--no-alerts"]
+    argv = ["serve", "--home", str(h), "--port", str(free_port()), "--no-store", "--no-alerts"]
     assert main(argv) == 3
     assert capsys.readouterr().err == (
         f"wavescribe: Wavescribe is already running with this home (pid {os.getpid()}, at "
@@ -259,7 +259,7 @@ def test_a_lock_left_by_a_killed_process_blocks_nothing(start: Path, capsys) -> 
                              text=True)  # fmt: skip
     try:
         assert child.stdout is not None and child.stdout.readline() == "held\n"
-        assert main(["serve", "--home", str(h), "--port", "8795"]) == 3
+        assert main(["serve", "--home", str(h), "--port", str(free_port())]) == 3
         assert f"(pid {child.pid}, at http://localhost:8794/)" in capsys.readouterr().err
         assert home.running() == {
             "pid": child.pid,

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The page's Radio tab, through /api/manage/radio: scan an idle receiver, tune what it found."""
+"""The page's Radio, through /api/manage/radio: scan an idle receiver, tune what it found."""
 
 from pathlib import Path
 
@@ -39,6 +39,7 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     assert status == 200 and view["region"] == "cept" and view["region_source"] == "page"
     assert any(b["id"] == "pmr446" for b in view["bands"])
     assert [r["id"] for r in view["receivers"]] == ["x"] and view["receivers"][0]["busy"] == []
+    assert view["tools"]["mac_app"] is False  # the page says to install the tools, not reinstall
 
     status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200 and out["scan"]["what"] == "PMR446 walkie-talkies"
@@ -57,7 +58,8 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     assert st["name"] == "PMR446 walkie-talkies, channel 1"
     station = radio.app.config.get(st["id"])
     assert station.sdr.mode == "nfm" and station.privacy == "private"
-    assert radio.app.settings.get("station")[0]["acknowledge"] == "private"  # for this class
+    assert "acknowledge" not in radio.app.settings.get("station")[0]
+    assert radio.app.radio.confirmations()["kinds"]["private"]["acts"]["listen"]["by"] == "page"
     assert radio.call("GET", "/api/manage/radio")[1]["heard"][0]["station"] == st["id"]
     # The test's audio ends at once; hold the station as running, as a live channel would be.
     real = radio.app.running
@@ -88,6 +90,7 @@ def test_a_receiver_another_program_holds_says_so(radio: Running, monkeypatch) -
                        "reason": "another Wavescribe is using it (rtl_sdr, pid 5432)"}}  # fmt: skip
     readings = []
     monkeypatch.setattr(service.holders, "held_elsewhere", lambda: readings.append(1) or held)
+    radio.app.radio._held = None  # adding the receiver read the holders a moment ago: read again
     monkeypatch.setattr(sdr, "list_dongles", lambda: [
         {"index": "0", "vendor": "V", "product": "P", "serial": "SN0042"},
         {"index": "1", "vendor": "V", "product": "P", "serial": "SN0043"},
@@ -187,16 +190,19 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         store = radio.app.store
         if store is not None:
             store._next_text_prune = float("inf")
-        status, view = radio.call(
-            "POST", "/api/manage/radio/policy/private", {"text_days": 1, "audio": True}
-        )
+        url = "/api/manage/radio/policy/private"
+        status, err = radio.call("POST", url, {"text_days": 1, "audio": True})
+        assert status == 409 and (err["code"], err["act"]) == ("unconfirmed", "keep_more")
+        assert "policy" not in (radio.app.settings.get("radio") or {})  # nothing until confirmed
+        assert radio.call("POST", "/api/manage/radio/confirmations/private/keep_more")[0] == 200
+        status, view = radio.call("POST", url, {"text_days": 1, "audio": True})
         assert status == 200 and view["policies"]["private"]["text_days"] == 1
         # A shorter time applies soon: pruned already, or due at once (never, before).
         assert store is None or store._next_text_prune != float("inf")
         assert view["policies"]["private"]["changed"] == ["audio", "text_days"]
         assert view["policies"]["private"]["default"]["text_days"] == 0
         assert POLICIES["private"].audio and POLICIES["private"].needs_ack
-        assert radio.app.settings.get("radio")["policy"]["private"] == {
+        assert radio.app.settings.get("radio")["policy"]["private"] == {  # chosen and confirmed
             "text_days": 1,
             "audio": True,
         }
@@ -235,11 +241,9 @@ def test_dongles_on_usb_and_fm_names_from_rds(radio: Running, monkeypatch) -> No
     assert radio.app.radio.adopt_rds_names() == []  # a name of its own now: left alone
 
 
-def test_digital_services_ask_first_and_unknown_receivers_are_refused(radio: Running) -> None:
+def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: Running) -> None:
     digital = {"device": "x", "mhz": 390.2, "language": "en"}
-    status, err = radio.call("POST", "/api/manage/radio/tune", digital)
-    assert status == 400 and err["code"] == "acknowledge" and "no digital decoder" in err["error"]
-    status, st = radio.call("POST", "/api/manage/radio/tune", {**digital, "acknowledge": True})
+    status, st = radio.call("POST", "/api/manage/radio/tune", digital)  # noise: nothing decoded
     assert status == 200 and st["privacy"] == "digital"
     assert radio.call("POST", "/api/manage/radio/scan", {"device": "nope", "band": "fm"})[0] == 400
     assert radio.call("POST", "/api/manage/radio/region", {"region": "mars"})[0] == 400
@@ -287,6 +291,53 @@ def test_listing_dongles_opens_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess, "run", run)
     assert [d["serial"] for d in sdr.list_dongles()] == ["WS000001"]
     assert seen[0][1:] == ["-d", "no-such-dongle"]  # matches no serial, so nothing is opened
+
+
+def test_one_rtl_test_at_a_time_and_one_listing_for_those_asking_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    import threading
+    import time
+
+    from wavescribe.sources import sdr
+
+    out = "Found 1 device(s):\n  0:  RTLSDRBlog, Blog V4, SN: WS000001\n\nNo matching devices.\n"
+    running, most, runs = [0], [0], []
+
+    def run(args: list[str], **kw: object) -> subprocess.CompletedProcess:
+        running[0] += 1
+        most[0] = max(most[0], running[0])
+        runs.append(args)
+        time.sleep(0.05)
+        running[0] -= 1
+        return subprocess.CompletedProcess(args, 1, "", out)
+
+    monkeypatch.setattr(sdr.shutil, "which", lambda c: f"/usr/bin/{c}")
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(sdr, "_listed", None)
+
+    def together(call: object, n: int = 6) -> list[object]:
+        start, got = threading.Barrier(n), []
+
+        def one() -> None:
+            start.wait()
+            got.append(call())  # type: ignore[operator]
+
+        threads = [threading.Thread(target=one) for _ in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return got
+
+    # The page's screens asking at once: one rtl_test, the same listing for all.
+    got = together(sdr.recent_dongles)
+    assert len(runs) == 1 and got[0][0]["serial"] == "WS000001"  # type: ignore[index]
+    assert all(g == got[0] for g in got)
+    # Asked straight (the CLI, a serial that reads as an index): never two at once.
+    together(sdr.list_dongles, 4)
+    assert len(runs) == 5 and most[0] == 1
 
 
 def test_a_change_of_region_alone_never_loosens_a_stations_class(radio: Running) -> None:

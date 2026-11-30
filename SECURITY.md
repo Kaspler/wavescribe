@@ -37,6 +37,12 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   and put TLS and authentication on the proxy: Wavescribe has none of its own beyond the feed
   tokens. Requests that carry `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated
   as another machine's even without the option.
+- **Another place for a model.** Every model runs on this machine unless the person chooses
+  another place for the assistant (docs/MODELS.md, "Run a job somewhere else"). A key for it is
+  kept in the macOS Keychain (or an owner-only file where there is none), for the host it was
+  entered for; it is never written to a settings file, a log or an API answer, and never sent
+  over plain `http://` to another computer. That place gets only the lines of kinds of radio
+  that may go online.
 - **Not the web.** ffmpeg and ffprobe open a stream URL with web protocols only, so a playlist
   can't point them at local files or sockets. Answers from the station and model catalogues,
   from another Wavescribe's feed and from pushes are size-limited and checked before use.

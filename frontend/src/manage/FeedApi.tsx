@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { day } from "../lib/time";
 import { ActButton, Button, ChoiceChips, ConfirmButton, Field, Input, LinkButton, Section, Table, act, toast } from "../components/ui";
-import { type Any, del, get, post, useLoad } from "./api";
+import { type Any, del, docUrl, get, post, useLoad } from "./api";
 
 export function FeedApi() {
   const { data: v, error, reload } = useLoad(async () => {
@@ -27,8 +27,10 @@ function Node({ node }: { node: Any }) {
   return (
     <Section id="api-node" title="This node"
              description={node.lan
-               ? `Listening on the network (--lan), port ${node.port}. ${node.tokens_required ? "Other machines need a feed token." : "No feed tokens yet, so anyone on the network can read the feed, as they can read the page."}`
-               : `Only this machine can connect; start with --lan to let other machines read the feed. Port ${node.port}.`}>
+               ? `Listening on the network (${node.mac_app ? "Let Devices on This Wi-Fi Read Along is on in the app's menu" : "--lan"}), port ${node.port}. ${node.tokens_required ? "Other machines need a feed token." : "No feed tokens yet, so anyone on the network can read the feed, as they can read the page."}`
+               : node.mac_app
+                 ? `Only this Mac can connect; Let Devices on This Wi-Fi Read Along, in the app's menu, lets other machines read the feed. Port ${node.port}.`
+                 : `Only this machine can connect; start with --lan to let other machines read the feed. Port ${node.port}.`}>
       <div className="m-form">
         <Field id="n-name" label="Name" hint="Shown on a central server and in every event. “wavescribe” until you name it.">
           <Input id="n-name" value={name} placeholder={node.name} onChange={(e) => setName(e.target.value)} />
@@ -49,9 +51,9 @@ function Tokens({ tokens, reload }: { tokens: Any[]; reload: () => Promise<void>
   const [scopes, setScopes] = useState<string[]>(["read"]);
   const [made, setMade] = useState<{ token: string; note?: string } | null>(null);
   return (
-    <Section id="api-tokens" title="Feed tokens"
+    <Section id="api-tokens" title="Access codes (feed tokens)"
              description="Once the first token exists, other machines need one, sent as Authorization: Bearer <token>. A browser's EventSource, which can't send it, gets a one-time ticket from POST /feed/v1/ticket and uses ?ticket=. Only a hash is kept, so a token is shown once.">
-      <Table caption="Feed tokens" empty="No tokens."
+      <Table caption="Access codes" empty="No access codes yet."
              cols={[{ label: "Label" }, { label: "Scopes" }, { label: "Made" }, { label: "", width: "1%" }]}>
         {tokens.map((t) => (
           <tr key={t.id}>
@@ -90,7 +92,8 @@ function Tokens({ tokens, reload }: { tokens: Any[]; reload: () => Promise<void>
 function Feed({ base }: { base: string }) {
   const ex = (t: string) => <pre className="m-code">{t}</pre>;
   return (
-    <Section id="api-feed" title="Read the feed" description="Text and metadata only. docs/FEED.md describes every field; pushes to webhooks are set up above.">
+    <Section id="api-feed" title="Read the feed"
+             description={<>Text and metadata only. The <a className="rd-link" href={docUrl("FEED.md#event-format-version-1")}>feed guide</a> describes every field; pushes to webhooks are set up above.</>}>
       <p className="m-line">Live events, as Server-Sent Events; resume with Last-Event-ID:</p>
       {ex(`curl -N ${base}/feed/v1/events`)}
       <p className="m-line">What was said in the last hour, as CSV or NDJSON:</p>
@@ -113,7 +116,7 @@ function Central() {
              description="Either way the central server stores, searches and alerts on the text with its own rules and languages; no audio crosses.">
       <dl className="m-defs">
         <dt>Pull</dt>
-        <dd>On the central Wavescribe, open Find → On the internet → Other ways to add → From another Wavescribe, and give this node's URL and a read token.</dd>
+        <dd>On the central Wavescribe, open Internet → Other ways → Another Wavescribe → Connect, and give this node's URL and a read token.</dd>
         <dt>Push, from behind NAT</dt>
         <dd>
           Make a push token on the central server. Then on each place add a connection to <code>http://central:8765/feed/v1/ingest</code> that

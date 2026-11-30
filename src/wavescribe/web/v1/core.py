@@ -1,0 +1,319 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``/api/v1``: the API itself, how Wavescribe stands, and its stations."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from wavescribe import __version__
+from wavescribe.app import ChangeError
+from wavescribe.web import api
+from wavescribe.web.v1.table import (
+    ID,
+    PREFIX,
+    STARTS,
+    Call,
+    Refused,
+    arr,
+    b,
+    i,
+    n,
+    no_station,
+    nullable,
+    obj,
+    route,
+    s,
+)
+
+# -- the API ----------------------------------------------------------------------------------
+
+TOKEN = obj(
+    ["id", "label", "scopes"],
+    id=s("the token's id, as the token list shows it (`token list` on the command line)"),
+    label=s(),
+    scopes=arr(s(enum=["read", "push", "control", "admin"])),
+    created=i("when it was made, in seconds since 1970"),
+    all_kept=b("on this machine it reads everything kept, radio that stays here included"),
+    remote=b("a control or admin token that may also be used from other machines"),
+)
+
+
+@route("GET", "/", name="api_index", scope="read", tag="api",
+       summary="The API's version, and the token this request came with",
+       response=obj(["api", "version", "token", "here"], api=s(const="v1"), version=s(),
+                    token=TOKEN, here=b("the request came from this machine, not through a proxy"),
+                    grants=arr(s(enum=["read", "push", "control", "admin"]),
+                               description="what the token's scopes let it do"),
+                    openapi=s("where the API description is")),
+       example={"api": "v1", "version": "0.1.0a1", "here": True, "openapi": "/api/v1/openapi.json",
+                "token": {"id": "3f9c0a1b", "label": "agent", "scopes": ["control"],
+                          "created": 1764400000}})  # fmt: skip
+def _index(call: Call) -> Any:
+    from wavescribe.app import token_grants
+
+    token = {k: v for k, v in (call.token or {}).items() if k in TOKEN["properties"]}
+    return {"api": "v1", "version": __version__, "token": token, "here": call.here,
+            "grants": sorted(token_grants(call.token or {})),
+            "openapi": f"{PREFIX}/openapi.json"}  # fmt: skip
+
+
+# -- how it stands ----------------------------------------------------------------------------
+
+
+@route("GET", "/status", name="get_status", core=True, scope="read", tag="status",
+       summary="How listening stands: running or not, how many stations, a problem if any",
+       response=obj(["version", "state", "paused", "ready", "stations", "listening"],
+                    version=s(), started=s("when this run started (ISO 8601)"),
+                    state=s("as the page's header says it",
+                            enum=["listening", "paused", "loading", "problem"]),
+                    problem=nullable(s("what is wrong, when state is problem")),
+                    paused=b(), ready=b("the models are loaded"),
+                    stations=i("how many stations there are"),
+                    listening=i("how many of them run now")),
+       example={"version": "0.1.0a1", "started": "2026-11-29T08:00:00+00:00",
+                "state": "listening", "problem": None, "paused": False, "ready": True,
+                "stations": 3, "listening": 2})  # fmt: skip
+def _status(call: Call) -> Any:
+    """For a token that reads only what may leave this machine, the stations it can't see aren't
+    counted, as for the feed."""
+    hello = call.hub.hello(None if call.may("control") else call.exports(),
+                           call.h.server.server_address)  # fmt: skip
+    keys = ("version", "started", "state", "problem", "paused", "ready", "stations", "listening")
+    return {k: hello.get(k) for k in keys}
+
+
+@route("GET", "/health", name="get_health", core=True, scope="control", tag="status",
+       covers=("GET /status",),
+       summary="The machine's health, as the page's Health shows it: memory, power, the store, "
+       "outputs and models",
+       example={"uptime_s": 3600, "state": "listening", "problem": None})  # fmt: skip
+def _health(call: Call) -> Any:
+    return api._status(call.app, {}, {}, None)
+
+
+# -- stations ---------------------------------------------------------------------------------
+
+# Fields of a station the page sets and the API takes, as stations.toml names them
+# (config/stations.example.toml). Others (a radio station's receiver and frequency) pass to the
+# same checks.
+STATION_FIELDS: dict[str, dict[str, Any]] = {
+    "id": {**ID, "description": "made from the name when not given"},
+    "name": s(maxLength=80),
+    "language": s("BCP-47, or auto"),
+    "translate_to": nullable(arr(s(), description="BCP-47 tags; null follows the home's")),
+    "alert_languages": arr(s()),
+    "stream": s("an internet stream's URL"),
+    "transcribe": b("write down what is said (false: listen only)"),
+    "translate": b(),
+    "asr_model": nullable(s()),
+    "mt_model": nullable(s()),
+    "disabled": b("switched off: not started, kept in the list"),
+    "priority": i(),
+    "device": s("a radio station's receiver, by id, or any (whichever hears it)"),
+    "mhz": arr(n(), description="a radio station's frequency in MHz (NFM or AM)"),
+    "fm_mhz": arr(n(), description="a broadcast FM station's frequency in MHz"),
+    "mode": s("nfm or am, for mhz"),
+    "watch": {
+        "type": ["string", "array"],
+        "items": {"type": "number"},
+        "description": "a band watch: a band's id, or [lo_mhz, hi_mhz]",
+    },
+    "accept_invalid_certificate": b(
+        "an internet stream: open it even when its HTTPS certificate can't be checked "
+        "(expired, another name, self-signed), so anyone on the way could change what it sends; "
+        "true needs an admin token, false (taking it back) a control token"
+    ),
+}
+STATION = obj(
+    ["id", "name", "running", "kind"],
+    id=ID, name=s(), language=s(), translate_to=arr(s()),
+    kind=s(enum=["stream", "sdr", "remote"]),
+    running=b(), disabled=b(), available=b(), reason=nullable(s("why it can't run, or runs less")),
+    privacy=nullable(s("its kind of radio (broadcast, amateur, utility, private, digital)")),
+    transcribe=b(), translate=b(), asr_model=nullable(s()), mt_model=nullable(s()),
+    waiting_why=nullable(s("why a radio station kept on doesn't run now")),
+)  # fmt: skip
+STATION_EXAMPLE = {"id": "news", "name": "News", "language": "fr", "translate_to": ["en"],
+                   "kind": "stream", "running": True, "disabled": False, "available": True,
+                   "reason": None, "privacy": "broadcast", "transcribe": True, "translate": True,
+                   "asr_model": "parakeet-tdt-0.6b-v3", "mt_model": "qwen3.5-9b",
+                   "waiting_why": None}  # fmt: skip
+# What a token that reads only what may leave doesn't get of a station: where its audio comes
+# from (a stream's address can carry a key) and another Wavescribe's access code.
+STAYS_HERE = ("stream", "stream_hls", "remote", "remote_station", "remote_token")
+
+
+def _stations(call: Call) -> list[dict[str, Any]]:
+    """The page's station rows. A control or admin token gets them all; a read token, the ones
+    whose radio may leave this machine and without where their audio comes from, unless it
+    reads all that is kept and is used on this machine."""
+    rows = call.app.stations_view()
+    leaving = None if call.may("control") else call.exports()
+    if leaving is None:
+        return rows
+    return [{k: v for k, v in r.items() if k not in STAYS_HERE} for r in rows
+            if r["id"] in leaving.stations]  # fmt: skip
+
+
+@route("GET", "/stations", name="list_stations", core=True, scope="read", tag="stations",
+       covers=("GET /stations",), summary="The stations, each as the page lists it",
+       response=obj(["stations"], stations=arr(STATION)),
+       example={"stations": [STATION_EXAMPLE]})  # fmt: skip
+def _list(call: Call) -> Any:
+    return {"stations": _stations(call)}
+
+
+@route("GET", "/stations/{id}", name="get_station", core=True, scope="read", tag="stations",
+       summary="One station, as the page lists it", response=STATION, example=STATION_EXAMPLE,
+       refusals=("not_found",))  # fmt: skip
+def _get(call: Call) -> Any:
+    found = next((r for r in _stations(call) if r["id"] == call.path["id"]), None)
+    if found is None:
+        raise no_station(call.path["id"])
+    return found
+
+
+def _set_up(call: Call) -> None:
+    """An id no station has: 404 ``not_found``, as on the other station routes (the app says it
+    as a setting's error). Set up is as ``App.stop_station`` counts it: one whose page entry
+    broke too, and one still running."""
+    app, sid = call.app, call.path["id"]
+    known = {st.id for st in app.config.stations}
+    known |= {st.get("id") for st in app.settings.get("station") or []}
+    if sid not in known and sid not in app.running():
+        raise no_station(sid)
+
+
+def _acknowledged(call: Call) -> dict[str, Any]:
+    """The body as the station takes it: ``acknowledge`` left out (nothing here confirms a kind
+    of radio as a side effect; ``POST /radio/confirmations/{kind}/listen`` or
+    ``/stations/{id}/confirm`` does, an admin token's own call), and opening a stream whose
+    certificate can't be checked asks an admin token (taking that back asks nothing more)."""
+    if call.body and call.body.get("accept_invalid_certificate") is True:
+        call.needs("admin", "accept_invalid_certificate")
+    return {k: v for k, v in (call.body or {}).items() if k != "acknowledge"}
+
+
+def _waits(call: Call, run: Any) -> Any:
+    """A station of a kind not confirmed for listening is refused (409 ``acknowledge``), naming
+    the call that confirms it."""
+    from wavescribe.web.v1.radio import _confirming
+
+    return _confirming(call, run)
+
+
+@route("POST", "/stations", name="add_station", core=True, scope="control", tag="stations",
+       covers=("POST /stations",), status=200,
+       summary="Add a station: an internet stream, or radio on a receiver",
+       body=obj(["name"], **STATION_FIELDS,
+                start=b("start it now"),
+                retune=b("yes to moving its receiver, when the answer asked (code retune)")),
+       response=STATION, example=STATION_EXAMPLE,
+       refusals=("acknowledge", "retune", "out_of_reach", "scope", *STARTS))  # fmt: skip
+def _add(call: Call) -> Any:
+    """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
+    call that confirms it)."""
+    body = _acknowledged(call)
+    return _waits(call, lambda: api._add_station(call.app, {}, {}, body))
+
+
+@route("POST", "/stations/{id}", name="update_station", scope="control", tag="stations",
+       covers=("POST /stations/{id}",), summary="Change a station: what is given changes",
+       body=obj((), **{k: v for k, v in STATION_FIELDS.items() if k != "id"}),
+       response=STATION, example=STATION_EXAMPLE,
+       refusals=("not_found", "acknowledge", "scope"))  # fmt: skip
+def _update(call: Call) -> Any:
+    """Switching on a station that is off until its kind of radio is confirmed is refused (code
+    ``acknowledge``): confirm it (``POST /stations/{id}/confirm``, or the kind's
+    ``/radio/confirmations/{kind}/listen``)."""
+    body = _acknowledged(call)
+    return _waits(call, lambda: api._update_station(call.app, call.path, {}, body))
+
+
+@route("POST", "/stations/{id}/confirm", name="confirm_station", scope="admin", tag="stations",
+       covers=(), summary="Confirm that the person may listen to this station's kind of radio "
+       "where they are (for the kind, as /radio/confirmations does)",
+       body=obj((), switch_on=b("also switch it on, when it was off until confirmed")),
+       response=STATION, example=STATION_EXAMPLE, refusals=("not_found", *STARTS))  # fmt: skip
+def _confirm(call: Call) -> Any:
+    """The person's responsibility, as the sentence says ("I may listen to … where I am, and I
+    take responsibility for doing so.", radio/confirmations.py), kept for the station's kind with
+    the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md).
+    Digital radio is never decoded, confirmed or not."""
+    from wavescribe.radio import confirmations
+    from wavescribe.web.v1.radio import by_token
+
+    call.acts.append("confirm")
+    sid = call.path["id"]
+    station = next((s for s in call.app.config.stations if s.id == sid), None)
+    if station is None:
+        raise no_station(sid)
+    if confirmations.asks(station.privacy, "listen"):
+        call.app.radio.confirm(station.privacy, "listen", by_token(call))
+    changes: dict[str, Any] = {}
+    if (call.body or {}).get("switch_on"):
+        changes["disabled"] = False
+    return call.app.update_station(sid, changes)
+
+
+@route("DELETE", "/stations/{id}", name="delete_station", scope="control", tag="stations",
+       covers=("DELETE /stations/{id}",),
+       summary="Delete a station; what it wrote stays, until How long it's kept removes it",
+       response=obj(["ok"], ok=b()), example={"ok": True}, refusals=("not_found",))  # fmt: skip
+def _delete(call: Call) -> Any:
+    """A station from stations.toml can't be deleted here: switch it off (``disabled: true``),
+    or edit that file."""
+    return api._delete_station(call.app, call.path, {}, None)
+
+
+@route("POST", "/stations/{id}/start", name="start_station", core=True, scope="control",
+       tag="stations",
+       covers=("POST /stations/{id}/{action}",), summary="Start a station",
+       body=obj((), listen_only=b("for this run only: play it, write nothing down"),
+                retune=b("yes to moving its receiver, when the answer asked (code retune)")),
+       response=obj(["ok"], ok=b()), example={"ok": True},
+       refusals=("not_found", "unconfirmed", "switched_off", "retune", *STARTS))  # fmt: skip
+def _start(call: Call) -> Any:
+    """A station whose kind of radio isn't confirmed is refused with code ``unconfirmed`` and
+    ``confirm``, the route that confirms it."""
+    _set_up(call)
+    try:
+        return api._start_stop(call.app, {**call.path, "action": "start"}, {}, call.body or {})
+    except ChangeError as e:
+        if e.code != "unconfirmed":
+            raise
+        raise Refused(
+            409, "unconfirmed", str(e), confirm=f"POST {PREFIX}/stations/{call.path['id']}/confirm"
+        ) from None
+
+
+@route("POST", "/stations/{id}/stop", name="stop_station", core=True, scope="control",
+       tag="stations",
+       covers=("POST /stations/{id}/{action}",), summary="Stop a station",
+       response=obj(["ok"], ok=b()), example={"ok": True}, refusals=("not_found",))  # fmt: skip
+def _stop(call: Call) -> Any:
+    _set_up(call)
+    return api._start_stop(call.app, {**call.path, "action": "stop"}, {}, None)
+
+
+PAUSE = obj(
+    ["paused", "since", "resumes"],
+    paused=b(),
+    since=nullable({"type": "number", "description": "when it was paused (seconds since 1970)"}),
+    resumes=arr(s(), description="the stations resume starts again"),
+)
+
+
+@route("POST", "/pause", name="pause", core=True, scope="control", tag="stations",
+       summary="Pause listening: every station stops until resume; nothing is forgotten",
+       response=PAUSE,
+       example={"paused": True, "since": 1764400000.0, "resumes": ["news"]})  # fmt: skip
+def _pause(call: Call) -> Any:
+    return call.app.pause()
+
+
+@route("POST", "/resume", name="resume", core=True, scope="control", tag="stations",
+       summary="Resume listening after a pause", response=PAUSE,
+       example={"paused": False, "since": None, "resumes": []}, refusals=STARTS)  # fmt: skip
+def _resume(call: Call) -> Any:
+    return call.app.resume()

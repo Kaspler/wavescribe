@@ -1,9 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Which program holds a dongle, from a synthetic USB registry listing shaped like
 ``ioreg -r -c IOUSBHostDevice -l -w 0`` on macOS 27 (made-up serials and pids). Nothing here
-runs ioreg, ps or an rtl tool."""
+runs ioreg, ps or an rtl tool (one test starts ``sleep`` to stand for one of ours)."""
 
-from wavescribe.radio.holders import IOREG, Holder, held_elsewhere, parse_holders
+import subprocess
+
+from wavescribe.radio.holders import (
+    IOREG,
+    Holder,
+    held_elsewhere,
+    on_usb,
+    own,
+    parse_holders,
+    plainly,
+)
 
 OWN_PID = 1000
 
@@ -114,3 +124,104 @@ def test_another_wavescribe_command_is_told_from_serve() -> None:
 
 def test_nothing_is_said_when_the_registry_cant_be_read() -> None:
     assert held_elsewhere(lambda _args: None, own_pid=OWN_PID) == {}
+
+
+def test_on_usb_lists_every_dongle_there_and_what_else_holds_it() -> None:
+    there = on_usb(fake_run([]), own_pid=OWN_PID)
+    assert there is not None and sorted(there) == ["00001234", "00002345", "00003456", "00004567",
+                                                   "K1"]  # fmt: skip
+    assert there["K1"] is None  # not known as a dongle: there, its holder unknown
+    assert there["00001234"] is None  # our own rtl tool
+    assert there["00004567"] is None  # enumerated by a browser: held by nothing
+    assert there["00002345"]["program"] == "sdrpp"
+    assert on_usb(lambda _args: "", own_pid=OWN_PID) == {}  # read: no dongle on USB
+    assert on_usb(lambda _args: None, own_pid=OWN_PID) is None  # can't be told
+
+
+def listing_of(*devices: list[str]):
+    text = "\n".join(line for d in devices for line in d)
+    return lambda args: text if list(args) == IOREG else PS.get(args[-1], "") + "\n"
+
+
+def test_a_receiver_is_taken_for_gone_or_held_only_when_the_registry_says_it_plainly() -> None:
+    """Many dongles leave the factory with one serial (00000001), and some sell under ids of
+    their own: whatever the registry can't tell apart means "try it", never "it's gone"."""
+    held = "pid 3001, sdrpp"
+    # Two dongles share the factory serial, and another program has one of them.
+    both = on_usb(listing_of(device("RTL2838UHIDIR", "00000001", owner=held),
+                             device("RTL2838UHIDIR", "00000001", location="00120000")),
+                  own_pid=OWN_PID)  # fmt: skip
+    assert both == {"00000001": None} and plainly("00000001", both) is None
+    # One of them pulled: the other is still there, so the receiver is tried, not unplugged.
+    one = on_usb(listing_of(device("RTL2838UHIDIR", "00000001")), own_pid=OWN_PID)
+    assert plainly("00000001", one) is None
+    # Held only when each dongle with that serial is.
+    held_both = on_usb(listing_of(device("RTL2838UHIDIR", "00000001", owner=held),
+                                  device("RTL2838UHIDIR", "00000001", owner=held,
+                                         location="00120000")),
+                       own_pid=OWN_PID)  # fmt: skip
+    assert plainly("00000001", held_both) == "busy"
+    # A clone with ids of its own and no RTL in its name is there, not unplugged.
+    clone = on_usb(listing_of(device("Cinergy T Stick Black", "00009876", vendor=3277,
+                                     product=160)), own_pid=OWN_PID)  # fmt: skip
+    assert plainly("00009876", clone) is None
+    # Plainly gone: its serial is on no USB device.
+    assert plainly("00005678", one) == "unplugged"
+    # The rtl tools take the start or the end of a serial for it: a receiver written so is
+    # tried while a dongle's serial starts or ends with it, held or not.
+    named = on_usb(listing_of(device("Blog V4", "WX0042", owner=held)), own_pid=OWN_PID)
+    assert plainly("WX00", named) is None and plainly("X0042", named) is None
+    assert plainly("WX0042", named) == "busy" and plainly("QX00", named) == "unplugged"
+    # A receiver written as a bare index (0, 1, 12) is opened wherever that index is, whatever
+    # its serial: the registry, which knows serials, can't say.
+    for index in ("0", "1", "12"):
+        assert plainly(index, one) is None
+    assert plainly("00000001", {}) == "unplugged"  # padded: a serial, judged as one
+    # Not read (not macOS, ioreg missing or failing): tried.
+    assert plainly("00000001", None) is None
+    # A dongle with no serial string is listed under "", which no receiver can be written as.
+    blank = on_usb(listing_of(device("RTL2838UHIDIR", "")), own_pid=OWN_PID)
+    assert blank == {"": None}
+
+
+def test_our_own_rtl_tools_are_told_by_pid_where_ps_cant_run() -> None:
+    """A sandboxed Wavescribe may not run ``ps`` (it is setuid). The rtl tools it started are
+    still its own, told by their pid; a holder it didn't start is still another program."""
+    proc = own(subprocess.Popen(["sleep", "30"]))
+    listing = "\n".join([
+        *device("Blog V4L", "SIMAB001"), *interface(0),
+        *client("rtl_sdr", proc.pid, "AppleUSBHostInterfaceUserClient", depth=2),
+        *device("RTL2838UHIDIR", "SIMAB002", owner="pid 3001, sdrpp", location="00120000"),
+    ])  # fmt: skip
+
+    def sandboxed(args):
+        assert list(args) == IOREG or args[0] == "ps"
+        return listing if list(args) == IOREG else None  # "Operation not permitted"
+
+    try:
+        held = held_elsewhere(sandboxed, own_pid=OWN_PID)
+        assert set(held) == {"SIMAB002"} and held["SIMAB002"]["program"] == "sdrpp"
+    finally:
+        proc.kill()
+        proc.wait()
+    # Reaped, its pid may be anyone's by now: no longer taken for ours.
+    assert set(held_elsewhere(sandboxed, own_pid=OWN_PID)) == {"SIMAB001", "SIMAB002"}
+
+
+def test_the_same_reading_says_how_many_dongles_macos_sees() -> None:
+    """Held or not, set up as a receiver or not: every RTL-SDR dongle on USB, told by its USB ids
+    or, for one sold under ids of its own, by its name; any other USB device isn't counted."""
+    key = device("Security Key", "K1", vendor=4176, product=1031, location="00150000")
+    by_ids = device("Blog V4L", "00001234")  # its name says nothing: the ids do
+    by_name = device("RTL2832U stick", "00005678", vendor=4660, product=22136,
+                     location="00120000")  # fmt: skip
+    seen = lambda *devices: held_elsewhere(listing_of(*devices), own_pid=OWN_PID).seen  # noqa: E731
+    assert seen(key) == 0
+    assert seen(by_ids, key) == 1
+    assert seen(by_ids, by_name, key) == 2
+    assert seen(device("RTL-SDR", "00006789", vendor=4660, product=22136)) == 1
+    # The full listing: four dongles, two of them held, one listed again under its hub.
+    held = held_elsewhere(fake_run([]), own_pid=OWN_PID)
+    assert held.seen == 4 and set(held) == {"00002345", "00003456"}
+    # Can't be read (not macOS, ioreg missing or failing): unknown, not none.
+    assert held_elsewhere(lambda _args: None, own_pid=OWN_PID).seen is None

@@ -23,8 +23,11 @@ export interface View {
   digest_code: string | null;
   error: string | null;
   error_code: string | null;
-  /** The language a schedule without one is written in. */
-  language: string;
+  /** The language a schedule without one is written in: the notifications', else the home's;
+   * empty or null when neither is set. */
+  language: string | null;
+  /** The saved schedule has no language and there is none to fall back on: it doesn't run. */
+  needs_language?: boolean;
   /** The languages a voice reads aloud. */
   voices: string[];
   every_minutes_choices: number[];
@@ -95,8 +98,15 @@ export function whereOf(data: unknown): Where {
   return "form";
 }
 
+/** Whether the form must name a language before it is saved: it has none, and there is no
+ * notifications' or home language to fall back on. A language is never picked for the person. */
+export function languageNeeded(v: Pick<View, "language">, f: Pick<Form, "language">): boolean {
+  return !f.language && !v.language;
+}
+
 /** Whether a voice reads `language` aloud (its primary language will do: "en" reads "en-GB"). */
-export function hasVoice(voices: string[], language: string): boolean {
+export function hasVoice(voices: string[], language: string | null): boolean {
+  if (!language) return false;
   const primary = (t: string) => t.split("-")[0].toLowerCase();
   return voices.some((v) => v === language || primary(v) === primary(language));
 }

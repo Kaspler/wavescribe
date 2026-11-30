@@ -20,6 +20,8 @@ class Utterance:
     t_end: float  # when the last kept sample arrived
     ready_at: float  # when the segmenter emitted it (t_end + the end-of-speech wait)
     freq_hz: int | None = None  # a watch's: the frequency it was caught on
+    # Wide FM: how hissy its audio is (radio/weak.py), measured once it passed the gate
+    hiss_db: float | None = None
 
     @property
     def duration(self) -> float:

@@ -15,7 +15,7 @@ from tests.test_rules import pack
 from tests.test_segmenter import EnergyVad, silence, tone
 from wavescribe.alerts import Alerter, parse_alerts
 from wavescribe.asr import Transcript
-from wavescribe.asr.recheck import FLAG, Rechecker
+from wavescribe.asr.recheck import FLAG, Rechecker, wanted
 from wavescribe.audio import SAMPLE_RATE
 from wavescribe.pipeline import Pipeline, Plan, Result, fan_out, plan_available
 from wavescribe.registry import ModelEntry, ModelRegistry
@@ -132,6 +132,7 @@ class Run:
         alerts: bool = False,
         with_store: bool = False,
         translate_to: tuple[str, ...] = ("en",),
+        recheck: bool = True,
     ) -> None:
         self.calls = Calls()
         self.transcripts: list[tuple[str, tuple[str, ...], bool]] = []
@@ -139,7 +140,7 @@ class Run:
         self.results: list[Result] = []
         reg = registry(tmp_path, whisper=installed)
         st = station("a", translate_to=translate_to)
-        plan, _ = plan_available(reg, [st], translate=False)
+        plan, _ = plan_available(reg, [st], translate=False, recheck=recheck)
         if rechecker is not None:
             rechecker._registry = reg
             plan.recheck = rechecker
@@ -195,7 +196,7 @@ class Run:
 
 
 class _NoActions:
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
+    def notify(self, title: str, body: str, *, sound: str | None = None, notice=None) -> None:
         pass
 
     def speak(self, voice: str, text: str) -> None:
@@ -222,7 +223,8 @@ def test_a_line_whisper_hears_in_the_stations_language_is_replaced(tmp_path: Pat
     assert "whisper:2:pt-PT" in run.calls.log and "recheck_ms" in final.timings
     # The line in the station's language needed no second opinion.
     assert run.final(3).flags == () and "lid:3" not in run.calls.log
-    assert run.status["rechecks"] == {"waiting": 0, "replaced": 1, "kept": 0, "skipped": 0}
+    assert run.status["rechecks"] == {"on": True, "waiting": 0, "replaced": 1, "kept": 0,
+                                      "skipped": 0}  # fmt: skip
 
 
 def test_a_line_whisper_hears_in_another_language_is_kept_as_it_was(tmp_path: Path) -> None:
@@ -277,6 +279,27 @@ def test_without_whisper_nothing_changes_but_one_line_at_start(tmp_path: Path, c
     assert run.loaded == [FIRST.id]
     [line] = [r.getMessage() for r in caplog.records if r.name == "wavescribe.asr.recheck"]
     assert "whisper-fake" in line and "models fetch whisper-fake" in line
+
+
+def test_switched_off_no_line_is_rechecked_and_whisper_never_loads(tmp_path: Path, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="wavescribe.asr.recheck")
+    run = Run(tmp_path, recheck=False)
+    assert run.final(2).flags == ("lang:en",) and run.rechecked == []  # stays flagged, dimmed
+    assert run.transcripts[0] == (HEARD[2], ("lang:en",), False)  # nothing waits for Whisper
+    assert run.loaded == [FIRST.id]  # installed, but not loaded for it
+    assert run.status["rechecks"]["on"] is False
+    [line] = [r.getMessage() for r in caplog.records if r.name == "wavescribe.asr.recheck"]
+    assert "switched off" in line
+    # The page's setting: on unless it says recheck = false.
+    assert wanted({}) and wanted({"asr": {}}) and wanted({"asr": {"recheck": True}})
+    assert not wanted({"asr": {"recheck": False}}) and wanted({"asr": "junk"})
+    # Switched back on, the same Whisper is the one that would do it.
+    rechecker = Rechecker(registry(tmp_path / "again"))
+    rechecker.on = False
+    assert rechecker.model_for(station("a"), FIRST) is None
+    assert rechecker.whisper_for(station("a"), FIRST) is not None
+    rechecker.on = True
+    assert rechecker.model_for(station("a"), FIRST) is not None
 
 
 def test_whisper_loads_with_the_station_before_its_audio(tmp_path: Path) -> None:

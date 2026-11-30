@@ -14,15 +14,21 @@
 
 Nothing here demodulates or opens anything: each rung is a function over what the detector,
 the demodulators and the models already measured.
+
+``view`` puts the rungs in words for the page, which words nothing itself: a status ("Seen; not
+heard yet", "Heard; still learning what it is", then Confirmed, Looks like or Unknown, so far)
+and the four rungs, each saying what its evidence allows or why it waits. Only a name the
+station sends confirms; the person's own name never does.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-from wavescribe.radio import bandplan
+from wavescribe.radio import bandplan, kinds
 
 # Rung 2. Widths are measured 10 dB under the signal's peak.
 WIDE_HZ = 40_000  # wider than this is a wide signal (as the open-range detector notes them)
@@ -140,18 +146,22 @@ def _runs(on: np.ndarray) -> np.ndarray:
 # Rung 3.
 
 
-def may_probe(privacy: str, confirmed: bool) -> str | None:
-    """What a probe may take from a signal of class ``privacy`` that nobody kept: "words"
-    (speech recognised, shown, never stored), "voice" (only whether someone speaks: the voice
-    detector, no recognition), or None (not demodulated at all). Broadcast and amateur radio
-    give words; utility radio words once the user has confirmed it; private radio only voice,
-    once confirmed; digital radio nothing, since an analogue demodulator gives it nothing but
-    noise."""
+def may_probe(privacy: str, confirmed: bool | None = None) -> str | None:
+    """What a probe may take from a signal of class ``privacy`` that nobody kept: "voice"
+    (whether someone speaks or music plays, and on broadcast FM the name it sends), or None
+    (not demodulated at all). No probe recognises words or guesses a language, on any kind of
+    radio (radio/probe.py). A kind that asks first gives it once the person has confirmed they
+    may listen to it; digital radio nothing, since an analogue demodulator gives it nothing but
+    noise. ``confirmed``: None reads the kind's ``listen`` (radio/confirmations.py)."""
+    from wavescribe.radio import confirmations
+
     if privacy == "digital":
         return None
-    if bandplan.POLICIES[privacy].needs_ack and not confirmed:
+    if confirmed is None:
+        confirmed = confirmations.confirmed(privacy, "listen")
+    if confirmations.asks(privacy, "listen") and not confirmed:
         return None
-    return "voice" if privacy == "private" else "words"
+    return "voice"
 
 
 @dataclass(frozen=True)
@@ -190,3 +200,253 @@ def name(rds: object | None) -> str | None:
     """The name a station sends (``dsp.rds.RdsInfo.name``: read at least twice, or voted
     segment by segment), or None. Only this rung ends "looks like"."""
     return getattr(rds, "name", None) if rds is not None else None
+
+
+# The ladder in words (``view``).
+
+RUNGS = ("Where", "Shape", "Sound", "What it is")
+STATUS = {
+    "seen": "Seen; not heard yet",
+    "heard": "Heard; still learning what it is",
+    "confirmed": "Confirmed",
+    "looks_like": "Looks like",
+    "unknown": "Unknown, so far",
+}
+# Why a rung waits.
+LISTENING, NEEDS_RECEIVER, ASKS_FIRST, NOT_YET = (
+    "listening",
+    "needs_receiver",
+    "asks_first",
+    "not_yet",
+)
+# A receiver covers it but can't or may not listen to it for a moment (radio/probe.py): it is
+# busy with other work, the shape has no sound in it, or speech can't be told apart here.
+NEEDS_KEEPING = "needs_keeping"
+# A free receiver staying on it listens for a moment: now, soon, or it did and heard nothing.
+PROBING, NEXT, QUIET = "probing", "next", "quiet"
+WAITS = {
+    LISTENING: "Listening…",
+    PROBING: "Listening for a moment…",
+    NEXT: "A receiver here listens to it for a moment soon",
+    QUIET: "Nothing heard while a receiver listened for a moment; it listens again now and then",
+    NEEDS_RECEIVER: "Needs a receiver to stay here",
+    NEEDS_KEEPING: (
+        "The receiver here can't listen to it now: add it as a station to hear it, "
+        "or free a receiver"
+    ),
+    NOT_YET: "Not identified yet",
+}
+DIGITAL_SOUND = "Digital: Wavescribe gives no sound from it"
+BURSTS_SOUND = "Bursts too short for a voice"
+TRY_UNLISTED = ("Nothing is listed here in this region's band plan. Stay longer, or note its "
+                "frequency and look it up.")  # fmt: skip
+TRY_CARRIER = ("A steady line with nothing on it may be a link between two places, or a device "
+               "left on. Stay longer, or note its frequency and look it up.")  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Heard:
+    """What a receiver listening to it gave: a kept station running on it. ``speech`` and
+    ``music``: an utterance passed the speech/music gate, or the gate called one a song;
+    ``language``: the language set on the station (never ``auto``, never a recogniser's guess);
+    ``line``: its latest line, with a translation (``translated`` in ``into``)."""
+
+    speech: bool = False
+    music: bool = False
+    language: str | None = None
+    line: str | None = None
+    translated: str | None = None
+    into: str | None = None
+
+
+def shape_words(looks_like: str | None, *, steady: bool | None = None, bursts: int = 0,
+                swept_kind: str | None = None) -> str | None:  # fmt: skip
+    """Rung 2 in words: how it looks (``Shape.kind``, steady and how often it came on), or a
+    sweep's width alone (``swept_kind``: "wide" or "narrow") when nothing else measured it."""
+    if looks_like == "wide_fm":
+        return "Wide and steady, like a broadcast station" if steady else "Wide, now and then"
+    if looks_like == "flat_block":
+        return "Wide and flat on top, like a digital block"
+    if looks_like == "narrow_fm":
+        if steady:
+            return "Narrow and steady, no gaps"
+        return "Narrow, in short bursts" if bursts >= 2 else "Narrow, now and then"
+    if looks_like == "am":  # a strong line with a little either side: AM, or a quiet FM voice
+        return "Narrow, a strong carrier in the middle" + (", steady" if steady else
+                                                           ", now and then")  # fmt: skip
+    if looks_like == "carrier":
+        return "A single line, nothing either side of it"
+    if looks_like == "data_bursts":
+        return "Very short bursts, again and again"
+    if swept_kind is not None:
+        return ("Wide" if swept_kind == "wide" else "Narrow") + ", as one pass saw it"
+    return None
+
+
+def _rung(n: int, says: str | None, reason: str | None = None,
+          words: str | None = None) -> dict[str, Any]:  # fmt: skip
+    if says is not None:
+        return {"n": n, "name": RUNGS[n - 1], "says": says, "waits": None}
+    return {"n": n, "name": RUNGS[n - 1], "says": None,
+            "waits": {"reason": reason, "words": words or WAITS[reason or NOT_YET]}}  # fmt: skip
+
+
+def view(
+    *,
+    place: Place,
+    band_name: str | None,
+    looks_like: str | None,
+    steady: bool | None = None,
+    bursts: int = 0,
+    swept_kind: str | None = None,
+    covered: bool = False,
+    listen_confirmed: bool = True,
+    heard: Heard | None = None,
+    listening: bool = False,
+    talk_or_music: str | None = None,
+    pty_name: str | None = None,
+    probe: str | None = None,
+    keep_words: str | None = None,
+    quiet_words: str | None = None,
+    stay_teaches: str = "shape",
+    station_name: str | None = None,
+    your_name: str | None = None,
+    ignored: bool = False,
+) -> dict[str, Any]:
+    """The ladder of one find, in words: ``status`` (``id``, ``words``, ``try``), ``rungs``
+    (each ``n``, ``name`` and either ``says`` or ``waits``: ``reason`` and ``words``), ``rung``
+    (the highest that says something), ``short`` (the few words a label shows after the
+    frequency: ``_short``), ``name_from`` (``station``, ``you`` or None), ``swept`` and
+    ``ignored``.
+
+    ``covered``: a running receiver's window holds it now (its shape comes at the next look);
+    ``listening``: a kept station on it runs (its sound comes as it is heard); ``heard``: what
+    that station gave, or a probe; ``probe``: where a free receiver covers it and may listen to
+    it for a moment, ``PROBING``, ``NEXT`` or ``QUIET`` (None: it can't or may not, so adding
+    it is what lets it be heard, ``NEEDS_KEEPING``, said as ``keep_words`` say when given: why,
+    with the receiver's name, and the ways out; ``QUIET`` as ``quiet_words`` say when given:
+    too weak here, and what may help); ``stay_teaches``: what a free receiver
+    staying on it would add, "name" (broadcast FM: its sound, and its name if it sends one),
+    "sound" or "shape" (a probe can't or may not listen to it);
+    ``talk_or_music``: from the programme type it sends (RDS);
+    ``station_name``: the name it sends (RDS), ``your_name``: the one you gave it."""
+    cls = place.privacy
+    rungs = [_rung(1, place.name or "Not in this region's band plan")]
+    # 2: shape.
+    shaped = shape_words(looks_like, steady=steady, bursts=bursts, swept_kind=swept_kind)
+    rungs.append(_rung(2, shaped, LISTENING if covered else NEEDS_RECEIVER))
+    # 3: sound.
+    sound_said = _sound(cls, looks_like, heard, talk_or_music, pty_name)
+    if sound_said is not None:
+        rungs.append(_rung(3, sound_said))
+    elif not listen_confirmed:
+        said = f"Waits for your tick: listening to {kinds.name(cls)} asks first"
+        rungs.append(_rung(3, None, ASKS_FIRST, said))
+    else:
+        wait = (LISTENING if listening else (probe or NEEDS_KEEPING) if covered
+                else NEEDS_RECEIVER)  # fmt: skip
+        words = keep_words if wait == NEEDS_KEEPING else quiet_words if wait == QUIET else None
+        rungs.append(_rung(3, None, wait, words))
+    # 4: what it is.
+    status, tip, name_from, what = "seen", None, None, None
+    if station_name:
+        what, status, name_from = (f"{station_name}. It sends its own name, so this is certain",
+                                   "confirmed", "station")  # fmt: skip
+    elif your_name:
+        what, status, name_from = f"{your_name}, as you named it", "looks_like", "you"
+    elif sound_said is not None:
+        what, status, tip = _what(place, band_name, looks_like, heard, talk_or_music)
+    rungs.append(_rung(4, what, NOT_YET))
+    if what is None:
+        status = "heard" if sound_said is not None else "seen"
+    out_status: dict[str, Any] = {"id": status, "words": STATUS[status], "try": tip}
+    said = [r["n"] for r in rungs if r["says"] is not None]
+    short = (station_name or your_name or _short(cls, looks_like, heard, talk_or_music)
+             or ("listening…" if rungs[2]["waits"]
+                 and rungs[2]["waits"]["reason"] in (LISTENING, PROBING) else None))  # fmt: skip
+    return {"status": out_status, "rungs": rungs, "rung": max(said), "short": short,
+            "name_from": name_from, "swept": swept_kind is not None,
+            "ignored": ignored, "stay_teaches": stay_teaches}  # fmt: skip
+
+
+def _short(cls: str, looks_like: str | None, heard: Heard | None,
+           talk_or_music: str | None) -> str | None:  # fmt: skip
+    """Rung 3 in a few words, as ``_sound`` says it, or None while it says nothing: "speech,
+    French", "music", "talk"; "digital", "short bursts". The
+    language is the one set on the station, by its name alone ("French")."""
+    if cls == "digital":
+        return "digital"
+    if looks_like == "data_bursts":
+        return "short bursts"
+    kind = None
+    if heard is not None and (heard.speech or heard.music):
+        kind = ("music and speech" if heard.speech and heard.music
+                else "music" if heard.music else "speech")  # fmt: skip
+    elif talk_or_music is not None:
+        kind = talk_or_music
+    if kind is None and not (heard is not None and heard.line):
+        return None
+    if heard is not None and heard.language:
+        from wavescribe.languages import language_name, primary_subtag
+
+        return f"{kind or 'speech'}, {language_name(primary_subtag(heard.language))}"
+    return kind or "speech"
+
+
+def _sound(cls: str, looks_like: str | None, heard: Heard | None, talk_or_music: str | None,
+           pty_name: str | None) -> str | None:  # fmt: skip
+    """Rung 3 in words, or None while nothing says it."""
+    if cls == "digital":
+        return DIGITAL_SOUND
+    if looks_like == "data_bursts":
+        return BURSTS_SOUND
+    kind = None
+    if heard is not None and (heard.speech or heard.music):
+        kind = ("Music and speech" if heard.speech and heard.music
+                else "Music" if heard.music else "Speech")  # fmt: skip
+    elif talk_or_music is not None:
+        kind = "Talk" if talk_or_music == "talk" else "Music"
+    if kind is None and not (heard is not None and heard.line):
+        return None
+    said = kind or "Speech"
+    if heard is not None and heard.language:
+        from wavescribe.languages import language_name
+
+        said += f", in {language_name(heard.language)}"
+    if talk_or_music is not None and pty_name:
+        said += f"; its programme type: {pty_name}"
+    said += "."
+    if heard is not None and heard.line:
+        said += f" Last heard: \u201c{heard.line}\u201d"
+        if heard.translated and heard.into:
+            from wavescribe.languages import language_name
+
+            said += f" In {language_name(heard.into)}: \u201c{heard.translated}\u201d"
+    return said
+
+
+def _what(place: Place, band_name: str | None, looks_like: str | None, heard: Heard | None,
+          talk_or_music: str | None) -> tuple[str, str, str | None]:  # fmt: skip
+    """Rung 4 without a name: (words, status, what to try)."""
+    if place.band is None:
+        return "Unknown, so far", "unknown", TRY_UNLISTED
+    if looks_like == "carrier":
+        return "Unknown, so far", "unknown", TRY_CARRIER
+    band = band_name or place.name or "this band"
+    if place.privacy == "digital":
+        return f"{band}: a digital service, by where it is", "looks_like", None
+    if looks_like == "data_bursts":
+        return f"{band}: a device sending data, by its short bursts", "looks_like", None
+    if place.privacy == "broadcast" and looks_like in (None, "wide_fm", "am"):
+        kind = talk_or_music or ("music" if heard is not None and heard.music
+                                 and not heard.speech else None)  # fmt: skip
+        what = {"talk": "A talk station", "music": "A music station"}.get(
+            kind or "", "A broadcast station"
+        )
+        if heard is not None and heard.language:
+            from wavescribe.languages import language_name
+
+            what += f" in {language_name(heard.language)}"
+        return f"{what}. It sends no name, so it stays unnamed", "looks_like", None
+    how = "sounds" if heard is not None and (heard.speech or heard.music) else "looks"
+    return f"{band}, by where it is and how it {how}", "looks_like", None

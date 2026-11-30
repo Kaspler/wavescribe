@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """The control centre end to end: an App with fake models behind a real HTTP server."""
 
+import argparse
 import http.client
 import json
 import logging
+import sys
 import threading
 import time
 import tomllib
@@ -76,7 +78,8 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
              audio=None, transport=None, start=None, stations=None,
              page=None, models=None) -> App:  # fmt: skip
     """``page``: what config/ui.toml holds before the app starts. ``models``: the registry,
-    made from the app's folder (by default one model, "m", for every job)."""
+    made from the app's folder (by default one model, "m", for every job). ``stations``: the
+    stations file's tables, {} for a home with none (by default BASE)."""
     root = tmp_path / name
     root.mkdir()
     (root / "alerts.toml").write_text(ALERTS)
@@ -85,7 +88,7 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
     settings.update(lambda d: d.update(page or {}))
     settings.update(lambda d: d.setdefault("node", {}).update(name=name))
     return App(
-        parse_stations(stations or BASE, root / "stations.toml"), settings,
+        parse_stations(BASE if stations is None else stations, root / "stations.toml"), settings,
         (models or registry)(root),
         store=Store(root / "w.db"), alerts_path=root / "alerts.toml",
         keywords_dir=pack(root), start=start if start is not None else [],
@@ -150,6 +153,50 @@ def node(tmp_path: Path):
     r.close()
 
 
+def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path: Path) -> None:
+    """A new home: no stations, no receivers and no defaults. The page has none to show, no
+    speech model is recommended for a language nobody chose, nor a translator before anyone
+    chose a language to translate into, and a station added on the page runs."""
+    r = Running(make_app(tmp_path, stations={}))
+    try:
+        status, state = r.call("GET", "/api/state")
+        assert status == 200 and state["stations"] == [] and state["status"]["ready"]
+        status, hello = r.call("GET", "/api/hello")
+        assert status == 200 and hello["ready"] and hello["listening"] == 0
+        assert hello["stations"] == 0
+        status, models = r.call("GET", "/api/manage/models")
+        assert status == 200 and models["recommended"] == {}
+        assert set(models["optional"]) == {"translation"}
+        status, listed = r.call("GET", "/api/manage/stations")
+        assert listed["stations"] == [] and listed["defaults"] == {
+            "language": None, "translate_to": [], "translate_state": "unset"}  # fmt: skip
+
+        status, added = r.call("POST", "/api/manage/stations", {
+            "name": "Radio Uno", "stream": "http://example.test/uno", "language": "es-ES",
+            "translate_to": ["en"], "start": True,
+        })  # fmt: skip
+        assert status == 200 and added["origin"] == "page"
+        wait_for(lambda: r.app.store.recent("radio-uno"))
+        status, models = r.call("GET", "/api/manage/models")
+        assert set(models["recommended"]) == {"es-ES", "translation"}  # now someone chose it
+        assert models["optional"] == {}
+    finally:
+        r.close()
+
+
+def test_a_station_from_the_page_starts_on_an_empty_stations_file(tmp_path: Path) -> None:
+    page = {"station": [{"id": "dos", "name": "Radio Dos", "language": "de-DE",
+                         "translate_to": ["fr"], "stream": "http://example.test/dos"}]}  # fmt: skip
+    r = Running(make_app(tmp_path, stations={}, page=page, start=["dos"]))
+    try:
+        wait_for(lambda: r.app.store.recent("dos"))  # it ran: what it said is kept
+        assert [s.id for s in r.app.config.stations] == ["dos"]
+        _, state = r.call("GET", "/api/state")
+        assert [(s["id"], s["kind"]) for s in state["stations"]] == [("dos", "stream")]
+    finally:
+        r.close()
+
+
 def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_path: Path) -> None:
     status, added = node.call("POST", "/api/manage/stations", {
         "name": "Rádio Nova", "stream": "http://example.test/nova", "language": "es-ES",
@@ -186,6 +233,24 @@ def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_pat
     assert status == 403
 
 
+def test_one_stations_invalid_certificate_is_allowed_and_taken_back_and_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = make_app(tmp_path)
+    allowed = lambda: {v["id"]: v["accept_invalid_certificate"] for v in app.stations_view()}  # noqa: E731
+    try:
+        assert allowed() == {"a": False, "b": False}  # off by default
+        with caplog.at_level(logging.WARNING, logger="wavescribe.app"):
+            view = app.update_station("a", {"accept_invalid_certificate": True})
+        assert view["accept_invalid_certificate"] and allowed() == {"a": True, "b": False}
+        assert any("station_certificate" in r.getMessage() for r in caplog.records)
+        app.update_station("a", {"accept_invalid_certificate": None})  # back to the file: off
+        assert allowed() == {"a": False, "b": False}
+    finally:
+        app.pipeline.stop()
+        app.store.close()
+
+
 def test_only_stations_that_differ_from_the_file_are_marked_changed_here(tmp_path: Path) -> None:
     # Seen in testing: a translation language added to every station from the page, then
     # removed, left every station marked "changed here" although each was back to the file.
@@ -216,7 +281,64 @@ def test_only_stations_that_differ_from_the_file_are_marked_changed_here(tmp_pat
         app.store.close()
 
 
-def test_status_retention_and_node(node: Running) -> None:
+def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
+    node: Running,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from wavescribe import cli
+    from wavescribe.invocation import typed
+    from wavescribe.service import LABEL
+
+    assert node.call("GET", "/api/manage/status")[1]["store"]["retention"]["audio_off"] is None
+    node.app.store.audio_off = "--audio-days 0"  # as cli.open_store marks it
+    monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
+    by_hand = ("Recording was switched off when Wavescribe started (--audio-days 0), so it can't "
+               "be switched on here: start Wavescribe again without --audio-days 0.")  # fmt: skip
+    view = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
+    assert view["audio_off"] == by_hand and view["recording"] is False
+    status, err = node.call("POST", "/api/manage/retention", {"audio_days": 3})
+    assert (status, err["error"], err.get("code")) == (400, by_hand, "audio_off")
+    monkeypatch.setenv("XPC_SERVICE_NAME", LABEL)  # launchd started it: the background service
+    assert node.app.retention_view()["audio_off"] == (
+        "Recording was switched off when Wavescribe started (--audio-days 0), so it can't be "
+        "switched on here: set up the background service again without --audio-days 0 "
+        f"(`{typed('service install')}` in Terminal, with the options you want).")  # fmt: skip
+    # Which option it was, as serve's start marks it.
+    monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
+    (tmp_path / "data").mkdir()
+    for days, gb, said in ((0.0, 2.0, "--audio-days 0"), (7.0, 0.0, "--audio-max-gb 0"),
+                           (7.0, 2.0, None)):  # fmt: skip
+        ns = argparse.Namespace(no_store=False, audio_days=days, audio_max_gb=gb, text_days=0)
+        store = cli.open_store(ns)
+        assert store is not None and store.audio_off == said
+        store.close()
+
+
+def test_nothing_kept_and_alerts_off_say_how_to_have_them(
+    node: Running,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
+    assert node.call("GET", "/api/manage/status")[1]["store_off"] is None
+    assert node.call("GET", "/api/manage/rules")[1]["alerts_off"] is None
+    monkeypatch.setattr(node.app, "store", None)  # as started with --no-store
+    monkeypatch.setattr(node.app, "alerter", None)  # as started with --no-alerts
+    view = node.call("GET", "/api/manage/status")[1]
+    assert "store" not in view and view["store_off"] == (
+        "Nothing is kept on this run (it was started with --no-store), so there's no history, "
+        "search, replay or Ask: start Wavescribe again without --no-store.")  # fmt: skip
+    rules = node.call("GET", "/api/manage/rules")[1]
+    assert rules["enabled"] is False and rules["alerts_off"] == (
+        "Alerts are off for this run (it was started with --no-alerts): start Wavescribe again "
+        "without --no-alerts to have them.")  # fmt: skip
+    status, err = node.call("POST", "/api/manage/retention", {"text_days": 3})
+    assert (status, err.get("code")) == (400, "no_store")
+    assert err["error"].endswith("can't be set: start Wavescribe again without --no-store.")
+    monkeypatch.undo()  # before the fixture closes the store
+
+
+def test_status_retention_and_node(node: Running, monkeypatch) -> None:
     status, view = node.call("GET", "/api/manage/status")
     assert status == 200
     assert {"pipeline", "system", "store", "history", "outputs"} <= set(view)
@@ -227,6 +349,50 @@ def test_status_retention_and_node(node: Running) -> None:
     named = {"name": "kitchen", "public_url": "http://mac.local:9"}
     status, n = node.call("POST", "/api/manage/node", named)
     assert n == {"name": "kitchen", "url": "http://mac.local:9", "id": node.app.node_id()}
+    monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
+    assert node.call("GET", "/api/manage/node")[1]["mac_app"] is False
+    monkeypatch.setenv("WAVESCRIBE_APP", "1")  # the Mac app started it: its menu, not --lan
+    assert node.call("GET", "/api/manage/node")[1]["mac_app"] is True
+
+
+def test_status_says_wavescribe_s_own_memory(node: Running, monkeypatch) -> None:
+    monkeypatch.delitem(sys.modules, "mlx.core", raising=False)  # no MLX model in this run
+    status, view = node.call("GET", "/api/manage/status")
+    assert status == 200
+    memory = view["memory"]
+    assert set(memory) == {"footprint_gb", "peak_footprint_gb", "mlx_active_gb", "mlx_cache_gb",
+                           "mlx_peak_gb", "budget_gb", "over_budget"}  # fmt: skip
+    assert memory["mlx_active_gb"] is memory["mlx_cache_gb"] is memory["mlx_peak_gb"] is None
+    assert "mlx.core" not in sys.modules  # reporting never imports MLX
+    assert isinstance(memory["peak_footprint_gb"], float)  # elsewhere, the peak resident size
+    if sys.platform == "darwin":  # Activity Monitor's figure
+        assert 0 < memory["footprint_gb"] <= memory["peak_footprint_gb"]
+
+
+def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) -> None:
+    stations = {**BASE, "station": [
+        *BASE["station"],
+        {"id": "c", "name": "Radio C", "stream": "http://example.test/c", "language": "fr-FR"},
+        {"id": "d", "name": "Radio D", "stream": "http://example.test/d", "language": "de",
+         "transcribe": False},  # listened to only: no text to match
+        {"id": "e", "name": "Radio E", "stream": "http://example.test/e", "language": "es"},
+    ]}  # fmt: skip
+    r = Running(make_app(tmp_path, stations=stations))
+    r.app.running = lambda: {"a", "c", "d"}  # a test source ends at once: say they run
+    try:
+        view = r.call("GET", "/api/manage/rules")[1]
+        assert {x["id"]: x["languages"] for x in view["rules"]} == {"water": ["pt"]}
+        # e doesn't run: only what the running stations say is uncovered
+        assert view["uncovered"] == [{"language": "fr", "stations": ["c"]}]
+        rule = {"id": "fr-water", "severity": "low", "terms": {"fr": ["coupure d'eau"]}}
+        view = r.call("POST", "/api/manage/rules", rule)[1]
+        assert next(x for x in view["rules"] if x["id"] == "fr-water")["languages"] == ["fr"]
+        assert view["uncovered"] == []
+        view = r.call("POST", "/api/manage/rules/fr-water/enable", {"on": False})[1]
+        assert next(x for x in view["rules"] if x["id"] == "fr-water")["languages"] == ["fr"]
+        assert view["uncovered"] == [{"language": "fr", "stations": ["c"]}]  # it's off
+    finally:
+        r.close()
 
 
 def test_rules_from_the_page(node: Running) -> None:
@@ -247,6 +413,56 @@ def test_rules_from_the_page(node: Running) -> None:
     assert node.call("POST", "/api/manage/rules", {"id": "x", "kind": "llm"})[0] == 400
 
 
+def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) -> None:
+    r = Running(make_app(tmp_path))
+    try:
+        before = time.time()
+        status, view = r.call("POST", "/api/manage/rules/water/mute", {"for": "hour"})
+        water = next(x for x in view["rules"] if x["id"] == "water")
+        assert status == 200 and water["muted"] is True
+        assert before + 3599 <= water["muted_until"] <= time.time() + 3601
+        assert r.app.alerter.is_muted("water")
+        # A rule sent back whole, with what the view added, is still taken.
+        rule = {**water, "id": "water2", "origin": "page"}
+        assert r.call("POST", "/api/manage/rules", rule)[0] == 200
+        for bad, code in (({"for": "forever"}, 400), ({}, 400)):
+            assert r.call("POST", "/api/manage/rules/water/mute", bad)[0] == code
+        assert r.call("POST", "/api/manage/rules/nope/mute", {"for": "hour"})[0] == 400
+        view = r.call("POST", "/api/manage/rules/water2/mute", {"for": "until_unmuted"})[1]
+        water2 = next(x for x in view["rules"] if x["id"] == "water2")
+        assert (water2["muted"], water2["muted_until"]) == (True, None)
+        kept = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
+    finally:
+        r.close()
+    assert kept["alerts"]["muted"]["water2"] is True
+    again = Running(make_app(tmp_path, name="again", page=kept))  # its ui.toml, started again
+    try:
+        assert again.app.alerter.is_muted("water") and again.app.alerter.is_muted("water2")
+        view = again.call("POST", "/api/manage/rules/water/mute", {"for": None})[1]
+        assert next(x for x in view["rules"] if x["id"] == "water")["muted"] is False
+        assert not again.app.alerter.is_muted("water")
+        again.call("DELETE", "/api/manage/rules/water2")  # its mute goes with it
+        assert (again.app.settings.get("alerts") or {}).get("muted") is None
+    finally:
+        again.close()
+
+
+def test_the_whisper_recheck_is_switched_off_and_on_from_the_page(node: Running) -> None:
+    status, view = node.call("GET", "/api/manage/recheck")
+    assert status == 200 and view["on"] is True  # the default, as before the switch
+    assert set(view) == {"on", "model", "waiting", "replaced", "kept", "skipped"}
+    status, view = node.call("POST", "/api/manage/recheck", {"on": False})
+    assert status == 200 and view["on"] is False
+    assert node.app.settings.get("asr") == {"recheck": False}
+    assert node.app.plan.recheck.on is False
+    assert node.call("GET", "/api/manage/models")[1]["recheck"]["on"] is False
+    assert node.call("POST", "/api/manage/recheck", {"on": "no"})[0] == 400
+    assert node.call("POST", "/api/manage/recheck", {})[0] == 400
+    view = node.call("POST", "/api/manage/recheck", {"on": True})[1]
+    assert view["on"] is True and node.app.settings.get("asr") is None  # nothing left to keep
+    assert node.app.plan.recheck.on is True
+
+
 def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) -> None:
     def kept() -> dict:
         return node.app.settings.get("alerts") or {}
@@ -263,6 +479,7 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
     status, view = node.call("POST", "/api/manage/rules", rule)
     shown = next(r for r in view["rules"] if r["id"] == "bridge")
     assert (shown["origin"], shown["enabled"], shown["kind"]) == ("page", True, "keyword")
+    assert shown["languages"] == ["pt"]
     # The page is told which keys each kind takes, so it can leave out any other before saving.
     takes = view["rule_keys"]
     assert "min_mentions" in takes["keyword"] and "min_mention" not in takes["keyword"]
@@ -519,12 +736,17 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
         assert {u["station"] for u in state["recent"]} == {"b"}
         assert all(a["quote"] == "" for a in state["alerts"] if "a" in a["stations"])
         assert "a" not in state["status"]["stations"]
+        # What resume starts again names only the stations this machine may read.
+        monkeypatch.setattr(app, "resumes", lambda: ["a", "b"])
+        assert node.call("GET", "/api/state")[1]["status"]["resumes"] == ["b"]
+        monkeypatch.undo()
+        monkeypatch.setattr(Handler, "_is_local", lambda self: False)
         assert node.call("GET", "/api/history?station=a")[1] == []
         assert node.call("GET", "/api/history?station=b")[1]
         found = node.call("GET", "/api/search?q=amanh%C3%A3")[1]
         assert found and {u["station"] for u in found} == {"b"}
         assert node.call("GET", "/audio/a.pcm")[0] == 404
-        assert node.call("GET", "/audio/live.x.pcm")[0] == 404  # the Listen tab stays here
+        assert node.call("GET", "/audio/live.x.pcm")[0] == 404  # hearing by hand stays here
 
         lan, here = app.hub.subscribe(lan=True), app.hub.subscribe()
         app.hub.publish("utterance", {"station": "a", "text": "x"})
@@ -562,7 +784,8 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
         followed = {"stations": {"b": {"connected": False, "remote": "http://u:pw@vpn:8765",
                                        "error": "[Errno 8] nodename nor servname"}}}  # fmt: skip
         assert app.hub.for_lan("status", followed)["stations"] == {"b": {"connected": False}}
-        failed = {"stations": ["b"], "actions": {"notify": "ok", "speak:en": "failed: /Users/x/y"}}
+        failed = {"stations": ["b"], "actions": {"notify": "ok", "speak:en": "failed: /Users/x/y",
+                                                 "shown_by": "app"}}  # fmt: skip
         assert app.hub.for_lan("alert", failed)["actions"] == {"notify": "ok", "speak:en": "failed"}
         # The stored alerts too: the page's first load and /api/alerts (feed events have none).
         app.store._db.execute("UPDATE alerts SET actions = ?", (json.dumps(failed["actions"]),))
@@ -586,6 +809,42 @@ def test_text_ages_out_while_no_station_is_running(node: Running) -> None:
     assert len(store.recent("a")) == 1  # this run keeps text for good
     assert node.call("POST", "/api/manage/retention", {"text_days": 1})[0] == 200
     wait_for(lambda: store.recent("a") == [])
+
+
+def test_stored_text_is_translated_later_from_the_page(node: Running) -> None:
+    """A stretch written down without its translation, translated when the person asks."""
+    from tests.test_store import result
+
+    store = node.app.store
+    for i in range(2):
+        r = result("a", f"Corte de água {i}", time.time() - 3600 + i)
+        r.flags = ("untranslated:en:busy",)
+        store.add_transcript(r)
+    path = "/api/manage/stations/a/translate-later"
+    status, body = node.call("POST", path, {"since": time.time() - 7200, "limit": 10})
+    assert status == 200, body
+    request = body["request"]
+    assert (request["station"], request["total"], request["languages"]) == ("a", 2, ["en"])
+
+    def done() -> bool:
+        listed = node.call("GET", "/api/manage/translate-later")[1]["requests"]
+        return listed[0]["state"] == "done"
+
+    wait_for(done)
+    status, body = node.call("GET", "/api/history?station=a")
+    assert status == 200 and len(body) == 2
+    for u in body:
+        assert u["translations"] == {"en": f"en:{u['text']}"}
+        assert u["flags"] == ["translated:en:later"]
+    # Nothing left to translate; refusals carry a code for the page.
+    status, body = node.call("POST", path, {})
+    assert (status, body["code"]) == (400, "nothing_untranslated")
+    assert node.call("POST", path, {"limit": "all"})[1]["code"] == "bad_limit"
+    assert node.call("POST", path, {"since": "yesterday"})[1]["field"] == "since"
+    assert node.call("POST", "/api/manage/stations/zz/translate-later", {})[0] == 404
+    assert node.call("DELETE", f"/api/manage/translate-later/{request['id']}")[1]["request"][
+        "state"] == "done"  # fmt: skip
+    assert node.call("DELETE", "/api/manage/translate-later/feedfeed")[0] == 404
 
 
 def kept(store: Store, station_id: str, text: str, privacy: str = "broadcast") -> int:
@@ -635,6 +894,12 @@ def test_what_a_deleted_station_left_behind_stays_here(tmp_path: Path, monkeypat
         gone = kept(store, "gone", "notícias da água de ontem")  # a stream, deleted since
         store.archive.root.mkdir()
         (store.archive.root / "ham.ogg").write_bytes(b"OggS")
+        from dataclasses import replace
+
+        from wavescribe.radio import bandplan
+
+        amateur = replace(bandplan.POLICIES["amateur"], audio=True)  # its sound kept (keep_more)
+        monkeypatch.setitem(bandplan.POLICIES, "amateur", amateur)
         store._saved(ham, "ham.ogg", 4)
         classed = alert_on(store, "ham", "cq cq falta água no repetidor", ham, ["amateur"])
         older = alert_on(store, "gone", "notícias da água de ontem", gone, [])  # no class kept
@@ -1035,22 +1300,27 @@ def test_a_pushed_name_with_control_characters_leaves_a_ui_toml_that_loads(centr
 
 def test_a_reception_confirmation_holds_for_its_class_only(tmp_path: Path) -> None:
     """Marine VHF is utility radio; 155.5 MHz is in no band plan, so private. A confirmation
-    given for the one mustn't carry over when the station moves to the other."""
+    is kept for its kind (radio/confirmations.py), and mustn't carry over to another kind."""
+    from wavescribe.radio import confirmations
+
     page = {
         "device": [{"id": "v", "serial": "00004321", "center_mhz": 156.25, "gain_db": 20}],
         "station": [{"id": "ch16", "name": "Ch 16", "device": "v", "mhz": [156.8],
-                     "mode": "nfm", "acknowledge": True}],  # as saved before classes were kept
+                     "mode": "nfm", "acknowledge": True}],  # as saved on the station before
     }  # fmt: skip
     app = make_app(tmp_path, page=page)
-    saved = lambda: app.settings.get("station")[0]["acknowledge"]  # noqa: E731
     try:
-        assert app.config.get("ch16").privacy == "utility" and saved() == "utility"
-        with pytest.raises(ChangeError, match="confirmed as utility radio"):
+        assert app.config.get("ch16").privacy == "utility"
+        assert "acknowledge" not in app.settings.get("station")[0]  # kept for the kind
+        assert confirmations.confirmed("utility", "listen")
+        with pytest.raises(ChangeError) as e:
             app.update_station("ch16", {"mhz": [155.5]})
+        assert e.value.code == "acknowledge" and e.value.extra["kind"] == "private"
         assert app.config.get("ch16").sdr.freq_hz == 156_800_000  # nothing changed
         view = app.update_station("ch16", {"mhz": [155.5], "acknowledge": True})
         assert view["available"] and app.config.get("ch16").privacy == "private"
-        assert saved() == ["utility", "private"]  # a yes is kept as the classes it was given for
+        assert confirmations.confirmed("private", "listen")
+        assert "acknowledge" not in app.settings.get("station")[0]
         app.update_station("ch16", {"mhz": [156.8]})  # back: confirmed before, so no new yes
         assert app.config.get("ch16").privacy == "utility"
     finally:
@@ -1331,3 +1601,23 @@ def test_on_the_lan_what_is_sent_never_names_the_machine_by_its_hostname(
     central.host = "127.0.0.1"
     central.set_node(None, None)
     assert central.node()["url"] == "http://localhost:8765"
+
+
+def test_a_spectrum_left_from_before_a_pause_in_asking_is_not_handed_out(monkeypatch) -> None:
+    """A dongle stops working out its spectrum when nobody asks and keeps the last one; after a
+    pause, that one would put past signals on the page as if they were now."""
+    from types import SimpleNamespace
+
+    from wavescribe import admin
+    from wavescribe.config import SdrDevice
+    from wavescribe.sources import sdr
+
+    dev = SimpleNamespace(spectrum=None, spectrum_wanted_until=0.0)
+    monkeypatch.setattr(sdr, "find_device", lambda serial: dev)
+    app = SimpleNamespace(config=SimpleNamespace(
+        devices=[SdrDevice("a", "SIMA0001", 94_000_000, 20.0, 2_400_000)]))  # fmt: skip
+    assert admin.spectrum(app, "a") is None and dev.spectrum_wanted_until > time.time()
+    dev.spectrum = {"t": time.time() - 60, "db": [0.0]}
+    assert admin.spectrum(app, "a") is None
+    dev.spectrum = {"t": time.time() - 0.3, "db": [0.0]}
+    assert admin.spectrum(app, "a") == dev.spectrum

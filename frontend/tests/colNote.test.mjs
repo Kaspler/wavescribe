@@ -92,3 +92,13 @@ test("the time named doesn't flicker as the status wanders by a second", () => {
   assert.equal(steady(1000, 1040), 1040); // speech came and went: a new time
   assert.equal(steady(1000, null), null);
 });
+
+test("a column with no line yet says what plays and that text starts when someone speaks, with no 'since' that would suggest earlier speech", async () => {
+  const { T } = await import("../src/reading/strings.ts");
+  const { readFileSync } = await import("node:fs");
+  assert.doesNotMatch(T.colMusicYet + T.colQuietYet, /since/);
+  assert.match(T.colMusicYet, /Music is playing.*starts when someone speaks/);
+  const col = readFileSync(new URL("../src/reading/Column.tsx", import.meta.url), "utf8");
+  assert.match(col, /note\.kind === "music" \? \(empty \? T\.colMusicYet : T\.colMusic\(when!\)\)/);
+  assert.match(col, /note\.kind === "quiet" \? \(empty \? T\.colQuietYet : T\.colQuiet\(when!\)\)/);
+});

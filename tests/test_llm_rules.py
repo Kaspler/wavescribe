@@ -10,10 +10,13 @@ from tests.test_store import result
 from wavescribe.alerts import Alerter, merge_page, parse_alerts
 from wavescribe.rules import LlmRule, RuleSet, parse_rule
 from wavescribe.rules.llm import (
+    MAX_QUOTED,
+    MAX_QUOTED_CHARS,
     RULES_DUE_PRIORITY,
     RULES_PRIORITY,
     LlmRuleChecker,
     parse_matches,
+    quote_spans,
 )
 
 
@@ -107,7 +110,11 @@ def test_llm_rules_read_a_stations_text_in_batches(tmp_path: Path) -> None:
     assert "- evacuation: they tell people to leave an area" in prompt
     assert "elsewhere" not in prompt  # that rule is for another station
     assert "[2] " in prompt and "saiam da zona" in prompt and "espanhol" not in prompt
-    assert "Portuguese (Portugal)" in prompt and "in English" in prompt
+    # No language chosen for the reader: the reason is in the line's own, never one picked.
+    assert "Portuguese (Portugal)" in prompt and "a few words in Portuguese (Portugal)" in prompt
+    assert "English" not in prompt
+    c.reason_language = lambda: "uk"  # the home's, as it is when asked
+    assert "a few words in Ukrainian" in c.messages([second], rules[:1])[1]["content"]
     [(r, [hit])] = seen
     assert r is second and (hit.rule_id, hit.severity, hit.kind) == ("evacuation", "high", "llm")
     assert hit.reason == "evacuation ordered"
@@ -154,16 +161,19 @@ def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Pat
     alerter.on_transcript(r)
     [alert] = settle(alerter)
     assert alert.severity == "low" and actions.calls == []  # held until the LLM says yes
+    assert alert.place is None  # no model has had a part in it yet
     [(_, hit, rule)] = asked
     assert hit.severity == "high" and hit.again and rule.id == "bridge"
 
-    hit.reason = "the bridge is closed"
+    hit.reason, hit.place = "the bridge is closed", "own_computer"  # its check, answered there
     alerter.on_hits(r, [hit])
     for _ in range(100):
         if len(delivered) == 2:
             break
         settle(alerter)
     assert alert.severity == "high" and alert.mentions == 1  # same utterance, counted once
+    assert alert.place == "own_computer" and alert.payload()["place_words"] == (
+        "on another computer of yours")  # kept as it was, for the record  # fmt: skip
     assert [c[0] for c in actions.calls] == ["notify"]
     assert delivered[-1] == ("bridge", "high", "the bridge is closed")
     alerter.close()
@@ -213,3 +223,105 @@ def test_an_alert_keeps_the_reason_that_goes_with_its_quote(tmp_path: Path) -> N
         alerter.on_hits(r, [hit])
     assert (bridge.quote, bridge.reason) == ("A ponte fechada desde ontem.", "the bridge is closed")
     alerter.close()
+
+
+def marked(text: str, spans) -> list[str]:
+    return [text[a:b] for a, b in spans]
+
+
+def test_a_rule_in_words_marks_the_exact_words_the_model_relied_on() -> None:
+    text = "Bom dia. A Proteção Civil pede aos moradores que saiam da zona\n ribeirinha já."
+    rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
+    reply = json.dumps([{"rule": "evacuation", "line": 1, "words": ["saiam da zona ribeirinha"],
+                         "reason": "people told to leave"}])  # fmt: skip
+    llm, seen = FakeLlm(reply), []
+    c, _ = checker(llm, rules, seen)
+    c.on_transcript(result("a", text, 100.0))
+    c.flush("a")
+    [(_, [hit])] = seen
+    # Found as written once spaces count as one; marked where the line has them.
+    assert marked(text, hit.spans) == ["saiam da zona\n ribeirinha"] and hit.exact_words is True
+    assert '"words"' in llm.prompts[0][1]["content"]
+
+
+def test_words_that_are_not_in_the_line_mark_nothing() -> None:
+    rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
+    text = "A Proteção Civil pede aos moradores que saiam da zona."
+    for words in ("abandonem as casas", "Saiam da zona", ["saiam  da  área"], "", "  ", None,
+                  123, {"a": 1}, "[1] 10:00 saiam da zona", ["...", "!"]):  # fmt: skip
+        reply = json.dumps([{"rule": "evacuation", "line": 1, "words": words, "reason": "r"}])
+        seen: list = []
+        c, _ = checker(FakeLlm(reply), rules, seen)
+        c.on_transcript(result("a", text, 100.0))
+        c.flush("a")
+        [(_, [hit])] = seen  # the match stands; only no highlight is made up
+        assert hit.spans == [] and hit.exact_words is False, words
+    seen = []
+    c, _ = checker(FakeLlm('[{"rule": "evacuation", "line": 1}]'), rules, seen)  # no words at all
+    c.on_transcript(result("a", text, 100.0))
+    c.flush("a")
+    assert seen[0][1][0].exact_words is False
+
+
+def test_several_passages_each_found_or_dropped_on_its_own() -> None:
+    text = "A ponte fechada desde ontem. A ponte fechada ao trânsito até sexta."
+    spans = quote_spans(text, ["ponte fechada", "até sexta", "ponte partida", 7])
+    # Every place a passage occurs is marked, as a keyword's are; the invented one is dropped.
+    assert marked(text, spans) == ["ponte fechada", "ponte fechada", "até sexta"]
+    # Overlapping passages are merged into one mark.
+    assert marked(text, quote_spans(text, ["ponte fechada desde", "desde ontem"])) == [
+        "ponte fechada desde ontem"]  # fmt: skip
+    # At most MAX_QUOTED passages count.
+    many = ["A"] * MAX_QUOTED + ["sexta"]
+    assert "sexta" not in marked(text, quote_spans(text, many))
+    # The same match listed twice by the model: one hit, with the words of both.
+    rules = [LlmRule("bridge", "a bridge is closed", "medium")]
+    reply = json.dumps([{"rule": "bridge", "line": 1, "words": "desde ontem", "reason": "r"},
+                        {"rule": "bridge", "line": 1, "words": ["até sexta"]}])  # fmt: skip
+    seen: list = []
+    c, _ = checker(FakeLlm(reply), rules, seen)
+    c.on_transcript(result("a", text, 100.0))
+    c.flush("a")
+    [(_, [hit])] = seen
+    assert marked(text, hit.spans) == ["desde ontem", "até sexta"] and hit.exact_words
+
+
+def test_a_long_line_is_marked_at_the_right_place() -> None:
+    text = "palavra " * 240 + "a estrada nacional está cortada nos dois sentidos."
+    [(a, b)] = quote_spans(text, "estrada nacional está cortada")
+    assert a > 1900 and text[a:b] == "estrada nacional está cortada"
+    assert quote_spans(text, "x" * (MAX_QUOTED_CHARS + 1)) == []  # not a quote but a copy
+    # A passage that nearly matches everywhere is still read once along the line.
+    assert quote_spans("a " * 2000, "a " * 50 + "b") == []
+    # Spaceless scripts: no word edges assumed.
+    spaceless = "今日は橋が通行止めです"
+    assert marked(spaceless, quote_spans(spaceless, "通行止め")) == ["通行止め"]
+
+
+def test_an_alert_keeps_the_marks_of_its_quote(tmp_path: Path) -> None:
+    from wavescribe.rules import Hit
+    from wavescribe.store import Store
+
+    store = Store(tmp_path / "w.db")
+    page = [
+        {"id": "evacuation", "kind": "llm", "prompt": "leave the area", "severity": "medium"},
+        {"id": "shelter", "kind": "llm", "prompt": "go to a shelter", "severity": "medium"},
+    ]
+    alerter, _actions, _delivered = make_alerter(tmp_path, page, store=store)
+    r = result("a", "Saiam da zona já.", 100.0)
+    store.add_transcript(r)
+    alerter.on_hits(r, [Hit("evacuation", "medium", [], [], [(0, 13)], kind="llm", reason="x",
+                            exact_words=True),
+                        Hit("shelter", "medium", [], [], [], kind="llm", reason="y",
+                            exact_words=False)])  # fmt: skip
+    settle(alerter, 2)
+    by_rule = {a["rule"]: a for a in store.alerts()}
+    assert by_rule["evacuation"]["spans"] == [[0, 13]]
+    assert by_rule["evacuation"]["exact_words"] is True
+    assert (by_rule["shelter"]["spans"], by_rule["shelter"]["exact_words"]) == ([], False)
+    live = alerter._open["evacuation"].payload()
+    assert (live["spans"], live["exact_words"]) == ([[0, 13]], True)
+    [u] = store.recent("a")  # the transcript's own marks, as a keyword hit's
+    assert {h["rule"]: h["spans"] for h in u["hits"]}["evacuation"] == [[0, 13]]
+    alerter.close()
+    store.close()

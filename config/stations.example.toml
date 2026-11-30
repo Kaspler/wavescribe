@@ -1,43 +1,76 @@
-# Example station list: Portuguese national broadcasters (streams), as an example of one country.
-# Copy to config/stations.toml (gitignored) and adapt it to where you are.
-# Stream URLs were verified 2026-11-09. FM frequencies depend on your nearest transmitter: look
-# them up (e.g. radiomap.eu or the broadcaster's site) and verify them with your receiver.
+# Example station list: public broadcasters' news and talk from five countries, each in its own
+# language, in alphabetical order of country. Copy to config/stations.toml (gitignored) and adapt
+# it to where you are: keep the stations you want and add your own. Lists for one country sit
+# beside it (stations.ch, .es and .pt.example.toml), and news in eight languages in
+# stations.world.example.toml.
+# Each stream URL is the broadcaster's own, from the page or stream directory where it publishes
+# them (named above each station), checked 2026-11-29 from Europe: each answered with audio.
+# Broadcasters move streams without notice: re-check with ffprobe if one fails. Each stream comes
+# with its broadcaster's terms of use, which can limit where and how it may be played: check
+# them. FM frequencies depend on your nearest transmitter: look them up (e.g. radiomap.eu or the
+# broadcaster's site) and verify them with your receiver.
 #
+# Every station here sets its own language (BCP-47), so one file holds them all.
 # [defaults] takes language, translate_to, alert_languages, priority and deemphasis_us; a
 # station's own value wins. priority: when the Mac falls behind, 1 is written down first; 5
 # when left out. A station with both stream and stream_hls is heard from stream.
+# accept_invalid_certificate = true (one station only, off when left out) plays a station whose
+# https certificate the Mac doesn't accept. Anyone between this Mac and the station could then
+# feed it other audio: use the station's http:// address instead when it publishes one.
 
 [defaults]
-language = "pt-PT"
-translate_to = ["en"]          # continuous
-alert_languages = ["en", "es"] # alerts above low are also translated into these, for the
-                               # page, CAP and webhooks; notify and speak are set in alerts.toml
+# The languages to read them in, and to have their alerts in too (alerts above low, for the
+# page, CAP and webhooks; notify and speak are set in alerts.toml). Left out, the stations follow
+# the languages chosen for this Wavescribe (Settings > Languages and models), or are kept in
+# their own words while none is chosen. A station already in one of them isn't translated into it:
+# translate_to = ["fr", "de"]     # continuous; the first is the main one
+# alert_languages = ["fr", "de"]
 
+# Austria. ORF publishes the address on Ö1's "Ö1 Webradio" help page (oe1.orf.at).
 [[station]]
-id = "antena1"
-name = "RTP Antena 1"
-priority = 1                   # public broadcaster; carries official emergency info
-fm_mhz = [99.0]                # replace with your local frequencies
-stream = "https://radiocast.rtp.pt/antena180a.mp3"
-stream_hls = "https://streaming-live.rtp.pt/liveradio/antena180a/playlist.m3u8"
+id = "oe1"
+name = "Ö1 (ORF)"
+language = "de-AT"
+priority = 3                   # news, culture and talk; MP3 128 kbps
+# fm_mhz = [99.0]              # where it is on FM where you are, to hear it on a receiver
+stream = "https://orf-live.ors-shoutcast.at/oe1-q1a"
 
+# Belgium. VRT publishes it on "Streamingslinks radio" (vrt.be), as http only.
+# Word alerts need your own Dutch list (config/keywords/nl.toml); "station silent" works.
 [[station]]
-id = "tsf"
-name = "TSF Rádio Notícias"
-priority = 2                   # all-news
-stream = "https://directo.tsf.pt/tsfdirecto.mp3"
+id = "vrt-radio1"
+name = "VRT Radio 1"
+language = "nl-BE"
+priority = 1                   # news and talk; AAC-LC 128 kbps
+stream = "http://icecast.vrtcdn.be/radio1.aac"
 
+# Estonia. ERR lists it on its own stream server's directory (icecast.err.ee).
+# Word alerts need your own Estonian list (config/keywords/et.toml); "station silent" works.
 [[station]]
-id = "renascenca"
-name = "Rádio Renascença"
-priority = 2
-stream = "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO_RENASCENCA.mp3"
+id = "vikerraadio"
+name = "Vikerraadio (ERR)"
+language = "et-EE"
+priority = 2                   # news and talk; MP3 64 kbps (128 kbps: vikerraadio.mp3)
+stream = "https://icecast.err.ee/vikerraadiomadal.mp3"
 
+# Ireland. RTÉ publishes it on "RTÉ Radio: Help & FAQs" (rte.ie). The playlist has one variant,
+# AAC-LC 128 kbps, so it is heard as it is.
 [[station]]
-id = "observador"
-name = "Rádio Observador"
-priority = 3
-stream = "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSERVADOR.mp3"
+id = "rte1"
+name = "RTÉ Radio 1"
+language = "en-IE"
+priority = 2                   # news and talk
+stream_hls = "https://www.rte.ie/manifests/radio1.m3u8"
+
+# Sweden. Sveriges Radio gives P1's address in its open API (api.sr.se) and on "Länkar till
+# ljudströmmar för alla kanaler" (sverigesradio.se).
+# Word alerts need your own Swedish list (config/keywords/sv.toml); "station silent" works.
+[[station]]
+id = "sr-p1"
+name = "Sveriges Radio P1"
+language = "sv-SE"
+priority = 2                   # news and talk; MP3 96 kbps
+stream = "https://live1.sr.se/p1-mp3-96"
 
 # Radio receivers (RTL-SDR dongles), addressed by USB serial. A station that names a device is
 # heard on it, at whichever of its fm_mhz lies within ±1.08 MHz of center_mhz (at 2.4 MS/s), and
@@ -54,4 +87,23 @@ stream = "https://playerservices.streamtheworld.com/api/livestream-redirect/OBSE
 # sample_rate = 2400000   # samples per second (the default): 240000, or a multiple of 240000
 #                         # from 960000 to 3120000
 #
-# ...then add `device = "a"` to the antena1 station above.
+# ...then add `device = "a"` and its `fm_mhz` to a station above.
+#
+# The antenna that feeds each receiver, so Wavescribe can say what it is made for (docs/RADIO.md,
+# "Tuners and antennas"). It informs and never forbids: the receiver still tunes anywhere.
+#
+# [[antenna]]
+# id = "window"
+# kind = "dipole"          # dipole, rod, rubber, whip, fm, discone, ... (radio/antennas.toml)
+# size_cm = 75             # a dipole's arm or a rod's length: 75 cm is FM
+# place = "window"         # indoors, window, outdoors or roof
+#
+# [radio.receiver.a]
+# antenna = "window"
+#
+# What you confirm once for each kind of radio, as the file's author (docs/RADIO.md, "What
+# Wavescribe asks you, once per kind"): listen (utility, private), keep_more and send_out. Only
+# this file takes these back.
+#
+# [radio.confirmed]
+# utility = ["listen"]

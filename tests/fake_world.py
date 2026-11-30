@@ -26,7 +26,8 @@ every ``period_s`` counted from ``start_s``, as a walkie-talkie is. A sound is `
 (default 1 kHz), ``audio`` (a float32 16 kHz mono file) or ``voice`` (a made-up voice from
 tests/synthetic_iq.py, from that seed, ``voice_s`` long; on ``nfm`` through a walkie-talkie's
 filters and limiter), sent again ``gap_s`` after it ends. ``wfm`` is broadcast FM: 75 kHz
-deviation, 50 µs pre-emphasis on audio, a 19 kHz pilot, and RDS when it has ``ps`` or ``rt``.
+deviation, 50 µs pre-emphasis on audio, a 19 kHz pilot, and RDS when it has ``ps`` or ``rt``
+(``pty``, ``tp`` and ``ta`` set the programme type and the traffic flags; 1, 1 and 1 left out).
 ``nfm`` takes ``deviation_hz`` (2.5 kHz), ``am`` ``depth`` (0.5). ``line`` is a bare carrier
 and ``block`` a flat-topped spread of noise with steep sides, as a digital multiplex looks.
 
@@ -302,7 +303,8 @@ class _Rds:
         from tests.rds_groups import bits_of, name_groups, text_groups
 
         pi = int(str(spec.get("pi", "0x1234")), 0)
-        sent = name_groups(pi, str(spec.get("ps", ""))[:8]) * 4
+        flags = {k: int(spec[k]) for k in ("pty", "tp", "ta") if k in spec}
+        sent = name_groups(pi, str(spec.get("ps", ""))[:8], **flags) * 4
         if rt := spec.get("rt"):
             sent += text_groups(pi, str(rt)[:64] + "\r")
         bits = np.array(bits_of(sent) * 2)  # twice: the differential code ends where it began

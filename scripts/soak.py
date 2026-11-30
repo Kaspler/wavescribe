@@ -26,7 +26,7 @@ FIELDS = [
     "t", "elapsed_h", "footprint_mb", "rss_mb", "threads", "fds", "db_mb", "wal_mb", "audio_mb",
     "ready", "asr_busy", "mt_busy", "asr_queue", "mt_queue", "dropped_asr", "dropped_mt",
     "dropped_filter", "music_skipped_s", "stations_connected", "reconnects", "max_data_age_s",
-    "alerts",
+    "alerts", "translation_behind_max_s", "translation_paused",
 ]  # fmt: skip
 
 
@@ -40,16 +40,17 @@ def _mb(path: Path) -> float:
 
 
 def _footprint_mb(pid: int) -> float | None:
-    """phys_footprint, what Activity Monitor calls Memory (macOS); None elsewhere."""
+    """phys_footprint, what Activity Monitor calls Memory (macOS); None elsewhere. Read in
+    bytes: the formatted figure is rounded to the gigabyte from 10 GB up."""
     try:
-        out = subprocess.run(["footprint", "--noCategories", str(pid)], capture_output=True,
-                             text=True, timeout=60).stdout  # fmt: skip
+        out = subprocess.run(["footprint", "-f", "bytes", "--noCategories", str(pid)],
+                             capture_output=True, text=True, timeout=60).stdout  # fmt: skip
     except (OSError, subprocess.SubprocessError):
         return None
-    m = re.search(r"phys_footprint:\s*([\d.]+)\s*([KMG]B)", out)
+    m = re.search(r"phys_footprint:\s*(\d+)\s*B\b", out)
     if not m:
         return None
-    return float(m.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[m.group(2)]
+    return int(m.group(1)) / 2**20
 
 
 def _ps(pid: int) -> tuple[float, int]:
@@ -82,6 +83,8 @@ def sample(pid: int, url: str, data: Path, t0: float) -> dict:
         s = state["status"]
         stations = s.get("stations", {}).values()
         ages = [st["last_data_age"] for st in stations if st.get("last_data_age") is not None]
+        behind = [(st.get("behind_s") or {}).get("translation") for st in stations]
+        behind = [b for b in behind if b is not None]
         dropped = s.get("dropped", {})
         row.update(
             ready=s.get("ready"), asr_busy=s.get("asr_busy"), mt_busy=s.get("mt_busy"),
@@ -92,6 +95,9 @@ def sample(pid: int, url: str, data: Path, t0: float) -> dict:
             reconnects=sum(st.get("reconnects", 0) for st in stations),
             max_data_age_s=max(ages) if ages else None,
             alerts=len(state.get("alerts", [])),
+            translation_behind_max_s=max(behind) if behind else None,
+            # Stations whose translation gave way at this moment (translate/pauses.py).
+            translation_paused=sum(1 for st in stations if st.get("translation_paused")),
         )  # fmt: skip
     except Exception as e:  # the server being unreachable is itself a result
         row["ready"] = f"unreachable: {e}"[:80]

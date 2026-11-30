@@ -28,14 +28,14 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from importlib import resources
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from wavescribe import partfiles
+from wavescribe import damaged, modelfiles, partfiles
 from wavescribe.httpclient import trust_store
 from wavescribe.invocation import typed
 
@@ -88,6 +88,15 @@ class ModelEntry:
     size_gb: float | None = None  # download (weights) size, for "will it fit" before fetching
     tested: str = ""  # what was measured, e.g. "bake-off, pt-PT: 63x real time"
     origin: str = "registry"  # registry (models.toml), catalog (added from the page), local (byo)
+    # How the page names it ("Parakeet TDT 0.6B v3") and says what it does for the person, in one
+    # short sentence without a full stop or a size ("Writes down speech in 25 European
+    # languages"). Both optional: without them the page shows the id.
+    name: str = ""
+    summary: str = ""
+    # Models of the same job this one does better, by its makers' word or ours, and that word
+    # in one sentence for someone choosing (no full stop): the plan offers it on a Mac with room.
+    stronger_than: tuple[str, ...] = ()
+    stronger_why: str = ""
 
     @property
     def kind(self) -> str:
@@ -133,9 +142,16 @@ class Licenses:
 
     def _read(self) -> dict[str, Any]:
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+        except (ValueError, UnicodeDecodeError) as e:  # the cautious side: none accepted
+            damaged.set_aside(self.path, e, "no model's licence counts as accepted: each is "
+                              "asked again before it is used",
+                              name="the list of accepted licences",
+                              asks_again=("licences",))  # fmt: skip
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def accepted(self, entry: ModelEntry) -> bool:
         if entry.tier in ("default", "byo"):
@@ -172,6 +188,37 @@ class Licenses:
         tmp.replace(self.path)
 
 
+@dataclass(frozen=True)
+class MeasuredSet:
+    """Models measured loaded together in one Wavescribe process (docs/MEASUREMENTS.md): the
+    process's footprint at its peak and steady, with Wavescribe's cache limit, when and how it
+    was measured, and on which chip (as the system names it; "" where not said)."""
+
+    models: tuple[str, ...]
+    peak_gb: float
+    steady_gb: float | None = None
+    measured: str = ""
+    chip: str = ""
+
+
+@dataclass(frozen=True)
+class MeasuredCapacity:
+    """How many stations one kind of Mac carried at once, measured (docs/MEASUREMENTS.md): its
+    chip and memory, the models it ran, how many stations it wrote at once and how many of
+    them it translated too, and when and how it was measured. Each of the two is either
+    ``_max`` (more didn't keep up) or ``_at_least`` (every step tried kept up: not measured
+    higher, so it caps nothing), never both; translating may be neither (not measured)."""
+
+    chip: str
+    memory_gb: float
+    models: tuple[str, ...]
+    write_max: int | None = None
+    translate_max: int | None = None
+    measured: str = ""
+    write_at_least: int | None = None
+    translate_at_least: int | None = None
+
+
 class ModelRegistry:
     def __init__(
         self,
@@ -179,15 +226,34 @@ class ModelRegistry:
         chains: dict[str, list[str]],
         models_dir: Path | None = None,
         licenses: Licenses | None = None,
+        measured_memory: Iterable[MeasuredSet] = (),
+        measured_capacity: Iterable[MeasuredCapacity] = (),
     ) -> None:
         self._entries = {e.id: e for e in entries}
         self._chains = chains
         self.models_dir = models_dir or Path(os.environ.get(MODELS_DIR_ENV, "models"))
+        # Models downloaded but not whole on disk: id -> what is wrong (modelfiles.py)
+        self.damaged: dict[str, str] = {}
         self.licenses = licenses or Licenses()
+        self.measured_memory = tuple(measured_memory)
+        self.measured_capacity = tuple(measured_capacity)
         for capability, ids in chains.items():
             for model_id in ids:
                 if model_id not in self._entries:
                     raise ModelError(f"chain {capability!r} names unknown model {model_id!r}")
+        for ms in self.measured_memory:
+            unknown = [i for i in ms.models if i not in self._entries]
+            if unknown:
+                raise ModelError(f"measured_memory names unknown model {unknown[0]!r}")
+        for mc in self.measured_capacity:
+            unknown = [i for i in mc.models if i not in self._entries]
+            if unknown:
+                raise ModelError(f"measured_capacity names unknown model {unknown[0]!r}")
+            if (mc.write_max is None) == (mc.write_at_least is None):
+                raise ModelError("measured_capacity needs write_max or write_at_least, not both")
+            if mc.translate_max is not None and mc.translate_at_least is not None:
+                raise ModelError("measured_capacity has translate_max or translate_at_least, "
+                                 "not both")  # fmt: skip
 
     @classmethod
     def load(
@@ -204,7 +270,14 @@ class ModelRegistry:
         chains = raw.get("chains", {})
         if catalog is not None and catalog.exists():
             ids = {e.id for e in entries}
-            for m in tomllib.loads(catalog.read_text(encoding="utf-8")).get("model", []):
+            try:
+                found = tomllib.loads(catalog.read_text(encoding="utf-8")).get("model", [])
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:  # Wavescribe writes it
+                damaged.set_aside(catalog, e, "the models added from a search are left out "
+                                  "until they are added again",
+                                  name="the list of models added from a search")  # fmt: skip
+                found = []
+            for m in found:
                 try:
                     entry = replace(_parse_entry(m), origin="catalog")
                 except ModelError as e:
@@ -218,12 +291,39 @@ class ModelRegistry:
                 chain.append(entry.id)  # added models go last; the page reorders
         if local is not None and local.exists():
             ids = {e.id for e in entries}
-            for m in tomllib.loads(local.read_text(encoding="utf-8")).get("model", []):
+            try:
+                yours = tomllib.loads(local.read_text(encoding="utf-8")).get("model", [])
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:  # a person's: left as it is
+                damaged.by_hand(
+                    local, e, "the models it adds are left out", name="your own models file"
+                )
+                yours = []
+            for m in yours:
                 byo = _parse_local_entry(m, local)
                 if byo.id in ids:
                     raise ModelError(f"{local}: {byo.id!r} is already in the registry")
                 entries.append(byo)
-        return cls(entries, chains, models_dir, Licenses(ledger))
+        measured = [MeasuredSet(tuple(r["models"]), float(r["peak_gb"]),
+                                None if r.get("steady_gb") is None else float(r["steady_gb"]),
+                                str(r.get("measured", "")), str(r.get("chip", "")))
+                    for r in raw.get("measured_memory", [])]  # fmt: skip
+
+        def count(r: dict[str, Any], key: str) -> int | None:
+            return None if r.get(key) is None else int(r[key])
+
+        capacity = [MeasuredCapacity(str(r["chip"]), float(r["memory_gb"]), tuple(r["models"]),
+                                     count(r, "write_max"), count(r, "translate_max"),
+                                     str(r.get("measured", "")), count(r, "write_at_least"),
+                                     count(r, "translate_at_least"))
+                    for r in raw.get("measured_capacity", [])]  # fmt: skip
+        return cls(entries, chains, models_dir, Licenses(ledger), measured, capacity)
+
+    def capacity_for(self, chip: str, memory_gb: float) -> MeasuredCapacity | None:
+        """The measurement of this kind of Mac: the same chip, with no more memory than this one
+        has (the most measured that fits); None when it wasn't measured."""
+        fits = [mc for mc in self.measured_capacity
+                if mc.chip == chip and mc.memory_gb <= round(memory_gb) + 0.5]  # fmt: skip
+        return max(fits, key=lambda mc: mc.memory_gb, default=None)
 
     def entries(self) -> list[ModelEntry]:
         return list(self._entries.values())
@@ -268,9 +368,15 @@ class ModelRegistry:
             if path is not None:
                 return entry, path
         ids = " ".join(e.id for e in candidates)
+        first = candidates[0].id
+        if first in self.damaged:
+            raise ModelError(
+                f"no {capability} model for {language!r} is installed whole: {first} isn't "
+                f"({self.damaged[first]}); download it again: {typed('models fetch ' + first)}"
+            )
         raise ModelError(
             f"no {capability} model for {language!r} is installed; "
-            f"run: {typed('models fetch ' + candidates[0].id)}  (candidates: {ids})"
+            f"run: {typed('models fetch ' + first)}  (candidates: {ids})"
         )
 
     def installed(self, model_id: str, language: str = "*") -> tuple[ModelEntry, Path]:
@@ -280,6 +386,11 @@ class ModelRegistry:
             raise ModelError(f"{model_id} does not support {language!r}")
         self.check_license(entry)
         path = self.local_path(entry)
+        if path is None and model_id in self.damaged:
+            raise ModelError(
+                f"{model_id} isn't whole on disk ({self.damaged[model_id]}); download it again: "
+                f"{typed('models fetch ' + model_id)}"
+            )
         if path is None:
             raise ModelError(
                 f"{model_id} is not installed; run: {typed('models fetch ' + model_id)}"
@@ -311,7 +422,7 @@ class ModelRegistry:
             from huggingface_hub.errors import LocalEntryNotFoundError
 
             try:
-                return Path(
+                path = Path(
                     snapshot_download(
                         entry.location,
                         revision=entry.revision,
@@ -321,6 +432,14 @@ class ModelRegistry:
                 )
             except LocalEntryNotFoundError:
                 return None
+            wrong = modelfiles.damage(path, entry.files, self._record(entry))
+            if wrong is None:
+                self.damaged.pop(entry.id, None)
+                return path
+            if self.damaged.get(entry.id) != wrong:  # said once, not at each look
+                log.warning("%s isn't whole on disk: %s; download it again", entry.id, wrong)
+            self.damaged[entry.id] = wrong
+            return None
         raise ModelError(f"{entry.id}: unsupported source {entry.source!r}")
 
     def fetch(self, entry: ModelEntry) -> Path:
@@ -336,14 +455,18 @@ class ModelRegistry:
         if entry.kind == "hf":
             from huggingface_hub import snapshot_download
 
+            self._drop_damaged(entry)
             self._fetch_big_files(entry)
-            return Path(
+            path = Path(
                 snapshot_download(
                     entry.location,
                     revision=entry.revision,
                     allow_patterns=list(entry.files) if entry.files else None,
                 )
             )
+            modelfiles.write_record(path, entry.files, self._record(entry))
+            self.damaged.pop(entry.id, None)
+            return path
         raise ModelError(f"{entry.id}: unsupported source {entry.source!r}")
 
     def _url_target(self, entry: ModelEntry) -> Path:
@@ -354,13 +477,8 @@ class ModelRegistry:
         if target.exists():
             return target
         target.parent.mkdir(parents=True, exist_ok=True)
-        if entry.sha256:  # a part-file per pinned file: another pin's is no use to anyone
-            part = target.with_name(f"{target.name}.{entry.sha256[:16]}{PART_SUFFIX}")
-            partfiles.remove(p for p in partfiles.found(target.parent) if p != part)
-            with _held(entry, part) as out:
-                _download(entry.location, out)
-                _install(entry, out, part, target, entry.sha256, entry.location)
-            return target
+        if entry.sha256:
+            return fetch_pinned(entry, entry.location, entry.sha256, target)
         # Nothing to check a continued file against: each download starts from the beginning.
         with tempfile.NamedTemporaryFile(
             dir=target.parent, suffix=TEMP_SUFFIX, delete=False
@@ -373,6 +491,25 @@ class ModelRegistry:
                 raise
         tmp_path.replace(target)
         return target
+
+    def _record(self, entry: ModelEntry) -> Path:
+        """What a finished download of ``entry`` had (modelfiles.py), in the registry's own
+        folder for it."""
+        return self.models_dir / entry.id / modelfiles.RECORD
+
+    def _drop_damaged(self, entry: ModelEntry) -> None:
+        """Before a download: remove the files of the snapshot already there that aren't whole,
+        so they are fetched again (the library takes any file already there as done)."""
+        from huggingface_hub import snapshot_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
+
+        try:
+            path = Path(snapshot_download(entry.location, revision=entry.revision,
+                                          local_files_only=True))  # fmt: skip
+        except LocalEntryNotFoundError:
+            return
+        if dropped := modelfiles.drop_damaged(path, entry.files, self._record(entry)):
+            log.info("%s: fetching again what wasn't whole: %s", entry.id, ", ".join(dropped))
 
     def _fetch_big_files(self, entry: ModelEntry) -> None:
         """Download a Hugging Face model's files of BIG_FILE bytes or more into part-files that
@@ -392,12 +529,12 @@ class ModelRegistry:
         wanted = {blobs / (f.lfs.sha256 + PART_SUFFIX) for f in big}
         partfiles.remove(p for p in partfiles.found(blobs.parent) if p not in wanted)
         for f in big:
-            if (blobs / f.lfs.sha256).exists():
+            if _whole(blobs / f.lfs.sha256, f.size):
                 continue
             url = hf_hub_url(entry.location, f.path, revision=entry.revision)
             meta = get_hf_file_metadata(url)
             blob = blobs / (meta.etag or f.lfs.sha256)  # the name the library looks for
-            if blob.exists():
+            if _whole(blob, f.size):
                 continue
             headers = build_hf_headers()
             if urllib.parse.urlsplit(meta.location).netloc != urllib.parse.urlsplit(url).netloc:
@@ -414,6 +551,51 @@ class ModelRegistry:
                 _install(entry, out, part, blob, f.lfs.sha256, meta.location)
 
 
+def fetch_pinned(entry: ModelEntry, url: str, sha256: str, target: Path, *, what: str = "the model",
+                 schemes: tuple[str, ...] | None = None) -> Path:  # fmt: skip
+    """One file pinned by its ``sha256`` from ``url`` to ``target``, as a model from a URL is
+    downloaded: into a part-file the next download continues, put in place only once its
+    checksum matches (``what`` names it in the sentence when it doesn't). A part-file of the
+    same file under another pin is no use to anyone, and goes. ``schemes``: the only ones the
+    download may use, redirects included (guide_videos.py: https), with a plain client name."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(f"{target.name}.{sha256[:16]}{PART_SUFFIX}")
+    partfiles.remove(p for p in partfiles.found(target.parent)
+                     if p != part and p.name.startswith(f"{target.name}."))  # fmt: skip
+    with _held(entry, part) as out:
+        _download(url, out, schemes=schemes)
+        _install(entry, out, part, target, sha256, url, what=what)
+    return target
+
+
+CLIENT = "Wavescribe"  # the client name a download with ``schemes`` gives: nothing about this Mac
+
+
+class _OnlySchemes(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to one of ``schemes``."""
+
+    def __init__(self, schemes: tuple[str, ...]) -> None:
+        self.schemes = schemes
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
+                         newurl: str) -> Any:  # fmt: skip
+        scheme = urllib.parse.urlsplit(newurl).scheme
+        if scheme not in self.schemes:
+            raise urllib.error.URLError(f"a redirect to {scheme or 'no scheme'} was refused")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _whole(blob: Path, size: int) -> bool:
+    """Whether ``blob`` is there at its full size. One cut short is removed, so it is fetched
+    again rather than taken as done."""
+    if not blob.exists():
+        return False
+    if blob.stat().st_size == size:
+        return True
+    blob.unlink()
+    return False
+
+
 @contextmanager
 def _held(entry: ModelEntry, part: Path) -> Iterator[BinaryIO]:
     try:
@@ -421,20 +603,30 @@ def _held(entry: ModelEntry, part: Path) -> Iterator[BinaryIO]:
             yield out
     except partfiles.Busy:
         raise ModelError(
-            f"couldn't download {entry.id}: another download of it is under way (on the page or "
-            "in another window); nothing is broken: let that one finish, or stop it, then "
-            f"{RETRY}."
+            f"Couldn't download {entry.name or entry.id}: another download of it is under way "
+            "(on the page or in another window). Nothing is broken. Let that one finish, or stop "
+            f"it, then {RETRY}."
         ) from None
 
 
-def _download(url: str, out: BinaryIO) -> None:
+def _download(url: str, out: BinaryIO, *, schemes: tuple[str, ...] | None = None) -> None:
     """Write what ``url`` holds to ``out``, after the bytes ``out`` has already: the download
     continues where an earlier one stopped (an HTTP range request). A server that sends the
-    whole file instead has it written from the beginning."""
+    whole file instead has it written from the beginning. ``schemes``: see ``fetch_pinned``."""
     have = out.seek(0, os.SEEK_END)
     request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"}) if have else url
     try:
-        resp = urllib.request.urlopen(request, timeout=60, context=trust_store())
+        if schemes is None:
+            resp = urllib.request.urlopen(request, timeout=60, context=trust_store())
+        else:
+            scheme = urllib.parse.urlsplit(url).scheme
+            if scheme not in schemes:
+                raise urllib.error.URLError(f"a download over {scheme or 'no scheme'} was refused")
+            headers = {"User-Agent": CLIENT, **({"Range": f"bytes={have}-"} if have else {})}
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPSHandler(context=trust_store()), _OnlySchemes(schemes)
+            )
+            resp = opener.open(urllib.request.Request(url, headers=headers), timeout=60)
     except urllib.error.HTTPError as e:
         if have and e.code == 416:  # nothing after what is there: the checksum says if it's whole
             return
@@ -447,9 +639,8 @@ def _download(url: str, out: BinaryIO) -> None:
             out.write(block)
 
 
-def _install(
-    entry: ModelEntry, out: BinaryIO, part: Path, target: Path, sha256: str, source: str
-) -> None:
+def _install(entry: ModelEntry, out: BinaryIO, part: Path, target: Path, sha256: str,
+             source: str, *, what: str = "the model") -> None:  # fmt: skip
     """Put a whole part-file in its place once its checksum matches; one that doesn't is
     removed (the next download starts from the beginning)."""
     out.flush()
@@ -457,11 +648,11 @@ def _install(
     if got != sha256:
         part.unlink()
         host = urllib.parse.urlsplit(source).hostname
+        log.warning("%s from %s: sha256 %s, want %s", entry.id, host, got, sha256)
         raise ModelError(
-            f"couldn't download {entry.id}: what {host} sent isn't the model (sha256 mismatch: "
-            f"got {got}, want {sha256}), as happens when a Wi-Fi sign-in page or a proxy answers "
-            "instead; nothing was installed: open a web page in a browser to check the "
-            f"connection, then {RETRY}."
+            f"Couldn't download {entry.name or entry.id}: what {host} sent isn't {what}, as "
+            "happens when a Wi-Fi sign-in page or a proxy answers instead. Nothing was "
+            f"installed. Open a web page in a browser to check the connection, then {RETRY}."
         )
     part.replace(target)
 
@@ -520,6 +711,10 @@ def _parse_local_entry(raw: dict[str, Any], path: Path) -> ModelEntry:
         notes=raw.get("note", raw.get("notes", "")),
         size_gb=float(raw["size_gb"]) if raw.get("size_gb") is not None else None,
         origin="local",
+        name=str(raw.get("name", "")),
+        summary=str(raw.get("summary", "")),
+        stronger_than=tuple(raw.get("stronger_than", ())),
+        stronger_why=str(raw.get("stronger_why", "")),
     )
 
 
@@ -554,4 +749,8 @@ def _parse_entry(raw: dict[str, Any]) -> ModelEntry:
         notes=raw.get("notes", ""),
         size_gb=float(raw["size_gb"]) if raw.get("size_gb") is not None else None,
         tested=raw.get("tested", ""),
+        name=str(raw.get("name", "")),
+        summary=str(raw.get("summary", "")),
+        stronger_than=tuple(raw.get("stronger_than", ())),
+        stronger_why=str(raw.get("stronger_why", "")),
     )

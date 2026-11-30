@@ -23,6 +23,9 @@ function subscribe(topics: string[], l: Listener) {
   return () => topics.forEach((t) => listeners.get(t)?.delete(l));
 }
 
+/** Calls `fn` whenever `topic` is emitted, outside any component; returns the way to stop. */
+export const on = (topic: string, fn: Listener) => subscribe([topic], fn);
+
 /** Re-renders the caller whenever one of the topics is emitted; returns a version string. */
 export function useTopics(...topics: string[]): string {
   const key = topics.join("\u0000");

@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import { hm, hms } from "../lib/time";
 import {
-  ActButton, Advanced, Button, Check, ChoiceChips, ConfirmButton, Field, Input, LangChips, Section, Segmented, Select, Table, Tag, act, toast,
+  ActButton, Advanced, Button, Check, ChoiceChips, ConfirmButton, Field, Input, LangChips, Section, Segmented, Select, Table, Tag, useNeeds, act, toast,
 } from "../components/ui";
-import { type Any, ApiError, SEVERITIES, SEV_WORD, del, get, knownLangs, post, useEvery, useLoad } from "./api";
-import { type Kind, bearer, goodTopic, newTopic, nodeId, ntfyParts, ntfyUrl, resultWord } from "./connections";
-import { alertsLine, deliveryKey, maxAge, meshLine } from "./deliveries";
+import { type Any, ApiError, SEVERITIES, SEV_WORD, del, docUrl, get, knownLangs, post, useEvery, useLoad } from "./api";
+import { type Kind, bearer, connectionNeeds, goodTopic, newTopic, nodeId, ntfyParts, ntfyUrl, resultWord } from "./connections";
+import { chatService } from "./chatHook";
+import { alertsLine, deliveryKey, eventLabel, maxAge, meshLine } from "./deliveries";
 
 const SECRET_HEADER = /auth|token|key|secret|cookie|password/i; // values shown as dots
 
@@ -23,7 +24,7 @@ export function Outputs() {
   return (
     <>
       <Section id="out-h" title="Webhooks and live pushes"
-               description="Send alerts, and optionally every utterance, to other programs: Home Assistant, Node-RED, n8n, a chat bot, ntfy, a mesh node, or a central Wavescribe. Text and metadata only; audio stays here."
+               description="Send alerts, and if you want every line, to other programs: Home Assistant, Node-RED, n8n, a chat bot, ntfy, a mesh node, or a central Wavescribe. Text and metadata only; audio stays here."
                actions={!editing && <>
                  <Button variant="primary" icon="plus" onClick={() => setEditing({})}>New connection</Button>
                  <Button icon="bell" onClick={() => setEditing({ kind: "ntfy", name: "phone", format: "line" })}>Notify a phone (ntfy)</Button>
@@ -40,7 +41,8 @@ export function Outputs() {
           <p className="m-empty">No connections yet. Alerts still show on the page and as notifications on this machine; a connection also sends them somewhere else.</p>
         )}
       </Section>
-      <Section id="out-log" title="Delivery log"
+      {/* Nothing to log before the first connection: the log comes with it. */}
+      {(v.outputs.length > 0 || v.deliveries.length > 0) && <Section id="out-log" title="Delivery log"
                actions={<Segmented label="Which deliveries" value={log} onChange={setLog}
                                    options={[{ value: "failed", label: "Failures" }, { value: "all", label: "All" }]} />}>
         <Table caption="Deliveries" empty={log === "failed" ? "No failed deliveries." : "Nothing delivered yet."}
@@ -51,19 +53,19 @@ export function Outputs() {
             <tr key={deliveryKey(d)}>
               <td className="num">{hms(d.t)}</td>
               <td>{v.outputs.find((o: Any) => o.id === (d.output_id ?? d.output))?.name || d.output_id || d.output}</td>
-              <td title={d.delivery ? `Delivery ${d.delivery} (X-Wavescribe-Delivery)` : undefined}>
-                {d.event}{d.ref ? ` ${d.ref}` : ""}
+              <td className="m-log-event" title={d.delivery ? `Delivery ${d.delivery} (X-Wavescribe-Delivery)` : undefined}>
+                {eventLabel(d)}
                 {d.after_restart && <span className="m-cell-note is-one">after a restart</span>}
               </td>
               <td><Tag tone={d.ok ? "good" : "warn"}>{resultWord(d, mesh)}</Tag></td>
               <td className="num">{d.attempts}</td>
               <td className="num">{d.ms ?? "–"}</td>
-              <td className="m-muted">{d.error || ""}</td>
+              <td className="m-muted m-log-error">{d.error || ""}</td>
             </tr>
             );
           })}
         </Table>
-      </Section>
+      </Section>}
     </>
   );
 }
@@ -160,6 +162,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
   // A central Wavescribe's ingest takes utterances only: it runs its own rules (docs/FEED.md).
   const central = hook && /\/feed\/v1\/ingest\/?$/.test(url.trim());
   const alertsOnly = !hook || fmt === "line" || fmt === "cap";
+  const service = hook ? chatService(url) : null; // a chat service's webhook takes the Chat format
   const line = mesh || fmt === "line";
   const maxAgeText = maxAge(o.alert_max_age_hours);
   const box = useRef<HTMLDivElement>(null);
@@ -171,7 +174,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
     // A mesh is shared and slow: a new one starts with the serious alerts only.
     if (k === "mesh" && !o.id && sev === "medium") setSev("high");
   };
-  const ready = ntfy ? server.trim() !== "" && goodTopic(topic) : mesh ? nodeId(node) !== null : url.trim() !== "";
+  const { told, need, press } = useNeeds(connectionNeeds({ ntfy, mesh, server, topic, node, url }));
   const save = async () => {
     const extra: Record<string, string> = Object.fromEntries(headers.filter(([k]) => k.trim()).map(([k, x]) => [k.trim(), x]));
     if (ntfy && token.trim()) extra.Authorization = bearer(token);
@@ -214,19 +217,19 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
         <Field id="o-name" label="Name" hint="Yours for it, shown in the delivery log."><Input id="o-name" value={name} placeholder={ntfy ? "phone" : mesh ? "pocket-node" : "home-assistant"} onChange={(e) => setName(e.target.value)} /></Field>
         {mesh ? (
           <>
-            <Field id="o-node" label="Node" hint={node.trim() && !nodeId(node) ? "A node's id is ! and 8 hexadecimal digits; !ffffffff is every node, never sent to." : "The node that gets the alerts, by its id (the Meshtastic app shows it). Each alert is a direct message to that node alone, never to a channel."}>
+            <Field id="o-node" need={need("o-node")} told={told} label="Node" hint={node.trim() && !nodeId(node) ? "A node's id is ! and 8 hexadecimal digits; !ffffffff is every node, never sent to." : "The node that gets the alerts, by its id (the Meshtastic app shows it). Each alert is a direct message to that node alone, never to a channel."}>
               <Input id="o-node" value={node} placeholder="!1a2b3c4d" spellCheck={false} className="mono" onChange={(e) => setNode(e.target.value)} />
             </Field>
-            <Field id="o-device" label="Sent through" hint="The node attached to this Mac: empty finds it on USB; or its serial port (/dev/cu.…), or its address on your network. The meshtastic program must be installed (docs/FEED.md).">
+            <Field id="o-device" label="Sent through" hint={<>The node attached to this Mac: empty finds it on USB; or its serial port (/dev/cu.…), or its address on your network. The meshtastic program must be installed (<a className="rd-link" href={docUrl("FEED.md#push-outputs")} target="_blank" rel="noreferrer">the feed guide</a>).</>}>
               <Input id="o-device" value={device} placeholder="The node on USB" spellCheck={false} className="mono" onChange={(e) => setDevice(e.target.value)} />
             </Field>
           </>
         ) : ntfy ? (
           <>
-            <Field id="o-server" label="Server" hint="Alerts go to the server you name. A public server is run by a third party, who sees them; one on your own network keeps them there.">
+            <Field id="o-server" need={need("o-server")} told={told} label="Server" hint="Alerts go to the server you name. A public server is run by a third party, who sees them; one on your own network keeps them there.">
               <Input id="o-server" type="url" value={server} placeholder="https://ntfy.example.org" className="mono" onChange={(e) => setServer(e.target.value)} />
             </Field>
-            <Field id="o-topic" label="Topic" hint={goodTopic(topic) ? "Subscribe to it in the ntfy app. Where anyone may read a topic they know the name of, a long random one keeps it to you." : "Letters, digits, - and _ only, at most 64."}>
+            <Field id="o-topic" need={need("o-topic")} told={told} label="Topic" hint={goodTopic(topic) ? "Subscribe to it in the ntfy app. Where anyone may read a topic they know the name of, a long random one keeps it to you." : "Letters, digits, - and _ only, at most 64."}>
               <Input id="o-topic" value={topic} spellCheck={false} className="mono" onChange={(e) => setTopic(e.target.value)} />
             </Field>
             <Field id="o-token" label="Access token" hint="Only if the server asks for one: it goes as Authorization: Bearer ….">
@@ -236,8 +239,13 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
           </>
         ) : (
           <>
-            <Field id="o-url" label="URL" hint="Where to send: the other program's webhook address."><Input id="o-url" type="url" value={url} placeholder="https://…" className="mono" onChange={(e) => setUrl(e.target.value)} /></Field>
-            <Field label="Send" hint={central ? "Every utterance: a central Wavescribe raises its own alerts from the text, with its own rules, and ignores alerts pushed to it." : "Every utterance too, if the other program wants all the text."}><ChoiceChips label="Events" options={[["alert", "Alerts"], ["utterance", "Every utterance"]]} value={events} onChange={setEvents} /></Field>
+            <Field id="o-url" need={need("o-url")} told={told} label="URL" hint={!service ? "Where to send: the other program's webhook address." : fmt === "chat" ? `A ${service} webhook: alerts go as chat messages.` : `A ${service} webhook takes the format Chat message (Advanced).`}>
+              <Input id="o-url" type="url" value={url} placeholder="https://…" className="mono" onChange={(e) => {
+                setUrl(e.target.value);
+                if (!o.id && fmt === "json" && chatService(e.target.value)) setFmt("chat");
+              }} />
+            </Field>
+            <Field label="Send" hint={central ? "Every line: a central Wavescribe raises its own alerts from the text, with its own rules, and ignores alerts pushed to it." : "Every line too, if the other program wants all the text."}><ChoiceChips label="Events" options={[["alert", "Alerts"], ["utterance", "Every line"]]} value={events} onChange={setEvents} /></Field>
           </>
         )}
         <Field id="o-sev" label="Alerts from" hint={ntfy ? "This severity and up. ntfy's priority follows it: low is quiet, critical is the most insistent." : "This severity and up."}>
@@ -268,8 +276,8 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
                 <Select id="o-fmt" value={fmt} onChange={(e) => setFmt(e.target.value)} options={[["line", "One line"], ["text", "Short text"]]} />
               </Field>
             ) : (
-              <Field id="o-fmt" label="Format" hint="Plain text suits chat bots. One line suits channels that take small messages: an SMS gateway, a pager.">
-                <Select id="o-fmt" value={fmt} onChange={(e) => setFmt(e.target.value)} options={[["json", "JSON events"], ["text", "Plain text"], ["line", "One line (alerts)"], ["cap", "CAP 1.2 XML (alerts)"]]} />
+              <Field id="o-fmt" label="Format" hint={fmt === "chat" ? "For a chat channel's incoming webhook: Slack, Discord, Mattermost, Rocket.Chat, Google Chat. The words of Plain text, as those services take them." : "Chat message suits a chat channel's incoming webhook, plain text a chat bot. One line suits channels that take small messages: an SMS gateway, a pager."}>
+                <Select id="o-fmt" value={fmt} onChange={(e) => setFmt(e.target.value)} options={[["json", "JSON events"], ["chat", "Chat message"], ["text", "Plain text"], ["line", "One line (alerts)"], ["cap", "CAP 1.2 XML (alerts)"]]} />
               </Field>
             )}
             {line && (
@@ -283,12 +291,12 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
               </Field>
             )}
             {!alertsOnly && (
-              <Field id="o-batch" label="Send utterances every (s)" hint="0 sends each one as it comes. Alerts don't wait for this: one goes once its translations are ready, about 12 s, and later mentions of the same incident fold into it.">
+              <Field id="o-batch" label="Send lines every (s)" hint="0 sends each one as it comes. Alerts don't wait for this: one goes once its translations are ready, about 12 s, and later mentions of the same incident fold into it.">
                 <Input id="o-batch" type="number" min={0} max={3600} value={batch} onChange={(e) => setBatch(e.target.value)} className="input-short" />
               </Field>
             )}
             {hook && fmt !== "line" && (
-              <Field id="o-ctx" label="Context before an alert" hint="Utterances before the alert's, from the same station.">
+              <Field id="o-ctx" label="Context before an alert" hint="Lines before the alert's, from the same station.">
                 <Input id="o-ctx" type="number" min={0} max={10} value={ctx} onChange={(e) => setCtx(e.target.value)} className="input-short" />
               </Field>
             )}
@@ -299,7 +307,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
               </p>
             )}
             {hook && (
-              <Field id="o-secret" label="Signing secret" hint="Each request then carries X-Wavescribe-Signature: an HMAC-SHA256 of timestamp.body (docs/FEED.md).">
+              <Field id="o-secret" label="Signing secret" hint={<>Each request then carries X-Wavescribe-Signature: an HMAC-SHA256 of timestamp.body (<a className="rd-link" href={docUrl("FEED.md#push-outputs")} target="_blank" rel="noreferrer">the feed guide</a>).</>}>
                 <Input id="o-secret" type="password" value={secret} autoComplete="new-password" placeholder={o.secret ? "Set; leave empty to keep it" : "Optional"} onChange={(e) => setSecret(e.target.value)} />
                 {o.secret && <Check checked={dropSecret} onChange={setDropSecret}>Remove the secret</Check>}
               </Field>
@@ -319,7 +327,7 @@ function OutputEditor({ o, v, onDone, onCancel }: { o: Any; v: Any; onDone: () =
         </div>
       </Advanced>
       <div className="m-actions">
-        <ActButton variant="primary" disabled={!ready} run={save}>Save connection</ActButton>
+        <ActButton variant="primary" run={press(save)}>Save connection</ActButton>
         <Check checked={enabled} onChange={setEnabled}>On</Check>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>

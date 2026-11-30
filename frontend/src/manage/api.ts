@@ -1,9 +1,12 @@
 // Radio's and Settings' calls. /api/manage answers only the Wavescribe machine itself, and every
 // change carries the X-Wavescribe header.
+import { TERMS_WAIT, isTermsRefusal } from "../terms/words";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { docHash } from "../help/links";
 import { LANGS, langNameEn } from "../lib/lang";
 import { S, stationsChanged } from "../lib/live";
 import { P } from "../lib/prefs";
+import { radioAt } from "../lib/router";
 import { emit } from "../lib/store";
 
 export type Any = any;
@@ -16,7 +19,9 @@ export async function api<T = Any>(method: string, path: string, body?: unknown)
   }
   const r = await fetch(`/api/manage${path}`, init);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError(data.error || `${r.status} ${r.statusText}`, data);
+  // Refused for the terms: the page's own words wherever a message shows (the panel asks), never
+  // the server's, which are a Terminal's.
+  if (!r.ok) throw new ApiError(isTermsRefusal(r.status, data) ? TERMS_WAIT : data.error || `${r.status} ${r.statusText}`, data, r.status);
   return data as T;
 }
 
@@ -24,10 +29,12 @@ export async function api<T = Any>(method: string, path: string, body?: unknown)
 export class ApiError extends Error {
   code?: string;
   data: Any;
-  constructor(message: string, data: Any) {
+  status?: number;
+  constructor(message: string, data: Any, status?: number) {
     super(message);
     this.code = data?.code;
     this.data = data;
+    this.status = status;
   }
 }
 export const get = <T = Any>(path: string) => api<T>("GET", path);
@@ -67,19 +74,14 @@ export function useEvery(ms: number, fn: () => unknown, on = true) {
   }, [ms, on]);
 }
 
-/** A guide in the repository's docs folder, as a link (it needs the internet; the same file is
- * in the Wavescribe folder). */
-export const docUrl = (name: string) => `https://github.com/Kaspler/wavescribe/blob/main/docs/${name}`;
+/** A shipped guide, by its file name and section ("RADIO.md#the-law-where-you-are"), as the
+ * address that opens it in Help: read from this machine, with no internet. */
+export const docUrl = (name: string) => docHash(name);
 
-/** Opens Tune by hand on a frequency (from a scan result, say). */
-export const HANDOFF = "ws-listen";
-export function listenTo(mhz: number, mode?: string | null, device?: string) {
-  try {
-    sessionStorage.setItem(HANDOFF, JSON.stringify({ mhz, mode: mode || undefined, device }));
-  } catch {
-    /* without storage the page opens untuned */
-  }
-  location.hash = "#/listen";
+/** Opens Radio at a frequency (from a scan result, say): selected there, the focus on Hear it;
+ * nothing starts and no receiver moves. */
+export function listenTo(mhz: number, mode?: string | null, _device?: string) {
+  location.hash = radioAt(mhz, mode);
 }
 
 /** After a station change, the reading view reloads its stations too, in every tab. */
@@ -87,9 +89,10 @@ export const refreshPage = () => stationsChanged().catch(() => {});
 
 // -- formatting ------------------------------------------------------------------------------
 export const num = (v: number | null | undefined, d = 1) => (v == null || Number.isNaN(v) ? "–" : Number(v).toFixed(d));
-/** 43 MB, 734 MB, 1.2 GB: megabytes in, the unit that keeps the number readable out. */
+/** 43 MB, 734 MB, 1.2 GB: megabytes in, the unit that keeps the number readable out, joined by a
+ * no-break space so a line never ends between them. */
 export const mb = (v: number | null | undefined) =>
-  v == null ? "–" : v >= 1000 ? `${(v / 1024).toFixed(1)} GB` : v >= 10 ? `${Math.round(v)} MB` : `${v.toFixed(1)} MB`;
+  v == null ? "–" : v >= 1000 ? `${(v / 1024).toFixed(1)}\u00a0GB` : v >= 10 ? `${Math.round(v)}\u00a0MB` : `${v.toFixed(1)}\u00a0MB`;
 export const bytes = (b: number | null | undefined) => (b == null ? "–" : mb(b / 1048576));
 export const gbSize = (g: number | null | undefined) => (g == null ? "size unknown" : mb(g * 1024));
 export const secs = (s: number | null | undefined) => (s == null ? "–" : s < 10 ? `${s.toFixed(1)} s` : `${Math.round(s)} s`);

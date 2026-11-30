@@ -5,6 +5,26 @@
 #
 # `languages` holds BCP-47 tags. A bare language ("pt") matches every region ("pt-PT", "pt-BR");
 # "*" means the model is language-independent or covers too many languages to list here.
+#
+# `name` is how the page names a model, and `summary` what it does for the person, in one short
+# sentence without a full stop or a size (the page adds the size): plain words, true to the
+# entry's languages and measurements. Every model listed here has both.
+#
+# `stronger_than` names models of the same job this one does better, by its makers' word or a
+# measurement, and `stronger_why` says so in one sentence without a full stop: the first-start
+# plan offers it on a Mac with room (never recommends it on that alone).
+#
+# `[[measured_memory]]`: models measured loaded together in one Wavescribe process
+# (docs/MEASUREMENTS.md), the process's footprint at its peak and steady, with Wavescribe's cache
+# limit, and the `chip` it was measured on (said with the figure). The first-start plan counts a set of models holding these by the measured peak, and
+# adds the other models' estimates to it, instead of adding up each model's estimate.
+#
+# `[[measured_capacity]]`: how many stations one kind of Mac (`chip` as the system names it,
+# `memory_gb`) carried at once with the `models` named, measured (docs/MEASUREMENTS.md):
+# `write_max` stations written at once, `translate_max` of them translated too, and `measured`
+# (when, and how). Where every step tried kept up, `write_at_least` or `translate_at_least`
+# stands in place of the `_max` (not measured higher): it caps nothing. A Mac with that chip and
+# at least that memory reads it (`App.capacity`); what wasn't measured caps nothing, and says so.
 
 [chains]
 # Default order per capability. For a station's language, the first model in the chain that
@@ -20,6 +40,8 @@ translate = ["qwen3.5-9b", "madlad400-3b-ct2"]
 
 [[model]]
 id = "silero-vad-v6"
+name = "Silero VAD v6"
+summary = "Hears where speech starts and stops"
 capability = "vad"
 backend = "silero-onnx"
 source = "url:https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.3/src/silero_vad/data/silero_vad.onnx"
@@ -36,6 +58,8 @@ tested = "Every run so far, on talk radio in several languages"
 
 [[model]]
 id = "yamnet"
+name = "YAMNet"
+summary = "Tells speech from music, so most songs aren't written down"
 capability = "gate"
 backend = "yamnet-litert"
 # Google's own LiteRT build, published with MediaPipe's audio classifier; labels are embedded.
@@ -53,6 +77,8 @@ tested = "3 min of audio in 0.16 s of one CPU core; separated songs from talk on
 
 [[model]]
 id = "parakeet-tdt-0.6b-v3"
+name = "Parakeet TDT 0.6B v3"
+summary = "Writes down speech; its makers list 25 European languages"
 size_gb = 2.34
 tested = "Bake-off, pt-PT: 63× real time; answers in English on ~3% of utterances"
 capability = "asr"
@@ -67,12 +93,14 @@ tier = "default"
 gated = false
 languages = ["bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk"]
 attribution = "Parakeet-TDT-0.6B-v3 by NVIDIA (CC-BY-4.0); MLX conversion by mlx-community."
-notes = "Detects the language itself among the languages it supports; trained on European Portuguese."
+notes = "Detects the language itself among the languages it supports."
 
 [[model]]
 id = "madlad400-3b-ct2"
+name = "MADLAD-400 3B"
+summary = "Translates, on the processor; its makers list 419 languages"
 size_gb = 2.75
-tested = "pt-PT→en: 2.9 s per utterance on CPU; invents content into Ukrainian"
+tested = "pt-PT→en: 2.9 s per utterance on CPU; into Ukrainian it invented content; no other target tested"
 capability = "translate"
 backend = "ctranslate2-madlad"
 source = "hf:Nextcloud-AI/madlad400-3b-mt-ct2-int8"
@@ -85,7 +113,7 @@ tier = "default"
 gated = false
 languages = ["*"]
 attribution = "MADLAD-400 3B MT by Google (Apache-2.0); CTranslate2 int8 conversion by Nextcloud."
-notes = "419 languages; target chosen with a <2xx> prefix token."
+notes = "The target language is chosen with a <2xx> prefix token."
 # Measured: pt-PT -> uk produced fluent invented content (docs/MEASUREMENTS.md).
 unsafe_targets = ["uk"]
 
@@ -94,6 +122,8 @@ unsafe_targets = ["uk"]
 
 [[model]]
 id = "whisper-large-v3-turbo"
+name = "Whisper large-v3 turbo"
+summary = "Writes down speech; its makers list 99 languages; the quicker Whisper"
 size_gb = 1.5
 tested = "Bake-off, pt-PT: 18× real time; closest to Whisper large-v3"
 capability = "asr"
@@ -117,8 +147,12 @@ notes = "Transcribes only; cannot translate."
 
 [[model]]
 id = "whisper-large-v3"
+name = "Whisper large-v3"
+summary = "Writes down speech; its makers list 99 languages; the larger, slower Whisper"
 size_gb = 2.87
 tested = "Bake-off, pt-PT: 11× real time (the reference for agreement)"
+stronger_than = ["whisper-large-v3-turbo"]
+stronger_why = "Whisper turbo is this model with its decoder cut from 32 layers to 4, which its makers say costs a little quality; this one is larger and slower (11× real time in our test, against 18×), and we haven't compared how well they write"
 capability = "asr"
 backend = "mlx-audio"
 source = "hf:mlx-community/whisper-large-v3-asr-fp16"
@@ -140,6 +174,8 @@ notes = "The Hugging Face card says Apache-2.0; the openai/whisper code repo is 
 
 [[model]]
 id = "voxtral-mini-4b-realtime"
+name = "Voxtral Mini 4B Realtime"
+summary = "Writes down speech; its makers list 13 languages; slower than real time in tests"
 size_gb = 8.26
 tested = "Bake-off, pt-PT: slower than real time at fp16; stopped"
 capability = "asr"
@@ -156,6 +192,8 @@ attribution = "Voxtral Mini 4B Realtime by Mistral AI (Apache-2.0); MLX conversi
 
 [[model]]
 id = "qwen3-asr-1.7b"
+name = "Qwen3-ASR 1.7B"
+summary = "Writes down speech; its makers list 30 languages and 22 Chinese dialects"
 size_gb = 2.29
 tested = "Bake-off, pt-PT: 10× real time; looped for 78 s once"
 capability = "asr"
@@ -170,10 +208,11 @@ gated = false
 languages = ["zh", "en", "yue", "ar", "de", "fr", "es", "ru", "pt", "id", "it", "ko", "th", "vi", "ja",
     "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "hu", "mk", "ro"]
 attribution = "Qwen3-ASR-1.7B by the Qwen team, Alibaba (Apache-2.0); 8-bit MLX conversion by mlx-community."
-notes = "Also 22 Chinese dialects."
 
 [[model]]
 id = "nemotron-3.5-asr-streaming-0.6b"
+name = "Nemotron 3.5 ASR Streaming 0.6B"
+summary = "Writes down speech; its makers list 34 languages"
 size_gb = 1.19
 tested = "Bake-off, pt-PT: 15× real time; drops jingles but also some short phrases"
 capability = "asr"
@@ -195,8 +234,10 @@ attribution = "Nemotron 3.5 ASR Streaming 0.6B by NVIDIA (OpenMDW-1.1; keep noti
 
 [[model]]
 id = "qwen3.5-9b"
+name = "Qwen3.5 9B"
+summary = "Translates, checks alerts, answers questions; its makers list 201 languages and dialects"
 size_gb = 5.54
-tested = "pt-PT→en: 1.3 s per utterance, 1.7 s live end of speech to English"
+tested = "pt-PT→en: 1.3 s per utterance, 1.7 s live end of speech to English; into Ukrainian correct once the prompt names the language"
 capability = "translate"
 backend = "mlx-lm"
 source = "hf:mlx-community/Qwen3.5-9B-MLX-4bit"
@@ -208,4 +249,25 @@ tier = "default"
 gated = false
 languages = ["*"]
 attribution = "Qwen3.5-9B by the Qwen team, Alibaba (Apache-2.0); 4-bit MLX conversion by mlx-community."
-notes = "201 languages and dialects. Runs on the GPU next to ASR."
+notes = "Runs on the GPU next to the speech model."
+
+[[measured_memory]]
+chip = "Apple M1 Max"
+models = ["parakeet-tdt-0.6b-v3", "qwen3.5-9b"]
+peak_gb = 7.9
+steady_gb = 6.6
+measured = "2026-11-28, M1 Max: speech and translation of 40 speech clips, the cache held to 1 GB"
+
+[[measured_memory]]
+chip = "Apple M1 Max"
+models = ["parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo", "qwen3.5-9b"]
+peak_gb = 10.1
+steady_gb = 8.5
+measured = "2026-11-29, M1 Max: 60 speech clips transcribed and translated, every 8th re-checked by Whisper, three runs, the cache held to 1 GB"
+
+[[measured_memory]]
+chip = "Apple M1 Max"
+models = ["whisper-large-v3-turbo", "qwen3.5-9b"]
+peak_gb = 8.4
+steady_gb = 7.3
+measured = "2026-11-29, M1 Max: 60 speech clips transcribed by Whisper and translated, three runs, the cache held to 1 GB"

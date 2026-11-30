@@ -1,0 +1,30 @@
+# Keyword pack for English (en), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: plurals match), "=" matches
+# only as written, and a phrase matches word by word. `uv run wavescribe alerts replay` shows
+# what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "en"
+
+[topics]
+power = ["blackout", "power cut", "power outage", "power failure", "without power", "without electricity", "power restored"]
+water = ["boil water notice", "boil water advisory", "not safe to drink", "no running water", "without water", "contaminated water"]
+water_weak = ["=water", "tap water", "water main", "water supply"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["state of emergency", "evacuation order", "ordered to evacuate", "shelter in place", "major incident", "red warning", "evacuation centre", "evacuation center"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["emergency services", "civil defence", "civil defense", "evacuation", "displaced", "=lockdown"]
+# "fire" alone stems like "fired"; "landslide" is mostly an election result.
+hazards = ["wildfire", "bushfire", "forest fire", "earthquake", "flooding", "flash flood", "storm", "tornado", "hurricane", "cyclone"]
+hazards_weak = ["amber warning", "yellow warning", "weather warning", "strong winds", "heavy rain", "rough seas"]
+comms = ["mobile network", "phone network", "no signal", "internet outage", "network outage"]
+conflict_weak = ["war", "bombing", "air strike", "airstrike"]
+infrastructure_attack = ["cyberattack", "cyber attack", "sabotage", "undersea cable", "subsea cable"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Reading would match "reading".
+local = ["Exampleton", "Example Valley"]

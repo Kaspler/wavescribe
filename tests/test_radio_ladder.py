@@ -100,13 +100,14 @@ def test_rung_two_with_nothing_there() -> None:
 @pytest.mark.parametrize(
     ("privacy", "confirmed", "allowed"),
     [
-        ("broadcast", False, "words"),
-        ("amateur", False, "words"),
+        # "voice": whether someone speaks or music plays. No probe recognises words, on any kind.
+        ("broadcast", False, "voice"),
+        ("amateur", False, "voice"),
         ("utility", False, None),
-        ("utility", True, "words"),
-        ("private", False, None),
-        ("private", True, "voice"),  # someone speaks: never what they say
-        ("digital", True, None),  # an analogue demodulator gives it nothing but noise
+        ("utility", True, "voice"),
+        ("private", False, None),  # the default: not before the person confirms listening
+        ("private", True, "voice"),  # then as utility radio
+        ("digital", True, None),  # a fact: an analogue demodulator gives it nothing but noise
     ],
 )
 def test_what_a_probe_may_take_by_class(privacy: str, confirmed: bool, allowed: str | None) -> None:
@@ -133,3 +134,154 @@ def test_rung_four_a_name_read_twice() -> None:
     assert name(info) is None and name(None) is None
     info.names["VALLEY"] = 2
     assert name(info) == "VALLEY"
+
+
+# The ladder in words (``ladder.view``): made-up places and stations.
+
+FM = Place("fm", "FM broadcast", "broadcast")
+BIZ = Place("pmr-biz", "Business radio, channel 4", "utility")
+WALKIE = Place("pmr446", "PMR446, channel 3", "private")
+DAB = Place("dab", "DAB, block 12C", "digital")
+NOWHERE = Place(None, None, "private")
+
+
+def said(v: dict) -> list[str | None]:
+    return [r["says"] for r in v["rungs"]]
+
+
+def waits(v: dict) -> list[str | None]:
+    return [r["waits"]["reason"] if r["waits"] else None for r in v["rungs"]]
+
+
+def test_a_station_that_sends_its_name_is_confirmed() -> None:
+    v = ladder.view(place=FM, band_name="FM broadcast", looks_like="wide_fm", steady=True,
+                    talk_or_music="music", station_name="Lighthouse FM")  # fmt: skip
+    assert v["status"] == {"id": "confirmed", "words": "Confirmed", "try": None}
+    assert said(v)[:2] == ["FM broadcast", "Wide and steady, like a broadcast station"]
+    assert said(v)[2] == "Music."
+    assert said(v)[3] == "Lighthouse FM. It sends its own name, so this is certain"
+    assert (v["rung"], v["name_from"], v["swept"], v["ignored"]) == (4, "station", False, False)
+    assert v["short"] == "Lighthouse FM"
+
+
+def test_your_own_name_never_confirms() -> None:
+    v = ladder.view(place=FM, band_name="FM broadcast", looks_like="wide_fm", steady=True,
+                    your_name="Kitchen radio")  # fmt: skip
+    assert v["status"]["id"] == "looks_like" and v["name_from"] == "you"
+    assert said(v)[3] == "Kitchen radio, as you named it" and v["short"] == "Kitchen radio"
+
+
+def test_talk_in_a_set_language_with_its_last_line_looks_like_a_talk_station() -> None:
+    heard = ladder.Heard(speech=True, language="fr-FR", line="la météo de la côte",
+                         translated="the weather for the coast", into="en")  # fmt: skip
+    v = ladder.view(place=FM, band_name="FM broadcast", looks_like="wide_fm", steady=True,
+                    heard=heard, listening=True, talk_or_music="talk", pty_name="News")  # fmt: skip
+    assert said(v)[2] == ("Speech, in French (France); its programme type: News. Last heard: "
+                          "“la météo de la côte” In English: "
+                          "“the weather for the coast”")  # fmt: skip
+    assert v["status"]["id"] == "looks_like" and v["short"] == "speech, French"
+    assert said(v)[3] == "A talk station in French (France). It sends no name, so it stays unnamed"
+
+
+def test_a_programme_type_alone_says_talk_and_a_find_is_heard_but_not_yet_known() -> None:
+    v = ladder.view(place=FM, band_name="FM broadcast", looks_like=None, swept_kind="wide",
+                    talk_or_music="talk", pty_name="News")  # fmt: skip
+    assert said(v)[1] == "Wide, as one pass saw it" and v["swept"]
+    assert said(v)[2] == "Talk; its programme type: News." and v["short"] == "talk"
+    assert v["status"]["id"] == "looks_like"  # a broadcast talk station that sends no name
+
+
+def test_seen_and_not_heard_waits_for_a_receiver_and_says_not_yet_after() -> None:
+    v = ladder.view(place=BIZ, band_name="Business radio", looks_like=None)
+    assert v["status"] == {"id": "seen", "words": "Seen; not heard yet", "try": None}
+    assert waits(v) == [None, "needs_receiver", "needs_receiver", "not_yet"]
+    assert v["rungs"][3]["waits"]["words"] == "Not identified yet" and v["rung"] == 1
+    assert v["short"] is None  # nothing listens: nothing to say
+    covered = ladder.view(place=BIZ, band_name="Business radio", looks_like=None, covered=True)
+    assert covered["rungs"][1]["waits"] == {"reason": "listening", "words": "Listening…"}
+    # Staying shows the shape only: hearing it takes keeping it; a kind that asks, the tick first.
+    assert covered["rungs"][2]["waits"]["reason"] == "needs_keeping"
+    for reason in (ladder.PROBING, ladder.NEXT, ladder.QUIET):  # a free receiver listens
+        got = ladder.view(place=FM, band_name="FM broadcast", looks_like="wide_fm",
+                          covered=True, probe=reason)  # fmt: skip
+        assert got["rungs"][2]["waits"] == {"reason": reason, "words": ladder.WAITS[reason]}
+        assert got["short"] == ("listening…" if reason == ladder.PROBING else None)
+    assert covered["rungs"][2]["waits"]["words"] == (
+        "The receiver here can't listen to it now: add it as a station to hear it, or free a "
+        "receiver")  # fmt: skip
+    said_why = ladder.view(place=BIZ, band_name="Business radio", looks_like=None, covered=True,
+                           keep_words="Receiver A is tuned by hand…")  # fmt: skip
+    assert said_why["rungs"][2]["waits"] == {"reason": "needs_keeping",
+                                             "words": "Receiver A is tuned by hand…"}  # fmt: skip
+    fm = ladder.view(place=FM, band_name="FM broadcast", looks_like="wide_fm", steady=True,
+                     covered=True)  # fmt: skip
+    assert waits(fm) == [None, None, "needs_keeping", "not_yet"] and fm["short"] is None
+    ticked = ladder.view(place=BIZ, band_name="Business radio", looks_like=None, covered=True,
+                         listen_confirmed=False)  # fmt: skip
+    assert ticked["rungs"][2]["waits"]["reason"] == "asks_first"
+
+
+def test_a_kind_that_asks_first_waits_for_your_tick() -> None:
+    v = ladder.view(place=BIZ, band_name="Business radio", looks_like="narrow_fm", bursts=3,
+                    listen_confirmed=False)  # fmt: skip
+    assert said(v)[1] == "Narrow, in short bursts"
+    assert v["rungs"][2]["waits"] == {
+        "reason": "asks_first",
+        "words": "Waits for your tick: listening to aircraft and ship radio asks first",
+    }
+    assert v["status"]["id"] == "seen" and v["short"] is None  # never listening before the tick
+
+
+def test_private_radio_once_confirmed_says_what_it_heard_as_utility_radio_does() -> None:
+    unconfirmed = ladder.view(place=WALKIE, band_name="PMR446", looks_like="narrow_fm",
+                              covered=True, listen_confirmed=False)  # fmt: skip
+    assert unconfirmed["rungs"][2]["waits"]["reason"] == "asks_first"
+    assert unconfirmed["short"] is None  # quiet by default: nothing listened to before the tick
+    quiet = ladder.view(place=WALKIE, band_name="PMR446", looks_like="narrow_fm",
+                        listening=True, heard=ladder.Heard())  # fmt: skip
+    assert quiet["rungs"][2]["waits"]["reason"] == "listening" and quiet["status"]["id"] == "seen"
+    assert quiet["short"] == "listening…"
+    # Your own walkie-talkie, added as a station: its words are shown live, in its language.
+    v = ladder.view(
+        place=WALKIE,
+        band_name="PMR446",
+        looks_like="narrow_fm",
+        listening=True,
+        heard=ladder.Heard(speech=True, language="nl-NL", line="kom je eten?"),
+    )
+    assert said(v)[2] == "Speech, in Dutch (Netherlands). Last heard: \u201ckom je eten?\u201d"
+    assert v["short"] == "speech, Dutch"
+    assert said(v)[3] == "PMR446, by where it is and how it sounds"
+
+
+def test_digital_says_there_is_no_sound_and_nothing_of_what_protects_it() -> None:
+    v = ladder.view(place=DAB, band_name="DAB", looks_like="flat_block", steady=True)
+    assert said(v)[1:] == ["Wide and flat on top, like a digital block",
+                           "Digital: Wavescribe gives no sound from it",
+                           "DAB: a digital service, by where it is"]  # fmt: skip
+    assert v["short"] == "digital"
+    assert not any(w in str(v).lower() for w in ("encrypt", "protect", "scrambl", "secur"))
+
+
+def test_short_bursts_are_too_short_for_a_voice() -> None:
+    v = ladder.view(
+        place=Place("srd433", "433 MHz short-range devices", "private"),
+        band_name="433 MHz short-range devices",
+        looks_like="data_bursts",
+    )
+    assert said(v)[1:] == ["Very short bursts, again and again", "Bursts too short for a voice",
+                           "433 MHz short-range devices: a device sending data, by its short "
+                           "bursts"]  # fmt: skip
+    assert v["short"] == "short bursts"
+
+
+@pytest.mark.parametrize(("place", "looks_like", "tip"), [
+    (NOWHERE, "narrow_fm", ladder.TRY_UNLISTED),
+    (BIZ, "carrier", ladder.TRY_CARRIER),
+])  # fmt: skip
+def test_unknown_so_far_says_what_to_try(place: Place, looks_like: str, tip: str) -> None:
+    heard = ladder.Heard(speech=True)
+    v = ladder.view(place=place, band_name=None, looks_like=looks_like, heard=heard,
+                    listening=True)  # fmt: skip
+    assert v["status"] == {"id": "unknown", "words": "Unknown, so far", "try": tip}
+    assert said(v)[3] == "Unknown, so far"

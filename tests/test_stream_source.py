@@ -110,6 +110,8 @@ def test_backoff_stays_finite_after_a_day_of_failures() -> None:
 def test_web_streams_may_only_use_web_protocols() -> None:
     cmd = StreamSource("x", "https://example.org/a.m3u8")._command()
     assert cmd[cmd.index("-protocol_whitelist") + 1] == "http,https,tcp,tls,crypto"
+    # No TLS option: ffmpeg refuses an input when one is used by nothing (plain http).
+    assert not {"-tls_verify", "-ca_file", "-verify"} & set(cmd)
     assert "-protocol_whitelist" not in StreamSource("x", "/tmp/clip.wav")._command()
 
 
@@ -269,8 +271,18 @@ REFUSED_PROBE = (
         (b"http://x.test/: Input/output error\n", "http://x.test/", "Input/output error; check "
          "the address, the network, and whether the stream only plays in a web browser"),
         ("https://x.test/page: Invalid data found when processing input\n", "https://x.test/page",
-         "Invalid data found when processing input; the address answers, but not with audio: "
-         "it may be a web page, not the stream itself"),
+         "the address answers, but not with audio: it may be a web page, not the stream itself; "
+         "ffmpeg said: Invalid data found when processing input"),
+        # GnuTLS's words, as Homebrew's ffmpeg says them for a self-signed server
+        ("[tls @ 0x79ce87c000] Peer certificate failed verification\n"
+         "[in#0 @ 0x79cf400200] Error opening input: Input/output error\n"
+         "Error opening input file https://x.test/live.mp3.\n", "https://x.test/live.mp3",
+         "this station's address has a certificate the Mac doesn't accept, so it isn't played; "
+         "it may have expired, be signed by the station itself, or be made out for another "
+         "address; use the station's http:// address if it publishes one, or allow this "
+         "station's certificate in its settings, knowing that anyone between this Mac and the "
+         "station could then feed it other audio; ffmpeg said: Peer certificate failed "
+         "verification"),
         ("", "http://x.test/", ""),
     ],
 )  # fmt: skip
@@ -286,3 +298,71 @@ def test_a_stream_that_played_and_dropped_gives_only_ffmpegs_reason() -> None:
     said = ffmpeg_error(["[http @ 0x1] Stream ends prematurely at 1234, should be 99999"],
                         opened=True)  # fmt: skip
     assert said == "Stream ends prematurely at 1234, should be 99999"
+
+
+@pytest.mark.parametrize(
+    ("said", "kind"),
+    [
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9807", "untrusted"),  # Secure Transport
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9812", "untrusted"),
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9814", "expired"),
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9815", "expired"),
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9843", "wrong_name"),
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9808", "invalid"),
+        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: self-signed "
+         "certificate", "untrusted"),  # OpenSSL
+        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: certificate has "
+         "expired", "expired"),
+        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: Hostname mismatch",
+         "wrong_name"),
+        ("[tls @ 0x1] Peer certificate failed verification", "invalid"),  # GnuTLS: no reason
+        ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9806", None),  # not a certificate
+        ("Error opening input files: Option not found", None),
+    ],
+)  # fmt: skip
+def test_what_was_wrong_with_a_certificate_is_told_apart(said: str, kind: str | None) -> None:
+    from wavescribe.sources.stream import CERTIFICATE_SAYS, certificate_problem, ffmpeg_error
+
+    assert certificate_problem(said) == kind
+    error = ffmpeg_error(said, "https://x.test/live.mp3")
+    assert error.startswith(CERTIFICATE_SAYS[kind]) if kind else not error.startswith("this st")
+
+
+def test_an_hls_stream_names_its_certificate_where_a_piece_failed_to_load() -> None:
+    """ffmpeg 9 says it about a piece, then that the piece didn't load: the certificate leads."""
+    from wavescribe.sources.stream import CERTIFICATE_SAYS, CERTIFICATE_STILL_CHECKED, ffmpeg_error
+
+    stderr = ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9807\n"
+              "    Last message repeated 5 times\n"
+              "[in#0 @ 0x2] Error when loading first segment 'https://x.test/hls/seg00.ts'\n"
+              "[in#0 @ 0x3] Error opening input: Invalid data found when processing input\n"
+              )  # fmt: skip
+    said = ffmpeg_error(stderr, "https://x.test/hls/index.m3u8")
+    assert said.startswith(CERTIFICATE_SAYS["untrusted"])
+    assert said.endswith("ffmpeg said: Unable to negotiate TLS/SSL session: -9807")
+    # Allowed, and still refused: the allowance doesn't reach the pieces.
+    still = ffmpeg_error(stderr, "https://x.test/hls/index.m3u8", allowed=True)
+    assert still.startswith(CERTIFICATE_STILL_CHECKED) and "allow this" not in still
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed", "passed"),
+    [
+        ("https://x.test/live.mp3", True, True),
+        ("https://x.test/live.mp3", False, False),
+        # It may send ffmpeg on to https; if it doesn't, the option is dropped (test_stream_tls).
+        ("http://x.test/live.mp3", True, True),
+        ("http://x.test/live.mp3", False, False),
+    ],
+)
+def test_only_an_allowed_station_tells_ffmpeg_not_to_check(
+    url: str, allowed: bool, passed: bool
+) -> None:
+    from wavescribe.sources.stream import StreamSource
+
+    cmd = StreamSource("s", url, accept_invalid_certificate=allowed)._command()
+    assert ("-tls_verify" in cmd) is passed
+    if passed:
+        assert cmd[cmd.index("-tls_verify") + 1] == "0" and cmd.index("-tls_verify") < cmd.index(
+            "-i"
+        )

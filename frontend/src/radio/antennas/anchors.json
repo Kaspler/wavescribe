@@ -1,0 +1,138 @@
+{
+ "dipole": {
+  "dipole.svg": {
+   "viewBox": 240,
+   "cm": 52,
+   "cm_range": [
+    10,
+    100
+   ],
+   "units_per_cm": 0.984,
+   "line": 2.4,
+   "foot": [
+    150.5,
+    134.42
+   ],
+   "directions": {
+    "arm-left": [
+     -0.5736,
+     -0.8192
+    ],
+    "arm-right": [
+     0.5736,
+     -0.8192
+    ]
+   },
+   "sections": 5,
+   "section_cm": 20,
+   "section_widths_from_tip": [
+    1.92,
+    2.46,
+    3.0,
+    3.54,
+    4.08
+   ],
+   "tip_radius": 2.4
+  },
+  "dipole-small.svg": {
+   "viewBox": 96,
+   "cm": 52,
+   "cm_range": [
+    10,
+    100
+   ],
+   "units_per_cm": 0.3936,
+   "line": 1.5,
+   "foot": [
+    60.2,
+    51.83
+   ],
+   "directions": {
+    "arm-left": [
+     -0.5736,
+     -0.8192
+    ],
+    "arm-right": [
+     0.5736,
+     -0.8192
+    ]
+   },
+   "sections": 5,
+   "section_cm": 20,
+   "section_widths_from_tip": [
+    1.2,
+    1.54,
+    1.88,
+    2.21,
+    2.55
+   ],
+   "tip_radius": 1.5
+  }
+ },
+ "rod": {
+  "rod.svg": {
+   "viewBox": 240,
+   "cm": 75,
+   "cm_range": [
+    15,
+    150
+   ],
+   "units_per_cm": 0.984,
+   "line": 2.4,
+   "foot": [
+    156.41,
+    211.94
+   ],
+   "directions": {
+    "rod": [
+     0,
+     -1
+    ]
+   },
+   "sections": 7,
+   "section_cm": 21.5,
+   "section_widths_from_tip": [
+    1.92,
+    2.4,
+    2.88,
+    3.36,
+    3.84,
+    4.32,
+    4.8
+   ],
+   "tip_radius": 2.4
+  },
+  "rod-small.svg": {
+   "viewBox": 96,
+   "cm": 75,
+   "cm_range": [
+    15,
+    150
+   ],
+   "units_per_cm": 0.3936,
+   "line": 1.5,
+   "foot": [
+    62.56,
+    84.78
+   ],
+   "directions": {
+    "rod": [
+     0,
+     -1
+    ]
+   },
+   "sections": 7,
+   "section_cm": 21.5,
+   "section_widths_from_tip": [
+    1.2,
+    1.5,
+    1.8,
+    2.1,
+    2.4,
+    2.7,
+    3.0
+   ],
+   "tip_radius": 1.5
+  }
+ }
+}

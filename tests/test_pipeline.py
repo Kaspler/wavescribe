@@ -85,6 +85,16 @@ def test_transcribes_and_translates_every_utterance() -> None:
         assert {"asr_ms", "asr_rtf", "mt_ms", "total_ms"} <= r.timings.keys()
 
 
+def test_a_line_heard_before_a_translation_model_was_ready_says_so() -> None:
+    audio = np.concatenate([tone(2), silence(1)])
+    no_mt = Plan(vad=PLAN.vad, asr=PLAN.asr, mt=None)
+    [r] = run_pipeline([station("a", translate_to=("en", "uk"))], audio, no_mt)
+    assert r.translations == {}
+    assert r.flags == ("untranslated:en:no_model", "untranslated:uk:no_model")
+    [r] = run_pipeline([station("a", translate_to=())], audio, no_mt)
+    assert r.flags == ()  # nothing to translate into: nothing left out
+
+
 def test_skips_translation_into_the_source_language() -> None:
     audio = np.concatenate([tone(2), silence(1)])
     results = run_pipeline([station("a", translate_to=("pt", "en"))], audio)
@@ -344,6 +354,44 @@ def test_an_alert_is_translated_when_no_station_is() -> None:
     assert answered and got == [{"en": "en:Olá"}]
 
 
+def test_a_translator_swapped_for_another_is_let_go_before_the_new_one_loads() -> None:
+    """Each can take gigabytes: the old one must not stay held while the new one loads."""
+    import dataclasses
+    import gc
+    import threading
+    import weakref
+
+    made: list[weakref.ref] = []
+    alive_at_load: list[list[bool]] = []
+
+    def translator(_e: ModelEntry, _p: Path) -> FakeTranslator:
+        gc.collect()
+        alive_at_load.append([r() is not None for r in made])
+        t = FakeTranslator()
+        made.append(weakref.ref(t))
+        return t
+
+    pipeline = Pipeline(
+        [], Plan(vad=PLAN.vad, asr={}, mt=PLAN.mt), lambda r: None,
+        vad_factory=lambda _path: EnergyVad(),
+        transcriber_factory=lambda _e, _p: FakeTranscriber(),
+        translator_factory=translator,
+    )  # fmt: skip
+    threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True).start()
+    assert wait_for(lambda: pipeline.ready)
+
+    def translate() -> None:
+        done = threading.Event()
+        pipeline.request_translation("Olá", "pt-PT", ["en"], lambda t, m: done.set())
+        assert done.wait(5)
+
+    translate()
+    pipeline.set_translator((dataclasses.replace(ENTRY, id="another"), Path()))
+    translate()
+    pipeline.stop()
+    assert alive_at_load == [[], [False]]
+
+
 def wait_for(cond, timeout: float = 10.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -388,7 +436,9 @@ def test_stations_added_later_load_their_model_then_and_change_in_place() -> Non
     assert results[-1].translations == {"en": "en:2s", "uk": "uk:2s"}
     status = pipeline.status()
     assert status["models"]["asr"] == ["m", "whisper"]
-    assert status["lag"]["he"]["n"] == 3 and status["lag"]["he"]["text_p50"] is not None
+    lag = status["lag"]["he"]
+    assert lag["n"] == 3 and lag["text_p50"] is not None
+    assert 0 <= lag["wait_p50"] <= lag["text_p50"]  # from the hand-over: never before the end
 
     pipeline.update_station(station("a", translate_to=()))  # same source: changes in place
     pipeline.ingest(Result(station("a", translate_to=("uk",)),
@@ -610,6 +660,37 @@ def test_a_source_that_retries_on_its_own_says_why_it_is_down() -> None:
     pipeline.stop()
     assert crashed == [] and not a["connected"]
     assert a["error"] == "Connection refused; check the address" and 25 < a["retry_in_s"] <= 30
+
+
+def test_a_stream_refused_for_its_certificate_says_what_was_wrong_with_it() -> None:
+    class Refused(HeldSource):
+        def __iter__(self) -> Iterator[AudioChunk]:
+            self.health.error = "this station's address has a certificate the Mac doesn't trust"
+            self.health.certificate = "untrusted"
+            self.health.retry_at = time.monotonic() + 30
+            self._closed.wait()
+            yield from ()
+
+    pipeline = fake_pipeline(
+        [station("a"), station("b")],
+        PLAN,
+        lambda _r: None,
+        lambda st: (Refused if st.id == "a" else Retrying)(st.id, silence(1)),
+    )
+    crashed = run_in_background(pipeline)
+    assert wait_for(lambda: all("error" in pipeline.status()["stations"].get(s, {}) for s in "ab"))
+    a, b = (pipeline.status()["stations"][s] for s in "ab")
+    pipeline.stop()
+    assert crashed == [] and a["certificate"] == "untrusted"
+    assert "certificate" not in b  # down for another reason
+
+
+class Retrying(HeldSource):
+    def __iter__(self) -> Iterator[AudioChunk]:
+        self.health.error = "Connection refused; check the address"
+        self.health.retry_at = time.monotonic() + 30
+        self._closed.wait()
+        yield from ()
 
 
 class BrokenVad(EnergyVad):
@@ -847,8 +928,10 @@ def test_rule_checks_and_alert_translations_get_in_ahead_of_a_full_backlog(monke
     assert status["dropped"]["mt"] == 3 and status["dropped"]["rules"] == 0
     assert status["load"]["state"] == "behind"
     assert "untranslated" in status["load"]["reason"]
-    untranslated = [r.transcript.text for r in results if not r.translations]
-    assert untranslated == ["queued 4", "queued 3", "queued 2"]  # the newest go first
+    untranslated = [r for r in results if not r.translations]
+    # The newest go first, and each says why it has no translation.
+    assert [r.transcript.text for r in untranslated] == ["queued 4", "queued 3", "queued 2"]
+    assert all(r.flags == ("untranslated:en:busy",) for r in untranslated)
     go.set()
     assert got.wait(10) and wait_for(lambda: len(results) == 6)
     pipeline.stop()
@@ -899,7 +982,8 @@ def test_translations_too_late_to_be_useful_are_skipped_and_counted(monkeypatch)
     pipeline.stop()
     assert "six minutes old" not in done and "two minutes old" in done
     stale = next(r for r in results if r.transcript.text == "six minutes old")
-    assert stale.translations == {}  # stored and shown untranslated
+    assert stale.translations == {}  # stored and shown untranslated, saying why
+    assert stale.flags == ("untranslated:en:busy",)
     assert pipeline.status()["dropped"]["mt"] == 1
 
 
@@ -1001,3 +1085,35 @@ def test_a_worker_is_listed_only_once_it_has_started(monkeypatch) -> None:
     for t in pipeline._listed():
         t.join(timeout=5)  # what stop does: never "cannot join thread before it is started"
         assert not t.is_alive()
+
+
+class RdsSource(ListSource):
+    """A station whose RDS says its name, then starts a traffic announcement, one reading per
+    chunk, as SdrChannelSource gives them (a new dict each time)."""
+
+    def __iter__(self) -> Iterator[AudioChunk]:
+        seen = {"pi": 1.0, "ps": 1.0, "ta": 1.0}
+        for n, chunk in enumerate(super().__iter__()):
+            ta = n >= 2
+            self.health.rds = {"pi": "2F15", "ps": "EXAMPLE", "ta": ta, "seen": seen}
+            yield chunk
+
+
+def test_each_change_in_a_stations_rds_is_passed_on() -> None:
+    changes: list[dict] = []
+    pipeline = Pipeline(
+        [station("a")],
+        PLAN,
+        lambda _r: None,
+        source_factory=lambda st: RdsSource(st.id, silence(3)),
+        vad_factory=lambda _path: EnergyVad(),
+        transcriber_factory=lambda _e, _p: FakeTranscriber(),
+        translator_factory=lambda _e, _p: FakeTranslator(),
+        on_rds=changes.append,
+    )
+    pipeline.run(duration=30)
+    assert [c["changed"] for c in changes] == [
+        {"pi": "2F15", "ps": "EXAMPLE", "ta": False},
+        {"ta": True},
+    ]
+    assert pipeline.rds_changes.latest == 2

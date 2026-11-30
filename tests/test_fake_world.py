@@ -6,7 +6,6 @@ they would on the air."""
 from __future__ import annotations
 
 import json
-import socket
 import stat
 import sys
 import time
@@ -105,7 +104,7 @@ def test_through_rtl_sdr_a_moved_receiver_hears_other_stations_and_their_names(
     assert valley.health.rds["ps"] == "VALLEY"
     assert valley.health.rds["rt"] == "Hello from the valley"
     assert dominant_hz(other.audio[8000:]) == pytest.approx(1500, abs=5)  # type: ignore[attr-defined]
-    assert other.health.rds.get("ps") is None
+    assert other.health.rds is None  # it sends no RDS, and noise doesn't make one
     (harbour,) = listen(fake_rtl, 98_000_000, [97_500_000], 3.0)
     assert harbour.health.rds["ps"] == "HARBOUR"
 
@@ -235,12 +234,10 @@ def test_the_spike_at_the_centre_holds_a_squelch_open_there() -> None:
 
 
 def test_the_page_fixture_serves_the_made_up_receivers() -> None:
-    from tests.page_fixture import running
+    from tests.helpers import free_port
+    from tests.page_fixture import SERIALS, running
 
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    with running(port, pace=False) as f:
+    with running(free_port(), pace=False) as f:
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             state = json.load(urllib.request.urlopen(f.url + "api/state", timeout=5))
@@ -253,3 +250,87 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
             time.sleep(0.5)
         assert names == {"valley": "VALLEY", "harbour": "HARBOUR"}
         assert (f.directory / "data").is_dir()  # its store, not the checkout's
+        # Waterfalls: A's for its stations, B's opened while it is looked at.
+        for rid, viewing in (("a", False), ("b", True)):
+            deadline, w = time.monotonic() + 20, {}
+            while time.monotonic() < deadline:
+                req = urllib.request.Request(
+                    f"{f.url}api/manage/radio/receivers/{rid}/waterfall",
+                    headers={"X-Wavescribe": "1"},
+                )
+                w = json.load(urllib.request.urlopen(req, timeout=5))
+                if w["rows"]:
+                    break
+                time.sleep(0.5)
+            assert w["rows"] and w["viewing"] is viewing, (rid, w)
+
+        # Marks: what A's detector saw, A's stations among them, and A's latest look.
+        deadline, got = time.monotonic() + 20, {}
+        while time.monotonic() < deadline:
+            req = urllib.request.Request(f"{f.url}api/manage/radio/marks?lo=90&hi=94",
+                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            got = json.load(urllib.request.urlopen(req, timeout=5))
+            here = {m["freq_hz"] for m in got["marks"] if m["state"] == "here"}
+            if {92_400_000, 92_900_000} <= here and got["looks"]:
+                break
+            time.sleep(0.5)
+        assert {92_400_000, 92_900_000} <= here, got
+        assert all(m["held_by"] == ["a"] for m in got["marks"])
+        assert [x["receiver"] for x in got["looks"]] == ["a"]
+
+        # A and B share one antenna, C has none; each says its tuner once it is opened.
+        def radio() -> dict:
+            req = urllib.request.Request(f.url + "api/manage/radio",
+                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            view = json.load(urllib.request.urlopen(req, timeout=5))
+            return {r["id"]: r for r in view["receivers"]} | {"": view["antennas"]}
+
+        rx = radio()
+        assert [(x["id"], x["receivers"]) for x in rx[""]] == [("window-whip", ["a", "b"])]
+        assert rx["a"]["antenna"] == rx["b"]["antenna"] == "window-whip"
+        assert rx["a"]["reach_mhz"] == rx["b"]["reach_mhz"] and rx["c"]["reach_mhz"] is None
+        assert (rx["a"]["tuner"], rx["a"]["tuner_checked"]) == ("R828D", True)  # A runs
+        assert (rx["c"]["tuner"], rx["c"]["tuner_checked"]) == (None, False)  # not opened yet
+        sent = {"X-Wavescribe": "1", "Content-Type": "application/json"}
+        req = urllib.request.Request(f.url + "api/manage/receivers/c/monitor", method="POST",
+                                     data=b'{"on": true}', headers=sent)  # fmt: skip
+        urllib.request.urlopen(req, timeout=5)
+        deadline = time.monotonic() + 20
+        while not radio()["c"]["tuner_checked"] and time.monotonic() < deadline:
+            time.sleep(0.3)
+        assert radio()["c"]["tuner"] == "E4000"
+        assert radio()["c"]["tunes_mhz"] == [[52, 1100], [1250, 2200]]  # the gap shows
+
+        # Then C's dongle is pulled out: looking at it says so.
+        req = urllib.request.Request(f.url + "api/manage/receivers/c/monitor", method="POST",
+                                     data=b'{"on": false}', headers=sent)  # fmt: skip
+        urllib.request.urlopen(req, timeout=5)
+        (f.directory / "plug" / SERIALS[2]).write_text("missing")
+        deadline, w = time.monotonic() + 20, {}
+        while time.monotonic() < deadline:
+            req = urllib.request.Request(f"{f.url}api/manage/radio/receivers/c/waterfall",
+                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            w = json.load(urllib.request.urlopen(req, timeout=5))
+            if w["trouble"]:
+                break
+            time.sleep(0.5)
+        assert w["trouble"] == "unplugged", w
+
+
+def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> None:
+    from tests.helpers import free_port
+    from tests.page_fixture import running
+
+    def call(f, method: str, path: str) -> dict:
+        req = urllib.request.Request(f.url + path, method=method, headers={"X-Wavescribe": "1"})
+        return json.load(urllib.request.urlopen(req, timeout=30))
+
+    with running(free_port(), pace=False, alerts=True) as f:
+        rules = call(f, "GET", "api/manage/rules")
+        assert rules["enabled"] and rules["rules"]  # Settings → Alerts has the example's
+        assert call(f, "POST", "api/notify/test") == {"shown_by": "server"}
+        [shown, *played] = [
+            json.loads(x) for x in (f.directory / "actions.log").read_text().splitlines()
+        ]
+        assert (shown["tool"], shown["args"][0]) == ("osascript", "Wavescribe test")
+        assert all(p["tool"] == "afplay" for p in played)  # its sound, if one of its own

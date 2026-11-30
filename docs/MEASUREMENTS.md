@@ -8,8 +8,189 @@ M1 Max and 64 GB of memory. Logs come from `data/logs/wavescribe.jsonl`. Recepti
 **Not measured: the Whisper re-check of lines heard in another language** (`asr/recheck.py`).
 There are no figures here for the time one re-check takes (language ID only when Whisper hears
 another language, language ID plus a transcription when it hears the station's), the time to
-load Whisper at start, its memory in use, or its share of the GPU (`asr_busy`) at the rate
-lines are flagged, which was 12 of 101 transcripts on talk radio, lyrics included.
+load Whisper at start, its memory on its own (with Parakeet and Qwen3.5 beside it, below), or
+its share of the GPU (`asr_busy`) at the rate lines are flagged, which was 12 of 101 transcripts
+on talk radio, lyrics included.
+
+**2026-11-29, the speech and translation models loaded together.** Measured as `serve` loads
+them, in one process: the speech models loaded and run in one thread, Qwen3.5-9B (4-bit) in
+another, each load with MLX's cache cleared before and after, the cache held to 1 GB, and every
+model kept loaded until the work ended. Then 60 synthetic speech clips (the speech-clip check's,
+made with `say -o`, never played) were transcribed and each one translated; with Parakeet, every
+8th clip was also re-checked by Whisper large-v3 turbo (language ID, then a transcription), about
+the rate lines were flagged on talk radio. The footprint was read every 0.25 s; "working" is its
+median from the first tenth of the work to the end (10th to 90th percentile in brackets), "peak"
+the process's highest. Three runs of each, each in a new process; other programs were using the
+GPU.
+
+| Loaded together | Working | Peak | MLX arrays in use | Peak while loading |
+|---|---|---|---|---|
+| Parakeet-TDT-0.6B-v3, Whisper large-v3 turbo (re-checks), Qwen3.5-9B | 8.5 GB (8.1–9.4) in each run | 9.9, 10.1, 9.9 GB | 7.4 GB | 8.0–8.1 GB |
+| Whisper large-v3 turbo (as the speech model), Qwen3.5-9B | 7.3 GB (6.9–8.0) in each run | 8.4 GB in each run | 6.2 GB | 6.8–6.9 GB |
+
+The peaks came while a translation and a transcription or re-check ran at once, not during the
+loads. MLX's cache stayed at or under its 1 GB limit throughout. Loads took 0.6–1.0 s for
+Parakeet, 1.9–3.0 s for Whisper and 1.5–2.6 s for Qwen3.5 with their files already in the
+system's file cache (a first load from disk is slower). A Mac with 16 GB keeps 10 GB for models
+(`WAVESCRIBE_MEMORY_GB=16`): the three together are under it while they work and at it at their
+peak (10.1 GB, the whole process); Whisper and Qwen3.5 without Parakeet stay under it.
+
+**2026-11-28, broadcast FM heard through hiss (the `weak` flag).** A synthetic English news
+script (TTS, about 30 s, then 3 s of silence, looped for 3 minutes) sent as broadcast FM at a
+given carrier-to-noise ratio (CNR) over the noise of an RTL-SDR, demodulated by
+`SdrChannelSource`, then the serve front end utterance by utterance (Silero VAD, YAMNet, Parakeet
+v3, the ASR checks), with `hearing.hiss_db` of each utterance; the clean script, looped the same
+way, for comparison. Every utterance passed the gate and the checks, so every one was stored:
+
+| Audio | Lines stored | Flagged `weak` | `hiss_db` min / median / max |
+|---|---|---|---|
+| Clean script | 12 | 0 | −55.0 / −52.9 / −50.4 |
+| CNR −5 dB | 0 | 0 | — (no speech found) |
+| CNR −3 dB | 18 | 18 | −12.6 / −12.4 / −11.6 |
+| CNR −2 dB | 17 | 17 | −13.0 / −12.6 / −12.4 |
+| CNR −1 dB | 17 | 17 | −13.7 / −13.2 / −12.5 |
+| CNR 0 dB | 17 | 17 | −14.6 / −13.9 / −13.2 |
+| CNR 5 dB | 14 | 0 | −30.0 / −28.7 / −24.4 |
+| CNR 10 dB | 12 | 0 | −41.2 / −40.3 / −39.7 |
+
+From −3 to −1 dB the lines are plausible sentences with the wrong words ("In the prison, the
+water company first surprised will be restored by tomorrow law."); at 0 dB they are mostly
+right, but "avoid unnecessary journeys" still came out as "avoid unnecessary burning" in 2 of 6
+bulletins. Four synthetic English keyword rules through the real `Alerter` (`alerts replay`'s
+code): two on words the script says (critical, high) and two on words only the garbled lines made
+up ("burning", "prison"; critical, high). Before the flag, −2 dB raised two critical and two
+high alerts and 0 dB two critical (one of them a fire nobody mentioned) and one high; with it,
+every alert from −3 to 0 dB is low, and the clean script, 5 dB and 10 dB raise exactly what
+they did (one critical; at 5 dB also one high). `hiss_db` costs about 1 ms on a 20 s utterance.
+
+**2026-11-27/28, alerts on held-out stations: 14.7 h.** Six all-news internet streams that no
+rule or word list was ever tuned on (two in Brazilian Portuguese, one each in English, French,
+Polish and Spanish), transcribed only, with the shipped example alerts file and nothing spoken or
+sounded: 88 station-hours, 23,797 lines.
+
+| Metric | Result |
+|---|---|
+| Medium, high, critical | 0: nothing notified or spoke |
+| Low | 41, all logged only; `alerts replay` gives the same 41 |
+| Stations gone silent | 0 |
+| Low, judged | 14 on the topic (an event of that kind happening now, anywhere), 27 another sense of the word: 1.4 low a station-hour on the Portuguese stations, 0.9 of them false |
+
+- **Only Portuguese could alert.** The shipped keyword pack is Portuguese, so every one of the
+  41 is on the two Portuguese stations; the zero on the other four says nothing about alerts in
+  those languages. The pack is written for European Portuguese, and Brazilian usage differs, so
+  these two stations stand in for it.
+- **What the false ones were:** a company name written with a hyphen matching its two words
+  apart (4), a word matching another with the same stem (2), "supply" in the fuel sense (6),
+  "evacuate" in the bodily sense (2), and a programme broadcast again later, alerting a second
+  time (6).
+- **After the fixes these led to** (hyphenated terms match only joined, "torneira" exact, a
+  line said again within a day folds into its low alert): the same replay gives 32 low, 14 on
+  the topic and 18 another sense. No on-topic alert was lost; each repeat folded into the alert
+  of the same story.
+- **What it doesn't show:** recall. Nothing on these stations was an emergency in the area, so
+  this measures only what alerts when nothing is wrong.
+
+**2026-11-28, MLX's cache of freed buffers.** MLX 0.32.4 keeps the buffers it frees, to hand
+out again, up to its cache limit, which by default is its memory limit: 60.8 GB here. Each model
+was loaded alone in a script through Wavescribe's own backend class and fed 120 synthetic speech
+clips made with `say` (English, Spanish and German voices, 0.9–18.9 s, median 8.5 s, in shuffled
+order), back to back. GB below are MLX's arrays in use, its cache and the process footprint;
+"peak" is the footprint's highest. Other programs were using the GPU, so times are rough.
+- **Parakeet-TDT-0.6B-v3 with MLX's default:** after the load 1.2 GB in use and 1.0–3.3 GB
+  cached (the float32 weights cast to bfloat16; it differed from run to run). Then the cache
+  grew with every clip: 4.2 GB after 10 clips, 6.8 after 30, 9.8 after 60, 13.0 after 100 and
+  13.7 after 120, for a footprint of 15.1 GB. It stopped only when the same 120 clips came round
+  again, so live speech, whose lengths never repeat, would keep it climbing. In use stayed at
+  1.21 GB throughout: nothing in the transcriber holds on to arrays.
+- **The same with the cache held to 1 GB:** 1.0 GB cached and a footprint of 2.36 GB from the
+  10th clip to the 240th, at the same speed (0.016 of real time either way); the footprint's
+  peak was 3.6 GB. MLX trims the cache at its next allocation, and a transcription makes plenty,
+  so the limit holds by itself. Earlier tone clips, which give the decoder almost nothing to do,
+  had grown the cache to only 1.5 GB at 20 s: speech is what fills it. On those, clips of 2, 5,
+  10, 20 and 30 s took 64, 57, 93, 182 and 234 ms without a limit, 75, 65, 110, 189 and 243 ms at
+  1 GB, and 176, 154, 246, 392 and 620 ms with no cache at all (0).
+- **Whisper large-v3 turbo** (mlx-audio 0.6.5) on the same clips: 1.51 GB in use and 0.01 GB
+  cached throughout, a footprint of 2.4–2.6 GB (1.7 GB a second after the last clip), its peak
+  3.2 GB, the same with and without the limit: mlx-audio clears the cache as it decodes.
+- **Qwen3.5-9B** (4-bit, mlx-lm 0.32.2) **loading on top of the warm Parakeet**, then translating
+  40 more clips as they were transcribed:
+
+  | | Speech path warm | Peak while Qwen3.5 loads | Peak at its first translation | Speech and translation |
+  |---|---|---|---|---|
+  | MLX's default, nothing cleared | 15.7 GB | 19.9 GB | 20.1 GB | 6.6 GB, peak 8.2 GB |
+  | Held to 1 GB | 2.3 GB | 7.4 GB | 7.8 GB | 6.6 GB, peak 7.9 GB |
+  | Held to 1 GB, cleared before the load | 2.4 GB, 1.4 GB once cleared | 6.6 GB | 6.9 GB | 6.6 GB, peak 7.9 GB |
+
+  Once Qwen3.5 has generated, the cache stays near 0.1 GB whatever the limit: mlx-lm clears it
+  as it generates. Qwen3.5 alone takes 4.7 GB in use.
+- **Against the estimate under Settings → Languages** (`catalog/models.py`, `need_gb`):
+  Parakeet 2.8 GB (measured 2.4 GB steady, 3.6 GB at its peak), Qwen3.5 7.4 GB, the two together
+  10.2 GB
+  (measured 6.6 GB steady, 7.9 GB at the peak). With the limit, both come in under the estimate,
+  and both fit the 10 GB budget a 16 GB Mac has (`WAVESCRIBE_MEMORY_GB=16`); without it, speech
+  alone outgrew that budget after 50 clips, about 7 minutes of speech.
+
+So Wavescribe holds the cache to 1 GB (`mlxmem.py`) and clears it before and after every model
+load.
+
+**How the speech-clip memory check is run.** It is the standing check that MLX's cache stays
+bounded: `scripts/memory_check.py`, on macOS.
+- **Clips:** synthetic speech that `say` writes to files (`say -o`, never played), in languages
+  the model transcribes (English, Spanish and German), about 1–20 s long and in shuffled order,
+  so that utterance after utterance has a new length. Tones hide the growth: they give the
+  decoder almost nothing to do. The clips go to a scratch folder (`--clips`), never into the
+  repository.
+- **Run:** at least 100 clips back to back (120 by default), once with MLX's default limit and
+  once with Wavescribe's, for each speech model the server keeps loaded:
+  `WAVESCRIBE_MLX_CACHE_GB=default uv run python scripts/memory_check.py parakeet-tdt-0.6b-v3`,
+  then the same without the variable, and again for `whisper-large-v3-turbo`.
+- **Read:** active, cache, peak and footprint, printed every 10 clips. With the limit the
+  footprint levels off near the model's own size plus the limit (2.4 GB for Parakeet, from the
+  10th clip to the 120th, against 14.1 GB and climbing without it). Arrays in use that grow
+  would be held somewhere, which no limit fixes. With `WAVESCRIBE_MEMORY_GB=16` each line also
+  says when the footprint is over a 16 GB Mac's budget.
+
+**How the capacity is measured.** `[[measured_capacity]]` in the models registry says how many
+stations one kind of Mac writes at once, and how many of them it translates too. The plan after a
+look around reads it (`App.capacity`), and on a Mac that wasn't measured it caps nothing, and
+its words leave capacity out. The numbers come from `scripts/capacity.py`, run against a `serve` that is already running
+(from a terminal or the app).
+- **Setup:** a home of its own, with the models a release uses loaded, and talk stations in
+  several languages: any radio stations the receivers write first, then internet streams.
+  Nothing else runs on the Mac meanwhile: no test suite, no soak, no other Wavescribe. The
+  script changes only which of those stations run and what each translates into, and it puts
+  both back at the end.
+- **Writing:** 2 stations, then 4, 6 and so on, none translated. Each step settles for 3 minutes,
+  then is sampled every 15 s for 10 minutes. A station that doesn't connect within a minute is
+  left out, and the next one is taken.
+- **Translating:** with the most stations that kept up all running, 1, 2 and so on of them
+  translate into one language (`--into`), passing over the stations already in it.
+- **A second run** of one part: `--write-at-least N` (or `--write-max N`) skips writing and
+  carries an earlier run's result; `--translate-from K` starts translating at K stations.
+- **Keeping up:**
+  - the server's own load reads `ok` in at least 95 % of samples and never `overloaded`;
+  - no speech was lost to load (`dropped_why`: a full queue, or speech too late to write);
+  - the slowest station's text came within 5 s of the segmenter handing its speech over, at the
+    95th percentile (`wait_p95`: the queue and recognition, the part that grows with load);
+  - the speech queue didn't grow.
+
+  A step that translates must also have no line lost to load, no station's translation
+  giving way, translations within 60 s at the 95th percentile, and a translation queue that
+  didn't grow. A phase stops at the first step that doesn't keep up. Work dropped for other
+  reasons, such as a reply that wasn't a translation or a model that raised, is counted on its
+  own in `steps.json` and judges nothing. From the end of speech to its text is recorded and
+  judges nothing either: long speech is handed over only at a pause, or split at 20 s at its
+  latest short pause (never before 5 s), so its text comes up to 15 s after its words at any
+  load.
+- **Read:**
+  - `write_max` is the most stations that kept up before a step that didn't, and
+    `translate_max` the most translated.
+  - Where every step tried kept up, `write_at_least` or `translate_at_least` stands in its
+    place: not measured higher, it caps nothing.
+  - The results folder holds every sample (`samples.csv`), every step's verdict and why
+    (`steps.json`), and the block for the registry (`capacity.toml`).
+  - Talk sets the load: music is dropped before speech recognition. So the stations are talk
+    stations, measured in the daytime, when they talk.
 
 **2026-11-26, Ask on the real store** (Qwen3.5-9B 4-bit, M1 Max; ~20k utterances): the plan
 takes 4–6 s (≈1,100 prompt tokens at ~380 tokens/s, ≈90 output tokens at ~60 tokens/s), the

@@ -1,11 +1,10 @@
 # Example station list for Spain (es-ES), the second source language used to check that Wavescribe
 # stays language-agnostic: same code, different config. Copy and adapt like stations.example.toml.
-# Stream URLs are RTVE's own dispatcher endpoints (verified 2026-11-09).
+# Stream URLs are RTVE's own dispatcher endpoints (verified 2026-11-09, checked again 2026-11-29).
 
 [defaults]
 language = "es-ES"
-translate_to = ["en"]
-alert_languages = ["en"]
+# translate_to = ["de"]     # left out: the languages chosen for this Wavescribe, if any
 
 [[station]]
 id = "rne5"

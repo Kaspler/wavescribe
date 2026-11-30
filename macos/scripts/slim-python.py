@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Leaves out of the app's Python what Wavescribe never runs, and says how much each rule saved.
+
+usage: python3 -I -B slim-python.py PY_DIR
+
+Run with the app's own Python, after the packages are installed and before their bytecode is
+compiled. Licence files inside a folder that goes, of a package that stays, are kept. Exits
+non-zero when a library still links one that was left out.
+"""
+
+from __future__ import annotations
+
+import importlib.metadata as md
+import pickle
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PY = Path(sys.argv[1]).resolve()
+SP = PY / "lib/python3.12/site-packages"
+LICENCE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|AUTHORS|COPYRIGHT|THIRD.?PARTY.?NOTICES)", re.I)
+saved: list[tuple[str, int]] = []
+
+
+def size(p: Path) -> int:
+    if p.is_symlink() or p.is_file():
+        return p.lstat().st_size
+    return sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() or f.is_symlink())
+
+
+def remove(paths: list[Path], rule: str) -> None:
+    total = 0
+    for p in paths:
+        if not (p.exists() or p.is_symlink()):
+            continue
+        if p.is_dir() and not p.is_symlink():
+            for f in p.rglob("*"):
+                if (f.is_file() or f.is_symlink()) and not LICENCE.match(f.name):
+                    total += size(f)
+                    f.unlink()
+            for d in sorted((d for d in p.rglob("*") if d.is_dir()), key=lambda x: -len(str(x))):
+                if not any(d.iterdir()):
+                    d.rmdir()
+            if not any(p.iterdir()):
+                p.rmdir()
+        elif not LICENCE.match(p.name):
+            total += size(p)
+            p.unlink()
+    saved.append((rule, total))
+
+
+def drop(names: list[str], rule: str) -> None:
+    """Whole distributions, their licences with them: nothing of them ships."""
+    total = 0
+    for name in names:
+        dist = md.distribution(name)  # one that isn't installed is an error: the list is stale
+        files = [SP / f for f in dist.files or []]
+        tops = {SP / f.relative_to(SP).parts[0] for f in files if len(f.relative_to(SP).parts) > 1}
+        for f in files:
+            if f.is_file() or f.is_symlink():
+                total += size(f)
+                f.unlink()
+        for top in tops:
+            if top.is_dir() and not any(p.is_file() for p in top.rglob("*")):
+                shutil.rmtree(top)
+    saved.append((rule, total))
+
+
+sys.path[:] = [str(SP)] + [p for p in sys.path if "site-packages" not in p]
+
+# Whole distributions nothing imports while Wavescribe runs: installed only as other packages'
+# requirements for parts of them Wavescribe doesn't use.
+drop(["scikit-learn", "narwhals", "threadpoolctl"],
+     "scikit-learn, narwhals, threadpoolctl (librosa.segment and .decompose only)")  # fmt: skip
+drop(["typer", "rich", "pygments", "markdown-it-py", "mdurl", "shellingham", "click", "pydantic",
+      "pydantic-core", "annotated-types", "annotated-doc", "typing-inspection"],
+     "typer, rich, click, pydantic and theirs (other packages' command lines)")  # fmt: skip
+drop(["requests", "urllib3", "charset-normalizer"],
+     "requests, urllib3, charset-normalizer (pooch's downloader)")  # fmt: skip
+drop(["sounddevice"], "sounddevice with PortAudio (playing audio from Python)")
+
+# Inside packages that stay.
+tm = SP / "transformers/models"
+remove([f for f in tm.rglob("*.py") if f.name.startswith(("modeling_", "modular_"))
+        and f.parent.name != "auto"],
+       "transformers: each model's PyTorch code (needs torch, which isn't installed)")  # fmt: skip
+ort = SP / "onnxruntime"
+remove([ort / "transformers", ort / "quantization", ort / "tools", ort / "datasets",
+        ort / "backend"],
+       "onnxruntime: optimisation and quantisation tools, sample data")  # fmt: skip
+remove(list((ort / "capi").glob("libonnxruntime.*.dylib")),
+       "onnxruntime: the C API library (the Python binding doesn't link it)")  # fmt: skip
+lt = SP / "ai_edge_litert"
+remove([lt / "libLiteRt.dylib", lt / "libLiteRtMetalAccelerator.dylib", lt / "aot", lt / "tools"],
+       "ai_edge_litert: the CompiledModel runtime, Metal accelerator, AOT compiler and tools "
+       "(the Interpreter loads none of them)")  # fmt: skip
+remove([SP / "mlx/include", SP / "mlx/share", SP / "mlx/lib/libjaccl.dylib"],
+       "mlx: C++ headers, CMake files, the distributed backend")  # fmt: skip
+ma = SP / "mlx_audio"
+# mlx_audio.stt.models.wav2vec (and mms through it) imports mlx_audio.tts.utils, which stays.
+remove([ma / "tts/models", ma / "tts/audio_player.py", ma / "tts/generate.py",
+        ma / "tts/continuous.py", ma / "sts", ma / "codec", ma / "music"],
+       "mlx_audio: speech synthesis models, speech-to-speech, codecs, music")  # fmt: skip
+remove(
+    [PY / "lib/libpython3.12.dylib", PY / "lib/pkgconfig"],
+    "libpython3.12.dylib (the python3.12 program has Python built in; nothing links it)",
+)
+# librosa's lazy_loader reads its __init__.pyi files when imported: those stay.
+remove([f for f in SP.rglob("*") if f.is_file()
+        and f.suffix in (".pyi", ".h", ".hpp", ".pxd", ".pyx", ".pxi", ".tp", ".c", ".cpp", ".cu",
+                         ".cuh", ".a")
+        and not (f.suffix == ".pyi" and f.relative_to(SP).parts[0] == "librosa")],
+       "type stubs, C and C++ headers and sources, Cython sources, static libraries")  # fmt: skip
+remove([d for d in SP.rglob("*") if d.is_dir() and d.name in ("test", "testing_data")
+        and "numpy" not in d.relative_to(SP).parts],
+       "the remaining test folders")  # fmt: skip
+remove(
+    [PY / "lib/python3.12/lib2to3", PY / "lib/python3.12/pydoc_data"],
+    "the standard library's lib2to3 and pydoc's help topics",
+)
+
+# Babel's CLDR files keep only the display names Wavescribe reads (``language_name``).
+babel = SP / "babel/locale-data"
+before = size(babel)
+KEEP = {"languages", "territories", "scripts", "variants", "locale_display_names",
+        "locale_display_pattern", "locale_separator", "parent_exceptions", "_version"}  # fmt: skip
+for f in sorted(babel.glob("*.dat")):
+    data = pickle.loads(f.read_bytes())
+    f.write_bytes(pickle.dumps({k: v for k, v in data.items() if k in KEEP}, protocol=4))
+saved.append(("babel: only the display names of languages, territories and scripts",
+              before - size(babel)))  # fmt: skip
+
+# Nothing left may link a library that was left out.
+machos = sorted(f for f in PY.rglob("*") if f.is_file() and not f.is_symlink()
+                and (f.suffix in (".so", ".dylib") or f == PY / "bin/python3.12"))  # fmt: skip
+gone = ("libonnxruntime.", "libLiteRt.dylib", "libLiteRtMetalAccelerator", "libjaccl",
+        "libpython3.12.dylib", "libportaudio")  # fmt: skip
+links = subprocess.run(["otool", "-L", *map(str, machos)], capture_output=True, text=True).stdout
+bad = sorted({line.split()[0] for line in links.splitlines()
+              if line.startswith("\t") and any(g in line for g in gone)})  # fmt: skip
+if bad:
+    sys.exit("a library still links one that was left out: " + ", ".join(bad))
+
+for rule, total in sorted(saved, key=lambda r: -r[1]):
+    print(f"  {total / 1e6:6.1f} MB  {rule}")
+print(f"  {sum(t for _, t in saved) / 1e6:6.1f} MB left out")

@@ -17,30 +17,40 @@ it was written ``*word``, and where each phrase has its words in order.
 from __future__ import annotations
 
 import contextlib
+import errno
+import functools
 import json
 import logging
+import math
+import os
 import queue
+import shutil
 import sqlite3
 import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, tzinfo
+from datetime import time as clock_time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from wavescribe.audio import SAMPLE_RATE
+from wavescribe.clock import PruneClock
 from wavescribe.config import Station
 from wavescribe.log import event
+from wavescribe.outside.source import place_fields
 from wavescribe.pipeline import Result
+from wavescribe.radio.achievements import Recorder
 from wavescribe.search import lookups as search_lookups
 from wavescribe.search import match as search_match
 from wavescribe.search import parse as search_terms
 from wavescribe.search import snippet as search_snippet
 from wavescribe.search import spellings as search_spellings
-from wavescribe.translate.checks import is_left_out
+from wavescribe.translate.checks import is_left_out, later_flag, left_out_flag, without_flag
 
 if TYPE_CHECKING:
     from wavescribe.alerts import Alert
@@ -50,9 +60,239 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 9  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
+# Free space on the data folder's disk above which what couldn't be kept for want of it is tried
+# as kept again (``Store.cant_keep``): the next write that fails says so again at once.
+FREE_AGAIN_BYTES = 100 * 1024**2
+CANT_KEEP = {
+    "words": "Nothing new is kept: the disk is full. Free some space on this Mac, or keep less "
+             "sound in Settings → Storage and privacy; keeping starts again by itself.",
+    "sound": "The sound isn't kept: the disk is full (the words still are). Free some space on "
+             "this Mac, or keep less sound in Settings → Storage and privacy; it starts again by "
+             "itself.",
+}  # fmt: skip
+# The disk the store is on can't be reached: unplugged, or failing. SQLite's open files stay
+# dead after it is plugged in again, so it takes a new start; a write that works clears it.
+GONE_SAID = (
+    "Nothing new is kept: the disk the data is on can't be reached; it may have been unplugged. "
+    "Plug it back in, then stop and start again."
+)
+
+
+class DiskFull(sqlite3.OperationalError):
+    """A write the store couldn't make because the disk is full. Said once, as it starts
+    (``Store.cant_keep``), never at each write; what heard it goes on without keeping it."""
+
+
+def disk_full(e: BaseException) -> bool:
+    """Whether ``e`` says the disk is full: SQLite's own code, or the system's."""
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return True
+    if isinstance(e, sqlite3.OperationalError):
+        code = getattr(e, "sqlite_errorcode", None)
+        return code == sqlite3.SQLITE_FULL or "database or disk is full" in str(e)
+    return False
+
+
+class DiskGone(DiskFull):
+    """A write the store couldn't make because its disk can't be reached (unplugged, or
+    failing). Caught where ``DiskFull`` is, and said once the same way, in words of its own."""
+
+
+def disk_gone(e: BaseException) -> bool:
+    """Whether ``e`` says the disk can't be reached: SQLite's I/O error, or the system's."""
+    if isinstance(e, OSError) and e.errno in (errno.EIO, errno.ENXIO, errno.ENODEV):
+        return True
+    if isinstance(e, sqlite3.OperationalError):
+        code = getattr(e, "sqlite_errorcode", None)
+        return (code is not None and code & 0xFF == sqlite3.SQLITE_IOERR) or (
+            "disk i/o error" in str(e).lower()
+        )
+    return False
+
+
+def _unless_full(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """A write that hears nothing back: on a full disk it is left out, already said once."""
+
+    @functools.wraps(fn)
+    def write(self: Store, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(self, *args, **kwargs)
+        except DiskFull:
+            return None
+
+    return write
+
+
+class NewerData(RuntimeError):
+    """A store written by a newer Wavescribe than this one, which can't read it: says which
+    version can (the one that last opened it, where it says so) and the other way forward."""
+
+    def __init__(self, path: Path | str, by: str | None) -> None:
+        from wavescribe import __version__
+
+        self.path, self.by = path, by
+        use = (f"Use Wavescribe {by} or newer" if by
+               else "Use the newer Wavescribe that wrote it")  # fmt: skip
+        super().__init__(
+            f"{path} was written by a newer Wavescribe than this one ({__version__}), which "
+            f"can't read it. {use}, or choose another folder for Wavescribe's data (--home). "
+            "Nothing in it was changed."
+        )
+
+
+def _open(path: Path) -> sqlite3.Connection:
+    """The store's connection, brought up to date: a folder it can't use, or an upgrade that
+    fails, is said in a plain sentence (``home.FolderUnusable``, ``UpgradeFailed``) and the
+    store is left as it was; one a newer version wrote is refused (``NewerData``)."""
+    from wavescribe.home import FolderUnusable
+
+    db: sqlite3.Connection | None = None
+    version = 0
+    try:
+        db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("PRAGMA synchronous = NORMAL")  # durable enough; much less disk I/O
+        db.execute("PRAGMA foreign_keys = ON")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            by = _written_by(db)
+            db.close()
+            raise NewerData(path, by)
+        # New tables, triggers and indexes (IF NOT EXISTS): a no-op once there, harmless to the
+        # version that used the store before, which doesn't read them.
+        db.executescript(_SCHEMA)
+        if version < SCHEMA_VERSION:
+            _upgrade(db, version)
+        _note_written_by(db)
+        return db
+    except sqlite3.Error as e:
+        if db is not None:
+            with contextlib.suppress(sqlite3.Error):
+                db.close()
+        if isinstance(e, sqlite3.OperationalError) and (
+            disk_full(e) or disk_gone(e) or not os.access(path.parent, os.W_OK)
+            or "readonly" in str(e) or "unable to open" in str(e)
+        ):  # fmt: skip
+            raise FolderUnusable(path.parent, e) from e
+        if not isinstance(e, sqlite3.OperationalError) and (
+            "not a database" in str(e) or "malformed" in str(e)
+        ):
+            raise StoreDamaged(path) from e
+        if 0 < version < SCHEMA_VERSION:
+            raise UpgradeFailed(path, version, e) from e
+        raise
+
+
+def _upgrade(db: sqlite3.Connection, version: int) -> None:
+    """From ``version`` to ``SCHEMA_VERSION`` in one transaction: all of it, or nothing (the
+    store as it was, which the version that used it before still opens). Each step looks at
+    the columns there are, so a store any earlier step left behind comes up to date too."""
+
+    def columns(table: str) -> set[str]:
+        return {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+
+    def add(table: str, column: str, kind: str) -> None:
+        if column not in columns(table):
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        add("transcripts", "flags", "TEXT NOT NULL DEFAULT ''")  # 1 -> 2: from the ASR checks
+        # 3 -> 4: LLM rules (the deliveries table is new, so CREATE made it)
+        add("alerts", "kind", "TEXT NOT NULL DEFAULT 'keyword'")
+        add("alerts", "reason", "TEXT")
+        add("segments", "privacy", "TEXT")  # 4 -> 5: each row's class, so its retention lasts
+        add("alerts", "privacy", "TEXT")  # 5 -> 6: alerts carry their stations' classes too
+        add("segments", "freq_hz", "INTEGER")  # 6 -> 7: the frequency, for a watch's many
+        add("deliveries", "delivery", "TEXT")  # 7 -> 8: which delivery (outbox is new)
+        add("deliveries", "after_restart", "INTEGER NOT NULL DEFAULT 0")
+        add("alerts", "checked", "INTEGER")  # 8 -> 9: whether the LLM's check answered
+        add("marks", "let_go", "INTEGER NOT NULL DEFAULT 0")  # 11 -> 12: marks let go at the cap
+        add("alerts", "spans", "TEXT NOT NULL DEFAULT '[]'")  # 13 -> 14: what matched
+        add("alerts", "exact_words", "INTEGER")
+        add("marks", "ignored", "INTEGER NOT NULL DEFAULT 0")  # 15 -> 16: not to be told again
+        add("alerts", "place", "TEXT")  # 16 -> 17: where the LLM that had a part answered
+        # Pruning by class looks rows up by (class, age). Broadcast is never pruned that way
+        # and is most of the rows, so it stays out of the index. Schema 5 indexed every row
+        # with a class, which was right while broadcast rows had none.
+        db.execute("DROP INDEX IF EXISTS segments_privacy")
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS segments_class ON segments (privacy, t_start) "
+            f"WHERE {_PRUNED_BY_CLASS}"
+        )
+        for fts in ("transcripts_fts", "translations_fts"):
+            # Remove deleted rows from the index in place (a setting the index keeps). By
+            # default FTS5 writes tombstones and reclaims space only at a later merge, so
+            # pruning wouldn't shrink anything.
+            db.execute(f"INSERT INTO {fts} ({fts}, rank) VALUES ('secure-delete', 1)")
+        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+    if version:
+        event(log, "store_upgraded", from_version=version, to_version=SCHEMA_VERSION)
+
+
+def _note_written_by(db: sqlite3.Connection) -> None:
+    """Note this version as the last to open the store, so an older one can say which to use.
+    On a full disk it isn't noted: the store still opens, and the first write says so."""
+    from wavescribe import __version__
+
+    if _written_by(db) == __version__:
+        return
+    try:
+        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('written_by', ?)",
+                   (__version__,))  # fmt: skip
+    except sqlite3.OperationalError as e:
+        if not disk_full(e):
+            raise
+
+
+class StoreDamaged(RuntimeError):
+    """A store file SQLite can't read as a database: damaged. Left as it is."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        super().__init__(
+            f"The data in {path} can't be read: the file is damaged. Nothing in it was changed. "
+            "Start with another home (--home), or move that file elsewhere to start afresh here."
+        )
+
+
+class UpgradeFailed(RuntimeError):
+    """A store that couldn't be brought up to date for this version, for a reason other than
+    its folder: the upgrade was undone, so the version that used it before still opens it."""
+
+    def __init__(self, path: Path, version: int, cause: BaseException) -> None:
+        self.path, self.version = path, version
+        super().__init__(
+            f"The data in {path} couldn't be brought up to date for this version. Nothing in "
+            "it was changed, so the version that used it before still opens it. Start again; "
+            "if it says this again, start with another home (--home) and keep this folder as "
+            "it is."
+        )
+
+
+def _written_by(db: sqlite3.Connection) -> str | None:
+    """The version of Wavescribe that last opened this store, or None (one from before it was
+    noted)."""
+    try:
+        row = db.execute("SELECT value FROM meta WHERE key = 'written_by'").fetchone()
+    except sqlite3.DatabaseError:
+        return None
+    return str(row[0]) if row and row[0] else None
+
+
+SCHEMA_VERSION = 17  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
 # 5: segments.privacy; 6: the class on every row, alerts.privacy; 7: catches, segments.freq_hz;
-# 8: outbox, deliveries.delivery and after_restart; 9: alerts.checked
+# 8: outbox, deliveries.delivery and after_restart; 9: alerts.checked; 10: achievements;
+# 11: marks; 12: marks.let_go; 13: digests; 14: radio_events; 15: alerts.spans and exact_words;
+# 16: marks.ignored; 17: alerts.place
+# Beside the schema, in ``meta``: the version of Wavescribe that last opened the store
+# (``written_by``), so an older one that can't read it can say which to use (``NewerData``).
 # Snippet markers around matches; the page turns them into <mark>.
 HIT_START, HIT_END = "\x02", "\x03"
 
@@ -69,6 +309,10 @@ class KeptStation:
 
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS stations (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -122,6 +366,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     mentions INTEGER NOT NULL DEFAULT 1,
     segment_id INTEGER REFERENCES segments (id) ON DELETE SET NULL,  -- first mention
     status TEXT NOT NULL DEFAULT 'pending',  -- pending|delivered|partial|failed|logged|covered
+                                        -- |muted (kept, not announced: its rule was muted)
     delivered_at REAL,                  -- set only once an action confirmed delivery
     delivered_severity TEXT,
     actions TEXT NOT NULL DEFAULT '{}', -- JSON: action -> "ok" or the failure
@@ -129,8 +374,13 @@ CREATE TABLE IF NOT EXISTS alerts (
     reason TEXT,                        -- the LLM's reason (LLM rules, verified keyword hits)
     privacy TEXT,                       -- comma-separated classes its stations had when they
                                         -- were heard; NULL in rows from before it was kept
-    checked INTEGER                     -- a rule with verify: 1 the LLM confirmed the match,
+    checked INTEGER,                    -- a rule with verify: 1 the LLM confirmed the match,
                                         -- 0 it was raised without its answer; NULL otherwise
+    spans TEXT NOT NULL DEFAULT '[]',   -- JSON [[start, end], ...]: what matched, in the quote
+    place TEXT,                         -- where the LLM that made or checked it answered:
+                                        -- built_in|this_mac|own_computer|online; NULL none
+    exact_words INTEGER                 -- a rule in words: 1 the spans are the LLM's exact
+                                        -- words, 0 it gave none that are in the line
 );
 CREATE INDEX IF NOT EXISTS alerts_last ON alerts (last_at);
 CREATE TABLE IF NOT EXISTS alert_mentions (
@@ -201,6 +451,82 @@ CREATE TABLE IF NOT EXISTS catches (
 );
 CREATE INDEX IF NOT EXISTS catches_time ON catches (t_start);
 CREATE INDEX IF NOT EXISTS catches_freq ON catches (freq_hz, t_start);
+-- Achievements (radio/achievements.py): which were reached and when, nothing else. Written
+-- once each, by the engine only; no retention prunes them.
+CREATE TABLE IF NOT EXISTS achievements (
+    id TEXT PRIMARY KEY,
+    reached_at REAL NOT NULL
+);
+-- Marks (radio/marks.py): places where a receiver's detector saw something, never audio or
+-- words. Written whole now and then (radio/marking.py), with only the marks whose class keeps
+-- text, for as long as it keeps it: private and digital radio stay out by default.
+CREATE TABLE IF NOT EXISTS marks (
+    id INTEGER PRIMARY KEY,
+    freq_hz INTEGER NOT NULL,
+    kind TEXT NOT NULL,                 -- 'wide', 'narrow' or 'am'
+    width_hz REAL NOT NULL,
+    privacy TEXT NOT NULL,
+    band TEXT,
+    first_seen REAL NOT NULL,
+    last_seen REAL NOT NULL,
+    first_snr_db REAL NOT NULL,
+    seen_looks INTEGER NOT NULL DEFAULT 0,
+    missed_looks INTEGER NOT NULL DEFAULT 0,
+    first_look REAL,
+    last_look REAL,
+    steady INTEGER NOT NULL DEFAULT 0,
+    ghost INTEGER NOT NULL DEFAULT 0,
+    last_active REAL,
+    dismissed INTEGER NOT NULL DEFAULT 0,
+    looks_like TEXT,
+    name TEXT,
+    let_go INTEGER NOT NULL DEFAULT 0,  -- a mark let go at the cap: its place, nothing more
+    ignored INTEGER NOT NULL DEFAULT 0  -- the person asked not to be told it is new
+);
+-- What happened on the radio over time (radio/history.py): spans of one kind at one place,
+-- never words. Written only for classes that keep text, as long as they keep it
+-- (``prune_history``): private radio stays out by default, digital services always.
+CREATE TABLE IF NOT EXISTS radio_events (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- writing|seen|said|overload|unplugged|busy|stalled|failed
+    t_start REAL NOT NULL,
+    t_end REAL NOT NULL,
+    count INTEGER NOT NULL DEFAULT 1,   -- transmissions or finds in the span
+    freq_hz INTEGER,
+    band TEXT,
+    privacy TEXT,                       -- NULL: a receiver's own event, which has no class
+    receiver TEXT,
+    station_id TEXT,
+    how TEXT,                           -- seen, said: wide|narrow|am; writing: text|listen
+    lo_hz INTEGER,                      -- overload: the receiver's window then
+    hi_hz INTEGER,
+    level REAL                          -- overload: the worst share of samples clipped
+);
+CREATE INDEX IF NOT EXISTS radio_events_end ON radio_events (t_end);
+-- Summaries made (digest/), asked for or on a schedule: what each said, for the list of past
+-- ones. Kept as long as the text they were made from (``prune_digests``), the newest
+-- DIGESTS_KEPT at most. AUTOINCREMENT, so that an id a page keeps never names another one.
+CREATE TABLE IF NOT EXISTS digests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT NOT NULL,           -- the id its answer carried
+    made_at REAL NOT NULL,
+    scheduled INTEGER NOT NULL,         -- 1 on a schedule, 0 asked for
+    kind TEXT NOT NULL,                 -- digest|now
+    since REAL NOT NULL,                -- the window it covers
+    until REAL NOT NULL,
+    stations TEXT NOT NULL,             -- comma-separated: the stations it is about
+    names TEXT NOT NULL,                -- JSON: their names then
+    language TEXT NOT NULL,             -- the reader's
+    outcome TEXT NOT NULL,              -- points|nothing_said|not_read|nothing_stood_out|unsourced
+    text TEXT NOT NULL,
+    notice TEXT,
+    counts TEXT NOT NULL,               -- JSON, as the answer's
+    details TEXT NOT NULL,              -- JSON: the rest of the answer (points, sources, alerts…)
+    heard_on TEXT NOT NULL,             -- comma-separated: every station whose name or words it
+                                        -- carries, its alerts' included
+    privacy TEXT                        -- comma-separated classes those words were heard under;
+                                        -- NULL when none was recorded
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS transcripts_fts USING fts5 (
     text, content='transcripts', content_rowid='segment_id',
     tokenize='trigram remove_diacritics 1'
@@ -256,60 +582,37 @@ class Store:
         ``audio_dir`` is where earlier runs archived audio, for a run that has no ``archive`` of
         its own: the files still go when their utterances do.
         """
-        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            from wavescribe.home import FolderUnusable
+
+            raise FolderUnusable(path.parent, e) from e
         self.path = path
         self.archive = archive
+        # The start option that left it with no audio archive ("--audio-days 0"), if one did:
+        # then recording can't be switched on until Wavescribe starts without it.
+        self.audio_off: str | None = None
+        # What can't be kept now for want of space (words, sound) -> since when (wall clock).
+        self._cant: dict[str, float] = {}
+        self._gone = False  # what can't be kept is for a disk that can't be reached, not full
+        self._cant_lock = threading.Lock()
+        if archive is not None:
+            archive.on_full = lambda: self._cannot("sound")
         self._audio_dir = audio_dir
         self.max_text_age_s = None if max_text_age_days is None else max_text_age_days * 86400
         self._prune_text_every_s = prune_text_every_s
         self._next_text_prune = 0.0
+        # What every prune counts age by: the wall clock, but not a step forward (clock.py).
+        self.prune_now = PruneClock()
         self._pruner: threading.Thread | None = None
+        # What is kept beside the store under the same rules (the heard list's private finds),
+        # pruned whenever the store prunes: on its schedule, and soon after a rule changes.
+        self.pruners: list[Callable[[], object]] = []
         self._wake_pruner = threading.Event()
         self._closing = threading.Event()
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode = WAL")
-        self._db.execute("PRAGMA synchronous = NORMAL")  # durable enough; much less disk I/O
-        self._db.execute("PRAGMA foreign_keys = ON")
-        version = self._db.execute("PRAGMA user_version").fetchone()[0]
-        if version > SCHEMA_VERSION:
-            raise RuntimeError(f"{path} was written by a newer Wavescribe (schema {version})")
-        self._db.executescript(_SCHEMA)
-        if version == 1:  # 1 -> 2: flags from the ASR checks
-            self._db.execute("ALTER TABLE transcripts ADD COLUMN flags TEXT NOT NULL DEFAULT ''")
-        if version == 3:  # 3 -> 4: LLM rules (the deliveries table is new, so CREATE made it)
-            self._db.execute("ALTER TABLE alerts ADD COLUMN kind TEXT NOT NULL DEFAULT 'keyword'")
-            self._db.execute("ALTER TABLE alerts ADD COLUMN reason TEXT")
-        columns = {r[1] for r in self._db.execute("PRAGMA table_info(segments)")}
-        if "privacy" not in columns:  # 4 -> 5: each row's class, so its retention outlives the run
-            self._db.execute("ALTER TABLE segments ADD COLUMN privacy TEXT")
-        if "freq_hz" not in columns:  # 6 -> 7: the frequency, for a watch's many (catches is new)
-            self._db.execute("ALTER TABLE segments ADD COLUMN freq_hz INTEGER")
-        columns = {r[1] for r in self._db.execute("PRAGMA table_info(alerts)")}
-        if "privacy" not in columns:  # 5 -> 6: alerts carry their stations' classes too
-            self._db.execute("ALTER TABLE alerts ADD COLUMN privacy TEXT")
-        if "checked" not in columns:  # 8 -> 9: whether the LLM's check of a match answered
-            self._db.execute("ALTER TABLE alerts ADD COLUMN checked INTEGER")
-        columns = {r[1] for r in self._db.execute("PRAGMA table_info(deliveries)")}
-        if "delivery" not in columns:  # 7 -> 8: which delivery a request was (outbox is new)
-            self._db.execute("ALTER TABLE deliveries ADD COLUMN delivery TEXT")
-            self._db.execute(
-                "ALTER TABLE deliveries ADD COLUMN after_restart INTEGER NOT NULL DEFAULT 0"
-            )
-        # Pruning by class looks rows up by (class, age). Broadcast is never pruned that way and
-        # is most of the rows, so it stays out of the index. Schema 5 indexed every row with a
-        # class, which was right while broadcast rows had none.
-        self._db.execute("DROP INDEX IF EXISTS segments_privacy")
-        self._db.execute(
-            "CREATE INDEX IF NOT EXISTS segments_class ON segments (privacy, t_start) "
-            f"WHERE {_PRUNED_BY_CLASS}"
-        )
-        for fts in ("transcripts_fts", "translations_fts"):
-            # Remove deleted rows from the index in place. By default FTS5 writes tombstones and
-            # reclaims space only at a later merge, so pruning wouldn't shrink anything.
-            self._db.execute(f"INSERT INTO {fts} ({fts}, rank) VALUES ('secure-delete', 1)")
-        self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self._db = _open(Path(path))
         # Searches read through a connection of their own. In WAL mode it reads while the main
         # one writes, so a slow scan (a word too short for the index, a wide time range) holds
         # up other searches, never the utterance that is being stored.
@@ -321,6 +624,8 @@ class Store:
             isolation_level=None,
         )
         self._reader.row_factory = sqlite3.Row
+        # Noted as lines and translations are stored here, and as names are read.
+        self.achievements = Recorder(self._reach_achievement, self.achievements_reached())
 
     def close(self) -> None:
         self._closing.set()
@@ -543,7 +848,7 @@ class Store:
         goes on trying until its own age limit. Returns how many rows went."""
         from wavescribe.radio.bandplan import POLICIES
 
-        now, gone = time.time(), 0
+        now, gone = self.prune_now(), 0
         with self._tx() as db:
             if self.max_text_age_s is not None:
                 gone += db.execute(
@@ -651,12 +956,70 @@ class Store:
             try:
                 yield self._db
                 self._db.execute("COMMIT")
-            except BaseException:
+            except BaseException as e:
                 # A COMMIT that fails (a full disk, a deferred constraint) leaves the transaction
                 # open, and every later BEGIN would fail inside it. Some errors end it themselves.
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
+                if disk_full(e):
+                    self._cannot("words")
+                    raise DiskFull(str(e)) from e
+                if disk_gone(e):
+                    self._cannot("words", gone=True)
+                    raise DiskGone(str(e)) from e
                 raise
+        if self._cant:  # it wrote: there is room again
+            self._can_again("words")
+
+    # -- a full disk, or one that can't be reached ---------------------------------------------
+
+    def cant_keep(self) -> dict[str, Any] | None:
+        """What can't be kept now because the disk is full, or can't be reached (``GONE_SAID``):
+        ``what`` (``words``, which means nothing new is kept, or ``sound`` alone), ``since``
+        (epoch seconds) and ``said``, the sentence the page's header, Health and the API give,
+        with what to do; None while everything is kept. Space freed by hand is noticed here
+        (not for a disk that can't be reached), so it's said no longer than it lasts; the next
+        write that fails says it again."""
+        with self._cant_lock:
+            if not self._cant:
+                return None
+            if self._gone:  # no free space brings it back: only a write that works
+                return {"what": "words", "since": self._cant["words"], "said": GONE_SAID}
+        if self._free() >= FREE_AGAIN_BYTES:
+            for what in ("words", "sound"):
+                self._can_again(what)
+            return None
+        with self._cant_lock:
+            if not self._cant:
+                return None
+            what = "words" if "words" in self._cant else "sound"
+            return {"what": what, "since": min(self._cant.values()), "said": CANT_KEEP[what]}
+
+    def _free(self) -> int:
+        try:
+            return shutil.disk_usage(self.path.parent).free
+        except OSError:
+            return 0
+
+    def _cannot(self, what: str, *, gone: bool = False) -> None:
+        with self._cant_lock:
+            if what in self._cant and self._gone >= gone:
+                return
+            self._cant.setdefault(what, time.time())
+            self._gone = self._gone or gone
+        said = GONE_SAID if gone else CANT_KEEP[what]
+        event(log, "cant_keep", level=logging.WARNING, what=what,
+              free_mb=round(self._free() / 1024**2), said=said)  # fmt: skip
+        if self.archive is not None:  # what it prunes next may give the room back
+            self.archive.prune_soon()
+
+    def _can_again(self, what: str) -> None:
+        with self._cant_lock:
+            since = self._cant.pop(what, None)
+            if what == "words":
+                self._gone = False
+        if since is not None:
+            event(log, "keeping_again", what=what, after_s=round(time.time() - since))
 
     # -- writes -----------------------------------------------------------------------------
 
@@ -680,6 +1043,81 @@ class Store:
             ).fetchall()
         return {r["id"]: KeptStation(r["id"], r["name"], r["language"], r["privacy"]) for r in rows}
 
+    def marks(self) -> list[dict[str, Any]]:
+        """The marks kept here (radio/marking.py reads them back), by id."""
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT * FROM marks ORDER BY id")]
+
+    def save_marks(self, rows: list[dict[str, Any]]) -> None:
+        """Keep exactly ``rows`` (``Marks.rows``): a mark not among them any more is gone. A
+        class kept nowhere as things are now has the last word (``_prune_marks``), so rows
+        chosen just before it was set to "never" don't outlive the change."""
+        with self._tx() as db:
+            db.execute("DELETE FROM marks")
+            if rows:
+                cols = list(rows[0])
+                db.executemany(
+                    f"INSERT INTO marks ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                    [tuple(r[c] for c in cols) for r in rows],
+                )
+            self._prune_marks(db, None)
+
+    def prune_marks(self) -> int:
+        """Marks past their class's text retention, or the store's own where the class keeps
+        text like a station's: those of a class kept nowhere (private and digital radio, by
+        default) all go, also those an earlier version or an earlier setting wrote."""
+        with self._tx() as db:
+            deleted = self._prune_marks(db, self.prune_now())
+        if deleted:
+            event(log, "marks_pruned", marks=deleted)
+        return deleted
+
+    def _prune_marks(self, db: sqlite3.Connection, now: float | None) -> int:
+        """``prune_marks`` in ``db``'s transaction; with no ``now``, only the classes kept
+        nowhere."""
+        from wavescribe.radio.bandplan import POLICIES, where_days
+
+        deleted = 0
+        for privacy in POLICIES:
+            days = where_days(privacy)
+            if days is None:  # like a station's text
+                if self.max_text_age_s is None:
+                    continue
+                days = self.max_text_age_s / 86400
+            if days == 0:
+                cur = db.execute("DELETE FROM marks WHERE privacy = ?", (privacy,))
+            elif now is None:
+                continue
+            else:
+                cur = db.execute(
+                    "DELETE FROM marks WHERE privacy = ? AND last_seen < ?",
+                    (privacy, now - days * 86400),
+                )
+            deleted += cur.rowcount
+        if POLICIES["private"].text_days == 0:  # a class this version doesn't know is private
+            known = ",".join("?" * len(POLICIES))
+            deleted += db.execute(
+                f"DELETE FROM marks WHERE privacy NOT IN ({known})", tuple(POLICIES)
+            ).rowcount
+        return deleted
+
+    def achievements_reached(self) -> dict[str, float]:
+        """Each achievement reached here, with when (radio/achievements.py)."""
+        with self._lock:
+            rows = self._db.execute("SELECT id, reached_at FROM achievements").fetchall()
+        return {r["id"]: r["reached_at"] for r in rows}
+
+    def _reach_achievement(self, achievement_id: str, at: float) -> bool:
+        """Keep an achievement as reached at ``at``, unless it was already; whether it was new.
+        Only ``self.achievements`` calls it, from the engine's own events."""
+        with self._tx() as db:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO achievements (id, reached_at) VALUES (?, ?)",
+                (achievement_id, at),
+            )
+            return cur.rowcount == 1
+
+    @_unless_full
     def add_transcript(self, result: Result, *, prune: bool = True) -> int | None:
         """Store an utterance and its source-language text; sets ``result.segment_id``.
 
@@ -690,10 +1128,10 @@ class Store:
         u, t = result.utterance, result.transcript
         if not t.text:
             return None
-        from wavescribe.radio.bandplan import class_of, policy_of
+        from wavescribe.radio.bandplan import class_of, policy_of, words_days
 
         policy = policy_of(result.station)
-        if policy is not None and policy.text_days == 0:
+        if policy is not None and words_days(class_of(result.station)) == 0:
             if prune:
                 self._prune_due()
             return None  # live only: shown on the page as it's heard, never written down
@@ -721,6 +1159,7 @@ class Store:
                  result.timings.get("asr_ms"), ",".join(result.flags)),
             )  # fmt: skip
         result.segment_id = segment_id
+        self.achievements.line_stored(result)
         audio_ok = policy is None or policy.audio
         if self.archive is not None and self.archive.enabled and u.samples.size and audio_ok:
             self.archive.submit(segment_id, result.station.id, u.t_start, u.samples, self._saved)
@@ -745,8 +1184,16 @@ class Store:
         self.prune_short_lived()
         self.prune_outbox()
         self.prune_catches()
+        self.prune_history()
+        self.prune_marks()
+        self.prune_digests()
         if self.archive is not None:
             self.archive.maybe_prune(self)
+        for prune in list(self.pruners):
+            try:
+                prune()
+            except Exception:  # one failing mustn't keep the store from pruning
+                log.exception("a prune beside the store failed")
 
     def prune_short_lived(self, batch: int = 200) -> int:
         """Text from radio whose privacy class keeps it for days, not the store's year
@@ -762,7 +1209,7 @@ class Store:
         for privacy, policy in POLICIES.items():
             if policy.text_days is None:
                 continue
-            cutoff = time.time() - policy.text_days * 86400
+            cutoff = self.prune_now() - policy.text_days * 86400
             segments, more = 0, True
             while more and not self._closing.is_set():
                 with self._lock:
@@ -789,9 +1236,10 @@ class Store:
 
     def _blank_alerts(self, privacy: str, cutoff: float) -> int:
         """Take the words out of alerts first heard before ``cutoff`` on radio of one class:
-        the quote, the matched terms, the LLM's reason and the translations. An alert outlives
-        the utterance it quotes, so without this the words of a class kept for days would stay
-        for good. The alert itself stays: which rule, when, on which stations, how severe."""
+        the quote, the matched terms and where they are, the LLM's reason and the translations.
+        An alert outlives the utterance it quotes, so without this the words of a class kept for
+        days would stay for good. The alert itself stays: which rule, when, on which stations,
+        how severe."""
         heard = "instr(',' || privacy || ',', ?) > 0 AND first_at < ?"
         args = (f",{privacy},", cutoff)
         with self._tx() as db:
@@ -801,11 +1249,69 @@ class Store:
                 args,
             )
             blanked = db.execute(
-                "UPDATE alerts SET quote = '', terms = '[]', reason = NULL "
+                "UPDATE alerts SET quote = '', terms = '[]', reason = NULL, spans = '[]', "
+                "exact_words = NULL "
                 f"WHERE {heard} AND (quote <> '' OR terms <> '[]' OR reason IS NOT NULL)",
                 args,
             )
             return blanked.rowcount
+
+    def taken_back(self, privacy: str, *, before: float) -> dict[str, int]:
+        """What taking back keeping more of one class removes (radio/service.py): ``lines``
+        heard on it before ``before`` (seconds since 1970; ``math.inf``: all), with their
+        translations and sound; ``sound``, the lines heard since that lose their sound; and of
+        the same age, ``catches``, ``finds`` (its marks) and ``alerts`` that still hold words."""
+        heard = "instr(',' || privacy || ',', ?) > 0 AND first_at < ?"
+        with self._lock:
+            db = self._db
+
+            def one(sql: str, *args: Any) -> int:
+                return int(db.execute(sql, args).fetchone()[0])
+
+            return {
+                "lines": one("SELECT COUNT(*) FROM segments "
+                             f"WHERE privacy = ? AND {_PRUNED_BY_CLASS} AND t_start < ?",
+                             privacy, before),
+                "sound": one("SELECT COUNT(*) FROM segments WHERE privacy = ? AND "
+                             f"{_PRUNED_BY_CLASS} AND t_start >= ? AND audio_path IS NOT NULL",
+                             privacy, before),
+                "catches": one("SELECT COUNT(*) FROM catches WHERE privacy = ? AND t_start < ?",
+                               privacy, before),
+                "finds": one("SELECT COUNT(*) FROM marks WHERE privacy = ? AND last_seen < ?",
+                             privacy, before),
+                "alerts": one(f"SELECT COUNT(*) FROM alerts WHERE {heard} AND "
+                              "(quote <> '' OR terms <> '[]' OR reason IS NOT NULL)",
+                              f",{privacy},", before),
+            }  # fmt: skip
+
+    def drop_sound(self, privacy: str, batch: int = 200) -> int:
+        """Remove all the sound kept of one class, its lines staying as long as their class
+        keeps them: keeping more of it was taken back, and no class keeps sound by default but
+        broadcast radio. In batches, so writers aren't blocked for long. How many files went."""
+        if privacy == "broadcast":
+            return 0
+        removed = 0
+        while not self._closing.is_set():
+            with self._lock:
+                rows = self._db.execute(
+                    "SELECT id, audio_path FROM segments "
+                    f"WHERE privacy = ? AND {_PRUNED_BY_CLASS} AND audio_path IS NOT NULL "
+                    "LIMIT ?",
+                    (privacy, batch),
+                ).fetchall()
+                if not rows:
+                    break
+                with self._tx() as db:
+                    db.executemany(
+                        "UPDATE segments SET audio_path = NULL, audio_bytes = 0 WHERE id = ?",
+                        [(r["id"],) for r in rows],
+                    )
+            self._unlink_audio(r["audio_path"] for r in rows)
+            removed += len(rows)
+            time.sleep(0.01)  # let a waiting writer in
+        if removed:
+            event(log, "sound_removed", privacy=privacy, files=removed)
+        return removed
 
     def _unlink_audio(self, paths: Iterable[str | None]) -> None:
         """Remove archived files whose rows are gone or no longer point at them. The archive's
@@ -818,6 +1324,7 @@ class Store:
             if rel:
                 (root / rel).unlink(missing_ok=True)
 
+    @_unless_full
     def update_transcript(self, result: Result) -> None:
         """Pipeline observer for a line Whisper listened to again (``on_rechecked``,
         asr/recheck.py): its text, model and flags as the second opinion left them."""
@@ -832,6 +1339,7 @@ class Store:
                  result.segment_id),
             )  # fmt: skip
 
+    @_unless_full
     def add_translations(self, result: Result) -> None:
         """Pipeline observer for finished results: store whatever translations they carry,
         and the line's flags when one was left out (``untranslated:en:remark``,
@@ -854,21 +1362,91 @@ class Store:
                     "latency_ms = excluded.latency_ms",
                     (result.segment_id, lang, text, model, result.timings.get("mt_ms")),
                 )
+        self.achievements.translation_stored(result)
+
+    def untranslated(
+        self, station_id: str, targets: Iterable[str], since: float, until: float, scan: int
+    ) -> list[dict[str, Any]]:
+        """A station's lines heard between ``since`` and ``until`` (epoch seconds) that have no
+        translation into one of ``targets`` or more, newest first, at most ``scan`` of them:
+        ``{"id", "t_start", "language", "text", "flags", "missing"}``, where ``missing`` is the
+        targets it has none into (translate/later.py leaves out those it is already in)."""
+        targets = list(dict.fromkeys(targets))
+        if not targets:
+            return []
+        has = "EXISTS (SELECT 1 FROM translations tr WHERE tr.segment_id = s.id AND tr.lang = ?)"
+        cols = ", ".join(f"{has} AS has{i}" for i in range(len(targets)))
+        lacking = " OR ".join(f"NOT {has}" for _ in targets)
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT s.id, s.t_start, t.lang, t.text, t.flags, {cols} FROM segments s "
+                "JOIN transcripts t ON t.segment_id = s.id WHERE s.station_id = ? "
+                f"AND s.t_start >= ? AND s.t_start <= ? AND t.text != '' AND ({lacking}) "
+                "ORDER BY s.t_start DESC LIMIT ?",
+                (*targets, station_id, since, until, *targets, scan),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "t_start": r["t_start"],
+                "language": r["lang"],
+                "text": r["text"],
+                "flags": [f for f in r["flags"].split(",") if f],
+                "missing": [t for i, t in enumerate(targets) if not r[f"has{i}"]],
+            }
+            for r in rows
+        ]
+
+    def add_later_translations(
+        self, segment_id: int, translations: dict[str, str], model: str, left_out: dict[str, str]
+    ) -> list[str]:
+        """Translations of a stored line made afterwards, on request (translate/later.py): each
+        kept unless the line has one into that language already, and flagged
+        ``translated:<language>:later`` in place of what said it was left out; ``left_out``
+        gives the languages the model couldn't do this time, and why. The languages kept; none
+        when the line is gone (pruned meanwhile)."""
+        kept: list[str] = []
+        with self._tx() as db:
+            row = db.execute(
+                "SELECT flags FROM transcripts WHERE segment_id = ?", (segment_id,)
+            ).fetchone()
+            if row is None:
+                return kept
+            flags = tuple(f for f in row["flags"].split(",") if f)
+            for lang, text in translations.items():
+                cur = db.execute(
+                    "INSERT INTO translations (segment_id, lang, text, model, latency_ms) "
+                    "VALUES (?, ?, ?, ?, NULL) ON CONFLICT (segment_id, lang) DO NOTHING",
+                    (segment_id, lang, text, model),
+                )
+                if cur.rowcount:
+                    later = later_flag(lang)
+                    flags = (*(f for f in without_flag(flags, lang) if f != later), later)
+                    kept.append(lang)
+            for lang, why in left_out.items():
+                flags = (*without_flag(flags, lang), left_out_flag(lang, why))
+            db.execute(
+                "UPDATE transcripts SET flags = ? WHERE segment_id = ?",
+                (",".join(flags), segment_id),
+            )
+        return kept
 
     def add_alert(self, alert: Alert) -> int:
         """Insert a new alert with its first mention; sets ``alert.id``."""
         with self._tx() as db:
             cur = db.execute(
                 "INSERT INTO alerts (rule_id, severity, first_at, last_at, stations, language, "
-                "quote, terms, mentions, segment_id, status, kind, reason, privacy, checked) "
+                "quote, terms, mentions, segment_id, status, kind, reason, privacy, checked, "
+                "spans, exact_words, place) "
                 # An utterance older than the text kept (one caught up after a pause) may be
                 # pruned already: the alert is kept, without its link to the gone segment.
-                "VALUES (?,?,?,?,?,?,?,?,?,(SELECT id FROM segments WHERE id = ?),?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?,?,(SELECT id FROM segments WHERE id = ?),?,?,?,?,?,?,?,?)",
                 (alert.rule_id, alert.severity, alert.first_at, alert.last_at,
                  ",".join(alert.station_ids), alert.language, alert.quote,
                  json.dumps(alert.terms, ensure_ascii=False), alert.mentions,
                  alert.segment_ids[0] if alert.segment_ids else None, alert.status,
-                 alert.kind, alert.reason, ",".join(alert.privacy) or None, alert.checked),
+                 alert.kind, alert.reason, ",".join(alert.privacy) or None, alert.checked,
+                 json.dumps(alert.spans), alert.exact_words, alert.place),
             )  # fmt: skip
             alert.id = int(cur.lastrowid or 0)
         return alert.id
@@ -887,10 +1465,10 @@ class Store:
                 )  # fmt: skip
             db.execute(
                 "UPDATE alerts SET severity = ?, last_at = ?, stations = ?, mentions = ?, "
-                "terms = ?, reason = ?, privacy = ?, checked = ? WHERE id = ?",
+                "terms = ?, reason = ?, privacy = ?, checked = ?, place = ? WHERE id = ?",
                 (alert.severity, alert.last_at, ",".join(alert.station_ids), alert.mentions,
                  json.dumps(alert.terms, ensure_ascii=False), alert.reason,
-                 ",".join(alert.privacy) or None, alert.checked, alert.id),
+                 ",".join(alert.privacy) or None, alert.checked, alert.place, alert.id),
             )  # fmt: skip
 
     def update_delivery(self, alert: Alert) -> None:
@@ -912,12 +1490,20 @@ class Store:
                 )
 
     def _saved(self, segment_id: int, rel_path: str, size: int) -> None:
+        from wavescribe.radio.bandplan import POLICIES
+
+        self._can_again("sound")  # a file was written: there is room for sound again
         with self._tx() as db:
-            kept = db.execute(
+            row = db.execute("SELECT privacy FROM segments WHERE id = ?", (segment_id,)).fetchone()
+            cls = row["privacy"] if row is not None else None
+            # Its kind's sound stopped being kept while the file was encoded (a confirmation
+            # taken back): not kept, as one made after.
+            allowed = cls in (None, "broadcast") or POLICIES.get(cls, POLICIES["private"]).audio
+            kept = row is not None and allowed and db.execute(
                 "UPDATE segments SET audio_path = ?, audio_bytes = ? WHERE id = ?",
                 (rel_path, size, segment_id),
-            ).rowcount
-        if not kept:  # its utterance was pruned while the file was being encoded
+            ).rowcount  # fmt: skip
+        if not kept:  # its utterance was pruned while the file was being encoded, or that
             self._unlink_audio([rel_path])
         assert self.archive is not None
         self.archive.maybe_prune(self)
@@ -946,6 +1532,24 @@ class Store:
             ).fetchall()
             return self._payloads([r["id"] for r in reversed(rows)])
 
+    def latest(
+        self,
+        *,
+        station_ids: list[str] | None = None,
+        since: float | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """The last ``limit`` utterances written down on these stations (all when None), heard
+        since ``since``, oldest first: in the order they were stored, as ``recent``."""
+        where, args = _window_sql(station_ids, since, None)
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT s.id FROM segments s JOIN transcripts t ON t.segment_id = s.id "
+                f"WHERE 1 = 1{where} ORDER BY s.id DESC LIMIT ?",
+                [*args, limit],
+            ).fetchall()
+            return self._payloads([r["id"] for r in reversed(rows)])
+
     def around(
         self,
         station_id: str,
@@ -968,6 +1572,84 @@ class Store:
                 "ORDER BY s.id LIMIT ?", args)]  # fmt: skip
             n_before = min(len(before), max(limit - limit // 2, limit - len(after)))
             return self._payloads(before[:n_before][::-1] + after[: limit - n_before])
+
+    def near(
+        self,
+        station_id: str,
+        at: float,
+        *,
+        limit: int = 50,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """A station's utterances around a moment (oldest first), as ``around`` gives them
+        about the line said then (``line_at``); empty when the station has none."""
+        anchor = self.line_at(station_id, at, exports=exports)
+        if anchor is None:
+            return []
+        return self.around(station_id, anchor, limit=limit, exports=exports)
+
+    def line_at(self, station_id: str, at: float, *, exports: Exports | None = None) -> int | None:
+        """The segment id of a station's line said at ``at``: the last one that started then or
+        before, else the first after it (``at`` before everything kept). One seek in the
+        (station, time) index each."""
+        leaving, leaving_args = _exports_sql(exports)
+        with self._lock:
+            for side, order in (("<=", "DESC"), (">", "ASC")):
+                row = self._db.execute(
+                    f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.t_start {side} ?"
+                    f"{leaving} ORDER BY s.t_start {order}, s.id {order} LIMIT 1",
+                    (station_id, at, *leaving_args),
+                ).fetchone()
+                if row is not None:
+                    return int(row[0])
+        return None
+
+    def days(
+        self,
+        station_id: str,
+        *,
+        tz: tzinfo | None = None,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """The days on which a station has text, oldest first: ``date`` (YYYY-MM-DD, the day in
+        ``tz``, this machine's time zone when None) and the times of its ``first`` and ``last``
+        line that day. At most ``MAX_DAYS``, the latest, and none more than a day ahead of this
+        machine's clock (a line dated years ahead by a wrong clock would push the rest out).
+
+        Without reading every line: the station's first and last line give the days to ask
+        about, and one statement asks each of them for its first and last line, two seeks in
+        the (station, time) index per day."""
+        leaving, leaving_args = _exports_sql(exports)
+        in_day = (
+            " AND s.t_start >= json_extract(d.value, '$[1]')"
+            " AND s.t_start < json_extract(d.value, '$[2]')"
+        )
+
+        def seek(where: str, order: str) -> str:
+            return (
+                f"(SELECT s.t_start FROM segments s WHERE s.station_id = ?{where}{leaving} "
+                f"ORDER BY s.t_start {order} LIMIT 1)"
+            )
+
+        twice = (station_id, *leaving_args) * 2
+        with self._lock:
+            first, last = self._db.execute(
+                f"SELECT {seek('', 'ASC')}, {seek('', 'DESC')}", twice
+            ).fetchone()
+            if first is None:
+                return []
+            spans = _day_spans(first, min(last, time.time() + 86400), tz)
+            rows = self._db.execute(
+                f"SELECT json_extract(d.value, '$[0]') AS date, {seek(in_day, 'ASC')} AS first, "
+                f"{seek(in_day, 'DESC')} AS last FROM json_each(?) d",
+                (*twice, json.dumps(spans)),
+            ).fetchall()
+        days = [
+            {"date": r["date"], "first": round(r["first"], 2), "last": round(r["last"], 2)}
+            for r in rows
+            if r["first"] is not None  # a day without a line
+        ]
+        return sorted(days, key=lambda d: d["date"])
 
     def alerts(self, *, limit: int = 50, before_id: int | None = None) -> list[dict[str, Any]]:
         """The latest alerts, newest first."""
@@ -1018,6 +1700,9 @@ class Store:
                 "kind": r["kind"],
                 "reason": r["reason"],
                 "checked": None if r["checked"] is None else bool(r["checked"]),
+                "spans": json.loads(r["spans"]),
+                "exact_words": None if r["exact_words"] is None else bool(r["exact_words"]),
+                **place_fields(r["place"]),
                 "summaries": summaries.get(r["id"], {}),
                 "summaries_model": models.get(r["id"]),
             }
@@ -1316,7 +2001,7 @@ class Store:
 
         Works in batches so writers aren't blocked for long. Returns how many were deleted.
         """
-        cutoff = time.time() - max_age_s
+        cutoff = self.prune_now() - max_age_s
         deleted, more = 0, True
         while more and not self._closing.is_set():
             with self._lock:
@@ -1399,20 +2084,113 @@ class Store:
         }
         return [by_id[i] for i in ids if i in by_id]
 
+    # -- summaries (digest/) -----------------------------------------------------------------
+
+    def add_digest(
+        self,
+        digest: dict[str, Any],
+        *,
+        made_at: float,
+        scheduled: bool = False,
+        heard_on: Iterable[str] = (),
+        privacy: Iterable[str] = (),
+    ) -> int:
+        """Keep a summary made (``Digest.payload``, the answer ``POST /api/digest`` gives),
+        asked for or on a schedule, and let go of those beyond the newest ``DIGESTS_KEPT``.
+        ``heard_on`` names every station whose name or words it carries (its own, its alerts'),
+        and ``privacy`` the classes those words were heard under: who may read it (``digests``)
+        and how long it is kept (``prune_digests``) follow from them, as for those lines."""
+        window = digest["window"]
+        details = {k: digest.get(k) for k in DIGEST_DETAILS}
+        named = list(dict.fromkeys([*digest["stations"], *heard_on]))
+        with self._tx() as db:
+            cur = db.execute(
+                "INSERT INTO digests (request_id, made_at, scheduled, kind, since, until, "
+                "stations, names, language, outcome, text, notice, counts, details, heard_on, "
+                "privacy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (digest["id"], made_at, int(scheduled), digest["kind"], window["since"],
+                 window["until"], ",".join(digest["stations"]),
+                 json.dumps(digest.get("names") or {}, ensure_ascii=False), digest["language"],
+                 digest["outcome"], digest["text"], digest.get("notice"),
+                 json.dumps(digest["counts"], ensure_ascii=False),
+                 json.dumps(details, ensure_ascii=False), ",".join(named),
+                 ",".join(sorted(set(privacy))) or None),
+            )  # fmt: skip
+            digest_id = int(cur.lastrowid or 0)
+            db.execute(
+                "DELETE FROM digests WHERE id NOT IN "
+                "(SELECT id FROM digests ORDER BY id DESC LIMIT ?)",
+                (DIGESTS_KEPT,),
+            )
+        return digest_id
+
+    def digests(
+        self,
+        *,
+        limit: int = 20,
+        before_id: int | None = None,
+        exports: Exports | None = None,
+    ) -> list[dict[str, Any]]:
+        """The summaries kept, newest first, ``limit`` at most, older than ``before_id``: each
+        as ``digest`` gives one, without the answer's points, sources and alerts. With
+        ``exports``, only those whose every station and class may leave this machine, left out
+        before the limit, so a page isn't short while more follow."""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {DIGEST_LISTED} FROM digests WHERE id < ? ORDER BY id DESC",
+                (before_id if before_id is not None else 2**62,),
+            ).fetchall()
+        shown = [_digest_listed(r) for r in rows if _digest_shown(r, exports)]
+        return shown[:limit]
+
+    def digest(self, digest_id: int, *, exports: Exports | None = None) -> dict[str, Any] | None:
+        """One summary kept, in the answer's shape (``Digest.payload``) with ``id`` its number
+        here and ``request_id`` the answer's id, ``made_at`` and ``scheduled``; None when it
+        isn't kept, or ``exports`` doesn't let it leave."""
+        with self._lock:
+            row = self._db.execute("SELECT * FROM digests WHERE id = ?", (digest_id,)).fetchone()
+        if row is None or not _digest_shown(row, exports):
+            return None
+        return {**_digest_listed(row), **json.loads(row["details"])}
+
+    def prune_digests(self) -> int:
+        """Summaries past the age their text may have: the store's retention, and that of each
+        class whose words one carries, counted from the start of its window, so that none
+        outlives the lines it was made from."""
+        from wavescribe.radio.bandplan import POLICIES
+
+        now, gone = self.prune_now(), 0
+        with self._tx() as db:
+            if self.max_text_age_s is not None:
+                gone += db.execute(
+                    "DELETE FROM digests WHERE since < ?", (now - self.max_text_age_s,)
+                ).rowcount
+            for privacy, policy in POLICIES.items():
+                if policy.text_days is not None:
+                    gone += db.execute(
+                        "DELETE FROM digests WHERE instr(',' || privacy || ',', ?) > 0 "
+                        "AND since < ?",
+                        (f",{privacy},", now - policy.text_days * 86400),
+                    ).rowcount
+        if gone:
+            event(log, "digests_pruned", digests=gone)
+        return gone
+
     # -- audio retention --------------------------------------------------------------------
 
     # -- catches (radio/watch.py) -----------------------------------------------------------
 
+    @_unless_full
     def add_catch(self, catch: Catch) -> int | None:
         """Keep what a watch caught; sets ``catch.id``. Catch listener (``watch.subscribe``).
 
         A catch stays exactly as long as text of its class. So a class that keeps no text
         (private and digital radio, by default) keeps no catch either: when a channel was busy
         is part of what was heard there, as the words are."""
-        from wavescribe.radio.bandplan import POLICIES
+        from wavescribe.radio.bandplan import POLICIES, words_days
 
         policy = POLICIES.get(catch.privacy)
-        if policy is None or policy.text_days == 0:
+        if policy is None or words_days(catch.privacy) == 0:
             return None  # shown as it's caught, never written down
         with self._tx() as db:
             cur = db.execute(
@@ -1478,7 +2256,7 @@ class Store:
                 # Its words: what the same station transcribed on the same frequency, starting
                 # within the catch (its audio begins a moment before, and ends a moment after).
                 said = self._reader.execute(
-                    "SELECT s.id, s.t_start, t.lang, t.text FROM segments s "
+                    "SELECT s.id, s.t_start, s.audio_path, t.lang, t.text FROM segments s "
                     "JOIN transcripts t ON t.segment_id = s.id WHERE s.station_id = ? "
                     f"AND s.freq_hz = ? AND s.t_start BETWEEN ? AND ?{words_where} "
                     "ORDER BY s.t_start",
@@ -1515,6 +2293,9 @@ class Store:
                                 "language": u["lang"],
                                 "text": u["text"],
                                 "translations": {},
+                                # Its sound is kept, so it can be played: as a history row says,
+                                # and under the same rule for another machine (``audio_file``).
+                                "audio": u["audio_path"] is not None,
                             }
                             for u in said
                         ],
@@ -1544,34 +2325,49 @@ class Store:
         *,
         before_id: int | None = None,
         around_id: int | None = None,
+        at: float | None = None,
         limit: int = 300,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
         """What was caught on the air and isn't kept as a station: the words heard in the
-        catches of open radio (``bandplan.OPEN_CLASSES``) whose station isn't one of ``kept``,
-        as ``recent`` gives a station's (oldest first, ``limit`` at most, older than
-        ``before_id``), or a window about ``around_id`` as ``around`` gives one. Private and
-        digital radio never is, whatever its class keeps. With ``exports``, only what may leave
-        this machine."""
-        from wavescribe.radio.bandplan import OPEN_CLASSES
+        catches of open radio, and of private radio while its words are kept
+        (``bandplan.caught_classes``), whose station isn't one of ``kept``, as ``recent`` gives
+        a station's (oldest first, ``limit`` at most, older than ``before_id``), or a window
+        about ``around_id`` as ``around`` gives one, or about the line said at ``at`` as
+        ``near`` does. With ``exports``, only what may leave this machine."""
+        from wavescribe.radio.bandplan import caught_classes
 
         kept = sorted(set(kept))
-        opened = ",".join("?" * len(OPEN_CLASSES))
+        classes = caught_classes()
+        opened = ",".join("?" * len(classes))
         where = f" AND c.privacy IN ({opened}) AND s.privacy IN ({opened})"
-        args: list[Any] = [CATCH_SLACK_S, CATCH_SLACK_S, *OPEN_CLASSES, *OPEN_CLASSES]
+        args: list[Any] = [CATCH_SLACK_S, CATCH_SLACK_S, *classes, *classes]
         if kept:
             where += f" AND c.station_id NOT IN ({','.join('?' * len(kept))})"
             args += kept
         leaving, leaving_args = _exports_sql(exports)
         # Its words: as ``catches`` finds them, the same station's on the same frequency, starting
         # within the catch. A line in two catches close together is one line.
-        base = (
-            "SELECT DISTINCT s.id FROM segments s JOIN catches c ON c.station_id = s.station_id "
+        joined = (
+            "FROM segments s JOIN catches c ON c.station_id = s.station_id "
             "AND c.freq_hz = s.freq_hz AND s.t_start BETWEEN c.t_start - ? AND c.t_end + ? "
             f"WHERE 1 = 1{where}{leaving}"
         )
+        base = f"SELECT DISTINCT s.id {joined}"
         args += leaving_args
         with self._lock:
+            if around_id is None and at is not None:
+                for side, order in (("<=", "DESC"), (">", "ASC")):
+                    row = self._db.execute(
+                        f"SELECT s.id {joined} AND s.t_start {side} ? "
+                        f"ORDER BY s.t_start {order}, s.id {order} LIMIT 1",
+                        (*args, at),
+                    ).fetchone()
+                    if row is not None:
+                        around_id = int(row[0])
+                        break
+                else:
+                    return []
             if around_id is None:
                 rows = self._db.execute(
                     f"{base} AND s.id < ? ORDER BY s.id DESC LIMIT ?",
@@ -1591,7 +2387,7 @@ class Store:
         as the words they hold."""
         from wavescribe.radio.bandplan import POLICIES
 
-        now, deleted = time.time(), 0
+        now, deleted = self.prune_now(), 0
         with self._tx() as db:
             for privacy, policy in POLICIES.items():
                 if policy.text_days is not None:
@@ -1606,12 +2402,99 @@ class Store:
             event(log, "catches_pruned", catches=deleted)
         return deleted
 
+    # -- the radio's history (radio/history.py) ----------------------------------------------
+
+    def save_history(self, spans: list[tuple[int | None, dict[str, Any]]]) -> list[int]:
+        """Write spans: each ``(row, values)`` updates its row, or is added where it has none
+        (or its row was pruned meanwhile). Each one's row, in order."""
+        out: list[int] = []
+        with self._tx() as db:
+            for row, v in spans:
+                cols = list(v)
+                if row is not None:
+                    cur = db.execute(
+                        f"UPDATE radio_events SET {', '.join(c + ' = ?' for c in cols)} "
+                        "WHERE id = ?",
+                        [*v.values(), row],
+                    )
+                    if cur.rowcount:
+                        out.append(row)
+                        continue
+                cur = db.execute(
+                    f"INSERT INTO radio_events ({', '.join(cols)}) "
+                    f"VALUES ({', '.join('?' * len(cols))})",
+                    list(v.values()),
+                )
+                out.append(int(cur.lastrowid or 0))
+        return out
+
+    def history(self, since: float, until: float) -> list[dict[str, Any]]:
+        """The radio's history between ``since`` and ``until``: every span that overlaps."""
+        with self._read_lock:
+            rows = self._reader.execute(
+                "SELECT * FROM radio_events WHERE t_end >= ? AND t_start <= ? ORDER BY t_start",
+                (since, until),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def history_catches(self, since: float, until: float) -> list[dict[str, Any]]:
+        """The catches between ``since`` and ``until``, without their words: the map's dots."""
+        with self._read_lock:
+            rows = self._reader.execute(
+                "SELECT id, station_id, freq_hz, t_start, t_end, band, privacy, voice "
+                "FROM catches WHERE t_start <= ? AND t_end >= ? ORDER BY t_start",
+                (until, since),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def history_alerts(self, since: float, until: float) -> list[dict[str, Any]]:
+        """The alerts between ``since`` and ``until`` whose first mention was heard on radio,
+        where (its utterance's frequency, station and class), without their words."""
+        with self._read_lock:
+            rows = self._reader.execute(
+                "SELECT a.id, a.severity, a.first_at, a.last_at, s.freq_hz, s.station_id, "
+                "s.privacy FROM alerts a JOIN segments s ON s.id = a.segment_id "
+                "WHERE a.first_at <= ? AND a.last_at >= ? AND s.freq_hz IS NOT NULL "
+                "ORDER BY a.first_at",
+                (until, since),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def prune_history(self) -> int:
+        """The radio's history past its class's keeping (``history.kept_days``): all of a
+        class that keeps no text, at once when it was just switched so."""
+        from wavescribe.radio.history import kept_days
+
+        now, deleted = self.prune_now(), 0
+        days = kept_days(self)
+        with self._tx() as db:
+            for privacy, d in days.items():
+                if privacy is None:
+                    deleted += db.execute(
+                        "DELETE FROM radio_events WHERE privacy IS NULL AND t_end < ?",
+                        (now - d * 86400,),
+                    ).rowcount
+                else:
+                    deleted += db.execute(
+                        "DELETE FROM radio_events WHERE privacy = ? AND t_end < ?",
+                        (privacy, now - d * 86400 if d > 0 else math.inf),
+                    ).rowcount
+            known = [p for p in days if p is not None]
+            deleted += db.execute(  # a class no policy names (none is written so): gone
+                "DELETE FROM radio_events WHERE privacy IS NOT NULL AND privacy NOT IN "
+                f"({','.join('?' * len(known))})",
+                known,
+            ).rowcount
+        if deleted:
+            event(log, "history_pruned", rows=deleted)
+        return deleted
+
     def prune_audio(self, *, max_bytes: int, max_age_s: float) -> int:
         """Delete archived audio older than ``max_age_s`` or beyond ``max_bytes`` (oldest first).
 
         Returns how many files were removed. The text stays.
         """
-        cutoff = time.time() - max_age_s
+        cutoff = self.prune_now() - max_age_s
         removed: list[tuple[int, str]] = []
         with self._lock:
             removed += [
@@ -1646,6 +2529,65 @@ class Store:
         if removed:
             event(log, "audio_pruned", files=len(removed))
         return len(removed)
+
+
+MAX_DAYS = 3660  # days ``Store.days`` lists at most: ten years, whatever a wrong clock wrote
+DIGESTS_KEPT = 200  # summaries kept at most, the newest (``Store.add_digest``)
+# What a summary's answer holds beyond the list's fields, kept whole in ``digests.details``.
+DIGEST_DETAILS = ("points", "sources", "alerts", "unread", "model", "timings", "where", "online",
+                  "place", "place_words", "leaves")  # fmt: skip
+DIGEST_LISTED = (
+    "id, request_id, made_at, scheduled, kind, since, until, stations, names, language, "
+    "outcome, text, notice, counts, heard_on, privacy"
+)
+
+
+def _digest_listed(row: sqlite3.Row) -> dict[str, Any]:
+    """A kept summary as the list of past ones gives it."""
+    since, until = row["since"], row["until"]
+    return {
+        "id": row["id"],
+        "request_id": row["request_id"],
+        "made_at": round(row["made_at"], 2),
+        "scheduled": bool(row["scheduled"]),
+        "kind": row["kind"],
+        "language": row["language"],
+        "stations": row["stations"].split(","),
+        "names": json.loads(row["names"]),
+        "window": {"since": since, "until": until, "minutes": round((until - since) / 60, 1)},
+        "outcome": row["outcome"],
+        "text": row["text"],
+        "notice": row["notice"],
+        "counts": json.loads(row["counts"]),
+    }
+
+
+def _digest_shown(row: sqlite3.Row, exports: Exports | None) -> bool:
+    """Whether a kept summary may be given to whoever ``exports`` stands for (None: this
+    machine): every station whose name or words it carries, and every class they were heard
+    under, as for an alert's words (``Exports.quotes``)."""
+    if exports is None:
+        return True
+    classes = row["privacy"].split(",") if row["privacy"] else []
+    return exports.quotes({"stations": row["heard_on"].split(","), "privacy": classes})
+
+
+def _day_spans(first: float, last: float, tz: tzinfo | None) -> list[tuple[str, float, float]]:
+    """Each day in ``tz`` (this machine's zone when None) from the one ``first`` is in to the
+    one ``last`` is in, at most ``MAX_DAYS`` of the latest: its date and when it starts and
+    ends, in seconds since 1970. A day is 23 or 25 hours long when the clocks change."""
+
+    def start(day: date) -> float:
+        return datetime.combine(day, clock_time(), tzinfo=tz).timestamp()
+
+    to = datetime.fromtimestamp(last, tz).date()
+    day = max(datetime.fromtimestamp(first, tz).date(), to - timedelta(days=MAX_DAYS - 1))
+    spans = []
+    while day <= to:
+        after = day + timedelta(days=1)
+        spans.append((day.isoformat(), start(day), start(after)))
+        day = after
+    return spans
 
 
 # The condition of the segments_class index, spelled the same in every query that should use it.
@@ -1717,6 +2659,9 @@ class AudioArchive:
         self._prune_every_s = prune_every_s
         self._next_prune = 0.0
         self.enabled = True  # False: keep pruning what is there, record nothing new
+        # A file not written for want of space: the store says it once (``Store.cant_keep``).
+        self.on_full: Callable[[], None] | None = None
+        self._failing = False  # a save failed (not for room) and none has worked since: said
         self._q: queue.Queue[tuple[Any, ...] | None] = queue.Queue(maxsize=64)
         self.skipped = 0
         self._thread = threading.Thread(target=self._worker, daemon=True, name="audio-archive")
@@ -1772,8 +2717,16 @@ class AudioArchive:
                 # the thread, which also prunes and so is what frees the space again.
                 path.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(cmd, input=pcm, capture_output=True, check=True, timeout=60)
+                self._failing = False
                 on_saved(segment_id, rel, path.stat().st_size)
             except (subprocess.SubprocessError, OSError) as e:
-                log.warning("could not archive audio for segment %s: %s", segment_id, e)
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)  # what ffmpeg began, never a half file
+                said = getattr(e, "stderr", None) or b""
+                if self.on_full is not None and (disk_full(e) or b"No space left" in said):
+                    self.on_full()  # not a line at each utterance
+                elif not self._failing:  # its disk gone, say: once, until a save works again
+                    self._failing = True
+                    log.warning("could not archive audio for segment %s: %s", segment_id, e)
             except Exception:
                 log.exception("audio archive callback failed for segment %s", segment_id)

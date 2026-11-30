@@ -8,6 +8,7 @@
   base forms and plurals match ("inundação" matches "inundações"). Other languages match whole
   folded words.
 - Matches respect word boundaries ("REN" never matches inside "renda").
+- Words a term joins with a hyphen ("E-Redes") match only joined so, or as one word.
 - Terms written in capitals (acronyms such as "REN", "ANEPC") match case-sensitively, unstemmed.
 - Scripts written without spaces (Chinese, Japanese, Thai, ...) match by substring.
 
@@ -73,6 +74,14 @@ def _folded(text: str) -> Iterator[tuple[str, int]]:
             yield c, i
 
 
+HYPHENS = "-\u2010\u2011"  # hyphen-minus, hyphen, non-breaking hyphen
+
+
+def _hyphen(between: str) -> bool:
+    """Whether the text between two words joins them with a hyphen (and nothing else)."""
+    return len(between) == 1 and between in HYPHENS
+
+
 def fold(text: str) -> str:
     """Lower case without accents: 'Proteção Civil' -> 'protecao civil'."""
     return unicodedata.normalize("NFC", "".join(c for c, _ in _folded(text)))
@@ -127,9 +136,13 @@ class Matcher:
             return [(where[m.start()], where[m.end() - 1] + 1)
                     for m in re.finditer(re.escape(needle), hay)] if needle else []  # fmt: skip
         exact = term.startswith("=")
-        words = _WORD.findall(term)
+        spans = [m.span() for m in _WORD.finditer(term)]
+        words = [term[a:b] for a, b in spans]
         if not words:
             return []
+        # Words a term joins with a hyphen ("E-Redes") must be joined in the text too, or written
+        # as one word: apart, they are other words ("e redes", "and networks").
+        joined = [_hyphen(term[spans[j][1] : spans[j + 1][0]]) for j in range(len(spans) - 1)]
         tokens = self.tokens(text) if tokens is None else tokens
         acronym = len(words) == 1 and len(words[0]) >= 2 and words[0].isupper()
         if acronym and not exact:
@@ -144,11 +157,20 @@ class Matcher:
         else:
             want = [self._key(w) for w in words]
             have = [t.key for t in tokens]
-        return [
+        found = [
             (tokens[i].start, tokens[i + n - 1].end)
             for i in range(len(tokens) - n + 1)
             if have[i : i + n] == want
+            and all(
+                _hyphen(text[tokens[i + j].end : tokens[i + j + 1].start])
+                for j in range(n - 1)
+                if joined[j]
+            )
         ]
+        if n > 1 and all(joined):  # written as one word
+            one = fold("".join(words)) if exact else self._key("".join(words))
+            found += [(t.start, t.end) for t, k in zip(tokens, have, strict=True) if k == one]
+        return sorted(found)
 
 
 def _subpatterns(av: Any) -> Iterator[Any]:

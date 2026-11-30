@@ -41,6 +41,39 @@ def test_packaged_registry_is_valid_and_pinned() -> None:
         assert reg.chain(capability)
 
 
+def test_every_packaged_model_says_what_it_does_in_plain_words() -> None:
+    """The page leads each model with its summary and size, under its name: a summary is one
+    short sentence without a full stop or a size (the page adds the size)."""
+    import re
+
+    for e in ModelRegistry.load(local=None).entries():
+        assert e.name and e.summary, f"{e.id} needs a name and a summary in models.toml"
+        assert e.summary[0].isupper() and not e.summary.endswith((".", "!", "?")), e.id
+        assert len(e.summary) <= 90, f"{e.id}: keep the summary to one short sentence"
+        assert not re.search(r"\d\s*[kMG]B\b", e.summary), f"{e.id}: the page adds the size"
+        counted = re.match(r"\D*?(\d+) (?:European )?languages", e.summary)
+        if counted and "*" not in e.languages:  # a count of languages is the entry's own
+            assert int(counted[1]) == len(e.languages), e.id
+
+
+def test_a_model_without_a_name_or_summary_still_loads(tmp_path: Path) -> None:
+    local = tmp_path / "models.local.toml"
+    local.write_text(
+        '[[model]]\nid = "mine"\ncapability = "asr"\nlanguages = ["fr"]\n'
+        f'source = "local:{tmp_path}"\nbackend = "mlx-audio"\nlicense = "MIT"\n'
+        '[[model]]\nid = "named"\nname = "My model"\nsummary = "Writes down French"\n'
+        f'capability = "asr"\nlanguages = ["fr"]\nsource = "local:{tmp_path}"\n'
+        'backend = "mlx-audio"\nlicense = "MIT"\n'
+    )
+    reg = ModelRegistry.load(tmp_path / "models", local=local, ledger=tmp_path / "a.json")
+    assert (reg.get("mine").name, reg.get("mine").summary) == ("", "")  # the page shows its id
+    assert (reg.get("named").name, reg.get("named").summary) == ("My model", "Writes down French")
+    raw = {"id": "x", "capability": "asr", "backend": "b", "source": "hf:org/x", "revision": "abc",
+           "upstream": "u", "license": "MIT", "license_url": "u", "tier": "default",
+           "languages": ["*"]}  # fmt: skip
+    assert (_parse_entry(raw).name, _parse_entry(raw).summary) == ("", "")
+
+
 def test_packaged_asr_chain_falls_back_to_whisper_for_languages_parakeet_lacks() -> None:
     chain = ModelRegistry.load(local=None).chain("asr")
     first = lambda lang: next(e.id for e in chain if e.supports(lang))  # noqa: E731

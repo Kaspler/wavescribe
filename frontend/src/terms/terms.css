@@ -1,0 +1,71 @@
+/* The terms of use (TermsPage.tsx): one column at a reading measure, set at 16 px (12 pt) with
+   line spacing 1.55, headings bold and nothing in capitals; the page scrolls, the tick bar stays
+   at its foot. Alone, it fills the window; read again, it sits under the app's header. */
+.terms { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.terms.is-alone { position: fixed; inset: 0; z-index: 30; }
+.terms-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: 14px 20px; border-bottom: 1px solid var(--rule); }
+.terms-top strong { font-weight: 650; }
+.terms-skip, .terms-link { border: 0; background: none; padding: 4px 2px; color: var(--ink-2); font: inherit; font-size: var(--t-md); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.terms-skip:hover, .terms-link:hover { color: var(--ink); }
+.terms-main { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
+.terms-col { max-width: 624px; margin: 0 auto; padding: 40px 24px 56px; font-size: 16px; line-height: 1.55; }
+.terms-eyebrow { margin: 0 0 6px; font-size: var(--t-sm); color: var(--ink-3); }
+.terms-col h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; outline: none; text-wrap: balance; }
+.terms-lead { margin: 10px 0 0; color: var(--ink-2); text-wrap: pretty; }
+
+.terms-what { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.terms-what li { padding: 2px 0 2px 14px; border-left: 3px solid var(--accent); text-wrap: pretty; }
+.terms-took { margin: 16px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--sunken); font-size: 15px; color: var(--ink-2); }
+
+.terms-gist { list-style: none; margin: 22px 0 0; padding: 4px 20px; border: 1px solid var(--rule-strong); border-radius: 12px; background: var(--card); }
+.terms-gist li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 14px 0; }
+.terms-gist li + li { border-top: 1px solid var(--rule); }
+.terms-gist p { margin: 0; text-wrap: pretty; }
+.terms-pic { width: 22px; height: 22px; margin-top: 1px; color: var(--accent-text); }
+.terms-pic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.terms-ver { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 30px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--ink-2); }
+.terms-text { margin-top: 6px; }
+.terms-text :is(h2, h3, h4) { margin: 24px 0 6px; font-size: 17px; line-height: 1.35; font-weight: 650; outline: none; }
+.terms-text p { margin: 0; text-wrap: pretty; overflow-wrap: break-word; }
+.terms-text p + p, .terms-text p + ul, .terms-text ul + p { margin-top: 8px; }
+.terms-text ul { margin: 8px 0 0; padding-left: 20px; list-style: disc; }
+.terms-text li { text-wrap: pretty; }
+.terms-text li + li { margin-top: 8px; }
+.terms-text li::marker { color: var(--ink-3); }
+.terms-text li > p { margin: 0; }
+.terms-text strong { font-weight: 650; }
+.terms-text code { padding: 1px 5px; border-radius: 4px; background: var(--sunken); font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
+.terms-back { margin: 28px 0 0; }
+
+.terms-foot { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 24px; border-top: 1px solid var(--rule); background: var(--surface); }
+.terms-agree { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 16px; font-weight: 550; }
+.terms-agree input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.terms-sp { flex: 1; }
+.terms-error { margin: 0; color: var(--trouble-ink); font-size: var(--t-md); }
+
+/* What waits for the terms: one small panel at the foot of the window, over the page. */
+.terms-ask {
+  position: fixed; z-index: 40; right: 20px; bottom: 20px; width: min(400px, calc(100vw - 32px));
+  padding: 16px 18px; border: 1px solid var(--pop-border); border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-pop);
+}
+.terms-ask h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
+.terms-ask p { margin: 0; color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.terms-ask-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+.terms-banner { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 20px; border-bottom: 1px solid var(--rule); background: var(--card); font-size: var(--t-md); color: var(--ink-2); }
+
+@media (max-width: 719px) {
+  .terms-top { padding: 12px 16px; }
+  .terms-col { padding: 28px 16px 40px; }
+  .terms-col h1 { font-size: 24px; }
+  .terms-gist { padding: 2px 14px; }
+  .terms-foot { flex-wrap: wrap; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+  .terms-agree { flex: 1 1 100%; font-size: 15px; }
+  .terms-sp { display: none; }
+  .terms-foot .btn-primary { flex: 1; }
+  .terms-ask { left: 16px; right: 16px; bottom: 16px; width: auto; }
+}
+
+/* Why the terms are asked again, when a file set aside at start held the answer. */
+.terms-again { margin: 0 0 var(--s5); font-size: var(--t-sm); color: var(--ink-2); }

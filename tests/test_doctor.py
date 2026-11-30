@@ -218,6 +218,39 @@ def status(found: dict[str, list[doctor.Check]], name: str) -> str:
     return found[name][0].status
 
 
+def test_an_ffmpeg_that_doesnt_check_certificates_is_said(folder: Path) -> None:
+    help_71 = ("  -tls_verify        <int>        ED......... Verify the peer certificate "
+               "(from 0 to 1) (default 0)\n")  # fmt: skip
+    help_9 = (
+        "  -tls_verify        <boolean>    ED......... Verify the peer certificate (default true)\n"
+    )
+    for text, said in ((help_71, True), (help_9, False)):
+        out = {("ffmpeg", "-hide_banner", "-h", "protocol=tls"): text, **outputs()}
+        found = run(folder, host=FakeHost(tools(folder), out))
+        assert ("https certificates" in found) is said
+        if said:
+            check = found["https certificates"][0]
+            assert check.status == WARN and "ffmpeg 9" in check.summary and check.fix
+
+
+def test_a_station_in_a_language_no_keyword_rule_has_words_for_is_named(folder: Path) -> None:
+    """In the words of Settings → Alerts: keyword alerts can't match there, while a rule in words
+    and "station silent" can. Nothing is said while there are no keyword rules at all."""
+    bridge = '\n[[rule]]\nid = "bridge"\nterms = { es = ["puente cerrado"] }\nseverity = "high"\n'
+    (folder / "config" / "alerts.toml").write_text(ALERTS.format(es_voice="Paulina") + bridge)
+    other = '\n[[station]]\nid = "p1"\nname = "Radio Ejemplo"\nlanguage = "sv-SE"\n'
+    (folder / "config" / "stations.toml").write_text(
+        STATIONS + other + 'stream = "http://radio.test/p1"\n'
+    )
+    (check,) = run(folder)["keyword words"]
+    assert check.status == WARN
+    assert check.summary == "No keyword rule matches Swedish yet (Radio Ejemplo)"
+    assert "config/keywords/sv.toml" in check.fix and '"station silent"' in check.fix
+    assert check.details == {"language": "sv", "stations": ["p1"]}
+    (folder / "config" / "alerts.toml").write_text(ALERTS.format(es_voice="Paulina"))
+    assert "keyword words" not in run(folder)
+
+
 def test_a_machine_with_everything_passes(folder: Path) -> None:
     host = FakeHost(tools(folder), outputs())
     found = run(folder, host=host)
@@ -228,7 +261,7 @@ def test_a_machine_with_everything_passes(folder: Path) -> None:
     assert "not started" in found["rtl_sdr"][0].summary
     assert found["speech es-ES"][0].summary == "asr for uno, dos"
     assert found["translation"][0].summary == "mt into en"
-    assert "00001234 (Blog V4L)" in found["usb"][0].summary
+    assert "00001234 (RTL-SDR Blog V4L)" in found["usb"][0].summary  # its name, not its strings
     assert "00005678" in found["usb"][0].summary  # plugged in, not used yet
     assert found["receiver a"][0].summary == "serial 00001234 is plugged in, for dos"
     assert (
@@ -291,6 +324,28 @@ def test_two_dongles_with_one_serial_are_flagged(folder: Path) -> None:
     found = run(folder, host=host)
     assert status(found, "usb") == WARN and "rtl_eeprom -s" in found["usb"][0].fix
     assert status(found, "receiver a") == FAIL  # 00001234 isn't plugged in, and dos needs it
+
+
+def test_no_stations_yet_is_said_with_how_to_add_one_not_failed(folder: Path) -> None:
+    (folder / "config" / "stations.toml").unlink()  # a new home's: none
+    found = run(folder)
+    assert status(found, "stations") == OK
+    said = found["stations"][0].summary
+    assert said.startswith("there are no stations yet: add one on the page (") and (
+        "stations.example.toml to config/stations.toml" in said
+    )
+    assert not [c for cs in found.values() for c in cs if c.status == FAIL], found
+    # Stations added on the page count instead.
+    (folder / "config" / "ui.toml").write_text(
+        '[[station]]\nid = "tres"\nname = "Tres"\nlanguage = "es-ES"\nstream = "http://radio.test/tres"\n'
+    )
+    found = run(folder)
+    assert found["stations"][0].summary == "1 station added on the page, in config/ui.toml"
+    # A stations file named on the command line must be there: serve stops without it.
+    found = run(folder, "--config", "elsewhere.toml")
+    assert status(found, "stations") == FAIL and "elsewhere.toml: not found" in (
+        found["stations"][0].summary
+    )
 
 
 def test_config_errors_are_the_ones_serve_stops_with(folder: Path) -> None:
@@ -553,3 +608,66 @@ def test_the_command_checks_the_installed_services_options_and_speaks_json(
     assert main(["doctor", "--port", "8794"]) in (0, 1)
     out = capsys.readouterr().out
     assert "Checking: serve --port 8794" in out and probed[-1] == ("127.0.0.1", 8794)
+
+
+# -- --receiver: a receiver's setup, opened to check it (radio/check.py) ------------------------
+
+
+def setup_doctor(root: Path) -> Doctor:
+    d = Doctor(service.check_serve_args([]), host=FakeHost(tools(root), outputs()),
+               registry=registry(root), launchd=FakeLaunchd(), home=root / "home",
+               port_probe=lambda _h, _p: None, workdir=root,
+               disk_usage=lambda _p: SimpleNamespace(free=500 * GB, total=1000 * GB))  # fmt: skip
+    d.run()
+    return d
+
+
+class NoServe:
+    def post(self, path, body):
+        from wavescribe.agent.client import Unreachable
+
+        raise Unreachable("no Wavescribe answers")
+
+
+def test_with_no_serve_the_receiver_is_checked_here(folder: Path) -> None:
+    from tests.test_radio_check import FakeProbe, deaf
+
+    probe = FakeProbe(deaf(0.5), usb={"00001234": None})
+    probe.serial = "00001234"
+    d = setup_doctor(folder)
+    lines = {c.name: c for c in d.check_setup(["a"], client=NoServe(), probe=probe)}
+    assert [n for n in lines] == ["a usb", "a open", "a tuner", "a hears"]  # stops at a problem
+    assert lines["a usb"].status == OK and lines["a hears"].status == FAIL
+    assert lines["a hears"].details["finding"] == "not_connected"
+    assert lines["a hears"].summary == "it hears 0 FM stations: only its own noise reaches it"
+    assert "connect an antenna" in lines["a hears"].fix
+    assert d.check_setup(["zz"], client=NoServe())[0].status == FAIL  # no such receiver
+
+
+def test_with_serve_running_it_does_the_check(folder: Path) -> None:
+    from wavescribe.agent.client import Refused
+
+    steps = [{"id": s, "state": "ok", "finding": f, "numbers": {}}
+             for s, f in (("usb", "seen"), ("open", "opened"))]  # fmt: skip
+
+    class Serve:
+        def __init__(self) -> None:
+            self.posted: list[str] = []
+
+        def post(self, path, body):
+            self.posted.append(path)
+
+        def manage(self, path):
+            return {"check": {"state": "done", "restored": True, "steps": steps}}
+
+    serve = Serve()
+    lines = setup_doctor(folder).check_setup(["all"], client=serve)
+    assert serve.posted == ["/api/manage/radio/receivers/a/check"]
+    assert [(c.name, c.status) for c in lines] == [("a usb", OK), ("a open", OK)]
+
+    class Busy(Serve):
+        def post(self, path, body):
+            raise Refused(400, "Receiver A is looking around: wait for the look.")
+
+    (line,) = setup_doctor(folder).check_setup(["a"], client=Busy())
+    assert line.status == FAIL and "looking around" in line.summary

@@ -1,14 +1,14 @@
 {
   "name": "wavescribe-page",
   "private": true,
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && node scripts/notices.mjs && python3 ../scripts/commit_checks.py stamp",
-    "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.mjs\""
+    "test": "node --disable-warning=ExperimentalWarning --import ./tests/resolve.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "lucide-react": "1.72.0",

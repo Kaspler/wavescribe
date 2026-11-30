@@ -1,21 +1,28 @@
 # Example alert rules. Rules run on SOURCE-LANGUAGE text, so they never depend on translation.
 # Alerts can be missed or wrong: never the only warning where life, health or property is at stake.
 # Keyword rules reference topics from config/keywords/<lang>.toml, picked by each station's language.
-# One word list is shipped, as an example, for one language (pt.example.toml): the topic rules
-# below match stations in that language only. For any other language, add its list
-# (config/keywords/<lang>.toml), give a rule its own `terms`, or describe what to listen for in
-# plain language (kind = "llm"); docs/GETTING_STARTED.md, section 7, says how.
+# Word lists are shipped, as examples, for the languages of the example station lists (de, en,
+# es, fr, he, it, pl, pt, uk): the topic rules below match stations in those languages only.
+# The project wrote them and checked them with test sentences, not yet with native speakers:
+# have someone who knows the language read its list before you rely on it. For any other
+# language, add its list (config/keywords/<lang>.toml), give a rule its own `terms`, or describe
+# what to listen for in plain language (kind = "llm"); docs/GETTING_STARTED.md, section 7, says
+# how.
 # Copy to config/alerts.toml (gitignored) and adapt. A key this file doesn't take (a misspelt
 # one, say) is refused by name when Wavescribe starts; `uv run wavescribe alerts check` says it too.
 #
 # Severity: low (stored and highlighted only), medium, high, critical. What each level does is
 # set in [actions]. `near` raises the severity one level when a place from that group is named in
-# the same utterance. Text heard as another language than the station's never goes above low.
+# the same utterance. Text heard as another language than the station's never goes above low,
+# nor does a line heard through hiss on a weak FM station (flagged weak).
 
 [delivery]
-notify_language = "en"         # notifications use this translation when it arrives in time
-notify_sound = "Glass"         # the sound a notification plays, from /System/Library/Sounds
-                               # (Basso, Funk, Ping, Submarine...); "" for silent notifications
+# notify_language = "fr"       # notifications use this translation when it arrives in time;
+                               # left out, they show the station's own words (Settings →
+                               # Alerts → Notifications in chooses it too)
+sound = "valve"                # what high and critical alerts sound like: valve or wood
+                               # (Wavescribe's own), system (the Mac's) or none; medium and
+                               # below are always silent. Settings → Alerts changes it too
 translation_wait_s = 10       # wait this long for translations before delivering without them
 cooldown_minutes = 15          # repeats of a rule within this window add to one alert; this
                                # long without a mention ends it, and the next one is new

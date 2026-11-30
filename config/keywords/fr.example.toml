@@ -1,0 +1,30 @@
+# Keyword pack for French (fr), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: plurals match), "=" matches
+# only as written, terms in CAPITALS match exactly, and a phrase matches word by word.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "fr"
+
+[topics]
+power = ["panne de courant", "panne d'électricité", "coupure de courant", "coupure d'électricité", "privés d'électricité", "sans électricité", "black-out", "délestage"]
+water = ["faire bouillir l'eau", "impropre à la consommation", "eau non potable", "n'est pas potable", "coupure d'eau", "privés d'eau", "sans eau", "eau contaminée"]
+water_weak = ["=eau", "=eaux", "approvisionnement", "=robinet"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["état d'urgence", "ordre d'évacuation", "mise à l'abri", "vigilance rouge", "alerte rouge", "plan ORSEC", "=confinement"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["Sécurité civile", "protection civile", "évacuation", "évacuer", "sinistrés"]
+# "crue" stems like "cru" ("believed"): said with an article, or "en crue".
+hazards = ["incendie", "feu de forêt", "séisme", "tremblement de terre", "inondation", "=en crue", "=la crue", "=les crues", "tempête", "tornade", "glissement de terrain"]
+hazards_weak = ["vigilance orange", "vigilance jaune", "vents violents", "fortes pluies", "orages", "rafales de vent"]
+comms = ["réseau mobile", "plus de réseau", "panne de réseau", "panne internet", "coupure internet", "communications coupées"]
+conflict_weak = ["guerre", "bombardement", "frappe aérienne"]
+infrastructure_attack = ["cyberattaque", "attaque informatique", "sabotage", "câbles sous-marins"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Vienne would match "vienne" ("comes").
+local = ["Ville-Exemple", "Vallée de l'Exemple"]

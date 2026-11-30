@@ -18,7 +18,7 @@ from wavescribe import outputs as module
 from wavescribe.events import alert_event, to_json
 from wavescribe.outputs import OutputConfig, OutputError, Outputs, sign
 from wavescribe.radio.bandplan import apply_policies
-from wavescribe.store import Store
+from wavescribe.store import SCHEMA_VERSION, Store
 
 ID = "X-Wavescribe-Delivery"
 HOOK = {"id": "hook", "url": "http://h/x"}
@@ -414,7 +414,7 @@ def test_the_status_says_what_waits_for_each_output() -> None:
     }}  # fmt: skip
     entry = outs.test(outs.configs()[0])
     assert set(entry) == {"t", "output", "event", "ref", "ok", "status", "error", "attempts",
-                          "ms", "delivery", "after_restart"}  # fmt: skip
+                          "ms", "delivery", "after_restart", "test"}  # fmt: skip
     assert len(entry["delivery"]) == 32 and entry["after_restart"] is False
     outs.close()
 
@@ -427,9 +427,16 @@ def radio(privacy: str) -> dict:
 
 
 def test_an_alert_from_radio_that_stays_here_waits_without_its_words(tmp_path: Path) -> None:
+    from wavescribe.radio import confirmations
+
     hook = Hook()
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, stations=radio("utility"))  # not exported, by default
+    # Until the person confirms utility radio may leave, its alerts stay here altogether.
+    outs.on_alert(alert(stations=["p"], privacy=["utility"]), "high", WORDS, {"en": WORDS})
+    time.sleep(0.3)
+    assert not hook.refused and store.outbox() == []
+    confirmations.CONFIRMED["utility"] = {"send_out": confirmations.Given(1.0, "page")}
     outs.on_alert(alert(stations=["p"], privacy=["utility"]), "high", WORDS, {"en": WORDS})
     wait_for(lambda: hook.refused)
     [row] = store.outbox()
@@ -440,8 +447,11 @@ def test_an_alert_from_radio_that_stays_here_waits_without_its_words(tmp_path: P
 
 
 def test_words_the_store_does_not_keep_never_reach_the_outbox(tmp_path: Path) -> None:
-    # The user lets private radio's words leave in alerts; its text is still never kept.
-    apply_policies({"private": {"export": True, "quote_in_alerts": True}})
+    # The user lets private radio's words leave; its text is still never kept.
+    from wavescribe.radio import confirmations
+
+    confirmations.CONFIRMED["private"] = {"send_out": confirmations.Given(1.0, "page")}
+    apply_policies({"private": {"export": True}})
     hook = Hook()
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, stations=radio("private"))
@@ -538,7 +548,7 @@ def test_a_data_directory_from_before_the_outbox_opens(tmp_path: Path) -> None:
     outs.close()
     store.close()
     db = sqlite3.connect(tmp_path / "w.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 9
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     db.close()
 
 

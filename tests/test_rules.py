@@ -130,6 +130,21 @@ def tracked_example(tmp_path: Path):
     return load_alerts(Path("config/alerts.example.toml"), kw)
 
 
+def test_words_joined_by_a_hyphen_match_only_joined_or_as_one_word() -> None:
+    """Apart they can be other words: "E-Redes" (a company) is "e redes" ("and networks")."""
+    text = "Na E-Redes; a luz e redes móveis falharam; a eredes respondeu; E\u2011Redes também."
+    assert spans("E-Redes", text) == ["E-Redes", "eredes", "E\u2011Redes"]
+    assert spans("=E-Redes", text) == ["E-Redes", "eredes", "E\u2011Redes"]
+    assert spans("corte de energia", "corte-de-energia") == ["corte-de-energia"]  # spaces: any
+
+
+def test_the_shipped_pack_tells_a_tap_from_a_turner(tmp_path: Path) -> None:
+    rules = tracked_example(tmp_path).rules
+    assert rules.evaluate("A torneira está seca.", "pt-PT")
+    assert rules.evaluate("Torneiras secas no bairro.", "pt-PT")
+    assert not rules.evaluate("O torneiro mecânico ganhou o prémio.", "pt-PT")
+
+
 def test_tracked_examples_load_and_match(tmp_path: Path) -> None:
     config = tracked_example(tmp_path)
     hits = config.rules.evaluate("Foi declarada situação de calamidade em todo o país.", "pt-PT")
@@ -144,7 +159,9 @@ def test_tracked_examples_load_and_match(tmp_path: Path) -> None:
     assert (hit.rule_id, hit.severity) == ("motorway-closed", "low")
     assert hit.terms == ["A1 continua cortada"]
     assert config.rules.evaluate("A A1 está aberta. A ponte foi cortada.", "pt-PT") == []
-    assert config.languages_for("critical", "pt-PT") == ["en"]
+    # No language is picked for the person: notifications keep the words as said until
+    # notify_language is chosen, and the example speaks none.
+    assert config.languages_for("critical", "pt-PT") == []
     assert config.languages_for("low", "pt-PT") == []
     [silent] = config.rules.station_rules
     assert (silent.id, silent.kind, silent.after_s, silent.level_db) == (
@@ -335,3 +352,32 @@ def test_a_bad_regex_is_refused_at_load_naming_its_rule(
 )
 def test_repeats_that_cannot_backtrack_are_allowed(tmp_path: Path, pattern: str) -> None:
     assert regex_rules(tmp_path, pattern).rules[0].regex[0].pattern == pattern
+
+
+def test_a_rule_matches_only_the_languages_it_has_words_for(tmp_path: Path) -> None:
+    """Settings -> Alerts says which languages each rule can match: a keyword rule only those it
+    has words for (its own and its topics' in the packs); a pattern or a rule in words any."""
+    raw = {"rule": [
+        *RULES["rule"],
+        {"id": "bridge", "topics": ["water"], "terms": {"fr-FR": ["pont fermé"]},
+         "severity": "low"},
+        {"id": "nowhere", "topics": ["fire"], "severity": "low"},  # no pack lists it
+        {"id": "code", "regex": ["\\bP-?\\d{3}\\b"], "severity": "low"},
+        {"id": "words", "kind": "llm", "prompt": "A road is closed.", "severity": "low"},
+    ]}  # fmt: skip
+    rules = RuleSet.load(raw, pack(tmp_path))
+    said = {r.id: rules.languages(r) for r in [*rules.rules, *rules.llm_rules]}
+    assert said == {"water": ["pt"], "conflict": ["pt"], "bridge": ["fr", "pt"], "nowhere": [],
+                    "code": None, "words": None}  # fmt: skip
+
+
+def test_station_languages_no_keyword_rule_covers(tmp_path: Path) -> None:
+    raw = {"rule": [
+        *RULES["rule"],
+        {"id": "only-c", "terms": {"en": ["road closed"]}, "stations": ["c"], "severity": "low"},
+    ]}  # fmt: skip
+    packs = pack(tmp_path)
+    rules = RuleSet.load(raw, packs)
+    heard = [("a", "pt-PT"), ("b", "fr-FR"), ("c", "en-GB"), ("d", "en"), ("e", "fr")]
+    assert rules.uncovered(heard) == {"fr": ["b", "e"], "en": ["d"]}
+    assert RuleSet.load({"rule": []}, packs).uncovered([("a", "pt")]) == {"pt": ["a"]}

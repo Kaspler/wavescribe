@@ -1,15 +1,18 @@
 // Stations: what is listened to, in which language, translated into which.
 import { useEffect, useState } from "react";
-import { langNameEn, sameLang } from "../lib/lang";
+import { langNameEn } from "../lib/lang";
 import { Icon } from "../components/Icon";
 import {
-  ActButton, Advanced, Button, Check, ConfirmButton, Field, Input, LangChips, LangPicker, LinkButton, Section, Segmented, Select, Tag, act, cx,
+  ActButton, Advanced, Check, ConfirmButton, Field, Input, LangChips, LinkButton, Section, Segmented, Select, Tag, act, cx,
 } from "../components/ui";
 import { spoken } from "../reading/Column";
 import { type Any, docUrl, del, get, knownLangs, post, readerLang, refreshPage, useLoad } from "./api";
 import { changedFields } from "./drafts";
 import { watchListensWords } from "./bands";
 import MoveThere from "./MoveThere";
+import { FollowWord, useHome } from "./home";
+import { type Does, alertField, editFields, editFollows, homeLangs, shownMode } from "../lib/homeLanguage";
+import { intoOthers, missingTag } from "./translationsMissing";
 import { SpokenField } from "./SpokenField";
 
 export function Stations() {
@@ -25,7 +28,7 @@ export function Stations() {
     <>
       <Section id="stations-h" title={`Your stations · ${stations.length}`}
                description="What each station does: its language, its translations, its place in the list. Start or stop one from the station list under Read. Stations added here can be deleted; those from your stations file can be switched off. Changes made here are kept by Wavescribe; your own stations file is never changed."
-               actions={<LinkButton variant="primary" icon="plus" href="#/add">Add a station</LinkButton>}>
+               actions={<LinkButton variant="primary" icon="plus" href="#/internet">Add a station</LinkButton>}>
         {waiting > 0 && (
           <div className="m-note" role="status">
             <p>
@@ -41,13 +44,6 @@ export function Stations() {
       </Section>
     </>
   );
-}
-
-/** The languages every station is translated into, changed for all stations at once. */
-export function TranslationLanguages() {
-  const { data, error, reload: load } = useLoad(() => get("/stations"));
-  if (!data) return <p className="m-loading">{error ? `Couldn't load the stations: ${error}` : "Loading…"}</p>;
-  return <Languages stations={data.stations} reload={async () => { await load(); refreshPage(); }} />;
 }
 
 const KIND: Record<string, string> = { stream: "stream", sdr: "radio", remote: "remote" };
@@ -84,13 +80,13 @@ function StationRow({ s, devices, bands, reload }: { s: Any; devices: string[]; 
         </button>
         {state}
         {s.listen_only && !s.disabled && <Tag tone="warn" title={s.reason || undefined}>no text yet</Tag>}
-        {s.translate_to_missing?.length > 0 && !s.listen_only && <Tag tone="muted">some translations missing</Tag>}
+        {missingTag(s) && <Tag tone="muted">{missingTag(s)}</Tag>}
         <Tag>{kind}</Tag>
         {s.origin === "page" ? <Tag tone="accent">added here</Tag> : s.overridden.length > 0 && <Tag tone="accent" title={s.overridden.join(", ")}>changed here</Tag>}
       </div>
       <p className="m-item-sub">
         {spoken(s)}
-        {s.transcribe === false ? " · listen only, not written down" : (
+        {s.transcribe === false ? " · sound only, not written down" : (
           <>
             {intoOthers(s).length ? ` → ${intoOthers(s).map(langNameEn).join(", ")}` : (s.translate_to || []).length ? "" : " · not translated"}
             {" · "}speech {s.asr_model || (s.remote ? "at the source" : "no model installed")}
@@ -118,7 +114,7 @@ function StationRow({ s, devices, bands, reload }: { s: Any; devices: string[]; 
 
 /** A radio station whose region changed to one that counts it as a less strict kind of radio:
  * it stays as strict as it was until the operator confirms, in the words the tuner asks for. */
-function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> }) {
+export function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> }) {
   const [ok, setOk] = useState(false);
   if (!s.privacy_region || !s.privacy || s.privacy_region === s.privacy) return null;
   return (
@@ -129,7 +125,7 @@ function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> }) {
       <p className="m-line">
         <Check checked={ok} onChange={setOk}>
           I've checked that I may receive this where I am, and I'm responsible for how I use what's heard.
-          Laws on radio that isn't broadcast differ by country (<a className="rd-link" href={docUrl("RADIO.md")} target="_blank" rel="noreferrer">docs/RADIO.md</a>).
+          Laws on radio that isn't broadcast differ by country (<a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">the law where you are</a>).
         </Check>
       </p>
       <div className="m-actions">
@@ -142,7 +138,13 @@ function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> }) {
   );
 }
 
-function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; reload: () => Promise<void> }) {
+/** Waits for your languages (a moment), which say whether the station follows them. */
+export function StationEditor(props: { s: Any; devices: string[]; reload: () => Promise<void> }) {
+  const { loaded } = useHome();
+  return loaded ? <StationEditorForm {...props} /> : null;
+}
+
+function StationEditorForm({ s, devices, reload }: { s: Any; devices: string[]; reload: () => Promise<void> }) {
   const [name, setName] = useState(s.name);
   const [lang, setLang] = useState(s.language);
   // The languages a detected station mostly is; a named language takes none.
@@ -177,21 +179,33 @@ function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; relo
       setTranslators(m.models.filter((e: Any) => e.capability === "translate" && e.installed).map((e: Any) => [e.id, label(e)]));
     }).catch(() => {});
   }, [lang]);
-  const saved = s.transcribe === false ? "listen" : s.translate === false ? "transcribe" : "translate";
-  const [mode, setMode] = useState(saved);
+  // Your languages (Settings → Languages), which it follows unless it has its own:
+  // `was` as the server says it (null: no home's language on this server, as before).
+  const { home } = useHome();
+  const was: boolean | null = home ? s.follows_home === true : null;
+  const [own, setOwn] = useState(!was);
+  const saved: Does = home ? shownMode(home, !!was, s) : s.transcribe === false ? "listen" : s.translate === false ? "transcribe" : "translate";
+  const [mode, setMode] = useState<string>(saved);
+  const follows = editFollows(home, was, own, mode as Does, targets);
+  const knows = was !== null && !!home && home.state !== "unset";
+  // Back to yours: following, translated into them (with None, transcribed).
+  const useYours = () => { setOwn(false); setTargets(homeLangs(home)); setMode(home?.state === "set" ? "translate" : "transcribe"); };
   const save = async () => {
     if (mode !== "listen" && s.kind !== "remote" && !lang.trim()) { document.getElementById(id("lang"))?.focus(); return; }
     // Only what changed is sent: each field sent becomes the station's own setting.
     // Named after being detected, it drops the languages it mostly was: the server takes them
     // with "auto" only, and an empty list clears them.
     const ch: Any = changedFields(
-      { name: s.name, language: s.language, languages: s.languages || [], translate_to: s.translate_to || [], alert_languages: s.alert_languages || [],
+      { name: s.name, language: s.language, languages: s.languages || [], alert_languages: s.alert_languages || [],
         priority: s.priority, asr_model: s.asr_choice || null, mt_model: s.mt_choice || null, disabled: s.disabled || null },
-      { name: name.trim(), language: lang.trim(), languages: lang.trim() === "auto" ? langs : [], translate_to: targets, alert_languages: alerts,
+      { name: name.trim(), language: lang.trim(), languages: lang.trim() === "auto" ? langs : [], alert_languages: alerts,
         priority: +prio, asr_model: model || null, mt_model: mtModel || null, disabled: off || null },
     );
-    // Sent only when it changed: the server checks for models whenever transcription is in a change.
-    if (mode !== saved) Object.assign(ch, { transcribe: mode === "listen" ? false : null, translate: mode === "transcribe" ? false : null });
+    if (ch.alert_languages) ch.alert_languages = alertField(home, follows, alerts);
+    // The mode, sent only when it changed (the server checks for models whenever transcription is
+    // in a change), and its languages: none sent while it follows yours, null to follow them
+    // again, a list (none included) for its own.
+    Object.assign(ch, editFields({ home, was, own, mode: mode as Does, saved, targets, savedTargets: s.translate_to || [] }));
     if (s.kind === "stream") {
       const u = stream.trim();
       if (u !== (s.stream || s.stream_hls)) Object.assign(ch, /\.m3u8(\?|$)/i.test(u) ? { stream_hls: u, stream: null } : { stream: u, stream_hls: null });
@@ -211,28 +225,34 @@ function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; relo
       {s.kind !== "remote" && (
         <div className="m-mode">
           <Segmented label="What Wavescribe does with this station" value={mode} onChange={setMode} options={[
-            { value: "listen", label: "Listen only" },
+            { value: "listen", label: "Sound only" },
             { value: "transcribe", label: "Transcribe" },
             { value: "translate", label: "Transcribe and translate" },
           ]} />
           <p className="m-hint">{MODE_HINT[mode]}{mode !== saved && " Save below to apply it."}</p>
+          {/* Transcribed: following yours (None now: it translates once you choose some), or its own "not translated". */}
+          {knows && mode === "transcribe" && <p className="m-hint"><FollowWord home={home!} follows={follows} onUse={useYours} /></p>}
         </div>
       )}
       <div className="m-form">
         <Field id={id("name")} label="Name" hint="How it's shown on the reading page."><Input id={id("name")} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <SpokenField id={id("lang")} lang={lang} onLang={setLang} langs={langs} onLangs={setLangs} known={knownLangs()} />
-        {mode === "translate" && (
-          <Field label="Translate into" hint="Continuously, as the station speaks.">
+        {mode === "translate" && (knows && !own ? (
+          <Field label="Translate into" wide hint={<FollowWord home={home!} follows onOwn={() => { setOwn(true); setTargets(homeLangs(home)); }} />}>
+            <p className="m-follows">{home!.state === "set" ? home!.translate_to.map(langNameEn).join(", ") : "None: the original words"}</p>
+          </Field>
+        ) : (
+          <Field label="Translate into" wide={knows} hint={knows ? <FollowWord home={home!} follows={follows} onUse={useYours} /> : "Continuously, as the station speaks."}>
             <LangChips value={targets} onChange={setTargets} known={knownLangs()} offer={readerLang(lang)} label="Add a translation language" />
           </Field>
-        )}
+        ))}
         {transcribing && s.kind !== "remote" && (
           <Field label="Translate alerts into" hint="Alerts above Low from this station are also translated into these, for everyone reading the page or receiving webhooks.">
             <LangChips value={alerts} onChange={setAlerts} known={knownLangs()} offer={readerLang(lang)} label="Add a language for alerts" />
           </Field>
         )}
         {s.kind === "stream" && (
-          <Field id={id("url")} label="Stream URL" wide hint="The address of the station's audio stream.">
+          <Field id={id("url")} label="Address" wide hint="The link to the station's sound (its stream URL).">
             <Input id={id("url")} type="url" value={stream} onChange={(e) => setStream(e.target.value)} className="mono" />
           </Field>
         )}
@@ -249,8 +269,8 @@ function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; relo
         <Advanced id="station-editor">
           <div className="m-form">
             <Field id={id("model")} label="Speech model" hint={
-              detect ? (models.length ? "Automatic picks the first installed model that tells languages apart." : "None that tells languages apart is downloaded yet: see Languages and models.")
-                : models.length ? "Automatic picks the first installed model that speaks its language and fits." : "None downloaded for this language yet: see Languages and models."}>
+              detect ? (models.length ? "Automatic picks the first installed model that tells languages apart." : "None that tells languages apart is downloaded yet: see Settings → Languages.")
+                : models.length ? "Automatic picks the first installed model that speaks its language and fits." : "None downloaded for this language yet: see Settings → Languages."}>
               <Select id={id("model")} value={model} onChange={(e) => setModel(e.target.value)} options={[["", "Automatic: the first that fits"], ...models]}
                       groups={[["Can't tell languages apart", cannot, { disabled: true }]]} />
             </Field>
@@ -259,7 +279,7 @@ function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; relo
                 <Select id={id("mt")} value={mtModel} onChange={(e) => setMtModel(e.target.value)} options={[["", "Automatic: the shared translator"], ...translators]} />
               </Field>
             )}
-            <Field id={id("prio")} label="Transcribe first when busy" hint="1 goes first: when the Mac falls behind, lower numbers are written down first.">
+            <Field id={id("prio")} label="Transcribe first when busy" hint="1 goes first: when the Mac falls behind, lower numbers are written down and translated first, and the station with the highest number has its translation paused first.">
               <Input id={id("prio")} type="number" min={1} max={99} value={prio} onChange={(e) => setPrio(e.target.value)} className="input-short" />
             </Field>
           </div>
@@ -287,14 +307,13 @@ function StationEditor({ s, devices, reload }: { s: Any; devices: string[]; relo
 }
 
 export const MODE_HINT: Record<string, string> = {
-  listen: "You can play it; nothing is written down, stored or checked for alerts, and no model is needed.",
+  listen: "You can hear it; nothing it says is written down, stored or checked for alerts, and no model is needed.",
   transcribe: "What's said is written down in its own language, searched and checked for alerts. Nothing is translated continuously.",
   translate: "Written down, checked for alerts, and translated as it speaks into the languages below.",
 };
 
 /** The languages a station is translated into, without its own: an English station translated
  * "into English" just keeps its words. */
-const intoOthers = (s: Any): string[] => (s.translate === false ? [] : (s.translate_to || []).filter((t: string) => !sameLang(t, s.language)));
 
 /** The languages most stations are translated into, the most common first. */
 export function primaryTargets(stations: Any[]): string[] {
@@ -303,54 +322,3 @@ export function primaryTargets(stations: Any[]): string[] {
   return Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
 }
 
-// -- translation languages --------------------------------------------------------------------
-function Languages({ stations, reload }: { stations: Any[]; reload: () => Promise<void> }) {
-  const targets = primaryTargets(stations);
-  const [add, setAdd] = useState("");
-  const [drop, setDrop] = useState<string | null>(null);
-  const count = (t: string) => stations.filter((s) => (s.translate_to || []).includes(t)).length;
-  return (
-    <Section id="langs-h" title="Translation languages"
-             description="Every station is translated continuously into the first language; each further language costs GPU time per utterance. Readers choose their own language in the page's display settings. Alerts always use the source-language text.">
-      <ul className="m-langs">
-        {targets.map((t) => (
-          <li key={t}>
-            <span className="m-lang-name">{langNameEn(t)}</span>
-            <span className="m-muted num">{count(t)} of {stations.length} stations</span>
-            {drop === t ? (
-              <span className="confirm">
-                <ActButton size="sm" variant="danger" done={`${langNameEn(t)} removed from every station`}
-                           run={async () => {
-                             for (const s of stations.filter((x) => (x.translate_to || []).includes(t))) {
-                               await post(`/stations/${s.id}`, { translate_to: s.translate_to.filter((x: string) => x !== t) });
-                             }
-                             setDrop(null);
-                             await reload();
-                           }}>
-                  Stop translating into {langNameEn(t)}
-                </ActButton>
-                <Button size="sm" variant="ghost" onClick={() => setDrop(null)}>Cancel</Button>
-              </span>
-            ) : (
-              <Button size="sm" variant="ghost" icon="close" aria-label={`Stop translating into ${langNameEn(t)}`} onClick={() => setDrop(t)} />
-            )}
-          </li>
-        ))}
-      </ul>
-      <div className="m-row">
-        <LangPicker value={add} onChange={setAdd} options={knownLangs(stations).filter((t) => !targets.includes(t))} label="Language to add" placeholder="Add a language" />
-        <ActButton disabled={!add.trim()} done="Done"
-                   run={async () => {
-                     const t = add.trim();
-                     for (const s of stations.filter((x) => !(x.translate_to || []).includes(t) && x.language !== t)) {
-                       await post(`/stations/${s.id}`, { translate_to: [...(s.translate_to || []), t] });
-                     }
-                     setAdd("");
-                     await reload();
-                   }}>
-          Translate every station into it
-        </ActButton>
-      </div>
-    </Section>
-  );
-}

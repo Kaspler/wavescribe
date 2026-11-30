@@ -5,17 +5,27 @@ import { A, playReplay, startAndPlay, toggleAudio } from "../lib/audio";
 import { columnLag } from "../lib/behind";
 import { CAUGHT, caughtFeed } from "../lib/caught";
 import { dirOf, langNameEn, leftOut, otherLang, pick, sameLang, shownLang } from "../lib/lang";
-import { S, linesAround, loadEarlier, post, running, setNotice, startStation, stationsChanged } from "../lib/live";
+import { S, linesAround, loadEarlier, paused, post, running, setNotice, startStation, stationsChanged } from "../lib/live";
+import { waits as waitsResume } from "./pause";
 import { P } from "../lib/prefs";
-import { go, setCols } from "../lib/router";
+import { dialHash, go, setCols } from "../lib/router";
 import { nextTry, noText, overloaded, stateOf } from "../lib/station";
 import { useTopics } from "../lib/store";
-import { ago, hm, hms, whenLabel } from "../lib/time";
+import { ago, day, hm, hms, whenLabel } from "../lib/time";
+import { Menu, MenuItem, type MenuApi, isMenuKey, useMenu } from "../lib/menu";
+import { keepsSystemMenu } from "../lib/ownMenu";
+import { copyText } from "../lib/copy";
 import type { Station, Utterance } from "../lib/types";
 import { Icon } from "../components/Icon";
+import { RdsMeta, RdsUnder } from "../components/StationSends";
+import { rdsOf } from "../lib/rds";
 import { WatchNotes } from "../components/Overload";
-import { Button, Lamp, cx } from "../components/ui";
+import { Button, Lamp, cx, toast } from "../components/ui";
 import { V } from "../lib/view";
+import { weakStarts } from "../lib/weak";
+import { LATER_CHIP, LATER_CHIP_WHY, LATER_HELPS, PAUSED_LABEL, pausedOf, translatedLater } from "../lib/later";
+import { LaterMenuBody, TranslationNote } from "./LaterNote";
+import { useLaterIn } from "./later";
 import { placeWords, watchListensWords } from "../manage/bands";
 import { useBandPlan } from "../manage/bandplan";
 
@@ -23,20 +33,34 @@ const FLASH_MS = 2400; // how long a line asked for by a link stays marked
 const PAGES_BACK = 20; // how far "Load earlier" may page back to reach such a line
 import { channelHeads, channelText } from "./channels";
 import { colNote, steady } from "./colNote";
-import { StationMenu } from "./StationMenu";
+import { StationMenu, useCardAsk } from "./StationMenu";
+import { fromHere, lineCopy } from "./lineMenu";
+import { askCard } from "../shell/cardAsk";
+import { hearNow } from "../shell/card";
 import { NowLine } from "./Summary";
 import { T } from "./strings";
+import { kindLabel, kindName, kindsFor } from "../lib/kinds";
+
+/** Caught's empty line: which kinds' catches come here, and which a confirmation opens, from the
+ * server's kind_rules; the fixed line only for a server without them. */
+function caughtNone(): string {
+  const k = kindsFor(S.kindRules, "caught");
+  if (!k) return T.caughtNone;
+  return T.caughtNoneFor(k.now.map((c) => kindName(S.kindNames, c)), k.after.map((a) => ({ label: kindLabel(S.kindNames, a.kind), act: a.act })));
+}
+import { ready, whenReady } from "./ready";
 import { topSeverity, utteranceWords, withInaudible } from "./text";
+import { retrying } from "../lib/retry";
 
 // Moving a receiver back to a station it doesn't hear is the control centre's: loaded only on the
 // Wavescribe machine, and only for a station that needs it.
-const MoveThere = lazy(() => import("../manage/MoveStation"));
+const MoveThere = lazy(retrying(() => import("../manage/MoveStation")));
 
 const PARA_GAP_S = 3; // a pause this long starts a new paragraph…
 const PARA_MAX_S = 45; // …and so does 45 s of continuous speech
 
 /** A paragraph's span; null when its first line has no known time. */
-interface Para {
+export interface Para {
   start: number | null;
   end: number | null;
   utts: Utterance[];
@@ -44,7 +68,7 @@ interface Para {
 
 /** A line without a known time joins nothing and nothing joins it: it stands alone, timed "?".
  * A watch's lines join only lines from the same channel. */
-function group(list: Utterance[]): Para[] {
+export function group(list: Utterance[]): Para[] {
   const paras: Para[] = [];
   for (const u of list) {
     const last = paras[paras.length - 1];
@@ -132,6 +156,8 @@ function ColumnHead({ st, span, onlyOne }: { st: Station; span: string | null; o
   const playing = A.playing === st.id;
   const last = on ? lastTextAgo(st.id) : null;
   const canListen = on && st.kind !== "remote" && !!S.live[st.id]?.connected && !stale; // remote: text only
+  // Why its sound can't be heard, said when Listen is pressed (the card's own words, shell/card.ts).
+  const noSound = on && !canListen ? hearNow(st, { on, playing, live: !stale, canControl: S.canControl, ready: ready(), connected: !!S.live[st.id]?.connected, detail: state.detail }).why : null;
   const speech = !stale && state.lamp === "speech";
   // Translation lag matters only to someone reading the translation.
   const lag = on && !stale ? columnLag(S.live[st.id]) : null;
@@ -144,16 +170,22 @@ function ColumnHead({ st, span, onlyOne }: { st: Station; span: string | null; o
   const movable = S.manage && !!away && !!st.device && st.reach_center_mhz != null;
   // It can't start as it is set up (switched off, no source): the server's reason as its state.
   const cant = !on && !st.available && !away ? st.reason || T.unavailable : null;
+  // All listening paused: one that starts again on resume says so; any other can be set to.
+  const held = !on && paused();
+  const rds = on ? rdsOf(S.live[st.id]?.rds) : null;
+  const waits = held && waitsResume(st.id);
+  // the head opens the station's card, as its ⋯ does
+  const card = useCardAsk(true);
   return (
     <header className="col-head">
-      <div className="col-title">
+      <div className="col-title" {...card.context}>
         <Lamp state={stale ? "off" : state.lamp} />
         <h2 id={`col-${st.id}`} dir="auto">{st.name}</h2>
         <span className="col-actions">
           {on ? (
             <>
-              <Button size="sm" variant={playing ? "primary" : "ghost"} icon={playing ? "stop" : "speaker"}
-                      disabled={!canListen} onClick={() => toggleAudio(st.id)} aria-pressed={playing}>
+              <Button size="sm" variant={playing ? "primary" : "ghost"} icon={playing ? "stop" : "speaker"} aria-disabled={!canListen || undefined}
+                      title={noSound || undefined} onClick={() => (canListen ? toggleAudio(st.id) : toast(noSound || T.stillStarting))} aria-pressed={playing}>
                 {playing ? T.stopListening : T.listen}
               </Button>
               {st.listen_only_run && S.canControl && (
@@ -162,21 +194,28 @@ function ColumnHead({ st, span, onlyOne }: { st: Station; span: string | null; o
                 </Button>
               )}
             </>
+          ) : held && S.canControl && st.available && !st.disabled ? (
+            !waits && (
+              <Button size="sm" variant="secondary" icon="power" title={T.onResumeHint}
+                      onClick={() => post(`/api/stations/${st.id}/start`)} aria-label={`${T.startStation(st.name)}: ${T.onResumeHint}`}>
+                {T.onResume}
+              </Button>
+            )
           ) : S.canControl && st.available && !st.disabled ? (
             <>
               {st.kind !== "remote" && (
-                <Button size="sm" variant="ghost" icon="speaker" disabled={!S.status?.ready} onClick={() => startAndPlay(st.id)}
-                        title={T.startAndListenHint}>
+                <Button size="sm" variant="ghost" icon="speaker" aria-disabled={!ready() || undefined} onClick={whenReady(() => startAndPlay(st.id))}
+                        title={ready() ? T.startAndListenHint : T.stillStarting}>
                   {T.listen}
                 </Button>
               )}
-              <Button size="sm" variant="primary" icon="power" disabled={!S.status?.ready}
-                      onClick={() => post(`/api/stations/${st.id}/start`)}>
+              <Button size="sm" variant="primary" icon="power" aria-disabled={!ready() || undefined} title={ready() ? undefined : T.stillStarting}
+                      onClick={whenReady(() => post(`/api/stations/${st.id}/start`))}>
                 {T.start}
               </Button>
             </>
           ) : null}
-          <StationMenu st={st} onlyOne={onlyOne} />
+          <StationMenu st={st} onlyOne={onlyOne} ask={card.ask} />
           {!onlyOne && (
             <Button size="sm" variant="ghost" icon="close" aria-label={`${T.close} ${st.name}`}
                     onClick={() => setCols(V.shown.filter((x) => x !== st.id))} />
@@ -188,22 +227,24 @@ function ColumnHead({ st, span, onlyOne }: { st: Station; span: string | null; o
         {st.watch && <span>{T.watching(watchListensWords(st.watch, bands))}</span>}
         {lag?.text && <span className="is-trouble num">{T.colBehind(lag.text)}</span>}
         {lag?.translation && translated && <span className="num">{T.colTranslationBehind(lag.translation)}</span>}
+        {on && !stale && pausedOf(S.live[st.id]?.translation_paused) && <span className="col-paused">{PAUSED_LABEL}</span>}
         {away || cant ? (
           <span className="col-state is-trouble">{away ? T.outOfReach : cant}</span>
         ) : (stale || !speech) && (
           <span className={cx("col-state", state.lamp === "trouble" && "is-trouble")} title={state.detail || undefined}>
-            {stale ? T.reconnecting : state.label}
+            {stale ? T.reconnecting : waits ? T.pausedWord.toLowerCase() : state.label}
           </span>
         )}
         {last && !speech && <span className="num">{T.lastText(last)}</span>}
         {overloaded(st.id) && !S.live[st.id]?.overload && <span className="is-trouble">RF overload: lower the gain</span>}
-        {S.live[st.id]?.rds?.rt && (
-          <span className="col-rds" title="What the station sends about itself (RDS radiotext)">{S.live[st.id]!.rds!.rt}</span>
-        )}
+        {/* what the station sends along with its sound (RDS): its own text, quiet */}
+        {on && !stale && <RdsMeta r={rds} />}
         {span && <span className="col-span num" title="The time span in view">{span}</span>}
       </p>
+      {on && !stale && <RdsUnder r={rds} mhz={st.fm_mhz?.[0] ?? null} />}
       {st.watch && <WatchNotes id={st.id} />}
       <NowLine id={st.id} />
+      {on || S.manage ? <TranslationNote st={st} /> : null}
       {away && (
         <div className="col-reach">
           <p>{st.out_of_reach}</p>
@@ -220,6 +261,12 @@ function Transcript({ st, onSpan }: { st: Station; onSpan: (s: string | null) =>
   // until "Back to live": the lines between it and now aren't loaded, and a gap would read as
   // silence.
   const [around, setAround] = useState<Utterance[] | null>(null);
+  const aroundAt = useRef<number | null>(null);
+  // A line of it translated afterwards: the window is read again, around the same line.
+  useLaterIn(st.id, around, () => {
+    const seg = aroundAt.current;
+    if (seg != null) void linesAround(st.id, seg).then((w) => { if (w) setAround((was) => was && w); }).catch(() => {});
+  });
   const list = around || S.utts[st.id] || [];
   const paras = useMemo(() => group(list), [v, around]);
   // A watch's lines, and those caught on the air, each say their channel.
@@ -278,7 +325,7 @@ function Transcript({ st, onSpan }: { st: Station; onSpan: (s: string | null) =>
         hold();
         const win = await linesAround(st.id, want.id).catch(() => null);
         if (!live) return;
-        if (win) setAround(win);
+        if (win) { aroundAt.current = want.id; setAround(win); }
         else {
           for (let i = 0; i < PAGES_BACK && live; i++) {
             if ((S.utts[st.id] || []).some((u) => u.id === want.id)) break;
@@ -403,7 +450,7 @@ function ColFoot({ st, empty }: { st: Station; empty: boolean }) {
   const live = S.live[st.id];
   const list = S.utts[st.id];
   const last = list?.[list.length - 1];
-  if (st.id === CAUGHT) return empty ? <p className="col-empty">{T.caughtNone}</p> : null;
+  if (st.id === CAUGHT) return empty ? <p className="col-empty">{caughtNone()}</p> : null;
   const note = on && S.conn === "live" ? colNote(live, {
     kind: st.kind,
     writes: st.transcribe !== false && !noText(st) && !st.listen_only_run,
@@ -433,8 +480,8 @@ function ColFoot({ st, empty }: { st: Station; empty: boolean }) {
         ) : (
           <p className="col-note-body">
             {note.kind === "connecting" ? T.colConnecting
-              : note.kind === "music" ? T.colMusic(when!)
-              : note.kind === "quiet" ? T.colQuiet(when!)
+              : note.kind === "music" ? (empty ? T.colMusicYet : T.colMusic(when!))
+              : note.kind === "quiet" ? (empty ? T.colQuietYet : T.colQuiet(when!))
               : T.colUnwritten(when!)}
           </p>
         )}
@@ -449,12 +496,15 @@ function ColFoot({ st, empty }: { st: Station; empty: boolean }) {
       {on && noText(st) && S.manage && (
         <> <button type="button" className="col-empty-link" onClick={() => go("#/settings/languages")}>{T.getModels}</button></>
       )}
+      {on && !noText(st) && st.transcribe === false && S.manage && st.kind !== "remote" && (
+        <> <button type="button" className="col-empty-link" title={T.writeItDownHint} onClick={() => askCard(st.id, true)}>{T.writeItDown}</button></>
+      )}
     </p>
   );
 }
 
 /** `channel`: the paragraph says the channel its lines were heard on (channels.ts). */
-const ParaView = memo(function ParaView({ para, st, shown, src, channel }: { para: Para; st: Station; shown: string; src: boolean; channel: boolean }) {
+export const ParaView = memo(function ParaView({ para, st, shown, src, channel }: { para: Para; st: Station; shown: string; src: boolean; channel: boolean }) {
   const [linked, setLinked] = useState<string | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
   const translated = !sameLang(shown, st.language);
@@ -468,12 +518,28 @@ const ParaView = memo(function ParaView({ para, st, shown, src, channel }: { par
     if (k) setReveal(reveal === k ? null : k);
   };
   const revealed = reveal ? para.utts.find((u) => u.key === reveal) : null;
+  // A line's menu, by a secondary click on its words (selected text keeps the system's), or by
+  // Shift+F10 / the context-menu key on the paragraph's time, for its first line.
+  const menu = useMenu(`line-${useId()}`);
+  const onMenu = (e: React.MouseEvent<HTMLElement>) => {
+    const k = keyOf(e);
+    if (!k || keepsSystemMenu(e.target)) return;
+    e.preventDefault();
+    menu.show(k, e.currentTarget, { x: e.clientX, y: e.clientY });
+  };
+  const menuKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!isMenuKey(e)) return;
+    e.preventDefault();
+    menu.show(para.utts[0].key, e.currentTarget);
+  };
+  const of = menu.of ? para.utts.find((u) => u.key === menu.of) : undefined;
 
   return (
     <div className="para" data-t={para.start}>
+      {of && <LineMenu menu={menu} u={of} utts={para.utts} st={st} shown={shown} />}
       {ids.length ? (
         <button type="button" className="ts" title={`Play from ${hms(para.start)}`} aria-label={`Play from ${whenLabel(para.start)}`}
-                onClick={() => playReplay(ids, `${st.name} ${hm(para.start)}`)}>
+                onClick={() => playReplay(ids, `${st.name} ${hm(para.start)}`)} onKeyDown={menuKey}>
           <Icon name="play" size={10} /><time className="num">{whenLabel(para.start)}</time>
         </button>
       ) : (
@@ -481,16 +547,17 @@ const ParaView = memo(function ParaView({ para, st, shown, src, channel }: { par
       )}
       <div className="para-body">
         {channel && <p className="para-ch num">{channelText(para.utts[0], placeWords)}</p>}
-        <p className="para-text" dir={dirOf(shown)} onClick={onClick}
+        <p className="para-text" dir={dirOf(shown)} onClick={onClick} onContextMenu={onMenu}
            onMouseOver={src ? (e) => setLinked(keyOf(e)) : undefined} onMouseLeave={src ? () => setLinked(null) : undefined}>
           {para.utts.map((u, i) => (
             <UttView key={`${u.key}:${pick(u, st, shown)[2]}`} u={u} st={st} shown={shown} linked={linked === u.key}
-                     label={!!labelOf(u, st, shown) && labelOf(u, st, shown) !== (i ? labelOf(para.utts[i - 1], st, shown) : "")} />
+                     label={!!labelOf(u, st, shown) && labelOf(u, st, shown) !== (i ? labelOf(para.utts[i - 1], st, shown) : "")}
+                     weak={weakStarts(para.utts, i)} />
           ))}
           {pending && !src && <span className="sr-only">{T.translating}</span>}
         </p>
         {src && translated && (
-          <p className="para-src" dir={dirOf(st.language)}>
+          <p className="para-src" dir={dirOf(st.language)} onContextMenu={onMenu}>
             {para.utts.map((u) => (
               <span key={u.key} data-k={u.key} lang={u.language || st.language} className={cx(linked === u.key && "is-linked")}
                     onMouseOver={() => setLinked(u.key)}>
@@ -520,12 +587,13 @@ function labelOf(u: Utterance, st: Station, shown: string): string {
   const other = otherLang(u);
   if (state === "untranslated") return leftOut(u, shown) != null ? T.noTranslation : langNameEn(lang);
   if (other) return T.heardAs(langNameEn(other));
+  if (state === "" && translatedLater(u.flags, shown, sameLang)) return LATER_CHIP;
   return st.language === "auto" && sameLang(shown, st.language) && u.language ? langNameEn(u.language) : "";
 }
 
 /** A chip whose few words need a sentence: said beside it on hover and on focus, and on a tap
  * where there is neither. The sentence is the chip's description for a screen reader. */
-function HintChip({ label, hint }: { label: string; hint: string }) {
+export function HintChip({ label, hint }: { label: string; hint: string }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const chip = useRef<HTMLButtonElement>(null);
@@ -567,7 +635,57 @@ function HintChip({ label, hint }: { label: string; hint: string }) {
   );
 }
 
-function UttView({ u, st, shown, linked, label }: { u: Utterance; st: Station; shown: string; linked: boolean; label: boolean }) {
+/** A line's menu: Play from here (where its sound is kept), Copy the line (as heard), Copy the
+ * translation (where the column shows one), Copy with time and station. Nothing else plays. */
+function LineMenu({ menu, u, utts, st, shown }: { menu: MenuApi; u: Utterance; utts: Utterance[]; st: Station; shown: string }) {
+  const [text, , state] = pick(u, st, shown);
+  const t = u.t_start;
+  const ids = fromHere(utts, u.key);
+  const dial = dialHash(u);
+  const c = lineCopy({ heard: u.text, translation: state === "" && text !== u.text ? text : null, station: st.name, when: day(t) });
+  const then = (f: () => void) => () => { menu.close(true); f(); };
+  return (
+    <Menu menu={menu} label={`The line at ${whenLabel(t)}`}>
+      {ids.length > 0 && <MenuItem onSelect={then(() => playReplay(ids, `${st.name} ${hm(t)}`))}>Play from here</MenuItem>}
+      {dial && <MenuItem onSelect={then(() => { location.hash = dial; })}>Show on the dial</MenuItem>}
+      <MenuItem onSelect={then(() => copyText(c.line))}>Copy the line</MenuItem>
+      {c.translation && <MenuItem onSelect={then(() => copyText(c.translation!))}>Copy the translation</MenuItem>}
+      <MenuItem onSelect={then(() => copyText(c.withTime))}>Copy with time and station</MenuItem>
+    </Menu>
+  );
+}
+
+/** The "no translation" chip. Its sentence says why; where translating it afterwards can help (the
+ * Mac was busy, or no model was ready) the chip opens a menu with that sentence and the offer to
+ * translate the station's untranslated lines, on the Wavescribe machine. */
+function NoTranslationChip({ st, why, lang }: { st: Station; why: string; lang: string }) {
+  const hint = T.noTranslationWhy(why, langNameEn(lang));
+  if (!S.manage || !S.canControl || !LATER_HELPS.has(why)) return <HintChip label={T.noTranslation} hint={hint} />;
+  return <LaterChip st={st} hint={hint} />;
+}
+
+function LaterChip({ st, hint }: { st: Station; hint: string }) {
+  const menu = useMenu(`lt-${useId().replace(/:/g, "")}`);
+  const open = menu.opener("chip", hint);
+  return (
+    <>
+      <button {...open} className="u-lang u-hint" lang="en" dir="ltr"
+              onClick={(e) => { e.stopPropagation(); open.onClick?.(e); }}>
+        {T.noTranslation}
+      </button>
+      {/* drawn outside the line's paragraph: a list can't sit inside a paragraph */}
+      {menu.of && createPortal(
+        <Menu menu={menu} label={hint} className="later-menu">
+          <LaterMenuBody st={st} hint={hint} menu={menu} />
+        </Menu>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/** `weak`: the line starts a run heard through hiss, which its quiet chip says once (lib/weak). */
+function UttView({ u, st, shown, linked, label, weak }: { u: Utterance; st: Station; shown: string; linked: boolean; label: boolean; weak: boolean }) {
   const [text, lang, state] = pick(u, st, shown);
   const other = otherLang(u);
   const why = state === "untranslated" ? leftOut(u, shown) : null; // its translation was left out
@@ -579,6 +697,7 @@ function UttView({ u, st, shown, linked, label }: { u: Utterance; st: Station; s
     return (
       <span data-k={u.key} data-u={u.id ?? undefined} lang={lang} dir="auto" className={cx("u", "u-pending", linked && "is-linked")}
             title={`Translating into ${langNameEn(shown)}`}>
+        {weak && <HintChip label={T.weakSignal} hint={T.weakSignalWhy} />}
         {withInaudible(text)}{" "}
       </span>
     );
@@ -594,10 +713,13 @@ function UttView({ u, st, shown, linked, label }: { u: Utterance; st: Station; s
           className={cx("u", fresh && "u-fresh", state === "untranslated" && "u-untranslated", other && "u-other",
                         sev && text !== u.text && `u-hit kw-${sev}`, linked && "is-linked")}>
       {label && (why != null
-        ? <HintChip label={T.noTranslation} hint={T.noTranslationWhy(why, langNameEn(lang))} />
+        ? <NoTranslationChip st={st} why={why} lang={lang} />
+        : labelOf(u, st, shown) === LATER_CHIP
+        ? <HintChip label={LATER_CHIP} hint={LATER_CHIP_WHY} />
         : other
         ? <HintChip label={labelOf(u, st, shown)} hint={T.heardAsWhy(langNameEn(other), st.language === "auto" ? null : langNameEn(st.language))} />
         : <span className="u-lang">{labelOf(u, st, shown)}</span>)}
+      {weak && <HintChip label={T.weakSignal} hint={T.weakSignalWhy} />}
       {utteranceWords(u, text)}{" "}
     </span>
   );

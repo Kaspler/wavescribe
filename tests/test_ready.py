@@ -3,9 +3,8 @@
 the page listens and removed whenever serve stops; ``--parent-pid``, which stops serve with exit
 code 0 when that process ends; and serve's exit codes.
 
-Pages listen on fixed ports of 8790 to 8799 here: ``--port auto`` counts a port as taken while
-connections an earlier test made to it are still closing, and could then move past 8799. It has
-tests of its own (test_ports.py)."""
+Each page listens on a port the system hands out (``free_port``), never a fixed one another
+program or test run may hold; ``--port auto`` has tests of its own (test_ports.py)."""
 
 from __future__ import annotations
 
@@ -22,11 +21,9 @@ from typing import Any
 
 import pytest
 
+from tests.helpers import free_port
 from wavescribe import __version__, ready
 from wavescribe.cli import main
-
-PORT = "8796"
-
 
 # -- the ready file ------------------------------------------------------------------------
 
@@ -132,7 +129,10 @@ def serve_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k != "WAVESCRIBE_HOME"}
 
 
-def start_serve(tmp_path: Path, *extra: str, port: int = 8797) -> tuple[subprocess.Popen, Path]:
+def start_serve(
+    tmp_path: Path, *extra: str, port: int | None = None
+) -> tuple[subprocess.Popen, Path]:
+    port = port or free_port()
     log = (tmp_path / "serve.log").open("w")
     p = subprocess.Popen(
         [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"),
@@ -161,15 +161,80 @@ def test_serve_writes_the_ready_file_once_it_listens_and_removes_it_when_it_stop
         got = wait_for(path, p, log)
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         assert got["pid"] == p.pid and got["app"] == "wavescribe" and got["host"] == "127.0.0.1"
-        assert got["port"] == 8797 and got["url"] == "http://127.0.0.1:8797/"
+        port = got["port"]
+        assert got["url"] == f"http://127.0.0.1:{port}/" and " ".join(p.args).endswith(
+            f"--port {port} --no-store --no-alerts --ready-file {path}"
+        )
         assert got["home"] == str((tmp_path / "h").resolve())
+        import urllib.error
         import urllib.request
 
-        with urllib.request.urlopen(got["url"] + "healthz", timeout=5) as r:  # it listens
-            assert json.loads(r.read())["version"] == __version__
+        # It listens once the file is there; healthy (200, not 503) once its run has started,
+        # a moment later.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urllib.request.urlopen(got["url"] + "healthz", timeout=5) as r:
+                    assert json.loads(r.read())["version"] == __version__
+                break
+            except urllib.error.HTTPError as e:
+                assert e.code == 503 and time.monotonic() < deadline, log.read_text()
+                time.sleep(0.1)
     finally:
         p.send_signal(sig)
         assert p.wait(30) == code, log.read_text()
+    assert not path.exists()
+
+
+def test_a_new_home_reaches_ready_with_no_stations(tmp_path: Path) -> None:
+    """What the Mac app starts the first time: an empty home, --port auto, a ready file, and
+    the store and alerts as serve has them by default. With no stations file there are no
+    stations (never the example's), and serve is ready all the same: the page, /api/hello and
+    the status event say so."""
+    import urllib.request
+
+    from wavescribe.web.ports import AutoPort
+
+    first = free_port()
+
+    h, path = tmp_path / "h", tmp_path / "ready.json"
+    log = (tmp_path / "serve.log").open("w")
+    p = subprocess.Popen(
+        [sys.executable, "-m", "wavescribe", "serve", "--home", str(h), "--port", f"auto:{first}",
+         "--ready-file", str(path)],
+        stdout=log, stderr=subprocess.STDOUT, env=serve_env(),
+    )  # fmt: skip
+    try:
+        got = wait_for(path, p, tmp_path / "serve.log")
+        assert got["home"] == str(h.resolve()) and got["port"] in AutoPort(first).candidates()
+
+        def read(route: str) -> Any:
+            ask = urllib.request.Request(got["url"] + route, headers={"X-Wavescribe": "1"})
+            with urllib.request.urlopen(ask, timeout=5) as r:
+                return json.loads(r.read())
+
+        deadline = time.monotonic() + 30
+        while not (hello := read("api/hello"))["ready"]:
+            assert time.monotonic() < deadline, hello
+            time.sleep(0.1)
+        assert hello["state"] == "listening" and hello["listening"] == 0
+        assert hello["stations"] == 0  # a new home: the app can tell it from one stopped
+        assert hello["problem"] is None and hello["paused"] is False
+        state = read("api/state")
+        assert state["stations"] == [] and state["manage"] is True and state["status"]["ready"]
+        with urllib.request.urlopen(got["url"] + "api/events", timeout=10) as events:
+            name = None
+            while name != "status":
+                line = events.readline().decode()
+                assert line, "the events stream ended"
+                if line.startswith("event:"):
+                    name = line.split(":", 1)[1].strip()
+            status = json.loads(events.readline().decode().removeprefix("data:"))
+        assert status["ready"] is True and status["stations"] == {}
+        assert not (h / "config" / "stations.toml").exists()  # nothing written in its place
+    finally:
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(30) == 143, (tmp_path / "serve.log").read_text()
     assert not path.exists()
 
 
@@ -212,7 +277,7 @@ def test_serve_stops_cleanly_when_nobody_reads_its_output_any_more(
     path = tmp_path / "ready.json"
     p = subprocess.Popen(
         [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"), "--port",
-         "8797", "--no-store", "--no-alerts", "-v", "--ready-file", str(path),
+         str(free_port()), "--no-store", "--no-alerts", "-v", "--ready-file", str(path),
          "--parent-pid", str(parent.pid)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=serve_env(),
     )  # fmt: skip
@@ -247,7 +312,8 @@ def test_serve_whose_parent_has_ended_exits_0_before_loading_anything(
     gone = subprocess.Popen(["true"])
     gone.wait()
     h = tmp_path / "h"
-    assert main(["serve", "--home", str(h), "--port", PORT, "--parent-pid", str(gone.pid)]) == 0
+    argv = ["serve", "--home", str(h), "--port", str(free_port()), "--parent-pid", str(gone.pid)]
+    assert main(argv) == 0
     assert f"process {gone.pid} (--parent-pid) has ended; not starting" in capsys.readouterr().err
     assert not h.exists()
 
@@ -255,10 +321,10 @@ def test_serve_whose_parent_has_ended_exits_0_before_loading_anything(
 @pytest.mark.parametrize(
     ("file", "text", "extra", "said"),
     [
-        ("stations.toml", '[[station]]\nid = "uno"\nlanguage = [', [], "stations.toml"),
-        ("ui.toml", "[stations\n", [], "ui.toml"),
+        # (A stations file or ui.toml that can't be read doesn't stop it: test_damaged_files.)
         ("alerts.toml", "[[rule]]\nid = 3\n", [], "alerts.toml"),
         (None, None, ["nope"], "unknown station 'nope'"),
+        (None, None, ["--config", "missing.toml"], "missing.toml: not found"),  # asked for
     ],
 )  # fmt: skip
 def test_serve_exits_2_when_a_file_or_a_station_named_cant_be_used(
@@ -269,7 +335,7 @@ def test_serve_exits_2_when_a_file_or_a_station_named_cant_be_used(
     (h / "config").mkdir(parents=True)
     if file:
         (h / "config" / file).write_text(text, encoding="utf-8")
-    argv = ["serve", "--home", str(h), "--port", PORT, "--no-store", *extra]
+    argv = ["serve", "--home", str(h), "--port", str(free_port()), "--no-store", *extra]
     assert main(argv) == 2
     err = capsys.readouterr().err
     assert err.startswith("wavescribe: ") and said in err
@@ -282,3 +348,28 @@ def test_serve_exits_1_when_it_cant_write_its_ready_file(tmp_path: Path) -> None
     p, log = start_serve(tmp_path, "--ready-file", str(folder))
     assert p.wait(60) == 1
     assert f"wavescribe: can't write the ready file {folder}" in log.read_text()
+
+
+def test_a_missing_receiver_tool_is_installed_or_in_the_app_reinstalled(monkeypatch) -> None:
+    from wavescribe.ready import tool_missing
+
+    monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
+    assert tool_missing("rtl_power") == "rtl_power isn't installed (brew install librtlsdr)"
+    monkeypatch.setenv("WAVESCRIBE_APP", "1")  # the app carries its own: no brew there
+    said = tool_missing("rtl_sdr")
+    assert said.startswith("rtl_sdr couldn't be found among the app's own receiver tools")
+    assert "reinstall Wavescribe" in said and "brew" not in said
+
+
+def test_a_missing_ffmpeg_on_a_station_names_no_brew_command_in_the_app(monkeypatch) -> None:
+    from wavescribe.sources.stream import StreamSource
+
+    monkeypatch.setenv("PATH", "/nonexistent")
+    monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
+    with pytest.raises(RuntimeError, match=r"ffmpeg isn't installed \(brew install ffmpeg\)"):
+        next(iter(StreamSource("s", "http://example.test/a")))
+    monkeypatch.setenv("WAVESCRIBE_APP", "1")
+    with pytest.raises(RuntimeError) as said:
+        next(iter(StreamSource("s", "http://example.test/a")))
+    assert "the app's own tools: reinstall Wavescribe" in str(said.value)
+    assert "brew" not in str(said.value)

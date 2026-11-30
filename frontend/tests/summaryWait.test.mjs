@@ -55,3 +55,11 @@ test("refused as not made in time: the button goes by the answer's retry_after_s
   assert.equal(failureOf(503, { error: "busy", code: "busy" }, { retryAfter: "60", now: refused }).retryAt, refused + 60);
   assert.equal(failureOf(503, { error: "busy", code: "busy", retry_after_s: "soon" }, { retryAfter: "30", now: refused }).retryAt, refused + 30);
 });
+
+test("the Summary panel says Summary once: its chooser has no second heading there, but keeps it in the header's popover and on a station's card", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/reading/Summary.tsx", import.meta.url), "utf8");
+  assert.match(src, /<\/header>\s*<div className="sum-body"><Chooser onDone=\{\(\) => \{\}\} titled=\{false\} \/><\/div>/);
+  assert.match(src, /\{titled && <h2 className="sum-pick-h"/);
+  assert.equal((src.match(/titled=\{false\} \/>/g) || []).length, 1, "only where the panel has its own heading");
+});

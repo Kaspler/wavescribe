@@ -20,7 +20,9 @@ def test_scans_build_up_what_was_heard(tmp_path: Path) -> None:
     cat.record([sig(89.1, rds=rds), sig(105.5), sig(115.2, spur=True), sig(390.2, "digital")],
                serial="000001", start_hz=87.5e6, stop_hz=108e6, sweep=sw, now=1000.0)  # fmt: skip
     entries = cat.entries()
-    assert [e["mhz"] for e in entries] == [89.1, 105.5]  # no spurs, nothing digital
+    # No spurs (the receiver's own); a digital signal is a find like any other: where and when.
+    assert [e["mhz"] for e in entries] == [89.1, 105.5, 390.2]
+    assert entries[2]["privacy"] == "digital" and "name" not in entries[2]
     assert entries[0]["name"] == "TEST FM" and entries[0]["rds"]["rt"] == "Now playing"
     assert cat.last_scan()["signals"][0]["mhz"] == 89.1
 
@@ -30,9 +32,11 @@ def test_scans_build_up_what_was_heard(tmp_path: Path) -> None:
     assert by[105.5]["missing"] and by[105.5]["last_heard"] == 1000.0
 
     cat.name(89_100_000, "My station")
-    assert cat.entries()[0]["user_name"] == "My station"
+    cat.name(390_200_000, "The mast on the hill")  # a person's own name, on any kind
+    assert [e.get("user_name") for e in cat.entries()] == ["My station", None,
+                                                          "The mast on the hill"]  # fmt: skip
     cat.forget(105_500_000)
-    assert [e["mhz"] for e in cat.entries()] == [89.1]
+    assert [e["mhz"] for e in cat.entries()] == [89.1, 390.2]
     cat.forget()
     assert cat.entries() == []
 

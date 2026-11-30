@@ -24,7 +24,14 @@ interface StationLike {
 interface StatusLike {
   load?: Load | null;
   stations?: Record<string, StationLike>;
+  state?: string;
+  problem?: string | null;
 }
+
+/** The server's sentence while it says there is a problem ("" when it gives none); null while
+ * there is none, and from an older server that doesn't say. */
+export const headerProblem = (st: StatusLike | null | undefined): string | null =>
+  st?.state === "problem" ? (st.problem || "").trim() : null;
 
 /** A column says how far behind it is past a minute. A line normally reaches the page 6–30 s
  * after it was said and its translation well within a minute; a minute late is late enough for
@@ -65,4 +72,13 @@ export function columnLag(s: StationLike | null | undefined): { text: number | n
 /** Alert checks skipped in the last 10 minutes, over every station. */
 export function skippedChecks(st: StatusLike | null | undefined): number {
   return Object.values(st?.stations || {}).reduce((n, s) => n + (seconds(s?.dropped?.rules) ?? 0), 0);
+}
+
+/** What was dropped since the start, for Read's busy line, each kind in its own words: speech
+ * never written down is lost text, a translation not made leaves the text there. "" when none. */
+export function droppedWords(d: { asr?: unknown; mt?: unknown } | null | undefined): string {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const asr = n(d?.asr), mt = n(d?.mt);
+  const parts = [asr && `${asr} not written down`, mt && `${mt} not translated`].filter(Boolean);
+  return parts.length ? `since the start, ${parts.join(" and ")}` : "";
 }

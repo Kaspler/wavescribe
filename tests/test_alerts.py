@@ -34,16 +34,21 @@ EN = "Water will be cut tomorrow in the city centre because of pipe repairs."
 
 
 class FakeActions:
-    def __init__(self, fail: set[str] = frozenset()) -> None:
+    def __init__(self, fail: set[str] = frozenset(), shown_by: str | None = None) -> None:
         self.calls: list[tuple] = []
         self.sounds: list[str | None] = []
+        self.notices: list = []
         self.fail = fail
+        self.shown_by = shown_by  # what notify says showed it, as alerts/notify.py does
 
-    def notify(self, title: str, body: str, *, sound: str | None = None) -> None:
+    def notify(self, title: str, body: str, *, sound: str | None = None, notice=None):
         if "notify" in self.fail:
             raise ActionError("notifications are off")
-        self.calls.append(("show" if sound == "" else "notify", title, body))  # "": no sound
+        digest = notice is not None and notice.kind == "digest"
+        self.calls.append(("show" if digest else "notify", title, body))  # show: a digest
         self.sounds.append(sound)
+        self.notices.append(notice)
+        return self.shown_by
 
     def speak(self, voice: str, text: str) -> None:
         if "speak" in self.fail:
@@ -178,6 +183,54 @@ def test_the_cooldown_ends_and_a_new_alert_is_announced(tmp_path: Path) -> None:
     first = alerter._open["water"]
     clock.now += 15 * 60 + 1
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 2000.0))
+    settle(alerter)
+    assert alerter._open["water"] is not first
+    assert len([c for c in actions.calls if c[0] == "notify"]) == 2
+
+
+BULLETIN = "Corte de água em Lisboa durante toda a manhã por causa das obras na conduta principal."
+
+
+def low_line(sid: str, text: str, t: float):
+    r = result(sid, text, t)
+    r.flags = ["lang:es"]  # heard as another language: it never rises above low
+    return r
+
+
+def test_a_low_alerts_line_said_again_within_a_day_folds_into_it(tmp_path: Path) -> None:
+    """A programme broadcast again hours later says the same lines, cut a little differently:
+    while the alert they raised stayed low, a repeat is a mention of it, not another alert."""
+    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter.on_transcript(low_line("a", BULLETIN, 1000.0))
+    first = alerter._open["water"]
+    assert first.severity == "low"
+    clock.now += 6 * 3600
+    alerter.on_transcript(low_line("a", "Repetimos: " + BULLETIN.lower(), 2000.0))
+    assert alerter._open["water"] is first and first.mentions == 2
+    clock.now += 60
+    alerter.on_transcript(low_line("b", BULLETIN, 2100.0))  # another station: its own
+    second = alerter._open["water"]
+    assert second is not first and first.mentions == 2
+    clock.now += 25 * 3600
+    alerter.on_transcript(low_line("a", BULLETIN, 3000.0))  # a day later: a new one
+    assert alerter._open["water"] not in (first, second)
+    clock.now += 6 * 3600
+    alerter.on_transcript(low_line("a", "Corte de água em Lisboa.", 4000.0))  # too short to tell
+    assert alerter._open["water"].mentions == 1
+    assert not [c for c in actions.calls if c[0] == "notify"]
+
+
+def test_an_announced_alerts_line_said_again_after_the_cooldown_is_announced_again(
+    tmp_path: Path,
+) -> None:
+    """An official notice read again later is announced again, as before: only alerts that
+    stayed low fold their repeats in."""
+    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter.on_transcript(result("a", BULLETIN, 1000.0))
+    settle(alerter)
+    first = alerter._open["water"]
+    clock.now += 6 * 3600
+    alerter.on_transcript(result("a", BULLETIN, 2000.0))
     settle(alerter)
     assert alerter._open["water"] is not first
     assert len([c for c in actions.calls if c[0] == "notify"]) == 2
@@ -479,7 +532,7 @@ VOICE = {"voice": "Lesya", "fallback": "Увага. Радіо."}
         ({"delivery": {"notfy_language": "en", "cooldown_minuts": 5}},
          r"^alerts\.toml \[delivery\]: unknown keys \['cooldown_minuts', 'notfy_language'\]; "
          r"it takes \['cooldown_minutes', 'notify_language', 'notify_sound', 'remind_minutes', "
-         r"'translation_wait_s'\]$"),
+         r"'sound', 'translation_wait_s'\]$"),
         ({"speak": {"uk": {**VOICE, "intros": "Увага."}}},
          r"^alerts\.toml \[speak\.uk\]: unknown keys \['intros'\]; it takes \['earlier', "
          r"'fallback', 'intro', 'summary', 'voice'\]$"),
@@ -519,7 +572,8 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
 
     path = tmp_path / "alerts.toml"
     path.write_text(
-        '[delivery]\nnotify_language = "en"\nnotify_sound = ""\ntranslation_wait_s = 5\n'
+        '[delivery]\nnotify_language = "en"\nnotify_sound = ""\nsound = "wood"\n'
+        "translation_wait_s = 5\n"
         "cooldown_minutes = 10\nremind_minutes = 0\n"
         '[speak.uk]\nvoice = "Lesya"\nfallback = "Увага."\nintro = "Увага:"\n'
         'summary = "Огляд {stations}."\nearlier = "Раніше: {alerts}."\n'
@@ -604,40 +658,124 @@ def test_actions_written_as_one_string_are_refused(tmp_path: Path) -> None:
         parse_alerts(raw, Path("alerts.toml"), pack(tmp_path))
 
 
-def test_notifications_play_the_sound_set_and_none_when_it_is_empty(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize(
+    ("delivery", "critical", "high", "medium"),
+    [
+        ({}, "valve-critical", "valve-high", None),  # Wavescribe's own, by default
+        ({"sound": "wood"}, "wood-critical", "wood-high", None),
+        ({"sound": "system"}, "system", "system", None),
+        ({"sound": "none"}, None, None, None),
+        # notify_sound alone, as alerts.toml had it before: a name is the system's, "" none
+        ({"notify_sound": "Ping"}, "Ping", "Ping", None),
+        ({"notify_sound": ""}, None, None, None),
+        ({"notify_sound": "Ping", "sound": "wood"}, "wood-critical", "wood-high", None),
+    ],
+)  # fmt: skip
+def test_the_sound_comes_from_the_setting_and_the_severity(
+    tmp_path: Path, delivery, critical, high, medium
 ) -> None:
-    import subprocess
+    from wavescribe.alerts.actions import Notice
 
-    from wavescribe.alerts.actions import MacActions
+    said = {
+        "critical": "Corte de água em Vila Nova amanhã.",
+        "high": "Corte de água em Lisboa amanhã.",
+        "medium": "Sabotagem na linha.",
+    }
+    for i, (severity, text) in enumerate(said.items()):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        alerter, actions, _, _, _ = make(folder, {"en": EN, "uk": UK}, **delivery)
+        alerter.on_transcript(result("a", text, 1000.0))
+        settle(alerter)
+        assert actions.sounds == [{"critical": critical, "high": high, "medium": medium}[severity]]
+        rule = "conflict" if severity == "medium" else "water"
+        assert actions.notices == [Notice("alert", None, severity, rule)]
+        alerter.close()
 
-    alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK}, notify_sound="")
-    alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
-    settle(alerter)
-    assert actions.sounds == [""] and actions.calls[0][0] == "show"  # shown, without a sound
+
+def test_a_sound_that_is_not_one_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="sound is one of valve, wood, system, none, not 'bell'"):
+        parse_alerts({**CONFIG, "delivery": {"sound": "bell"}}, None, tmp_path)
     with pytest.raises(ConfigError, match="notify_sound must be a sound's name"):
         parse_alerts({**CONFIG, "delivery": {"notify_sound": False}}, None, tmp_path)
-    # The app's alerts go through the digests' Speech: an alert's sound passes, a digest has none.
+
+
+def test_the_page_sound_is_laid_over_the_file(tmp_path: Path) -> None:
+    from wavescribe.alerts import merge_page
+
+    raw, _, _ = merge_page({**CONFIG, "delivery": {"sound": "system"}}, {"sound": "wood"})
+    assert parse_alerts(raw, None, pack(tmp_path)).sound == "wood"
+
+
+def test_who_showed_the_notification_is_kept_with_the_delivery(tmp_path: Path) -> None:
+    alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK})
+    actions.shown_by = "app"
+    alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
+    [alert] = settle(alerter)
+    assert alert.actions == {"notify": "ok", "log": "ok", "shown_by": "app"}
+    assert alert.status == "delivered"  # who showed it is no action of its own
+
+
+def test_a_digest_is_shown_without_a_sound_and_an_alert_with_its_own(tmp_path: Path) -> None:
+    """The app's alerts go through the digests' Speech: an alert's sound passes, a digest has
+    none and says it is one."""
+    from wavescribe.alerts.actions import DIGEST, Notice
     from wavescribe.digest.speech import Speech
 
-    speech = Speech(FakeActions())
-    speech.notify("HIGH · water", "Corte de água", sound="Ping")
+    speech = Speech(FakeActions(shown_by="server"))
+    alert = Notice("alert", 7, "high", "water")
+    assert speech.notify("HIGH · water", "Corte de água", sound="wood-high", notice=alert) == (
+        "server")  # fmt: skip
     speech.show("Digest", "Três pontos")
-    assert speech.actions.sounds == ["Ping", ""]
+    assert speech.actions.sounds == ["wood-high", None]
+    assert speech.actions.notices == [alert, DIGEST]
+
+
+def test_mac_notifications_play_wavescribes_sounds_through_afplay(monkeypatch) -> None:
+    import subprocess
+
+    from wavescribe.alerts import sound
+    from wavescribe.alerts.actions import MacActions
 
     ran: list[list[str]] = []
 
-    def run(cmd, **_kwargs):  # no real notification in a test
+    def run(cmd, **_kwargs):  # nothing is shown or played in a test
         ran.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    for sound in (None, "Ping", ""):
-        MacActions().notify("HIGH · water", "Corte de água", sound=sound)
-    default, ping, silent = ran
-    assert default[-3:] == ["HIGH · water", "Corte de água", "Glass"]  # unset: the Mac's own
-    assert ping[-1] == "Ping" and "sound name (item 3 of argv)" in " ".join(ping)
-    assert silent[-2:] == ["HIGH · water", "Corte de água"] and "sound" not in " ".join(silent)
+    for name in (*sound.NAMES, "system", "Ping", None, ""):
+        ran.clear()
+        MacActions().notify("HIGH · water", "Corte de água", sound=name)
+        shown = ran[0]
+        assert shown[0] == "osascript"
+        if name in sound.NAMES:  # posted silently, then the file played to its end
+            assert shown[-2:] == ["HIGH · water", "Corte de água"]
+            assert "sound" not in " ".join(shown)
+            assert ran[1:] == [["afplay", str(sound.wav(name))]]
+            assert sound.wav(name).is_file() and sound.wav(name).name == f"{name}.wav"
+        elif name in ("system", "Ping"):  # the Mac's own sound goes with the notification
+            assert shown[-1] == ("Glass" if name == "system" else "Ping")
+            assert "sound name (item 3 of argv)" in " ".join(shown) and len(ran) == 1
+        else:
+            assert shown[-2:] == ["HIGH · water", "Corte de água"] and len(ran) == 1
+            assert "sound" not in " ".join(shown)
+
+
+def test_a_sound_that_does_not_play_still_shows_the_notification(monkeypatch, caplog) -> None:
+    import subprocess
+
+    from wavescribe.alerts.actions import MacActions
+
+    def run(cmd, **_kwargs):
+        if cmd[0] == "afplay":
+            return subprocess.CompletedProcess(cmd, 1, "", "no audio device")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with caplog.at_level("WARNING", logger="wavescribe.alerts.actions"):
+        MacActions().notify("HIGH · water", "Corte de água", sound="valve-high")
+    assert "valve-high.wav didn't play: no audio device" in caplog.text
 
 
 def test_speech_commands_in_the_text_are_not_obeyed(monkeypatch) -> None:

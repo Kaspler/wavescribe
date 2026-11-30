@@ -17,16 +17,19 @@ graphics processor through Apple's MLX. Intel Macs, Windows and Linux aren't sup
 | **M1 Max, 64 GB** | Four news stations transcribed and translated around the clock: 6.6 GB of memory, peaks of 8.5 GB, translation busy 28% of the time and transcription 6% (a 34-hour run; [MEASUREMENTS.md](MEASUREMENTS.md)). More may fit, depending on how much is said: watch Settings → Health |
 | Max or Ultra, 32 GB or more | As above |
 | Pro, 18–32 GB | About half the M1 Max's graphics cores: expect two to four translated stations, more transcribed only |
-| Any M chip, 16 GB | Everything fits in memory, with little left for other apps. The base chips have a quarter of the M1 Max's graphics cores: expect one or two translated stations, more transcribed only |
-| 8 GB | Listening, and probably transcription of a few stations. The translation model doesn't fit beside macOS |
+| Any M chip, 16 GB | Two of the three models fit together, with little left for other apps: a transcription model, Whisper for re-checks and the translation model take about 8.5 GB while they work and 10.1 GB at their peak ([MEASUREMENTS.md](MEASUREMENTS.md)), just over the 10 GB Wavescribe keeps for models there. So the first run's plan gives a 16 GB Mac two of them, measured: Parakeet and the translation model (7.9 GB at the peak) where you name the languages, Whisper turbo and the translation model (8.4 GB) where the language is detected. The base chips have a quarter of the M1 Max's graphics cores: expect one or two translated stations, more transcribed only |
+| 8 GB | Not measured yet. Estimated from the 16 GB numbers, the models leave little room beside macOS; the first run's plan says what it expects to fit |
 
 The M1 Max row is measured; the others are estimates from memory and graphics cores.
 
 - **Transcription is light, translation is heavy.** Speech recognition takes a few percent of
   the M1 Max for four stations; translation takes most of the work. Stations that are only
-  transcribed, or only listened to, cost little. Past what the Mac can translate, translations
-  fall behind, by minutes on a busy machine: translate fewer stations, or fewer languages.
-- **Settings → Languages and models** estimates whether each model fits this Mac, from its
+  transcribed, or only listened to, cost little. Past what the Mac can translate, translation
+  falls behind; at a minute and a half behind, the least important station's translation
+  pauses until the Mac has caught up, while its words are still written down, and Health says
+  so ([GETTING_STARTED.md](GETTING_STARTED.md#11-keep-it-running)). When that keeps happening,
+  translate fewer stations, or fewer languages.
+- **Settings → Languages** estimates whether each model fits this Mac, from its
   memory and graphics limits.
 - **Disk:** about 8 GB of models (10 GB with Whisper for languages outside Europe), plus about
   30 MB a day of text for four busy stations (about 11 GB after a year, the default limit) and
@@ -53,13 +56,17 @@ Buy from the official reseller list on rtl-sdr.com: **many marketplace "RTL-SDR 
 are fakes.** Wavescribe is tested with the RTL-SDR Blog V4 family.
 
 Other dongles with the RTL2832U chip work through the same driver; what differs is the tuner
-chip beside it, which `rtl_test` names ("Found … tuner"):
+chip beside it, which the rtl tools name as they open the dongle ("Found … tuner"). Wavescribe
+reads that line from `rtl_sdr` or `rtl_power` the first time it opens each dongle, keeps it for
+the dongle's serial while it runs, and never opens a dongle only to ask; the radio view says it
+per receiver (`tuner`, `tuner_checked`):
 
 | Tuner | What happens |
 |---|---|
-| R820T, R820T2 (most RTL-SDR dongles) | The same as the V4 family: the same range and gain steps. |
-| E4000 (about 52–2200 MHz, with a gap around 1100–1250 MHz) | It runs, but the page shows the R820T range (24–1766 MHz) and gain steps for it: it offers 24–52 MHz, which the stick can't tune, doesn't offer 1766–2200 MHz, and its gain words land on the stick's nearest step, at most 42 dB. |
-| FC0012, FC0013 (about 22–948 and 22–1100 MHz) | It runs, but the page shows the R820T range and gain steps for it: bands above the stick's top look tunable, and every gain word lands on its top step, about 19 dB. |
+| R820T, R820T2, R828D (most RTL-SDR dongles, the V4 family) | 24–1766 MHz, gain steps up to 49.6 dB. |
+| E4000 | About 52–1100 and 1250–2200 MHz, gain steps up to 42 dB. Once opened, its receiver tunes those ranges and refuses the gap between them, naming the tuner. |
+| FC0012, FC0013 | About 22–948 and 22–1100 MHz, gain steps up to about 19 dB, the same way. |
+| Any other (the FC2580), or a dongle not opened yet | Treated as not checked: the R820T's range and gain steps. |
 
 An **Airspy R2** handles strong nearby stations better and hears a wider window, but it isn't
 supported; nor are HackRF, SDRplay or receivers reached over the network (`rtl_tcp`).
@@ -80,12 +87,18 @@ Indoors near a window, a whip on 3 m of thin cable found 20–25 FM stations in 
 
 The length isn't critical for strong FM: 10 cm either way makes little difference.
 
-- **Placement:** vertical (FM broadcast is mostly vertically or mixed polarised), near a window, and away from the Mac, the hub and other electronics,
-  which make noise the antenna hears. Higher and outdoors is better if signals are weak.
+- **Placement:** upright first, then try it flat: FM stations are sent upright, flat or both,
+  depending on the transmitter, while aircraft, ships and walkie-talkies are sent upright. Near a
+  window, and away from the Mac, the hub and other electronics, which make noise the antenna
+  hears. Height and a clear view toward the transmitters matter more than the antenna's type;
+  outdoors beats indoors when signals are weak.
 - **No antenna yet?** About 75 cm of thin solid wire (one conductor from an old network cable)
   pushed into the dongle's centre socket hears strong FM stations. Nothing thicker than the
   0.9 mm pin of an SMA plug, or it spreads the socket. Keep the bias tee off (it is by default).
 - **Walkie-talkie antennas** fit too, through an adapter (next section).
+- **Tell Wavescribe which antenna each receiver has** and where it stands (`[[antenna]]` in the
+  stations file, or My setup): it then shows each band as likely, possible or unlikely with it,
+  an estimate rather than a measurement ([RADIO.md](RADIO.md#tuners-and-antennas)).
 
 ## Connecting it: the SMA trap
 
@@ -132,13 +145,15 @@ an **SMA-male to F-male pigtail** for each dongle and an adapter for the antenna
   dongles tend to drop samples) a dongle takes in 2.4 MHz, and its filter fades the edges.
   Wavescribe follows FM stations up to 1.08 MHz either side of the dongle's centre (2.16 MHz)
   and narrow channels up to 1.14 MHz (2.28 MHz): stations further apart need more dongles.
-- **24–1766 MHz.** Medium wave and shortwave (below 24 MHz) aren't received.
+- **24–1766 MHz** with the R820T and R828D tuners ([other tuners](#what-to-buy)). Medium wave
+  and shortwave (below 24 MHz) aren't received.
 - **No digital radio:** DAB, DMR and other digital voice aren't implemented, and protected
-  services (TETRA) are never decoded or decrypted.
+  services (TETRA) are never decoded: Wavescribe has no digital decoder.
 - **One program per dongle.** A second program that opens a dongle in use fails with
   `usb_claim_interface error -3`. A forgotten `rtl_fm` or `rtl_power` can hold a dongle too.
 - **Unplugging a dongle** stops its stations; when it's plugged back in they start again by
-  themselves (the receiver retries with a growing delay, at most 30 s).
+  themselves (the receiver is tried again soon at first, then every 10 seconds). The log says
+  so when it goes, once an hour while it's out, and when it's back.
 - **macOS asks first** before a new USB device may connect ("Allow accessory to connect?").
   Approve it once per dongle and hub.
 
@@ -217,8 +232,8 @@ An RTL-SDR at 2.4 MS/s hears a window of about 2.2 MHz, so group the stations yo
 clusters that wide and give each cluster a receiver:
 
 1. List your priority stations and their local FM frequencies: scan the band
-   (`uv run wavescribe radio scan a fm`, or Find → On the air; [RADIO.md](RADIO.md)), or look them up on
-   the broadcasters' sites.
+   (`uv run wavescribe radio scan a fm`, or **Look around for me** on Radio; [RADIO.md](RADIO.md)),
+   or look them up on the broadcasters' sites.
 2. Find the windows of about 2.2 MHz that hold the most priority stations; park receiver A and B on
    their centres.
 3. Give receiver C whatever is left: a third cluster, PMR446 (446.0–446.2 MHz) or the amateur
@@ -295,7 +310,8 @@ check that an approved dongle reconnects with no prompt after a replug or a rebo
    (`rtl_sdr -d 00001234`), so the hub port doesn't matter. The rtl tools try `-d` as a device
    index first (`00000001` *is* index 1, and a leading 0 means octal), and only then as a
    serial; for a serial like that, Wavescribe looks up the dongle's index on USB each time it
-   opens it. A single dongle works with its factory serial; several need serials of their own.
+   opens it, and while that dongle is unplugged it never opens the one at that index instead.
+   A single dongle works with its factory serial; several need serials of their own.
 
    **Bias tee off.** The bias tee puts 4.5 V on the antenna socket to power an amplifier; with a
    passive whip it does nothing useful, and into a DC-short antenna it's a short circuit. The
@@ -352,10 +368,11 @@ check that an approved dongle reconnects with no prompt after a replug or a rebo
    stays clearly **cooler** than the others is the suspicious one (the heat is staying on the
    board).
 
-6. **Through Wavescribe.** The same station, transcribed and translated:
+6. **Through Wavescribe.** The same station, transcribed and translated (`example-fm` stands for
+   its id in your stations file):
 
    ```sh
-   uv run wavescribe listen antena1 --source "sdr:00001234/99.0?gain=20" -v
+   uv run wavescribe listen example-fm --source "sdr:00001234/99.0?gain=20" -v
    ```
 
    `-v` shows the `sdr_level` lines every 30 s: the station's power in dBFS and `clipped_max`, the

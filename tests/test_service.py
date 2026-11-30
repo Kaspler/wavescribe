@@ -152,6 +152,36 @@ def test_reinstall_stops_the_running_one_first_and_moves_a_big_log_aside(
     assert not log.exists() and st["serve_args"] == ["--lan"] and st["runs"] == 2
 
 
+def test_a_running_service_moves_its_log_aside_without_losing_a_line(tmp_path: Path) -> None:
+    log = tmp_path / "service.log"
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)  # as launchd opens it
+    other = os.open(tmp_path / "elsewhere.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+    try:
+        os.write(fd, b"started\n" + b"x" * 40 + b"\n")
+        assert not service.rotate_open_log(log, (fd,), limit=100)  # small yet
+        assert not service.rotate_open_log(log, (other,), limit=10)  # not what we write to
+        os.write(fd, b"the last line before\n")
+        assert service.rotate_open_log(log, (fd,), limit=10)
+        os.write(fd, b"Traceback: the crash\n")  # the same descriptor, now the new file
+        old = (tmp_path / "service.log.1").read_text()
+        new = log.read_text()
+        assert old.startswith("started") and old.endswith("the last line before\n")
+        assert "earlier lines are in service.log.1" in new.splitlines()[0]
+        assert new.endswith("Traceback: the crash\n")
+        assert not service.rotate_open_log(log, (fd,), limit=1000)
+        assert not service.rotate_open_log(tmp_path / "gone.log", (fd,), limit=0)
+    finally:
+        os.close(fd)
+        os.close(other)
+
+
+def test_serve_watches_its_log_only_when_stderr_is_that_log(tmp_path: Path) -> None:
+    log = tmp_path / "service.log"
+    log.write_text("")
+    assert service.watch_log(log) is None  # pytest's stderr isn't it: nothing is started
+    assert service.watch_log(tmp_path / "missing.log") is None
+
+
 def test_status_reads_launchctl_print_and_reports_a_crash_loop(
     tmp_path: Path, no_real_launchd: Path
 ) -> None:

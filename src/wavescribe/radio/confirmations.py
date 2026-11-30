@@ -1,0 +1,529 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What the person has confirmed for each kind of radio, and what each confirmation is for.
+
+Some acts on radio that isn't broadcast are against the law in some countries (docs/RADIO.md,
+*The law where you are*). Wavescribe asks for each such act only when the person does it, once
+per kind of radio, in one sentence (``says``), and never ahead of need:
+
+- ``listen``: before listening to aircraft and ship radio (utility) or to walkie-talkies,
+  business radio and unlisted frequencies (private) the first time: hearing it, writing it
+  down, keeping it as a station, watching its band;
+- ``keep_more``: before keeping more of a kind than its default: its words for longer, any of
+  its sound;
+- ``send_out``: before what is heard on a kind other than broadcast may leave this Mac (the
+  feed, webhooks, pushes, mesh, other Wavescribes, programs reading everything kept, the
+  assistant's model online: ``Policy.online``). Until then alerts heard on utility, private and
+  digital radio stay on this Mac too, without words or with.
+
+A confirmation is kept per kind in ``config/ui.toml`` (``[radio.confirmed.<kind>]``, each act
+with when and by whom), or in the stations file (``[radio.confirmed] <kind> = [acts]``). It can
+be taken back as easily as it was given. Nothing here looks around: a sweep finds where signals
+are, never what they carry, and asks nothing. Nothing ever decodes digital radio.
+
+What is kept and what leaves follows from the policies (``bandplan.POLICIES``) clamped to what
+was confirmed (``clamp``), so every part that reads a policy follows without asking here.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from typing import Any
+
+from wavescribe.radio import bandplan, kinds
+from wavescribe.radio.kinds import KIND_NAMES
+from wavescribe.refusal import Refusal
+
+log = logging.getLogger(__name__)
+
+ACTS = ("listen", "keep_more", "send_out")
+LISTEN = frozenset({"utility", "private"})  # listening asks first
+NOT_PUBLIC = frozenset({"utility", "private", "digital"})  # their alerts stay here unless sent
+VERSION = 1  # ``[radio.confirmed] version``: the migration from earlier versions was made
+
+# The kinds as the person knows them, and the one sentence of each confirmation: the only
+# wording of it anywhere (the page, the commands, the API's refusals, the assistant).
+# Each kind that asks something, as it stands in its sentences (radio/kinds.py, the one table).
+NAMES = {k: KIND_NAMES[k].name for k in ("amateur", "utility", "private", "digital")}
+
+
+def says(kind: str, act: str) -> str:
+    """The sentence the person confirms, for ``act`` on ``kind``."""
+    name = NAMES.get(kind, kind)
+    if act == "listen":
+        return f"I may listen to {name} where I am, and I take responsibility for doing so."
+    if act == "keep_more":
+        return (f"I may keep more of {name} on this Mac (its words for longer, its sound), and "
+                "I take responsibility for it.")  # fmt: skip
+    if kind == "digital":  # no words or sound: the frequency and time of each find
+        return (f"I may let the frequencies and times at which Wavescribe found {name} leave "
+                "this Mac, to the people and programs I send them to, and I take "
+                "responsibility for it.")  # fmt: skip
+    return (f"I may let what Wavescribe hears on {name} leave this Mac, to the people and "
+            "programs I send it to, and I take responsibility for it.")  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Given:
+    """One confirmation: when (seconds since 1970; None for the stations file's) and by whom:
+    ``page``, ``cli``, ``token <id>``, ``stations file`` or ``earlier version``."""
+
+    at: float | None
+    by: str
+
+    def view(self) -> dict[str, Any]:
+        return {"at": self.at, "by": self.by}
+
+
+# In effect: kind -> act -> Given; kind -> the text days kept while the person hasn't answered
+# (set by the migration: an upgrade never deletes what was kept); the policies as the person
+# set them, before ``clamp``.
+CONFIRMED: dict[str, dict[str, Given]] = {}
+HELD: dict[str, float | None] = {}
+CHOSEN: dict[str, bandplan.Policy] = {}
+
+
+def asks(kind: str, act: str) -> bool:
+    """Whether ``act`` on ``kind`` asks the person first, wherever they are."""
+    if kind == "broadcast" or kind not in bandplan.DEFAULT_POLICIES:
+        return False
+    if act == "listen":
+        return kind in LISTEN
+    if act == "keep_more":  # digital radio: nothing of it exists to keep more of (no decoder)
+        return kind != "digital"
+    return act == "send_out"
+
+
+def confirmed(kind: str, act: str) -> bool:
+    """Whether ``act`` on ``kind`` may go ahead: it asks nothing, or the person confirmed it."""
+    return not asks(kind, act) or act in CONFIRMED.get(kind, {})
+
+
+class Unconfirmed(Refusal):
+    """An act that waits for its confirmation: code ``unconfirmed`` (or the caller's), with the
+    kind, the act, the sentence to confirm (``says``) and the route that confirms it."""
+
+    def __init__(self, kind: str, act: str, message: str = "", code: str = "unconfirmed",
+                 **extra: Any) -> None:  # fmt: skip
+        super().__init__(message or why(kind, act), code, kind=kind, act=act,
+                         says=says(kind, act), confirm=route(kind, act), **extra)  # fmt: skip
+
+
+def why(kind: str, act: str) -> str:
+    name = NAMES.get(kind, kind)
+    if act == "listen":
+        return f"Listening to {name} waits until you confirm you may listen to it where you are."
+    if act == "keep_more":
+        return f"Keeping more of {name} waits until you confirm you may keep it."
+    return f"Letting {name} leave this Mac waits until you confirm you may pass it on."
+
+
+def route(kind: str, act: str) -> str:
+    return f"POST /api/manage/radio/confirmations/{kind}/{act}"
+
+
+def needs(kind: str, act: str) -> None:
+    """Refuse (``Unconfirmed``) unless ``act`` on ``kind`` may go ahead."""
+    if not confirmed(kind, act):
+        raise Unconfirmed(kind, act)
+
+
+def wanted(kind: str, changes: Mapping[str, Any]) -> list[str]:
+    """The confirmations a change to what is kept of ``kind`` wants (``bandplan.POLICY_KEYS``):
+    ``keep_more`` for its sound, or for its words longer than the default where keeping them
+    longer is the restricted act (not amateur radio's); ``send_out`` for letting it leave, to
+    the outputs (``export``) or to the assistant's model online (``online``)."""
+    default = bandplan.DEFAULT_POLICIES.get(kind)
+    if default is None or kind == "broadcast":
+        return []
+    acts = []
+    days = changes.get("text_days")
+    longer = days is not None and _longer(None if days == "keep" else float(days),
+                                          default.text_days)  # fmt: skip
+    if asks(kind, "keep_more") and (changes.get("audio") is True or (longer and kind != "amateur")):
+        acts.append("keep_more")
+    if changes.get("export") is True or changes.get("online") is True:
+        acts.append("send_out")
+    return acts
+
+
+# -- in effect --------------------------------------------------------------------------------
+
+
+def load(file: Mapping[str, Any], page: Mapping[str, Any]) -> None:
+    """Put the confirmations into effect: the stations file's ``[radio.confirmed]`` (``<kind>
+    = [acts]``), then the page's (``[radio.confirmed.<kind>]``, an act each with ``at`` and
+    ``by``), and the text held by the migration (``[radio.held]``). An entry that doesn't
+    check out is logged and skipped."""
+    out: dict[str, dict[str, Given]] = {}
+    for kind, acts in (file or {}).items():
+        if kind == "version":
+            continue
+        for act in [acts] if isinstance(acts, str) else acts if isinstance(acts, list) else []:
+            if _known(kind, act, "the stations file's [radio.confirmed]"):
+                out.setdefault(kind, {})[act] = Given(None, "stations file")
+    for kind, acts in (page.get("confirmed") or {}).items():
+        if not isinstance(acts, Mapping):
+            continue  # ``version``
+        for act, given in acts.items():
+            if not isinstance(given, Mapping):
+                continue
+            if _known(kind, act, "config/ui.toml [radio.confirmed]"):
+                at = given.get("at")
+                when = float(at) if isinstance(at, int | float) else None
+                out.setdefault(kind, {})[act] = Given(when, str(given.get("by") or "page"))
+    CONFIRMED.clear()
+    CONFIRMED.update(out)
+    HELD.clear()
+    for kind, days in (page.get("held") or {}).items():  # (digital radio's asks nothing now)
+        if kind in NOT_PUBLIC and asks(kind, "keep_more") and (
+                days is None or isinstance(days, int | float) or days == "keep"):  # fmt: skip
+            HELD[kind] = None if days in (None, "keep") else float(days)
+
+
+def _known(kind: str, act: str, where: str) -> bool:
+    if asks(kind, act):
+        return True
+    log.warning("%s: %s for %s asks nothing: skipped", where, act, kind)
+    return False
+
+
+def clamp() -> None:
+    """The policies in effect (``bandplan.POLICIES``) as far as the person has confirmed: words
+    kept longer than the default and any sound only with ``keep_more`` (or while held), and
+    leaving this Mac (to the outputs, or to the assistant's model online) only with
+    ``send_out``. What the person chose is kept (``CHOSEN``), so a confirmation given later puts
+    it into effect."""
+    CHOSEN.clear()
+    CHOSEN.update(bandplan.POLICIES)
+    for kind, chosen in list(bandplan.POLICIES.items()):
+        bandplan.POLICIES[kind] = effective(kind, chosen)
+
+
+def effective(kind: str, chosen: bandplan.Policy) -> bandplan.Policy:
+    default = bandplan.DEFAULT_POLICIES[kind]
+    out = chosen
+    if kind == "digital":  # a fact, not a setting: no decoder, so no sound exists to keep
+        out = replace(out, audio=False)  # (its days are its finds' frequency and time)
+    if not confirmed(kind, "keep_more"):
+        if chosen.audio and not default.audio:
+            out = replace(out, audio=False)
+        if kind != "amateur" and kind not in HELD and _longer(chosen.text_days, default.text_days):
+            out = replace(out, text_days=default.text_days)
+    if not confirmed(kind, "send_out"):
+        if chosen.export and not default.export:
+            out = replace(out, export=False)
+        if chosen.online and not default.online:
+            out = replace(out, online=False)
+    return out
+
+
+def _longer(days: float | None, default: float | None) -> bool:
+    """Whether ``days`` keeps text longer than ``default`` (None: as long as the store does)."""
+    if default is None:
+        return False
+    return days is None or days > default
+
+
+def held(kind: str) -> dict[str, Any]:
+    """What the person chose for ``kind`` that isn't in effect for want of a confirmation, and
+    the text kept as chosen while they haven't answered (``text_days_held``)."""
+    chosen, now = CHOSEN.get(kind), bandplan.POLICIES.get(kind)
+    if chosen is None or now is None:
+        return {}
+    out = {k: getattr(chosen, k) for k in ("text_days", "audio", "export", "online")
+           if getattr(chosen, k) != getattr(now, k)}  # fmt: skip
+    if kind in HELD and not confirmed(kind, "keep_more") and _longer(
+            chosen.text_days, bandplan.DEFAULT_POLICIES[kind].text_days):  # fmt: skip
+        out["text_days_held"] = chosen.text_days
+    return out
+
+
+def lines() -> list[dict[str, Any]]:
+    """What the person is told about choices waiting for a confirmation: each with its kind,
+    the act, and the line (as in the page's What's kept and the log)."""
+    out = []
+    for kind in sorted(CHOSEN, key=bandplan.STRICTNESS.index):
+        h = held(kind)
+        name = NAMES.get(kind, kind)
+        if "export" in h:
+            out.append({"kind": kind, "act": "send_out", "line": (
+                f"{name[0].upper()}{name[1:]} no longer leaves this Mac until you confirm you "
+                "may pass it on.")})  # fmt: skip
+        elif "online" in h:
+            out.append({"kind": kind, "act": "send_out", "line": (
+                f"What Wavescribe hears on {name} no longer goes to the assistant's model online "
+                "until you confirm you may pass it on.")})  # fmt: skip
+        if "text_days_held" in h:
+            default = bandplan.DEFAULT_POLICIES[kind].text_days
+            out.append({"kind": kind, "act": "keep_more", "back_to_days": default, "line": (
+                f"You keep {name} for {_days(h['text_days_held'])}: confirm you may, or it "
+                f"goes back to {_days(default)}.")})  # fmt: skip
+        if h.get("audio"):
+            out.append({"kind": kind, "act": "keep_more", "line": (
+                f"The sound of {name} isn't kept until you confirm you may keep it.")})  # fmt: skip
+    return out
+
+
+def _days(days: float | None) -> str:
+    if days is None:
+        return "as long as Wavescribe keeps text"
+    if days == 0:
+        return "no time at all"
+    n = f"{days:g}"
+    return f"{n} day" if n == "1" else f"{n} days"
+
+
+# -- what taking one back does -----------------------------------------------------------------
+
+IN_FILE = "Confirmed in the stations file: take it out of that file to take it back."
+LEAVES_ALREADY = "Nothing is removed here, and what has already left can't be called back."
+
+
+def _n(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {many or one + 's'}"
+
+
+def taking_back(kind: str, act: str, *, stations: int = 0, watches: int = 0,
+                removes: Mapping[str, int] | None = None) -> str:  # fmt: skip
+    """What taking back ``act`` on ``kind`` does, in a sentence, from what it would stop or
+    remove now: ``stations`` and ``watches`` of that kind (``listen``), and ``removes``
+    (``keep_more``: ``Store.taken_back``'s counts). The page shows it beside the given
+    confirmation, and the CLI and the API say it as it is taken back. One given in the stations
+    file says where to take it out instead."""
+    given = CONFIRMED.get(kind, {}).get(act)
+    if given is not None and given.by == "stations file":
+        return IN_FILE
+    if act == "listen":
+        return _back_listen(kind, stations, watches)
+    if act == "keep_more":
+        return _back_keep_more(kind, removes or {})
+    if kind == "digital":
+        return f"The frequency and time of its finds stop leaving this Mac. {LEAVES_ALREADY}"
+    return (
+        "What is heard on it stops leaving this Mac, its alerts included, and the "
+        f"assistant's model online stops reading it. {LEAVES_ALREADY}"
+    )
+
+
+def _back_listen(kind: str, stations: int, watches: int) -> str:
+    from wavescribe.radio.offers import QUIET_UNTIL_CONFIRMED
+
+    def its(n: int, one: str, many: str) -> str:
+        return "" if n == 0 else one if n == 1 else f"{n} {many}"
+
+    listed = " and ".join(x for x in (its(stations, "station", "stations"),
+                                      its(watches, "watch", "watches")) if x)  # fmt: skip
+    out = []
+    if listed:
+        verb = "stays" if stations + watches == 1 else "stay"
+        out.append(f"Its {listed} {verb} listed, switched off.")
+    quiet = ", and its marks go quiet on the dial," if kind in QUIET_UNTIL_CONFIRMED else ""
+    out.append(f"Hear it and the hand tuner stop playing it{quiet} until you confirm again.")
+    out.append("Nothing is removed.")
+    return " ".join(out)
+
+
+def _back_keep_more(kind: str, removes: Mapping[str, int]) -> str:
+    default = bandplan.DEFAULT_POLICIES[kind].text_days
+    lines, sound = removes.get("lines", 0), removes.get("sound", 0)
+    catches, finds, alerts = (removes.get(k, 0) for k in ("catches", "finds", "alerts"))
+    older = "" if default == 0 or default is None else f", older than {_days(default)}"
+    gone = []
+    if lines:
+        every = "all " if default == 0 and lines > 1 else ""
+        gone.append(f"{every}{_n(lines, 'line')} heard on it{older}, with their translations "
+                    "and sound")  # fmt: skip
+    if sound:
+        more = "more " if lines else ""
+        gone.append(f"the sound kept of {_n(sound, more + 'line')}")
+    if catches:
+        gone.append(f"{_n(catches, 'transmission')} caught on the air")
+    if finds:
+        gone.append(f"the frequency and time of {_n(finds, 'find')}")
+    if alerts:
+        each = "it was" if alerts == 1 else "each was"
+        gone.append(f"the words of {_n(alerts, 'alert')} (that {each} raised stays)")
+    if not gone:
+        return "Removes nothing: none of it is kept beyond the default now."
+    if kind == "amateur":  # its keep_more is its sound alone
+        instead = (
+            "To stop keeping its sound from now on without removing it, turn Audio kept "
+            "off under What's kept instead."
+        )
+    else:
+        instead = (
+            "To stop keeping more from now on without removing this, change Kept for or "
+            "Audio kept under What's kept instead: a shorter time removes only what is "
+            "older than it."
+        )
+    return f"Removes within a minute: {'; '.join(gone)}. {instead}"
+
+
+def back_before(kind: str, now: float) -> float:
+    """The time before which taking back ``kind``'s keep_more removes what was heard: its
+    default days back from ``now``, all for a kind that keeps nothing by default; none
+    (``-inf``) where it keeps its words as chosen (amateur radio's keep_more is its sound
+    alone, and a kind held from an earlier version keeps them until answered)."""
+    import math
+
+    chosen = CHOSEN.get(kind) or bandplan.POLICIES.get(kind)
+    default = bandplan.DEFAULT_POLICIES[kind].text_days
+    if kind == "amateur" or kind in HELD or chosen is None or not _longer(chosen.text_days,
+                                                                          default):  # fmt: skip
+        return -math.inf
+    return math.inf if default == 0 else now - float(default) * 86400
+
+
+def view() -> dict[str, Any]:
+    """The confirmations as the page and the API show them: per kind, each act that asks, with
+    when and by whom it was given (None: not given), and its sentence; every kind's name and
+    warning (``kind_names``, radio/kinds.py), broadcast included; and what may be done with
+    each kind now (``kind_rules``, radio/offers.py)."""
+    from wavescribe.radio import offers
+
+    out: dict[str, Any] = {}
+    for kind in bandplan.STRICTNESS:
+        acts = {a: (CONFIRMED.get(kind, {}).get(a).view() if a in CONFIRMED.get(kind, {})
+                    else None) for a in ACTS if asks(kind, a)}  # fmt: skip
+        if acts:
+            out[kind] = {"name": NAMES[kind], "acts": acts,
+                         "says": {a: says(kind, a) for a in acts}}  # fmt: skip
+    return {"kinds": out, "waiting": lines(), "kind_names": kinds.view(),
+            "kind_rules": offers.kind_rules()}  # fmt: skip
+
+
+# -- changes ----------------------------------------------------------------------------------
+
+
+Mutate = Callable[[Callable[[dict[str, Any]], None]], Any]
+
+
+def _table(d: dict[str, Any]) -> dict[str, Any]:
+    return d.setdefault("radio", {}).setdefault("confirmed", {})  # type: ignore[no-any-return]
+
+
+def record(update: Mutate, kind: str, act: str, by: str) -> bool:
+    """Save a confirmation the person gave (``update`` is ``Settings.update``); False when it
+    was given already. ``keep_more`` ends what was held for the kind: what they chose holds."""
+    if kind == "digital" and act == "keep_more":
+        from wavescribe.radio.offers import NOTHING_TO_KEEP
+
+        raise Refusal(NOTHING_TO_KEEP, "nothing_to_keep")
+    if not asks(kind, act):
+        raise Refusal(f"{act.replace('_', ' ')} on {NAMES.get(kind, kind)} asks nothing.",
+                      "bad_request")  # fmt: skip
+    if act in CONFIRMED.get(kind, {}):
+        return False
+
+    def mutate(d: dict[str, Any]) -> None:
+        _table(d).setdefault(kind, {})[act] = {"at": round(time.time(), 1), "by": by}
+        if act == "keep_more":
+            (d["radio"].get("held") or {}).pop(kind, None)
+
+    update(mutate)
+    CONFIRMED.setdefault(kind, {})[act] = Given(round(time.time(), 1), by)
+    if act == "keep_more":
+        HELD.pop(kind, None)
+    log.info("radio confirmation given: %s %s by %s", kind, act, by)
+    return True
+
+
+def withdraw(update: Mutate, kind: str, act: str, by: str) -> bool:
+    """Take a confirmation back; False when it wasn't given. One the stations file gives is
+    refused: it is that file's to change."""
+    given = CONFIRMED.get(kind, {}).get(act)
+    if given is None:
+        return False
+    if given.by == "stations file":
+        raise Refusal(f"{says(kind, act)!r} is confirmed in the stations file: take it out "
+                      "there.", "in_file")  # fmt: skip
+
+    def mutate(d: dict[str, Any]) -> None:
+        acts = _table(d).get(kind) or {}
+        acts.pop(act, None)
+        if not acts:
+            _table(d).pop(kind, None)
+
+    update(mutate)
+    CONFIRMED.get(kind, {}).pop(act, None)
+    log.info("radio confirmation withdrawn: %s %s by %s", kind, act, by)
+    return True
+
+
+def drop_held(update: Mutate, kind: str | None = None) -> None:
+    """The person answered what was held (a change to the kind's policy, or back to the
+    defaults): held no more."""
+    if not (HELD if kind is None else kind in HELD):
+        return
+
+    def mutate(d: dict[str, Any]) -> None:
+        h = d.get("radio", {}).get("held") or {}
+        if kind is None:
+            h.clear()
+        else:
+            h.pop(kind, None)
+        if not h:
+            d.get("radio", {}).pop("held", None)
+
+    update(mutate)
+    if kind is None:
+        HELD.clear()
+    else:
+        HELD.pop(kind, None)
+
+
+# -- from earlier versions --------------------------------------------------------------------
+
+
+def migrated(d: Mapping[str, Any]) -> bool:
+    """Whether ``d`` (config/ui.toml as a dict) was carried over from an earlier version."""
+    return ((d.get("radio") or {}).get("confirmed") or {}).get("version") == VERSION
+
+
+def migrate(
+    d: dict[str, Any],
+    base_stations: list[Mapping[str, Any]],
+    base_policies: Mapping[str, Any] | None = None,
+) -> bool:
+    """From an earlier version, once (``[radio.confirmed] version``), in ``d`` (config/ui.toml
+    as a dict): a reception confirmation given before, on any station (``acknowledge``) or for
+    looking around, becomes ``listen`` for its kind; nothing is assumed for ``keep_more`` or
+    ``send_out``. Text kept longer than the default without ``keep_more``, as the stations
+    file's ``[radio.policy]`` (``base_policies``) or the page's set it, the page's over the
+    file's, is held as it is (``[radio.held]``) until the person answers: an upgrade never
+    deletes what was kept. Whether it changed ``d``."""
+    radio = d.get("radio") or {}
+    if migrated(d):
+        return False
+    kinds: set[str] = set()
+    entries = [*(d.get("station") or []), *(d.get("overrides") or {}).values(), *base_stations]
+    for e in entries:
+        ack = e.get("acknowledge") if isinstance(e, Mapping) else None
+        if isinstance(ack, str):
+            kinds.add(ack)
+        elif isinstance(ack, list):
+            kinds.update(a for a in ack if isinstance(a, str))
+    look = radio.get("look_around") or {}
+    kinds.update(c for c in look.get("confirmed") or [] if isinstance(c, str))
+    now = round(time.time(), 1)
+    table = d.setdefault("radio", {}).setdefault("confirmed", {})
+    for kind in sorted(kinds & LISTEN):
+        table.setdefault(kind, {}).setdefault("listen", {"at": now, "by": "earlier version"})
+    look.pop("confirmed", None)
+    chosen_days: dict[str, Any] = {}  # the text_days in effect before: the page's over the file's
+    for layer in (base_policies or {}, radio.get("policy") or {}):
+        for kind, chosen in layer.items():
+            if isinstance(chosen, Mapping) and "text_days" in chosen:
+                chosen_days[kind] = chosen["text_days"]
+    for kind, days in chosen_days.items():
+        default = bandplan.DEFAULT_POLICIES.get(kind)
+        if (default is not None and kind in NOT_PUBLIC and days is not None
+                and "keep_more" not in (table.get(kind) or {})):  # fmt: skip
+            value = None if days == "keep" else days
+            if isinstance(value, int | float | type(None)) and _longer(value, default.text_days):
+                d["radio"].setdefault("held", {})[kind] = "keep" if value is None else value
+    table["version"] = VERSION
+    return True

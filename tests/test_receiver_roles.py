@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What each receiver is for (radio/roles.py): look around, write stations, or both; a default
+the person can change, a preference a look around follows without making it a wall, and the
+first run's receiver step."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from tests.test_radio_keeper import A, B, radio_app, stations
+from wavescribe.radio import roles, service
+from wavescribe.sources import sdr
+
+C = {"id": "c", "serial": "SIM00003", "center_mhz": 446.0, "gain_db": 20}
+ON_A = {"id": "x", "name": "X", "fm_mhz": 92.4, "device": "a"}
+
+
+@pytest.fixture(autouse=True)
+def _no_usb_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service.holders, "held_elsewhere", dict)
+    monkeypatch.setattr(sdr, "list_dongles", lambda *a, **k: [
+        {"index": "0", "serial": "SIM00001", "name": "RTL"},
+        {"index": "1", "serial": "NEW00009", "name": "RTL"},
+    ])  # fmt: skip
+
+
+def test_a_lone_receiver_does_both(tmp_path: Path) -> None:
+    r = radio_app(tmp_path, stations(), [])
+    try:
+        assert roles.roles(r.app) == {"a": {"role": "both", "role_default": True}}
+    finally:
+        r.close()
+
+
+def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_change(
+    tmp_path: Path,
+) -> None:
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B, C)), [])
+    try:
+        app = r.app
+        got = {k: (v["role"], v["role_default"]) for k, v in roles.roles(app).items()}
+        assert got == {"a": ("stations", True), "b": ("both", True), "c": ("both", True)}
+        assert roles.colour_order(app) == ["a", "b", "c"]
+
+        status, v = r.call("POST", "/api/manage/receivers/c/role", {"role": "look"})
+        assert status == 200 and (v["role"], v["role_default"]) == ("look", False)
+        assert app.settings.get("radio")["receiver"]["c"]["role"] == "look"
+        got = {k: v["role"] for k, v in roles.roles(app).items()}
+        assert got == {"a": "stations", "b": "both", "c": "look"}
+        from wavescribe.radio import plan
+
+        assert plan.role(app, "c") == "look"  # the plan reads the same place
+        for body, status_code, code in (({"role": "watch"}, 400, "bad_role"),):
+            status, out = r.call("POST", "/api/manage/receivers/c/role", body)
+            assert (status, out["code"]) == (status_code, code)
+        status, out = r.call("POST", "/api/manage/receivers/z/role", {"role": "look"})
+        assert (status, out["code"]) == (404, "unknown_receiver")
+
+        status, v = r.call("POST", "/api/manage/receivers/c/role", {"role": None})
+        assert (v["role"], v["role_default"]) == ("both", True)  # the default again
+        assert "c" not in roles._stored(app)  # nothing kept for it
+
+        rows = {x["id"]: x for x in r.app.radio.receivers()}
+        assert (rows["b"]["role"], rows["b"]["role_default"], rows["b"]["colour_order"]) == (
+            "both", True, 1)  # fmt: skip
+    finally:
+        r.close()
+
+
+def test_a_look_around_prefers_receivers_set_to_look_and_says_when_it_takes_others(
+    tmp_path: Path,
+) -> None:
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B, C)), [])
+    try:
+        a, b, c = (SimpleNamespace(id=i) for i in "abc")
+        # By default a look takes every free receiver but the one writing stations.
+        assert roles.prefer_for_look(r.app, [a, b, c], set()) == ([b, c], False)
+        roles.set_role(r.app, "c", "stations")
+        assert roles.prefer_for_look(r.app, [a, b, c], set()) == ([b], False)
+        # B is busy and the look doesn't hold it: it takes what is free, and says so.
+        assert roles.prefer_for_look(r.app, [a, c], set()) == ([a, c], True)
+        # The look holds B already: the receivers set to write stations stay theirs.
+        assert roles.prefer_for_look(r.app, [a, c], {"b"}) == ([], False)
+        roles.set_role(r.app, "c", "look")
+        assert roles.prefer_for_look(r.app, [a, c], set()) == ([c], False)
+    finally:
+        r.close()
+
+
+def test_the_first_runs_receiver_step(tmp_path: Path) -> None:
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B)), [])
+    try:
+        status, v = r.call("GET", "/api/manage/setup/receivers")
+        assert status == 200 and v["colour_order"] == ["a", "b"]
+        assert v["roles"] == ["look", "stations", "both"]
+        rows = {x["id"]: x for x in v["receivers"]}
+        assert rows["a"]["plugged_in"] is True and rows["b"]["plugged_in"] is False
+        assert (rows["a"]["role"], rows["b"]["role"]) == ("stations", "both")
+        assert rows["a"]["antenna"] is None and "X" in rows["a"]["stations"]
+        assert rows["a"]["colour_order"] == 0 and rows["b"]["colour_order"] == 1
+        assert [d["serial"] for d in v["found"]] == ["NEW00009"]
+    finally:
+        r.close()

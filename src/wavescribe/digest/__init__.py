@@ -21,15 +21,16 @@ what a transcript told it to. Alerts raised in the window come first, as the sto
 the model never restates them.
 
 Input is bounded. Lines heard as another language than the station's (mostly songs), station
-idents and repeats are skipped. Each station then gets a fair share of ``DIGEST_CHARS``, at
-most one prompt (``STAGE_CHARS``), sampled evenly over the window when it said more. The
-shares are read in as many prompts as they fill, rounded: reading the prompt is most of a
-call's time, so a prompt more is worth it for half a prompt more to read. The stations are
-spread over the prompts, whole: one station's programme reads coherently, its words can't be
-credited to another station within a prompt, and a quiet station keeps its share next to a
-chatty one. A single station is sampled rather than given more prompts: news repeats itself
-through the hour, and a story that runs for a few minutes is in an even sample of a fifth of
-what was said.
+idents and repeats are skipped, and so are lines heard through hiss on a weak FM station
+(``weak``, radio/weak.py), which the digest counts and says it left out. Each station then gets
+a fair share of ``DIGEST_CHARS``, at most one prompt (``STAGE_CHARS``), sampled evenly over the
+window when it said more. The shares are read in as many prompts as they fill, rounded: reading
+the prompt is most of a call's time, so a prompt more is worth it for half a prompt more to
+read. The stations are spread over the prompts, whole: one station's programme reads coherently,
+its words can't be credited to another station within a prompt, and a quiet station keeps its
+share next to a chatty one. A single station is sampled rather than given more prompts: news
+repeats itself through the hour, and a story that runs for a few minutes is in an even sample of
+a fifth of what was said.
 
 What the model writes isn't spread as evenly as what it reads: asked for five points from
 fifty excerpts, oldest first, a small model writes about the first stories it reads and stops,
@@ -82,7 +83,9 @@ Each request has an ``id`` (the asker's, or one made for it), which its answer c
 ``Digester.cancel`` drops a digest by it: one still queued for the model never reaches it, and
 one being written stops at the next token, as when it gives way, and isn't queued again. The
 last few answers are kept in memory by it (``Digester.kept``), so that one can be read aloud
-again without being made again.
+again without being made again. Every digest made, asked for or on a schedule, is also kept in
+the store (``Store.add_digest``) for the list of past ones, as long as the text it was made
+from.
 """
 
 from __future__ import annotations
@@ -92,6 +95,7 @@ import itertools
 import logging
 import re
 import secrets
+import sqlite3
 import sys
 import threading
 import time
@@ -112,7 +116,12 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.events import local_time
 from wavescribe.languages import language_name, same_language
 from wavescribe.log import event
-from wavescribe.radio.bandplan import policy_of
+from wavescribe.modelload import CantAnswer
+from wavescribe.outside.gate import exports_of, under
+from wavescribe.outside.source import place_fields
+from wavescribe.radio.bandplan import class_of, narrower, policy_of, words_days
+from wavescribe.radio.weak import is_weak
+from wavescribe.radio.weak import left_out as weak_left_out
 from wavescribe.refusal import Refusal
 from wavescribe.rules.text import _WORD, NO_SPACES, fold
 
@@ -278,11 +287,16 @@ LANGUAGE_TAG = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")  # BCP-47, loo
 class RequestError(Refusal):
     """A digest asked for in a way that can't be served; the message says what to change, and
     ``code`` names the refusals a program tells apart: ``bad_window`` (with ``max_minutes``),
-    ``bad_until``, ``bad_id`` and ``id_in_use``."""
+    ``bad_until``, ``bad_id``, ``id_in_use`` and ``no_language`` (none asked for, and the home
+    has none: nothing picks one for the reader)."""
 
 
 class Unavailable(RuntimeError):
     """No language model can make a digest in this run."""
+
+
+class NoModel(Unavailable):
+    """The language model couldn't be loaded for the digest: why, in plain words (modelload)."""
 
 
 class Busy(RuntimeError):
@@ -374,6 +388,7 @@ def busy_words(row: Mapping[str, Any]) -> str:
         "alert": "alerts being translated",
         "question": "questions",
         "digest": "other digests",
+        "later": "stored text being translated on request",
     }.get(kind, "other requests")
 
 
@@ -409,6 +424,7 @@ def model_of(pipeline: Any) -> dict[str, Any]:
             about=getattr(call, "about", ()),
             put_off_s=getattr(call, "put_off_s", None),
             urgent=DIGEST_DUE_PRIORITY,
+            no_model=getattr(call, "no_model", None),
         )
 
     return {
@@ -418,6 +434,19 @@ def model_of(pipeline: Any) -> dict[str, Any]:
         "line": pipeline.llm_line,
         "spent": pipeline.llm_spent,
     }
+
+
+# A digest that failed for any reason but a model that couldn't answer: the same words here and
+# on another machine.
+FAILED = ("the digest couldn't be made: something unexpected went wrong, and the log on the "
+          "Wavescribe machine says what; ask for it again")  # fmt: skip
+
+
+def not_made(why: str) -> str:
+    """A digest no model could make, and why (a plain sentence, modelload.py): two sentences,
+    never a second colon after the first."""
+    why = why.strip().rstrip(".")
+    return f"the digest couldn't be made. {why[:1].upper()}{why[1:]}"
 
 
 class _GiveWay(Exception):
@@ -476,12 +505,14 @@ class Parsed:
 @dataclass(frozen=True, eq=False)
 class Call:
     """One call of a digest as the model's queue takes it: ``call(llm)`` makes it. ``put_off_s``
-    is how much longer it may wait behind live translation before it goes ahead of it, and
-    ``about`` the digest's id."""
+    is how much longer it may wait behind live translation before it goes ahead of it,
+    ``about`` the digest's id, and ``no_model`` is told why when the model couldn't be loaded
+    for it."""
 
     run: Callable[[Any], None]
     put_off_s: float
     about: tuple[str, ...] = ()
+    no_model: Callable[[str], None] | None = None
 
     def __call__(self, llm: Any) -> None:
         self.run(llm)
@@ -507,6 +538,10 @@ class Selection:
     lines: dict[str, list[Line]]  # what the model may read, per station, oldest first
     rows: dict[int, dict[str, Any]]  # the stored utterances behind the lines
     skipped: int = 0  # songs, idents and repeats among the rows read
+    weak: int = 0  # lines heard through hiss among them (radio/weak.py), left out
+    # Stations whose lines may not go to a model online, with how many were said: their kind
+    # of radio isn't sent online (Policy.online), so they are left out of the prompts.
+    kept_here: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -525,9 +560,16 @@ class Digest:
     note: str | None = None  # why there are no points otherwise
     unread: dict[str, str] = field(default_factory=dict)  # station -> why it wasn't read
     model: str | None = None
+    # Where the model ran: built_in, program (on this Mac, or the person's own computer) or
+    # online (outside/); and ``place``, which of those, as it is kept with the summary
+    # (``outside.source.PLACES``: built_in, this_mac, own_computer, online).
+    where: str = "built_in"
+    place: str = "built_in"
+    kept_here: int = 0  # lines said on radio that isn't sent online, left out of the prompts
     timings: dict[str, int] = field(default_factory=dict)
     gaps: list[tuple[float, float]] = field(default_factory=list)  # nothing was heard in them
     music: list[str] = field(default_factory=list)  # stations whose music was dropped in it
+    weak: int = 0  # lines heard through hiss, left out (radio/weak.py)
 
     def stations_of(self, point: Point) -> list[str]:
         """The stations a point's sources were heard on."""
@@ -538,7 +580,8 @@ class Digest:
         about one station."""
         if self.request.kind == "now":
             return ""
-        return f"{_names(self.stations_of(point), self.names)}: "
+        english = same_language(self.request.language, "en")
+        return f"{_names(self.stations_of(point), self.names, english)}: "
 
     def numbered(self) -> dict[int, int]:
         """Utterance id -> its number among the sources, in the order the points cite them."""
@@ -554,6 +597,8 @@ class Digest:
             return "points"
         if not sum(self.said.values()):
             return "not_read" if len(self.unread) == len(self.request.stations) else "nothing_said"
+        if not self.calls and self.kept_here:  # what was said may not go to the model online
+            return "not_read"
         return "nothing_stood_out" if self.nothing or not self.calls else "unsourced"
 
     def coverage(self) -> str:
@@ -566,22 +611,31 @@ class Digest:
         return f"{sample}{self.read:,} of {_lines(said)}"
 
     def sampled(self) -> bool:
-        """Whether the model read only some of what was said, beyond the songs, idents and
-        repeats left out: an even sample of each station over the window."""
-        return self.read + self.skipped < sum(self.said.values())
+        """Whether the model read only some of what was said, beyond the songs, idents,
+        repeats and weak-signal lines left out: an even sample of each station over the
+        window."""
+        return self.read + self.skipped + self.weak + self.kept_here < sum(self.said.values())
 
     def notice(self) -> str | None:
-        """Who wrote the digest, from what: None when the model wasn't asked. With
-        ``unheard``, when nothing was heard for part of the window."""
+        """Who wrote the digest, from what: None when the model wasn't asked. With the
+        weak-signal lines it left out, and ``unheard``, when nothing was heard for part of the
+        window."""
         if not self.calls:
             return None
         heard = ", spread evenly" if self.sampled() else " heard"
+        model = self.model or "a model"
+        by = {
+            "built_in": "the local model",
+            "this_mac": f"{model} in a model program on this Mac",
+            "own_computer": f"{model} on another computer of yours",
+            "online": f"{model} online",
+        }.get(self.place, "the local model")
         written = (
-            f"Written by the local model from {self.coverage()}{heard} "
+            f"Written by {by} from {self.coverage()}{heard} "
             f"{_clock_span(self.request)}; it can miss things or get them wrong."
         )
-        unheard = self.unheard()
-        return f"{written} {unheard}" if unheard else written
+        weak = f"{weak_left_out(self.weak)}." if self.weak else None
+        return " ".join(s for s in (written, weak, self.unheard()) if s)
 
     def unheard(self) -> str | None:
         """That nothing was heard for part of the window, when the store says so (``gaps``):
@@ -656,6 +710,11 @@ class Digest:
             ).strip()
         if outcome == "not_read":
             return unread
+        if outcome == "nothing_stood_out" and not self.calls and self.weak:
+            rest = ", the rest music, station idents and repeats" if self.skipped else ""
+            return (
+                f"Nothing to read among the {_lines(said)} said: {weak_left_out(self.weak)}{rest}."
+            )
         if outcome == "nothing_stood_out" and not self.calls:
             return f"Only music, station idents and repeats among the {_lines(said)} said."
         if outcome == "nothing_stood_out":
@@ -680,6 +739,8 @@ class Digest:
                 "said": sum(self.said.values()),
                 "read": self.read,
                 "skipped": self.skipped,
+                "weak": self.weak,
+                "kept_here": self.kept_here,
                 "calls": self.calls,
                 "uncited": self.uncited,
                 "stations": {sid: self.said.get(sid, 0) for sid in r.stations},
@@ -700,6 +761,9 @@ class Digest:
             "notice": self.notice(),
             "text": self.text(),
             "model": self.model,
+            "where": self.where,
+            "online": self.where == "online",
+            **place_fields(self.place),
             "timings": self.timings,
         }
 
@@ -734,8 +798,13 @@ class Digester:
         timeout_s: float = TIMEOUT_S,
         ahead_owed: Callable[[], bool] | None = None,
         poll_s: float = POLL_S,
+        home: Callable[[], str | None] = lambda: None,
+        gate: Callable[[], Exports | None] | None = None,
     ) -> None:
         self.store = store
+        # What a prompt may hold when the model runs online (Assistant.gate); None: all.
+        self._gate = gate
+        self._home = home  # the home's language, None when none was chosen (App.home_language)
         self.timeout_s = timeout_s  # from asked to made, at most
         self.poll_s = poll_s
         self.polls = 0
@@ -766,14 +835,10 @@ class Digester:
         machine (or anything said aloud unprompted) those ``exports`` lets leave."""
         return {s.id: s for s in self._stations() if exports is None or s.id in exports.stations}
 
-    def language(self) -> str:
-        """The reader's language when none is asked for: the first translation target most
-        stations share, English when none is set."""
-        counts: dict[str, int] = {}
-        for s in self._stations():
-            for t in s.translate_to[:1]:
-                counts[t] = counts.get(t, 0) + 1
-        return max(counts, key=lambda t: counts[t]) if counts else "en"
+    def language(self) -> str | None:
+        """The reader's language when none is asked for: the home's; None when none was
+        chosen, and then a digest must be asked for in one."""
+        return self._home()
 
     def request(
         self, body: Mapping[str, Any], exports: Exports | None = None, *, remote: bool = False
@@ -803,7 +868,7 @@ class Digester:
         if asked is None:
             asked = []
         if not isinstance(asked, list) or not all(isinstance(s, str) for s in asked):
-            raise RequestError('stations must be a list of station ids, e.g. ["tsf"]')
+            raise RequestError('stations must be a list of station ids, e.g. ["example-fm"]')
         for sid in asked:
             if sid not in known:
                 raise RequestError(f"unknown station {sid!r}")
@@ -863,6 +928,13 @@ class Digester:
                 raise RequestError(f"{who}minutes must be a number from 1 to {longest:g}", **window)
             since = end - minutes * 60
         language = body.get("language") or self.language()
+        if language is None:
+            raise RequestError(
+                f"{who}language is needed: no language has been chosen for this Wavescribe yet, "
+                "so give one as a BCP-47 tag, e.g. fr or pt-BR",
+                "no_language",
+                field="language",
+            )
         if (
             not isinstance(language, str)
             or len(language) > MAX_LANGUAGE
@@ -1035,17 +1107,27 @@ class Digester:
 
     # -- reading the store -----------------------------------------------------------------
 
-    def select(self, request: Request, exports: Exports | None = None) -> Selection:
-        """What was said in the window, as lines the model may read, per station."""
+    def select(
+        self, request: Request, exports: Exports | None = None, gate: Exports | None = None
+    ) -> Selection:
+        """What was said in the window, as lines the model may read, per station. ``gate``:
+        what may go to the model (it runs online), the rest counted in ``kept_here``."""
         span = {"since": request.since, "until": request.until, "exports": exports}
         said = self.store.count(station_ids=list(request.stations), **span)
         out = Selection(said, {}, {})
+        sent = {**span, "exports": narrower(exports, gate)}
         for sid in request.stations:
             if not said.get(sid):
                 continue
+            if gate is not None and sid not in gate.stations:
+                out.kept_here[sid] = said[sid]
+                continue
             seen: set[str] = set()
             lines = []
-            for u in self.store.window(station_ids=[sid], limit=FETCH_PER_STATION, **span):
+            for u in self.store.window(station_ids=[sid], limit=FETCH_PER_STATION, **sent):
+                if is_weak(u.get("flags")):  # heard through hiss: its words may be guesses
+                    out.weak += 1
+                    continue
                 text = reading(u, request.language)
                 key = " ".join(text.lower().split())
                 if _song(u) or _filler(text) or key in seen:
@@ -1090,7 +1172,7 @@ class Digester:
             if said.get(sid) or sid not in stations:
                 continue
             policy = policy_of(stations[sid])
-            if policy is not None and policy.text_days == 0:
+            if policy is not None and words_days(class_of(stations[sid])) == 0:
                 out[sid] = "its kind of radio keeps no text"
             elif running is not None and sid not in running:
                 out[sid] = "isn't running"
@@ -1113,7 +1195,10 @@ class Digester:
             if not wanted & set(a["stations"]):
                 continue
             if exports is not None:  # radio that stays here: no words, and not even its name
-                a = {**exports.alert(a), "stations": [s for s in a["stations"] if s in wanted]}
+                shown = exports.alert(a)
+                if shown is None:  # nor the alert, until its kind may leave
+                    continue
+                a = {**shown, "stations": [s for s in a["stations"] if s in wanted]}
             out.append({**a, "announced_at": at})
         return sorted(out, key=lambda a: a["announced_at"])
 
@@ -1126,6 +1211,7 @@ class Digester:
         *,
         timeout: float | None = None,
         stop: threading.Event | None = None,
+        scheduled: bool = False,
     ) -> Digest:
         """The digest, once the model has made it. While ``MAX_RUNNING`` others are being made
         it waits in line for its turn, and its calls wait for the model behind live
@@ -1135,7 +1221,7 @@ class Digester:
         ``RequestError`` (a digest with the same id is being made). With nothing said in the
         window it answers without the model. ``stop`` (the app closing) cancels it: ``Busy``
         again, and what is still queued is skipped. The digest made is kept by its id
-        (``kept``)."""
+        (``kept``), and in the store as asked for or ``scheduled`` (``keep``)."""
         here = exports is None
         asked = self._timer()
         deadline = asked + (self.timeout_s if timeout is None else timeout)
@@ -1165,7 +1251,31 @@ class Digester:
                     while len(self._kept) > KEPT:
                         self._kept.popitem(last=False)
         assert made is not None  # else it raised
+        self.keep(made, scheduled=scheduled)
         return made
+
+    def keep(self, digest: Digest, *, scheduled: bool = False) -> None:
+        """Keep a digest made in the store, for the list of past ones (``Store.add_digest``),
+        with every station whose name or words it carries and the classes those words were
+        heard under: the lines it read, and its alerts that carry words. They decide, as for
+        those lines, who may read it and how long it is kept. A digest that can't be kept (a
+        full disk, the store closing) is still answered."""
+        named = list(digest.request.stations)
+        classes = {u.get("privacy") for u in digest.rows.values()}
+        for a in digest.alerts:
+            named += a.get("stations") or []
+            if any(a.get(k) for k in ("quote", "terms", "reason", "summaries")):
+                classes.update(a.get("privacy") or ())
+        try:
+            self.store.add_digest(
+                digest.payload(),
+                made_at=self._clock(),
+                scheduled=scheduled,
+                heard_on=named,
+                privacy=[c for c in classes if c],
+            )
+        except sqlite3.Error:
+            log.exception("keeping a digest in the store failed")
 
     def _run(
         self,
@@ -1177,7 +1287,8 @@ class Digester:
         t0 = time.perf_counter()
         cancel = live.cancel
         names = {sid: s.name for sid, s in self.stations(exports).items()}
-        selection = self.select(request, exports)
+        gate = self._gate() if self._gate else None
+        selection = self.select(request, exports, exports_of(gate))
         digest = Digest(
             request,
             names,
@@ -1186,7 +1297,11 @@ class Digester:
             self.alerts(request, exports),
             selection.rows,
         )
+        digest.weak = selection.weak
         digest.unread = self.unread(request, selection.said)
+        for sid in selection.kept_here:
+            digest.unread[sid] = "its kind of radio isn't sent online"
+        digest.kept_here = sum(selection.kept_here.values())
         digest.gaps = self.gaps(request, exports)
         if self._music is not None and not sum(selection.said.values()):
             played = self._music()
@@ -1218,6 +1333,7 @@ class Digester:
             timer=self._timer,
             deadline=live.deadline,
             put_off_s=put_off,
+            gate=gate,
         )
         live.job = job
         job = self._wait(live, job, stop)
@@ -1226,14 +1342,12 @@ class Digester:
         if job.error is not None:
             if isinstance(job.error, Unavailable | Busy):
                 raise job.error
-            # The exception's text may name folders of this machine's user: only a digest
-            # asked for here is told it; another machine is pointed at the log.
-            why = (
-                f": {job.error}"
-                if exports is None
-                else "; the log on the Wavescribe machine says why"
-            )
-            raise Failed(f"the digest couldn't be made{why}") from job.error
+            if isinstance(job.error, CantAnswer):  # no model could take it: as one not loaded
+                elsewhere = "no model could make it; the Wavescribe machine's page says why"
+                why = str(job.error) if exports is None or job.error.anywhere else elsewhere
+                raise NoModel(not_made(why)) from job.error
+            # What went wrong is in the log ("digest failed"), never here: it may name folders.
+            raise Failed(FAILED) from job.error
         digest.read = sum(len(p) for p in prompts)
         digest.calls = job.calls
         digest.points = job.points
@@ -1246,6 +1360,8 @@ class Digester:
                 "transcript."
             )
         digest.model = job.model
+        digest.where = job.where
+        digest.place = job.place
         digest.timings = {
             "model_ms": round(job.model_s * 1000),
             "total_ms": round((time.perf_counter() - t0) * 1000),
@@ -1292,8 +1408,10 @@ class _Job:
         timer: Callable[[], float] = time.monotonic,
         deadline: float = float("inf"),
         put_off_s: float = PUT_OFF_S,
+        gate: Any = None,
     ) -> None:
         self._submit = submit
+        self.gate = gate  # what its prompts were made under (outside/gate.py)
         self._ahead = ahead or (lambda: False)
         self._timer = timer
         self.deadline = deadline
@@ -1324,6 +1442,8 @@ class _Job:
         self.nones = 0  # replies that said nothing of substance was said
         self.uncited = 0
         self.model: str | None = None
+        self.where = "built_in"
+        self.place = "built_in"
         self.calls = 0
         self.model_s = 0.0
         self._told: dict[str, Any] = {}  # what the call being made says of itself in the log
@@ -1354,7 +1474,8 @@ class _Job:
             left = max(self.put_off_s - self.waited_s, BETWEEN_S) - (now - self._queued_at)
             left = max(0.0, left)
             self.due_at = now + left
-            call = Call(lambda llm: self._step(llm, n), left, (self.request.id,))
+            call = Call(lambda llm: self._step(llm, n), left, (self.request.id,),
+                        lambda why: self._no_model(n, why))  # fmt: skip
             self.call = call
             self._unqueued = False
             queued = self._submit(call, lambda: self._given_up(n))
@@ -1366,6 +1487,11 @@ class _Job:
         digest's call: it is queued again (``requeue``)."""
         if n == self._n:
             self._unqueued = True
+
+    def _no_model(self, n: int, why: str) -> None:
+        """The model couldn't be loaded for this call: the digest ends now, saying why."""
+        if n == self._n:
+            self._fail(NoModel(not_made(why)))
 
     def _fail(self, error: Exception) -> None:
         self.error = error
@@ -1386,7 +1512,10 @@ class _Job:
             return
         if not hasattr(llm, "complete"):
             self._fail(
-                Unavailable(f"a digest needs an LLM; this run translates with {llm.model_id}")
+                Unavailable(
+                    f"summaries need a language model that answers; this run translates "
+                    f"with {llm.model_id}, which only translates"
+                )
             )
             return
         self.running = True
@@ -1427,7 +1556,9 @@ class _Job:
     def _call(self, llm: Llm) -> bool:
         """One call to the model; True when it was the last. It logs one line of what came of
         it (``digest_call``), with no word of what was said."""
+        llm = under(llm, self.gate)  # an outside model checks at each call that it still holds
         self.model = llm.model_id
+        self.where = getattr(llm, "where", "built_in")
         self._told = {}
         t0 = time.perf_counter()
         try:
@@ -1435,6 +1566,9 @@ class _Job:
         finally:
             taken = time.perf_counter() - t0
             self.model_s += taken
+            # Where it was answered (an outside model's failure may fall back to this Mac's).
+            self.where = getattr(llm, "where", "built_in")
+            self.place = getattr(llm, "place", "built_in")
         self.calls += 1  # not for a call that gave way: it is made again
         event(
             log,
@@ -2180,9 +2314,13 @@ def _lines(n: int) -> str:
     return f"{n} line" if n == 1 else f"{n:,} lines"
 
 
-def _names(ids: Iterable[str], names: Mapping[str, str]) -> str:
+def _names(ids: Iterable[str], names: Mapping[str, str], english: bool = True) -> str:
+    """Station names as a list: "A, B and C" in English, "A, B, C" in a reader's language the
+    program has no word for "and" in."""
     shown = [names.get(sid, sid) for sid in ids]
-    return ", ".join(shown[:-1]) + f" and {shown[-1]}" if len(shown) > 1 else "".join(shown)
+    if len(shown) > 1 and english:
+        return ", ".join(shown[:-1]) + f" and {shown[-1]}"
+    return ", ".join(shown)
 
 
 def _clock_span(request: Request) -> str:

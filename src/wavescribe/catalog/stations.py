@@ -47,7 +47,7 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.httpclient import trust_store
 from wavescribe.languages import language_name, primary_subtag, same_language
 from wavescribe.log import event
-from wavescribe.sources.stream import WEB_PROTOCOLS, ffmpeg_error
+from wavescribe.sources.stream import ffmpeg_error, web_options
 
 log = logging.getLogger(__name__)
 
@@ -852,8 +852,7 @@ def probe_stream(url: str, *, timeout: float = 12, ffprobe: str = "ffprobe") -> 
     """
     cmd = [ffprobe, "-v", "error", "-hide_banner"]
     if _is_web(url):
-        cmd += ["-rw_timeout", str(int(timeout * 1_000_000))]
-        cmd += ["-protocol_whitelist", WEB_PROTOCOLS]
+        cmd += web_options(timeout)
     cmd += ["-show_streams", "-show_format", "-of", "json", url]
     started = time.monotonic()
     try:
@@ -919,8 +918,7 @@ def sample_audio(
     """
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
     if _is_web(url):
-        cmd += ["-rw_timeout", str(int(timeout * 1_000_000))]
-        cmd += ["-protocol_whitelist", WEB_PROTOCOLS]
+        cmd += web_options(timeout)
     cmd += ["-i", url, "-t", f"{seconds:g}", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE)]
     cmd += ["-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"]
     try:

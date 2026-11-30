@@ -1,0 +1,755 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``/api/v1``: tokens and their scopes, the refusals every route shares, the limits, the audit
+line, the stations, the parity with the page's routes and the route table's own examples."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import logging
+import stat
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.test_app import Running, make_app, wait_for
+from wavescribe.app import UNCONFIRMED
+from wavescribe.web.v1 import ROUTES, parity
+from wavescribe.web.v1.schema import validate, walk
+from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter
+
+ELSEWHERE = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
+
+
+@pytest.fixture
+def node(tmp_path: Path):
+    r = Running(make_app(tmp_path))
+    yield r
+    r.close()
+
+
+@pytest.fixture
+def heard(tmp_path: Path):
+    """Both stations run, and each has said a line that sets off the water alert."""
+    r = Running(make_app(tmp_path, start=["a", "b"]))
+    wait_for(lambda: r.app.store.recent("a") and r.app.store.recent("b"))
+    wait_for(lambda: len(r.app.store.alerts()) >= 1)
+    yield r
+    r.close()
+
+
+def call(node: Running, method: str, path: str, token: str | None = None, body=None,
+         headers: dict[str, str] | None = None, raw: bytes | None = None):  # fmt: skip
+    """A request to /api/v1 without the page's header: (status, JSON, headers)."""
+    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
+    h = dict(headers or {})
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    conn.request(method, f"/api/v1{path}", data, h)
+    resp = conn.getresponse()
+    out = resp.read()
+    return resp.status, json.loads(out) if out else None, dict(resp.getheaders())
+
+
+def token(node: Running, *scopes: str, **flags: bool) -> str:
+    return node.app.create_token("test", list(scopes), **flags)["token"]
+
+
+# -- tokens -----------------------------------------------------------------------------------
+
+
+def test_each_scope_grants_what_docs_say(node: Running) -> None:
+    app = node.app
+    read, control, admin, push = (token(node, s) for s in ("read", "control", "admin", "push"))
+    assert [app.check_token(read, s) for s in ("read", "control", "admin", "push")] == [
+        True, False, False, False]  # fmt: skip
+    assert [app.check_token(control, s) for s in ("read", "control", "admin")] == [
+        True,
+        True,
+        False,
+    ]
+    assert [app.check_token(admin, s) for s in ("read", "control", "admin")] == [True, True, True]
+    assert not app.check_token(admin, "push") and app.check_token(push, "push")
+    assert not app.check_token(push, "read")
+
+
+def test_a_control_token_works_on_this_machine_only_unless_made_for_elsewhere(
+    node: Running,
+) -> None:
+    kept, remote, read = token(node, "control"), token(node, "control", remote=True), token(node)
+    assert call(node, "GET", "/stations", kept)[0] == 200
+    status, data, _ = call(node, "GET", "/stations", kept, headers=ELSEWHERE)
+    assert status == 403 and data["code"] == "remote_off"
+    assert "token make --scope control --remote`" in data["error"]  # what to do instead
+    assert call(node, "GET", "/stations", remote, headers=ELSEWHERE)[0] == 200
+    assert call(node, "GET", "/stations", read, headers=ELSEWHERE)[0] == 200
+    # Nor does the feed take it from elsewhere, and making it doesn't close the feed to the LAN.
+    assert node.app.token_id(kept, "read", here=False) is None
+    assert node.app.token_id(remote, "read", here=False) is not None
+
+
+def test_a_token_kept_to_this_machine_doesnt_make_the_feed_ask_for_tokens(node: Running) -> None:
+    token(node, "admin")
+    assert not node.app.tokens_required()
+    token(node, "admin", remote=True)
+    assert node.app.tokens_required()
+
+
+def test_flags_are_kept_only_where_they_mean_something(node: Running) -> None:
+    made = node.app.create_token("x", ["read"], all_kept=True, remote=True)
+    assert made["all_kept"] is True and "remote" not in made  # a read token reaches anyway
+
+
+def test_the_token_file_is_the_users_alone(tmp_path: Path) -> None:
+    from wavescribe.token_cli import write_token_file
+
+    f = tmp_path / "agent.token"
+    f.write_text("old")
+    f.chmod(0o644)
+    write_token_file(f, "wst_new")
+    assert f.read_text() == "wst_new\n" and stat.S_IMODE(f.stat().st_mode) == 0o600
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError):
+        write_token_file(link, "wst_x")
+    assert not (tmp_path / "elsewhere").exists()
+
+
+# -- what every route shares ------------------------------------------------------------------
+
+
+def test_without_a_token_or_with_a_wrong_one_the_answer_says_how(node: Running) -> None:
+    status, data, headers = call(node, "GET", "/stations")
+    assert status == 401 and data["code"] == "token_required"
+    assert headers["WWW-Authenticate"] == "Bearer"
+    status, data, _ = call(node, "GET", "/stations", "wst_nope")
+    assert data["code"] == "bad_token" and "token make`" in data["error"]
+    read = token(node)
+    # Never in the URL: logs keep it.
+    assert call(node, "GET", f"/stations?token={read}")[0] in (400, 401)
+
+
+def test_a_route_needing_more_than_the_token_has_says_which_scope(node: Running) -> None:
+    status, data, _ = call(node, "POST", "/stations/a/stop", token(node, "read"))
+    assert status == 403 and data == {**data, "code": "scope", "needs": "control"}
+    assert "token make --scope control`" in data["error"]  # the one to make instead
+    status, data, _ = call(node, "POST", "/stations/a/stop", token(node), headers=ELSEWHERE)
+    assert "token make --scope control --remote`" in data["error"]  # from elsewhere, one for it
+    assert call(node, "GET", "/health", token(node, "read"))[0] == 403
+
+
+def test_unknown_routes_methods_parameters_and_bad_bodies(node: Running) -> None:
+    control = token(node, "control")
+    assert call(node, "GET", "/nothing", control)[1]["code"] == "no_route"
+    status, data, headers = call(node, "DELETE", "/status", control)
+    assert status == 405 and headers["Allow"] == "GET"
+    status, data, _ = call(node, "GET", "/stations?colour=red", control)
+    assert status == 400 and data["code"] == "bad_request" and "colour" in data["error"]
+    status, data, _ = call(node, "POST", "/stations/a/start", control, raw=b"{not json")
+    assert status == 400 and data["code"] == "bad_json"
+    status, data, _ = call(node, "POST", "/stations/a/start", control, body={"listen_only": "yes"})
+    assert status == 400 and data["fields"] == ["body.listen_only must be boolean"]
+    status, data, _ = call(node, "POST", "/stations/a/start", control,
+                           raw=b"[" + b" " * MAX_BODY + b"]")  # fmt: skip
+    assert status == 413 and data["code"] == "too_large"
+
+
+def test_a_token_that_asks_too_fast_is_told_when_to_try_again(node: Running) -> None:
+    read = token(node)
+    tid = node.app.token_entry(read)["id"]
+    limiter = Limiter()
+    node.server.api_limits = limiter
+    limiter._buckets[(tid, "call")] = (0.0, time.monotonic())
+    status, data, headers = call(node, "GET", "/status", read)
+    assert status == 429 and data["code"] == "slow_down" and int(headers["Retry-After"]) >= 1
+    assert call(node, "GET", "/status", token(node))[0] == 200  # another token has its own
+
+
+def test_the_limiter_refills_at_its_rate() -> None:
+    lim = Limiter()
+    assert all(lim.take("t", burst=3, rate=1.0, now=0.0) == 0 for _ in range(3))
+    assert lim.take("t", burst=3, rate=1.0, now=0.0) == pytest.approx(1.0)
+    assert lim.take("t", burst=3, rate=1.0, now=1.0) == 0
+
+
+def audited(caplog: pytest.LogCaptureFixture, *needles: str) -> list[str]:
+    """The API's audit lines caught so far that hold every one of ``needles``. A line is
+    written once its answer is on its way (web/v1/table.py), so a test waits for the lines it
+    expects while they are still caught, never for any line."""
+    lines = (r.getMessage() for r in caplog.records if r.name == "wavescribe.api.audit")
+    return [m for m in lines if all(n in m for n in needles)]
+
+
+def test_the_audit_line_names_the_route_and_token_never_what_was_sent(
+    node: Running, caplog: pytest.LogCaptureFixture
+) -> None:
+    control = token(node, "control")
+    tid = node.app.token_entry(control)["id"]
+    started, listed = "POST /api/v1/stations/{id}/start ", "GET /api/v1/stations "
+    with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
+        call(node, "POST", "/stations/a/start", control, body={"listen_only": "secret words"})
+        call(node, "GET", "/stations?colour=hidden", control, headers=ELSEWHERE)
+        wait_for(lambda: audited(caplog, started) and audited(caplog, listed))
+    [start], [read] = audited(caplog, started), audited(caplog, listed)
+    assert "400" in start and tid in start and "control" in start and "loopback" in start
+    assert "other" in read
+    assert not any(w in " ".join(audited(caplog)) for w in ("secret", "hidden", "colour", "/a/"))
+
+
+# -- stations ---------------------------------------------------------------------------------
+
+
+def test_stations_start_stop_and_delete(node: Running) -> None:
+    control = token(node, "control")
+    status, data, _ = call(node, "GET", "/stations", control)
+    assert status == 200 and {s["id"] for s in data["stations"]} == {"a", "b"}
+    assert call(node, "GET", "/stations/a", control)[1]["stream"] == "http://example.test/a"
+    gone = call(node, "GET", "/stations/zz", control)[1]
+    assert gone["code"] == "not_found" and "GET /api/v1/stations lists them" in gone["error"]
+    assert call(node, "POST", "/stations/a/stop", control)[1] == {"ok": True}
+    assert not call(node, "GET", "/stations/a", control)[1]["running"]
+    assert call(node, "POST", "/stations/a/start", control)[1]["ok"]
+    talk = {"name": "Talk", "stream": "http://example.test/t", "language": "fr"}
+    added = call(node, "POST", "/stations", control, body=talk)
+    assert added[0] == 200 and added[1]["id"] == "talk"
+    assert call(node, "DELETE", "/stations/talk", control)[1] == {"ok": True}
+    status, data, _ = call(node, "DELETE", "/stations/a", control)  # from stations.toml
+    assert status == 409 and "stations.toml" in data["error"]
+
+
+def test_a_read_token_doesnt_get_where_a_stations_audio_comes_from(node: Running) -> None:
+    [row] = [
+        s for s in call(node, "GET", "/stations", token(node))[1]["stations"] if s["id"] == "a"
+    ]
+    assert "stream" not in row and row["name"] == "Rádio A"
+
+
+def test_confirming_a_kind_of_radio_is_an_admin_tokens_own_call(node: Running) -> None:
+    control, admin = token(node, "control"), token(node, "admin")
+    status, data, _ = call(node, "POST", "/stations/a/confirm", control, body={})
+    assert status == 403 and data["needs"] == "admin"
+    status, data, _ = call(node, "POST", "/stations/a/confirm", admin, body={})
+    assert status in (200, 409) and data.get("code") != "scope"
+    # acknowledge in a station's change is no field of it: it confirms nothing.
+    status, data, _ = call(node, "POST", "/stations/a", control, body={"acknowledge": True})
+    assert status == 200 and data.get("acknowledge") is not True, data
+
+
+def test_opening_a_stream_whose_certificate_cant_be_checked_needs_an_admin_token(
+    node: Running,
+) -> None:
+    control, admin = token(node, "control"), token(node, "admin")
+    allow = {"accept_invalid_certificate": True}
+    talk = {"name": "Talk", "stream": "https://example.test/t", "language": "fr", **allow}
+    for path, body in (("/stations", talk), ("/stations/a", allow)):
+        status, data, _ = call(node, "POST", path, control, body=body)
+        assert status == 403 and data["needs"] == "admin"
+    assert call(node, "POST", "/stations/a", admin, body=allow)[0] == 200
+    taken_back = call(node, "POST", "/stations/a", control,
+                      body={"accept_invalid_certificate": False})  # fmt: skip
+    assert taken_back[0] == 200
+
+
+def test_an_unconfirmed_station_refuses_to_start_and_names_the_route_that_confirms(
+    node: Running,
+) -> None:
+    node.app.unavailable["b"] = UNCONFIRMED
+    status, data, _ = call(node, "POST", "/stations/b/start", token(node, "control"))
+    assert status == 409 and data["code"] == "unconfirmed"
+    assert data["confirm"] == "POST /api/v1/stations/b/confirm"
+
+
+def test_pause_and_resume(node: Running) -> None:
+    control = token(node, "control")
+    status, data, _ = call(node, "POST", "/pause", control)
+    assert status == 200 and data["paused"] is True
+    assert call(node, "GET", "/status", control)[1]["state"] == "paused"
+    assert call(node, "POST", "/resume", control)[1]["paused"] is False
+
+
+# -- the table --------------------------------------------------------------------------------
+
+
+def test_every_page_route_has_a_v1_route_or_a_stated_reason() -> None:
+    assert parity.problems() == []
+    assert all(
+        kind in (parity.PAGE, parity.MISSING) and why for kind, why in parity.EXEMPT.values()
+    )
+
+
+def test_every_route_is_declared_whole_and_its_example_fits() -> None:
+    for r in ROUTES:
+        assert r.scope in (*SCOPES, None), r.key
+        assert r.summary and r.example is not None, r.key
+        for schema in (
+            r.response,
+            r.body or {},
+            *(p.schema for p in r.params),
+            *r.path_params.values(),
+        ):
+            for sub in walk(schema):
+                validate(None, {k: v for k, v in sub.items() if k not in ("type", "enum",
+                                                                           "const")})  # fmt: skip
+        assert validate(r.example, r.response) == [], r.key
+
+
+GIVEN = {"q": "%C3%A1gua", "want": "read", "languages": "auto"}  # a needed parameter, given
+IDS = {"/models/{id}/remove": "m"}  # the id a route's path is given here (else a station's)
+ONLINE = {"GET /catalog/models"}  # reach the network: not run here
+NEEDS_ONE = {"GET /hear/{id}", "GET /digests/{id}"}  # needs something started first; its own test
+
+
+def test_the_answers_fit_their_schemas(heard: Running) -> None:
+    for r in ROUTES:
+        if r.method != "GET" or r.scope is None or r.stream or r.key in ONLINE | NEEDS_ONE:
+            continue
+        if r.tag in ("receivers", "radio"):
+            continue  # the radio's: tests/test_api_v1_radio.py, on a home with receivers
+        admin = token(heard, "admin")  # one each: more routes than a token's burst allows
+        path = r.path.replace("{id}", IDS.get(r.path, "a"))
+        needed = "&".join(f"{p.name}={GIVEN[p.name]}" for p in r.params if p.required)
+        status, data, _ = call(heard, "GET", f"{path}?{needed}" if needed else path, admin)
+        assert status == 200, (r.key, data)
+        assert validate(data, r.response) == [], (r.key, validate(data, r.response))
+
+
+def test_the_committed_api_description_is_the_one_the_table_makes() -> None:
+    from wavescribe.web.v1 import openapi
+
+    committed = Path(__file__).parent.parent / "docs" / "openapi.json"
+    assert committed.read_text() == openapi.text(), (
+        "docs/openapi.json is out of date: uv run python -m wavescribe.web.v1 > docs/openapi.json"
+    )
+
+
+def test_the_api_description_is_served_without_a_token(node: Running) -> None:
+    from wavescribe.web.v1 import openapi
+
+    status, data, _ = call(node, "GET", "/openapi.json")
+    assert status == 200 and data == json.loads(json.dumps(openapi.document()))
+    ops = [op for path in data["paths"].values() for op in path.values()]
+    assert len({op["operationId"] for op in ops}) == len(ops) == len(ROUTES)
+    assert all(op["x-scope"] in (*SCOPES, None) for op in ops)
+
+
+# -- what was heard ---------------------------------------------------------------------------
+
+
+def only_b(node: Running, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if station a's radio stayed on this machine (What's kept)."""
+    from wavescribe.radio.bandplan import Exports
+
+    leaving = Exports(stations=frozenset({"b"}), classes=frozenset({"broadcast"}))
+    monkeypatch.setattr(node.app.hub, "exports", lambda: leaving)
+
+
+def test_the_lines_and_alerts_are_marked_untrusted_and_page_on(heard: Running) -> None:
+    read = token(heard)
+    status, data, _ = call(heard, "GET", "/utterances?limit=1", read)
+    assert status == 200 and data["untrusted"] is True and len(data["utterances"]) == 1
+    first = data["utterances"][0]
+    assert first["text"] == "Corte de água amanhã"
+    rest = call(heard, "GET", f"/utterances?since_id={first['id']}", read)[1]["utterances"]
+    assert rest and all(u["id"] > first["id"] for u in rest)
+    found = call(heard, "GET", "/search?q=%C3%A1gua", read)[1]
+    assert found["untrusted"] and "\x02" in found["results"][0]["snippet"]
+    alerts = call(heard, "GET", "/alerts", read)[1]
+    assert alerts["untrusted"] and alerts["alerts"][0]["rule"] == "water"
+    assert call(heard, "GET", "/search", read)[1]["fields"] == ["q is required"]
+
+
+def test_a_token_reads_what_may_leave_unless_it_reads_all_kept_here(
+    heard: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_b(heard, monkeypatch)
+
+    def stations_heard(tok: str, headers=None) -> set[str]:
+        data = call(heard, "GET", "/utterances", tok, headers=headers)[1]
+        return {u["station"]["id"] for u in data["utterances"]}
+
+    assert stations_heard(token(heard)) == {"b"}
+    assert stations_heard(token(heard, "admin")) == {"b"}  # a scope reads no more
+    everything = token(heard, all_kept=True)
+    assert stations_heard(everything) == {"a", "b"}
+    assert stations_heard(everything, ELSEWHERE) == {"b"}  # never from elsewhere
+    assert {s["id"] for s in call(heard, "GET", "/stations", token(heard))[1]["stations"]} == {"b"}
+    assert call(heard, "GET", "/status", token(heard))[1]["stations"] == 1
+    found = call(heard, "GET", "/search?q=%C3%A1gua", token(heard))[1]["results"]
+    assert {r["utterance"]["station"]["id"] for r in found} == {"b"}
+
+
+class Asker:
+    """Answers at once, as the model would: the plan, the lines, the answer in pieces."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, object]] = []
+
+    def ask(self, question, history, emit, *, exports=None, stop=None) -> bool:
+        self.asked.append((question, exports))
+        emit("plan", {"terms": ["água"]})
+        emit("sources", {"sources": [{"n": 1, "text": "Corte de água amanhã"}]})
+        emit("text", {"text": "Water is cut "})
+        emit("text", {"text": "tomorrow [1]."})
+        emit("done", {"model": "m", "total_ms": 5})
+        return True
+
+
+def test_asking_answers_whole_with_its_sources_and_a_limit(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = token(node)
+    status, data, _ = call(node, "POST", "/ask", read, body={"question": "water?"})
+    assert status == 409 and data["code"] == "no_llm"  # this run translates without an LLM
+    hub = node.app.hub
+    monkeypatch.setattr(hub, "ask_unavailable", lambda: None)
+    monkeypatch.setattr(hub, "asker", Asker())
+    status, data, _ = call(node, "POST", "/ask", read, body={"question": "water?", "about": "said"})
+    assert status == 200 and data["answer"] == "Water is cut tomorrow [1]."
+    assert data["sources"][0]["n"] == 1 and data["untrusted"] is True
+    assert call(node, "POST", "/ask", read, body={"question": "x", "about": "guides"})[0] == 400
+    assert all(call(node, "POST", "/ask", read, body={"question": q})[0] == 200 for q in "ab")
+    status, data, headers = call(node, "POST", "/ask", read, body={"question": "c"})
+    assert status == 429 and data["code"] == "slow_down" and "Retry-After" in headers
+    status, data, _ = call(node, "POST", "/ask", token(node), body={"question": "c"},
+                           headers=ELSEWHERE)  # fmt: skip
+    assert status == 403 and data["code"] == "remote_ask_off"
+
+
+def test_events_come_as_ndjson_or_sse_and_a_token_holds_a_few_streams(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe.web import feed
+    from wavescribe.web.v1.heard import STREAMS_PER_TOKEN
+
+    monkeypatch.setattr(feed, "KEEPALIVE_S", 0.2)  # a stream finds its reader gone sooner
+
+    read = token(node)
+    for path, accept, first in (
+        ("/events?events=status&format=ndjson", None, b"\n"),
+        ("/events?events=status", None, b"retry: 3000\n"),
+        ("/events?events=status", "application/x-ndjson", b"\n"),
+    ):
+        conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
+        h = {"Authorization": f"Bearer {read}", **({"Accept": accept} if accept else {})}
+        conn.request("GET", f"/api/v1{path}", headers=h)
+        resp = conn.getresponse()
+        assert resp.status == 200 and resp.readline() == first
+        line = resp.readline()
+        while not line.strip() or line.startswith(b"retry"):
+            line = resp.readline()
+        if first == b"\n":
+            event = json.loads(line)
+            assert event["event"] == "status" and event["type"] == "status"
+        else:
+            assert line == b"event: status\n"
+        resp.close()  # the response holds the socket open as long as it lives
+        conn.close()
+    tid = node.app.token_entry(read)["id"]
+    limiter = node.server.api_limits
+    wait_for(lambda: tid not in limiter._streams)  # each closed stream let go
+    for _ in range(STREAMS_PER_TOKEN):
+        assert limiter.open_stream(tid, STREAMS_PER_TOKEN)
+    status, data, _ = call(node, "GET", "/events", read)
+    assert status == 429 and data["code"] == "slow_down"
+
+
+# -- settings, models and tokens ---------------------------------------------------------------
+
+
+def test_settings_are_read_with_read_and_changed_only_with_admin(node: Running) -> None:
+    read, control, admin = token(node), token(node, "control"), token(node, "admin")
+    assert call(node, "GET", "/rules", read)[0] == 200
+    status, data, _ = call(node, "POST", "/node", control, {"name": "shed"})
+    assert (status, data["code"], data["needs"]) == (403, "scope", "admin")
+    status, data, _ = call(node, "POST", "/node", admin, {"name": "shed"})
+    assert status == 200 and node.app.node()["name"] == "shed"
+    status, data, _ = call(node, "POST", "/home-language", admin, {"translate_to": ["fr", "sw"]})
+    assert status == 200 and data["translate_to"] == ["fr", "sw"]
+    status, data, _ = call(node, "POST", "/home-language", admin, {"translate_to": ["?"]})
+    assert status == 409 and data["code"] == "bad_language"
+    # What can hold another service's secret is admin's to read.
+    assert call(node, "GET", "/outputs", control)[1]["needs"] == "admin"
+    assert call(node, "GET", "/outputs", admin)[0] == 200
+
+
+def test_a_licence_is_accepted_only_by_its_own_call_and_named_in_the_audit_line(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import dataclasses
+
+    from tests.test_app import registry
+    from tests.test_pipeline import ENTRY
+    from wavescribe.registry import Licenses, ModelRegistry
+
+    def models(root: Path) -> ModelRegistry:
+        registry(root)  # model m, downloaded
+        gated = dataclasses.replace(ENTRY, id="g", license="Example-Terms", tier="opt-in")
+        return ModelRegistry(
+            [ENTRY, gated],
+            {"vad": ["m"], "asr": ["m"], "translate": ["m"]},
+            models_dir=root / "models",
+            licenses=Licenses(root / "lic.json"),
+        )
+
+    r = Running(make_app(tmp_path, models=models))
+    try:
+        admin = token(r, "admin")
+        status, data, _ = call(r, "POST", "/models/g/fetch", admin)
+        assert (status, data["code"], data["license"]) == (409, "licence", "Example-Terms")
+        assert data["accept"] == "POST /api/v1/models/g/accept"
+        assert not r.app.registry.licenses.accepted(r.app.registry.get("g"))
+        accepted = "POST /api/v1/models/{id}/accept 200"
+        with caplog.at_level(logging.INFO, "wavescribe.api.audit"):
+            status, _, _ = call(r, "POST", "/models/g/accept", admin, {"license": "Example-Terms"})
+            wait_for(lambda: audited(caplog, accepted))  # written as the answer goes
+        assert status == 200 and r.app.registry.licenses.accepted(r.app.registry.get("g"))
+        assert "POST /api/v1/models/{id}/accept 200" in caplog.text
+        assert "act=accept_licence" in caplog.text and "Example-Terms" not in caplog.text
+        assert call(r, "POST", "/models/..%2Fx/fetch", admin)[1]["code"] == "not_found"
+    finally:
+        r.close()
+
+
+def test_a_token_makes_and_revokes_tokens_only_within_what_it_may_do_itself(
+    node: Running,
+) -> None:
+    control, admin = token(node, "control"), token(node, "admin")
+    assert call(node, "POST", "/tokens", control, {})[1]["needs"] == "admin"
+    status, made, _ = call(node, "POST", "/tokens", admin, {"label": "reader"})
+    assert status == 201 and made["scopes"] == ["read"]  # read unless asked for more
+    assert call(node, "GET", "/status", made["token"])[0] == 200
+    assert call(node, "POST", "/tokens", admin, {"scopes": ["push"]})[0] == 201
+    status, data, _ = call(node, "POST", "/tokens", admin, {"scopes": ["admin"]})
+    assert (status, data["code"]) == (400, "bad_request")  # full trust is the person's to give
+    other_admin = node.app.create_token("person's", ["admin"])["id"]
+    status, data, _ = call(node, "DELETE", f"/tokens/{other_admin}", admin)
+    assert (status, data["code"]) == (403, "scope") and "wavescribe token revoke" in data["error"]
+    for more in ({"remote": True, "scopes": ["control"]}, {"all_kept": True}):
+        status, data, _ = call(node, "POST", "/tokens", admin, more)
+        assert (status, data["code"]) == (403, "scope")
+    full = token(node, "admin", remote=True, all_kept=True)
+    status, wide, _ = call(node, "POST", "/tokens", full, {"scopes": ["control"], "remote": True,
+                                                           "all_kept": True})  # fmt: skip
+    assert status == 201 and wide["remote"] and wide["all_kept"]
+    status, data, _ = call(node, "DELETE", f"/tokens/{wide['id']}", admin)
+    assert (status, data["code"]) == (403, "scope")  # wider than itself
+    listed = call(node, "GET", "/tokens", admin)[1]["tokens"]
+    assert all("hash" not in t and "token" not in t for t in listed)
+    assert call(node, "DELETE", f"/tokens/{made['id']}", admin)[0] == 200
+    assert call(node, "GET", "/status", made["token"])[1]["code"] == "bad_token"
+    assert call(node, "DELETE", "/tokens/00000000", admin)[0] == 404
+
+
+def test_finding_stations_reaches_the_network_only_with_control(node: Running) -> None:
+    read, control = token(node), token(node, "control")
+    status, data, _ = call(node, "GET", "/catalog/stations?online=true", read)
+    assert (status, data["needs"]) == (403, "control")
+    status, data, _ = call(node, "POST", "/playlist", read, {"text": "x"})
+    assert (status, data["needs"]) == (403, "control")
+    playlist = "#EXTM3U\n#EXTINF:-1,Talk\nhttps://example.org/talk.mp3\n"
+    status, data, _ = call(node, "POST", "/playlist", control, {"text": playlist})
+    assert status == 200 and data["entries"][0]["url"] == "https://example.org/talk.mp3"
+    assert call(node, "GET", "/hear", read)[1] == {"trials": []}
+    assert call(node, "GET", "/hear/trial.00000000", read)[0] == 404
+    assert call(node, "GET", "/hear/nothing", read)[1]["code"] == "not_found"
+
+
+def test_digests_pass_the_questions_gate_and_reading_aloud_is_a_control_from_here(
+    node: Running,
+) -> None:
+    read, control = token(node), token(node, "control", remote=True)
+    status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60})
+    assert status == 409 and data["code"] in ("no_llm", "not_set_up", "no_store")
+    assert call(node, "GET", "/digests", read)[1] == {"digests": [], "untrusted": True}
+    assert call(node, "GET", "/digests/7", read)[1]["code"] == "not_found"
+    assert call(node, "POST", "/digest/abcdefgh/cancel", read)[1]["code"] == "not_found"
+    status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60, "speak": True})
+    assert (status, data["needs"]) == (403, "control")
+    status, data, _ = call(node, "POST", "/digest/speech/stop", control, headers=ELSEWHERE)
+    assert (status, data["code"]) == (403, "here_only")
+    assert call(node, "POST", "/digest/speech/stop", control)[1] == {"stopped": False}
+    status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60}, headers=ELSEWHERE)
+    assert (status, data["code"]) == (403, "remote_ask_off")
+
+
+# -- RDS --------------------------------------------------------------------------------------
+
+
+def test_rds_now_and_as_it_changed_marked_untrusted_and_as_the_token_may_read(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe.web.v1.rds import RDS, RDS_EXAMPLE
+
+    assert validate(RDS_EXAMPLE, RDS) == []
+    real = node.app.hub.status
+    readings = {"a": {"rds": RDS_EXAMPLE}, "b": {"rds": {**RDS_EXAMPLE, "ps": "OTHER"}}}
+    monkeypatch.setattr(node.app.hub, "status", lambda: {**real(), "stations": readings})
+    read = token(node)
+    data = call(node, "GET", "/rds", read)[1]
+    assert data["untrusted"] is True
+    names = {s["station"]: s["rds"]["ps"] for s in data["stations"]}
+    assert names == {"a": "EXAMPLE", "b": "OTHER"}
+    one = call(node, "GET", "/stations/a/rds", read)[1]
+    assert one["rds"]["rt_plus"]["item.title"] == "Rain on the Roof" and one["untrusted"]
+    assert call(node, "GET", "/stations/nowhere/rds", read)[0] == 404
+
+    log = node.app.pipeline.rds_changes
+    log.observe("a", RDS_EXAMPLE)
+    log.observe("a", {**RDS_EXAMPLE, "rt": "Traffic: the ring road is closed", "rt_plus": {}})
+    log.observe("b", RDS_EXAMPLE)
+    out = call(node, "GET", "/rds/changes?stations=a", read)[1]
+    texts = [c["changed"].get("rt") for c in out["changes"]]
+    assert texts == [RDS_EXAMPLE["rt"], "Traffic: the ring road is closed"]
+    first = out["changes"][0]["id"]
+    later = call(node, "GET", f"/rds/changes?after={first}", read)[1]
+    assert [c["station"] for c in later["changes"]] == ["a", "b"] and later["latest"] == 3
+
+    only_b(node, monkeypatch)  # station a's radio stays on this machine
+    assert [s["station"] for s in call(node, "GET", "/rds", read)[1]["stations"]] == ["b"]
+    assert {c["station"] for c in call(node, "GET", "/rds/changes", read)[1]["changes"]} == {"b"}
+    assert call(node, "GET", "/stations/a/rds", read)[0] == 404
+
+
+def test_a_change_in_rds_comes_as_a_live_event(node: Running) -> None:
+    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
+    conn.request("GET", "/api/v1/events?events=rds&format=ndjson",
+                 headers={"Authorization": f"Bearer {token(node)}"})  # fmt: skip
+    resp = conn.getresponse()
+    assert resp.status == 200 and resp.readline() == b"\n"  # subscribed
+    node.app.hub.on_rds({"id": 7, "station": "a", "time": 1.0, "changed": {"ta": True}})
+    line = resp.readline()
+    while not line.strip():
+        line = resp.readline()
+    event = json.loads(line)
+    assert (event["event"], event["type"], event["station"], event["changed"]) == (
+        "rds", "rds", "a", {"ta": True})  # fmt: skip
+    assert event["untrusted"] is True
+    resp.close()
+    conn.close()
+
+
+# -- the terms of use -------------------------------------------------------------------------
+
+
+def test_until_the_terms_are_accepted_what_was_said_and_starts_wait_and_an_admin_accepts(
+    node: Running, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe import terms
+
+    monkeypatch.setattr(terms, "ENFORCED", True)  # as shipped, and nothing accepted yet
+    monkeypatch.delenv(terms.ENV, raising=False)
+    node.app.settings.update(lambda d: (d.get("setup") or {}).pop("terms", None))
+    read, control = token(node, "read"), token(node, "control")
+    admin = node.app.create_token("person", ["admin"])
+
+    status, data, _ = call(node, "GET", "/utterances", read)
+    assert (status, data["code"]) == (409, "terms")
+    assert data["read"] == "GET /api/v1/terms" and data["accept"] == "POST /api/v1/terms/accept"
+    assert "terms accept" in data["error"]  # what to do, in words
+    assert call(node, "GET", "/status", read)[0] == 200  # how it stands is open
+    status, data, _ = call(node, "POST", "/stations/a/start", control)
+    assert (status, data["code"]) == (409, "terms")  # from inside: the app's own gate
+    assert "terms" in next(r for r in ROUTES if r.name == "start_station").refusals
+
+    status, shown, _ = call(node, "GET", "/terms", read)
+    assert status == 200 and shown["accepted"] is False and shown["required"] is True
+    body = {"version": shown["version"], "sha256": shown["sha256"]}
+    assert call(node, "POST", "/terms/accept", control, body=body)[1]["code"] == "scope"
+    status, data, _ = call(node, "POST", "/terms/accept", admin["token"],
+                           body={**body, "sha256": "0" * 64})  # fmt: skip
+    assert (status, data["code"], data["sha256"]) == (409, "terms_changed", shown["sha256"])
+
+    with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
+        status, data, _ = call(node, "POST", "/terms/accept", admin["token"], body=body)
+        wait_for(lambda: any("act=terms" in r.getMessage() for r in caplog.records))
+    assert status == 200 and data["accepted"] is True and data["via"] == "api"
+    kept = node.app.settings.get("setup")["terms"]
+    assert (kept["via"], kept["token"]) == ("api", admin["id"])
+    assert call(node, "GET", "/utterances", read)[0] == 200
+
+
+def test_the_server_knows_the_prefix_without_importing_the_routes() -> None:
+    """The server checks a request's path against its own copy of the prefix, so a page of
+    internet stations never imports the routes (and the radio's numerics they bring in)."""
+    from wavescribe.web import server
+    from wavescribe.web.v1.table import PREFIX
+
+    assert server.API_V1 == PREFIX
+
+
+def test_stored_lines_are_translated_later_by_a_control_token_and_each_refusal_has_its_code(
+    node: Running,
+) -> None:
+    read, control = token(node, "read"), token(node, "control")
+    assert call(node, "GET", "/translate-later", read)[:2] == (200, {"requests": []})
+    assert call(node, "POST", "/stations/a/translate-later", read, body={})[1]["code"] == "scope"
+    status, data, _ = call(node, "POST", "/stations/nope/translate-later", control, body={})
+    assert (status, data["code"]) == (404, "not_found")
+    status, data, _ = call(node, "POST", "/stations/a/translate-later", control,
+                           body={"limit": 501})  # fmt: skip
+    assert (status, data["code"]) == (400, "bad_request")  # the schema's, before the app
+    status, data, _ = call(node, "POST", "/stations/a/translate-later", control, body={})
+    declared = next(r for r in ROUTES if r.name == "translate_later").refusals
+    assert status in (200, 409) and (status == 200 or data["code"] in declared), data
+    status, data, _ = call(node, "DELETE", "/translate-later/0badcafe", control)
+    assert (status, data["code"]) == (404, "not_found")
+    assert call(node, "DELETE", "/translate-later/not-an-id", control)[0] == 404
+
+
+def test_the_first_run_is_walked_with_a_control_token_and_accepts_nothing_by_itself(
+    node: Running, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe import terms
+
+    monkeypatch.setattr(terms, "ENFORCED", True)
+    monkeypatch.delenv(terms.ENV, raising=False)
+    node.app.settings.update(lambda d: (d.get("setup") or {}).pop("terms", None))
+    read, control, admin = (token(node, s) for s in ("read", "control", "admin"))
+
+    status, journey, _ = call(node, "GET", "/setup", read)
+    assert status == 200 and "steps" in journey
+    assert call(node, "POST", "/setup/goals", read, body={"goals": []})[1]["code"] == "scope"
+    assert call(node, "POST", "/setup/goals", control, body={"goals": []})[0] == 200
+    status, data, _ = call(node, "POST", "/setup/goals", control, body={"goals": ["nope"]})
+    assert (status, data["code"]) == (409, "unknown_goal")
+    assert call(node, "POST", "/setup/skip", control)[0] == 200
+    assert call(node, "GET", "/terms", read)[1]["accepted"] is False  # skipping accepts nothing
+
+    # The country chooses the region: an admin token's call, named as /radio/region's is.
+    assert call(node, "POST", "/setup/where", control, body={"country": "NZ"})[1]["code"] == "scope"
+    with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
+        status, _, _ = call(node, "POST", "/setup/where", admin, body={"country": "NZ"})
+        wait_for(lambda: any("/setup/where 200" in r.getMessage() for r in caplog.records))
+    assert status == 200
+    assert any("/setup/where 200" in r.getMessage() and "act=region" in r.getMessage()
+               for r in caplog.records)  # fmt: skip
+
+    assert call(node, "GET", "/setup/receivers", read)[1]["code"] == "scope"  # serials
+    assert call(node, "GET", "/setup/receivers", control)[0] == 200
+    status, data, _ = call(node, "POST", "/receivers/nope/role", control, body={"role": "look"})
+    assert (status, data["code"]) == (404, "not_found")
+    assert call(node, "POST", "/setup/downloads", control, body={})[1]["code"] == "scope"
+    status, data, _ = call(node, "POST", "/setup/downloads", admin, body={})
+    assert (status, data["code"]) == (409, "terms")  # waits for the terms; downloads nothing
+
+
+def test_a_refusal_waiting_for_a_confirmation_names_the_call_here_whichever_route_gave_it() -> None:
+    """The app's refusal names the page's route; through this API it names this API's own."""
+    from types import SimpleNamespace
+
+    from wavescribe.radio.confirmations import Unconfirmed
+    from wavescribe.web.v1.table import Refused, _run
+
+    for code in ("unconfirmed", "acknowledge"):
+
+        def fn(call: object, code: str = code) -> None:
+            raise Unconfirmed("utility", "keep_more", code=code)
+
+        with pytest.raises(Refused) as got:
+            _run(SimpleNamespace(gate=None, fn=fn), SimpleNamespace())  # type: ignore[arg-type]
+        answer = got.value.body()
+        assert (got.value.status, answer["code"], answer["kind"]) == (409, code, "utility")
+        here = "POST /api/v1/radio/confirmations/utility/keep_more (an admin token)"
+        assert answer["confirm"] == here

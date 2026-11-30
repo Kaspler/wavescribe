@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The app's `wavescribe` command (Wavescribe.app/Contents/Resources/bin/wavescribe): the app's own
+# Python, ffmpeg and receiver tools, with the environment the app gives its server, in the app's
+# home (~/Library/Application Support/Wavescribe) unless --home or WAVESCRIBE_HOME names another.
+# Commands that talk to a running Wavescribe (follow, digest, search, mcp...) find the app's
+# server through that home's data/serve.json. A link to this file works from anywhere.
+contents="$(cd "$(dirname "$(realpath "$0")")/../.." && pwd -P)"
+: "${WAVESCRIBE_HOME:=${HOME}/Library/Application Support/Wavescribe}"
+: "${HF_HUB_CACHE:=${WAVESCRIBE_HOME}/models/hf}"
+NUMBA_CACHE_DIR="${HOME}/Library/Caches/Wavescribe/numba"
+PATH="${contents}/Helpers:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export WAVESCRIBE_HOME HF_HUB_CACHE NUMBA_CACHE_DIR PATH
+export ORT_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_TELEMETRY=1
+exec "${contents}/Resources/python/bin/python3" -I -B -m wavescribe "$@"

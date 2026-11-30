@@ -103,6 +103,33 @@ def test_listen_explains_stations_it_cannot_transcribe(tmp_path, monkeypatch, ca
         assert "Traceback" not in err and "KeyError" not in err
 
 
+def test_listen_in_a_home_with_no_stations_says_how_to_add_one(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)  # a new home: no config/stations.toml, nothing from the page
+    monkeypatch.setattr("wavescribe.log.setup_logging", lambda *_a, **_k: None)
+    monkeypatch.setattr("wavescribe.pipeline.plan_models", lambda *_a, **_k: pytest.fail("loaded"))
+    assert main(["listen", "news", "--no-store"]) == 2  # cli.USAGE, as for a bad file
+    err = capsys.readouterr().err
+    assert err.startswith("wavescribe: there are no stations yet: add one on the page (")
+    assert err.endswith("to config/stations.toml and edit it\n") and err.count("\n") == 1
+    # A stations file named on the command line must be there.
+    assert main(["listen", "news", "--config", str(tmp_path / "mine.toml"), "--no-store"]) == 1
+    assert "mine.toml: not found" in capsys.readouterr().err
+
+
+def test_listen_finds_a_station_added_on_the_page(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)  # no stations file: the page's station is the only one
+    monkeypatch.setattr("wavescribe.log.setup_logging", lambda *_a, **_k: None)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))  # stops before any model loads
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "ui.toml").write_text(
+        '[[station]]\nid = "news"\nname = "News"\nlanguage = "es-ES"\n'
+        'stream = "https://example.org/a.mp3"\n'
+    )
+    assert main(["listen", "news", "--no-store"]) == 1
+    err = capsys.readouterr().err
+    assert "ffmpeg isn't installed" in err, err  # it got as far as the station's source
+
+
 @pytest.fixture
 def receiver(tmp_path, monkeypatch: pytest.MonkeyPatch):
     """A stand-in `rtl_sdr` first on the PATH and a stations file with receiver "a"; returns
@@ -205,3 +232,44 @@ def test_listen_keeps_the_store_pruned_while_nothing_is_said(tmp_path, monkeypat
     args = ["listen", "news", "--config", str(stations), "--no-alerts", "--audio-days", "0"]
     assert main(args) == 0
     assert len(pruning) == 1
+
+
+def test_listen_from_a_file_on_a_radio_station_is_not_heard_on_its_receiver(
+    tmp_path, monkeypatch
+) -> None:
+    """A recording replayed through a radio station's settings keeps its class, but its lines
+    carry no receiver and no frequency, so they don't read as heard on the air here."""
+    from pathlib import Path
+
+    from tests.test_pipeline import ENTRY
+    from wavescribe.pipeline import Plan
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("wavescribe.log.setup_logging", lambda *_a, **_k: None)
+    monkeypatch.setattr("shutil.which", lambda tool: f"/usr/bin/{tool}")
+    plan = Plan(vad=(ENTRY, Path()), asr={"pmr": (ENTRY, Path())}, mt=None)
+    monkeypatch.setattr("wavescribe.pipeline.plan_models", lambda *_a, **_k: plan)
+    ran: list = []
+
+    class Pipeline:
+        def __init__(self, stations, *_a, source_factory=None, **_k) -> None:
+            ran.append((stations, source_factory))
+
+        def run(self, duration=None) -> None:
+            pass
+
+    monkeypatch.setattr("wavescribe.pipeline.Pipeline", Pipeline)
+    stations = tmp_path / "stations.toml"
+    stations.write_text(
+        '[[device]]\nid = "a"\nserial = "SIMA0001"\ncenter_mhz = 446.1\ngain_db = 20\n\n'
+        '[[station]]\nid = "pmr"\nlanguage = "es-ES"\nmhz = 446.00625\ndevice = "a"\n'
+        "acknowledge = true\n"
+    )
+    clip = tmp_path / "clip.wav"
+    clip.write_bytes(b"")
+    args = ["listen", "pmr", "--config", str(stations), "--source", str(clip), "--no-store",
+            "--no-alerts"]  # fmt: skip
+    assert main(args) == 0
+    [([station], factory)] = ran
+    assert station.sdr is None and station.receiver is None and station.privacy == "private"
+    assert factory is not None and factory(station).url == str(clip)

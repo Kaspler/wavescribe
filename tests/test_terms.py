@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The terms of use: accepted only as shown, a changed text accepted again, and the gate: until
+they are accepted nothing receives, downloads, processes or sends, what runs carries on when the
+text changes, and serve, the page, the guides, doctor and the directory stay open."""
+
+from __future__ import annotations
+
+import argparse
+import builtins
+import hashlib
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from tests.test_app import Running, make_app, wait_for
+from tests.test_pause import EndlessSource
+from wavescribe import cli, guides, outputs, terms
+from wavescribe.agent import terms_cli
+from wavescribe.cli import build_parser, main
+from wavescribe.radio import scan
+from wavescribe.web import feed
+
+TEXT = "# Terms of use\n\nVersion 1 · 29 November 2026\n\n## What Wavescribe is\n\nA program.\n"
+
+
+@pytest.fixture
+def docs(tmp_path: Path, monkeypatch) -> Path:
+    """The text read from a folder of the test's own."""
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    (folder / "TERMS.md").write_text(TEXT)
+    monkeypatch.setattr(guides, "roots", lambda: [folder])
+    return folder / "TERMS.md"
+
+
+@pytest.fixture
+def gate(monkeypatch) -> None:
+    """The gate as shipped: on, and no acceptance from the environment."""
+    monkeypatch.setattr(terms, "ENFORCED", True)
+    monkeypatch.delenv(terms.ENV, raising=False)
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def endless(app):
+    """Stations that go on until stopped (the default source ends with its audio)."""
+    app.pipeline._source_factory = lambda st: EndlessSource(st.id)
+    return app
+
+
+def running(app) -> set[str]:
+    return set(app.pipeline.status()["stations"])
+
+
+def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
+    text = terms.current()
+    assert text is not None and text.version == "1" and len(text.sha256) == 64
+    assert guides.read("terms")["title"] == "Terms of use"
+    assert "Version 1 · 29 November 2026" in text.markdown
+    # What exists today: each kind not meant for the public asks once to listen, keep more or send.
+    said = " ".join(text.markdown.split())  # as it reads, across line breaks
+    assert ("Wavescribe asks you once for each kind: the first time you listen to it, keep more "
+            "of it than it keeps by default, or let it leave your computer.") in said  # fmt: skip
+    assert "ENFORCED = True" in Path(terms.__file__).read_text()  # the tests switch it off
+    assert {"receiver", "station", "listen", "download", "assistant", "send"} == terms.GATED
+    v = terms.view()
+    assert v["heading"] == "Before you start" and len(v["summary"]) == 3
+    assert v["summary"][0].startswith("Wavescribe runs on your computer.")
+    assert v["question"] == "Have you read the terms of use, and do you accept them?"
+
+
+def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
+    docs: Path, tmp_path: Path
+) -> None:
+    r = Running(make_app(tmp_path, stations={}))
+    try:
+        status, v = r.call("GET", "/api/manage/setup/terms")
+        assert status == 200 and v["version"] == "1" and v["sha256"] == sha(TEXT)
+        assert (v["accepted"], v["changed"], v["accepted_previous"]) == (False, False, None)
+        assert v["what_changed"] is None
+        assert [s["title"] for s in v["sections"]] == ["What Wavescribe is"]
+
+        for body, code in (({"version": "1", "sha256": "0" * 64}, "terms_changed"),
+                           ({"version": "2", "sha256": sha(TEXT)}, "terms_changed"),
+                           ({"version": "1"}, "bad_body")):  # fmt: skip
+            status, out = r.call("POST", "/api/manage/setup/terms/accept", body)
+            assert out["code"] == code and status in (400, 409), out
+        status, out = r.call("POST", "/api/manage/setup/terms/accept",
+                             {"version": "1", "sha256": "0" * 64})  # fmt: skip
+        assert (status, out["version"], out["sha256"]) == (409, "1", sha(TEXT))
+        assert r.app.settings.get("setup") is None  # nothing recorded
+
+        status, v = r.call("POST", "/api/manage/setup/terms/accept",
+                           {"version": "1", "sha256": sha(TEXT), "via": "page"})  # fmt: skip
+        assert status == 200 and v["accepted"] and v["accepted_at"] > 0 and v["via"] == "page"
+        kept = r.app.settings.get("setup")["terms"]
+        assert (kept["sha256"], kept["via"]) == (sha(TEXT), "page") and "token" not in kept
+        assert r.call("GET", "/api/manage/setup")[1]["steps"][0]["state"] == "done"
+
+        changed = TEXT.replace("Version 1 ·", "Version 2 ·") + "More.\n"
+        docs.write_text(changed)
+        v = r.call("GET", "/api/manage/setup/terms")[1]
+        assert (v["accepted"], v["changed"], v["version"]) == (False, True, "2")
+        assert v["heading"] == "The terms of use have changed" and v["what_changed"] == []
+        terms.WHAT_CHANGED["2"] = ("Outputs now ask first.",)
+        try:
+            v = r.call("GET", "/api/manage/setup/terms")[1]
+        finally:
+            del terms.WHAT_CHANGED["2"]
+        assert v["what_changed"] == ["Outputs now ask first."]
+        assert v["accepted_previous"]["version"] == "1" and v["accepted_previous"]["at"] > 0
+    finally:
+        r.close()
+
+
+def test_with_the_gate_off_nothing_waits(docs: Path, tmp_path: Path) -> None:
+    r = Running(endless(make_app(tmp_path, start=["a"])))
+    try:
+        assert all(terms.terms_needed(a) is None for a in terms.GATED)
+        assert r.app._terms_held == []
+        wait_for(lambda: running(r.app) == {"a"})
+        r.app.start_station("b")
+        wait_for(lambda: running(r.app) == {"a", "b"})
+    finally:
+        r.close()
+
+
+def test_until_accepted_nothing_receives_downloads_processes_or_sends(
+    docs: Path, gate, tmp_path: Path, monkeypatch
+) -> None:
+    r = Running(endless(make_app(tmp_path, start=["a"])))
+    try:
+        app = r.app
+        assert app._terms_held == ["a"] and running(app) == set()  # serve itself started
+        refused = (
+            ("POST", "/api/manage/stations/b/start", {}),  # writes
+            ("POST", "/api/manage/stations/b/start", {"listen_only": True}),  # plays
+            ("POST", "/api/stations/b/start", None),  # the page's older route, as Hear uses
+            ("POST", "/api/manage/hear", {"url": "http://example.org/a", "name": "A"}),
+            ("POST", "/api/manage/radio/scan", {}),  # receivers
+            ("POST", "/api/manage/receivers/rx/move", {"center_mhz": 100}),
+            ("POST", "/api/manage/receivers/rx/monitor", {"on": True}),
+            ("POST", "/api/manage/radio/receivers/rx/check", {}),
+            ("POST", "/api/manage/radio/look", {}),
+            ("POST", "/api/manage/live/rx/scan", {}),
+            ("POST", "/api/manage/models/m/fetch", {}),  # downloads
+            ("POST", "/api/manage/setup/downloads", {}),
+            ("POST", "/api/ask", {"question": "What was said?"}),  # processing
+            ("POST", "/api/digest", {}),
+            ("POST", "/api/manage/stations/a/translate-later", {}),
+            ("POST", "/api/manage/outputs/hook/test", {}),  # sending
+        )
+        for method, path, body in refused:
+            status, out = r.call(method, path, body)
+            assert (status, out.get("code")) == (409, "terms"), (path, out)
+        assert out["error"].startswith("Wavescribe's terms of use haven't been accepted yet.")
+        assert "terms accept --version 1" in out["error"] and terms.ENV in out["error"]
+        # What was said leaves through a feed token only once they are accepted.
+        real_grant = feed.grant
+        monkeypatch.setattr(feed, "grant", lambda h, q, scope: feed.Grant("t1"))
+        status, out = r.call("GET", "/feed/v1/utterances")
+        assert (status, out["code"]) == (409, "terms")
+        monkeypatch.setattr(feed, "grant", real_grant)
+        assert outputs._may_send() is False  # webhooks, pushes and mesh messages wait
+
+        # Open: serve, the page, the guides and the terms, the directory, the settings.
+        for path in ("/api/state", "/api/guides", "/api/guides/terms", "/api/manage/setup",
+                     "/api/manage/setup/terms", "/api/manage/stations", "/healthz",
+                     "/feed/v1/utterances"):  # fmt: skip
+            assert r.call("GET", path)[0] == 200, path
+        assert r.call("GET", "/api/manage/catalog/stations?q=x")[1].get("code") != "terms"
+        # Skipping the first run accepts nothing.
+        r.call("POST", "/api/manage/setup/skip", {})
+        assert terms.terms_needed("station") is not None
+
+        status, _ = r.call("POST", "/api/manage/setup/terms/accept",
+                           {"version": "1", "sha256": sha(TEXT)})  # fmt: skip
+        assert status == 200
+        wait_for(lambda: "a" in running(app))  # what was held starts
+        assert all(terms.terms_needed(a) is None for a in terms.GATED)
+        assert outputs._may_send() is True
+        assert r.call("POST", "/api/ask", {"question": "What was said?"})[1].get("code") != "terms"
+    finally:
+        r.close()
+
+
+def test_a_refusal_reaches_the_page_with_its_code_whatever_route_it_passes(monkeypatch) -> None:
+    """The page words a refusal by its code: the sentence, which may give the Terminal's advice,
+    is never all a page request gets, whichever refusal it is."""
+    import re
+
+    from wavescribe.radio.watch import WatchError
+    from wavescribe.refusal import Refusal
+    from wavescribe.web import api
+
+    class Elsewhere(Refusal):
+        """A refusal no answer of the API names."""
+
+    raised: list[Exception] = []
+
+    def refusing(app, m, q, b):
+        raise raised[-1]
+
+    route = ("GET", re.compile("^/api/manage/refusing$"), refusing)
+    monkeypatch.setattr(api, "ROUTES", [*api.ROUTES, route])
+    for e, status, fields in (
+        (terms.TermsNeeded("Accept the terms first.", "terms"), 409, {"code": "terms"}),
+        (Elsewhere("Accept the terms first.", "terms"), 409, {"code": "terms"}),
+        (WatchError("Too wide.", "too_wide", slice_mhz=[1, 2]), 400,
+         {"code": "too_wide", "slice_mhz": [1, 2]}),
+    ):  # fmt: skip
+        raised.append(e)
+        answer = api.dispatch(None, "GET", "/api/manage/refusing", {}, None)  # type: ignore[arg-type]
+        assert answer == (status, {"error": str(e), **fields}), type(e)
+
+
+def _gated(*names: str) -> str | None:
+    """The ``terms_action`` a command's parser sets (None: the gate doesn't cover it)."""
+    p = build_parser()
+    for name in names:
+        sub = next(a for a in p._actions if isinstance(a, argparse._SubParsersAction))
+        p = sub.choices[name]
+    return p._defaults.get("terms_action")
+
+
+def test_the_commands_the_gate_covers() -> None:
+    covered = {
+        ("listen",): "station",
+        ("bakeoff",): "station",
+        ("record",): "listen",
+        ("models", "fetch"): "download",
+        **{("radio", c): "receiver" for c in ("scan", "spurs", "rds", "tune", "watch")},
+    }
+    for names, action in covered.items():
+        assert _gated(*names) == action, names
+    for names in (("doctor",), ("serve",), ("terms",), ("setup",), ("stations",),
+                  ("radio", "heard"), ("radio", "bands"), ("search",), ("digest",)):  # fmt: skip
+        assert _gated(*names) is None, names
+
+
+def test_a_changed_text_lets_what_runs_carry_on_and_resume_after_a_restart(
+    docs: Path, gate, tmp_path: Path
+) -> None:
+    r = Running(endless(make_app(tmp_path, start=[])))
+    try:
+        app = r.app
+        terms.accept(app.settings, "1", sha(TEXT), via="api")
+        app.start_station("a")
+        wait_for(lambda: running(app) == {"a"})
+        docs.write_text(TEXT.replace("Version 1 ·", "Version 2 ·"))
+        with pytest.raises(Exception, match="changed since you accepted version 1") as e:
+            app.start_station("b")
+        assert getattr(e.value, "code", None) == "terms"
+        assert running(app) == {"a"}  # carries on
+        assert outputs._may_send() is True  # what was set up to send carries on too
+        # The last guard lets an older acceptance carry on; a new start's entry refuses.
+        scan._terms_guard()
+        assert terms.terms_needed("receiver") is not None
+        page = app.settings.snapshot()
+    finally:
+        r.close()
+
+    again = Running(endless(make_app(tmp_path, "again", start=["a"], page=page)))
+    try:
+        assert again.app._terms_held == []
+        wait_for(lambda: running(again.app) == {"a"})  # resumed after the restart
+    finally:
+        again.close()
+
+
+def test_nothing_accepted_stops_a_receiver_at_the_last_guard(docs: Path, gate, tmp_path) -> None:
+    terms.bind(None)
+    with pytest.raises(scan.ScanError, match="terms of use"):
+        scan._terms_guard()
+
+
+def test_an_unattended_install_accepts_from_the_environment(
+    docs: Path, gate, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv(terms.ENV, "1")
+    r = Running(endless(make_app(tmp_path, start=["a"])))
+    try:
+        assert r.app._terms_held == []
+        kept = r.app.settings.get("setup")["terms"]
+        assert (kept["version"], kept["sha256"], kept["via"]) == ("1", sha(TEXT), "env")
+        wait_for(lambda: running(r.app) == {"a"})
+    finally:
+        r.close()
+
+
+def test_the_terminal_shows_the_terms_and_accepts_them_without_a_serve(
+    docs: Path, gate, tmp_path: Path, capsys
+) -> None:
+    terms.bind(None)
+    h = tmp_path / "h"
+    h.mkdir()
+    assert main(["--home", str(h), "terms"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(TEXT.rstrip()) and "Version 1, not accepted:" in out
+    assert "terms accept --version 1" in out
+    # No terminal to ask in: it stops and says what to do.
+    assert main(["--home", str(h), "listen", "a"]) == 1
+    err = capsys.readouterr().err
+    assert "Wavescribe's terms of use haven't been accepted yet. Read them with" in err
+    assert f"or by setting {terms.ENV}=1." in err
+
+    assert main(["--home", str(h), "terms", "accept", "--version", "2"]) == 1
+    assert "version 1, not 2" in capsys.readouterr().err
+    assert main(["--home", str(h), "terms", "accept", "--version", "1"]) == 0
+    assert "Accepted the terms of use, version 1." in capsys.readouterr().out
+    saved = tomllib.loads((h / "config" / "ui.toml").read_text())["setup"]["terms"]
+    assert (saved["version"], saved["sha256"], saved["via"]) == ("1", sha(TEXT), "cli")
+    assert main(["--home", str(h), "terms"]) == 0
+    assert capsys.readouterr().out.rstrip().endswith("Version 1: accepted.")
+
+
+def test_a_person_at_a_terminal_is_asked(
+    docs: Path, gate, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    terms.bind(None)
+    h = tmp_path / "h"
+    h.mkdir()
+    monkeypatch.setattr(terms_cli, "interactive", lambda: True)
+    # Once accepted, listen would go on to its own work (and its logging): it stops there.
+    monkeypatch.setattr(cli, "cmd_listen", lambda args: 0)
+    answers = iter(["", "y"])
+    monkeypatch.setattr(builtins, "input", lambda prompt: (print(prompt), next(answers))[1])
+    assert main(["--home", str(h), "listen", "a"]) == 1  # Enter is no
+    out = capsys.readouterr().out
+    assert out.startswith("Before you start: Wavescribe's terms of use, version 1.")
+    assert "- Wavescribe runs on your computer." in out and "The full terms: " in out
+    assert "do you accept them? [y/N]" in out and "Not accepted: nothing was started." in out
+    assert not (h / "config" / "ui.toml").exists()
+
+    assert main(["--home", str(h), "listen", "a"]) == 0  # y: accepted, then listen goes on
+    assert "Accepted version 1." in capsys.readouterr().out
+    saved = tomllib.loads((h / "config" / "ui.toml").read_text())["setup"]["terms"]
+    assert saved["via"] == "cli"

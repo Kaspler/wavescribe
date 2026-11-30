@@ -8,10 +8,12 @@ from one thread, like every MLX backend.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from wavescribe.languages import language_name
+from wavescribe.mlxmem import limit_cache
 from wavescribe.translate.checks import UNTRANSLATABLE
 
 # The last sentence gives the model a reply for text it can't translate, so that it needn't
@@ -43,6 +45,7 @@ class LlmTranslator:
     def __init__(self, model_id: str, model_path: Path, *, max_tokens: int = 512) -> None:
         from mlx_lm import load
 
+        limit_cache()
         self.model_id = model_id
         self._max_tokens = max_tokens
         self._model, self._tokenizer = load(str(model_path))
@@ -50,6 +53,9 @@ class LlmTranslator:
         # How the last completion ended: "length" when it was cut at max_tokens, "stop" when
         # the model ended it; None when the backend doesn't say.
         self.last_finish_reason: str | None = None
+        # When it last wrote a token (time.monotonic): a sign of life the pipeline reads to
+        # tell a long answer from a call stuck inside the model (Pipeline.stuck).
+        self.alive_at = 0.0
 
     def _prompt(self, text: str, source: str, target: str) -> str:
         return self._tokenizer.apply_chat_template(
@@ -98,6 +104,7 @@ class LlmTranslator:
             max_tokens=max_tokens,
             sampler=make_sampler(temp=0.0),
         ):
+            self.alive_at = time.monotonic()
             if r.text:
                 parts.append(r.text)
                 if on_text is not None:

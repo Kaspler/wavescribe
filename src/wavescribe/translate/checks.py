@@ -47,8 +47,19 @@ UNTRANSLATABLE = "[[untranslatable]]"
 # What marks a line whose translation into a language was left out: "untranslated:en:remark".
 UNTRANSLATED = "untranslated"
 # Why: the model said it can't; the reply was a remark about the text; the reply was far longer
-# than the original; the reply was empty; the model raised.
+# than the original; the reply was empty; the model raised (or couldn't be loaded); no
+# translation model was there to ask when the line was heard (none downloaded yet, say); the
+# Mac was too busy (its station's translation was paused while it caught up, or the line waited
+# too long or found no room in the queue: translate/pauses.py). Only the person asking for it
+# translates such a line afterwards (translate/later.py).
 DECLINED, REMARK, TOO_LONG, EMPTY, FAILED = "declined", "remark", "too_long", "empty", "failed"
+NO_MODEL = "no_model"
+BUSY = "busy"
+# What the model said of the line itself: asking it again gives the same answer, so a request to
+# translate a stretch afterwards leaves such lines as they are.
+NOT_AGAIN = (DECLINED, REMARK, TOO_LONG, EMPTY)
+# What marks a line translated afterwards, on request (translate/later.py): "translated:en:later".
+TRANSLATED, LATER = "translated", "later"
 
 # A translation is at most this many times its original, plus some characters for a line of a
 # word or two. Measured in letters of a spaced script: a character of a script written without
@@ -112,6 +123,21 @@ def left_out_flag(target: str, why: str) -> str:
 def without_flag(flags: tuple[str, ...], target: str) -> tuple[str, ...]:
     """``flags`` without the one saying the translation into ``target`` was left out."""
     return tuple(f for f in flags if not f.startswith(f"{UNTRANSLATED}:{target}:"))
+
+
+def left_out_why(flags: tuple[str, ...] | list[str], target: str) -> str | None:
+    """Why the translation into ``target`` was left out, from the line's flags; None when no
+    flag says it was."""
+    for f in flags:
+        if f.startswith(f"{UNTRANSLATED}:{target}:"):
+            return f.split(":", 2)[2]
+    return None
+
+
+def later_flag(target: str) -> str:
+    """The flag on a line whose translation into ``target`` was made afterwards, on request:
+    ``translated:en:later``."""
+    return f"{TRANSLATED}:{target}:{LATER}"
 
 
 def is_left_out(flags: tuple[str, ...] | list[str]) -> bool:

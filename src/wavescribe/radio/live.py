@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Listening by hand, like a scanner radio or an SDR program: one receiver per dongle, tuned
-from the page (Listen → Tune by hand), its audio played there and never transcribed, stored or
-exported.
+through the API (``/api/manage/live``), its audio played on the page and never transcribed,
+stored or exported.
 
 The receiver rides on the dongle's shared ``rtl_sdr`` process (``sources/sdr.py``), so it sits
 beside running stations and tunes anywhere in the band they leave it, at once. A frequency
@@ -21,6 +21,7 @@ import dataclasses
 import logging
 import threading
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -43,10 +44,12 @@ from wavescribe.dsp.channel import NarrowbandDemodulator
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator
 from wavescribe.log import event
-from wavescribe.radio.bandplan import Band, lookup, mhz_text
+from wavescribe.radio.bandplan import Band, logged_where, lookup, mhz_text, privacy_of
+from wavescribe.radio.keeper import claiming, lift
 from wavescribe.radio.service import RadioError, span_mhz
 from wavescribe.radio.watch import OVERLOAD_SHOWN_S, overload_report
 from wavescribe.radio.words import joined, receiver_name, sentence, them
+from wavescribe.ready import tool_missing
 from wavescribe.sources import SourceHealth
 
 if TYPE_CHECKING:
@@ -101,17 +104,108 @@ class Scan:
     hits: dict[int, int] = field(default_factory=dict)
     levels: dict[int, float] = field(default_factory=dict)  # dB above the noise, last block
     started: float = field(default_factory=time.time)
+    skipped: int = 0  # channels asked for that the receiver's window doesn't hold
+
+    @property
+    def width_hz(self) -> float:
+        """How wide each channel's level is read (and how near a spur locks one out)."""
+        return self.channel_hz or DEFAULT_CHANNEL_HZ.get(self.mode, 12_500)
+
+    def lock_out(self, freq_hz: float, on: bool = True) -> int:
+        """Skip (or stop skipping) the channel nearest ``freq_hz``: a spur, a busy data link.
+        Returns that channel."""
+        f = min(self.freqs, key=lambda x: abs(x - freq_hz))
+        (self.locked_out.add if on else self.locked_out.discard)(f)
+        if on and self.holding == f:
+            self.holding, self.quiet_since = None, None
+        return f
 
     def to_dict(self) -> dict[str, Any]:
+        # Copied first (in C, at once): the dongle's thread adds to them meanwhile.
+        hits, levels = list(self.hits.items()), list(self.levels.items())
         return {
             "freqs_mhz": [f / 1e6 for f in self.freqs], "mode": self.mode,
             "threshold_db": self.threshold_db, "hold_s": self.hold_s,
             "holding_mhz": self.holding / 1e6 if self.holding else None,
-            "locked_out_mhz": sorted(f / 1e6 for f in self.locked_out),
-            "hits": {f"{f / 1e6:.5f}": n for f, n in self.hits.items()},
-            "levels": {f"{f / 1e6:.5f}": round(v, 1) for f, v in self.levels.items()},
+            "locked_out_mhz": [f / 1e6 for f in sorted(self.locked_out)],
+            "hits": {f"{f / 1e6:.5f}": n for f, n in hits},
+            "levels": {f"{f / 1e6:.5f}": round(v, 1) for f, v in levels},
             "seconds": round(time.time() - self.started),
         }  # fmt: skip
+
+
+VOICE_MODES = ("nfm", "am")  # what a scan by hand stops on
+
+
+@dataclass(frozen=True)
+class ScanAsk:
+    """A scan of channels as it is asked for (``freqs_mhz``, ``mode``, ``channel_khz``,
+    ``threshold_db``, ``hold_s``), checked: the hand tuner's and the ear's alike."""
+
+    freqs: tuple[int, ...]  # lowest first, each once
+    mode: str
+    channel_hz: float | None
+    threshold_db: float = SCAN_THRESHOLD_DB
+    hold_s: float = SCAN_HOLD_S
+
+    @classmethod
+    def of(cls, raw: dict[str, Any], modes: tuple[str, ...] = VOICE_MODES) -> ScanAsk:
+        """``raw`` checked; LiveError with a code (``bad_frequency``, ``bad_mode``,
+        ``bad_channel``) for what can't be scanned."""
+        try:
+            freqs = sorted({frequency_hz(f) for f in raw.get("freqs_mhz") or []})
+        except (TypeError, ValueError) as e:
+            raise LiveError(sentence(f"the channels to scan, in MHz: {e}"), "bad_frequency") from e
+        mode = str(raw.get("mode") or "nfm")
+        if mode not in modes:
+            said = ("A scan stops on voice channels: choose NFM or AM." if modes == VOICE_MODES
+                    else f"The mode is one of {', '.join(modes)}.")  # fmt: skip
+            raise LiveError(said, "bad_mode")
+        try:
+            channel = None if mode == "wfm" else _channel_hz(raw)
+        except LiveError as e:
+            raise LiveError(str(e), "bad_channel") from e
+        return cls(tuple(freqs), mode, channel,
+                   threshold_db=float(raw.get("threshold_db") or SCAN_THRESHOLD_DB),
+                   hold_s=float(raw.get("hold_s") or SCAN_HOLD_S))  # fmt: skip
+
+    def tuning(self, freq_hz: int) -> Tuning:
+        """How a channel of the scan is heard."""
+        return Tuning(freq_hz, self.mode, channel_hz=self.channel_hz)
+
+    def inside(self, cfg: SdrDevice) -> list[int]:
+        """The channels a receiver tuned as ``cfg`` hears: in its window, and off its centre, or
+        the scan would stop there for good."""
+        return [f for f in self.freqs
+                if in_band(f, cfg.center_hz, cfg.sample_rate, self.mode)
+                and off_centre(f, cfg.center_hz, self.mode, self.channel_hz)]  # fmt: skip
+
+    def start(self, device_id: str, cfg: SdrDevice, *, check: Callable[[int], None],
+              spurs: Iterable[int], then: str = "") -> Scan:  # fmt: skip
+        """The scan on receiver ``device_id`` tuned as ``cfg``, over the channels it hears
+        (``inside``; the others are counted in ``skipped``): each one's privacy class goes
+        through ``check`` (which remembers a class once it is confirmed), and one on a spur of
+        the receiver's is locked out. LiveError ``band`` when it hears none of them, naming its
+        window (and ``then``, what to do)."""
+        inside = self.inside(cfg)
+        if not inside:
+            name = receiver_name(device_id)
+            raise LiveError(f"None of those channels is in what receiver {name} hears now "
+                            f"({window_mhz(cfg)} MHz){then}.", "band")  # fmt: skip
+        for f in inside:
+            check(f)
+        scan = Scan(inside, self.mode, self.channel_hz, threshold_db=self.threshold_db,
+                    hold_s=self.hold_s, skipped=len(self.freqs) - len(inside))  # fmt: skip
+        spurs = set(spurs)
+        scan.locked_out = {f for f in inside if any(abs(f - s) <= scan.width_hz / 2 for s in spurs)}
+        return scan
+
+
+def window_mhz(cfg: SdrDevice) -> str:
+    """What a receiver tuned as ``cfg`` takes in, in words: "444.800 to 447.200"."""
+    lo = (cfg.center_hz - cfg.sample_rate / 2) / 1e6
+    hi = (cfg.center_hz + cfg.sample_rate / 2) / 1e6
+    return f"{lo:.3f} to {hi:.3f}"
 
 
 class LiveReceiver:
@@ -132,8 +226,10 @@ class LiveReceiver:
         self._power_t = 0.0
         self.overloaded_at: float | None = None  # when the converter last clipped hard
         self._next_spectrum = 0.0
+        # Watching, the next spectrum, idleness and the scanner's hold go by time.monotonic: a
+        # clock set back must not keep a receiver nobody watches from its stations.
         self.watched_until = 0.0
-        self.last_seen = time.time()
+        self.last_seen = time.monotonic()
         self.closed = False
         self.error: str | None = None  # why it stopped, when the device dropped it
         self.started = time.time()
@@ -154,13 +250,13 @@ class LiveReceiver:
     def _receive(self, iq: np.ndarray, t_end: float, first: bool) -> None:
         h = self.health
         h.connected, h.last_data_at = True, t_end  # before the spectrum, which says it's live
-        now = time.time()
-        if self.scan is not None or (now < self.watched_until and now >= self._next_spectrum):
-            self._next_spectrum = now + SPECTRUM_EVERY_S
+        now, tick = time.time(), time.monotonic()
+        if self.scan is not None or (tick < self.watched_until and tick >= self._next_spectrum):
+            self._next_spectrum = tick + SPECTRUM_EVERY_S
             self._power = band_power(iq)
             self._power_t = now
             if self.scan is not None:
-                self._scan_step(self._power, now)
+                self._scan_step(self._power, tick)
         want = self.tuning
         if first or self._demod is None or want != self._applied:
             self._build(want)
@@ -195,18 +291,19 @@ class LiveReceiver:
             self.health.rds = None
         self._demod, self._applied = demod, t
 
-    def _scan_step(self, power: np.ndarray, now: float) -> None:
+    def _scan_step(self, power: np.ndarray, now: float) -> None:  # now: time.monotonic()
         scan = self.scan
         if scan is None:
             return
         cfg = self.device.config
         noise = float(np.median(power)) + 1e-20
-        width = scan.channel_hz or DEFAULT_CHANNEL_HZ.get(scan.mode, 12_500)
+        width = scan.width_hz
         levels: dict[int, float] = {}
         for f in scan.freqs:
+            if abs(f - cfg.center_hz) >= cfg.sample_rate / 2:
+                continue  # off the window (the receiver moved): no level, rather than an edge's
             lo, hi = bin_range(f - width / 2, f + width / 2, cfg.center_hz, cfg.sample_rate)
-            if hi > lo:
-                levels[f] = 10 * np.log10(float(power[lo:hi].mean()) / noise)
+            levels[f] = 10 * np.log10(float(power[lo:hi].mean()) / noise)
         scan.levels = levels
         if scan.holding is not None:
             open_now = isinstance(self._demod, NarrowbandDemodulator) and self._demod.open
@@ -378,15 +475,7 @@ class LiveService:
         if rx is None or d is None or rx.device.config == d:
             return None
         mhz, name = mhz_text(rx.tuning.freq_hz / 1e6), receiver_name(device_id)
-        view = self._views.get(device_id)
-        if view == "find":
-            return (f"Receiver {name} is tuned by hand to {mhz} MHz under Find: let it go there "
-                    "first.")  # fmt: skip
-        if view == "listen":
-            return (f"Receiver {name} is tuned by hand to {mhz} MHz under Listen: stop listening "
-                    "there first.")  # fmt: skip
-        return (f"Receiver {name} is tuned by hand to {mhz} MHz (under Find or Listen): let it go "
-                "there first.")  # fmt: skip
+        return f"Receiver {name} is tuned by hand to {mhz} MHz: let it go on Radio first."
 
     def tune(self, device_id: str, raw: dict[str, Any]) -> dict[str, Any]:
         """Open the dongle's live receiver, or retune it. ``from`` says which page view tunes
@@ -399,8 +488,10 @@ class LiveService:
             raise LiveError("'from' is the view that tunes the receiver: find or listen.")
         region, _ = self.app.radio.region()
         try:
+            from wavescribe.sources.sdr import tuner_for
+
             freq = frequency_hz(raw.get("mhz"))
-            check_tunable(freq)
+            check_tunable(freq, tuner_for(d.serial))  # its own tuner's ranges, once known
         except ValueError as e:
             raise LiveError(sentence(str(e))) from e
         band = lookup(freq, region)
@@ -415,44 +506,73 @@ class LiveService:
         channel_hz = None if mode == "wfm" else _channel_hz(raw) or _band_channel_hz(band, mode)
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
         self._check_ack(d.id, freq, mode, region, bool(raw.get("acknowledge")), tuning.width_hz)
-        gain = raw.get("gain_db")
-        with self._lock:
-            self._refuse_while_scanning(d.id)
-            rx = self._rx.get(d.id)
-            dev_cfg = self._current_config(d)
-            try:
-                want_gain = float(gain) if gain not in (None, "") else dev_cfg.gain_db
-            except (TypeError, ValueError) as e:
-                raise LiveError("The gain is a number in dB, e.g. 30.") from e
-            if not 0 < want_gain <= 60:  # rtl_sdr takes 0 as automatic gain: never wanted here
-                raise LiveError("The gain is a number of dB above 0, e.g. 30.")
-            fits = in_band(freq, dev_cfg.center_hz, dev_cfg.sample_rate, mode) and off_centre(
-                freq, dev_cfg.center_hz, mode, channel_hz
-            )
-            centre = dev_cfg.center_hz if fits else freq - OFF_CENTRE_HZ[mode]
-            cfg = dataclasses.replace(dev_cfg, center_hz=round(centre), gain_db=want_gain)
-            try:
-                # Built here once, where the page gets the reason. The receiver builds its own
-                # on the dongle's thread, and a failure there could only detach it.
-                demodulator(cfg, tuning)
-            except ValueError as e:
-                raise LiveError(sentence(f"can't listen to that: {e}")) from e
-            if cfg == dev_cfg:
-                if rx is not None and not rx.closed:  # closed: the device dropped it
-                    rx.scan = None  # a frequency chosen by hand ends a scan
-                    rx.tuning = tuning
-                else:
-                    self._open(d, dev_cfg, tuning)
-            else:
-                self._move(d, cfg, tuning, bool(raw.get("pause")))
-            if view is not None:
-                self._views[d.id] = view
+        gain, pause = raw.get("gain_db"), bool(raw.get("pause"))
+        claimed = False
+        try:
+            while True:
+                # A tuning that moves the dongle takes the receiver from its stations: it is
+                # claimed first, outside the hand tuner's lock, so that waiting for the keeper holds
+                # up no other receiver's tuning. Inside the window, nothing is claimed.
+                held = claiming(self.app, d.id, "the hand tuner")
+                with held if claimed else contextlib.nullcontext(), self._lock:
+                    if self._tune(d, tuning, gain, pause, view, claimed=claimed):
+                        break
+                claimed = True
+        except Exception:
+            if claimed:  # the claim is over: what a failed reopen stopped there goes back
+                with self._lock:
+                    gone = d.id not in self._rx
+                    paused = self._paused.pop(d.id, None) if gone else None
+                if gone:
+                    self.app.radio._resume(paused)
+            raise
+        lift(self.app, d.id)  # the person's use of it: a cover they moved it off may be asked again
         self._start_reaper()
         return self.state(d.id)
 
+    def _tune(self, d: SdrDevice, tuning: Tuning, gain: Any, pause: bool, view: str | None, *,
+              claimed: bool) -> bool:  # fmt: skip
+        """Tune the dongle's receiver so, under the lock. False, with nothing done, when that
+        moves the dongle and the receiver isn't claimed yet."""
+        self._refuse_while_scanning(d.id)
+        rx = self._rx.get(d.id)
+        dev_cfg = self._current_config(d)
+        freq, mode, channel_hz = tuning.freq_hz, tuning.mode, tuning.channel_hz
+        try:
+            want_gain = float(gain) if gain not in (None, "") else dev_cfg.gain_db
+        except (TypeError, ValueError) as e:
+            raise LiveError("The gain is a number in dB, e.g. 30.") from e
+        if not 0 < want_gain <= 60:  # rtl_sdr takes 0 as automatic gain: never wanted here
+            raise LiveError("The gain is a number of dB above 0, e.g. 30.")
+        fits = in_band(freq, dev_cfg.center_hz, dev_cfg.sample_rate, mode) and off_centre(
+            freq, dev_cfg.center_hz, mode, channel_hz
+        )
+        centre = dev_cfg.center_hz if fits else freq - OFF_CENTRE_HZ[mode]
+        cfg = dataclasses.replace(dev_cfg, center_hz=round(centre), gain_db=want_gain)
+        try:
+            # Built here once, where the page gets the reason. The receiver builds its own
+            # on the dongle's thread, and a failure there could only detach it.
+            demodulator(cfg, tuning)
+        except ValueError as e:
+            raise LiveError(sentence(f"can't listen to that: {e}")) from e
+        if cfg == dev_cfg:
+            if rx is not None and not rx.closed:  # closed: the device dropped it
+                rx.scan = None  # a frequency chosen by hand ends a scan
+                rx.tuning = tuning
+            else:
+                self._open(d, dev_cfg, tuning)
+        elif not claimed:
+            return False
+        else:
+            self._move(d, cfg, tuning, pause)
+        if view is not None:
+            self._views[d.id] = view
+        return True
+
     def close(self, device_id: str, *, resume: bool = True) -> dict[str, Any] | None:
         """Stop listening: the dongle goes back to its stations, which start again if they
-        were paused for it (with ``resume=False``, what was paused is returned instead)."""
+        were paused for it, with any kept station that waited for the receiver meanwhile
+        (with ``resume=False``, what was paused is returned instead)."""
         from wavescribe.sources import sdr
 
         with self._lock:
@@ -460,24 +580,25 @@ class LiveService:
             paused = self._paused.pop(device_id, None)
             self._acks.pop(device_id, None)
             self._views.pop(device_id, None)
-            if rx is None:
-                return paused
-            rx.close()
-            self.app.hub.tap(rx.station_id).close()
-            d = self._config(device_id, missing_ok=True)
-            if d is not None and rx.device.config != d:
-                deadline = time.time() + 5
-                while not sdr.forget_device(d.serial) and time.time() < deadline:
-                    time.sleep(0.05)
-            event(log, "live_close", device=device_id, s=round(time.time() - rx.started))
-        if paused and resume:
+            if rx is not None:
+                rx.close()
+                self.app.hub.tap(rx.station_id).close()
+                d = self._config(device_id, missing_ok=True)
+                if d is not None and rx.device.config != d:
+                    deadline = time.time() + 5
+                    while not sdr.forget_device(d.serial) and time.time() < deadline:
+                        time.sleep(0.05)
+                event(log, "live_close", device=device_id, s=round(time.time() - rx.started))
+        if resume:  # also when it was already gone: what waited for the receiver starts
             self.app.radio._resume(paused)
             return None
         return paused
 
-    def close_all(self) -> None:
+    def close_all(self, *, resume: bool = True) -> None:
+        """Stop listening on every receiver; ``resume=False`` (the app ends): nothing that was
+        paused for them starts again."""
         for device_id in list(self._rx):
-            self.close(device_id)
+            self.close(device_id, resume=resume)
 
     def state(self, device_id: str, *, lo_mhz: Any = None, hi_mhz: Any = None,
               watch: bool = False) -> dict[str, Any]:  # fmt: skip
@@ -493,8 +614,8 @@ class LiveService:
         if rx is None:
             return out
         if watch:
-            rx.watched_until = time.time() + 3.0
-            rx.last_seen = time.time()
+            rx.watched_until = time.monotonic() + 3.0
+            rx.last_seen = time.monotonic()
         region, _ = self.app.radio.region()
         t, h = rx.tuning, rx.health
         band = lookup(t.freq_hz, region, t.width_hz)  # its class, as wide as it's heard
@@ -534,38 +655,15 @@ class LiveService:
         rx = self._rx.get(d.id)
         if rx is None or rx.closed:
             raise LiveError("Tune the receiver first: the scan uses the band it hears.", "closed")
-        cfg = rx.device.config
         region, _ = self.app.radio.region()
-        try:
-            freqs = sorted({frequency_hz(f) for f in raw.get("freqs_mhz") or []})
-        except (TypeError, ValueError) as e:
-            raise LiveError(sentence(f"the channels to scan, in MHz: {e}")) from e
-        mode = str(raw.get("mode") or "nfm")
-        if mode not in ("nfm", "am"):
-            raise LiveError("A scan stops on voice channels: choose NFM or AM.")
-        channel = _channel_hz(raw)
-        inside = [
-            f for f in freqs
-            if in_band(f, cfg.center_hz, cfg.sample_rate, mode)
-            and off_centre(f, cfg.center_hz, mode, channel)  # or the scan would stop there for good
-        ]  # fmt: skip
-        if not inside:
-            lo = (cfg.center_hz - cfg.sample_rate / 2) / 1e6
-            hi = (cfg.center_hz + cfg.sample_rate / 2) / 1e6
-            raise LiveError(f"None of those channels is in what receiver {receiver_name(d.id)} "
-                            f"hears now ({lo:.3f} to {hi:.3f} MHz): tune near them first.",
-                            "band")  # fmt: skip
-        for f in inside:  # once per privacy class: the answer is remembered
-            self._check_ack(d.id, f, mode, region, bool(raw.get("acknowledge")))
-        spurs = set(self.app.radio.catalog.spurs(d.serial))
-        width = channel or DEFAULT_CHANNEL_HZ[mode]
-        locked = {f for f in inside if any(abs(f - s) <= width / 2 for s in spurs)}
-        rx.scan = Scan(
-            inside, mode, channel,
-            threshold_db=float(raw.get("threshold_db") or SCAN_THRESHOLD_DB),
-            hold_s=float(raw.get("hold_s") or SCAN_HOLD_S), locked_out=locked,
+        ask = ScanAsk.of(raw)
+        ack = bool(raw.get("acknowledge"))
+        rx.scan = ask.start(  # once per privacy class: the answer is remembered
+            d.id, rx.device.config, then=": tune near them first",
+            check=lambda f: self._check_ack(d.id, f, ask.mode, region, ack),
+            spurs=self.app.radio.catalog.spurs(d.serial),
         )  # fmt: skip
-        event(log, "live_scan", device=d.id, channels=len(inside), skipped=len(freqs) - len(inside))
+        event(log, "live_scan", device=d.id, channels=len(rx.scan.freqs), skipped=rx.scan.skipped)
         return self.state(d.id)
 
     def stop_scan(self, device_id: str) -> dict[str, Any]:
@@ -580,15 +678,12 @@ class LiveService:
         if rx is None or rx.scan is None:
             raise LiveError(f"No scan is running on receiver {receiver_name(device_id)}.",
                             "closed")  # fmt: skip
-        f = min(rx.scan.freqs, key=lambda x: abs(x - float(mhz) * 1e6))
-        (rx.scan.locked_out.add if on else rx.scan.locked_out.discard)(f)
-        if on and rx.scan.holding == f:
-            rx.scan.holding, rx.scan.quiet_since = None, None
+        rx.scan.lock_out(float(mhz) * 1e6, on)
         return self.state(device_id)
 
     def make_station(self, device_id: str, raw: dict[str, Any]) -> dict[str, Any]:
         """Keep what is tuned as a station (listened to, transcribed, or also translated), as
-        Find's Add as a station does (``RadioService.tune``): the receiver is let go once the
+        Keep as a station does on the air (``RadioService.tune``): the receiver is let go once the
         station is made, and stays tuned by hand while the page asks about a retune."""
         rx = self._rx.get(device_id)
         if rx is None:
@@ -599,8 +694,10 @@ class LiveService:
             "acknowledge": True,  # given when this frequency was tuned here
             "retune": bool(raw.get("retune")),
             # languages: those language "auto" may be, as /radio/tune takes them
-            **{k: raw[k] for k in ("name", "language", "languages", "translate_to") if raw.get(k)},
+            **{k: raw[k] for k in ("name", "language", "languages") if raw.get(k)},
         }  # fmt: skip
+        if isinstance(raw.get("translate_to"), list):  # none included: the home's otherwise
+            tune["translate_to"] = raw["translate_to"]
         if t.squelch_db is not None:
             tune["squelch_db"] = t.squelch_db
         does = raw.get("does", "translate")
@@ -642,18 +739,31 @@ class LiveService:
         privacy = band.privacy if band else "private"
         known = self._acks.setdefault(device_id, set())
         try:
-            radio_policy(freq, mode, region, ack or privacy in known, "here", width_hz)
+            # Once per kind, kept for the kind (radio/confirmations.py).
+            radio_policy(freq, mode, region, ack, "here", width_hz)
         except ConfigError as e:
             raise LiveError(sentence(str(e).split(": ", 1)[-1].replace(
                 " Set acknowledge = true to confirm", " Confirm")), "acknowledge",
-                privacy=privacy) from e  # fmt: skip
+                **{"privacy": privacy, **getattr(e, "extra", {})}) from e  # fmt: skip
+        if ack:
+            self.app.confirm_listen(privacy, "page")
         known.add(privacy)
 
     def _refuse_while_scanning(self, device_id: str) -> None:
+        """Refused while a scan or a look around has the receiver, or it is set aside."""
+        from wavescribe.radio.keeper import SET_ASIDE
+        from wavescribe.sources.sdr import aside_words
+
+        if self.app.keeper.held_by(device_id) == SET_ASIDE:
+            raise LiveError(f"{aside_words(receiver_name(device_id))} Use it again first.",
+                            "set_aside")  # fmt: skip
         job = self.app.radio.scan_status()
         if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
             raise LiveError(f"Receiver {receiver_name(device_id)} is scanning the band: wait for "
                             "it, or stop the scan.", "scanning")  # fmt: skip
+        if self.app.radio.holding(device_id) is not None:
+            raise LiveError(f"Receiver {receiver_name(device_id)} is looking around: wait for "
+                            "the look, or stop it.", "looking")  # fmt: skip
 
     def _on_audio(self, sid: str):
         tap = self.app.hub.tap(sid)
@@ -667,15 +777,19 @@ class LiveService:
         except ValueError as e:
             raise LiveError(sentence(str(e))) from e
         if not device.available:
-            raise LiveError("rtl_sdr isn't installed: brew install librtlsdr.", "tools")
+            raise LiveError(sentence(tool_missing("rtl_sdr")), "tools")
         rx = LiveReceiver(device, tuning, self._on_audio(live_id(d.id)))
         device.attach(rx)  # type: ignore[arg-type]
         self._rx[d.id] = rx
-        event(log, "live_open", device=d.id, mhz=tuning.freq_hz / 1e6, mode=tuning.mode,
-              center_mhz=cfg.center_hz / 1e6, gain_db=cfg.gain_db)  # fmt: skip
+        privacy = privacy_of(tuning.freq_hz, self.app.radio.region()[0], tuning.width_hz)
+        event(log, "live_open", device=d.id, mode=tuning.mode, center_mhz=cfg.center_hz / 1e6,
+              gain_db=cfg.gain_db, privacy=privacy,
+              **logged_where(privacy, mhz=tuning.freq_hz / 1e6))  # fmt: skip
 
     def _move(self, d: SdrDevice, cfg: SdrDevice, tuning: Tuning, pause: bool) -> None:
-        """Reopen the dongle with another centre or gain; it needs it to itself."""
+        """Reopen the dongle with another centre or gain; it needs it to itself. The caller
+        holds the receiver's claim, so no kept station starts there between this look at what
+        runs there and the reopen."""
         from wavescribe.sources import sdr
 
         holders = self._holders(d.id)
@@ -711,7 +825,7 @@ class LiveService:
         while self._rx:
             time.sleep(REAP_EVERY_S)
             for device_id, rx in list(self._rx.items()):
-                idle = time.time() - rx.last_seen > IDLE_CLOSE_S
+                idle = time.monotonic() - rx.last_seen > IDLE_CLOSE_S
                 if idle and self.app.hub.tap(rx.station_id).listeners == 0:
                     event(log, "live_idle", device=device_id)
                     with contextlib.suppress(Exception):

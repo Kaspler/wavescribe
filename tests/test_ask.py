@@ -12,6 +12,7 @@ from tests.test_store import result
 from tests.test_web import start_server
 from wavescribe.ask import PLAN_SYSTEM, Asker
 from wavescribe.store import Store
+from wavescribe.web.server import ASK_NO_LLM
 
 NOW = datetime(2026, 3, 4, 12, 0).timestamp()
 HOUR = 3600.0
@@ -55,7 +56,7 @@ def stocked_store(tmp_path: Path) -> Store:
 
 def make_asker(store: Store, llm: FakeLlm) -> Asker:
     stations = [station("a"), station("b"), station("c", language="uk")]
-    return Asker(store, stations, lambda run: (run(llm), True)[1], clock=lambda: NOW)
+    return Asker(store, stations, lambda run, **_: (run(llm), True)[1], clock=lambda: NOW)
 
 
 def ask(asker: Asker, question: str, history=()) -> list[tuple[str, dict]]:
@@ -161,13 +162,24 @@ def test_a_translator_that_isnt_an_llm_gets_a_clear_error(tmp_path: Path) -> Non
         model_id = "madlad"
 
     store = stocked_store(tmp_path)
-    asker = Asker(store, [station("a")], lambda run: (run(Madlad()), True)[1])
+    asker = Asker(store, [station("a")], lambda run, **_: (run(Madlad()), True)[1])
     events: list = []
     asker.ask("water?", [], lambda name, data: events.append((name, data)))
-    assert events == [("error", {"error": "asking needs an LLM; this run translates with madlad"})]
+    assert events == [
+        (
+            "error",
+            {
+                "error": "Asking needs a language model that answers; this run "
+                "translates with madlad, which only translates."
+            },
+        )
+    ]
 
 
-def test_why_an_answer_failed_stays_on_this_machine(tmp_path: Path) -> None:
+def test_why_an_answer_failed_stays_in_the_log(tmp_path: Path, caplog) -> None:
+    """What went wrong may name this machine's folders: the log keeps it, and the question,
+    asked here or from another machine, gets the same plain sentence."""
+    from wavescribe.ask import FAILED
     from wavescribe.radio.bandplan import exports
 
     class Broken(FakeLlm):
@@ -176,16 +188,17 @@ def test_why_an_answer_failed_stays_on_this_machine(tmp_path: Path) -> None:
 
     store = stocked_store(tmp_path)
     asker = make_asker(store, Broken({}))
-    [(name, here)] = ask(asker, "water?")
-    assert name == "error" and "/home/owner/models" in here["error"]
+    with caplog.at_level("ERROR", logger="wavescribe.ask"):
+        [(name, here)] = ask(asker, "water?")
+    assert (name, here) == ("error", {"error": FAILED, "code": "ask_failed"})
+    assert any("/home/owner/models" in r.exc_text for r in caplog.records if r.exc_text)
     elsewhere: list[tuple[str, dict]] = []
     leaving = exports([station("a"), station("b")])
     assert asker.ask(
         "water?", [], lambda name, data: elsewhere.append((name, data)), exports=leaving
     )
     [(name, told)] = elsewhere
-    assert name == "error" and "owner" not in told["error"]
-    assert "log on the Wavescribe machine" in told["error"]
+    assert told == here
     store.close()
 
 
@@ -225,8 +238,10 @@ def test_without_an_llm_asking_is_unavailable(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
     server, hub, pipeline = start_server(np.zeros(1), store)  # its translator isn't an LLM
     try:
-        assert "needs an LLM" in hub.state()["ask"]
-        assert post_question(server, {"X-Wavescribe": "1"}).status == 409
+        assert hub.state()["ask"] == ASK_NO_LLM
+        resp = post_question(server, {"X-Wavescribe": "1"})
+        # The refusal says why in a code too, as a digest's does, for a program to act on.
+        assert resp.status == 409 and json.loads(resp.read())["code"] == "no_llm"
     finally:
         hub.close()
         pipeline.stop()
@@ -237,7 +252,7 @@ def test_without_an_llm_asking_is_unavailable(tmp_path: Path) -> None:
 def test_asks_are_limited_while_the_model_is_busy(tmp_path: Path) -> None:
     store = stocked_store(tmp_path)
     server, hub, pipeline = llm_server(store)
-    hub.asker = Asker(store, [station("a")], lambda run: True)  # queued, never answered
+    hub.asker = Asker(store, [station("a")], lambda run, **_: True)  # queued, never answered
     try:
         for _ in range(3):
             assert hub.asks.acquire(blocking=False)

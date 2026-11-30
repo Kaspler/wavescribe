@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Remote stations: another Wavescribe's station, followed through its text feed.
 
-A station with ``remote = "http://other-mac.local:8765"`` and ``remote_station = "tsf"``
+A station with ``remote = "http://other-mac.local:8765"`` and ``remote_station = "example-fm"``
 subscribes to that machine's ``/feed/v1/events`` (Server-Sent Events) and hands every
 utterance to the local pipeline (``Pipeline.ingest``): it is stored, searched, asked about and
 run through the local rules like a local station, and translated here into languages the other
@@ -201,7 +201,7 @@ def _string(value: object, what: str, limit: int) -> str | None:
 def _tag(value: object, what: str) -> str | None:
     tag = _string(value, what, MAX_TAG_CHARS)
     if tag is not None and not _BCP47.fullmatch(tag):
-        raise BadEvent(f"{what} is not a BCP-47 language tag")
+        raise BadEvent(f"{what} is not a BCP-47 language tag (such as fr, es-MX or pt-BR)")
     return tag
 
 

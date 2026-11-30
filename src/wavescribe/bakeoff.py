@@ -3,7 +3,7 @@
 
 Workflow (all files live under ``data/``, which is gitignored: broadcast audio is copyrighted):
 
-1. ``wavescribe record antena1 --minutes 15`` saves a 16 kHz WAV clip.
+1. ``wavescribe record tsf --minutes 15`` saves a 16 kHz WAV clip.
 2. ``wavescribe bakeoff data/bakeoff/*.wav --models a,b,c`` cuts each clip into utterances with
    the live VAD settings, so every model sees identical input, and transcribes them with each
    model in turn. It writes per-utterance WAVs (for a human to listen to), one hypothesis file

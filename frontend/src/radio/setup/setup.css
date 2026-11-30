@@ -1,0 +1,277 @@
+/* Antennas: the picker, the strip of what each hears, and My setup's lit scale. */
+:root {
+  /* the light on the scale: the receiver's own colour where one is named (set on the light, from
+     its chip's token), this warm neutral where none is; read by strength, full, half or dark, on the
+     dark band in both themes */
+  --ant-lit: var(--lit, #f1e6d2);
+}
+
+/* the pictures: the antenna in the pointer's colour, the figure and its setting in muted ink */
+.ap { display: inline-grid; place-items: center; flex: none; color: var(--ink-3); }
+.ap svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.ap g.antenna { color: var(--accent); }
+.ap g.figure, .ap g.context { color: var(--ink-3); }
+.ap-small { width: 96px; height: 96px; }
+.ap-card { width: 240px; height: 240px; }
+.ap text { font-family: var(--font); stroke: none; fill: currentColor; }
+.ap .ap-len { font-size: 11px; font-weight: 600; fill: var(--ink); }
+.ap .ap-mark { font-size: 9px; fill: var(--ink-3); }
+
+/* the strip: the receiver's scale, low on the left */
+.ant-strip { position: relative; width: 100%; padding-bottom: 13px; }
+/* the dark column keeps its edge on a light page where it is lit full */
+.ant-strip-bar { position: relative; height: 8px; border-radius: 2px; background-color: var(--band); box-shadow: inset 0 0 0 1px var(--band); overflow: hidden; }
+.ant-strip-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--band-tick); opacity: 0.9; }
+.ant-strip-now { height: 4px; margin-top: 2px; border-radius: 2px; background-color: var(--band); box-shadow: inset 0 0 0 1px var(--band); position: relative; overflow: hidden; }
+.ant-strip-lit { position: absolute; inset: 0; }
+.ant-strip-lit i, .ant-strip-now i { position: absolute; top: 0; bottom: 0; background: var(--ant-lit); border-radius: 1px; }
+.ant-strip-marks { position: absolute; left: 0; right: 0; bottom: 0; height: 11px; font-size: 9.5px; line-height: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ant-strip-marks span { position: absolute; transform: translateX(-50%); }
+.ant-strip-marks span:last-child { transform: translateX(-70%); }
+.ant-strip.is-big .ant-strip-bar { height: 16px; border-radius: 3px; }
+.ant-strip.is-big .ant-strip-now { height: 5px; margin-top: 3px; }
+.ant-strip.is-big { padding-bottom: 16px; }
+.ant-strip.is-big .ant-strip-marks { font-size: var(--t-xs, 11px); height: 13px; line-height: 13px; }
+
+/* a receiver's antenna, on its settings */
+.ant-line { display: flex; align-items: center; gap: var(--s5); margin: var(--s4) 0 var(--s5); padding: var(--s4) var(--s5); border-radius: var(--r-control); background: var(--card); }
+.ant-line .ap-small { width: 56px; height: 56px; }
+.ant-line-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ant-line-label { font-size: var(--t-sm); color: var(--ink-3); }
+.ant-line-place { color: var(--ink-2); }
+
+/* the picker */
+.ant-sheet { margin: var(--s4) 0 var(--s6); padding: var(--s6); border-radius: var(--r-pop); background: var(--card); animation: pop-in var(--med) var(--ease); }
+.ant-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); }
+.ant-sheet h4 { font-size: var(--t-md); font-weight: 650; margin-bottom: 2px; }
+.ant-sheet h5 { font-size: var(--t-ui); font-weight: 650; }
+.ant-preview { margin: var(--s5) 0 var(--s4); }
+.ant-sentence { margin-top: var(--s3); font-size: var(--t-ui); color: var(--ink-2); min-height: 2.6em; text-wrap: pretty; }
+
+.ant-card { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s6); margin: var(--s4) 0; padding: var(--s5); border-radius: var(--r-control); background: var(--surface); box-shadow: 0 0 0 1px var(--rule); scroll-margin: var(--s6); }
+.ant-card-body { display: grid; align-content: start; gap: var(--s4); min-width: 0; }
+.ant-card-look { color: var(--ink-2); font-size: var(--t-ui); }
+.ant-card-hears { font-size: var(--t-ui); }
+.ant-card-note { font-size: var(--t-sm); color: var(--trouble-ink); }
+.ant-check-hint { margin-top: -6px; padding-left: 24px; }
+.ant-range { width: 100%; max-width: 360px; accent-color: var(--accent); }
+.ant-range-out { display: block; font-size: var(--t-sm); color: var(--ink-2); }
+
+.ant-which { display: grid; gap: 6px; }
+.ant-which-q { font-weight: 650; }
+.ant-which-opt { display: flex; align-items: center; gap: var(--s4); padding: 4px var(--s4) 4px 4px; border: 0; border-radius: var(--r-control); background: var(--btn2); color: var(--ink); text-align: left; cursor: pointer; }
+.ant-which-opt .ap-small { width: 56px; height: 56px; }
+.ant-which-opt > span:last-child { display: grid; gap: 1px; }
+.ant-which-opt:hover { background: var(--btn2-hover); }
+.ant-which-opt.is-on { background: var(--sel); color: var(--sel-ink); box-shadow: var(--sel-ring); }
+.ant-which-opt.is-on .ant-tile-sub { color: inherit; opacity: 0.8; }
+
+.ant-actions { flex-wrap: wrap; }
+.ant-kept { margin-top: var(--s3); }
+.ant-group-h { margin: var(--s7) 0 var(--s4); color: var(--ink-2); }
+.ant-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s4); }
+
+/* a tile: the picture, its strip and its name; chosen, it takes the setting-you-chose look */
+.ant-tile { display: grid; justify-items: center; align-content: start; gap: 6px; padding: var(--s4) var(--s4) var(--s4); border: 0; border-radius: var(--r-control); background: var(--surface); box-shadow: 0 0 0 1px var(--rule); color: var(--ink); text-align: center; cursor: pointer; transition: box-shadow var(--fast) var(--ease), background var(--fast) var(--ease); }
+.ant-tile:hover { box-shadow: 0 0 0 1px var(--rule-strong); }
+.ant-tile .ant-strip { margin-top: 2px; }
+.ant-tile-name { font-size: var(--t-sm); font-weight: 600; line-height: 1.25; }
+.ant-tile-sub { font-size: var(--t-xs, 11px); color: var(--ink-3); line-height: 1.3; }
+.ant-tile.is-on { box-shadow: 0 0 0 2px var(--ink); }
+.ant-tile.is-on .ant-tile-name::before { content: "✓ "; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ant-tile.is-on { box-shadow: 0 0 0 2px var(--ink-2); background: var(--sel); }
+}
+:root[data-theme="dark"] .ant-tile.is-on { box-shadow: 0 0 0 2px var(--ink-2); background: var(--sel); }
+
+@media (max-width: 720px) {
+  .ant-sheet { padding: var(--s5); margin-left: calc(var(--s5) * -1); margin-right: calc(var(--s5) * -1); border-radius: 0; }
+  .ant-card { grid-template-columns: 1fr; justify-items: start; }
+  .ant-card .ap-card { width: 200px; height: 200px; justify-self: center; }
+  .ant-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ant-line { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; }
+  .ant-line-text:first-child { grid-column: 1 / -1; }
+  .ant-line .btn { grid-column: 1 / -1; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) { .ant-sheet { animation: none; } }
+
+/* My setup: the scale on the left, dark in both themes; what you have on the right */
+/* Under the header, as Settings is: the scale stays whole beside the page, and only the page scrolls. */
+.su { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
+.su-side { min-height: 0; display: flex; flex-direction: column; background: var(--band); color: var(--band-ink); }
+.su-side-head { display: grid; gap: 4px; padding: var(--s6) var(--s5) var(--s3); }
+.su-side-title { font-weight: 650; }
+.su-side-key { font-size: var(--t-sm); color: var(--band-ink-2); }
+.su-side .seg { justify-self: start; margin-top: var(--s3); background: color-mix(in oklab, var(--band-ink) 10%, transparent); box-shadow: none; }
+.su-side .seg button { color: var(--band-ink-2); }
+.su-side .seg button[aria-pressed="true"] { background: var(--band-ink); color: var(--band); box-shadow: none; }
+.su-col { flex: 1; min-height: 0; overflow: hidden; }
+.su-col svg { display: block; font-family: var(--font); }
+.su-end { font-size: 11px; fill: var(--band-ink-2); }
+.su-num { font-size: 10.5px; fill: var(--band-ink-2); font-variant-numeric: tabular-nums; }
+.su-tick { stroke: var(--band-tick); }
+.su-scale { fill: var(--band-hover); }
+.su-gap { fill: var(--band); opacity: 0.9; }
+.su-heard { fill: var(--band-ink); stroke: var(--band); stroke-width: 1.5; }
+.su-band { fill: var(--band-ink-2); }
+.su-lead { fill: none; stroke: var(--band-tick); stroke-width: 1; }
+.su-name { font-size: 12.5px; fill: var(--band-ink); }
+.su-name.is-heard { font-weight: 650; }
+
+/* positioned, so what it holds out of sight (.sr-only) scrolls with it rather than lengthening the page */
+.su-main { position: relative; min-height: 0; overflow-y: auto; padding: var(--s7) max(var(--s8), calc(100% - 880px + var(--s8))) var(--s9) var(--s8); outline: none; }
+.su-back { display: inline-block; margin-bottom: var(--s4); font-size: var(--t-sm); }
+.su-intro { color: var(--ink-2); max-width: 60ch; margin-top: 4px; }
+.su-sentence { margin-top: var(--s5); font-size: var(--t-ui); text-wrap: pretty; }
+.su-phone-strip { display: none; }
+.su-h { margin: var(--s8) 0 var(--s4); font-size: var(--t-md); font-weight: 650; }
+.su-rx { padding: var(--s4) 0; border-top: 1px solid var(--rule); }
+.su-rx-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--s4); }
+.su-rx-head h4 { font-size: var(--t-ui); font-weight: 650; }
+.su-chip { align-self: center; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; font-size: 12px; font-weight: 700; color: var(--band); background: var(--ink-3); }
+.su-chip-a { background: var(--rx-a); }
+.su-chip-b { background: var(--rx-b); }
+.su-chip-c { background: var(--rx-c); }
+.su-tuner { flex-basis: 100%; }
+.su-estimate { margin-top: var(--s7); }
+
+/* A receiver's Details: one quiet fold under its antenna; what it holds sits under it, unboxed,
+   in groups named by small headings. */
+.su-details { margin-top: var(--s3); }
+.su-dt { display: grid; gap: var(--s3); padding: var(--s3) 0 var(--s4) 20px; border-left: 1px solid var(--rule); margin-left: 6px; }
+.su-dt > * { min-width: 0; }
+.su-dt-now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); font-size: var(--t-ui); color: var(--ink-2); }
+.su-tags { display: inline-flex; flex-wrap: wrap; gap: var(--s3); }
+.su-dt-h { margin: var(--s7) 0 0; font-size: var(--t-ui); font-weight: 650; }
+.su-dt > .m-form, .su-dt > .m-actions, .su-dt > .adv, .su-dt > .m-hint, .su-dt > .m-line { margin-top: 0; }
+.su-dt .m-scope { margin: var(--s2) 0 0; }
+.su-dt-test .rd-inline { flex: 1 1 24ch; }
+.su-dt-remove { margin-top: var(--s5); }
+.su-rx > .m-trouble { margin: var(--s3) 0; }
+
+/* Adding a receiver: first on the page while one is plugged in, else a quiet line at the end. */
+.su-add-top .su-h { margin-top: var(--s7); }
+.su-add { display: grid; justify-items: start; gap: var(--s3); margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.su-add-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+.su-add-line .m-hint { margin: 0; }
+.su-add > .m-panel { justify-self: stretch; margin: 0; }
+.su-add .fold { margin-top: 0; }
+.su-region-why { margin-top: calc(var(--s3) * -1); }
+
+/* Touch: every control on the page is a finger wide. */
+@media (pointer: coarse) {
+  .su-main .btn, .su-main .btn-sm { height: 44px; }
+  .su-main .fold > summary { min-height: 44px; }
+  .su-main .select select, .su-main .input { height: 44px; }
+}
+
+/* Achievements: quiet tiles at the foot of My setup. Reached ones sit on the card's ground with
+   when; the others are outlined, with what they take. */
+
+@media (max-width: 720px) {
+  .su { grid-template-columns: 1fr; }
+  .su-side { display: none; }
+  .su-main { padding: var(--s6) var(--s5) var(--s8); }
+  .su-phone-strip { display: block; margin-top: var(--s5); }
+}
+
+/* A receiver that isn't plugged in (Yours.tsx): Remove in sight, and what it does to its stations. */
+.su-gone { margin: var(--s3) 0; padding: var(--s3) var(--s4); border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--card); color: var(--ink); }
+.su-gone-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); margin-top: var(--s3); }
+.su-gone-act .m-hint { flex: 1 1 18rem; margin: 0; }
+/* Your antennas (Yours.tsx): each drawn, with the receiver it feeds and what it hears. */
+.su-ants-why { max-width: 68ch; margin-bottom: var(--s4); }
+.su-ant-list { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; gap: var(--s3); }
+.su-ant-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4); align-items: center; padding: var(--s3) 0; border-bottom: 1px solid var(--rule); }
+/* an antenna whose length isn't said: the server's line, said only here, opens its length */
+.su-ant-text .su-ant-len { display: block; margin-top: 4px; padding: 0; border: 0; background: none; font-size: var(--t-sm); font-weight: 500; text-align: left; text-wrap: pretty; }
+.su-ant-text { display: grid; gap: 4px; }
+
+/* Check it: the path from the USB cable to the antenna, step by step */
+.su-check-h { margin-top: var(--s6); font-size: var(--t-ui); font-weight: 650; }
+.ck { margin-top: var(--s3); }
+.ck-before { margin-top: 0; max-width: 62ch; }
+.ck-path { list-style: none; margin: var(--s4) 0 0; padding: 0; max-width: 560px; }
+.ck-path li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; padding: 5px 0; font-size: var(--t-ui); }
+.ck-path li + li::before { content: ""; position: absolute; left: 7px; top: -9px; height: 18px; width: 1.5px; background: var(--rule-strong); }
+.ck-dot { position: relative; z-index: 1; width: 15px; height: 15px; margin-top: 3px; border-radius: 50%; border: 1.5px solid var(--rule-strong); background: var(--surface); }
+.ck-path .is-ok .ck-dot { background: var(--lamp-on); border-color: var(--lamp-on); }
+.ck-path .is-running .ck-dot { border-color: var(--lamp-on); border-right-color: transparent; animation: spin 1.1s linear infinite; }
+.ck-path .is-problem .ck-dot { background: var(--lamp-trouble); border-color: var(--lamp-trouble); }
+.ck-path .is-waiting, .ck-path .is-skipped { color: var(--ink-3); }
+.ck-a { color: var(--ink-2); font-size: var(--t-sm); white-space: nowrap; }
+.ck-path .is-problem .ck-a { color: var(--trouble-ink); font-weight: 600; }
+.ck-found { margin-top: var(--s5); padding: var(--s5) var(--s6); border-radius: 10px; border: 1px solid var(--rule); border-left: 3px solid var(--lamp-trouble); background: var(--raised); max-width: 620px; }
+.ck-title { font-weight: 650; }
+.ck-tries { margin: var(--s2) 0 0; padding-left: 1.3em; list-style: decimal; display: grid; gap: 4px; color: var(--ink-2); }
+.ck-try { margin-top: var(--s2); color: var(--ink-2); }
+.ck-clean { margin-top: var(--s5); display: flex; gap: 8px; align-items: baseline; font-size: var(--t-ui); }
+.ck-ok { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--lamp-on); transform: translateY(1px); }
+.ck-note { margin-top: var(--s4); max-width: 620px; font-size: var(--t-ui); }
+.ck-nums { margin-top: var(--s4); font-size: var(--t-sm); color: var(--ink-2); max-width: 620px; }
+.ck-nums summary { cursor: pointer; color: var(--ink-2); }
+.ck-nums p { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .ck-path .is-running .ck-dot { animation: none; border-right-color: var(--lamp-on); opacity: .6; } }
+
+/* The three-level light: each band full where likely, half where possible, dark where unlikely
+   (the server's levels); a band's name opens why. */
+.su-lit { fill: var(--ant-lit); }
+.su-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--t-sm); color: var(--band-ink-2); }
+.su-key span { display: inline-flex; align-items: center; gap: 6px; }
+.su-key i { width: 10px; height: 10px; border-radius: 2px; background: var(--ant-lit); box-shadow: inset 0 0 0 1px var(--band-tick); }
+.su-key-possible i { opacity: 0.5; }
+.su-key-unlikely i { background: transparent; }
+.su-bandname { cursor: pointer; outline: none; }
+.su-bandname:focus-visible .su-name, .su-bandname:hover .su-name { text-decoration: underline; text-underline-offset: 3px; }
+.su-bandname.is-picked .su-name { font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.su-hit { fill: transparent; }
+.su-say { flex: none; display: grid; gap: 6px; padding: var(--s4) var(--s5) var(--s5); border-top: 1px solid var(--band-tick); font-size: var(--t-sm); line-height: 1.45; color: var(--band-ink); }
+.su-say b { font-weight: 650; }
+.su-say-2, .su-truth { color: var(--band-ink-2); }
+
+/* The first run's receivers, one at a time: the open one with its light beside it; the done ones
+   fold to a line; the ones still to come wait their turn. */
+.rc-list { display: grid; gap: var(--s5); margin-top: var(--s6); }
+.rc { border: 1px solid var(--rule); border-radius: 12px; padding: var(--s5) var(--s6); background: var(--surface); }
+.rc.is-later { background: none; border-style: dashed; }
+.rc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s4); }
+.rc-head h3 { font-size: var(--t-md); font-weight: 650; }
+.rc-change { margin-left: auto; }
+.rc-next, .rc-fold { margin-top: var(--s3); font-size: var(--t-ui); color: var(--ink-2); }
+.rc-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--s8); margin-top: var(--s4); align-items: start; }
+.rc-main h4 { margin: var(--s7) 0 var(--s4); font-size: var(--t-ui); font-weight: 650; }
+.rc-main h4:first-child { margin-top: var(--s4); }
+.rc-light { position: sticky; top: var(--s4); height: min(760px, calc(100vh - 180px)); border-radius: 10px; overflow: hidden; }
+.rc-strip { display: none; }
+.rc-same { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-bottom: var(--s5); }
+.rc-same > p { flex-basis: 100%; font-size: var(--t-ui); }
+.rc-same .btn { height: auto; min-height: 30px; padding-block: 6px; white-space: normal; }
+.rc-same-t { display: grid; gap: 2px; text-align: left; line-height: 1.3; }
+.rc-same-t small { display: block; font-size: var(--t-sm); line-height: 1.3; color: var(--ink-3); font-weight: 400; }
+.rc-tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+.rc-more { margin-top: var(--s4); }
+.rc-more > summary { cursor: pointer; font-size: var(--t-ui); color: var(--ink-2); }
+.rc-more .rc-tiles { margin-top: var(--s4); }
+.rc-which { margin-top: var(--s5); }
+.rc-chosen { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s5); margin-top: var(--s5); padding: var(--s5); border-radius: var(--r-control); box-shadow: 0 0 0 1px var(--rule); }
+.rc-chosen .ap-small { width: 72px; height: 72px; }
+.rc-chosen-body { display: grid; gap: var(--s3); justify-items: start; }
+.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.rc-split { margin-top: var(--s4); font-size: var(--t-ui); }
+.rc-role { display: flex; flex-wrap: wrap; gap: 4px var(--s4); align-items: baseline; font-size: var(--t-ui); }
+.rc-role b { font-weight: 650; }
+.rc-roles { display: grid; gap: var(--s4); }
+.rc-roles [role="radiogroup"] { display: grid; gap: var(--s3); }
+.rc-roleopt { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: var(--s3); align-items: start; padding: var(--s4); border-radius: var(--r-control); box-shadow: 0 0 0 1px var(--rule); cursor: pointer; font-size: var(--t-ui); }
+.rc-roleopt.is-on { box-shadow: 0 0 0 1.5px var(--accent); }
+.rc-roleopt > span { display: grid; gap: 2px; }
+.rc-roleopt input { margin-top: 3px; accent-color: var(--accent); }
+.rc-foot { display: flex; justify-content: flex-end; margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--rule); }
+.ant-len, .ant-range2 { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+.ant-len .input, .ant-range2 .input { width: 88px; }
+@media (max-width: 900px) {
+  .rc-body { grid-template-columns: 1fr; }
+  .rc-light { display: none; }
+  .rc-strip { display: grid; gap: var(--s3); order: -1; }
+}
+@media (pointer: coarse) { .rc-roleopt { min-height: 44px; } }

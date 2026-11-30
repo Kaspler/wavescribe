@@ -125,6 +125,7 @@ def test_a_match_whose_check_did_not_answer_is_raised_as_its_rule_says(
     v.unanswered(1)
     until(lambda: v.raised)
     assert v.raised == [hit] and (hit.severity, hit.checked) == (severity, False)
+    assert hit.place is None  # no model answered
     assert hit.reason is not None and hit.reason.startswith("not checked by the LLM: ")
     assert hit.reason.endswith("; raised as medium, not high") == (severity == "medium")
     status = v.checker.status()
@@ -140,6 +141,7 @@ def test_a_model_that_answers_confirms_the_match_or_drops_it(unverified: str | N
     hit = v.verify(rule(unverified))
     assert v.raised == [hit]
     assert (hit.severity, hit.checked, hit.reason) == ("high", True, "the bridge is shut")
+    assert hit.place == "built_in"  # where its check was answered
     assert v.counts() == {"confirmed": 1, "rejected": 0, "held": 0, "not_run": not_run()}
 
     v = Verifier("no")  # not a real match: that is the check working, whatever the choice

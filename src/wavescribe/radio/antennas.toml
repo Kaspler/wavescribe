@@ -1,0 +1,314 @@
+# Kinds of antenna a receiver may have (radio/antennas.py), and what decides how well each band
+# comes in with one (radio/reach.py). This file is the one catalogue: the server's views give
+# everything drawn from it.
+#
+# Per kind:
+#   name, looks      what a newcomer calls it and what it looks like
+#   group, picture   kinds shown under one choice ([[group]] below); the drawing it shares
+#   pointed          it has to point at what it hears
+#   element          "dipole" (rabbit ears: `size` is each arm) or "monopole" (a rod or a whip:
+#                    `size` is its length): tuned by its length, from its thin-wire impedance;
+#                    `size.assumed = false`: no usual length is taken when none is said;
+#                    `sold_from_cm`: the shortest it is usually sold in, where a length not
+#                    said is judged from (min_cm when not given)
+#   tuned            the ranges it is made for, in MHz: the bands printed on it, or its service's
+#                    allocation; widened by a few per cent where a narrow transmit band is
+#                    printed, since receiving tolerates more mismatch than transmitting
+#   near             ranges where it hears, less well, by an amount nobody can give without
+#                    measuring (no number is made up for them)
+#   loss_db          how far below a full-size antenna it stays even inside `tuned`
+#   filtered         "maybe": some have a filter built in (the antenna's `filtered` says; not
+#                    said counts as none); "yes": it has one unless the antenna says otherwise;
+#                    a filtered antenna hears nothing outside `tuned`
+#   labelled         ranges commonly printed on it; the antenna's `range_mhz` gives its own
+#   cut_for          what it is made for, as said in a sentence
+#   note             what it needs to work at all, or what changes how it hears
+#   deaf_why         why nothing comes through it, for a kind that passes nothing the receiver
+#                    can use by itself
+# Where a range is judgement rather than a printed band or an allocation, its line says so.
+
+[[group]]
+key = "glass"
+name = "White fibreglass stick"
+looks = "One even white tube on a short mast, with clamps."
+
+[[kind]]
+key = "dipole"
+name = "Rabbit ears"
+looks = "Two telescopic arms in a V, on a small base. Often comes with the receiver."
+element = "dipole"
+size = { min_cm = 10, max_cm = 100, step_cm = 1, default_cm = 52, label = "per arm" }
+note = "Stand the arms upright for aircraft, ships and walkie-talkies, which are sent upright; for FM, try upright, then flat."
+
+[[kind]]
+key = "rod"
+name = "Telescopic rod"
+looks = "One telescopic rod that pulls out in sections."
+element = "monopole"
+size = { min_cm = 15, max_cm = 150, step_cm = 1, default_cm = 75, label = "length" }
+note = "A rod is half an antenna: the cable and the receiver are its other half, so where the cable runs changes what it hears."
+
+[[kind]]
+key = "rubber"
+name = "Rubber stick"
+looks = "A short, thick, bendy stick, as on a walkie-talkie."
+# The bands printed on handheld radios' sticks.
+tuned = [[136, 174], [400, 470]]
+# Informal tests put such a stub 5 to 9 dB below a full quarter-wave whip; 6 is judgement
+# within that. On a receiver it lacks the radio's body as its other half, which costs more.
+loss_db = 6
+# Handheld radios receive FM broadcast (65-108 MHz) through this same stub.
+near = [[65, 136]]
+cut_for = "walkie-talkie bands, 136–174 and 400–470 MHz"
+note = "Made for a walkie-talkie, whose body is its other half: on a receiver it hears several dB less than a full-length antenna, even in its own bands."
+
+[[kind]]
+key = "whip"
+name = "Magnetic whip"
+looks = "A thin rod on a round magnet, often on a car roof or a metal box."
+element = "monopole"
+# Magnetic whips are sold from about 10 cm to a metre: their length, not their base, decides
+# what they are tuned for. No usual length (assumed = false): an antenna saved without one has
+# none, and nothing is shown as tuned until it is said. Any length from min_cm may be said (5 cm
+# admits a 1090 MHz whip, about 7 cm); with none said, each band is judged at every length from
+# sold_from_cm to max_cm, the lengths such whips are usually sold in (judgement, from what is
+# sold). default_cm is only where the page's length starts: 50 cm, a common scanner whip
+# (judgement).
+sold_from_cm = 10
+size = { min_cm = 5, max_cm = 150, step_cm = 1, default_cm = 50, assumed = false, label = "length" }
+note = "It needs a metal surface under it, such as a car roof or a metal tray: on wood or plastic it hears less, by an amount only trying shows."
+
+[[kind]]
+key = "fm"
+name = "Wire T for FM"
+looks = "A T of thin wire, pinned to a wall, as comes with a hi-fi."
+# A folded dipole: cut to cover the FM broadcast band. `near` is judgement.
+tuned = [[87.5, 108]]
+near = [[60, 250]]
+cut_for = "FM radio, 87.5–108 MHz"
+note = "Usually pinned flat: fine for FM stations sent flat, weaker for aircraft and walkie-talkies, which are sent upright."
+
+[[kind]]
+key = "wire"
+name = "Long wire"
+looks = "A long wire strung outside, from a small box to a tree or a pole."
+# Made for shortwave, about 1 to 30 MHz; the receiver tunes from 24 MHz.
+tuned = [[24, 30]]
+cut_for = "shortwave, below 30 MHz"
+note = "Made for shortwave, mostly below 24 MHz, which Wavescribe doesn't tune; here it does best on CB radio at 27 MHz."
+
+[[kind]]
+key = "loop"
+name = "Loop"
+looks = "A ring on a stand, with a small box at its foot."
+tuned = [[24, 30]]
+cut_for = "shortwave, below 30 MHz"
+note = "Made for shortwave, mostly below 24 MHz, which Wavescribe doesn't tune; here it does best on CB radio at 27 MHz."
+
+[[kind]]
+key = "yagi"
+name = "Rooftop TV aerial"
+looks = "The long TV aerial on a roof: a boom with many short rods across it."
+pointed = true
+# UHF TV is 470-694 MHz in Europe since 694-790 MHz went to mobile networks (EU decision
+# 2017/899); older aerials still reach 790 MHz, newer ones often have a filter above 694.
+tuned = [[470, 694]]
+near = [[694, 790]]
+cut_for = "UHF TV, 470–694 MHz"
+note = "It points at the TV transmitter. Older aerials reach 790 MHz; newer ones often stop at 694, where mobile networks begin."
+
+[[kind]]
+key = "lpda"
+name = "Log-periodic aerial"
+looks = "Rods along a boom, longest at the back, shortening to the front."
+pointed = true
+# Log-periodics are made for many ranges, printed on them. Below its range one falls off
+# sharply, above it gently: `near` above the range given is 1.3 times its top (judgement).
+labelled = [[470, 790], [400, 1000], [850, 6500]]
+note = "Its range is printed on it (such as 470–790 or 850–6500 MHz): say which, and the scale follows."
+
+[[kind]]
+key = "panel"
+name = "Flat indoor panel"
+looks = "A thin flat sheet for indoor TV, with a cable from its edge."
+# Sold for VHF and UHF TV; small, so mostly UHF. `near` is judgement.
+tuned = [[470, 694]]
+near = [[170, 470]]
+cut_for = "UHF TV, 470–694 MHz"
+note = "Mostly for UHF TV; stuck on a window it does better than deeper inside."
+
+[[kind]]
+key = "discone"
+name = "Discone"
+looks = "A disc of short rods over a cone of longer ones, on a mast."
+# One common 1.7 m receiving discone is specified to receive 25-1300 MHz by its maker, and to
+# transmit only on a few bands inside that; its middle is taken as tuned (judgement).
+tuned = [[100, 1000]]
+near = [[25, 100], [1000, 1766]]
+cut_for = "about 100–1000 MHz"
+note = "A discone does well because it sits outside on a mast; how low it reaches depends on its size."
+
+[[kind]]
+key = "glass-amateur"
+name = "For amateur radio, 2 m and 70 cm"
+looks = "About a metre and a half; for radio amateurs."
+group = "glass"
+picture = "glass"
+# The amateur 2 m and 70 cm bands, a few per cent wider either side (judgement).
+tuned = [[140, 150], [420, 450]]
+cut_for = "the amateur bands, 2 m and 70 cm"
+
+[[kind]]
+key = "glass-marine"
+name = "For boats (marine radio)"
+looks = "About a metre and a half; on boats and harbours."
+group = "glass"
+# Marine VHF, 156-162 MHz, a few per cent wider either side (judgement).
+tuned = [[150, 168]]
+cut_for = "marine radio, 156–162 MHz"
+
+[[kind]]
+key = "glass-adsb"
+name = "For aircraft positions"
+looks = "About 66 cm; for aircraft positions."
+group = "glass"
+# Aircraft transponders at 1090 MHz, about 5 % either side (judgement).
+tuned = [[1040, 1140]]
+filtered = "maybe"
+cut_for = "1090 MHz"
+note = "Wavescribe doesn't read aircraft positions. Some have a filter built in, and then hear nothing else."
+
+[[kind]]
+key = "glass-868"
+name = "For 868 MHz sensors"
+looks = "About 60 cm; for sensors and meters on 868 MHz."
+group = "glass"
+# The 868 MHz short-range band, about 4 % either side (judgement).
+tuned = [[830, 905]]
+cut_for = "868 MHz"
+
+[[kind]]
+key = "a1090"
+name = "Small 1090 MHz rod"
+looks = "A small rod with four wires slanting down around it."
+# A quarter wave at 1090 MHz is about 7 cm; about 10 % either side for receiving (judgement).
+tuned = [[980, 1200]]
+filtered = "maybe"
+cut_for = "1090 MHz"
+note = "Wavescribe doesn't read aircraft positions. Some have a filter built in, and then hear nothing else."
+
+[[kind]]
+key = "patch"
+name = "Patch"
+looks = "A small square plate tilted at the sky."
+pointed = true
+# Satellite navigation and other satellite signals in the L band. Active patches carry an
+# amplifier and a filter, powered over the cable.
+tuned = [[1520, 1700]]
+filtered = "yes"
+cut_for = "satellite signals, 1520–1700 MHz"
+note = "An active patch needs power over the cable from the receiver's bias tee (4.5 V), which stays off unless you turn it on; without it, it hears nothing. Wavescribe doesn't read satellite signals: they show on the spectrum."
+
+[[kind]]
+key = "helix"
+name = "Helix (weather satellites)"
+looks = "Rods twisted round an upright tube, on a pole."
+# Weather satellites at 137-138 MHz, about 1 % wider either side (judgement).
+tuned = [[136, 139]]
+cut_for = "weather satellites at 137 MHz"
+note = "Made for satellites overhead: signals from the ground come in weakly."
+
+[[kind]]
+key = "dish"
+name = "Satellite TV dish"
+looks = "The dish on a wall for satellite TV."
+pointed = true
+filtered = "yes"
+deaf_why = "A dish hears only through the converter at its front, which sends satellite TV down the cable; nothing else comes through."
+note = "A dish works through the converter at its front (the LNB), which needs 13–18 V from a satellite box or a power inserter; its signals then show at 950–1766 MHz, but Wavescribe can't read them."
+
+# What each band's signals are like where they are on the air, and the line said for it when
+# the antenna and the place aren't what decides. `class`: strong (broadcast transmitters and
+# mobile networks), medium (aircraft, repeaters, ships, business radio), weak (satellites, far
+# below the noise), local (low-power radios, heard only from nearby). radio/reach.py gives
+# each class its margin. A band not listed is taken as medium.
+
+[[signal]]
+bands = ["fm", "fm-americas", "fm-japan"]
+class = "strong"
+why = "Strong stations such as FM come in on almost any antenna."
+
+[[signal]]
+bands = ["mw", "mw-americas"]
+class = "strong"
+why = "Medium-wave stations are strong, but far below what this receiver tunes."
+
+[[signal]]
+bands = ["dab"]
+class = "strong"
+why = "Digital radio transmitters are strong where the service is on the air."
+
+[[signal]]
+bands = ["dvbt"]
+class = "strong"
+why = "TV transmitters are strong; an aerial pointed at them does best."
+
+[[signal]]
+bands = ["cellular"]
+class = "strong"
+why = "Mobile network masts are strong and near almost everywhere."
+
+[[signal]]
+bands = ["airband", "airband-25"]
+class = "medium"
+why = "Needs line of sight: aircraft high up are in view from far away, ground stations only from nearby."
+
+[[signal]]
+bands = ["adsb"]
+class = "medium"
+why = "Aircraft high up are in view from far away; height helps more than anything."
+
+[[signal]]
+bands = ["2m", "2m-wide", "70cm", "70cm-wide"]
+class = "medium"
+why = "Depends on the repeaters and the people on the air near you."
+
+[[signal]]
+bands = ["marine"]
+class = "medium"
+why = "Ships and coast stations are in line of sight only: heard near the coast, rarely inland."
+
+[[signal]]
+bands = ["land-mobile-vhf"]
+class = "medium"
+why = "Business radio is local: heard where its users and their masts are."
+
+[[signal]]
+bands = ["weather-us"]
+class = "medium"
+why = "Each weather radio transmitter covers the area around it."
+
+[[signal]]
+bands = ["digital-emergency"]
+class = "medium"
+why = "Digital services; Wavescribe shows that a signal is there."
+
+[[signal]]
+bands = ["pmr446", "frs"]
+class = "local"
+why = "Low-power walkie-talkies: heard only from nearby, a few km at most."
+
+[[signal]]
+bands = ["srd433"]
+class = "local"
+why = "Small devices such as sensors and car keys: heard only very close by."
+
+[[signal]]
+bands = ["cb"]
+class = "local"
+why = "Low power: stations nearby, and far ones only when the band is open."
+
+[[signal]]
+bands = ["gnss"]
+class = "weak"
+why = "Satellite signals are far below the noise: they need open sky."

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import stat
 import sys
 import threading
@@ -14,7 +15,7 @@ import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
 from wavescribe.config import SdrDevice, SdrTuning, Station
-from wavescribe.sources import open_source
+from wavescribe.sources import open_source, sdr
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource, shared_device
 
 FAKE = Path(__file__).with_name("fake_rtl_sdr.py")
@@ -143,6 +144,26 @@ def test_missing_dongle_backs_off_and_closes_promptly(
     assert not dev._thread.is_alive()  # the backoff wait ends with the last channel
 
 
+def test_the_usb_registry_saying_a_trouble_again_is_counted_and_said_hourly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """macOS's USB registry, looked at every 10 s: a trouble is said when it is new and when it
+    changes; the same again is counted, and said once an hour (here: at once) with the looks."""
+    began = time.time()
+    with caplog.at_level(logging.INFO, logger="wavescribe"):
+        for _ in range(5):
+            sdr.note_trouble("SIMC0009", "unplugged", "c")
+        monkeypatch.setattr(sdr, "STILL_S", 0.0)
+        sdr.note_trouble("SIMC0009", "unplugged", "c")
+        sdr.note_trouble("SIMC0009", "busy", "c")
+    said = [(r.getMessage(), r.fields) for r in caplog.records]  # type: ignore[attr-defined]
+    assert [name for name, _ in said] == ["receiver_trouble", "receiver_still", "receiver_trouble"]
+    still = said[1][1]
+    assert still["device"] == "c" and still["trouble"] == "unplugged"
+    assert still["looks"] == 6 and still["tries"] == 0 and abs(still["since"] - began) < 1
+    assert said[2][1]["trouble"] == "busy" and said[2][1]["was"] == "unplugged"
+
+
 def test_a_channel_whose_demodulator_raises_fails_loudly_and_can_start_again(
     tmp_path: Path, fake_rtl: Path
 ) -> None:
@@ -259,4 +280,19 @@ def test_a_serial_that_reads_as_an_index_is_opened_by_its_index() -> None:
     assert device_arg("00001234", lambda: plugged) == "00001234"  # no lookup needed
     assert device_arg("00000001", lambda: []) == "00000001"  # not listed: rtl_sdr says so
     shared = [{"index": "0", "serial": "00000001"}, {"index": "1", "serial": "00000001"}]
-    assert device_arg("00000001", lambda: shared) == "00000001"  # and a warning to re-serial
+    assert device_arg("00000001", lambda: shared) == "0"  # the first, and a warning to re-serial
+    # Two share it with a third dongle between them: passed as it is, it would be read as index
+    # 1, the third, another receiver's dongle. The first of the two is opened, by its index.
+    apart = [{"index": "0", "serial": "00000001"}, {"index": "1", "serial": "00001234"},
+             {"index": "2", "serial": "00000001"}]  # fmt: skip
+    assert device_arg("00000001", lambda: apart) == "0"
+    # Pulled while two others are on USB: as it is, rtl_sdr would open index 1, another
+    # receiver's dongle. Passed so that none matches, it says the dongle isn't found.
+    others = [{"index": "0", "serial": "00001234"}, {"index": "1", "serial": "00002345"}]
+    arg = device_arg("00000001", lambda: others)
+    assert not reads_as_index(arg) and all(
+        not (d["serial"].startswith(arg) or d["serial"].endswith(arg) or d["serial"] == arg)
+        for d in others
+    )
+    # Written as a bare index (rtl_test's "1:"), the dongle at that place is the one meant.
+    assert device_arg("1", lambda: others) == "1"

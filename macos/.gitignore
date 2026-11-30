@@ -1,0 +1,2 @@
+# What `swift build` in Shell/ leaves (build-app.sh builds under build/ instead).
+Shell/.build/

@@ -20,17 +20,36 @@ uv run wavescribe models fetch              # about 8 GB; then `uv run pytest` r
 uv run ruff check . && uv run ruff format --check .
 ```
 
+Before a release, `WAVESCRIBE_NET=1 uv run pytest tests/test_stream_net.py` plays a real http,
+https and HLS station of the world example list for 10 seconds each through the real ffmpeg
+(it needs the network, so it is skipped otherwise).
+
 No radio hardware is needed: internet streams go through the same `AudioSource` interface as
 radio, and the radio code is tested on synthetic signals.
 A stand-in `rtl_sdr` (`tests/fake_rtl_sdr.py`) plays a made-up sky
 (`tests/fake_world.py`: transmitters at fixed frequencies, and a dongle's edges, centre spike and
 clock error if asked), and `uv run python tests/page_fixture.py --port 8771` serves the page with
-three made-up receivers, from a scratch directory.
+three made-up receivers, from a scratch directory (`--alerts` adds the example alert rules; what
+an alert would show, say or play goes into the directory's `actions.log` instead).
+`tests/story_fixture.py --story <file> --scene <name>` serves the same stand-ins, scene by
+scene, to look at the page on a made-up, repeatable story: the story's clock, its lines fed as if
+heard, the local model's answers scripted, and no model loaded (its docstring has the story's
+keys).
+
+The Mac app is built from a clean checkout with `macos/scripts/build-release.sh`. It needs Xcode,
+uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256.
+[macos/README.md](macos/README.md) says what each step builds and how to check a release
+against your own build.
 
 ## Ground rules
 
-1. **Offline at runtime.** No cloud APIs and no telemetry. The network is used only by explicit
-   setup actions that download models and assets.
+1. **Local by default.** Every model runs on this Mac, and there is no telemetry. Another place
+   for a model (a program the person already runs, another computer of theirs, an online
+   service with their own key) is used only where the person chooses it (docs/MODELS.md, "Run a
+   job somewhere else"): nothing goes online until they turn it on, and radio that isn't
+   broadcast only after they confirm that kind. Otherwise the network is used only by setup
+   actions the person starts (downloads of models and assets), the internet stations they add
+   and the outputs they set up.
 2. **Licences are checked before use.** Every direct dependency, tool and model gets a
    [docs/LICENSING.md](docs/LICENSING.md) entry first, following its tiers; a transitive package
    needs one when its licence isn't in tier A. Permissive code can be imported; LGPL libraries
@@ -86,14 +105,18 @@ three made-up receivers, from a scratch directory.
 - **Outputs and federation:** `outputs.py` (webhooks and pushes), `events.py` (the shared JSON
   shape), `remote.py` (follows another Wavescribe's feed)
 - **Other programs and agents:** `agent/` (`client.py` a running Wavescribe from another
-  program's side and `wavescribe follow`, `mcp.py` the MCP server, `cli.py` the `follow`,
-  `digest` and `mcp` commands), `token_cli.py` (`wavescribe token`) with `control.py` (the key
-  a command on this machine reaches the page's controls with); see
+  program's side and `wavescribe follow`, `mcp.py` the MCP server, made from the API's
+  description, `shapes.py` a digest in the feed's shapes, `cli.py` the `follow`,
+  `digest` and `mcp` commands, `home_cli.py` the `pause`, `resume` and `stations` commands,
+  which reach the `serve` running in their home), `api_cli.py` (`wavescribe api`: each API
+  route as a command, made from the table), `token_cli.py` (`wavescribe token`) with
+  `control.py` (the key a command on this machine reaches the page's controls with); see
   [docs/AGENT_TOOLS.md](docs/AGENT_TOOLS.md)
 - **The web page:** `frontend/` holds the page's sources (`src/reading/` the reading view,
   `src/manage/` Listen, Find and Settings, `src/components/` and `src/styles/` the shared
   components and the design tokens in `src/styles/tokens.css`), built into `web/dist/`. `web/`
-  holds the server (`server.py`, `feed.py` for `/feed/v1`, `api.py` for the page's controls);
+  holds the server (`server.py`, `feed.py` for `/feed/v1`, `api.py` for the page's controls,
+  `v1/` the API for programs: one route table, its schemas and its OpenAPI description);
   `app.py` runs a session and applies page changes, which `settings.py` keeps in
   `config/ui.toml`
 - **The home:** `home.py` (the folder with `config/` and `data/`: `--home`, `WAVESCRIBE_HOME`
@@ -102,7 +125,8 @@ three made-up receivers, from a scratch directory.
   path uses `home.given_path` as its type, so it counts from the folder it was typed in
 - **Models and system:** `models.toml` (the model registry, with pinned revisions and licences)
   read by `registry.py`; `catalog/` (station and model catalogues), `admin.py`, `downloads.py`,
-  `system.py` (the resource monitor), `doctor.py` (`wavescribe doctor`, the offline self-check),
+  `system.py` (the resource monitor), `mlxmem.py` (the limit on MLX's cache of freed memory, and its counters),
+  `doctor.py` (`wavescribe doctor`, the offline self-check),
   `service.py` (`wavescribe service`, the background service on macOS) and `bakeoff.py` (speech
   models compared on recorded clips)
 - **The commands:** `cli.py` builds every command; [docs/COMMANDS.md](docs/COMMANDS.md) lists
@@ -122,8 +146,17 @@ three made-up receivers, from a scratch directory.
 - Small commits with descriptive messages. When you change an interface or a decision, update
   the matching doc in the same commit. Decisions live in ARCHITECTURE.md;
   revisit one with evidence, and record the change there.
-- A change that adds something a person can do adds its line to the README's list
-  ([What it does](README.md#what-it-does)) and its how-to to the docs.
+- A change to what a person can do updates, in the same change: its how-to in the guide where
+  that function is described, its line in the README's list
+  ([What it does](README.md#what-it-does)), and the API and the CLI so they keep covering it
+  (or says why neither applies); and its security is thought through. The guides are the one
+  documentation, for people and for programs that drive Wavescribe, so they stay current; and
+  what the page can do, the API and the CLI can do too. Tests hold what can be checked:
+  every route of the page's control centre has a `/api/v1` route or a stated reason
+  (`web/v1/parity.py`), every `/api/v1` route is a `wavescribe api` command and is named in
+  docs/API.md, every command and option is in docs/COMMANDS.md, every top-level command is in
+  the README, and every screen of the page names the guide section that describes it
+  (`DESCRIBED` in `frontend/src/lib/router.ts`). Security is reviewed, not tested.
 - **The page** is React + TypeScript + Vite. Sources live in `frontend/`; `npm --prefix frontend
   run build` writes `src/wavescribe/web/dist/`. The built page is always committed with its
   sources, so running Wavescribe never needs Node. The build works offline from

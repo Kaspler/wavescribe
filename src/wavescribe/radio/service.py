@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The page's radio parts (``wavescribe serve``: Find → On the air, Listen → On the air here): scan
+"""The page's radio parts (``wavescribe serve``: Radio, its Look around and My setup): scan
 a band on an idle receiver in the background, keep what was found in the catalogue, and turn a
 frequency into a station that is transcribed like any other.
 
@@ -11,14 +11,16 @@ to pause them: they stop for the scan and start again after it.
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from wavescribe.config import ConfigError, radio_policy
+from wavescribe.config import ANY_RECEIVER, ConfigError, radio_policy
 from wavescribe.dsp import OFF_CENTRE_HZ, check_tunable, frequency_hz, margin_hz
-from wavescribe.radio import holders
+from wavescribe.radio import bandplan, holders, scope
 from wavescribe.radio import scan as scanner
 from wavescribe.radio.bandplan import (
     AUTO,
@@ -26,27 +28,49 @@ from wavescribe.radio.bandplan import (
     POLICIES,
     REGIONS,
     TUNER_RANGE_HZ,
+    Band,
+    assumed_country,
     check_policies,
     default_region,
     lookup,
     mhz_text,
     region_band,
     region_bands,
+    region_text,
 )
 from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.keeper import claiming, lift
 from wavescribe.radio.words import joined, masked_serial, receiver_name, sentence, them
+from wavescribe.ready import mac_app
 from wavescribe.refusal import Refusal
+from wavescribe.sources.sdr import tuner_for
 
 if TYPE_CHECKING:
     from wavescribe.app import App
+    from wavescribe.radio.look import Look
+
+log = logging.getLogger(__name__)
 
 HELD_TTL_S = 3.0  # how long a reading of which programs hold the dongles is reused
+# How old a reading may be to say which serials dongles share: that changes only as dongles are
+# plugged in, and the hub asks at every poll (a reading is a few tens of ms).
+SHARED_TTL_S = 60.0
+BACK_S = 10.0  # what taking back keep_more removes, counted again at most this often
+# Where the hardware guide says how to give each dongle its own serial (guides.py: the packaged
+# guide and its heading).
+SHARED_GUIDE = "hardware#first-steps-with-the-dongles"
 # The country a band plan region is, where it is one (``view``'s ``country``); the others are
 # many countries' (the CEPT countries, ITU Regions 1 to 3).
 REGION_COUNTRY = {"jp": "JP"}
 
 
 PAUSED_SCAN = "Listening is paused: resume it to scan."
+PAUSED_CHECK = "Listening is paused: resume it to check a receiver."
+# What holds a receiver while its setup is checked, as the keeper says it.
+CHECK_BY = "a check of its setup"
+PAUSED_LOOK = "Listening is paused: resume it to look around."
+LOOK_AROUND = "look_around"  # a scan's ``band`` for the bands of the groups chosen to look in
+FM_STEP_HZ = 100_000  # FM channels apart, where a band plan doesn't say
 
 
 class RadioError(Refusal):
@@ -67,6 +91,78 @@ def span_mhz(d: Any) -> list[float]:
             round((d.center_hz + d.sample_rate / 2) / 1e6, 6)]  # fmt: skip
 
 
+@dataclass(frozen=True)
+class LookPlan:
+    """A look around as it will run: the stretches to sweep (``scope.runs``, within what the
+    receiver tunes), the groups looked at and not, and what to call it. Every find is shown,
+    whatever its kind: a frequency, not what it carries; one on radio not meant for the public
+    stays in memory only (``Catalog``)."""
+
+    runs: tuple[scope.Run, ...]  # lowest first
+    looked: tuple[str, ...]  # in the order chosen (``in_order``)
+    not_looked: tuple[str, ...]
+    what: str
+
+    def rank(self, run: scope.Run) -> int:
+        """Where ``run`` comes in the person's order: its first group's place in ``looked``.
+        Runs are swept in this order where it costs no time (``Look._first``)."""
+        return min((self.looked.index(b.group) for b in run.bands if b.group in self.looked),
+                   default=len(self.looked))  # fmt: skip
+
+    def sweep_order(self) -> list[int]:
+        """The runs' indices in the person's order, lowest first within a group."""
+        return sorted(range(len(self.runs)), key=lambda k: (self.rank(self.runs[k]), k))
+
+
+def in_order(chosen: Iterable[str], looked: Iterable[str]) -> list[str]:
+    """The groups ``looked`` (the band plan's order) in the order chosen: those chosen first, as
+    they were chosen, then the rest. Broadcast radio leads the band plan, so with no order
+    chosen (the default) radio stations come first."""
+    looked = list(looked)
+    return list(dict.fromkeys([*(g for g in chosen if g in looked), *looked]))
+
+
+@dataclass(eq=False)
+class ReceiverCheck:
+    """A check of one receiver's setup (radio/check.py) as the service runs it: the stations
+    it paused, and whether it has let the receiver go and started them again."""
+
+    check: Any  # radio.check.Check
+    paused: list[str]
+    released: bool = False
+    restored: bool = False
+    thread: threading.Thread | None = None
+
+    def view(self) -> dict[str, Any]:
+        return {**self.check.view(), "paused": self.paused, "restored": self.restored}
+
+    def wait(self, timeout: float) -> None:
+        if self.thread is not None:
+            self.thread.join(timeout)
+
+
+def shared_sentence(ids: Sequence[str]) -> str | None:
+    """What is said of receivers whose serial another dongle on USB has too (dongles ship
+    alike): the rtl tools open a dongle by its serial, taking the first with it that USB lists,
+    so either may be opened for the receiver, which one may change when they are plugged in
+    again and listed in another order, and the other can't be used. The hub's problem and the
+    answer that adds such a receiver say the same. None for none."""
+    if not ids:
+        return None
+    fix = "Give each its own serial (the hardware guide says how), then plug them in again."
+    if len(ids) == 1:
+        name = receiver_name(ids[0])
+        return (f"Receiver {name} shares its serial with another receiver on USB, so the two "
+                f"can't be told apart: either may be opened for Receiver {name}, and which one "
+                "may change when they are plugged in again; the other can't be used. "
+                f"{fix}")  # fmt: skip
+    names = joined([receiver_name(i) for i in ids])
+    return (f"Receivers {names} each share their serial with another receiver on USB, so those "
+            "can't be told apart: either dongle with a receiver's serial may be opened for it, "
+            "and which one may change when they are plugged in again; the others can't be "
+            f"used. {fix}")  # fmt: skip
+
+
 class RadioService:
     def __init__(self, app: App, catalog: Catalog | None = None) -> None:
         self.app = app
@@ -75,6 +171,12 @@ class RadioService:
         self._job: dict[str, Any] | None = None
         self._cancel: threading.Event | None = None
         self._held: tuple[float, dict[str, Any]] | None = None
+        # keep_more's sentence per kind, counted at most every BACK_S (the page polls the view)
+        self._back: dict[str, tuple[float, str, dict[str, int]]] = {}
+        self._back_lock = threading.Lock()  # alone: the view may be read under ``_lock``
+        self._look_job: Look | None = None  # a look around over the free receivers
+        self.look_fallback = False  # no receiver set to look around was free (roles.py)
+        self._checks: dict[str, ReceiverCheck] = {}  # each receiver's last check of its setup
 
     # -- what the panel shows --------------------------------------------------------------
 
@@ -84,15 +186,25 @@ class RadioService:
             return page, "page"
         if self.app.base.radio_region:
             return self.app.base.radio_region, "config"
-        return AUTO, "locale"
+        return AUTO, assumed_country()[1]  # "zone", "locale" or "none": bandplan.assumed_country
 
     def receivers(self) -> list[dict[str, Any]]:
         from wavescribe.admin import _monitors
+        from wavescribe.radio.keeper import SET_ASIDE
+        from wavescribe.radio.roles import colour_order, roles
+        from wavescribe.sources.sdr import find_device, trouble_of
+
+        what_for, order = roles(self.app), colour_order(self.app)
 
         running = set(self.app.running())
+        # A waiting station under the receiver it waits for, as the stations' ``waiting_on``.
+        listed = self.app.keeper.listed_on(running)
         out = []
         for d in self.app.config.devices:
-            on = [s for s in self.app.config.stations if s.sdr and s.sdr.device.id == d.id]
+            dev = find_device(d.serial)
+            session = dev.session if dev is not None and dev.in_use else None
+            state = session.status() if session is not None else None
+            on = [s for s in self.app.config.stations if s.sdr and listed.get(s.id) == d.id]
             busy = [s.name for s in on if s.id in running]
             if d.id in _monitors:
                 busy.append("the spectrum monitor")
@@ -102,17 +214,38 @@ class RadioService:
                 busy.append("the live receiver")
             job = self._job
             scanning = bool(job and job["device"] == d.id and job["phase"] not in ("done", "error"))
+            looking = self._look_holds(d.id)  # a look around sweeps with it
+            checking = self.checking(d.id)  # its setup is being checked (radio/check.py)
             watching = any(s.id in running and s.sdr and s.sdr.watch for s in on)
             # What holds it, as one word for the page (``busy`` names it; ``view`` adds another
             # program's hold): a scan or the hand tuner has the dongle to itself, a watch's
             # receiver is watching even with stations of its own beside it.
-            code = ("scan" if scanning else "live" if by_hand else "watch" if watching
+            code = ("scan" if scanning or looking else "check" if checking
+                    else "live" if by_hand else "watch" if watching
                     else "station" if any(s.id in running for s in on)
                     else "monitor" if d.id in _monitors else None)  # fmt: skip
+            # Set aside for another program: Wavescribe doesn't open it, so it has no trouble
+            # of its own to say and nothing runs there.
+            aside = self.app.keeper.held_by(d.id) == SET_ASIDE
             out.append({
                 "id": d.id, "serial": d.serial, "gain_db": d.gain_db,
+                # What it is for (radio/roles.py), and the order the page colours it in.
+                **what_for[d.id], "colour_order": order.index(d.id),
                 "center_mhz": d.center_hz / 1e6, "span_mhz": span_mhz(d),
-                "busy": busy, "busy_code": code, "scanning": scanning,
+                "busy": busy, "busy_code": code, "scanning": scanning, "looking": looking,
+                "checking": checking,
+                # "set_aside" while the person has set it aside for another program, else None.
+                "state": "set_aside" if aside else None,
+                # Its session while it runs: still learning the floors there, or deaf (why).
+                "session": ({"settling": state["settling"], "deaf": state["deaf"]}
+                            if state is not None else None),
+                # In broadcast FM, nothing heard for a while: {"since": ...} (likely no antenna).
+                "hears_nothing": state["hears_nothing"] if state is not None else None,
+                # Why it sends nothing now: unplugged, busy (another program), stalled, failed.
+                # Kept until a try sends samples, so a receiver let go doesn't read as fine.
+                "trouble": None if aside else trouble_of(d.serial),
+                # Sent to cover for another receiver: {"for", "back_to_mhz"}; None otherwise.
+                "covering": self.app.keeper.covering_of(d.id),
                 "stations": [{"id": s.id, "name": s.name, "mhz": s.sdr.freq_hz / 1e6,
                               "running": s.id in running,
                               "out_of_reach": None if s.disabled else s.out_of_reach,
@@ -123,17 +256,25 @@ class RadioService:
         return out
 
     def view(self, dongles: bool = False) -> dict[str, Any]:
+        from wavescribe.admin import antennas_view
+        from wavescribe.radio import confirmations
+
         region, source = self.region()
         held = self.held_elsewhere()
+        # the antennas, and each receiver's tuner and how likely each band is on it
+        setup = antennas_view(self.app, region=region)
         by_freq: dict[int, str] = {}
         for s in self.app.config.stations:
             if s.sdr is not None:
                 by_freq[s.sdr.freq_hz] = s.id
         heard = []
-        for e in self.catalog.entries():
+        entries = self.catalog.entries()
+        # each find's identification ladder, in words (radio/marking.py)
+        ladders = self.app.marks.ladders(entries)
+        for e, lad in zip(entries, ladders, strict=True):
             # a station made from this frequency, within a channel's width
             sid = next((v for f, v in by_freq.items() if abs(f - e["freq_hz"]) <= 6_000), None)
-            heard.append({**e, "station": sid})
+            heard.append({**e, "station": sid, "ladder": lad})
         return {
             # Not chosen: the list shows the locale's region; the strictest class applies.
             "region": default_region() if region == AUTO else region, "region_source": source,
@@ -141,23 +282,49 @@ class RadioService:
             "country": REGION_COUNTRY.get(region),
             "regions": list(REGIONS),
             "bands": [b.to_dict() for b in region_bands(region)],
-            "receivers": [{**r, "held_elsewhere": held.get(r["serial"]),
-                           "busy_code": r["busy_code"] or (
-                               "other_program" if held.get(r["serial"]) else None)}
-                          for r in self.receivers()],
+            # Groups to look around in, where the region has a band a receiver tunes
+            # (radio/scope.py). Choosing one asks nothing (radio/confirmations.py): ``open`` and
+            # ``asks_first`` are retired, kept as they read for the page until it drops them.
+            "groups": [{"id": o.group.id, "name": o.group.name, "classes": list(o.classes),
+                        "open": True, "asks_first": False}
+                       for o in scope.offered(region)],
+            "look_around": self.look_around(),
+            "receivers": self._listed(held, setup),
+            "antenna_kinds": setup["antenna_kinds"],
+            "antenna_catalogue": setup["antenna_catalogue"], "antennas": setup["antennas"],
             "spurs": self.catalog.spur_info(),
             "heard": heard,
             "scan": self.scan_status(),
             "last_scan": self.last_scan(),
+            # In effect, clamped to what was confirmed; ``held``: what the person chose that
+            # waits for a confirmation (radio/confirmations.py).
             "policies": {k: {**vars(v), "default": vars(DEFAULT_POLICIES[k]),
-                             "changed": sorted(self._policy_changes().get(k, {}))}
+                             "changed": sorted(self._policy_changes().get(k, {})),
+                             "held": confirmations.held(k)}
                          for k, v in POLICIES.items()},
+            "confirmations": self.confirmations(),
             "defaults": self.app.defaults_view(),
-            "tools": {"rtl_power": _which("rtl_power"), "rtl_sdr": _which("rtl_sdr")},
-            **({"dongles": [{**d, "held_elsewhere": held.get(d["serial"])}
-                            for d in self.new_dongles()]}
-               if dongles or not self.app.config.devices else {}),
+            # mac_app: the app carries its own tools, so one missing there means reinstalling
+            "tools": {"rtl_power": _which("rtl_power"), "rtl_sdr": _which("rtl_sdr"),
+                      "mac_app": mac_app()},
+            **(self.offered_dongles(held) if dongles or not self.app.config.devices else {}),
         }  # fmt: skip
+
+    def _listed(self, held: dict[str, Any], setup: dict[str, Any]) -> list[dict[str, Any]]:
+        """The receivers as the radio view lists them (``receivers``, with each one's antenna,
+        tuner and reach, and another program's hold). One set aside is never busy: another
+        program holding it is what it was set aside for (``held_elsewhere`` names it)."""
+        return [{**r, **setup["receivers"][r["id"]], "held_elsewhere": held.get(r["serial"]),
+                 "busy_code": r["busy_code"] or (
+                     "other_program" if held.get(r["serial"]) and r["state"] is None else None)}
+                for r in self.receivers()]  # fmt: skip
+
+    def receiver_row(self, device_id: str) -> dict[str, Any] | None:
+        """One receiver as the radio view lists it (``_listed``)."""
+        from wavescribe.admin import antennas_view
+
+        rows = self._listed(self.held_elsewhere(), antennas_view(self.app))
+        return next((r for r in rows if r["id"] == device_id), None)
 
     def last_scan(self) -> dict[str, Any] | None:
         """The last saved scan. One saved before scans named their receiver gets the id of the
@@ -177,12 +344,66 @@ class RadioService:
             self._held = (now, holders.held_elsewhere())
         return self._held[1]
 
+    def shared_serials(self, *, fresh: bool = False) -> set[str]:
+        """The serials more than one dongle on USB has, from the USB registry (nothing opened):
+        a reading at most ``SHARED_TTL_S`` old, or ``HELD_TTL_S`` with ``fresh``. Empty
+        wherever the registry can't be read."""
+        now = time.monotonic()
+        if self._held is None or now - self._held[0] > (HELD_TTL_S if fresh else SHARED_TTL_S):
+            self._held = (now, holders.held_elsewhere())
+        return set(getattr(self._held[1], "shared", ()))  # a stand-in's plain dict: none
+
+    def shared_words(self) -> str | None:
+        """The receivers set up whose serial another dongle on USB has too, in a sentence that
+        says what to do (the hub's ``problem``, ``shared_sentence``). None while there is none,
+        and wherever the USB registry can't be read."""
+        if not self.app.config.devices:
+            return None
+        shared = self.shared_serials()
+        return shared_sentence([d.id for d in self.app.config.devices if d.serial in shared])
+
+    def shared_warning(self, device_id: str) -> dict[str, str]:
+        """What an answer that adds receiver ``device_id`` carries while another dongle on USB
+        has its serial: ``warning``, the same sentence as the hub's problem, and ``guide``, where
+        the hardware guide says how to give each its own. Nothing otherwise. The add itself
+        succeeds: which dongle opens for it isn't certain, and the person decides."""
+        d = next((d for d in self.app.config.devices if d.id == device_id), None)
+        if d is None or d.serial not in self.shared_serials(fresh=True):
+            return {}
+        return {"warning": shared_sentence([device_id]) or "", "guide": SHARED_GUIDE}
+
     def new_dongles(self) -> list[dict[str, str]]:
         """Dongles on USB that no receiver uses yet (listing them opens none)."""
         from wavescribe.sources.sdr import recent_dongles
 
         known = {d.serial for d in self.app.config.devices}
         return [d for d in recent_dongles() if d["serial"] not in known]
+
+    def offered_dongles(self, held: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The dongles to offer (``dongles``, each with what else holds it) and, beside them,
+        ``usb_words`` for when there are none."""
+        held = self.held_elsewhere() if held is None else held
+        new = self.new_dongles()
+        return {"dongles": [{**d, "held_elsewhere": held.get(d["serial"])} for d in new],
+                **self.usb_words(new, held)}  # fmt: skip
+
+    def usb_words(self, dongles: list[dict[str, str]],
+                  held: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+        """What the page says where it offers no dongle: why the listing failed (``listing``,
+        only when it did), how many RTL-SDR dongles macOS itself sees on USB (``usb_seen``,
+        receivers set up included; None where it can't be told), and what holds those of them
+        that neither the listing nor a receiver accounts for (``usb_held``). macOS's count
+        comes from the reading of the USB registry ``held_elsewhere`` keeps, never one more."""
+        from wavescribe.sources.sdr import last_listing_error
+
+        held = self.held_elsewhere() if held is None else held
+        known = {d["serial"] for d in dongles} | {d.serial for d in self.app.config.devices}
+        failure = last_listing_error()
+        return {
+            **({"listing": failure} if failure else {}),
+            "usb_seen": getattr(held, "seen", None),  # a stand-in's plain dict: unknown
+            "usb_held": [why for serial, why in held.items() if serial not in known],
+        }
 
     # -- what is kept of each class of radio (the user decides; docs/RADIO.md) --------------
 
@@ -195,32 +416,75 @@ class RadioService:
                 out.setdefault(cls, {}).update(changes)
         return out
 
-    def set_policy(self, cls: str, changes: dict[str, Any]) -> None:
+    def set_policy(self, cls: str, changes: dict[str, Any], *, online: bool = False) -> None:
+        """Change what is kept of a kind of radio. Keeping more than its default, or letting it
+        leave this Mac, is refused (code ``unconfirmed``, with the ``act``, the sentence and the
+        route that confirms it) until the person has confirmed it for the kind: the page asks
+        then, once (radio/confirmations.py). Changing a kind's time answers what was held.
+        ``online``: the call is the switch for whether this kind of radio may go to a model
+        online (outside/manage.py), which no other change of what is kept makes."""
+        from wavescribe.radio import confirmations
         from wavescribe.settings import apply_radio_policies
 
+        if "online" in changes and not online:
+            raise RadioError(
+                "whether a kind of radio may go to a model online is its own switch: "
+                f"POST /api/manage/online/{cls}",
+                "own_switch",
+            )
         try:
-            check_policies({cls: changes}, "radio rules")
+            changes = check_policies({cls: changes}, "radio rules")[cls]
         except ValueError as e:
             raise RadioError(str(e)) from e
+        if cls == "digital" and changes.get("audio") is True:  # its days: its finds
+            from wavescribe.radio.offers import NOTHING_TO_KEEP
+
+            raise RadioError(NOTHING_TO_KEEP, "nothing_to_keep")
+        for act in confirmations.wanted(cls, changes):
+            if not confirmations.confirmed(cls, act):
+                e = confirmations.Unconfirmed(cls, act)
+                raise RadioError(str(e), e.code, **e.extra)
 
         def mutate(d: dict[str, Any]) -> None:
             d.setdefault("radio", {}).setdefault("policy", {}).setdefault(cls, {}).update(changes)
 
         self.app.settings.update(mutate)
+        if "text_days" in changes:
+            confirmations.drop_held(self.app.settings.update, cls)
         apply_radio_policies(self.app.base, self.app.settings.snapshot())
         self._prune_soon()
 
     def _prune_soon(self) -> None:
         """A shorter time for a class takes effect within a minute, not at the next scheduled
-        prune."""
+        prune; what scans found of private radio, at once. What a take-back would remove is
+        counted again."""
+        with self._back_lock:
+            self._back.clear()
+        self.prune_finds()
         if self.app.store is not None:
             self.app.store.prune_soon()
 
+    def prune_finds(self, *, carry: bool = True) -> None:
+        """What scans found of private radio, as long as its text is kept, and of digital
+        radio, as long as its finds' frequencies and times are (``Catalog.prune``): the store's
+        own retention where they are kept like a station's words. ``carry``: what is no longer
+        kept stays in memory for this run (False at start: it is just gone)."""
+        from wavescribe.radio.marking import text_days
+
+        days = text_days(getattr(self.app, "store", None))
+        for kind in ("private", "digital"):
+            try:
+                self.catalog.prune(days.get(kind, 0), self.region()[0], carry=carry, kind=kind)
+            except Exception:  # a full disk: tried again at the next prune
+                log.exception("%s finds not pruned", kind)
+
     def reset_policies(self) -> None:
         """Back to the defaults (and the stations file's [radio.policy], if it has one)."""
+        from wavescribe.radio import confirmations
         from wavescribe.settings import apply_radio_policies
 
         self.app.settings.update(lambda d: (d.get("radio") or {}).pop("policy", None))
+        confirmations.drop_held(self.app.settings.update)  # answered: back to the defaults
         apply_radio_policies(self.app.base, self.app.settings.snapshot())
         self._prune_soon()
 
@@ -262,6 +526,261 @@ class RadioService:
         self.app.settings.update(mutate)
         self.app._reload()
 
+    # -- what the person confirmed for each kind (radio/confirmations.py) ------------------------
+
+    def confirmations(self) -> dict[str, Any]:
+        """The confirmations (``confirmations.view``), each given one with what taking it back
+        does now (``taking_back``) and the number its DELETE would answer as ``count``
+        (``taking_back_count``), both from ``_taking_back``; None where it isn't given."""
+        from wavescribe.radio import confirmations
+
+        view = confirmations.view()
+        for kind, entry in view["kinds"].items():
+            back = {act: None if given is None else self._taking_back(kind, act)
+                    for act, given in entry["acts"].items()}  # fmt: skip
+            entry["taking_back"] = {act: b and b[0] for act, b in back.items()}
+            entry["taking_back_count"] = {act: b and b[1] for act, b in back.items()}
+        return view
+
+    def _taking_back(self, kind: str, act: str, *, fresh: bool = False
+                     ) -> tuple[str, int, dict[str, int]]:  # fmt: skip
+        """What taking back ``act`` on ``kind`` would do now: its sentence
+        (``confirmations.taking_back``), how many it stops or removes (``count``: the stations
+        and watches switched off for ``listen``; for ``keep_more``, all it removes, so 0 exactly
+        when its sentence says it removes nothing; none for ``send_out``) and, for
+        ``keep_more``, what it removes (``Store.taken_back``). ``fresh``: counted now, not from
+        the last BACK_S."""
+        from wavescribe.radio import confirmations
+
+        if act == "listen":
+            of_kind = [st for st in self.app.config.stations
+                       if st.sdr is not None and st.privacy == kind]  # fmt: skip
+            watches = sum(1 for st in of_kind if st.sdr.watch is not None)
+            said = confirmations.taking_back(kind, act, stations=len(of_kind) - watches,
+                                             watches=watches)  # fmt: skip
+            return said, len(of_kind), {}
+        if act != "keep_more":
+            return confirmations.taking_back(kind, act), 0, {}
+        now = time.monotonic()
+        with self._back_lock:
+            hit = self._back.get(kind)
+        if hit is not None and not fresh and now - hit[0] < BACK_S:
+            _, said, removes = hit
+        else:
+            store = getattr(self.app, "store", None)
+            removes = {} if store is None else store.taken_back(
+                kind, before=confirmations.back_before(kind, store.prune_now()))  # fmt: skip
+            said = confirmations.taking_back(kind, act, removes=removes)
+            with self._back_lock:
+                self._back[kind] = (now, said, removes)
+        return said, sum(removes.values()), removes
+
+    def confirm(self, kind: str, act: str, by: str) -> dict[str, Any]:
+        """The person confirms ``act`` on ``kind`` (``by``: page, cli, token <id>), their own
+        act each time: kept, and put into effect at once (what they chose to keep or send out
+        that waited, the stations of that kind that waited). The answer is the confirmations,
+        with ``given``: false when it was given already."""
+        from wavescribe.radio import confirmations
+
+        self._check_kind_act(kind, act)
+        try:
+            given = confirmations.record(self.app.settings.update, kind, act, by)
+        except Refusal as e:
+            raise RadioError(str(e), e.code, **e.extra) from e
+        self.app._reload()  # the stations, the policies and what leaves, as confirmed now
+        with self._back_lock:
+            self._back.pop(kind, None)
+        return {**self.confirmations(), "given": given}
+
+    def withdraw_confirmation(self, kind: str, act: str, by: str) -> dict[str, Any]:
+        """Take a confirmation back, as easily as it was given, and say what that stopped:
+        ``listen``: the stations of that kind (switched off until confirmed again), and the ear
+        or a hand-tuned receiver playing it; ``keep_more``: its words back to the default days
+        and all its sound, removed within a minute (``removes``); ``send_out``: it no longer
+        leaves this Mac, its alerts included. The answer is the confirmations, with
+        ``withdrawn`` (false: it wasn't given), ``stopped``, and ``taking_back`` and ``count``
+        as counted just before (``_taking_back``; None and 0 when nothing was withdrawn)."""
+        from wavescribe.radio import confirmations
+
+        self._check_kind_act(kind, act)
+        running = set(self.app.running())
+        of_kind = [s.id for s in self.app.config.stations
+                   if s.sdr is not None and s.privacy == kind and s.id in running]  # fmt: skip
+        given = confirmations.CONFIRMED.get(kind, {}).get(act) is not None
+        said, count, removes = self._taking_back(kind, act, fresh=True) if given else (None, 0, {})
+        try:
+            withdrawn = confirmations.withdraw(self.app.settings.update, kind, act, by)
+        except Refusal as e:
+            raise RadioError(str(e), e.code, **e.extra) from e
+        stopped: dict[str, Any] = {}
+        if withdrawn and act == "listen":
+            stopped = {"stations": of_kind, **self._stop_hearing(kind)}
+        elif withdrawn and act == "keep_more":
+            stopped = {"sound": True, "removes": removes}
+        elif withdrawn:
+            stopped = {"leaving": True}
+        if withdrawn:
+            self.app._reload()
+            if act == "keep_more":
+                stopped["text_days"] = bandplan.POLICIES[kind].text_days  # in effect now
+                self._drop_sound(kind)
+            self._prune_soon()
+        assistant = getattr(self.app, "assistant", None)
+        if withdrawn and act == "send_out" and assistant is not None:
+            assistant.changed()  # its online gate narrows: a prompt made before isn't sent
+        return {**self.confirmations(), "withdrawn": withdrawn, "stopped": stopped,
+                "taking_back": said if withdrawn else None,
+                "count": count if withdrawn else 0}  # fmt: skip
+
+    def _drop_sound(self, kind: str) -> None:
+        """All the sound kept of ``kind``, removed in the background (``Store.drop_sound``):
+        keeping more of it was taken back, and what was kept goes, within a minute, as the
+        take-back says. Turning its sound off under What's kept keeps it instead."""
+        store = getattr(self.app, "store", None)
+        if store is None or bandplan.POLICIES[kind].audio:
+            return
+
+        def run() -> None:
+            try:
+                store.drop_sound(kind)
+            except Exception:  # a closed store: its files go with their lines' days
+                log.exception("%s sound not removed", kind)
+
+        threading.Thread(target=run, daemon=True, name=f"drop-sound-{kind}").start()
+
+    def _stop_hearing(self, kind: str) -> dict[str, Any]:
+        """The ear and the hand-tuned receivers playing radio of ``kind``, stopped."""
+        out: dict[str, Any] = {"ear": False, "tuned": []}
+        ear = getattr(self.app, "_ear", None)
+        now = ear.view() if ear is not None else None
+        if now is not None and now.get("stopped") is None and now.get("privacy") == kind:
+            ear.stop()
+            out["ear"] = True
+        live = getattr(self.app, "_live", None)
+        if live is not None:
+            for acks in live._acks.values():
+                acks.discard(kind)
+            for device_id in list(live._rx):
+                try:
+                    tuned = live.state(device_id)
+                except Exception:  # closed meanwhile
+                    continue
+                if (tuned or {}).get("privacy") == kind:
+                    live.close(device_id)
+                    out["tuned"].append(device_id)
+        return out
+
+    @staticmethod
+    def _check_kind_act(kind: str, act: str) -> None:
+        from wavescribe.radio import confirmations
+
+        if act not in confirmations.ACTS:
+            raise RadioError(f"There is no confirmation {act!r}: the confirmations are "
+                             f"{', '.join(confirmations.ACTS)}.", "not_found")  # fmt: skip
+        if kind not in confirmations.NAMES:
+            raise RadioError(f"There is no kind of radio {kind!r} that asks: the kinds are "
+                             f"{', '.join(confirmations.NAMES)}.", "not_found")  # fmt: skip
+        if kind == "digital" and act == "keep_more":
+            from wavescribe.radio.offers import NOTHING_TO_KEEP
+
+            raise RadioError(NOTHING_TO_KEEP, "nothing_to_keep")
+        if not confirmations.asks(kind, act):
+            raise RadioError(f"{act.replace('_', ' ').capitalize()} on "
+                             f"{confirmations.NAMES[kind]} asks "
+                             "nothing.", "bad_request")  # fmt: skip
+
+    # -- where to look around (radio/scope.py) ----------------------------------------------
+
+    def _look_choice(self) -> list[str] | None:
+        """The groups chosen to look around in (None: never chosen), from
+        ``[radio.look_around]``."""
+        raw = (self.app.settings.get("radio") or {}).get("look_around") or {}
+        groups = raw.get("groups")
+        return list(groups) if isinstance(groups, list) and groups else None
+
+    def look_around(self) -> dict[str, Any]:
+        """Where a look around looks (the radio view's ``look_around``): the groups chosen
+        (null until chosen), the default (the groups of radio meant for everyone), the groups it
+        looks at and those it doesn't, and ``refused``:
+        why the choice can't be used now (a region changed since it was made), or null."""
+        region, _ = self.region()
+        chosen = self._look_choice()
+        default = scope.default_groups(region)
+        groups = chosen or default
+        refusal = look_refusal(groups, region)
+        free = [d.id for d in self.free_for_look()]
+        estimate: tuple[float, str] | None = None
+        if refusal is None:
+            sc = scope.scope(groups, region)
+            looked, not_looked = in_order(groups, sc.looked), list(sc.not_looked)
+            with contextlib.suppress(RadioError):
+                estimate = self.look_estimate(self._look_plan(region), len(free))
+        else:
+            looked, not_looked = [], [o.group.id for o in scope.offered(region)]
+        names = {g.id: g.name for g in bandplan.groups()}
+        return {
+            "groups": chosen, "default": default,
+            "confirmed": [],  # retired: choosing where to look asks nothing
+            # Asked once: until a choice is kept the page asks where to look; then it says where
+            # it looks, and "change" asks again.
+            "ask": chosen is None,
+            "looking_in": "Looking in: " + joined([names.get(g, g) for g in groups]),
+            "looked": looked, "not_looked": not_looked,
+            "refused": None if refusal is None else {"error": str(refusal), "code": refusal.code,
+                                                     **refusal.extra},
+            # The receivers a look around would take now, and how long it would take on them:
+            # about that, or at most that while FM is to be named and none of it was heard yet.
+            # ``set_aside``: those it skips, set aside for another program.
+            "free": free, "set_aside": self.set_aside_ids(), "estimate_s": estimate and estimate[0],
+            "estimate_kind": estimate and estimate[1],
+        }  # fmt: skip
+
+    def set_look_around(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Choose where to look around (``POST /api/manage/radio/look_around``): ``groups``. A
+        sweep asks no confirmation, whatever the kind of radio: it finds where signals are,
+        never what they carry (radio/confirmations.py). A group that isn't one is refused
+        (``unknown_group``), and so is one the region doesn't offer (``not_offered``). The
+        answer is the radio view."""
+        groups = raw.get("groups")
+        if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
+            raise RadioError("Say where to look around as a list of groups of bands, such as "
+                             '["broadcast", "amateur"].', "bad_groups")  # fmt: skip
+        groups = list(dict.fromkeys(groups))
+        if not groups:
+            raise RadioError("Choose at least one group of bands to look around in.", "no_groups")
+        region, _ = self.region()
+        refusal = look_refusal(groups, region)
+        if refusal is not None:
+            raise refusal
+        # Kept in the order given (the order they were chosen in): a look sweeps them so.
+        self.app.settings.update(lambda d: _look_table(d).update(groups=groups))
+        return self.view()
+
+    def _look_plan(self, region: str, d: Any = None, tuner: Any = None) -> LookPlan:
+        """A look around as it will run (with receiver ``d``, or with every free one): the
+        choice kept (or the default), checked again now, since the region may have changed
+        since it was made; refused as choosing it would be, before anything runs. The runs are
+        clamped to what the tuner reaches, as a scan of everything is."""
+        groups = self._look_choice() or scope.default_groups(region)
+        refusal = look_refusal(groups, region)
+        if refusal is not None:
+            raise RadioError(f"Look around can't start. {refusal}", refusal.code,
+                             **refusal.extra)  # fmt: skip
+        sc = scope.scope(groups, region)
+        runs = tuple(runs_within(sc.bands, region, tuner))
+        names = {g.id: g.name for g in bandplan.groups()}
+        if not runs:
+            who = f"Receiver {receiver_name(d.id)} doesn't" if d is not None else "No receiver can"
+            raise RadioError(f"{who} tune any band of "
+                             f"{', '.join(names[g] for g in sc.looked)}.",
+                             "out_of_band")  # fmt: skip
+        swept = {b.id for r in runs for b in r.bands}
+        looked = tuple(g for g in in_order(groups, sc.looked)
+                       if any(b.group == g and b.id in swept for b in sc.bands))  # fmt: skip
+        not_looked = tuple(o.group.id for o in scope.offered(region) if o.group.id not in looked)
+        what = "Look around: " + ", ".join(names[g] for g in looked)
+        return LookPlan(runs, looked, not_looked, what)
+
     # -- scanning ---------------------------------------------------------------------------
 
     def _device(self, device_id: str) -> Any:
@@ -274,18 +793,18 @@ class RadioService:
         if self.app.paused_since is not None:
             raise RadioError(PAUSED_SCAN, "paused")
         d = self._device(str(raw.get("device") or ""))
-        rx = next(r for r in self.receivers() if r["id"] == d.id)
-        if rx["busy"] and not raw.get("pause"):
-            raise RadioError(
-                f"Receiver {receiver_name(d.id)} is running {joined(rx['busy'])}. Pause "
-                f"{them(rx['busy'])} for the scan, or scan with another receiver.", "busy",
-                holders=rx["busy"],
-            )  # fmt: skip
+        self._refuse_busy(d, raw)  # at once; again once claimed, which is what holds
         region, _ = self.region()
         band = raw.get("band")
+        tuner = tuner_for(d.serial)
+        plan = self._look_plan(region, d, tuner) if band == LOOK_AROUND else None
         try:
-            if band == "all":
+            if plan is not None:
+                start, stop, what = plan.runs[0].lo_hz, plan.runs[-1].hi_hz, plan.what
+            elif band == "all":
                 start, stop = scanner.SWEEP_LIMITS_HZ
+                if tuner is not None:  # its own range, within what a sweep may cover
+                    start, stop = max(start, tuner.span[0]), min(stop, tuner.span[1])
                 what = "the whole tuner range"
             elif band:
                 start, stop = scanner.band_range(str(band), region)
@@ -293,8 +812,8 @@ class RadioService:
             else:
                 start = frequency_hz(raw["start_mhz"])
                 stop = frequency_hz(raw["stop_mhz"])
-                check_tunable(start)
-                check_tunable(stop)
+                check_tunable(start, tuner)
+                check_tunable(stop, tuner)
                 what = f"{start / 1e6:g} to {stop / 1e6:g} MHz"
         except (KeyError, TypeError, ValueError, scanner.ScanError) as e:
             raise RadioError(sentence(f"what to scan: {e}")) from e
@@ -302,30 +821,68 @@ class RadioService:
         rds = bool(raw.get("rds", True))
         watch_s = max(0.0, min(3600.0, float(raw.get("watch_min") or 0) * 60))
         learn = bool(raw.get("learn_spurs"))
+        if plan is not None:  # one pass over each run, never a watch; spurs are learnt alone
+            watch_s, learn = 0.0, False
         with self._lock:
             if self._job and self._job["phase"] not in ("done", "error"):
                 other = receiver_name(self._job["device"])
                 raise RadioError(f"Receiver {other} is already scanning: one scan runs at a "
                                  "time. Wait for it, or stop it.", "scanning")  # fmt: skip
-            paused = self._pause(d, rx, take_live=True) if rx["busy"] else None
-            cancel = threading.Event()
-            self._cancel = cancel
-            self._job = {
-                # The receiver by its id, and its dongle by the serial's last digits only: the
-                # job's words can be pasted anywhere (the full serial is in ``receivers``).
-                "device": d.id, "serial": masked_serial(d.serial), "band": band, "what": what,
-                "start_mhz": start / 1e6, "stop_mhz": stop / 1e6, "gain_db": gain,
-                "phase": "starting", "done": 0, "total": 1, "started": time.time(),
-                "signals": [], "spectrum": None, "error": None, "watch_s": watch_s,
-                "learn_spurs": learn, "paused": rx["busy"] if paused else [],
-            }  # fmt: skip
-        args = (d.serial, start, stop, region, gain, d.ppm, rds, watch_s, learn, cancel, paused)
+            # Claimed first: no kept station starts there between this look at what runs there
+            # and the scan.
+            with claiming(self.app, d.id, "a scan"):
+                rx = self._refuse_busy(d, raw)
+                paused = self._pause(d, rx, take_live=True) if rx["busy"] else None
+                cancel = threading.Event()
+                self._cancel = cancel
+                self._job = {
+                    # The receiver by its id, and its dongle by the serial's last digits only:
+                    # the job's words can be pasted anywhere (the full serial is in
+                    # ``receivers``).
+                    "device": d.id, "serial": masked_serial(d.serial), "band": band,
+                    "what": what, "start_mhz": start / 1e6, "stop_mhz": stop / 1e6,
+                    "gain_db": gain, "phase": "starting", "done": 0, "total": 1,
+                    "started": time.time(), "signals": [], "spectrum": None, "error": None,
+                    "watch_s": watch_s, "learn_spurs": learn,
+                    "paused": rx["busy"] if paused else [],
+                    # Where a look around looks, and the stretches it sweeps, lowest first.
+                    "look_around": None if plan is None else {
+                        "looked": list(plan.looked), "not_looked": list(plan.not_looked),
+                        "runs": [{"lo_mhz": r.lo_hz / 1e6, "hi_mhz": r.hi_hz / 1e6,
+                                  "bands": [b.id for b in r.bands]} for r in plan.runs],
+                    },
+                }  # fmt: skip
+        lift(self.app, d.id)  # the person's use of it: a cover they moved it off may be asked again
+        args = (d.serial, start, stop, region, gain, d.ppm, rds, watch_s, learn, cancel, paused,
+                plan)  # fmt: skip
         threading.Thread(target=self._run, args=args, daemon=True, name="radio-scan").start()
         return self.scan_status()  # type: ignore[return-value]
 
+    def _refuse_busy(self, d: Any, raw: dict[str, Any]) -> dict[str, Any]:
+        """The receiver as ``receivers`` lists it, unless it runs something a scan would stop
+        and ``pause`` wasn't asked for, or a look around sweeps with it, or it is set aside,
+        or being checked."""
+        self.refuse_aside(d.id)
+        if self.checking(d.id):
+            raise RadioError(f"Receiver {receiver_name(d.id)} is being checked: wait for the "
+                             "check, or stop it, or scan with another receiver.",
+                             "checking")  # fmt: skip
+        if self.holding(d.id) is not None:
+            raise RadioError(f"Receiver {receiver_name(d.id)} is looking around: wait for the "
+                             "look, or stop it, or scan with another receiver.",
+                             "looking")  # fmt: skip
+        rx = next(r for r in self.receivers() if r["id"] == d.id)
+        if rx["busy"] and not raw.get("pause"):
+            raise RadioError(
+                f"Receiver {receiver_name(d.id)} is running {joined(rx['busy'])}. Pause "
+                f"{them(rx['busy'])} for the scan, or scan with another receiver.", "busy",
+                holders=rx["busy"],
+            )  # fmt: skip
+        return rx
+
     def _pause(self, d: Any, rx: dict[str, Any], *, take_live: bool = False) -> dict[str, Any]:
         """Stop what holds a receiver, for a scan; ``_resume`` starts it again. ``take_live``
-        also ends listening on the Listen tab, and what that had paused waits for the scan."""
+        also ends listening by hand on it, and what that had paused waits for the scan."""
         from wavescribe.admin import _monitors, monitor
         from wavescribe.sources import sdr
 
@@ -347,35 +904,43 @@ class RadioService:
                 "monitor": watching or bool(carried.get("monitor"))}  # fmt: skip
 
     def _resume(self, paused: dict[str, Any] | None) -> None:
+        """A scan or the hand tuner let a receiver go: what it paused starts again, and any
+        kept station that waited for the receiver meanwhile."""
         from wavescribe.admin import AdminError, monitor
 
-        if not paused or self.app.hold_for_resume(paused):  # paused: they wait for resume
+        if self.app.keeper.closed:  # the app ends: nothing starts again
+            return
+        if paused and self.app.hold_for_resume(paused):  # paused: they wait for resume
             return
         here = {s.id for s in self.app.config.stations}
-        running = set(self.app.running())
-        for sid in paused["stations"]:
-            if sid not in here or sid in running:
-                continue
-            if sid in self.app.unavailable:  # switched off, or no longer heard: it stays off
-                self.app.stop_station(sid)
-            else:  # as they ran: listen-only stays so
-                self.app.pipeline.add_station(self.app._runtime(self.app.config.get(sid)))
-        if paused["monitor"]:
+        for sid in (paused or {}).get("stations", []):
+            if sid in here and sid in self.app.unavailable and not self.app._waits(sid):
+                self.app.stop_station(sid)  # switched off meanwhile: it stays off
+        # The rest are kept: started where a receiver hears them, as they ran (listen-only
+        # stays so), and with them what the receiver comes back to (radio/keeper.py).
+        self.app.keeper.reconcile()
+        if paused and paused["monitor"]:
             with contextlib.suppress(AdminError):
                 monitor(self.app, paused["device"], True)
 
     def _run(self, serial: str, start: int, stop: int, region: str, gain: float, ppm: int,
              rds: bool, watch_s: float, learn: bool, cancel: threading.Event,
-             paused: dict[str, Any] | None = None) -> None:  # fmt: skip
+             paused: dict[str, Any] | None = None,
+             plan: LookPlan | None = None) -> None:  # fmt: skip
         job = self._job
         assert job is not None
 
         def progress(p: scanner.Progress) -> None:
-            job.update(phase=p.phase, done=p.done, total=p.total, note=p.note)
+            # The sweep's own "done" isn't the job's: that comes once what it found is kept.
+            phase = job["phase"] if p.phase == "done" else p.phase
+            job.update(phase=phase, done=p.done, total=p.total, note=p.note)
             if p.signals:
                 job["signals"] = [s.to_dict() for s in p.signals]
 
         try:
+            if plan is not None:
+                self._look(serial, plan, region, gain, ppm, rds, cancel, progress)
+                return
             if learn:
                 sw, freqs = scanner.learn_spurs(serial, start, stop, gain_db=gain, ppm=ppm,
                                                 on_progress=progress, cancel=cancel)  # fmt: skip
@@ -387,7 +952,11 @@ class RadioService:
                                        watch_s=watch_s, spurs=self.catalog.spurs(serial),
                                        on_progress=progress, cancel=cancel)  # fmt: skip
             self.catalog.record(signals, serial=serial, start_hz=start, stop_hz=stop, sweep=sw,
-                                device=job["device"], what=job["what"])  # fmt: skip
+                                device=job["device"], what=job["what"], region=region)  # fmt: skip
+            if self.app.store is not None:
+                self.app.store.achievements.scan_named(signals)
+            if job["band"] not in (None, "all"):  # a band's sweep: its finds are marks
+                self._marks_from([(sw, signals, start, stop)])
             job.update(phase="done", signals=[s.to_dict() for s in signals],
                        spectrum=sw.downsampled(),
                        seconds=round(time.time() - job["started"]))  # fmt: skip
@@ -397,6 +966,333 @@ class RadioService:
             job.update(phase="error", error=str(e))
         finally:
             self._resume(paused)
+
+    def _look(self, serial: str, plan: LookPlan, region: str, gain: float, ppm: int, rds: bool,
+              cancel: threading.Event,
+              progress: Callable[[scanner.Progress], None]) -> None:  # fmt: skip
+        """``_run`` for a look around: every run swept, what it found kept as a scan's is, and
+        each run's spectrum saved as a scan of its own."""
+        job = self._job
+        assert job is not None
+        order = plan.sweep_order()  # swept in the person's order, then kept lowest first
+        swept = scanner.scan_runs(serial, [plan.runs[k] for k in order], region, gain_db=gain,
+                                  ppm=ppm, rds=rds, spurs=self.catalog.spurs(serial),
+                                  on_progress=progress, cancel=cancel)  # fmt: skip
+        parts = [part for _, part in sorted(zip(order, swept, strict=True), key=lambda x: x[0])]
+        signals = sorted((s for _, found in parts for s in found), key=lambda s: s.freq_hz)
+        now = time.time()
+        self.catalog.record(signals, serial=serial, start_hz=plan.runs[0].lo_hz,
+                            stop_hz=plan.runs[-1].hi_hz, now=now, device=job["device"],
+                            what=job["what"],
+                            ranges=[(r.start_hz, r.stop_hz) for r in plan.runs])  # fmt: skip
+        for k, (sw, found) in enumerate(parts):
+            self.catalog.save_scan(now, serial, sw, found, job["device"], job["what"], part=k,
+                                   region=region)  # fmt: skip
+        if self.app.store is not None:
+            self.app.store.achievements.scan_named(signals)
+        self._marks_from([(sw, found, r.start_hz, r.stop_hz)
+                          for (sw, found), r in zip(parts, plan.runs, strict=True)],
+                         t=now)  # fmt: skip
+        job.update(phase="done", signals=[s.to_dict() for s in signals], spectrum=None,
+                   spectra=[sw.downsampled() for sw, _ in parts],
+                   seconds=round(time.time() - job["started"]))  # fmt: skip
+
+    def _marks_from(self, parts: Sequence[tuple[Any, Sequence[Any], int, int]], *,
+                    keep: Callable[[Any], bool] | None = None,
+                    t: float | None = None) -> None:  # fmt: skip
+        """A sweep's finds, each stretch's (its sweep, its signals, its edges), as marks
+        (``MarkKeeper.swept``). Marks are drawn, never needed: the scan is done all the same."""
+        try:
+            for sw, found, lo, hi in parts:
+                self.app.marks.swept(sw, found, lo, hi, keep=keep, t=t)
+        except Exception:
+            log.exception("a sweep's finds not marked")
+
+    # -- one look around over every free receiver (radio/look.py) ----------------------------
+
+    def free_for_look(self, claimed: str | None = None, *, prefer: bool = True) -> list[Any]:
+        """The receivers a look around may take now, in config order: plugged in and running
+        nothing: writing no station, not covering for another, no spectrum watch, not tuned by
+        hand, not under the ear, not held by a scan, a look or another program, with no
+        trouble; none while listening is paused. ``claimed``: a receiver the look has just
+        claimed to take it, counted as free of that claim. ``prefer``: only those set to look
+        around (radio/roles.py) while one of them is free or held by the look; with none, every
+        free one, and ``look_fallback`` says so."""
+        from wavescribe.radio.look import BY
+        from wavescribe.radio.roles import prefer_for_look
+
+        if self.app.paused_since is not None:
+            return []
+        busy = self.busy(claimed)
+        rs = {r.id: r for r in self.app.keeper.receivers(self.app.config)}
+        out = [d for d in self.app.config.devices
+               if d.id in rs and rs[d.id].connected and d.id not in busy]  # fmt: skip
+        if not prefer:
+            return out
+        held = {i for i, r in rs.items() if r.held_by == BY}
+        out, self.look_fallback = prefer_for_look(self.app, out, held)
+        return out
+
+    def busy(self, claimed: str | None = None) -> dict[str, tuple[str, str]]:
+        """Why each plugged-in receiver isn't free (``free_for_look``): a code (``paused``,
+        ``held``, ``writing``, ``covering``, ``spectrum``, ``tuned``, ``ear``, ``trouble``,
+        ``elsewhere``) and the rest of a sentence after its name ("is writing Valley Talk", "is
+        held by a look around"…). Receivers free, and those not plugged in, aren't in it.
+        ``claimed``: as ``free_for_look``'s."""
+        from wavescribe.admin import _monitors
+        from wavescribe.radio.look import BY
+        from wavescribe.sources.sdr import trouble_of
+
+        keeper, config = self.app.keeper, self.app.config
+        writes: dict[str, list[str]] = {}
+        names = {s.id: s.name for s in config.stations}
+        for sid, rid in keeper.writing(config).items():
+            writes.setdefault(rid, []).append(names.get(sid, sid))
+        rs = {r.id: r for r in keeper.receivers(config)}
+        elsewhere = self.held_elsewhere()
+        live, ear = getattr(self.app, "_live", None), getattr(self.app, "_ear", None)
+        heard = ear._receiver() if ear is not None and ear.playing() else None
+        paused = self.app.paused_since is not None
+        out: dict[str, tuple[str, str]] = {}
+        for d in config.devices:
+            r = rs.get(d.id)
+            if r is None or not r.connected:
+                continue
+            covering = keeper.covering_of(d.id)
+            why = (
+                ("paused", "waits while listening is paused") if paused
+                else ("held", f"is held by {r.held_by}")
+                if r.held_by is not None and not (d.id == claimed and r.held_by == BY)
+                else ("writing", f"is writing {joined(writes[d.id])}") if d.id in writes
+                else ("covering", f"is writing for receiver {receiver_name(covering['for'])}")
+                if covering is not None and covering.get("for")
+                else ("covering", "is writing for another receiver") if covering is not None
+                else ("spectrum", "is showing its spectrum") if d.id in _monitors
+                else ("tuned", "is tuned by hand") if live is not None and live.is_open(d.id)
+                else ("ear", "is playing what you listen to") if d.id == heard
+                else ("trouble", "isn't working right now") if trouble_of(d.serial) is not None
+                else ("elsewhere", "is in use by another program") if d.serial in elsewhere
+                else None
+            )  # fmt: skip
+            if why is not None:
+                out[d.id] = why
+        return out
+
+    def tunes(self, device_id: str) -> tuple[tuple[int, int], ...]:
+        """Where a receiver's tuner can be set: its own tuner's ranges once the dongle has said
+        which it has (as ``Keeper.receivers``)."""
+        tuner = tuner_for(self._device(device_id).serial)
+        return tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
+
+    def waiting_stations(self) -> set[str]:
+        """The kept stations waiting now for a receiver that can't run or that something
+        holds."""
+        from wavescribe.radio.writer import HELD, UNPLUGGED
+
+        keeper = self.app.keeper
+        return {sid for sid, why in dict(keeper.waiting).items()
+                if why in (HELD, UNPLUGGED) and sid in keeper.on}  # fmt: skip
+
+    def station_names(self, ids: Sequence[str]) -> list[str]:
+        names = {s.id: s.name for s in self.app.config.stations}
+        return [names.get(i, i) for i in ids]
+
+    def look_estimate(self, plan: LookPlan, receivers: int,
+                      rds: bool = True) -> tuple[float, str] | None:  # fmt: skip
+        """How long a look around takes on this many free receivers, in seconds, and what kind
+        of estimate that is: each run's sweep (``scan.run_seconds``), and naming the FM
+        stations the heard list knows in it, shared out as the look shares them
+        (``look.schedule``): ``about``. Where FM is to be named and none of it was heard yet,
+        how many stations there are isn't known before a first sweep: naming is counted as if
+        every stretch of its FM band a dongle takes in at once held stations, the most it can
+        take: ``at_most``. None when no receiver is free."""
+        from wavescribe.radio.look import schedule
+
+        if receivers <= 0:
+            return None
+        seconds, kind = [], "about"
+        for r in plan.runs:
+            naming, most = self.naming_guess(r) if rds else (0.0, False)
+            kind = "at_most" if most else kind
+            seconds.append(scanner.run_seconds(r) + naming)
+        return round(schedule(seconds, receivers), 1), kind
+
+    def naming_guess(self, r: Any) -> tuple[float, bool]:
+        """How long naming the FM stations of run ``r`` from their RDS should take, before its
+        sweep has found them: those the heard list knows in it, else as if every channel of its
+        FM band held one (the most it can take: True). Nothing for a run without FM."""
+        if not any(b.mode == "wfm" for b in r.bands):
+            return 0.0, False
+        mine = [int(e["freq_hz"]) for e in self.catalog.entries()
+                if e.get("mode") == "wfm" and e.get("privacy") == "broadcast"
+                and r.start_hz <= int(e["freq_hz"]) <= r.stop_hz]  # fmt: skip
+        if mine:
+            return scanner.naming_seconds(mine), False
+        every = [f for b in r.bands if b.mode == "wfm"
+                 for f in range(max(b.start_hz, r.start_hz), min(b.stop_hz, r.stop_hz) + 1,
+                                int(b.step_hz or FM_STEP_HZ))]  # fmt: skip
+        return scanner.naming_seconds(every), True
+
+    def start_look(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """``POST /api/manage/radio/look``: look around with every free receiver
+        (radio/look.py). ``groups`` (optional) chooses where first, as
+        ``POST /api/manage/radio/look_around`` does, and is refused the same way; ``rds``
+        (default true) names FM stations. Refused while listening is paused, while a look runs,
+        and when no receiver is free (``set_aside`` when one set aside would have been)."""
+        from wavescribe.radio.look import Look
+
+        if self.app.paused_since is not None:
+            raise RadioError(PAUSED_LOOK, "paused")
+        if raw.get("groups") is not None:
+            self.set_look_around({"groups": raw["groups"]})
+        region, _ = self.region()
+        rds = bool(raw.get("rds", True))
+        with self._lock:
+            if self._look_job is not None and self._look_job.running:
+                raise RadioError("A look around is under way: one at a time. Wait for it, or "
+                                 "stop it.", "looking")  # fmt: skip
+            plan = self._look_plan(region)
+            free = self.free_for_look()
+            if not free and (aside := self.set_aside_ids()):
+                names = [receiver_name(i) for i in aside]
+                said = (f"receiver {names[0]} is" if len(names) == 1
+                        else f"receivers {joined(names)} are")  # fmt: skip
+                rest = ("." if len(aside) == len(self.app.config.devices) else
+                        ", and each other one writes a station, covers for another, is tuned by "
+                        "hand or played, or another program or a scan has it.")  # fmt: skip
+                raise RadioError(
+                    f"No receiver is free to look around: {said} set aside for "
+                    f"another program{rest}",
+                    "set_aside",
+                    receivers=aside,
+                )
+            if not free:
+                raise RadioError("No receiver is free to look around: each one writes a station, "
+                                 "covers for another, is tuned by hand or played, or another "
+                                 "program or a scan has it.", "no_receiver")  # fmt: skip
+            tunes = {d.id: self.tunes(d.id) for d in self.app.config.devices}
+            look = Look(self, plan, region, rds=rds, tunes=tunes,
+                        estimate=self.look_estimate(plan, len(free), rds))  # fmt: skip
+            if self.look_fallback:  # no receiver set to look around was free
+                which = "receiver" if len(free) == 1 else "receivers"
+                names = joined([receiver_name(d.id) for d in free])
+                look.fallback = (
+                    f"No receiver set to look around is free: it looks with {which} {names}."
+                )
+            self._look_job = look
+        look.start(free)
+        return look.view()
+
+    def close(self, timeout: float = 10.0) -> None:
+        """Serve ends: a scan with one receiver (``/radio/scan``) and a look around stop, the
+        rtl tools they started end with them (each is killed when its scan sees the cancel;
+        one still running after ``timeout`` is terminated, then killed), and their receivers
+        are free. Nothing is resumed: the keeper is closed by then."""
+        self.cancel_scan()
+        self.cancel_look()
+        for run in list(self._checks.values()):
+            run.check.cancel.set()
+        self.wait_scan(timeout)
+        self.wait_look(timeout)
+        for run in list(self._checks.values()):
+            run.wait(timeout)
+        if scanner.stop_all():  # one didn't end in time: stopped now, its scan ends at once
+            self.wait_scan(2.0)
+            self.wait_look(2.0)
+
+    def look_status(self) -> dict[str, Any] | None:
+        return self._look_job.view() if self._look_job is not None else None
+
+    def look_view(self) -> dict[str, Any] | None:
+        """``look_status`` as ``GET /radio/look`` gives it: each signal with its ``short``, the
+        few words a label shows after its frequency (radio/marking.py ``shorts``)."""
+        look = self.look_status()
+        if look is not None and look.get("signals"):
+            shorts = self.app.marks.shorts(look["signals"])
+            look["signals"] = [{**s, "short": x}
+                               for s, x in zip(look["signals"], shorts, strict=True)]  # fmt: skip
+        return look
+
+    def cancel_look(self) -> None:
+        if self._look_job is not None:
+            self._look_job.cancel()
+
+    def wait_look(self, timeout: float) -> None:
+        if self._look_job is not None:
+            self._look_job.wait(timeout)
+
+    def holding(self, device_id: str) -> str | None:
+        """What of the radio service holds a receiver, for the keeper (``Keeper.held_by``): a
+        look around, a check of its setup, or None."""
+        from wavescribe.radio.look import BY
+
+        if self._look_holds(device_id):
+            return BY
+        return CHECK_BY if self.checking(device_id) else None
+
+    def _look_holds(self, device_id: str) -> bool:
+        look = self._look_job
+        return look is not None and look.holds(device_id)
+
+    def looking(self, device_id: str) -> tuple[str | None, Any]:
+        """What a look around does with receiver ``device_id`` now ("sweeping", "naming" or
+        None), and while it names, the picture of its IQ (``receiver.IqLines``)."""
+        look = self._look_job
+        return look.looking(device_id) if look is not None else (None, None)
+
+    def look_receivers(self) -> list[str]:
+        """The receivers a look around holds that it may give up now (none while it gives one
+        up already)."""
+        look = self._look_job
+        return look.held() if look is not None else []
+
+    def give_up(self, device_id: str, stations: list[str]) -> bool:
+        """The keeper, under its lock: let a receiver a look around holds go for the kept
+        ``stations`` (``Look.give_up``)."""
+        look = self._look_job
+        return look.give_up(device_id, stations) if look is not None else False
+
+    def set_aside(self, device_id: str) -> list[str]:
+        """Receiver ``device_id`` is set aside: a look around sweeping with it hands its stretch
+        on and lets it go (``Look.set_aside``), and a scan or a check of its setup with it is
+        cancelled. What it ended: ``look``, ``scan``, ``check``."""
+        look, job, out = self._look_job, self._job, []
+        if look is not None and look.set_aside(device_id):
+            out.append("look")
+        if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
+            self.cancel_scan()
+            out.append("scan")
+        if self.checking(device_id):
+            self.cancel_check(device_id)  # what it paused waits: the receiver is set aside
+            out.append("check")
+        return out
+
+    def set_aside_ids(self) -> list[str]:
+        """The receivers set aside for another program, in config order."""
+        from wavescribe.radio.keeper import SET_ASIDE
+
+        keeper = self.app.keeper
+        return [d.id for d in self.app.config.devices if keeper.held_by(d.id) == SET_ASIDE]
+
+    def refuse_aside(self, device_id: str) -> None:
+        """RadioError ``set_aside`` if receiver ``device_id`` is set aside."""
+        from wavescribe.radio.keeper import SET_ASIDE
+        from wavescribe.sources.sdr import aside_words
+
+        if self.app.keeper.held_by(device_id) == SET_ASIDE:
+            raise RadioError(f"{aside_words(receiver_name(device_id))} Use it again first.",
+                             "set_aside", receiver=device_id)  # fmt: skip
+
+    def keep_finds(self, d: Any, plan: LookPlan, k: int, run: Any, sw: Any,
+                   found: list[Any], now: float) -> None:  # fmt: skip
+        """A look's run swept by receiver ``d``: what it found, kept as a scan's is (the heard
+        list, judged missing only inside the run; a saved scan, part ``k``) and marked."""
+        self.catalog.record(found, serial=d.serial, start_hz=run.lo_hz, stop_hz=run.hi_hz,
+                            now=now, device=d.id, what=plan.what,
+                            ranges=[(run.start_hz, run.stop_hz)])  # fmt: skip
+        self.catalog.save_scan(now, d.serial, sw, found, d.id, plan.what, part=k,
+                               region=self.region()[0])  # fmt: skip
+        self._marks_from([(sw, found, run.start_hz, run.stop_hz)], t=now)
 
     def scan_status(self) -> dict[str, Any] | None:
         return dict(self._job) if self._job else None
@@ -417,12 +1313,134 @@ class RadioService:
             if t.name == "radio-scan":
                 t.join(max(0.0, deadline - time.monotonic()))
 
+    # -- checking a receiver's setup (radio/check.py) ------------------------------------------
+
+    def checking(self, device_id: str) -> bool:
+        """Whether a check holds the receiver now (until it lets it go, before what it paused
+        starts again)."""
+        run = self._checks.get(device_id)
+        return run is not None and not run.released
+
+    def check_view(self, device_id: str) -> dict[str, Any]:
+        """``GET …/receivers/<id>/check``: its last check (None before the first), and what a
+        check would do now (``before``): the stations it stops for a while, about how long it
+        takes, and why it can't run now (``refusal``), if it can't."""
+        from wavescribe.radio.check import estimate_s
+
+        d = self._device(device_id)
+        run = self._checks.get(d.id)
+        try:
+            self._refuse_check(d)
+            refusal = None
+        except RadioError as e:
+            refusal = {"code": e.code, "error": str(e)}
+        rx = next(r for r in self.receivers() if r["id"] == d.id)
+        region, _ = self.region()
+        return {"check": run.view() if run is not None else None,
+                "before": {"pauses": [] if self.checking(d.id) else rx["busy"],
+                           "seconds": round(estimate_s(region)), "refusal": refusal}}  # fmt: skip
+
+    def _refuse_check(self, d: Any) -> None:
+        """Why receiver ``d`` can't be checked now: listening is paused, or the person is using
+        it (a look around, the ear, the hand tuner, a scan). Stations, the spectrum monitor and
+        a waterfall are no reason: the check stops them and starts them again. Another program
+        holding the dongle isn't one either: the check finds it (its ``open`` step)."""
+        name = receiver_name(d.id)
+        if self.app.paused_since is not None:
+            raise RadioError(PAUSED_CHECK, "paused")
+        self.refuse_aside(d.id)  # set aside for another program: Wavescribe doesn't open it
+        if self._look_holds(d.id):
+            raise RadioError(f"Receiver {name} is looking around: wait for the look, or stop "
+                             "it, then check the receiver.", "looking")  # fmt: skip
+        job = self._job
+        if job and job["device"] == d.id and job["phase"] not in ("done", "error"):
+            raise RadioError(f"Receiver {name} is scanning: wait for the scan, or stop it, then "
+                             "check the receiver.", "scanning")  # fmt: skip
+        ear = getattr(self.app, "_ear", None)
+        if ear is not None and ear.playing() and (ear.view() or {}).get("receiver") == d.id:
+            raise RadioError(f"Receiver {name} plays what you are hearing: stop listening, then "
+                             "check the receiver.", "hearing")  # fmt: skip
+        live = getattr(self.app, "_live", None)
+        if live is not None and live.is_open(d.id):
+            raise RadioError(f"Receiver {name} is tuned by hand: stop listening, then check the "
+                             "receiver.", "live")  # fmt: skip
+
+    def start_check(self, device_id: str) -> dict[str, Any]:
+        """``POST …/receivers/<id>/check``: check the receiver's setup in the background. What
+        runs on it stops for the check and starts again after it; it asks nothing. While one
+        runs on that receiver, its answer is that one."""
+        from wavescribe.radio.check import Check
+
+        d = self._device(device_id)
+        with self._lock:
+            run = self._checks.get(d.id)
+            if run is not None and not run.released:
+                return {"check": run.view()}
+            self._refuse_check(d)  # at once; again once claimed, which is what holds
+            with claiming(self.app, d.id, CHECK_BY):
+                self._refuse_check(d)
+                rx = next(r for r in self.receivers() if r["id"] == d.id)
+                subject = self._check_subject(d, rx)
+                paused = self._pause(d, rx) if rx["busy"] else None
+                run = ReceiverCheck(Check(subject), list(rx["busy"]) if paused else [])
+                self._checks[d.id] = run  # before the claim ends: the keeper sees it held
+        run.thread = threading.Thread(target=self._check, args=(run, paused), daemon=True,
+                                      name="radio-check")  # fmt: skip
+        run.thread.start()
+        return {"check": run.view()}
+
+    def cancel_check(self, device_id: str) -> dict[str, Any]:
+        """``DELETE …/receivers/<id>/check``: stop it; what it paused starts again."""
+        d = self._device(device_id)
+        run = self._checks.get(d.id)
+        if run is not None and not run.released:
+            run.check.cancel.set()
+        return {"check": run.view() if run is not None else None}
+
+    def _check(self, run: ReceiverCheck, paused: dict[str, Any] | None) -> None:
+        try:
+            run.check.run()
+        finally:
+            run.released = True  # first: the keeper starts nothing on a receiver still held
+            try:
+                self._resume(paused)
+            finally:
+                run.restored = True
+
+    def _check_subject(self, d: Any, rx: dict[str, Any]) -> Any:
+        """What a check needs to know of receiver ``d``: its antenna as the person said it and
+        who else it feeds, the stations kept on it, its learnt lines, how the other receivers'
+        last checks went, and whether its detector saw an overload while its stations ran."""
+        from wavescribe.admin import antenna_setup
+        from wavescribe.radio.check import Subject
+
+        setup = antenna_setup(self.app)
+        others = tuple(x.id for x in self.app.config.devices if x.id != d.id)
+        antenna = setup.of(d.id)
+        info = self.catalog.spur_info().get(d.serial)
+        region, _ = self.region()
+        return Subject(
+            id=d.id, serial=d.serial, gain_db=d.gain_db, ppm=d.ppm, region=region,
+            antenna=antenna,
+            sharing=tuple(setup.fed(antenna.id, others)) if antenna is not None else (),
+            others=others,
+            others_without_antenna=tuple(r for r in others if setup.of(r) is None),
+            kept=tuple((s["name"], round(s["mhz"] * 1e6)) for s in rx["stations"]),
+            spurs=tuple(self.catalog.spurs(d.serial)),
+            spurs_learnt=None if info is None else int(info["count"]),
+            heard_by={rid: h for rid, r in self._checks.items()
+                      if rid != d.id and (h := r.check.hears()) is not None},
+            running_overload=(rx.get("session") or {}).get("deaf") == "overload",
+        )  # fmt: skip
+
     def adopt_rds_names(self) -> list[str]:
         """FM stations made from a bare frequency ("98.6 MHz") take the name the station sends
         about itself, once RDS has it (seen twice). Runs every few seconds with the page."""
         import re
 
         status = self.app.pipeline.status()["stations"]
+        if self.app.store is not None:
+            self.app.store.achievements.names_read(self.app.config.stations, status)
         renamed = []
         for raw in self.app.settings.get("station") or []:
             sid, name = raw.get("id"), str(raw.get("name") or "")
@@ -443,19 +1461,25 @@ class RadioService:
         where it hears the new station and every station it has now (switched-off ones and
         those already out of reach aside). Where no place hears them all, nothing changes and
         the answer is the question (``retune_question``): which stations would be left out,
-        and which of those stop. ``retune: true`` is the yes. A receiver tuned by hand (Find's
-        Look here, Listen's Tune by hand) is let go, and what it paused starts again where it
+        and which of those stop. ``retune: true`` is the yes. A receiver tuned by hand
+        (``/api/manage/live``) is let go, and what it paused starts again where it
         is still heard. The answer is the station as the page lists it, with where the
         receiver is (``receiver``), what was left out (``unfit``), whether the hand tuner was
-        let go (``live_closed``), and ``start_error`` if it was made but couldn't start."""
-        d = self._device(str(raw.get("device") or ""))
+        let go (``live_closed``), and ``start_error`` if it was made but couldn't start.
+
+        With ``device: "any"`` no receiver moves: the station is kept on whichever receiver
+        hears it (``receiver`` is the one writing it), and one that none hears where they are
+        is refused, as any station added is (code ``out_of_reach``, saying where one would)."""
+        anywhere = raw.get("device") == ANY_RECEIVER
+        d = None if anywhere else self._device(str(raw.get("device") or ""))
         region, _ = self.region()
         try:
             freq = frequency_hz(raw.get("mhz"))
         except ValueError as e:
             raise RadioError(sentence(str(e)), "bad_frequency") from e
         try:
-            check_tunable(freq)
+            # "any": the usual range here; whether a receiver hears it is asked below
+            check_tunable(freq, tuner_for(d.serial) if d is not None else None)
         except ValueError as e:
             raise RadioError(sentence(str(e)), "out_of_band") from e
         mhz = freq / 1e6
@@ -469,8 +1493,10 @@ class RadioService:
             said = str(e).split(": ", 1)[-1].replace(" Set acknowledge = true to confirm",
                                                      " Confirm")  # fmt: skip
             raise RadioError(sentence(said), "acknowledge" if needs else "refused",
-                             privacy=band.privacy if band else "private") from e  # fmt: skip
-        self._refuse_while_scanning(d)
+                             **{"privacy": band.privacy if band else "private",
+                                **getattr(e, "extra", {})}) from e  # fmt: skip
+        if d is not None:
+            self._refuse_while_scanning(d)
         language = raw.get("language") or self.app.base.defaults.get("language")
         if not language:
             raise RadioError("Which language is spoken there?", "language")
@@ -479,11 +1505,14 @@ class RadioService:
         name = (raw.get("name") or entry.get("user_name") or entry.get("name")
                 or (band.label(freq) if band and band.privacy != "broadcast" else None)
                 or f"{mhz_text(mhz)} MHz")  # fmt: skip
-        targets = raw.get("translate_to") or list(self.app.base.defaults.get("translate_to", ()))
         station: dict[str, Any] = {
-            "name": name, "language": language, "device": d.id, "mhz": [mhz],
-            "translate_to": targets,
+            "name": name, "language": language, "device": ANY_RECEIVER if d is None else d.id,
+            "mhz": [mhz],
         }  # fmt: skip
+        # The languages asked for, none included; asked for none, it follows the home's as they
+        # change (settings.effective_config).
+        if isinstance(raw.get("translate_to"), list):
+            station["translate_to"] = [str(t) for t in raw["translate_to"]]
         if language == "auto" and raw.get("languages"):  # the ones it may be (asr/language.py)
             station["languages"] = list(raw["languages"])
         if mode == "wfm":
@@ -498,16 +1527,42 @@ class RadioService:
         for key in ("transcribe", "translate"):  # listen only, or not translated
             if raw.get(key) is False:
                 station[key] = False
-        if POLICIES.get(privacy) and POLICIES[privacy].needs_ack:
-            station["acknowledge"] = privacy  # the class confirmed: another one asks again
+        if ack:  # the person confirmed they may listen to this kind: kept for the kind
+            self.app.confirm_listen(privacy, "page")
         channel = station.get("channel_khz")
         channel_hz = channel and channel * 1e3
         extra, retune = {"privacy": privacy, "band": band_id}, bool(raw.get("retune"))
+        if d is None:
+            return self._keep_anywhere(station, extra)
+        tuned = d
 
         def place(hand: int | None, running: set[str]) -> tuple[int, list[Any]]:
-            return self._centre_for(d, freq, mode, channel_hz, hand, running)
+            return self._centre_for(tuned, freq, mode, channel_hz, hand, running)
 
         return self._add_on(d, station, place, retune, extra, freq_hz=freq)
+
+    def _keep_anywhere(self, station: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+        """``tune``'s station on any receiver: made and started where a receiver hears it;
+        nothing moves."""
+        from wavescribe.app import slug
+
+        station.setdefault("id", self.app._free_id(slug(str(station["name"]))))
+        try:
+            self.app._check_name_free(str(station["name"]))
+            view = self.app.add_station(station)
+        except ValueError as e:
+            raise _coded(e) from e
+        start_error = None
+        try:
+            self.app.start_station(view["id"])
+        except ValueError as e:  # made, and listed: the page says why it didn't start
+            start_error = sentence(str(e))
+        view = next(v for v in self.app.stations_view() if v["id"] == view["id"])
+        writer = view.get("written_by")
+        receiver = next(({"id": x.id, "center_mhz": x.center_hz / 1e6, "moved": False}
+                         for x in self.app.config.devices if x.id == writer), None)  # fmt: skip
+        return {**view, **extra, "start_error": start_error, "live_closed": False,
+                "receiver": receiver, "unfit": [], "waiting": []}  # fmt: skip
 
     def add_station(self, raw: dict[str, Any], *, start: bool = False,
                     retune: bool = False) -> dict[str, Any]:  # fmt: skip
@@ -599,15 +1654,17 @@ class RadioService:
                                   by_hand=by_hand)  # fmt: skip
         return centre, unfit, running, by_hand
 
-    @staticmethod
-    def _moved(d: Any, centre: int, unfit: list[Any], running: set[str],
+    def _moved(self, d: Any, centre: int, unfit: list[Any], running: set[str],
                by_hand: bool) -> dict[str, Any]:  # fmt: skip
-        """What an answer says of a move: where the receiver is, what was left out, and whether
-        the hand tuner was let go."""
+        """What an answer says of a move: where the receiver is, what was left out, whether
+        the hand tuner was let go, and the stations left waiting because it was covering for
+        them (``Keeper.left_waiting``), as the move's own answer says them."""
+        moved = centre != d.center_hz
         return {
             "live_closed": by_hand,
-            "receiver": {"id": d.id, "center_mhz": centre / 1e6, "moved": centre != d.center_hz},
+            "receiver": {"id": d.id, "center_mhz": centre / 1e6, "moved": moved},
             "unfit": [{"id": s.id, "name": s.name, "running": s.id in running} for s in unfit],
+            "waiting": self.app.keeper.left_waiting(d.id) if moved else [],
         }  # fmt: skip
 
     def _add_on(self, d: Any, station: dict[str, Any],
@@ -737,14 +1794,20 @@ def _plan(d: Any, hears_it: Callable[[Any], bool], usual: int, grid: range, by_h
 
 
 def _candidates(d: Any, by_hand: int | None, usual: int, grid: range) -> Iterator[int]:
-    """The centres the planner tries for receiver ``d``, in its order and within the tuner's
-    range: where it is, where the hand tuner has it, the usual place, then every place of
+    """The centres the planner tries for receiver ``d``, in its order and within what its
+    tuner tunes: where it is, where the hand tuner has it, the usual place, then every place of
     ``grid``, nearest the usual place first."""
+    tuner = tuner_for(d.serial)
+    ranges = tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
+
+    def tunes(c: int) -> bool:
+        return any(lo <= c <= hi for lo, hi in ranges)
+
     for c in (d.center_hz, by_hand, usual):
-        if c is not None and TUNER_RANGE_HZ[0] <= c <= TUNER_RANGE_HZ[1]:
+        if c is not None and tunes(c):
             yield c
     for c in sorted(grid, key=lambda c: abs(c - usual)):
-        if TUNER_RANGE_HZ[0] <= c <= TUNER_RANGE_HZ[1]:
+        if tunes(c):
             yield c
 
 
@@ -822,11 +1885,48 @@ def retune_question(device_id: str, centre_hz: int, unfit: list[Any], running: s
     said += (f" {'It stays' if one else 'They stay'} in your stations, unavailable until the "
              f"receiver hears {them(names)} again.")  # fmt: skip
     if by_hand:
-        said += f" Listening by hand on Receiver {rx} ends."
+        said += f" Hearing by hand on Receiver {rx} ends."
     return RadioError(
         said, "retune", holders=stops, center_mhz=centre_hz / 1e6,
         unfit=[{"id": s.id, "name": s.name, "running": s.id in running} for s in unfit],
     )  # fmt: skip
+
+
+def runs_within(bands: Sequence[Band], region: str, tuner: Any = None) -> list[scope.Run]:
+    """The runs a look around sweeps for ``bands`` (``scope.runs``), clamped to what
+    ``rtl_power`` sweeps and, given one, to what the tuner reaches."""
+    lo, hi = scanner.SWEEP_LIMITS_HZ
+    if tuner is not None:
+        lo, hi = max(lo, tuner.span[0]), min(hi, tuner.span[1])
+    return [
+        replace(r, start_hz=max(r.start_hz, lo), stop_hz=min(r.stop_hz, hi),
+                lo_hz=max(r.lo_hz, lo), hi_hz=min(r.hi_hz, hi),
+                room=(max(r.room[0], lo), min(r.room[1], hi)))
+        for r in scope.runs(bands, region) if r.start_hz < hi and r.stop_hz > lo
+    ]  # fmt: skip
+
+
+def _look_table(d: dict[str, Any]) -> dict[str, Any]:
+    return d.setdefault("radio", {}).setdefault("look_around", {})  # type: ignore[no-any-return]
+
+
+def look_refusal(groups: Sequence[str], region: str) -> RadioError | None:
+    """Why looking around in ``groups`` can't be chosen in ``region``, or None: a group that
+    isn't one (``unknown_group``), or one the region doesn't offer (``not_offered``). No kind
+    of radio is refused: a sweep finds where signals are, never what they carry."""
+    names = {g.id: g.name for g in bandplan.groups()}
+    unknown = [g for g in groups if g not in names]
+    if unknown:
+        return RadioError(f"There is no group of bands {unknown[0]!r}: the groups are "
+                          f"{', '.join(names)}.", "unknown_group", groups=unknown)  # fmt: skip
+    offered = {o.group.id for o in scope.offered(region)}
+    absent = [g for g in groups if g not in offered]
+    if absent:
+        has = "has" if len(absent) == 1 else "have"
+        return RadioError(f"{joined([names[g] for g in absent])} {has} no band a receiver "
+                          f"tunes in {region_text(region)}: choose where to look around again.",
+                          "not_offered", groups=absent)  # fmt: skip
+    return None
 
 
 def _which(cmd: str) -> bool:

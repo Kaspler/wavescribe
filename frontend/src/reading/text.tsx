@@ -1,6 +1,7 @@
 // How one utterance's words are drawn: keyword hits marked, the ASR's <unk> as an inaudible mark.
 import type { ReactNode } from "react";
 import { SEVERITIES, type Severity, type Utterance } from "../lib/types";
+import { markParts } from "./alertText";
 import { T } from "./strings";
 
 export const topSeverity = (sevs: Severity[]): Severity =>
@@ -17,20 +18,16 @@ export function withInaudible(text: string, key = ""): ReactNode[] {
   return out;
 }
 
-/** `text` with each [start, end) span marked at its severity; spans count code points. */
-export function withMarks(text: string, marks: (readonly [number, number, Severity])[]): ReactNode[] {
-  const chars = Array.from(text); // the server counts code points, not UTF-16 units
-  const out: ReactNode[] = [];
-  let pos = 0;
-  [...marks].sort((x, y) => x[0] - y[0]).forEach(([a, b, sev], i) => {
-    if (a < pos) return;
-    out.push(...withInaudible(chars.slice(pos, a).join(""), `p${i}`));
-    out.push(<mark key={`m${i}`} className={`kw kw-${sev}`}>{chars.slice(a, b).join("")}</mark>);
-    pos = b;
-  });
-  out.push(...withInaudible(chars.slice(pos).join(""), "end"));
-  return out;
+/** `text` with each [start, end) span marked at its severity; spans count code points
+ * (alertText.ts, markParts). */
+export function withMarks(text: string, marks: readonly (readonly [number, number, Severity])[]): ReactNode[] {
+  return markParts(text, marks).flatMap((p, i): ReactNode[] =>
+    p.mark ? [<mark key={`m${i}`} className={`kw kw-${p.mark}`}>{p.text}</mark>] : withInaudible(p.text, `p${i}`));
 }
+
+/** An alert's quote with what matched marked at the alert's severity (alertText.ts, quoteSpans). */
+export const quoteWords = (quote: string, spans: readonly (readonly [number, number])[], sev: Severity): ReactNode[] =>
+  withMarks(quote, spans.map(([a, b]) => [a, b, sev] as const));
 
 /** The words of `text`, with the rule hits marked when `text` is the original the rules read. */
 export function utteranceWords(u: Utterance, text: string): ReactNode[] {

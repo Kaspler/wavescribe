@@ -1,0 +1,29 @@
+# Keyword pack for Italian (it), an example like the others in this folder: words a newsreader
+# uses, grouped by topic for the rules in alerts.toml. pt.example.toml explains how terms match:
+# case and accents don't matter, words are stemmed (list base forms: plurals match), "=" matches
+# only as written, and a phrase matches word by word.
+# `uv run wavescribe alerts replay` shows what each term catches on your stations.
+# Strong topics are phrases that rarely come up by chance; weak topics are common words that only
+# matter with context (rules raise them when a place of yours is named in the same utterance).
+# Add the names your news uses: your grid operator, your water company, your emergency services.
+
+language = "it"
+
+[topics]
+power = ["blackout", "interruzione di corrente", "senza corrente", "senza luce", "senza elettricità", "mancanza di corrente"]
+water = ["bollire l'acqua", "non potabile", "non è potabile", "interruzione idrica", "senza acqua", "senz'acqua", "acqua contaminata"]
+water_weak = ["=acqua", "acquedotto", "rubinetto"]
+# Declared states and instructions: what the authorities say when it is real.
+civil_protection = ["stato di emergenza", "stato di calamità", "ordine di evacuazione", "allerta rossa", "=lockdown"]
+# Named in everyday news: it matters near home.
+civil_protection_weak = ["Protezione Civile", "evacuazione", "evacuare", "sfollati", "unità di crisi"]
+hazards = ["incendio", "terremoto", "sisma", "alluvione", "esondazione", "inondazione", "nubifragio", "tromba d'aria", "frana", "mareggiata"]
+hazards_weak = ["allerta arancione", "allerta gialla", "vento forte", "forti raffiche", "piogge intense", "maltempo", "mare agitato"]
+comms = ["rete mobile", "senza campo", "comunicazioni interrotte", "senza internet"]
+conflict_weak = ["guerra", "bombardamento", "attacco aereo", "raid aereo"]
+infrastructure_attack = ["attacco informatico", "attacco hacker", "cyberattacco", "sabotaggio", "cavi sottomarini"]
+
+[places]
+# Your town, district and river valley (these are fictional). Avoid places that are also
+# common words: a town called Bra would match "bra".
+local = ["Borgo Esempio", "Val d'Esempio"]

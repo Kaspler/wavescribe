@@ -485,7 +485,7 @@ def test_adding_a_model_reads_its_licence_again_at_its_commit(
     with pytest.raises(admin.AdminError, match="40-character commit"):
         admin.add_catalog_model(app, {**claimed, "sha": "main"}, "asr")
     hub.fail = ("/revision/",)
-    with pytest.raises(admin.AdminError, match="couldn't read"):
+    with pytest.raises(admin.AdminError, match=r"Couldn.t read"):
         admin.add_catalog_model(app, {**claimed, "repo": "example-org/other-e"}, "asr")
 
 
@@ -692,6 +692,30 @@ def test_machine_on_a_real_apple_silicon_mac() -> None:
     assert m.chip.startswith("Apple M") and m.budget_gb > 0
     assert m.performance_cores and m.efficiency_cores
     assert m.gpu_limit_gb <= m.memory_gb
+
+
+@pytest.fixture
+def uncached(monkeypatch):
+    """machine() read afresh, and again after the test, so nothing else sees what it set."""
+    monkeypatch.setattr(catalog, "_this_machine", lambda: M1_MAX_64)
+    catalog.machine.cache_clear()
+    yield
+    catalog.machine.cache_clear()
+
+
+def test_a_smaller_mac_can_be_pretended_for_the_models(uncached, monkeypatch) -> None:
+    monkeypatch.setenv("WAVESCRIBE_MEMORY_GB", "16")
+    m = catalog.machine()
+    assert (m.memory_gb, m.gpu_limit_measured_gb) == (16.0, None)  # the 2/3 estimate applies
+    assert m.budget_gb == 10.0 and m.chip == "Apple M1 Max"
+    monkeypatch.setenv("WAVESCRIBE_MEMORY_GB", "64")
+    assert catalog.machine() is m  # read once, as the machine is
+
+
+@pytest.mark.parametrize("value", ["", "0", "-8", "sixteen", "inf", "nan"])
+def test_without_a_positive_number_it_is_this_machine(uncached, monkeypatch, value) -> None:
+    monkeypatch.setenv("WAVESCRIBE_MEMORY_GB", value)
+    assert catalog.machine() == M1_MAX_64
 
 
 def test_a_catalogue_answer_that_is_too_large_or_too_deep_is_refused(monkeypatch) -> None:

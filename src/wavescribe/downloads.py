@@ -32,9 +32,13 @@ from typing import Any
 from wavescribe import partfiles
 from wavescribe.log import event
 from wavescribe.modelfetch import (
+    DETAIL_ENV,
+    DETAIL_PREFIX,
+    FINISHED,
     RETRY_ON_PAGE,
     library_parts,
     model_bytes,
+    named,
     no_room_on_page,
     remove_parts,
     stopped_on_page,
@@ -47,6 +51,7 @@ log = logging.getLogger(__name__)
 FETCH_TIMEOUT_S = 6 * 3600
 STOP_WAIT_S = 5.0  # after asking a download to stop, before it is killed
 ERROR_MAX_CHARS = 500  # the longest sentence `models fetch` ends with is under 400
+DETAIL_KEEP_CHARS = 2000  # of a download's own error text, for the log
 SPEED_WINDOW_S = 20.0  # a download's speed is what arrived over about this long
 SPEED_SPAN_S = 2.0  # and is said once two looks this far apart have measured it
 
@@ -60,12 +65,25 @@ def fetch_command(model_id: str) -> list[str]:
     return [sys.executable, "-m", "wavescribe", "models", "fetch", model_id]
 
 
-def _why(output: str) -> str:
-    """Why a download failed, for the page: the sentence `models fetch` ended with, where
-    "run the same command again" becomes what the page offers."""
-    lines = output.strip().splitlines()
-    line = (lines[-1] if lines else "failed").strip().removeprefix("wavescribe: ")
-    return line.replace(RETRY, RETRY_ON_PAGE)[:ERROR_MAX_CHARS]
+def _why(entry: ModelEntry, output: str) -> tuple[str, str | None]:
+    """Why a download failed, for the page, and the error's own text for the log: the sentence
+    `models fetch` ended with, where "run the same command again" becomes what the page
+    offers; and the ``detail`` line it gave before it. Output that doesn't end with one of its
+    sentences (it crashed) reads as something unexpected, the output's tail going to the log."""
+    lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
+    raw = next((line.removeprefix(DETAIL_PREFIX) for line in reversed(lines)
+                if line.startswith(DETAIL_PREFIX)), None)  # fmt: skip
+    if lines and lines[-1].startswith("wavescribe: "):
+        line = lines[-1].removeprefix("wavescribe: ")
+        if len(line) <= ERROR_MAX_CHARS:
+            return line.replace(RETRY, RETRY_ON_PAGE), raw
+        raw = raw or line
+    return unexpected(entry), raw or "\n".join(lines[-20:])[-DETAIL_KEEP_CHARS:] or None
+
+
+def unexpected(entry: ModelEntry, why: str = "something unexpected went wrong") -> str:
+    return (f"Couldn't download {named(entry)}: {why}; the log says what. Nothing is broken; "
+            f"{FINISHED}. {RETRY_ON_PAGE[0].upper()}{RETRY_ON_PAGE[1:]}.")  # fmt: skip
 
 
 def _end(procs: list[subprocess.Popen[str]]) -> None:
@@ -85,10 +103,16 @@ def _end(procs: list[subprocess.Popen[str]]) -> None:
 
 class Downloads:
     def __init__(
-        self, registry: ModelRegistry, on_done: Callable[[str], None] | None = None
+        self,
+        registry: ModelRegistry,
+        on_done: Callable[[str], None] | None = None,
+        command: Callable[[str], list[str]] | None = None,
     ) -> None:
         self.registry = registry
         self.on_done = on_done  # called with the model id after a download succeeds
+        # The child that downloads it: ``models fetch <id>``, unless another is given (the guide
+        # videos' own command, guide_videos.py).
+        self.command = command
         self._lock = threading.Lock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self._procs: dict[str, subprocess.Popen[str]] = {}
@@ -102,14 +126,21 @@ class Downloads:
 
     def start(self, model_id: str) -> dict[str, Any]:
         """Start downloading a model, after its licence and the room on its disk are settled:
-        a refusal is a ``ModelError`` with the sentence, before a byte is fetched."""
+        a refusal is a ``ModelError`` with the sentence, before a byte is fetched; until the
+        terms of use are accepted, ``terms.TermsNeeded``."""
+        from wavescribe import terms
+
+        terms.check("download")
         entry = self.registry.get(model_id)
         self.registry.check_license(entry)  # fail now, on the page, not in the thread
         with self._lock:
             job = self._jobs.get(model_id)
             if job is not None and job["state"] in ("running", "stopping"):
                 return dict(job)
-        refusal = no_room_on_page(self.registry, entry)
+        with self._lock:  # what the downloads already running still have to write counts too
+            running = [self.registry.get(m) for m, j in self._jobs.items()
+                       if j["state"] in ("running", "stopping") and m != model_id]  # fmt: skip
+        refusal = no_room_on_page(self.registry, entry, running)
         if refusal:
             raise ModelError(refusal)
         with self._lock:
@@ -132,14 +163,17 @@ class Downloads:
 
     def _run(self, entry: ModelEntry, job: dict[str, Any]) -> None:
         env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
+        env[DETAIL_ENV] = "1"  # the error's own text on a line of its own, for the log
         proc = None
+        raw: str | None = None
         try:
             with self._lock:  # close() and stop() end every child they can see: none after
                 if self._closed:
                     raise OSError("Wavescribe stopped before the download began")
                 if job["state"] == "stopping":  # stopped before it began
                     raise _StoppedFirst
-                proc = subprocess.Popen(fetch_command(entry.id), env=env, text=True,
+                command = (self.command or fetch_command)(entry.id)
+                proc = subprocess.Popen(command, env=env, text=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # fmt: skip
                 self._procs[entry.id] = proc
             try:
@@ -158,13 +192,25 @@ class Downloads:
             elif job["state"] == "stopping":
                 self._stopped(entry, job)
             else:
-                job["state"], job["error"] = "failed", _why(err or out or "")
+                why, raw = _why(entry, err or out or "")
+                job["state"], job["error"] = "failed", why
         except _StoppedFirst:
             self._stopped(entry, job)
+        except subprocess.TimeoutExpired as e:
+            job["state"], raw = "failed", f"{type(e).__name__}: {e}"
+            job["error"] = unexpected(entry, f"it took longer than {FETCH_TIMEOUT_S // 3600} hours")
         except (OSError, subprocess.SubprocessError) as e:
-            job["state"], job["error"] = "failed", str(e)[:300]
+            job["state"], raw = "failed", f"{type(e).__name__}: {e}"
+            job["error"] = (
+                f"Couldn't download {named(entry)}: Wavescribe stopped before it began. Nothing "
+                f"is broken. {RETRY_ON_PAGE[0].upper()}{RETRY_ON_PAGE[1:]}."
+                if self._closed
+                else unexpected(entry, "the download couldn't be started")
+            )
         if job["state"] == "failed":
             log.warning("download of %s failed: %s", entry.id, job["error"])
+            if raw:
+                log.warning("download of %s failed, in its own words: %s", entry.id, raw)
         job["finished"] = time.time()
         event(log, "model_fetched", model=entry.id, state=job["state"], error=job["error"])
         if job["state"] == "done" and self.on_done is not None and not self._closed:

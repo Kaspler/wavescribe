@@ -6,21 +6,35 @@ the page's changes live here and are laid over them when the app starts and when
 change. One file, one writer, atomic replaces. Sections:
 
     [node]               this machine's name and public URL (for feeds and webhook links)
+    [home]               the home's languages: translate_to, or translate = false for the
+                         original words only (home_languages)
     [retention]          audio_days, audio_max_gb, text_days
     [models]             chain order per capability, e.g. asr = ["whisper-…", "parakeet-…"]
+    [asr]                recheck = false: no Whisper second opinion on lines heard in another
+                         language (asr/recheck.py); left out, it is on
     [overrides.<id>]     per station: name, language, translate_to, alert_languages, priority,
                          asr_model, disabled, device, fm_mhz, stream, stream_hls
-    [device_overrides.<id>]  per SDR dongle: center_mhz, gain_db, sample_rate, ppm
+    [device_overrides.<id>]  per SDR dongle: center_mhz, gain_db, sample_rate, ppm; while the
+                         keeper has it away covering, also covering_from_mhz, covering_for
+                         and covering_stations (radio/keeper.py)
     [[station]]          stations added from the page (same keys as stations.toml, plus remote)
     [[device]]           dongles added from the page
     [run]                stations: the ones to start next time
     [alerts]             laid over alerts.toml (alerts.merge_page): delivery, actions and
-                         speak per key, the page's rules, disabled_rules, and [alerts.digest],
-                         the digest schedule in place of the file's [digest] (off = true: none)
+                         speak per key, sound (the alert sound: valve, wood, system or none),
+                         the page's rules, disabled_rules, and [alerts.digest], the digest
+                         schedule in place of the file's [digest] (off = true: none)
     [[output]]           webhooks and streams
     [[feed_token]]       access tokens for /feed/v1 from other machines
     [radio]              region (the band plan), and [radio.policy.<class>]: what is kept of
-                         radio that isn't broadcast (radio/bandplan.py, docs/RADIO.md)
+                         radio that isn't broadcast (radio/bandplan.py, docs/RADIO.md);
+                         [radio.receiver.<id>] antenna: the antenna that feeds it ("": none);
+                         [radio.look_around] groups: where to look around (radio/scope.py);
+                         [radio.confirmed.<kind>] listen, keep_more, send_out: each with
+                         when and by whom the person confirmed it, and version (the
+                         migration was made); [radio.held] <kind>: the text days kept as
+                         chosen until the person answers (radio/confirmations.py)
+    [[antenna]]          antennas added on the page, or the file's changed (radio/antennas.py)
     [remote_privacy]     per remote station: the privacy class the other machine gave it
 """
 
@@ -39,6 +53,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from wavescribe import damaged
 from wavescribe.config import (
     ConfigError,
     SdrDevice,
@@ -64,6 +79,7 @@ OVERRIDE_KEYS = {
     "device", "fm_mhz", "stream", "stream_hls", "deemphasis_us",
     "mhz", "mode", "channel_khz", "squelch_db", "acknowledge", "transcribe", "translate",
     "mt_model", "privacy_floor", "languages",  # languages: only with language "auto"
+    "pin", "accept_invalid_certificate",
 }  # fmt: skip
 DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 
@@ -71,16 +87,30 @@ DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 class Settings:
     """The page's settings: read once, changed through ``update``, saved atomically."""
 
-    def __init__(self, path: Path = DEFAULT_SETTINGS_PATH) -> None:
+    def __init__(self, path: Path = DEFAULT_SETTINGS_PATH, *, set_aside: bool = False) -> None:
+        """``set_aside``: serve's. A file that can't be read is moved aside as a dated copy and
+        the settings start afresh (damaged.py), which asks again for every confirmation and the
+        terms of use; any other reader refuses, saying so."""
         self.path = path
         self._lock = threading.RLock()
         self._observers: list[Callable[[dict[str, Any]], None]] = []
         self.data: dict[str, Any] = {}
+        self.unsaved = False  # changed with ``save=False`` and not written since
         if path.exists():
             try:
                 self.data = tomllib.loads(path.read_text(encoding="utf-8"))
-            except tomllib.TOMLDecodeError as e:
-                raise ConfigError(f"{path}: {e}") from e
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+                if not set_aside:
+                    line, words = damaged.mistake(e, path)
+                    at = f"line {line}: " if line else ""
+                    raise ConfigError(
+                        f"{path} can't be read ({at}{words}). Starting Wavescribe sets it aside "
+                        "as a dated copy and starts with fresh settings."
+                    ) from e
+                damaged.set_aside(path, e, "Wavescribe started with fresh settings: what was "
+                                  "set on the page is gone, and every confirmation and the "
+                                  "terms of use are asked again", name="the settings file",
+                                  asks_again=("setup", "terms", "confirmations"))  # fmt: skip
 
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
@@ -93,13 +123,17 @@ class Settings:
     def observe(self, callback: Callable[[dict[str, Any]], None]) -> None:
         self._observers.append(callback)
 
-    def update(self, mutate: Callable[[dict[str, Any]], Any]) -> Any:
-        """Apply ``mutate`` to a copy; if it doesn't raise, save it and tell the observers."""
+    def update(self, mutate: Callable[[dict[str, Any]], Any], *, save: bool = True) -> Any:
+        """Apply ``mutate`` to a copy; if it doesn't raise, save it and tell the observers.
+        With ``save=False`` it is in effect at once and written by the next ``save`` or
+        update (a receiver going from place to place doesn't rewrite the file at every step)."""
         with self._lock:
             draft = copy.deepcopy(self.data)
             result = mutate(draft)
             _prune(draft)
-            self._write(draft)
+            if save:
+                self._write(draft)
+            self.unsaved = not save
             self.data = draft
             data = copy.deepcopy(draft)
         for callback in list(self._observers):
@@ -108,6 +142,13 @@ class Settings:
             except Exception:
                 log.exception("settings observer %r failed", callback)
         return result
+
+    def save(self) -> None:
+        """Write what ``update(save=False)`` changed, if anything."""
+        with self._lock:
+            if self.unsaved:
+                self._write(self.data)
+                self.unsaved = False
 
     def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,9 +195,16 @@ def _prune(data: dict[str, Any]) -> None:
 # -- the stations the app runs: stations.toml with the page's changes laid over it ---------------
 
 
+def earlier_acknowledgements(base: StationsConfig) -> list[dict[str, Any]]:
+    """The stations file's own reception confirmations, as the kinds they were given for, in the
+    shape an earlier version's page stations had (radio/confirmations.py ``migrate``)."""
+    return [{"acknowledge": ack} for ack in base.acknowledged.values()]
+
+
 def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
     """Put the user's rules for each class of radio into effect: the stations file's
     [radio.policy], then the page's. A page entry that doesn't check out is logged and skipped."""
+    from wavescribe.radio import confirmations
     from wavescribe.radio.bandplan import apply_policies, check_policies
 
     page = (data.get("radio") or {}).get("policy") or {}
@@ -165,16 +213,53 @@ def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
     except ValueError as e:
         log.warning("ignoring the page's radio rules: %s", e)
         page = {}
+    radio = data.get("radio") or {}
+    if not confirmations.migrated(data):
+        # An earlier version's settings that serve hasn't carried over yet (``wavescribe
+        # listen`` run first): carried over here, in memory only, so that nothing kept is cut
+        # before serve writes the carry-over (App._migrate_confirmations).
+        draft = copy.deepcopy(dict(data))
+        confirmations.migrate(draft, earlier_acknowledgements(base), base.radio_policies)
+        radio = draft.get("radio") or {}
+    confirmations.load(base.radio_confirmed, radio)
     apply_policies(dict(base.radio_policies), page)
+    confirmations.clamp()  # in effect as far as the person confirmed
+
+
+def home_languages(
+    home: Mapping[str, Any], defaults: Mapping[str, Any]
+) -> tuple[str, tuple[str, ...], str | None]:
+    """The home's languages, as ``(state, tags, source)``: what stations that name none are
+    translated into, and what summaries and rule reasons are written in. Never guessed: the
+    page's choice (``[home]`` in ui.toml: ``translate_to``, or ``translate = false`` for the
+    original words only, since an empty list isn't kept there), else the stations file's
+    ``[defaults] translate_to`` (an empty one is the original words only), else ``unset``.
+    ``state`` is ``unset``, ``none`` or ``set``; ``source`` is ``page``, ``file`` or None."""
+    if home.get("translate") is False:
+        return "none", (), "page"
+    tags = tuple(home.get("translate_to") or ())
+    if tags:
+        return "set", tags, "page"
+    if "translate_to" in defaults:
+        tags = tuple(defaults.get("translate_to") or ())
+        return ("set" if tags else "none"), tags, "file"
+    return "unset", (), None
 
 
 def effective_config(
-    base: StationsConfig, data: Mapping[str, Any]
+    base: StationsConfig, data: Mapping[str, Any], bound: Mapping[str, str] | None = None
 ) -> tuple[StationsConfig, dict[str, str]]:
     """``base`` plus the page's devices, overrides and added stations. Entries the page broke
     (say, a device that no longer covers a station) are reported, not fatal: the station keeps
     its base definition, or an added one is left out. A station whose frequency the page's
-    region moves into a class that needs confirming is reported too, and switched off."""
+    region moves into a class that needs confirming is reported too, and switched off.
+    ``bound`` puts radio stations on the receivers chosen to write them where those hear them
+    (station id → receiver id, ``build_station``'s ``prefer``)."""
+    from wavescribe.radio import confirmations
+
+    # What was confirmed for each kind of radio, before any station is checked against it.
+    confirmations.load(base.radio_confirmed, data.get("radio") or {})
+    bound = bound or {}
     errors: dict[str, str] = {}
     devices: dict[str, SdrDevice] = {}
     region = (data.get("radio") or {}).get("region") or base.radio_region
@@ -202,12 +287,21 @@ def effective_config(
             errors[f"device:{device_id}"] = str(e)
 
     overrides = data.get("overrides", {})
+    # A station that names no languages of its own translates into the home's, None included,
+    # once there is a choice: the page's takes the place of the file's [defaults].
+    state, home, _source = home_languages(data.get("home") or {}, base.defaults)
+    follows = state != "unset"
     stations: list[Station] = []
     seen: set[str] = set()
     for s in base.stations:
         raw = station_dict(s)
+        if s.id in base.acknowledged:  # the file's own word, for the kind it was given for
+            raw["acknowledge"] = base.acknowledged[s.id]
+        if follows and s.id in base.follows_home:
+            raw["translate_to"] = list(home)
+            raw["alert_languages"] = raw["alert_languages"] or list(home)
         over = {k: v for k, v in overrides.get(s.id, {}).items() if k in OVERRIDE_KEYS}
-        stations.append(_build(raw, over, devices, errors, s, region))
+        stations.append(_build(raw, over, devices, errors, s, region, bound.get(s.id)))
         seen.add(s.id)
     for raw in data.get("station", []):
         sid = raw.get("id")
@@ -215,8 +309,12 @@ def effective_config(
             errors[str(sid)] = f"station id {sid!r} already exists"
             continue
         merged = {**base.defaults, **raw}
+        if follows and "translate_to" not in raw:  # it names none: the home's, as they change
+            merged["translate_to"] = list(home)
+            if home:
+                merged.setdefault("alert_languages", list(home))
         over = {k: v for k, v in overrides.get(sid, {}).items() if k in OVERRIDE_KEYS}
-        station = _build(merged, over, devices, errors, None, region)
+        station = _build(merged, over, devices, errors, None, region, bound.get(str(sid)))
         if station is not None:
             stations.append(station)
             seen.add(station.id)
@@ -246,15 +344,26 @@ def _build(
     errors: dict[str, str],
     fallback: Station | None,
     region: str | None = None,
+    prefer: str | None = None,
 ) -> Station | None:
     sid = str(raw.get("id"))
     merged = {**raw, **over}
     # Page-only choices: in a page station's own entry, or in a file station's overrides.
     extra = {k: merged.pop(k) for k in ("asr_model", "mt_model", "disabled") if k in merged}
     try:
-        station = build_station(merged, f"station {sid!r}", devices, region)
+        station = build_station(merged, f"station {sid!r}", devices, region, prefer)
     except ConfigError as e:
         errors[sid] = said(e)  # its code kept beside the words, for the page (refusal.py)
+        if fallback is None and e.code == "acknowledge":
+            # A page station whose kind isn't confirmed (taken back, say): listed, switched
+            # off until it is, as one a region moved; confirming it, not switching it on,
+            # starts it again.
+            try:
+                unconfirmed = build_station({**merged, "acknowledge": True}, f"station {sid!r}",
+                                            devices, region, prefer)  # fmt: skip
+            except ConfigError:
+                return None
+            return replace(unconfirmed, disabled=True, unconfirmed=str(e))
         if fallback is None:
             return None
         station = fallback  # the base definition still works
@@ -273,7 +382,9 @@ def _build(
         station,
         asr_model=extra.get("asr_model") or None,
         mt_model=extra.get("mt_model") or None,
-        disabled=bool(extra.get("disabled", station.disabled)),
+        # Switched off on the page, or by a confirmation it still wants (build_station):
+        # switching it on doesn't confirm it.
+        disabled=bool(extra.get("disabled")) or station.disabled,
     )
 
 
@@ -295,6 +406,8 @@ def station_dict(s: Station) -> dict[str, Any]:
         d["stream"] = s.stream
     if s.stream_hls:
         d["stream_hls"] = s.stream_hls
+    if s.accept_invalid_certificate:
+        d["accept_invalid_certificate"] = True
     if s.fm_mhz:
         d["fm_mhz"] = list(s.fm_mhz)
     if s.mw_khz is not None:
@@ -302,7 +415,10 @@ def station_dict(s: Station) -> dict[str, Any]:
     if s.mhz:
         d["mhz"] = list(s.mhz)
     if s.sdr is not None:
-        d["device"] = s.sdr.device.id
+        if not s.unconfirmed:  # one that is off till confirmed came naming none: it still does
+            d["device"] = s.receiver or s.sdr.device.id
+        if s.pin:
+            d["pin"] = True
         d["deemphasis_us"] = s.sdr.deemphasis_us
         if s.sdr.mode != "wfm":
             d["mode"] = s.sdr.mode
@@ -310,8 +426,6 @@ def station_dict(s: Station) -> dict[str, Any]:
             d["channel_khz"] = s.sdr.channel_hz / 1e3
         if s.sdr.squelch_db is not None:
             d["squelch_db"] = s.sdr.squelch_db
-        if s.privacy in ("utility", "private", "digital"):
-            d["acknowledge"] = s.privacy  # it was, for this class, when the station was made
         if s.privacy_region is not None:
             d["privacy_floor"] = s.privacy  # kept stricter after a change of region
         if (w := s.sdr.watch) is not None:

@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
 import { fetchRead } from "../lib/auth";
-import { skippedChecks } from "../lib/behind";
+import { skippedChecks, droppedWords } from "../lib/behind";
 import { langNameEn, sameLang } from "../lib/lang";
 import { S, running, setNotice } from "../lib/live";
+import { canMute, isMuted } from "../lib/mutes";
 import { P } from "../lib/prefs";
+import { Menu, MenuItem, useMenu } from "../lib/menu";
+import { keepsSystemMenu } from "../lib/ownMenu";
 import { MAX_COLS, alertHash, setCols } from "../lib/router";
 import { noText } from "../lib/station";
 import { emit, useTopics } from "../lib/store";
@@ -14,11 +17,15 @@ import { hm, isoTime, whenLabel } from "../lib/time";
 import type { Alert } from "../lib/types";
 import { V, railShown, showLine, toggleRail } from "../lib/view";
 import { Icon } from "../components/Icon";
+import { MuteMenu, MutedLine } from "../components/MuteMenu";
 import { Button, Segmented, cx, toast } from "../components/ui";
-import { alertSpans, excerptStart, findTerms } from "./alertText";
+import { excerptStart, noExactWords, quoteSpans } from "./alertText";
+import { RM, loadMutes } from "./ruleMutes";
 import { withoutWordLists } from "./rulesNote";
 import { T } from "./strings";
-import { withInaudible, withMarks } from "./text";
+import { quoteWords, withInaudible, withMarks } from "./text";
+import { alertPlace } from "../lib/jobs";
+import { FirstVisit } from "../help/FirstVisit";
 
 const RECENT_S = 12 * 3600;
 
@@ -36,7 +43,9 @@ export function alertList(): { list: Alert[]; also: Map<number, string[]> } {
 }
 
 const recent = (a: Alert) => a.severity !== "low" && a.last_at >= Date.now() / 1000 - RECENT_S;
-export const recentAlerts = () => alertList().list.filter(recent);
+/** What the bell counts: the recent alerts, but none kept while its rule was muted, which the
+ * list still shows, quieter. */
+export const recentAlerts = () => alertList().list.filter((a) => recent(a) && a.status !== "muted");
 
 /** Opens the page at one alert (#/alert/<id>, an alert's page_url): the alerts show it, open and
  * marked, and its station's column scrolls to what was said. One older than the page loaded is
@@ -109,7 +118,6 @@ export function AlertList({ max, compact }: { max?: number; compact?: boolean })
         </button>
       )}
       {skippedChecks(S.status) > 0 && <p className="alerts-foot is-trouble">{T.checksSkipped}</p>}
-      <p className="alerts-foot">{T.alertsCanFail}</p>
     </div>
   );
 }
@@ -139,10 +147,11 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
   const text = summaryLang ? translations[summaryLang] : a.quote;
   const untranslated = !!a.quote && !summaryLang && !sameLang(a.language, P.lang) && !!P.lang;
   const trouble = a.status === "failed" ? T.notDelivered : a.status === "partial" ? T.partlyDelivered : null;
-  // Where the matched words are in the quote: the utterance's own hit spans when it is loaded,
-  // else the terms looked up in the quote. A folded alert opens at them when they come late.
-  const spans = said && said.text === a.quote ? alertSpans(said.hits || [], a.id, [a.rule, ...also])
-    : a.quote ? findTerms(a.quote, a.terms || []) : [];
+  const muted = a.status === "muted";
+  // Where the matched words are in the quote: the server's spans (a keyword's, or the exact words
+  // a rule in words relied on) with the utterance's own hits when it is loaded (alertText.ts).
+  // A folded alert opens at them when they come late.
+  const spans = quoteSpans(a, said, [a.rule, ...also]);
   const marked = !summaryLang && spans.length > 0;
   const words = () => {
     if (!a.quote) return T.wordsStayThere;
@@ -152,6 +161,18 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
     const marks = spans.filter(([s]) => s >= from).map(([s, e]) => [s - from, e - from, a.severity] as const);
     return from ? ["… ", ...withMarks(rest, marks)] : withMarks(rest, marks);
   };
+  // Muting its rule, on the Wavescribe machine: the rules' mutes are asked for once it opens.
+  useTopics("mutes");
+  useEffect(() => { if (open && S.manage) void loadMutes(); }, [open]);
+  const muteMenu = useMenu(`al-mute-${a.id}`);
+  const rule = S.manage && RM.loaded ? RM.rules.get(a.rule) : undefined;
+  const ruleMuted = !!rule && canMute(rule) && isMuted(rule, Date.now() / 1000);
+  const offerMute = !!rule && canMute(rule) && !ruleMuted && rule.enabled !== false;
+  const muteButton = offerMute && (
+    <Button id={`al-mute-btn-${a.id}`} size="sm" variant="ghost" icon="bellOff" {...muteMenu.opener(a.rule, `Mute this rule: ${human(a.rule)}`)}>
+      {T.muteThisRule}
+    </Button>
+  );
   // A model's alert leads with its reason; the quote follows, folded to two lines.
   const reasoned = a.kind === "llm" && !!a.reason;
   // A station rule's alert (silent, traffic) quotes nothing heard: its text is Wavescribe's own,
@@ -165,12 +186,28 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
     if (!V.wide) toggleRail(false); // the rail floats over the columns here and would cover it
     setCols(V.shown.includes(st) ? V.shown : V.narrow ? [st] : [...V.shown, st].slice(-MAX_COLS));
   };
+  // Its menu, by a secondary click or Shift+F10 / the context-menu key: the alert's own Play and
+  // Show in the transcript, where it has them. Without either, the click is left to the system.
+  const play = !noSegment && S.hasStore ? () => playReplay([a.segment_id!], `${names[0]} ${hm(a.first_at)}`) : null;
+  const show = !noSegment && known.length > 0 ? openLine : null;
+  const menu = useMenu(`alert-${a.id}`);
+  const then = (f: () => void) => () => { menu.close(true); f(); };
+  const ctx = menu.context("alert");
   return (
-    <li ref={item} className={cx("alert", `sev-${a.severity}`, (fresh || focused) && "is-fresh", open && "is-open")}
+    <li ref={item} className={cx("alert", `sev-${a.severity}`, (fresh || focused) && "is-fresh", open && "is-open", muted && "is-muted")}
         aria-current={focused || undefined}>
-      <button type="button" className="alert-sum" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {(play || show) && (
+        <Menu menu={menu} label={human(a.rule)}>
+          {play && <MenuItem onSelect={then(play)}>{T.play}</MenuItem>}
+          {show && <MenuItem onSelect={then(show)}>{T.showInTranscript}</MenuItem>}
+        </Menu>
+      )}
+      <button type="button" className="alert-sum" aria-expanded={open} onClick={() => setOpen(!open)}
+              onContextMenu={(e) => { if ((play || show) && !keepsSystemMenu(e.target)) ctx.onContextMenu(e); }}
+              onKeyDown={(e) => { if (play || show) ctx.onKeyDown(e); }}>
         <span className="alert-line">
           <span className={`sev sev-${a.severity}`}><i aria-hidden="true" />{SEV_WORD[a.severity]}</span>
+          {muted && <span className="alert-muted">{T.muted}</span>}
           {a.checked === false && <span className="alert-unchecked" title={a.reason || T.notCheckedWhy}>{T.notChecked}</span>}
           <span className="alert-rule">{human(a.rule)}{also.length ? ` + ${also.map(human).join(", ")}` : ""}</span>
           <time className="alert-time num" dateTime={isoTime(a.first_at)}>{whenLabel(a.first_at)}</time>
@@ -197,30 +234,42 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
           {summaryLang && (
             <p className="alert-quote" dir="auto" lang={a.language}>
               <span className="alert-label">{T.original} · {langNameEn(a.language)}</span>
-              {withInaudible(a.quote)}
+              {spans.length ? quoteWords(a.quote, spans, a.severity) : withInaudible(a.quote)}
             </p>
           )}
+          {a.quote && noExactWords(a) && <p className="alert-note">{T.noExactWords}</p>}
           {a.reason && !reasoned && !noSegment && <p className="alert-reason">{a.reason}</p>}
           {a.checked === false && !a.reason && <p className="alert-reason">{T.notCheckedWhy}</p>}
-          {!noSegment && (
+          {alertPlace(a) && <p className="alert-note">{alertPlace(a)}</p>}
+          {muted && <p className="alert-note">{T.mutedWhy}</p>}
+          {(!noSegment || muteButton) && (
             <div className="alert-actions">
-              {S.hasStore && (
-                <Button size="sm" variant="secondary" icon="play" onClick={() => playReplay([a.segment_id!], `${names[0]} ${hm(a.first_at)}`)}>
+              {play && (
+                <Button size="sm" variant="secondary" icon="play" onClick={play}>
                   {T.play}
                 </Button>
               )}
-              {known.length > 0 && (
+              {!noSegment && known.length > 0 && (
                 <Button size="sm" variant="ghost" icon="right" onClick={openLine}>
                   {T.showInTranscript}
                 </Button>
               )}
+              {muteButton}
             </div>
           )}
+          {ruleMuted && (
+            <MutedLine rule={a.rule} until={rule.muted_until} unmuteId={`al-unmute-${a.id}`} className="alert-note" then={() => `al-mute-btn-${a.id}`}>
+              {T.ruleMutedSays}
+            </MutedLine>
+          )}
+          {offerMute && <MuteMenu menu={muteMenu} name={human(a.rule)} then={() => `al-unmute-${a.id}`} />}
           {trouble && a.actions && (
             <p className="alert-delivery">
               {Object.entries(a.actions).filter(([k]) => k !== "covered_by").map(([k, v]) => `${k}: ${v}`).join(" · ")}
             </p>
           )}
+          {/* The alert a link opened: its first-visit note comes after it, never before. */}
+          {focused && <FirstVisit screen="alert" className="fv-in-alert" />}
         </div>
       )}
     </li>
@@ -299,12 +348,12 @@ function Health() {
   const st = S.status;
   if (!st) return null;
   const pct = (x?: number) => `${Math.round((x || 0) * 100)}%`;
-  const dropped = (st.dropped?.asr || 0) + (st.dropped?.mt || 0);
+  const dropped = droppedWords(st.dropped);
   return (
     <p className="health num">
       <Icon name="info" size={12} />
-      Speech recognition {pct(st.asr_busy)} busy · translation {pct(st.mt_busy)} · waiting {(st.asr_queue ?? 0) + (st.mt_queue ?? 0)}
-      {dropped ? ` · dropped ${dropped}` : ""}
+      Speech recognition {pct(st.asr_busy)} busy · translation {pct(st.mt_busy)} busy · {(st.asr_queue ?? 0) + (st.mt_queue ?? 0)} lines waiting
+      {dropped ? ` · ${dropped}` : ""}
     </p>
   );
 }

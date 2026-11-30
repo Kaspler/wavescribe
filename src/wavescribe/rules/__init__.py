@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from wavescribe.languages import primary_subtag
+from wavescribe.radio.weak import WEAK
 from wavescribe.rules.text import Matcher, compile_pattern
 
 log = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ def config_file(path: Path) -> Path | None:
 def _strings(value: Any, what: str) -> tuple[str, ...]:
     """A list of strings from a rule or a keyword pack. A bare string is refused rather than
     read letter by letter: ``terms = { pt = "fogo" }`` would match "o", which is in most
-    Portuguese sentences, and ``stations = "tsf"`` would match no station at all."""
+    Portuguese sentences, and ``stations = "example-fm"`` would match no station at all."""
     if value is None:
         return ()
     if not isinstance(value, list | tuple) or not all(isinstance(v, str) for v in value):
@@ -165,16 +166,31 @@ class Hit:
     terms: list[str]  # pack terms that matched, as written in the pack; a regex's matches
     places: list[str]
     spans: list[tuple[int, int]]  # character spans in the source text
-    capped: str | None = None  # why the severity was capped, e.g. "lang:en", "unverified"
+    capped: str | None = None  # why the severity was capped, e.g. "lang:en", "unverified", "weak"
     kind: str = "keyword"  # or "llm", "silence", "traffic"
     reason: str | None = None  # the LLM's one-line reason (LLM rules and verified hits)
     again: bool = False  # the LLM confirmed an earlier hit on the same utterance
     # A hit of a rule with `verify`, once it is raised: True when the LLM confirmed it, False
     # when its check didn't answer. None for any other hit.
     checked: bool | None = None
+    # A hit of a rule in words: True when ``spans`` mark the exact words the LLM relied on,
+    # found in the text as it gave them; False when it gave none that are there (no highlight is
+    # made up). None for any other hit.
+    exact_words: bool | None = None
+    # A hit an LLM made or checked: where it was answered (``outside.source.PLACES``: built_in,
+    # this_mac, own_computer, online), kept with the alert. None for any other hit.
+    place: str | None = None
 
     def payload(self) -> dict[str, Any]:
         return {"rule": self.rule_id, "severity": self.severity, "spans": self.spans}
+
+
+def cap_weak(hit: Hit, flags: tuple[str, ...] | list[str]) -> Hit:
+    """A hit on a line heard through hiss (the flag ``weak``, radio/weak.py) raises at most a
+    low alert: on record, never announced. Its words may be the speech model's guesses."""
+    if WEAK in flags and SEVERITIES.index(hit.severity) > 0:
+        hit.severity, hit.capped = "low", WEAK
+    return hit
 
 
 _RULE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
@@ -188,7 +204,8 @@ RULE_KEYS = {
     "silence": _EVERY_RULE | {"after_minutes", "level_db"},
     "traffic": _EVERY_RULE,
 }
-VIEW_KEYS = {"origin", "enabled"}  # what the page is told about each rule (App.rules_view)
+# What the page is told about each rule (App.rules_view), left out when it sends one back.
+VIEW_KEYS = {"origin", "enabled", "languages", "muted", "muted_until"}
 
 
 def _regexes(value: Any, rid: str) -> tuple[re.Pattern[str], ...]:
@@ -329,6 +346,32 @@ class RuleSet:
     def pack_for(self, language: str) -> KeywordPack | None:
         return self.packs.get(primary_subtag(language))
 
+    def languages(self, rule: KeywordRule | LlmRule) -> list[str] | None:
+        """The languages (primary subtags) a rule has words for: those of its own ``terms``
+        and of the packs that list one of its topics. None when it matches in any language: a
+        pattern (``regex``), or a rule in words, which the LLM reads in any language."""
+        if isinstance(rule, LlmRule) or rule.regex:
+            return None
+        own = {primary_subtag(k) for k, v in rule.terms.items() if v}
+        packs = {
+            lang for lang, p in self.packs.items() if any(p.topics.get(t) for t in rule.topics)
+        }
+        return sorted(own | packs)
+
+    def uncovered(self, stations: list[tuple[str, str]]) -> dict[str, list[str]]:
+        """Of ``stations`` (id, language), the languages no keyword rule has words for on that
+        station, each with its stations: keyword rules can't match there (a pattern or a rule in
+        words still can)."""
+        out: dict[str, list[str]] = {}
+        for sid, language in stations:
+            own = primary_subtag(language)
+            if not any(
+                (not r.stations or sid in r.stations) and own in (self.languages(r) or ())
+                for r in self.rules
+            ):
+                out.setdefault(own, []).append(sid)
+        return out
+
     def get(self, rule_id: str) -> KeywordRule | LlmRule | StationRule | None:
         every = [*self.rules, *self.llm_rules, *self.station_rules]
         return next((r for r in every if r.id == rule_id), None)
@@ -373,7 +416,7 @@ class RuleSet:
             for p in named:
                 spans.extend(find(p))
             severity = raise_severity(rule.severity) if named else rule.severity
-            hit = Hit(rule.id, severity, terms, named, sorted(set(spans)))
+            hit = cap_weak(Hit(rule.id, severity, terms, named, sorted(set(spans))), flags)
             # Text heard as another language: Snowball stems Portuguese "sabotagem" and English
             # "sabotage" alike, and Parakeet sometimes answers in English. Log it, don't alarm.
             other = next((f for f in flags if f.startswith("lang:")), None)

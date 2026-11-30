@@ -16,7 +16,10 @@ about thirty in a frame); a spur, a clock harmonic or a silent carrier stays put
 that does not move is pending: never a transmission, and after ``LINE_S`` a known line, left
 out of the measurement, followed as it drifts and forgotten once it has been gone for
 ``LINE_GONE_S``. Lines that are there when the floors are learnt are known from the first
-frame. Two lines close together are no voice either: the strongest bin jumps between two
+frame. Where a band's plan has only wide signals, a hump in those floors too narrow for a wide
+signal at sight (a weak station shows only its middle), is no floor: it is put
+back to the window's own level, so what made it is heard as if it had come on after the window
+landed. Two lines close together are no voice either: the strongest bin jumps between two
 places without passing through the middle, or the power about them beats from one FFT to the
 next.
 
@@ -28,7 +31,10 @@ still first: one that moves as a voice does from the start is a transmission tha
 on the air when the window landed.
 
 Where a carrier is the signal (``OpenBand.carrier``: an AM band), nothing has to move, and no
-line is kept: a candidate that lasts two frames is a transmission, as on a channel.
+line is kept: a candidate that lasts two frames is a transmission, as on a channel. Where only
+a wide signal is a service (``OpenBand.lines_only``: broadcast FM), a narrow carrier is never a
+transmission, whether it moves or not: one that stays ``LINE_S`` is a known line, one that
+goes is nothing.
 
 A wide signal (``dsp/widesignal.py`` tells which) is held from its first bin to its last
 while it lasts: nothing starts inside it, and what had started there before it showed itself
@@ -113,14 +119,16 @@ RISEN = 1.25
 @dataclass(frozen=True)
 class OpenBand:
     """A part of an open range with rules of its own. ``carrier``: a bare carrier is the
-    signal there (an AM band). ``narrow_hz``: the most a narrowband transmission occupies
-    there, and twice as far as its carrier goes from its centre; what is wider is a wide
-    signal."""
+    signal there (an AM band). ``lines_only``: only a wide signal is a service there
+    (broadcast FM), so a narrow carrier is a line or nothing, never a transmission.
+    ``narrow_hz``: the most a narrowband transmission occupies there, and twice as far as its
+    carrier goes from its centre; what is wider is a wide signal."""
 
     lo_hz: float
     hi_hz: float
     carrier: bool = False
     narrow_hz: float = NARROW_HZ
+    lines_only: bool = False
 
 
 @dataclass(eq=False)
@@ -232,10 +240,12 @@ class OpenWatch:
         for c in channels:
             self._channel_zone |= np.abs(offsets - (c - center_hz)) <= channel_hz / 4
         self._carrier_ok = np.zeros(fft, dtype=bool)  # where a bare carrier is the signal
+        self._lines_only = np.zeros(fft, dtype=bool)  # where a narrow carrier is never one
         self._narrow = np.full(fft, NARROW_HZ)  # the most a narrowband transmission occupies
         for band in bands:
             inside = (at >= band.lo_hz) & (at <= band.hi_hz)
             self._carrier_ok[inside] = band.carrier
+            self._lines_only[inside] = band.lines_only
             self._narrow[inside] = band.narrow_hz
         self._bound = np.maximum(1, np.round(self._narrow / 2 / bin_hz)).astype(np.intp)
         self._wide_bins = round(WIDE_HZ / bin_hz)
@@ -263,6 +273,11 @@ class OpenWatch:
     def steady(self) -> int:
         """How many known lines are being left out."""
         return len(self._lines)
+
+    @property
+    def steady_hz(self) -> list[int]:
+        """Where the known lines being left out are (Hz)."""
+        return [self._freq(ln.pos) for ln in self._lines]
 
     @property
     def noted(self) -> list[tuple[int, float]]:
@@ -603,7 +618,8 @@ class OpenWatch:
                 t.profile[:] = 0.0
                 t.moved.clear()
                 return []
-            if (self._carrier_ok[c] or sum(t.moved) >= MOVED_OF[0]) and not any(t.ranged):
+            speaks = self._carrier_ok[c] or sum(t.moved) >= MOVED_OF[0]
+            if speaks and not any(t.ranged) and not self._lines_only[c]:
                 return [self._start(t)]
             t.state = "pending"
             return []
@@ -662,7 +678,7 @@ class OpenWatch:
         else:
             t.moved.append(False)
         ready = sum(t.moved) >= MOVED_OF[0] or bool(self._carrier_ok[c])
-        if allowed and above and ready and not any(t.ranged):
+        if allowed and above and ready and not any(t.ranged) and not self._lines_only[c]:
             return [self._start(t)]
         if end - t.last >= self._hang:
             self._tracks.remove(t)
@@ -838,7 +854,8 @@ class OpenWatch:
             elif not moved:
                 ln.calm = max(ln.calm - 1, 0)
             spoken = sum(ln.moved) >= MOVED_OF[0] and (ln.calm >= self._calm or ln.landed)
-            if spoken and not any(ln.ranged) and self._deaf_since is None:
+            if (spoken and not any(ln.ranged) and self._deaf_since is None
+                    and not self._lines_only[ln.pos]):  # fmt: skip
                 self._lines.remove(ln)
                 changed = True
                 out += self._spoken(ln, power, around, end)
@@ -873,12 +890,22 @@ class OpenWatch:
         held from the first frame. Lines (a spur, a carrier already keyed) are known lines
         from the first frame, with the floor under them put back to what is about them: not
         inside a wide signal, where a carrier is the signal, or where a channel has its own
-        rule."""
+        rule. Where a band's plan has only wide signals (``lines_only``), a hump narrower than
+        a wide signal at sight (a weak station shows only its middle) is no floor either: the
+        floor under it is put back to the window's own level, and the rules for what comes on
+        say what it is, as if it had come on after the window landed. Elsewhere the floor
+        stays as learnt, so a carrier keyed before the window landed, where a carrier is the
+        signal, is not taken for a transmission starting."""
         floor = self._floor
         assert floor is not None
         self._lines = []
-        found = widesignal.humps(floor, self._in_range, self._h, self._wide_bins, self.bin_hz)
+        h = self._h
+        found = widesignal.humps(floor, self._in_range, h, 2 * h + 1, self.bin_hz)
+        narrow = []
         for a, b, level in found:
+            if b - a + 1 < self._wide_bins:
+                narrow.append((a, b, level))
+                continue
             w = self._wide_at(a, b, first, start)
             w.base, w.frames = min(w.base, level), max(w.frames, self._said - 1)
         inside = np.zeros(self._n, dtype=bool)
@@ -894,6 +921,10 @@ class OpenWatch:
                 continue
             self._lines.append(_Line(int(pk), start, rest=float(pk), landed=True))
             floor[max(0, pk - self._guard) : pk + self._guard + 1] = around[pk]
+        for a, b, level in narrow:
+            lo, hi = max(0, a - h), min(self._n, b + h + 1)
+            free = self._lines_only[lo:hi] & ~self._channel_zone[lo:hi]
+            floor[lo:hi][free] = np.minimum(floor[lo:hi][free], level)
         self._remask()
 
     # -- wide signals ----------------------------------------------------------------------------
