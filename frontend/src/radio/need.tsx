@@ -26,7 +26,7 @@ export function ListenTick({ id, says, warning, checked, onChange, told, disable
       {says}{" "}
       <span className="rd-hint">
         {warning && <>{warning} </>}
-        Wavescribe checks nothing: <a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">the law where you are</a>. You can take it back in <a className="rd-link" href={TAKE_BACK_HASH}>Settings, Storage and privacy</a>.
+        <a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">The law where you are</a> is yours to check; take it back in <a className="rd-link" href={TAKE_BACK_HASH}>Settings</a>.
       </span>
     </NeedTick>
   );

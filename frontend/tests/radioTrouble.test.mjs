@@ -241,7 +241,7 @@ test("Hear says a covering receiver's trouble in the same sentence, and waits fo
   assert.equal(hearHint("c", false, busyWith(jobs.stalled)), "Receiver C isn't answering: Hear it once it's back.");
   assert.equal(hearHint("c", false, busyWith(jobs.failed)), "Receiver C doesn't start: Hear it once it's back.");
   assert.equal(hearHint("c", false, busyWith(jobs.busy)), "Receiver C is in use by another program: Hear it once it's free.");
-  assert.equal(hearHint("c", true, busyWith(jobs.unplugged)), "Receiver C isn't plugged in: Hear it asks before another goes there. Nothing is kept or written.");
+  assert.equal(hearHint("c", true, busyWith(jobs.unplugged)), "Receiver C isn't plugged in: Hear it borrows another.");
   // refused because no receiver rides it: the same words
   const m = { asking: null, ear: null, sound: false, refusal: { mhz: 120.5, code: "no_receiver", status: 400, message: "x", nearest: { id: "c", center_mhz: 120.3 } } };
   assert.equal(hearView(m, 120.5, "120.500", { cover: "c", busy: () => busyWith(jobs.unplugged) }).words, "Receiver C isn't plugged in: Hear it once it's back.");

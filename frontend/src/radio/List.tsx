@@ -35,7 +35,7 @@ import { TuneFold } from "./HearDetails";
 import { GoTo } from "./GoToField";
 import { focusAfterKeep, keepMark, keepOffered, keptSaying, type MarkFacts } from "./keepMark";
 import { BandFold, BandRows } from "./BandGuide";
-import { NextStep, NoneState } from "./NoReceiver";
+import { NoneState } from "./NoReceiver";
 import { noneOf } from "./none";
 import { focusSoon, OWN_MOVE_MS, useClock, useCoverReturns, useHearsNothing, usePoll, useTroubles } from "./hooks";
 import { markWord, sameMarks, sameSignal } from "./marks";
@@ -64,7 +64,8 @@ const Head = ({ remote, why = null, add = null, children }: { remote: boolean; w
     <h1>Radio</h1>
     {!remote && add}
     {!remote && <SetupLink why={why} />}
-    <p className="rd-sv-note">{remote ? "Change this on the Mac." : "Widen this window to use the map."}</p>
+    {/* what a wider window adds is said once, at the end (WIDER) */}
+    {remote && <p className="rd-sv-note">Change this on the Mac.</p>}
     {children}
   </div>
 );
@@ -316,7 +317,6 @@ function LocalList() {
             <LookHead look={look} la={v.look_around ?? null} onStarted={() => Promise.all([lk.reload(), radio.reload()])} groups={groups} bands={v.bands} held={v.receivers.filter((rx) => rx.looking).map((rx) => rx.id)} phone onStop={() => stopAll(lk.reload).then(() => { radio.reload(); })}
                       leads={(g) => !!found?.has(g)} onGroup={toGroup} onPick={goFromCaught} />
           )}
-          {v && <NextStep receivers={v.receivers} />}
         </Head>
       )}
       {v && !none && <RadioNote about={about === "radio" ? about : null} busy={at != null} tuning={false} />}

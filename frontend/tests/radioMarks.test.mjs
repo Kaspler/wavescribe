@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  fetchMarks, finds, GHOST_FLOOR, ghostFade, ignoredWords, inSpan, kindTitle, kindWords, laneNames, letGoWords, lookingOf, markLook, markRank, marksFrom, marksPath,
+  fetchMarks, finds, GHOST_FLOOR, ghostFade, ignoredWords, inSpan, kindTitle, kindWords, laneNames, lookingOf, markLook, markRank, marksFrom, marksPath,
   markMode, markWord, NEW_HOLD_S, NO_MARKS, newsOf, nextSignal, parseMarks, rulerDots, sameMarks, sameSignal, seenOnly, unhidden,
 } from "../src/radio/marks.ts";
 import { makeRuler } from "../src/radio/scale.ts";
@@ -246,7 +246,7 @@ test("seen and missing are told apart by whether a receiver's window covers the 
   assert.equal(markLook({ ...byId(1455) }, T0, clock, { covered: true }).shape, "seen");
 });
 
-test("New: a mark that appeared while a receiver was looking, for a minute from when it was first seen", () => {
+test("New: a place the server calls new (never found before), for a minute from when it was first seen", () => {
   assert.equal(LOOKS[913].isNew, true);
   assert.equal(LOOKS[913].words, "New here · on the air now");
   assert.equal(LOOKS[1209].isNew, true);
@@ -259,9 +259,12 @@ test("New: a mark that appeared while a receiver was looking, for a minute from 
   assert.equal(look(m, first - 4).isNew, true);
   // without a first time there is nothing to count from
   assert.equal(look({ ...m, first_seen: null }).isNew, false);
-  // a ghost or one only seen before is never new
+  // the server's `new` alone decides: not new, never New, whatever its state
   assert.equal(look({ ...byId(983), first_seen: T0 - 5 }).isNew, false);
   assert.equal(look({ ...byId(975), first_seen: T0 - 5 }).isNew, false);
+  // a new place first seen while quiet now is New too; the older rule (appeared) is read, not used
+  assert.equal(look({ ...byId(975), new: true, first_seen: T0 - 5 }).isNew, true);
+  assert.equal(byId(913).appeared, false);
   assert.equal(markRank(LOOKS[913]), 0);
 });
 
@@ -357,7 +360,6 @@ test("no mark says heard, encrypted, or anything like a promise", () => {
   }
   all.push(kindTitle("wide"), kindTitle("narrow"), kindTitle("am"), kindTitle(null));
   for (const [s, w] of [[3, 0], [0, 2], [3, 2], [1, 1]]) all.push(ignoredWords(s, w).text, ignoredWords(s, w).title);
-  for (const n of [1, 12]) all.push(letGoWords(n));
   for (const s of all) assert.doesNotMatch(s, /heard|encrypt|safe|secure|legal/i, s);
   assert.deepEqual(["wide", "narrow", "am", null].map(kindWords), ["wide", "narrow", "narrow", "narrow"]);
 });
@@ -451,22 +453,6 @@ test("what is left undrawn is one quiet line, read naturally for each mix, and o
   const { wide_ignored: _, ...older } = FX;
   const o = parseMarks(older);
   assert.equal(ignoredWords(o.steadyIgnored, o.wideIgnored).text, "Ignoring 1 steady carrier");
-});
-
-test("marks let go because only so many are kept are one quiet line, only when some were", () => {
-  // none, or a server that doesn't say: nothing
-  assert.equal(letGoWords(0), "");
-  assert.equal(letGoWords(M.letGo), "");
-  const { let_go: _, ...older } = FX;
-  assert.equal(letGoWords(parseMarks(older).letGo), "");
-  assert.equal(letGoWords(NO_MARKS.letGo), "");
-  // one, and more, the number written as a person would
-  assert.equal(letGoWords(1), "Let go of the mark seen longest ago.");
-  assert.equal(letGoWords(2), "Let go of the 2 marks seen longest ago.");
-  assert.equal(letGoWords(parseMarks({ ...FX, let_go: 12 }).letGo), "Let go of the 12 marks seen longest ago.");
-  assert.equal(letGoWords(2400), "Let go of the 2,400 marks seen longest ago.");
-  // the server doesn't say how many it keeps, so neither does the line
-  assert.doesNotMatch(letGoWords(3), /2,?000|kept/);
 });
 
 test("a band's count takes in the marks no scan heard, once each", () => {

@@ -1,19 +1,15 @@
 // The way to My setup, at the right of the receivers bar (and in the list's head): a plain link
-// while My setup has nothing to ask, a button while it has (a receiver not plugged in, or one with
-// no antenna chosen), with why beside it for a screen reader and on hover.
+// while My setup has nothing to ask, a button while a receiver isn't plugged in, with why beside it
+// for a screen reader and on hover. An antenna not chosen is asked once, on the line above the
+// scale (reach.ts antennaLine), not here too.
 import type { RadioReceiver, RadioView } from "./data";
 import { SETUP_HASH, setupAsks } from "./none";
-import { setupOf } from "./setup/api";
 import type { Trouble } from "./trouble";
 import { rxName } from "./words";
 
 /** What My setup asks of these receivers, as the radio view and their troubles say. */
 export function setupWhy(v: Pick<RadioView, "receivers" | "antenna_kinds" | "antennas">, trouble: (rx: RadioReceiver) => Trouble | null | undefined): string | null {
-  const setup = setupOf({ receivers: v.receivers.map((rx) => ({ ...rx, serial: rx.serial ?? "" })), antenna_kinds: v.antenna_kinds, antennas: v.antennas });
-  return setupAsks(
-    v.receivers.filter((rx) => trouble(rx) === "unplugged").map((rx) => rxName(rx.id)),
-    setup.receivers.filter((r) => !r.antenna).map((r) => rxName(r.id)),
-  );
+  return setupAsks(v.receivers.filter((rx) => trouble(rx) === "unplugged").map((rx) => rxName(rx.id)), []);
 }
 
 export function SetupLink({ why }: { why: string | null }) {

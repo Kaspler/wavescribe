@@ -170,8 +170,9 @@ test("choosing where to look asks nothing: no tick, no confirmation kept or take
   for (const gone of ["askedClass", "ackLines", "withdrawnWords", "kindName", "ASKS_FIRST_NOTE"]) assert.equal(gone in L, false, gone);
   const chooser = src("LookAround.tsx"), data = src("data.ts");
   assert.doesNotMatch(chooser, /asks first|asks_first|<Check |withdraw|Not now|acknowledge/i);
-  assert.match(chooser, /<p className="rd-hint rd-la-note">\{ASKS_NOTHING_NOTE\}<\/p>/);
-  assert.match(L.ASKS_NOTHING_NOTE, /^Choosing where to look asks nothing: a sweep finds where signals are, never what they carry\./);
+  // that a look asks nothing is said once, in Look around's note (help/notes.ts), not on the page too
+  assert.equal("ASKS_NOTHING_NOTE" in L, false);
+  assert.doesNotMatch(chooser, /rd-la-note/);
   // the look-around confirmation's route is gone from the server: nothing calls it
   assert.doesNotMatch(data, /look_around\/confirmed|withdrawLook|chooseLook/);
   // Look around for me with nothing chosen points at the groups; else it starts
@@ -189,7 +190,7 @@ test("a receiver a look holds is looking around, and isn't moved", () => {
 test("the page: the server's note as it is, Stop beside the state, no tick given for the person, groups as sent", () => {
   const la = src("LookAround.tsx");
   assert.match(la, /const note = look\.note && look\.note !== words \? look\.note : null;/);
-  assert.match(la, /<b>\{words\}<\/b>\{note && <> \{note\}<\/>\}/);
+  assert.match(la, /<b>\{words\}<\/b>\{counts && <> · <span className="rd-lh-n">\{counts\}<\/span><\/>\}\{left && <> · \{left\}<\/>\}\{where && <> · \{where\}<\/>\}\{note && <> · \{note\}<\/>\}/);
   assert.match(la, /icon="stop"[\s\S]{0,200}?\}\}>\s*Stop<span className="sr-only"> looking around<\/span>/);
   assert.match(la, /groups\.map\(\(g\) =>/);
   assert.match(la, /<b>\{g\.name\}<\/b>/);
@@ -222,9 +223,9 @@ test("what Find's scan said, now the look's: each finished stretch's spectrum, w
   assert.equal(L.stretchFound(look({ phase: "done", runs, signals: [] }), runs[0], RULES), "nothing found");
   assert.deepEqual(L.sweptWith(l), ["b", "c"]);
   // nothing on radio stations points at the antenna; quiet bands are only quiet
-  assert.equal(L.nothingAdvice(["c"], ["broadcast"]), "Is C's antenna connected? Check it and its cable, or raise the gain under the receiver's Details in My setup.");
-  assert.match(L.nothingAdvice(["b", "c"], ["broadcast", "amateur"]), /^Is each receiver's antenna connected\?/);
-  assert.match(L.nothingAdvice(["b"], ["amateur"]), /^These bands can be quiet for hours: look again later\./);
+  assert.equal(L.nothingAdvice(["c"], ["broadcast"]), "Check C's antenna and cable.");
+  assert.equal(L.nothingAdvice(["b", "c"], ["broadcast", "amateur"]), "Check each receiver's antenna and cable.");
+  assert.equal(L.nothingAdvice(["b"], ["amateur"]), null, "quiet bands are quiet: Look around's note says so");
   assert.equal(L.regionWords("cept", "locale"), "band plan for Europe (CEPT), from this Mac's region.");
   assert.equal(L.regionWords("2", "page"), "band plan for the Americas (Region 2).");
   assert.equal(L.regionWords("", "page"), null);
@@ -236,7 +237,8 @@ test("the head: advice only when a look that swept found nothing, never after St
   assert.match(src, /const after = ended \? endedAdvice\(ended, !!found\) : null;/);
   assert.deepEqual(L.endedAdvice(look({ phase: "error", error: "cancelled", runs_done: 2, looked: ["broadcast"] }), false), { advice: null, setup: false });
   assert.deepEqual(L.endedAdvice(look({ phase: "done", runs_done: 0, looked: ["broadcast"] }), false), { advice: null, setup: false });
-  assert.match(src, /r\.state === "done" \? look\.spectra\[i\] \?\? null : null/);
+  // as soon as it is swept, done or not (the server's spectrum is provisional until then)
+  assert.match(src, /const sp = look\.spectra\[i\] \?\? null/);
   assert.match(src, /<details className="rd-lh-spec">/);
   const sp = readFileSync(new URL("../src/radio/Spectrum.tsx", import.meta.url), "utf8");
   // drawn again only when what it shows changes; tokens, never colours of its own
@@ -311,11 +313,46 @@ test("a stretch a receiver swept empty and another took again is listed as it en
   assert.match(readFileSync(new URL("../src/radio/LookAround.tsx", import.meta.url), "utf8"), /\{finalRuns\(look\)\.map\(\(\{ r, i \}\) =>/);
 });
 
-test("its lane says so once the look has ended, in the quiet line under it, never beside hears nothing", async () => {
+test("the look's heard nothing is said with the look's line only, not again under the lane", async () => {
   const W = await import("../src/radio/words.ts");
-  assert.equal(W.heardNothingSentence("b", "FM radio"), "Receiver B heard nothing on FM radio in the last look: check its antenna.");
+  assert.equal(W.heardNothingSentence, undefined);
   const lane = readFileSync(new URL("../src/radio/Lane.tsx", import.meta.url), "utf8"), screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
-  assert.match(lane, /\{p\.heardNothing && !p\.hearsNothing && !t && \(\s*<p className="rd-note rd-hn">/);
-  assert.match(screen, /if \(!look \|\| isLooking\(look\)\) return out;/);
-  assert.match(screen, /for \(const id of look\.heard_nothing\) out\[id\] = heardNothingSentence\(id,/);
+  assert.doesNotMatch(lane, /p\.heardNothing/);
+  assert.doesNotMatch(screen, /heard_nothing/);
+});
+
+test("the walk: one receiver window by window after the quick pass, its window gliding there, its picture live, each find's rungs, what is left", () => {
+  // as dev 6's server says it (made-up places)
+  const walk = { windows_done: 1, windows_total: 10, expected_s: 53, left_s: 45.2, at: [{ receiver: "c", center_mhz: 90.505, span_mhz: 2.28, since: 1796004280.5, finds: [{ mhz: 91.3, rung: 2, waits: "probing", last_seen: 1796004282.4 }, { mhz: "x" }] }] };
+  const l = look({ phase: "walking", chosen: ["c"], walk, runs: [{ lo_mhz: 87.4, hi_mhz: 108.1, bands: ["fm"], state: "done", receiver: "c" }] });
+  assert.ok(l, "a walking look is read, not dropped");
+  assert.equal(L.isLooking(l), true);
+  assert.deepEqual(l.chosen, ["c"]);
+  assert.deepEqual(l.walk.at[0].finds, [{ mhz: 91.3, rung: 2, waits: "probing", last_seen: 1796004282.4 }]);
+  assert.deepEqual(L.walkingAt(l), { c: { center_mhz: 90.505, n: 2, of: 10, finds: l.walk.at[0].finds } });
+  assert.deepEqual(L.walkingAt(look()), {});
+  assert.equal(L.leftWords(l), "About a minute left.");
+  assert.equal(L.leftWords(look({ phase: "walking", walk: { ...walk, left_s: null } })), "Takes about a minute.");
+  assert.equal(look({ walk: null }).walk, null);
+  assert.equal(look().chosen, null);
+  // the page: every look walks; Look around with A alone is a look given A
+  const data = src("data.ts");
+  assert.match(data, /\{ groups, rds: true, walk: true, \.\.\.\(receivers \? \{ receivers \} : \{\}\) \}/);
+  assert.match(data, /export async function lookAlone\(device: string, groups: string\[\]\): Promise<void> \{\s*await startLook\(groups, \[device\]\);/);
+  assert.doesNotMatch(data, /band: "look_around"/);
+  // the walked receiver: its window where the walk has it, its own picture, not the quiet card
+  const screen = src("Screen.tsx"), lane = src("Lane.tsx");
+  assert.match(screen, /centres\[rx\.id\] = moves\[rx\.id\]\?\.c \?\? walks\[rx\.id\]\?\.center_mhz \?\? lc \?\? nowCentre\(rx\);/);
+  assert.match(screen, /if \(job\.words === "looking around"\) return f\.looking === "walking" && !idle \? null : \{ title: "Looking around" \};/);
+  assert.match(lane, /· window \{p\.walk\.n\} of \{p\.walk\.of\}/);
+  // its line, labels only: "Looking around with C · about 1 min left · Radio stations"
+  assert.equal(L.leftLabel(l), "about 1 min left");
+  assert.equal(L.leftLabel(look({ phase: "walking", walk: { ...walk, left_s: null } })), "takes about 1 min");
+  assert.equal(L.leftLabel(look({ phase: "walking", walk: { ...walk, left_s: 9 } })), "a few seconds left");
+  assert.equal(L.leftLabel(look({ left_s: 150, left_kind: "about" })), "about 3 min left");
+  assert.equal(L.leftLabel(look({ left_s: 150, left_kind: "at_most" })), "up to 3 min left");
+  assert.match(src("LookAround.tsx"), /lookingWords\(look, held, done\)\.replace\(\/\\\.\$\/, ""\)\.replace\(\/\\\. \/g, " · "\)/);
+  assert.match(lane, /\{\[1, 2, 3, 4\]\.map\(\(k\) => <i key=\{k\} className=\{k <= f\.rung \? "on" : k === f\.rung \+ 1 \? "next" : undefined\} \/>\)\}/);
+  // a stretch's spectrum folds out as soon as it is swept
+  assert.match(src("LookAround.tsx"), /const sp = look\.spectra\[i\] \?\? null, got/);
 });

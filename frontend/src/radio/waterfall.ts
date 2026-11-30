@@ -1,8 +1,8 @@
 // A lane's waterfall: rows of levels across what a receiver sees, built from what the server
-// sends (its waterfall's lines, or, from a server without them, its spectrum now and then), kept
-// for ten minutes, coloured through the page's waterfall map, and the plan for drawing them with
-// time running left from the ruler. Pure functions, so they can be tested without a page.
-import type { TimeMap } from "./scale";
+// sends (its waterfall's lines, or, from a server without them, its spectrum now and then, and the
+// stretches a look or a scan sweeps), coloured through the page's waterfall map, painted into a
+// lane's ring and drawn from it. What is kept, and where each row is drawn, is history.ts. Pure
+// functions, so they can be tested without a page.
 
 /** A spectrum as `GET /api/manage/receivers/<id>/spectrum` sends it: levels in dB across the
  * receiver's sample rate around its centre, lowest frequency first. */
@@ -41,13 +41,18 @@ export const RANGE_DB = 40;
 /** A row from a spectrum: each level counted from the spectrum's own noise floor, so a weak
  * antenna and a strong one both show their stations against the same dark. */
 export function rowFromSpectrum(s: Spectrum): Row {
-  const floor = noiseFloor(s.db), n = s.db.length, level = new Uint8Array(n);
+  const half = s.sample_rate / 2;
+  return { t: s.t, centre: s.center_hz / 1e6, lo: (s.center_hz - half) / 1e6, hi: (s.center_hz + half) / 1e6, level: levelsOf(s.db) };
+}
+
+/** Levels in dB as a row's: each from their noise floor, 0 to 255 (a bin with no number dark). */
+function levelsOf(db: ArrayLike<number>): Uint8Array {
+  const floor = noiseFloor(db), n = db.length, level = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const t = (s.db[i] - floor + 3) / RANGE_DB;
+    const t = (db[i] - floor + 3) / RANGE_DB;
     level[i] = Number.isFinite(t) ? Math.round(Math.min(1, Math.max(0, t)) * 255) : 0;
   }
-  const half = s.sample_rate / 2;
-  return { t: s.t, centre: s.center_hz / 1e6, lo: (s.center_hz - half) / 1e6, hi: (s.center_hz + half) / 1e6, level };
+  return level;
 }
 
 /** A waterfall as `GET /api/manage/radio/receivers/<id>/waterfall` answers it, read: its rows,
@@ -59,8 +64,9 @@ export interface Fall {
   /** Listening is paused. */
   paused: boolean;
   /** What a look around does with the receiver: sweeping (no lines meanwhile), naming the FM
-   * stations it found (the lines are of the part it listens to), or nothing. */
-  looking: "sweeping" | "naming" | null;
+   * stations it found (the lines are of the part it listens to), walking it window by window (the
+   * lines are its own, of the window it is at), or nothing. */
+  looking: "sweeping" | "naming" | "walking" | null;
 }
 
 /** The bytes of a base64 string; null when it isn't one. */
@@ -98,7 +104,7 @@ export function fallOf(v: unknown): Fall {
   const lo = num(o.lo_hz) ?? (centre != null && rate != null ? centre - rate / 2 : null);
   const hi = num(o.hi_hz) ?? (centre != null && rate != null ? centre + rate / 2 : null);
   const step = num(o.step_db) ?? 0, since = num(o.moved_at);
-  const looking = o.looking === "sweeping" || o.looking === "naming" ? o.looking : null;
+  const looking = o.looking === "sweeping" || o.looking === "naming" || o.looking === "walking" ? o.looking : null;
   const rows: Row[] = [];
   if (centre != null && lo != null && hi != null && hi > lo && step > 0 && Array.isArray(o.rows)) {
     for (const r of o.rows) {
@@ -122,111 +128,40 @@ export function levelAt(row: Row, mhz: number): number | null {
   return row.level[i] * (1 - f) + row.level[j] * f;
 }
 
-/** How many rows a lane keeps at most: ten minutes (HISTORY_S) at the server's eight rows a
- * second is 4800, so the oldest part of the lane is drawn out to "10 min", with room to spare. */
+/** How many rows a receiver's history keeps at most (history.ts): ten minutes (HISTORY_S) at the
+ * server's eight rows a second is 4800, with room to spare; a lane's ring has a column for each. */
 export const MAX_ROWS = 5000;
 
-/** The rows of one receiver, oldest first, each with its number `k` (one more than the row
- * before), at most `maxAge` seconds old (HISTORY_S in scale.ts) and MAX_ROWS many. A row no newer
- * than the last is dropped; a row from another centre starts afresh, since the receiver moved. */
-export class Rows {
-  rows: (Row & { k: number })[] = [];
-  private next = 0;
-  readonly maxAge: number;
-  constructor(maxAge = 600) {
-    this.maxAge = maxAge;
-  }
-
-  /** Adds a row; "moved" when it cleared what was there, "added", or "same" when dropped. Rows
-   * kept from before the receiver came to the row's place (`since`) go too, even back at the
-   * same centre, and so do a look's naming rows when its own come again, and the other way. */
-  push(row: Row): "added" | "moved" | "same" {
-    const last = this.rows[this.rows.length - 1];
-    if (last && row.t <= last.t) return "same";
-    const moved = !!last && (Math.abs(row.centre - last.centre) > 1e-6 || (row.since != null && last.t < row.since) || !!row.naming !== !!last.naming);
-    if (moved) this.rows = [];
-    this.rows.push({ ...row, k: this.next++ });
-    const cut = row.t - this.maxAge;
-    let drop = 0;
-    while (drop < this.rows.length - 1 && (this.rows[drop].t < cut || this.rows.length - drop > MAX_ROWS)) drop++;
-    if (drop) this.rows.splice(0, drop);
-    return moved ? "moved" : "added";
-  }
-
-  get latest(): (Row & { k: number }) | null {
-    return this.rows[this.rows.length - 1] ?? null;
-  }
-
-  clear() {
-    this.rows = [];
-  }
+/** A row from a stretch a look or a scan swept (look.ts Spectrum: the strongest level each
+ * frequency reached, its first and last values at the stretch's edges), each level counted from
+ * the stretch's own noise floor as a spectrum's are, at time `t`. */
+export function rowFromSweep(s: { start_mhz: number; stop_mhz: number; db: ArrayLike<number> }, t: number): Row {
+  const n = s.db.length, half = n > 1 ? (s.stop_mhz - s.start_mhz) / (n - 1) / 2 : 0;
+  return { t, centre: (s.start_mhz + s.stop_mhz) / 2, lo: s.start_mhz - half, hi: s.stop_mhz + half, level: levelsOf(s.db) };
 }
 
-/** One draw: rows `k0` to `k0 + n − 1` stretched from `x` to `x + w`, in whole device pixels
- * from the left. */
+/** One draw (history.ts blitPlan): rows `k0` to `k0 + n − 1`, their ring columns, stretched over
+ * `x` to `x + w` and `y` to `y + h`, in device pixels from the lane's top left. */
 export interface BlitOp {
   k0: number;
   n: number;
   x: number;
   w: number;
+  y: number;
+  h: number;
 }
 
-/** How rows, oldest first, are drawn across a lane on the time map `tm` (timeMap in scale.ts) on
- * a screen of `scale` device pixels to the CSS pixel: the newest at the right edge, each recent
- * row as wide as the time since the one before (a gap longer than `maxGap` seconds stays empty),
- * older ones gathered in 16 stretches that each draw their rows squeezed together.
- *
- * Neighbours always meet: a row's left edge is where the row before it ends, worked out the same
- * way, so a stretch reaches back past its own start to the newest row of the stretch before; and
- * every edge falls on a whole device pixel, so no column is left half drawn between two draws,
- * whatever the scale (1, 1.25, 1.5, 2). Without this the background showed through as thin dark
- * lines at the stretches' fixed edges. A row that comes to no width there is covered by its
- * neighbours. */
-export function blitPlan(rows: readonly { t: number; k: number }[], tm: TimeMap, maxGap = 2, scale = 1): BlitOp[] {
-  if (!rows.length || tm.w <= 0 || !(scale > 0)) return [];
-  const now = rows[rows.length - 1].t, ops: BlitOp[] = [];
-  const px = (x: number) => Math.round(x * scale);
-  // where row i ends on the right (its time), and where it starts on the left: where the row
-  // before it ends, unless more than maxGap seconds lie between them
-  const right = (i: number) => px(tm.x(now - rows[i].t));
-  const left = (i: number) => {
-    if (i > 0 && rows[i].t - rows[i - 1].t <= maxGap) return right(i - 1);
-    const lone = rows.length > 1 ? rows[1].t - rows[0].t : 0.5;
-    return Math.max(0, px(tm.x(now - rows[i].t + Math.min(maxGap, i > 0 ? rows[i].t - rows[i - 1].t : lone))));
-  };
-  // the recent part, a row at a time
-  let i = rows.length - 1;
-  for (; i >= 0; i--) {
-    if (tm.x(now - rows[i].t) <= tm.old) break;
-    const a = left(i), b = right(i);
-    if (b > a) ops.push({ k0: rows[i].k, n: 1, x: a, w: b - a });
-  }
-  // the older part, squeezed: rows grouped by the stretch they fall in
-  const parts = 16;
-  for (let m = parts - 1; m >= 0 && i >= 0; m--) {
-    const aMax = tm.age((tm.old * m) / parts);
-    if (now - rows[i].t > aMax) continue; // the next row is older than this stretch
-    let j = i;
-    while (j > 0 && now - rows[j - 1].t <= aMax) j--;
-    // rows j … i fall in this stretch
-    const a = Math.max(0, left(j)), b = right(i);
-    if (b > a) ops.push({ k0: rows[j].k, n: i - j + 1, x: a, w: b - a });
-    i = j - 1;
-  }
-  return ops;
-}
-
-/** Draws a plan (blitPlan, in device pixels) onto a lane's canvas `g` from `ring`, which keeps row
- * k in column k % MAX_ROWS, `hd` px tall, as `to` px tall (the lane's height while the ring waits
- * to be painted again at it); a draw that runs past the ring's end is split there, at a whole
- * pixel. Squeezed stretches are smoothed; a single row is drawn sharp. */
-export function drawPlan(g: CanvasRenderingContext2D, ring: CanvasImageSource, ops: readonly BlitOp[], hd: number, to = hd) {
+/** Draws a plan (history.ts blitPlan, in device pixels) onto a lane's canvas `g` from `ring`, which
+ * keeps row k in column k % MAX_ROWS, painted `hd` px tall across the row's own frequencies; each
+ * draw lands where its rows' frequencies lie in the lane. A draw that runs past the ring's end is
+ * split there, at a whole pixel. Squeezed stretches are smoothed; a single row is drawn sharp. */
+export function drawPlan(g: CanvasRenderingContext2D, ring: CanvasImageSource, ops: readonly BlitOp[], hd: number) {
   for (const op of ops) {
     g.imageSmoothingEnabled = op.n > 1;
     const p0 = op.k0 % MAX_ROWS, first = Math.min(op.n, MAX_ROWS - p0);
     const w1 = first < op.n ? Math.round((op.w * first) / op.n) : op.w;
-    g.drawImage(ring, p0, 0, first, hd, op.x, 0, w1, to);
-    if (first < op.n) g.drawImage(ring, 0, 0, op.n - first, hd, op.x + w1, 0, op.w - w1, to);
+    g.drawImage(ring, p0, 0, first, hd, op.x, op.y, w1, op.h);
+    if (first < op.n) g.drawImage(ring, 0, 0, op.n - first, hd, op.x + w1, op.y, op.w - w1, op.h);
   }
 }
 

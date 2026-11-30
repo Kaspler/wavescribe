@@ -161,6 +161,11 @@ class Views:
             last = self._looked.get(device_id)
         return last is not None and time.monotonic() - last < VIEW_IDLE_S
 
+    def last_look(self, device_id: str) -> float | None:
+        """When someone last looked at the receiver's waterfall (monotonic), if ever."""
+        with self._lock:
+            return self._looked.get(device_id)
+
     def _free(self, d: SdrDevice) -> bool:
         from wavescribe.sources import sdr
 

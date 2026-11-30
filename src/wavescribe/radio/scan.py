@@ -254,6 +254,10 @@ class Progress:
     total: int = 0
     note: str = ""
     signals: list[Signal] = field(default_factory=list)
+    # The picture of the run just swept (``Sweep.downsampled``) and its index among the runs
+    # given (``scan_runs``), from the moment it is swept: before any naming.
+    spectrum: dict[str, Any] | None = None
+    run: int | None = None
 
 
 ProgressFn = Callable[[Progress], None]
@@ -1064,7 +1068,8 @@ def scan_runs(
     """Look around: one sweep per run (``scope.runs``), lowest first, each at the resolution
     its bands want and with its hop centres filled in only within its room; of each, the
     signals inside its bands' edges that ``keep`` keeps; then the FM ones named from their RDS.
-    Progress counts the hops of every run (``done`` of ``total``), the note says which run.
+    Progress counts the hops of every run (``done`` of ``total``), the note says which run,
+    and ``spectrum`` is each run's picture as soon as it is swept (``run`` says which).
     ``cancel`` stops it between runs and within one; ``on_iq`` gets naming's IQ (``name_fm``).
     Each run's sweep with its signals."""
     prog = Progress()
@@ -1094,6 +1099,7 @@ def scan_runs(
         out.append((sw, found))
         done += hops
         prog.signals = sorted((s for _, f in out for s in f), key=lambda s: s.freq_hz)
+        prog.spectrum, prog.run = sw.downsampled(), k  # shown now, not after naming
         report("sweep", done, total, note)
     found = [s for _, f in out for s in f]
     if rds and any(s.mode == "wfm" and not s.spur for s in found):

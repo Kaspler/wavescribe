@@ -45,7 +45,7 @@ export function Column({ rows, now, bands, heard, gaps, picked, onPick }: {
     <div ref={box} className="su-col">
       <svg width={W} height={h} viewBox={`0 0 ${W} ${h}`} role="group"
            aria-label={rows ? `The scale from 24 to 1766 MHz.${likely.length ? ` Likely: ${likely.join(", ")}.` : ""}` : "The scale from 24 to 1766 MHz, not lit: no antenna set"}>
-        <text className="su-end" x={12} y={18}>1766 MHz: the receiver's top</text>
+        <text className="su-end" x={12} y={18}>1766 MHz</text>
         {TICKS.map((t) => (
           <g key={t}>
             <line className="su-tick" x1={38} x2={44} y1={y(t)} y2={y(t)} />
@@ -81,8 +81,7 @@ export function Column({ rows, now, bands, heard, gaps, picked, onPick }: {
           );
         })}
         {/* the same foot as Radio's scale (words.ts bottomNote) */}
-        <text className="su-end" x={12} y={h - 34}>{bottomNote(24)[0]}</text>
-        <text className="su-end" x={12} y={h - 18}>{bottomNote(24)[1]}</text>
+        <text className="su-end" x={12} y={h - 18}>{bottomNote(24)}</text>
       </svg>
     </div>
   );

@@ -14,7 +14,9 @@ at a time on a receiver, ``GAP_S`` after the last one at least; a place is liste
 What a probe never does:
 
 - keep anything: no audio is written, no text is stored, no utterance is made, nothing goes to
-  the feed or leaves this Mac. What it learnt (``Learnt``) is held in memory for this run;
+  the feed or leaves this Mac. What it learnt (``Learnt``) is held in memory for this run, and
+  whether it heard speech or music is kept with the mark there (``Mark.sound``), as the mark's
+  kind of radio keeps marks;
 - play anything;
 - run on digital radio, or on a kind of radio that asks first before the person has
   confirmed they may listen to it (``ladder.may_probe``);
@@ -118,7 +120,8 @@ class Probe:
 class Learnt:
     """What probes learnt of one place this run: seconds heard, whether speech or music was,
     and on broadcast FM the name it sends (read twice: ``RdsInfo.name``) and its programme
-    type. Never words, never a language."""
+    type; where it heard speech and a language-telling model was at hand, its probabilities
+    by language (``languages``, the surest answer of the run). Never words."""
 
     freq_hz: int
     fm: bool
@@ -132,6 +135,7 @@ class Learnt:
     pty_name: str | None = None
     listens: int = 0  # probes that ended (``tries`` starts again each round)
     weak_db: float | None = None  # too weak here: how strong it came in when that was said
+    languages: dict[str, float] | None = None
 
     @property
     def quiet(self) -> bool:
@@ -150,6 +154,10 @@ class Learnt:
         if self.settled() or self.tries >= TRIES:
             return now - self.at >= AGAIN_S
         return True
+
+
+# (target, audio, done) -> whether it will tell the audio's language: ``Prober.identify``.
+Identify = Callable[["Target", np.ndarray, Callable[[dict[str, float]], None]], bool]
 
 
 def heard_in(speech: np.ndarray, music: np.ndarray) -> tuple[bool, bool]:
@@ -174,12 +182,23 @@ class Prober:
         self._scorer: Scorer | None = None
         self._lock = threading.Lock()
         self._learnt: dict[int, Learnt] = {}  # by frequency, the oldest first
+        # Probes refused at a place (``refused``), by frequency: (how many this round, the last)
+        self._refusals: dict[int, tuple[int, float]] = {}
         self.now: dict[str, Target] = {}  # receiver -> what it listens to now
         self._q: queue.Queue[tuple[Learnt, Target, np.ndarray] | None] = queue.Queue(QUEUE)
         self._worker: threading.Thread | None = None
         self.probes = 0  # this run
         self.spent = 0.0  # seconds of CPU on the dongles' threads, this run
         self.dropped = 0  # probes whose audio the gate couldn't take in time
+        # Told what a place has been heard to be after each probe the gate judged: its target,
+        # whether speech, and music, were heard there this run, and the language it sounds like
+        # or None (radio/marking.py keeps it with the mark). Called outside the lock, on the
+        # gate's thread or, after a language, the speech model's.
+        self.on_heard: Callable[[Target, bool, bool, str | None], None] | None = None
+        # Asked to tell the language of a probe's audio where the gate heard speech: (target,
+        # audio, done) -> whether it will; ``done(probabilities)`` is called later, on the
+        # speech model's thread (radio/marking.py: only with a model already loaded there).
+        self.identify: Identify | None = None
 
     def can_hear(self) -> bool:
         """Whether a probe can tell speech and music here (the gate's model is on this Mac)."""
@@ -202,10 +221,36 @@ class Prober:
             return any(abs(t.freq_hz - freq_hz) <= near for t in self.now.values())
 
     def due(self, freq_hz: float, near: float, now: float) -> bool:
-        if self.listening_to(freq_hz, near):
+        if self.listening_to(freq_hz, near) or self._refused_now(freq_hz, near, now):
             return False
         got = self.learnt(freq_hz, near)
         return got is None or got.due(now)
+
+    def refused(self, receiver: str, target: Target, t: float, near: float) -> None:
+        """A probe its demodulator wouldn't take (a place or a sample rate it can't hear):
+        nothing learnt, but a try of that place. A place refused ``TRIES`` times waits
+        ``AGAIN_S``, as one probes taught nothing does; it is never asked again at every
+        look."""
+        with self._lock:
+            self.now.pop(receiver, None)
+            f = target.freq_hz
+            at = min((x for x in self._refusals if abs(x - f) <= near),
+                     key=lambda x: abs(x - f), default=f)  # fmt: skip
+            tries, last = self._refusals.pop(at, (0, t))
+            if tries >= TRIES and t - last >= AGAIN_S:
+                tries = 0  # a new round
+            self._refusals[at] = (tries + 1, t)
+            while len(self._refusals) > PLACES:
+                del self._refusals[next(iter(self._refusals))]
+        event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
+              outcome="refused", mode=target.mode, tries=tries + 1)  # fmt: skip
+
+    def _refused_now(self, freq_hz: float, near: float, now: float) -> bool:
+        """Whether the place at ``freq_hz`` was refused ``TRIES`` times less than ``AGAIN_S``
+        ago."""
+        with self._lock:
+            near_by = [v for f, v in self._refusals.items() if abs(f - freq_hz) <= near]
+        return any(n >= TRIES and now - at < AGAIN_S for n, at in near_by)
 
     def too_weak(self, freq_hz: float, near: float, strength_db: float) -> bool:
         """Whether the find at ``freq_hz``, coming in at ``strength_db``, is too weak here to
@@ -320,8 +365,39 @@ class Prober:
                 got.heard_s += len(audio) / AUDIO_RATE
                 got.speech = got.speech or talk
                 got.music = got.music or tune
+                said = (got.speech, got.music, ladder.sounds_like(got.languages))
             event(log, "probe_heard", freq_mhz=target.freq_hz / 1e6, speech=talk, music=tune,
                   gate_ms=round((time.perf_counter() - began) * 1e3))  # fmt: skip
+            self._tell(target, said)
+            if talk and self.identify is not None:
+                try:
+                    self.identify(target, audio,
+                                  lambda probs, got=got, target=target:
+                                  self._identified(got, target, probs))  # fmt: skip
+                except Exception:
+                    log.exception("telling the language a probe heard failed")
+
+    def _tell(self, target: Target, said: tuple[bool, bool, str | None]) -> None:
+        if self.on_heard is not None and (said[0] or said[1]):
+            try:
+                self.on_heard(target, *said)
+            except Exception:
+                log.exception("what a probe heard not kept with its find")
+
+    def _identified(self, got: Learnt, target: Target, probs: dict[str, float]) -> None:
+        """A language-telling model's answer for a probe's speech: kept where it is surer than
+        the run's earlier answer there, logged with how sure, and told (``on_heard``)."""
+        if not probs:
+            return
+        p = max(probs.values())
+        with self._lock:
+            if got.languages is None or p > max(got.languages.values()):
+                got.languages = dict(probs)
+            said = (got.speech, got.music, ladder.sounds_like(got.languages))
+        best = max(probs, key=probs.__getitem__)
+        event(log, "probe_language", freq_mhz=target.freq_hz / 1e6,
+              language=best if p >= ladder.SOUNDS_P else "unsure", p=round(p, 2))  # fmt: skip
+        self._tell(target, said)
 
 
 def _yamnet(path: Path) -> Scorer:

@@ -25,10 +25,13 @@ export interface RxItem {
 
 /** What the menu needs to know beyond the receiver's job. */
 export interface RxMenuCtx {
-  /** The band a watch with it is offered on, by name: its own where people talk there now and then
-   * and the radio is open, else the band the page offers to watch (scan.ts firstWatch); null where
-   * none fits. */
+  /** The band a watch with it is offered on, by name, where it is now: its own where people talk
+   * there now and then and the radio is open, else one its window holds whole (scan.ts
+   * firstWatch); null where none is there. */
   band: { id: string; name: string } | null;
+  /** The name of the band it is on now (its window's, manage/dial bandOfWindow); null outside every
+   * band. Said where there is nothing to watch there. */
+  here?: string | null;
   /** This Wavescribe watches bands: a watch is offered at all. */
   watches: boolean;
   /** The server looks around (it names the groups), with the names of the groups chosen. */
@@ -37,6 +40,9 @@ export interface RxMenuCtx {
   otherScan: string | null;
   /** Listening is paused on this Wavescribe. */
   paused: boolean;
+  /** Its own scan, where the server says it: the stretch as words ("87.5–108 MHz") and how much
+   * of it is swept, when that is known. */
+  scan?: { range: string; share: number | null } | null;
   /** The server can set a receiver aside for another program (its radio view says each one's
    * `state`); an older one can't, and Set aside… is left out. */
   aside?: boolean;
@@ -53,6 +59,14 @@ function stayLine(job: Job): string {
   const keeps = [job.writing.length && `keeps writing ${andWords(job.writing)}`, job.showing.length && `keeps showing ${andWords(job.showing)} live`].filter(Boolean);
   const what = keeps.length ? `It ${keeps.join(" and ")} where it is` : "Nothing runs on it: it stays free, and its lane shows what it picks up while you look";
   return `${what}${job.hearing ? `; ${job.hearing}` : ""}.`;
+}
+
+/** Why there is no band to watch with receiver `A` where it is now, `here` being the band its
+ * window is on (null: outside every band): a watch waits for people talking now and then, and none
+ * is there. Never a band it isn't on. */
+export function nothingToWatch(A: string, here: string | null): string {
+  const why = here ? `no band in its window (${here}) has people talking now and then` : "its window is outside every band on the scale";
+  return `Nothing to watch where ${A} is now: ${why}. Move ${A} to a band where people talk now and then; its card on the scale offers Watch this band.`;
 }
 
 /** The menu for receiver `id`, doing `job` now. */
@@ -86,7 +100,7 @@ export function rxMenuItems(id: string, job: Job, c: RxMenuCtx): RxItem[] {
   // what it does now, shown as current
   if (t) items.push({ key: "now", title: cap(t.word), line: `${t.sentence} ${t.next}`.trim(), current: true, need: null });
   else if (looking) items.push({ key: "now", title: "Looking around", line: "It sweeps the bands chosen to look in; its stations and its picture come back when the look lets it go.", current: true, need: null });
-  else if (scanning) items.push({ key: "now", title: "Scanning", line: "It sweeps one stretch after another; its stations and its picture come back when the scan ends.", current: true, need: null });
+  else if (scanning) items.push({ key: "now", title: "Scanning", line: [c.scan?.range, c.scan?.share != null && `${c.scan.share}% swept`, "its stations wait until it ends"].filter(Boolean).join(" · "), current: true, need: null });
   else if (!job.movable) items.push({ key: "now", title: cap(job.words), line: `It stays as it is meanwhile; its stations wait.`, current: true, need: null });
   else items.push({ key: "now", title: "Stay where it is", line: stayLine(job), current: true, need: null });
   // a scan on it stops here (a look around of all stops above the scale, where it started)
@@ -95,7 +109,7 @@ export function rxMenuItems(id: string, job: Job, c: RxMenuCtx): RxItem[] {
   if (c.watches) {
     const b = c.band;
     const why = held ? `${held} A watch can start once it's back.`
-      : !b ? `No band to watch fits ${A}'s window. Choose a band on the scale: where people talk now and then, its card offers Watch this band.`
+      : !b ? nothingToWatch(A, c.here ?? null)
       : null;
     items.push({
       key: "watch", title: `Watch a band with ${A}`,

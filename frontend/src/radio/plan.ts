@@ -10,6 +10,12 @@ import { type Rules, UNLISTED } from "./offers";
 /** The sheet's own address: in place of the dial (and of the list on a phone). */
 export const PLAN_HASH = "#/radio/plan";
 
+/** Finds chosen elsewhere (Found's Add as stations), by id, for the plan sheet to open with
+ * ticked instead of its own proposal; taken once. */
+let chosenElsewhere: string[] | null = null;
+export const choosePlanFinds = (ids: readonly string[]) => { chosenElsewhere = [...ids]; };
+export const takePlanFinds = (): string[] | null => { const c = chosenElsewhere; chosenElsewhere = null; return c?.length ? c : null; };
+
 export interface PlanFind {
   id: string;
   mhz: number;
@@ -151,6 +157,13 @@ export function sheetRows(a: PlanAnswer, rules?: Rules | null): { now: string[];
     not: [...not, ...[...a.plan.now, ...a.plan.choose.map((c) => c.find)].filter((id) => ruled(id) && !not.includes(id))],
     ticked: a.plan.now.filter((id) => !ruled(id) && !waits(id)),
   };
+}
+
+/** The finds chosen in Found that the sheet may tick for them: those it lists, whose adding no
+ * fact rules out and no confirmation waits on (a kind's tick stays the person's own act). */
+export function chosenTicks(a: PlanAnswer, ids: readonly string[], rules?: Rules | null): string[] {
+  const byId = new Map(a.found.finds.map((f) => [f.id, f]));
+  return ids.filter((id) => { const f = byId.get(id), o = f ? addOffer(f, rules) : null; return !!o && !o.fact && !!o.now; });
 }
 
 /** What a row says under the plan `p` now: the receiver that would write it, the server's line

@@ -93,8 +93,8 @@ test("a band's name fades as the server rates it, bright where something was hea
   assert.equal(nameLevel(lightOf([A, D], "d"), "x3", false, false), 1, "a dark light fades no names");
 });
 
-test("a band's why, in the server's words, for whose light it is", () => {
-  assert.equal(reachSays(["a", "b"], A.reach, "x2"), "Receiver A · B: possible. why x2");
+test("a band's light, one word, for whose light it is; what it takes is in its guide's fold", () => {
+  assert.equal(reachSays(["a", "b"], A.reach, "x2"), "Receiver A · B: possible.");
   assert.equal(reachSays(["c"], C.reach, "x9"), null);
   assert.equal(reachSays(["c"], null, "x1"), null);
 });
@@ -104,29 +104,28 @@ test("the line names each receiver's antenna and what the lit one is tuned for, 
   const l = antennaLine(rx, [whip, ears], KINDS, null, lightOf(rx, null), "An estimate, not a measurement.");
   assert.equal(l.ask, false);
   assert.deepEqual(l.parts.map((p) => [p.rx.join(""), p.words]), [["ab", "Window whip (magnetic whip)"], ["c", "Rabbit ears, 52 cm each"], ["d", null]]);
-  assert.equal(l.tail, "Lit: A and B's antenna. Tuned for about 140 MHz.", "whose, where the line names more than one antenna");
-  assert.equal(l.note, "An estimate, not a measurement.");
+  assert.equal(l.tail, "", "labels and states on the line; the rest on its hover");
+  assert.equal(l.note, "Lit: A and B's antenna. Tuned for about 140 MHz. An estimate, not a measurement.", "whose, where the line names more than one antenna");
   assert.equal(l.link.text, "Which one is on D?");
   assert.ok(l.link.label.startsWith(l.link.text), "the link's name starts with what it shows");
   // a receiver chosen: its antenna, with those it shares it with, and its line alone
   const c = antennaLine(rx, [whip, ears], KINDS, "c", lightOf(rx, "c"));
   assert.deepEqual(c.parts.map((p) => p.rx), [["c"]]);
-  assert.equal(c.tail, "Tuned for about 300 MHz.");
+  assert.equal(c.note, "Tuned for about 300 MHz.", "what the lit antenna is tuned for, on the hover; the catalogue's note when it is in");
   assert.equal(c.link.text, "Change");
-  assert.equal(c.note, null, "no note until the catalogue is in");
   const b = antennaLine(rx, [whip, ears], KINDS, "b", lightOf(rx, "b"));
   assert.deepEqual(b.parts.map((p) => p.rx), [["a", "b"]]);
 });
 
-test("with no antenna chosen, nothing is lit for it and the line asks which one it is", () => {
+test("with no antenna chosen, the line says so as a state and asks which one, once", () => {
   const l = antennaLine([D], [whip], KINDS, null, lightOf([D], null));
   assert.equal(l.ask, true);
-  assert.equal(l.link.text, "Which one is it?");
+  assert.equal(l.link.text, "Which one?");
   assert.ok(l.link.label.startsWith(l.link.text));
-  assert.match(`${l.lead} D${l.end}`, /^No antenna chosen for D yet, so nothing is lit for it\.$/);
+  assert.equal(`${l.lead} D${l.end}`, "Antenna on D: not chosen");
   const many = antennaLine([D, { ...D, id: "e" }], [], KINDS, null, null);
-  assert.equal(many.link.text, "Which ones are they?");
-  assert.match(many.end, /for them\.$/);
+  assert.equal(many.link.text, "Which ones?");
+  assert.equal(`${many.lead} D, E${many.end}`, "Antennas on D, E: not chosen");
   assert.equal(antennaLine([], [whip], KINDS, null, null), null);
 });
 

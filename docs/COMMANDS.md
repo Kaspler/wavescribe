@@ -47,6 +47,11 @@ own `config/stations.toml` has no stations until some are added on the page (the
 `serve`, `listen`, `radio tune` and `radio watch` run one at a time in a
 home: another started on the same home stops at once with exit code 3, saying which process
 has it and its page's address. The other commands work beside them.
+A command that reads a home's data (`data/wavescribe.db`) brings data an older Wavescribe wrote
+up to date, after keeping a copy of it as it was beside it (`data/wavescribe.schema-<N>.db`, N
+its format before; without the copy, nothing is changed and it says why). Data a newer
+Wavescribe wrote, which this one can't read, stops it at once with exit code 5, naming that
+version; nothing in it is changed.
 
 ## `wavescribe models`
 
@@ -437,6 +442,59 @@ for a station; nothing is saved as a station. It takes `--gain`, `--ppm`, `--con
 | `--acknowledge` | confirm that you may listen to this kind of radio where you are; aircraft, ship and private radio ask for it once, and it is kept for the kind ([RADIO.md](RADIO.md#what-wavescribe-asks-you-once-per-kind)) |
 | `--duration SECONDS` | stop after this long (default: until Ctrl-C) |
 
+### `wavescribe radio hear`
+
+`radio hear MHZ` hears a frequency in the Wavescribe running in this home, as **Hear it** on
+Radio does, by the same rules: on a receiver that holds it, else on one borrowed for it, which
+goes back when listening stops ([RADIO.md](RADIO.md#listening-by-hand)). Its sound plays on the
+page; nothing plays here. It prints where it plays and, for a borrowed receiver, what it paused.
+
+| Option | What it does |
+|---|---|
+| `--receiver ID` | only this receiver |
+| `--mode MODE` | `wfm`, `nfm` or `am` (default: the band plan's) |
+| `--take` | take a receiver even if that stops what it runs, until listening stops |
+| `--stop-look` | end a look around or scan that has the only receiver that can hear it |
+| `--acknowledge` | confirm that you may listen to this kind of radio where you are, as for `radio tune` |
+| `--keep` | keep the lent receiver where it went, as a move of yours |
+| `--stop` | stop hearing; a lent receiver goes back |
+| `--json` | the answer, as JSON |
+
+### `wavescribe radio move`
+
+`radio move RECEIVER MHZ` moves a receiver in the Wavescribe running in this home, as the page
+does. With `--look` it is lent there to be looked at instead, its saved centre untouched, by the
+rules of `radio hear` ([RADIO.md](RADIO.md#listening-by-hand)).
+
+| Option | What it does |
+|---|---|
+| `--look` | lend it there to be looked at; what it runs pauses until it goes back |
+| `--take` | with `--look`: pause what it runs meanwhile, without being asked |
+| `--stop-look` | end a look around or scan that has it first |
+| `--force` | move it although stations pinned to it stop |
+| `--back` | send a lent receiver back; what it paused starts again |
+| `--keep` | keep a lent receiver where it went, as a move |
+| `--json` | the answer, as JSON |
+
+### `wavescribe radio look`
+
+`radio look` starts a look around in the Wavescribe running in this home, as Radio's **Look
+around** does: with every free receiver set to look around, or only those named
+([RADIO.md](RADIO.md)). Radio shows it as it goes.
+
+| Option | What it does |
+|---|---|
+| `--receiver ID` | only this receiver, whatever its role; give it again for more |
+| `--no-names` | don't read FM stations' names |
+| `--walk` | then walk the receivers over what was swept, window by window |
+| `--stop` | stop the look around |
+| `--json` | the answer, as JSON |
+
+### `wavescribe radio take`
+
+`radio take` says whether hearing asks before it takes a receiver from what it runs;
+`radio take always` stops asking, `radio take ask` asks again (`radio.ear.take`).
+
 ### `wavescribe radio watch`
 
 `radio watch RECEIVER WINDOW` watches every channel of a band at once and writes down whatever
@@ -568,6 +626,51 @@ receivers set to look, and nothing is stopped or retuned.
 | Option | What it does |
 |---|---|
 | `--json` | the server's answer, as one line of JSON: `id`, `role`, `role_default`, `colour_order` |
+
+### `wavescribe radio found`
+
+`radio found` lists everything found and the places you saved by hand, newest first, in the
+Wavescribe running in this home: each place's frequency, band, what was learnt about it (speech,
+a name, …) and whether it is on the air, quiet, or not seen since a time
+([RADIO.md](RADIO.md#found)). Saved is not listened to: nothing here writes, watches or tunes.
+It exits 1 with the server's reason when it is refused, or when no Wavescribe runs in this home.
+
+| Option | What it does |
+|---|---|
+| `--band BAND` | one band only, by id (`fm`, `2m`, …) |
+| `--limit N` | how many to list (200 if left out); it says how many there are in all |
+| `--json` | the server's answer, as one line of JSON: `found` (each with `id`, `freq_hz`, `band`, `words`, `state`, `saved`, …), `total`, `offset`, `limit` |
+
+### `wavescribe radio found list`
+
+The same as `radio found` alone. Takes [`--band`, `--limit` and `--json`](#wavescribe-radio-found).
+
+### `wavescribe radio found save`
+
+`radio found save MHZ` saves a place to look at later: it is listed in Found, marked as yours,
+whether or not anything was found there. Takes `--json`
+([as `radio found`](#wavescribe-radio-found)).
+
+| Option | What it does |
+|---|---|
+| `--name NAME` | a name of your own for it |
+| `--note TEXT` | a note: what you hope to find there |
+
+### `wavescribe radio found forget`
+
+`radio found forget PLACE` forgets a place, given as its MHz or its id: its mark until it is on
+the air again, what the scans found there, and that you saved it (its name and note stay as a
+note, as [`radio note`](#wavescribe-radio-note) keeps them). Takes `--json`
+([as `radio found`](#wavescribe-radio-found)).
+
+### `wavescribe radio found check`
+
+`radio found check PLACE …` looks again at these places, and only there, with any receiver free
+for it, and says it started. Takes `--json` ([as `radio found`](#wavescribe-radio-found)).
+
+| Option | What it does |
+|---|---|
+| `--receiver ID` | with this receiver; again for more |
 
 ### `wavescribe radio note`
 

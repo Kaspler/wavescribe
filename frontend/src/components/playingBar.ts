@@ -66,6 +66,9 @@ export interface BarInput {
   earSource: string;
   /** The server's ear on this machine, as the status event last said; null for none. */
   ear: Ear | null;
+  /** A kept station's frequency, in words ("98.3"), where it has one: the bar shows it beside
+   * its name, as it does for what the ear plays. */
+  stationFreq?: (id: string) => string | null;
   /** A kept station's name by its id. */
   stationName: (id: string) => string | null;
   /** A band's name by its id; null where the page doesn't know it. */
@@ -149,7 +152,6 @@ export function barRefusalWords(r: BarRefusal, f: string): string {
     case "acknowledge": return `${f} MHz asks you first: tick its sentence on the Radio page.`;
     case "no_receiver": return `No receiver covers ${f} MHz now: what played goes on.`;
     case "paused": return "Listening is paused: nothing plays until you resume.";
-    case "out_of_reach": return `No receiver covers ${f} MHz just now, so it wasn't added.`;
     // as radio/ear.ts asideRefusal says it (kept here: this file loads nothing)
     case "set_aside": {
       const m = r.message.trim() || "That receiver is set aside: Wavescribe isn't using it. Use it again first.";
@@ -256,8 +258,9 @@ function viewOf(i: BarInput): BarView {
   }
   // a station live
   if (s.playing) {
+    const sf = i.stationFreq?.(s.playing) ?? null;
     return {
-      ...none, kind: "station", name: s.label, sub: s.muted ? "Live · sound off" : "Live",
+      ...none, kind: "station", name: s.label, freq: sf ? `${sf} MHz` : null, sub: s.muted ? "Live · sound off" : "Live",
       can: { ...NONE, mute: true, stop: true, volume: true },
       say: `Playing ${s.label}, live.`,
     };

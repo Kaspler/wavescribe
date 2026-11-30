@@ -138,6 +138,17 @@ STATION_EXAMPLE = {"id": "news", "name": "News", "language": "fr", "translate_to
                    "reason": None, "privacy": "broadcast", "transcribe": True, "translate": True,
                    "asr_model": "parakeet-tdt-0.6b-v3", "mt_model": "qwen3.5-9b",
                    "waiting_why": None}  # fmt: skip
+# What adding a radio station answers besides the station (add_station, tune): the receiver
+# writing it now, or null while it waits; and a receiver lent elsewhere kept as its place.
+WRITER = nullable(obj(["id", "center_mhz", "moved"], id=s(), center_mhz=n(),
+                      moved=b("it changed place for this"),
+                      description="the receiver writing it now; null while it waits"))  # fmt: skip
+LOAN_KEPT = nullable(obj(["receiver", "moved", "stopped", "words"], receiver=s(),
+                         moved=obj(description="the move's own answer, with undo"),
+                         stopped=arr(s("a station it no longer hears, by name")), words=s(),
+                         description="a receiver lent elsewhere kept as its place"))  # fmt: skip
+ADDED = {**STATION, "properties": {**STATION["properties"], "receiver": WRITER,
+                                   "loan_kept": LOAN_KEPT}}  # fmt: skip
 # What a token that reads only what may leave doesn't get of a station: where its audio comes
 # from (a stream's address can carry a key) and another Wavescribe's access code.
 STAYS_HERE = ("stream", "stream_hls", "remote", "remote_station", "remote_token")
@@ -208,11 +219,14 @@ def _waits(call: Call, run: Any) -> Any:
        body=obj(["name"], **STATION_FIELDS,
                 start=b("start it now"),
                 retune=b("yes to moving its receiver, when the answer asked (code retune)")),
-       response=STATION, example=STATION_EXAMPLE,
-       refusals=("acknowledge", "retune", "out_of_reach", "scope", *STARTS))  # fmt: skip
+       response=ADDED, example=STATION_EXAMPLE,
+       refusals=("acknowledge", "retune", "out_of_band", "scope", *STARTS))  # fmt: skip
 def _add(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
-    call that confirms it)."""
+    call that confirms it). Radio on any receiver is always saved: where no receiver hears it
+    now it waits, kept, and ``waiting_why`` says so; ``receiver`` is the receiver writing it,
+    or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is
+    kept as the receiver's place when it starts (``loan_kept``)."""
     body = _acknowledged(call)
     return _waits(call, lambda: api._add_station(call.app, {}, {}, body))
 
@@ -271,11 +285,21 @@ def _delete(call: Call) -> Any:
        covers=("POST /stations/{id}/{action}",), summary="Start a station",
        body=obj((), listen_only=b("for this run only: play it, write nothing down"),
                 retune=b("yes to moving its receiver, when the answer asked (code retune)")),
-       response=obj(["ok"], ok=b()), example={"ok": True},
-       refusals=("not_found", "unconfirmed", "switched_off", "retune", *STARTS))  # fmt: skip
+       response=obj(["ok"], ok=b(),
+                    running=b("false: started, kept, and waiting (waiting_why says why)"),
+                    waiting=s("why it waits: no_receiver, unplugged, held"),
+                    waiting_why=s("why it waits, in words"),
+                    loan_kept=LOAN_KEPT),
+       example={"ok": True},
+       refusals=("not_found", "unconfirmed", "switched_off", "retune", "out_of_reach", "held",
+                 "set_aside", *STARTS))  # fmt: skip
 def _start(call: Call) -> Any:
     """A station whose kind of radio isn't confirmed is refused with code ``unconfirmed`` and
-    ``confirm``, the route that confirms it."""
+    ``confirm``, the route that confirms it. A radio station that waits once started says so
+    (``running`` false, ``waiting_why``); one whose receiver a scan, a check of its setup or
+    being set aside has is refused with those words (code ``held`` or ``set_aside``), nothing
+    changed. A receiver lent elsewhere whose window hears it keeps the loan as its place
+    (``loan_kept``); one the station needs otherwise is given back first."""
     _set_up(call)
     try:
         return api._start_stop(call.app, {**call.path, "action": "start"}, {}, call.body or {})

@@ -14,14 +14,15 @@
 [[ -x "${BUILD_DIR}/ffmpeg/bin/ffmpeg" ]] || die "build ffmpeg first: build-ffmpeg.sh"
 [[ -x "${BUILD_DIR}/rtlsdr/rtl_sdr" ]] || die "build the receiver tools first: build-rtlsdr.sh"
 
-# The version is pyproject's, as the bundled Wavescribe reports it (`/api/hello`). The build
+# The version is this checkout's (build_version in common.sh: pyproject's for a release, with the
+# commit for a test build), as the bundled Wavescribe reports it (`/api/hello`). The build
 # number (CFBundleVersion, which macOS compares) is the number of commits up to the one built:
 # it grows with every commit, and two builds of one commit share it.
-VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1)"
+VERSION="$(build_version)"
 BUNDLED="$("${BUILD_DIR}/python/bin/python3" -I -B -c \
     'import wavescribe; print(wavescribe.__version__)')"
 [[ "${BUNDLED}" == "${VERSION}" ]] ||
-    die "the bundled Wavescribe is ${BUNDLED} and pyproject says ${VERSION}: build the Python again"
+    die "the bundled Wavescribe is ${BUNDLED}, this checkout ${VERSION}: build the Python again"
 [[ "$(git -C "${REPO_DIR}" rev-parse --is-shallow-repository)" == false ]] ||
     die "a shallow clone counts too few commits for the build number: clone the whole history"
 BUILD_NUMBER="$(git -C "${REPO_DIR}" rev-list --count HEAD)"

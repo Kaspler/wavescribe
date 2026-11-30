@@ -120,7 +120,8 @@ test("My setup is where receivers are added and the region chosen: no way out to
   // the receiver parts other pages mount send a person to My setup, never to Settings → Receivers
   const rx = src("manage/Receivers.tsx");
   const useDongle = rx.slice(rx.indexOf("export function UseDongle"), rx.indexOf("const PLUG_IN"));
-  assert.match(useDongle, /href="#\/radio\/setup">Radio → My setup<\/a>/);
+  // one line, a label: what it listens to is My setup's, through Choose by serial
+  assert.match(useDongle, /plugged in, not in use yet\.\n\s*<\/p>/);
   assert.match(useDongle, /<LinkButton href="#\/radio\/setup" variant="ghost">Choose by serial<\/LinkButton>/);
   assert.doesNotMatch(rx, /#\/settings\/receivers|>Settings → Receivers</);
   const add = src("radio/setup/Add.tsx");

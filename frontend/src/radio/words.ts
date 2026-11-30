@@ -159,15 +159,10 @@ export function hearsNothingOf(x: unknown): { since: number | null } | null {
 }
 
 /** The chip's quiet word for a receiver that hears nothing, and the sentence its lane, its chip's
- * description and the simple list say: a likely cause, never a verdict. */
+ * description and the simple list say; the likely cause is the manual's, a click on the link away. */
 export const HEARS_NOTHING_WORD = "hears nothing";
 export const hearsNothingSentence = (id: string) =>
-  `Receiver ${rxName(id)} hears nothing here. In FM that usually means the antenna isn't connected, or doesn't suit this band.`;
-
-/** A receiver whose sweep of radio stations found nothing in the look that ended (look.ts
- * `heard_nothing`), said under its lane: `band`, the radio stations' band as the page names it. */
-export const heardNothingSentence = (id: string, band: string) =>
-  `Receiver ${rxName(id)} heard nothing on ${band} in the last look: check its antenna.`;
+  `Receiver ${rxName(id)} hears nothing here.`;
 
 /** A receiver the server sent to cover for another that can't run: the one it covers for (null
  * where the server doesn't say), and where it goes back to, in MHz, once that one is back. */
@@ -375,13 +370,16 @@ export function keptState(st: KeptStation, live: boolean, rxTrouble?: (rx: strin
   return { lamp: "off", words: "Switched off" };
 }
 
-/** The receiver Keep sends, and what it says before it is pressed. Where a receiver's window covers
- * the frequency (`cover`), "any": whichever covers it writes it, and nothing moves. Else a free
- * receiver (or, failing one, any that may move) goes there, by its own id. Null: none can. */
-export function keepWith(cover: string | null, free: string | null, movable: string | null): { device: string; cover: string | null; hint: string } | null {
-  if (cover) return { device: "any", cover, hint: `Written whenever a receiver covers it: now ${rxName(cover)}'s window does. No sound starts.` };
+/** The receiver Keep sends, and what it says before it is pressed. A receiver lent where the
+ * frequency plays (`lent`: to Hear it, or to be looked at there): its own id, so it stays there to
+ * write it. Else, where a receiver's window covers the frequency (`cover`), "any": whichever covers
+ * it writes it, and nothing moves. Else a free receiver (or, failing one, any that may move) goes
+ * there, by its own id. Null: none can. */
+export function keepWith(cover: string | null, free: string | null, movable: string | null, lent: string | null = null): { device: string; cover: string | null; hint: string } | null {
+  if (lent) return { device: lent, cover: lent, hint: `${rxName(lent)} stays here to write it, rather than going back where it was.` };
+  if (cover) return { device: "any", cover, hint: `Written while ${rxName(cover)} covers it.` };
   const rx = free ?? movable;
-  return rx ? { device: rx, cover: null, hint: `Receiver ${rxName(rx)} goes there to write it. No sound starts.` } : null;
+  return rx ? { device: rx, cover: null, hint: `${rxName(rx)} goes there to write it.` } : null;
 }
 
 /** Keep's request, asked with `ask` (one POST /radio/tune on that device): on `device`; where that
@@ -396,17 +394,9 @@ export async function keepVia<T>(ask: (device: string) => Promise<T>, device: st
   }
 }
 
-/** What Keep's refusal says, when it is one the screen words itself: "any" found no receiver
- * covering the frequency by the time it arrived (a receiver moved meanwhile). Null: the server's
- * own sentence says it. */
-export function keepRefusal(code: string | null, mhz: string): string | null {
-  if (code === "out_of_reach") return `No receiver covers ${mhz} MHz just now, so it wasn't added. Move a receiver there, then add it.`;
-  return null;
-}
-
 /** The ruler's two ends, at the top and the bottom of what the receivers reach. */
-export const topNote = (hi: number) => `${+hi.toFixed(3)} MHz: the receiver's top`;
-export const bottomNote = (lo: number) => [`${+lo.toFixed(3)} MHz: the receiver's bottom.`, "Shortwave is below what it receives."];
+export const topNote = (hi: number) => `${+hi.toFixed(3)} MHz`;
+export const bottomNote = (lo: number) => `${+lo.toFixed(3)} MHz`;
 
 /** What taking back listening to a kind of radio stopped (the answer's `stopped`), with the
  * kind as the server names it: the ear, the receivers tuned by hand to it, and its stations,
@@ -426,7 +416,7 @@ export const CONFIRM_SAY = "Tick this first if it's true for you: only you can c
 /** What Stay here does, said under it: the free receiver moves there and stays, and nothing plays.
  * A staying receiver measures the shape and, where it may, listens for a moment (the server's
  * probe) without a sound here; nothing is written until a station is added. */
-export const stayWords = (rx: string) => `Receiver ${rxName(rx)} goes there and stays. No sound starts.`;
+export const stayWords = (rx: string) => `${rxName(rx)} goes there and stays.`;
 
 /** Stay here's words, from what staying would learn (the ladder's `stay_teaches`): more (a name,
  * its sound, a voice) where a staying receiver may listen for a moment, else only its shape. */

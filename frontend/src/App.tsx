@@ -254,14 +254,19 @@ function Notice() {
 function useShortcuts(managing: boolean, setKeys: (v: boolean) => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // a key the listening bar took (Escape stops what plays first) isn't back as well
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
       if (e.key === "?") { setKeys(true); return; }
       if (e.key === "Escape") {
-        if (railShown() && !V.wide) return toggleRail(false);
-        const r = parse(location.hash);
-        if (r.kind !== "live" && r.kind !== "cols") go("#/");
+        // once every listener has had it: a later one may take it first (Now playing stops)
+        setTimeout(() => {
+          if (e.defaultPrevented) return;
+          if (railShown() && !V.wide) return toggleRail(false);
+          const r = parse(location.hash);
+          if (r.kind !== "live" && r.kind !== "cols") go("#/");
+        });
         return;
       }
       if (managing) return;
@@ -316,7 +321,8 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
     [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Move the receiver whose window has the focus, half a window"],
     [<><Kbd>PgUp</Kbd> <Kbd>PgDn</Kbd></>, "Move it band by band"],
     [<><Kbd>1</Kbd>–<Kbd>9</Kbd></>, "Go to a frequency, starting with that digit"],
-    [<><Kbd>⇧</Kbd><Kbd>↑</Kbd> <Kbd>⇧</Kbd><Kbd>↓</Kbd></>, "Move what you hear, while something plays"],
+    [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Move what you hear, while something plays; Shift for ten steps"],
+    [<><Kbd>Esc</Kbd> <Kbd>⌘</Kbd><Kbd>.</Kbd></>, "Stop what you hear"],
     [<><Kbd>+</Kbd> <Kbd>−</Kbd></>, "Zoom the scale in or out"],
     [<Kbd>0</Kbd>, "The whole scale"],
   ];

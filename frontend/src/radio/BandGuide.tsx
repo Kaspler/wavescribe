@@ -1,4 +1,5 @@
-// A band explained (guide.ts): what's on the air, what Wavescribe does with it, what it takes.
+// A band explained (guide.ts): what's on the air and what's kept, a line each; what it takes
+// (the receiver, the antennas that suit it) folded shut, opened only when asked.
 // One piece for every place a band is chosen: beside the scale with no receiver, in Selected,
 // and under a band's row on a phone.
 import { useState } from "react";
@@ -58,10 +59,11 @@ export function GuideLines({ band, policies, retention, onChanged }: { band: Ban
           {said && <span className={`rd-g-said${said.bad ? " bad" : ""}`} role="status">{said.text}</span>}
         </dd>
       </div>
-      <div>
-        <dt>What you need</dt>
-        <dd>
-          {g.reach}
+      <details className="rd-g-more">
+        <summary>What it takes</summary>
+        <div>
+          {g.more && <p>{g.more}</p>}
+          <p>{g.reach}
           {g.antennas.length > 0 && (
             <>
               {" "}Antennas that suit it:
@@ -78,9 +80,10 @@ export function GuideLines({ band, policies, retention, onChanged }: { band: Ban
               </ul>
             </>
           )}
-          {g.tip && <span className="rd-g-tip">{g.tip}</span>}
-        </dd>
-      </div>
+          </p>
+          {g.tip && <p className="rd-g-tip">{g.tip}</p>}
+        </div>
+      </details>
     </dl>
   );
 }

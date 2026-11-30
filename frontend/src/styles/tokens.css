@@ -124,6 +124,7 @@
   --header-h: 48px;
   --rack-w: 248px;
   --rail-w: 320px;
+  --ts-w: 52px; /* the margin a transcript's times are in: measured at start (reading/stampMargin.ts) */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --fast: 120ms;
   --med: 200ms;

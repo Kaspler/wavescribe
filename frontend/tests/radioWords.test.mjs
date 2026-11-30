@@ -1,8 +1,9 @@
 // What the Radio screen says: Keep's rules for each kind of radio, what is kept and for how long,
 // the counts on the band names, what a receiver is doing and where a kept station stands.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bandCounts, bottomNote, fmtMhz, fmtRange, foundWord, heardName, jobOf, keepRefusal, keepRule, keepText, keepVia, keepWith, keptFor, keptState, policiesOf, rxColours, rxName, shownLive, stoppedWords, topNote } from "../src/radio/words.ts";
+import { bandCounts, bottomNote, fmtMhz, fmtRange, foundWord, heardName, jobOf, keepRule, keepText, keepVia, keepWith, keptFor, keptState, policiesOf, rxColours, rxName, shownLive, stoppedWords, topNote } from "../src/radio/words.ts";
 
 import { K, confirmationsWith } from "./kindTable.mjs";
 
@@ -216,11 +217,17 @@ test("written now names the receiver writing it, on any receiver too", () => {
 });
 
 test("Keep sends \"any\" where a receiver covers the frequency; else a free receiver goes there, by its id", () => {
-  assert.deepEqual(keepWith("a", "b", "a"), { device: "any", cover: "a", hint: "Written whenever a receiver covers it: now A's window does. No sound starts." });
-  assert.deepEqual(keepWith(null, "b", "a"), { device: "b", cover: null, hint: "Receiver B goes there to write it. No sound starts." });
+  assert.deepEqual(keepWith("a", "b", "a"), { device: "any", cover: "a", hint: "Written while A covers it." });
+  assert.deepEqual(keepWith(null, "b", "a"), { device: "b", cover: null, hint: "B goes there to write it." });
   // no free one: one that may move goes
-  assert.deepEqual(keepWith(null, null, "c"), { device: "c", cover: null, hint: "Receiver C goes there to write it. No sound starts." });
+  assert.deepEqual(keepWith(null, null, "c"), { device: "c", cover: null, hint: "C goes there to write it." });
   assert.equal(keepWith(null, null, null), null);
+});
+
+test("Keep sends a receiver lent where it plays by its own id, so it stays there to write it; never \"any\"", () => {
+  assert.deepEqual(keepWith("a", null, null, "a"), { device: "a", cover: "a", hint: "A stays here to write it, rather than going back where it was." });
+  assert.equal(keepWith("b", "c", "c", "b").device, "b");
+  assert.equal(keepWith("a", null, null, null).device, "any");
 });
 
 test("a server that doesn't take \"any\" yet is asked again on the receiver that covers it; nothing else is retried", async () => {
@@ -243,12 +250,12 @@ test("a server that doesn't take \"any\" yet is asked again on the receiver that
   assert.deepEqual(asked.splice(0), ["b"]);
 });
 
-test("Keep's refusal for no receiver covering it is a plain sentence, never its code", () => {
-  const s = keepRefusal("out_of_reach", "97.5");
-  assert.equal(s, "No receiver covers 97.5 MHz just now, so it wasn't added. Move a receiver there, then add it.");
-  assert.doesNotMatch(s, /out_of_reach|_/);
-  assert.equal(keepRefusal("acknowledge", "97.5"), null);
-  assert.equal(keepRefusal(null, "97.5"), null);
+test("adding never answers that no receiver covers it: Keep words no such refusal of its own", () => {
+  const words = readFileSync(new URL("../src/radio/words.ts", import.meta.url), "utf8");
+  const dialog = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
+  const bar = readFileSync(new URL("../src/components/playingBar.ts", import.meta.url), "utf8");
+  for (const s of [words, dialog, bar]) assert.doesNotMatch(s, /keepRefusal|"out_of_reach"|wasn't added/);
+  assert.match(dialog, /else setTrouble\(no\.text\);/);
 });
 
 test("each receiver reads its own colour token by its letter, with a neutral until the theme has it", () => {
@@ -267,9 +274,9 @@ test("each receiver reads its own colour token by its letter, with a neutral unt
 });
 
 test("the ruler's end notes name the frequencies at its ends", () => {
-  assert.equal(topNote(1766), "1766 MHz: the receiver's top");
-  assert.deepEqual(bottomNote(24), ["24 MHz: the receiver's bottom.", "Shortwave is below what it receives."]);
-  assert.equal(topNote(1000.0004), "1000 MHz: the receiver's top");
+  assert.equal(topNote(1766), "1766 MHz");
+  assert.equal(bottomNote(24), "24 MHz");
+  assert.equal(topNote(1000.0004), "1000 MHz");
 });
 
 test("a frequency in no band the page knows is said to be in no known band, in the same words everywhere", async () => {

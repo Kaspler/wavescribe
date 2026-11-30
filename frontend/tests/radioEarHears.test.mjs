@@ -82,10 +82,10 @@ test("the station nearest is offered only while only noise, only where the table
 test("Selected: beside 'You hear it', nothing for clear, a weak signal, or only noise with the station nearest", () => {
   const view = (over) => hearView(playing(ear(over)), 98.0, "98.0", { classOf, fmt, rules: R });
   const clear = view({ hears: "clear" });
-  assert.deepEqual([clear.words, clear.hears, clear.nearest, clear.kept], ["You hear it, in A's window.", null, null, "Not kept until you keep it."]);
+  assert.deepEqual([clear.words, clear.hears, clear.nearest, clear.kept], ["You hear it on A", null, null, "· not kept"]);
   assert.equal(view({ hears: "weak" }).hears, "Weak signal.");
   const noise = view({ hears: "noise", nearest_mark: NEAR });
-  assert.deepEqual([noise.state, noise.words, noise.hears, noise.nearest], ["playing", "You hear it, in A's window.", NOISE_WORDS, { mhz: 98.3, name: "Example FM", words: "Nearest station: Example FM" }]);
+  assert.deepEqual([noise.state, noise.words, noise.hears, noise.nearest], ["playing", "You hear it on A", NOISE_WORDS, { mhz: 98.3, name: "Example FM", words: "Nearest station: Example FM" }]);
   // only noise and nothing near (or nothing that may be offered): the words alone
   assert.equal(view({ hears: "noise", nearest_mark: null }).nearest, null);
   assert.equal(view({ hears: "noise", nearest_mark: { freq_hz: 446_006_250, name: "Channel 1" } }).nearest, null);

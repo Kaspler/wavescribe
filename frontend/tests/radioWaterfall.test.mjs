@@ -1,10 +1,11 @@
 // A lane's waterfall on the Radio screen: rows built from the receiver's waterfall lines (or its
-// spectrum), kept for ten minutes, and drawn with time running left from the ruler.
+// spectrum, or a swept stretch), painted into a lane's ring and drawn from it. What is kept, and
+// where each row is drawn, is radioHistory.test.mjs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { timeMap } from "../src/radio/scale.ts";
-import { MAX_ROWS, RANGE_DB, RING_CHUNK, Rows, blitPlan, bytesOf, drawPlan, fallOf, levelAt, makeLut, noiseFloor, paintColumn, paintRing, parseColour, rowFromLine, rowFromSpectrum, traceOf } from "../src/radio/waterfall.ts";
+import { History } from "../src/radio/history.ts";
+import { MAX_ROWS, RANGE_DB, RING_CHUNK, bytesOf, drawPlan, fallOf, levelAt, makeLut, noiseFloor, paintColumn, paintRing, parseColour, rowFromLine, rowFromSpectrum, rowFromSweep, traceOf } from "../src/radio/waterfall.ts";
 
 /** A made-up spectrum: 512 bins at -40 dB around 92 MHz, 2.4 MHz wide, with a carrier at bin `peak`. */
 function spectrum({ t = 1000, centre = 92e6, peak = 300, db = 20 } = {}) {
@@ -12,8 +13,6 @@ function spectrum({ t = 1000, centre = 92e6, peak = 300, db = 20 } = {}) {
   if (peak != null) v[peak] = -40 + db;
   return { t, center_hz: centre, sample_rate: 2.4e6, db: v };
 }
-
-const row = (t, centre = 92) => ({ t, centre, lo: centre - 1.2, hi: centre + 1.2, level: new Uint8Array(4) });
 
 test("the noise floor is the level a fifth of the bins stay under", () => {
   assert.equal(noiseFloor([-40, -40, -40, -40, -10]), -40);
@@ -50,40 +49,6 @@ test("a level is read between the two nearest bins, and nowhere outside the row"
   assert.equal(levelAt(r, 90.9), null);
   assert.equal(levelAt(r, 93.1), null);
   assert.equal(levelAt({ ...r, level: new Uint8Array(0) }, 92), null);
-});
-
-test("rows are kept in order; an old or repeated row is dropped", () => {
-  const rows = new Rows();
-  assert.equal(rows.push(row(10)), "added");
-  assert.equal(rows.push(row(11)), "added");
-  assert.equal(rows.push(row(11)), "same");
-  assert.equal(rows.push(row(9)), "same");
-  assert.deepEqual(rows.rows.map((r) => r.k), [0, 1]);
-  assert.equal(rows.latest.t, 11);
-});
-
-test("a row from another centre starts the waterfall afresh: the receiver moved", () => {
-  const rows = new Rows();
-  rows.push(row(10));
-  rows.push(row(11));
-  assert.equal(rows.push(row(12, 93)), "moved");
-  assert.equal(rows.rows.length, 1);
-  assert.equal(rows.latest.centre, 93);
-  // numbers keep counting, so a drawing of the old rows is never mistaken for the new
-  assert.equal(rows.latest.k, 2);
-});
-
-test("a row from after a move lets go of rows kept from before it, even back at the same centre", () => {
-  const rows = new Rows();
-  rows.push(row(10));
-  rows.push(row(11));
-  // moved away and back between two answers: the server says when it came to this place
-  assert.equal(rows.push({ ...row(14), since: 13 }), "moved");
-  assert.deepEqual(rows.rows.map((r) => r.t), [14]);
-  // rows after that, from the same place, are added as usual
-  assert.equal(rows.push({ ...row(15), since: 13 }), "added");
-  assert.equal(rows.push({ ...row(16), since: null }), "added");
-  assert.equal(rows.rows.length, 3);
 });
 
 // -- the server's waterfall: GET /api/manage/radio/receivers/<id>/waterfall ---------------------
@@ -164,17 +129,19 @@ test("an answer says what a look does with the receiver; while it names, its row
   assert.equal(fallOf(answer()).rows[0].naming, undefined);
   // anything else is nothing
   assert.equal(fallOf(answer({ looking: "roaming" })).looking, null);
-  // a naming row after the receiver's own starts afresh, and the receiver's own after naming too
-  const rows = new Rows();
-  for (const r of fallOf(answer()).rows) rows.push(r);
+  // a naming row after the receiver's own, and the receiver's own after naming, are kept beside
+  // them, each where it was heard, never carrying on from the other
+  const kept = new History();
+  for (const r of fallOf(answer()).rows) kept.push(r);
   const n = fallOf(answer({ looking: "naming", rows: [[2001, line()]] })).rows[0];
-  assert.equal(rows.push(n), "moved", "the same centre, but a look's");
-  assert.equal(rows.push(fallOf(answer({ rows: [[2002, line()]] })).rows[0]), "moved");
+  assert.equal(kept.push(n).cont, false, "the same centre, but a look's");
+  assert.equal(kept.push(fallOf(answer({ rows: [[2002, line()]] })).rows[0]).cont, false);
   // each group of stations named together is a new place (moved_at)
   const a = fallOf(answer({ looking: "naming", moved_at: 2010, rows: [[2011, line()]] })).rows[0];
   const b = fallOf(answer({ looking: "naming", moved_at: 2012, rows: [[2013, line()]] })).rows[0];
-  rows.push(a);
-  assert.equal(rows.push(b), "moved");
+  kept.push(a);
+  assert.equal(kept.push(b).cont, false);
+  assert.equal(kept.rows.length, 7, "nothing is let go");
 });
 
 test("a line that isn't the answer's bins of base64, has no time, or isn't newer than the one before is left out", () => {
@@ -195,127 +162,33 @@ test("an answer without its window, its step or its rows gives no rows; one with
   assert.equal(fallOf(answer({ bins: undefined, rows: [[1, line(256)]] })).rows[0].level.length, 256);
 });
 
-test("rows older than ten minutes, or more than the most kept, are let go", () => {
-  const rows = new Rows(600);
-  rows.push(row(0));
-  rows.push(row(300));
-  rows.push(row(601));
-  assert.deepEqual(rows.rows.map((r) => r.t), [300, 601]);
-  const many = new Rows(1e9);
-  for (let t = 1; t <= MAX_ROWS + 10; t++) many.push(row(t));
-  assert.equal(many.rows.length, MAX_ROWS);
-  assert.equal(many.rows[0].t, 11);
-  rows.clear();
-  assert.equal(rows.latest, null);
-});
-
-test("the newest row is drawn at the right edge, each recent row as wide as its time", () => {
-  const tm = timeMap(480), rows = [];
-  for (let k = 0; k < 10; k++) rows.push({ t: 100 + k * 0.5, k });
-  const ops = blitPlan(rows, tm);
-  assert.equal(ops.length, 10);
-  // the newest first, ending at the edge, 0.5 s × 8 px wide
-  assert.equal(ops[0].k0, 9);
-  assert.equal(ops[0].x + ops[0].w, 480);
-  assert.equal(ops[0].w, 4);
-  // side by side, leftwards
-  for (let i = 1; i < ops.length; i++) assert.ok(Math.abs(ops[i].x + ops[i].w - ops[i - 1].x) < 1e-9);
-});
-
-test("a long gap between rows stays empty", () => {
-  const tm = timeMap(480);
-  const ops = blitPlan([{ t: 100, k: 0 }, { t: 110, k: 1 }], tm, 2);
-  assert.equal(ops[0].w, 16);
-  assert.ok(ops[1].x + ops[1].w < ops[0].x - 60);
-});
-
-test("older rows are squeezed into stretches, each drawn once, covering every row once", () => {
-  const tm = timeMap(480), rows = [];
-  for (let k = 0; k <= 1190; k++) rows.push({ t: k * 0.5, k });
-  const ops = blitPlan(rows, tm);
-  // a recent row ends right of where the squeezed part begins (the oldest of them starts left of
-  // it, where the newest squeezed row ends); a stretch ends at or left of it
-  const recent = ops.filter((o) => o.n === 1 && o.x + o.w > tm.old), older = ops.filter((o) => o.x + o.w <= tm.old);
-  assert.ok(recent.length >= 55 && recent.length <= 61, `${recent.length}`);
-  assert.ok(older.length <= 16);
-  // no row is drawn twice, none is left out
-  const seen = new Set();
-  for (const o of ops) for (let k = o.k0; k < o.k0 + o.n; k++) {
-    assert.ok(!seen.has(k), `row ${k} twice`);
-    seen.add(k);
-  }
-  assert.ok(seen.size >= rows.length - 2, `${seen.size} of ${rows.length}`);
-  // nothing reaches past either edge
-  for (const o of ops) assert.ok(o.x >= -1e-9 && o.x + o.w <= 480 + 1e-9);
-});
-
-test("nothing to draw, nothing drawn", () => {
-  assert.deepEqual(blitPlan([], timeMap(480)), []);
-  assert.deepEqual(blitPlan([{ t: 1, k: 0 }], timeMap(0)), []);
-});
-
-/** Rows as the server sends them: eight a second, each a little early or late (a fixed
- * pseudo-random jitter), arriving four at a time; kept as a lane keeps them (Rows). */
-function served(seconds, rate = 8) {
-  const kept = new Rows(600), batches = [];
-  let seed = 7;
-  const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.02;
-  for (let n = 0; n < seconds * rate; n++) {
-    kept.push(row(1000 + n / rate + jitter()));
-    if (n % 4 === 3) batches.push(kept.rows.slice());
-  }
-  return batches;
-}
-
-// The black, evenly spaced, flickering lines once seen on a monitor at scale 1: the background
-// showing through between a squeezed stretch and the next, because each stretch began no earlier
-// than its own fixed edge. Every draw now begins exactly where the older one beside it ends, on a
-// whole device pixel, so not one column is left unpainted, at any scale, at any moment.
-test("neighbouring draws always meet on a whole device pixel, at scale 1, 1.25, 1.5 and 2", () => {
-  const batches = served(700).slice(-24); // the last twelve seconds, a batch at a time
-  for (const scale of [1, 1.25, 1.5, 2]) for (const w of [480, 700, 700.5, 913]) {
-    const tm = timeMap(w), edge = Math.round(w * scale);
-    for (const rows of batches) {
-      const ops = blitPlan(rows, tm, 2, scale), at = `scale ${scale}, ${w} px`;
-      assert.ok(ops.length > 16, at);
-      assert.equal(ops[0].x + ops[0].w, edge, `${at}: the newest row ends at the right edge`);
-      for (const o of ops) assert.ok(Number.isInteger(o.x) && Number.isInteger(o.w) && o.w > 0, `${at}: ${JSON.stringify(o)}`);
-      for (let q = 1; q < ops.length; q++) {
-        const gap = ops[q - 1].x - (ops[q].x + ops[q].w);
-        assert.equal(gap, 0, `${at}: ${gap} px between draws ${q - 1} and ${q} (${JSON.stringify(ops[q])}, ${JSON.stringify(ops[q - 1])})`);
-      }
-      // ten minutes kept at eight rows a second: drawn out to the left edge, "10 min"
-      assert.equal(ops[ops.length - 1].x, 0, `${at}: the oldest row reaches the left edge`);
-    }
-  }
-});
-
-test("ten minutes of the server's rows are kept, so the oldest part of the lane is drawn", () => {
-  const rows = served(700).at(-1);
-  const age = rows.at(-1).t - rows[0].t;
-  assert.ok(age > 599.8 && age <= 600, `${age} s kept`);
-  assert.ok(rows.length <= MAX_ROWS && MAX_ROWS >= 600 * 8, `${rows.length} rows, ${MAX_ROWS} most`);
-});
-
-test("a plan is in device pixels: at scale 2 every edge is twice as far", () => {
-  const tm = timeMap(480), rows = [];
-  for (let k = 0; k < 10; k++) rows.push({ t: 100 + k * 0.5, k });
-  const one = blitPlan(rows, tm, 2, 1), two = blitPlan(rows, tm, 2, 2);
-  assert.deepEqual(two.map((o) => [o.x, o.w]), one.map((o) => [o.x * 2, o.w * 2]));
-  assert.deepEqual(blitPlan(rows, tm, 2, 0), []);
-});
-
 test("a draw that runs past the ring's end is split there, at a whole pixel, and only stretches are smoothed", () => {
   const calls = [], g = {
     imageSmoothingEnabled: true,
-    drawImage(_src, sx, _sy, sw, _sh, dx, _dy, dw) { calls.push({ sx, sw, dx, dw, smooth: this.imageSmoothingEnabled }); },
+    drawImage(_src, sx, sy, sw, sh, dx, dy, dw, dh) { calls.push({ sx, sy, sw, sh, dx, dy, dw, dh, smooth: this.imageSmoothingEnabled }); },
   };
-  drawPlan(g, {}, [{ k0: MAX_ROWS - 3, n: 10, x: 5, w: 33 }, { k0: MAX_ROWS + 7, n: 1, x: 38, w: 2 }], 100);
+  drawPlan(g, {}, [{ k0: MAX_ROWS - 3, n: 10, x: 5, w: 33, y: 0, h: 80 }, { k0: MAX_ROWS + 7, n: 1, x: 38, w: 2, y: 12.5, h: 20 }], 100);
   assert.deepEqual(calls, [
-    { sx: MAX_ROWS - 3, sw: 3, dx: 5, dw: 10, smooth: true },
-    { sx: 0, sw: 7, dx: 15, dw: 23, smooth: true },
-    { sx: 7, sw: 1, dx: 38, dw: 2, smooth: false },
+    { sx: MAX_ROWS - 3, sy: 0, sw: 3, sh: 100, dx: 5, dy: 0, dw: 10, dh: 80, smooth: true },
+    { sx: 0, sy: 0, sw: 7, sh: 100, dx: 15, dy: 0, dw: 23, dh: 80, smooth: true },
+    // the whole column, its row's own frequencies, drawn where they lie in the lane
+    { sx: 7, sy: 0, sw: 1, sh: 100, dx: 38, dy: 12.5, dw: 2, dh: 20, smooth: false },
   ]);
+});
+
+test("a swept stretch becomes a row across it, each level counted from its own noise floor", () => {
+  // 101 values from 88 to 108 MHz, one each 0.2 MHz: the first and last at the edges
+  const db = new Array(101).fill(-60);
+  db[50] = -30;
+  const r = rowFromSweep({ start_mhz: 88, stop_mhz: 108, db }, 500);
+  assert.equal(r.t, 500);
+  assert.equal(r.centre, 98);
+  assert.deepEqual([r.lo.toFixed(6), r.hi.toFixed(6)], ["87.900000", "108.100000"]);
+  assert.equal(r.level.length, 101);
+  assert.equal(r.level[0], Math.round((3 / RANGE_DB) * 255));
+  assert.equal(r.level[50], Math.round((33 / RANGE_DB) * 255));
+  // the value at 98 MHz is read there
+  assert.equal(Math.round(levelAt(r, 98)), r.level[50]);
 });
 
 test("the ring is painted a chunk of columns at a time: each row in its column, the background elsewhere", () => {

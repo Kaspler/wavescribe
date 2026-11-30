@@ -14,7 +14,7 @@ import { isoTime, whenLabel } from "../lib/time";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { type Band, bandLabel, placeWords } from "../manage/bands";
 import { type Catch, type Note, RANGES, type Spot } from "../manage/catches";
-import { CAUGHT_FILTER, caughtBands, caughtLead, caughtSettings, type CaughtFilter, caughtSpots, emptyWords, hiddenBy, noWords, soundOf, timesWords, wordsOf } from "./caught";
+import { CAUGHT_FILTER, CAUGHT_LINE, caughtBands, caughtLead, caughtSettings, caughtWhy, type CaughtFilter, caughtSpots, emptyWords, hiddenBy, noWords, soundOf, timesWords, wordsOf } from "./caught";
 import { caughtList, radioNotes, saveNote } from "./data";
 import { catchLine } from "./links";
 import { caughtCtx, ctxOn } from "./CtxMenu";
@@ -137,9 +137,18 @@ export function CaughtList({ c, bands, onKeep, isKept, onGo, watching = null, on
   }, [pick?.reveal]);
   return (
     <div className={`rd-cg${phone ? " rd-cg-phone" : ""}`} ref={root}>
-      <p className="rd-hint rd-cg-lead">{caughtLead((c) => kindName(S.kindNames, c), S.kindRules)}
-        {caughtSettings((c) => kindName(S.kindNames, c), S.kindRules).map((said) => <Fragment key={said}> <SettingSays says={said} /></Fragment>)}
-        {pick && !phone && " Choose one by its time to see it on the map, or a dot on the map to see it here."}</p>
+      {phone ? (
+        // one line on a phone; which kinds aren't listed, and why, behind its "?"
+        <details className="rd-hint rd-cg-lead rd-cg-why">
+          <summary title="Which kinds aren't listed, and why">{CAUGHT_LINE} <span className="rd-cg-why-q" aria-hidden="true">?</span><span className="sr-only">Which kinds aren't listed, and why</span></summary>
+          {caughtWhy((c) => kindName(S.kindNames, c), S.kindRules)}
+          {caughtSettings((c) => kindName(S.kindNames, c), S.kindRules).map((said) => <Fragment key={said}> <SettingSays says={said} /></Fragment>)}
+        </details>
+      ) : (
+        <p className="rd-hint rd-cg-lead">{caughtLead((c) => kindName(S.kindNames, c), S.kindRules)}
+          {caughtSettings((c) => kindName(S.kindNames, c), S.kindRules).map((said) => <Fragment key={said}> <SettingSays says={said} /></Fragment>)}
+          {pick && " Choose one by its time to see it on the map, or a dot on the map to see it here."}</p>
+      )}
       <div className="rd-cg-filters">
         {!pick?.rangeAbove && (
           <Segmented label="How far back" value={String(c.hours)} onChange={(x) => c.setHours(+x)}

@@ -58,8 +58,9 @@ test("an antenna whose length isn't said: its line once, under Your antennas, op
   const B = { ...A, id: "b" };
   const l = antennaLine([A, B], [unsaid], KINDS, null, lightOf([A, B], null));
   assert.equal(l.tail, "", "the banner names the antenna, and asks nothing of its length");
+  assert.equal(l.note, null, "nor on its hover");
   const said = antennaLine([A], [{ ...unsaid, size_cm: 60, size_known: true }], KINDS, null, lightOf([{ ...A, texts: { tuned: "Tuned for about 125 MHz.", place: null } }], null));
-  assert.equal(said.tail, "Tuned for about 125 MHz.", "with its length said, the line stays");
+  assert.equal(said.note, "Tuned for about 125 MHz.", "with its length said, its hover says what it is tuned for");
   const y = src("radio/setup/Yours.tsx");
   assert.match(y, /\{lengthUnsaid\(a\) && a\.texts\?\.tuned && \(\s*<button type="button" className="rd-link su-ant-len"[^>]*onClick=\{\(\) => \{ setOpen\(false\); setAt\(a\.id\); \}\}>\{a\.texts\.tuned\}<\/button>/);
   assert.match(y, /<AntennaPicker setup=\{setup\} at=\{at\}/);
@@ -92,10 +93,11 @@ test("a chosen receiver's panel offers its menu's items, from the one list", () 
 
 test("a free lane, the scale's foot and the time axis in plain words", () => {
   const lane = src("radio/Lane.tsx");
-  assert.match(lane, /\{viewing \? " · what it shows isn't kept" : ""\}/);
+  // the caption is a state; only its spoken label says nothing of it is kept
+  assert.doesNotMatch(lane, /\{viewing \? " · what it shows isn't kept" : ""\}/);
   assert.match(lane, /\$\{viewing \? ", what it shows isn't kept" : ""\}/);
   assert.doesNotMatch(lane, /shown while you look/);
-  assert.deepEqual(bottomNote(24), ["24 MHz: the receiver's bottom.", "Shortwave is below what it receives."]);
+  assert.equal(bottomNote(24), "24 MHz");
   assert.match(src("radio/Map.tsx"), /<div className="rd-tb-time" role="group" aria-label="Time: newest on the right" title="Time: newest on the right">/);
 });
 

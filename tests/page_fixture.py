@@ -16,6 +16,12 @@ its tuner the first time it is opened.
 Receiver A also hears a station that goes off the air a minute after the fixture starts
 (``LEAVING``): its mark on the Radio page turns into a ghost about three looks (45 s) later.
 
+``--one`` serves the one-receiver scene instead: one dongle and one antenna, receiver A saved on
+the made-up two-metre band (``ONE_CENTRE_MHZ``) with its one station there (``ONE_STARTED``),
+which talks now and then, and the same made-up FM band to drag it to. What a person with one
+dongle meets: wherever A is lent (to listen, or looked at elsewhere), no other receiver covers
+for it.
+
 A dongle can be made to drop out while it runs: write ``missing`` (unplugged), ``busy`` (another
 program has it) or ``stall`` (open, sending nothing) into ``plug/<serial>`` in the fixture's
 directory, and an empty file to plug it back (``--plug c=missing`` does it from the start).
@@ -91,6 +97,44 @@ fm_mhz = [92.9]
 transcribe = false
 """
 
+# The one-receiver scene (``--one``): A alone, saved on two metres with a station of its own.
+ONE_CENTRE_MHZ = 145.0
+ONE_STATION_MHZ = 145.4375
+ONE_STARTED = ("relay",)
+ONE_STATIONS = f"""\
+[defaults]
+language = "es"
+translate_to = ["en"]
+
+[[device]]
+id = "a"
+serial = "{SERIALS[0]}"
+center_mhz = {ONE_CENTRE_MHZ}
+gain_db = 20
+
+[[station]]
+id = "relay"
+name = "Hilltop Relay"
+device = "a"
+mhz = [{ONE_STATION_MHZ}]
+mode = "nfm"
+transcribe = false
+"""
+ONE_PAGE = """\
+[[antenna]]
+id = "window-whip"
+name = "Window whip"
+kind = "whip"
+place = "window"
+chargers_near = false
+
+[radio.receiver.a]
+antenna = "window-whip"
+"""
+# Its station talks now and then, as a two-metre channel does.
+ONE_TRANSMITTER = {"kind": "nfm", "mhz": ONE_STATION_MHZ, "period_s": 25, "on_s": 6,
+                   "level": 0.05}  # fmt: skip
+
 # The page's settings to start from: one antenna that A and B share, none on C.
 PAGE = """\
 [[antenna]]
@@ -142,26 +186,31 @@ class Fixture:
 
 
 def prepare(directory: Path, *, pace: bool = True, plug: dict[str, str] | None = None,
-            alerts: bool = False, terms: bool = True) -> dict[str, str]:  # fmt: skip
+            alerts: bool = False, terms: bool = True,
+            one: bool = False) -> dict[str, str]:  # fmt: skip
     """Writes the stations file, the world and the stand-ins into ``directory``, and the
     example alert rules when ``alerts``; returns the environment to run serve in. ``plug``
     gives what a receiver's dongle does from the start (receiver id -> ``missing``, ``busy`` or
     ``stall``). ``terms``: the terms of use accepted at the start (``WAVESCRIBE_ACCEPT_TERMS``),
-    so the page opens past them; False leaves them for the page to show."""
+    so the page opens past them; False leaves them for the page to show. ``one``: the
+    one-receiver scene (one dongle on USB, receiver A saved on two metres)."""
+    serials, tuners = (SERIALS[:1], TUNERS[:1]) if one else (SERIALS, TUNERS)
     directory.mkdir(parents=True, exist_ok=True)
     plugs = directory / "plug"
     plugs.mkdir(exist_ok=True)
     for rid, what in (plug or {}).items():
         (plugs / SERIALS["abc".index(rid)]).write_text(what)
-    (directory / "stations.toml").write_text(STATIONS)
+    (directory / "stations.toml").write_text(ONE_STATIONS if one else STATIONS)
     if not (directory / "ui.toml").exists():  # a directory kept from before keeps its changes
-        (directory / "ui.toml").write_text(PAGE)
+        (directory / "ui.toml").write_text(ONE_PAGE if one else PAGE)
     if alerts and not (directory / "alerts.toml").exists():
         (directory / "alerts.toml").write_text(
             (ROOT / "config" / "alerts.example.toml").read_text()
         )
     leaving = {**LEAVING, "until_s": round(time.time()) + LEAVES_AFTER_S}
-    world = WORLD | {"pace": pace, "transmitters": [*WORLD["transmitters"], leaving]}  # type: ignore[misc]
+    extra = [ONE_TRANSMITTER] if one else []
+    sky = [*WORLD["transmitters"], leaving, *extra]  # type: ignore[misc]
+    world = WORLD | {"pace": pace, "transmitters": sky}
     (directory / "world.json").write_text(json.dumps(world, indent=1))
     bin_dir = directory / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -185,8 +234,8 @@ def prepare(directory: Path, *, pace: bool = True, plug: dict[str, str] | None =
     env |= {
         "PATH": os.pathsep.join([str(bin_dir), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
         "FAKE_RTL_WORLD": str(directory / "world.json"),
-        "FAKE_RTL_SERIALS": ",".join(SERIALS),
-        "FAKE_RTL_TUNERS": ",".join(TUNERS),
+        "FAKE_RTL_SERIALS": ",".join(serials),
+        "FAKE_RTL_TUNERS": ",".join(tuners),
         "FAKE_RTL_PLUG": str(plugs),  # what each dongle does now: plugged, missing, busy, stall
         "FAKE_MAC_LOG": str(directory / "actions.log"),
         # A Hugging Face cache of its own: what the page downloads or removes never touches
@@ -211,12 +260,16 @@ def running(
     plug: dict[str, str] | None = None,
     alerts: bool = False,
     terms: bool = True,
+    one: bool = False,
 ) -> Iterator[Fixture]:
-    """``wavescribe serve`` on ``port`` with the made-up receivers, until the block ends."""
+    """``wavescribe serve`` on ``port`` with the made-up receivers, until the block ends;
+    ``one``: the one-receiver scene, its station started unless ``start`` says otherwise."""
+    if one and start == STARTED:
+        start = ONE_STARTED
     with tempfile.TemporaryDirectory(prefix="wavescribe-page-") as tmp:
         # absolute, so the stand-ins on serve's PATH are found whatever directory it runs in
         where = (directory or Path(tmp)).resolve()
-        env = prepare(where, pace=pace, plug=plug, alerts=alerts, terms=terms)
+        env = prepare(where, pace=pace, plug=plug, alerts=alerts, terms=terms, one=one)
         log = (where / "serve.log").open("wb")
         process = subprocess.Popen(
             [sys.executable, "-m", "wavescribe", "serve", "--config", "stations.toml",
@@ -265,6 +318,9 @@ def main() -> int:
                         "(again for another)")  # fmt: skip
     p.add_argument("--alerts", action="store_true",
                    help="the example alert rules, so Settings → Alerts has them")  # fmt: skip
+    p.add_argument("--one", action="store_true",
+                   help="one receiver, saved on two metres with a station there, and one "
+                        "antenna")  # fmt: skip
     p.add_argument(
         "--terms-unaccepted",
         action="store_true",
@@ -272,11 +328,13 @@ def main() -> int:
     )
     args = p.parse_args()
     plug = dict(x.split("=", 1) for x in args.plug)
-    if any(k not in "abc" or len(k) != 1 or v not in ("missing", "busy", "stall", "")
+    ids = "a" if args.one else "abc"
+    if any(k not in ids or len(k) != 1 or v not in ("missing", "busy", "stall", "")
            for k, v in plug.items()):  # fmt: skip
-        p.error("--plug takes a, b or c, then missing, busy or stall: e.g. --plug c=missing")
+        p.error(f"--plug takes {' or '.join(ids)}, then missing, busy or stall: e.g. "
+                f"--plug {ids[-1]}=missing")  # fmt: skip
     with running(args.port, args.dir, pace=not args.no_pace, plug=plug, alerts=args.alerts,
-                 terms=not args.terms_unaccepted) as f:  # fmt: skip
+                 terms=not args.terms_unaccepted, one=args.one) as f:  # fmt: skip
         print(f"{f.url}  (files in {f.directory}; Ctrl-C stops it)", flush=True)
         with suppress(KeyboardInterrupt):
             f.process.wait()

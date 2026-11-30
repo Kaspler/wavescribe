@@ -676,13 +676,33 @@ def _update_receiver(app: App, m, q, b) -> Any:
 @route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/move")
 def _move_receiver(app: App, m, q, b) -> Any:
     """``center_mhz``: where it goes; ``force: true`` moves it although that stops stations
-    pinned to it (code ``pinned``). The answer says what stopped and started, and ``undo``."""
+    pinned to it (code ``pinned``). The answer says what stopped and started, and ``undo``.
+    ``look: true`` lends it there to be looked at instead (``Ear.look_there``: ``take``,
+    ``stop_look``; the answer is its ``loan``), its saved centre untouched."""
     _opens_a_receiver()
     b = _body(b)
-    force = b.get("force", False)
-    if not isinstance(force, bool):
-        raise ChangeError("force must be true or false")
-    return admin.move_receiver(app, m["id"], b.get("center_mhz"), force=force)
+    flags = {k: b.get(k, False) for k in ("force", "look", "take", "stop_look")}
+    for k, v in flags.items():
+        if not isinstance(v, bool):
+            raise ChangeError(f"{k} must be true or false")
+    if flags["look"]:
+        return app.ear.look_there(m["id"], b.get("center_mhz"), take=flags["take"],
+                                  stop_look=flags["stop_look"])  # fmt: skip
+    return admin.move_receiver(app, m["id"], b.get("center_mhz"), force=flags["force"])
+
+
+@route("DELETE", "/receivers/(?P<id>[a-z0-9_-]+)/loan")
+def _send_back(app: App, m, q, b) -> Any:
+    """Send it back: a receiver lent to be looked at (or to Hear it, which stops) goes back
+    where it is saved, and what it paused starts again. Code ``no_loan``."""
+    return app.ear.send_back(m["id"])
+
+
+@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/loan/keep")
+def _keep_loan(app: App, m, q, b) -> Any:
+    """Keep it here: the lent receiver stays where it went, as a move (``moved``, ``stopped``,
+    ``words``). Code ``no_loan``."""
+    return app.ear.keep_loan(m["id"])
 
 
 @route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/set-aside")
@@ -935,7 +955,8 @@ def _radio_look_status(app: App, m, q, b) -> Any:
 
 @route("POST", "/radio/look")
 def _radio_look(app: App, m, q, b) -> Any:
-    """Look around with every free receiver: ``{groups?, rds?}`` (radio/look.py)."""
+    """Look around with every free receiver, or only ``receivers``: ``{groups?, rds?, walk?,
+    receivers?, places?}`` (radio/look.py, radio/walk.py); ``places`` checks those again."""
     _opens_a_receiver()
     return {"look": app.radio.start_look(_body(b))}
 
@@ -994,8 +1015,26 @@ def _ear(app: App, m, q, b) -> Any:
 
 @route("POST", "/ear")
 def _ear_play(app: App, m, q, b) -> Any:
-    """Hear a frequency on the running receiver that holds it, replacing what plays."""
+    """Hear a frequency, replacing what plays: on a receiver that holds it, else on one
+    borrowed for it (``take``, ``stop_look``; radio/ear.py)."""
     return {"ear": app.ear.play(_body(b))}
+
+
+@route("POST", "/ear/keep")
+def _ear_keep(app: App, m, q, b) -> Any:
+    """The receiver lent to the ear stays where it went, as a move of the person's."""
+    return app.ear.keep()
+
+
+@route("GET", "/ear/take")
+def _ear_take(app: App, m, q, b) -> Any:
+    return {"take": app.ear.take()}
+
+
+@route("POST", "/ear/take")
+def _ear_take_set(app: App, m, q, b) -> Any:
+    """``{take}``: "ask" before a receiver is taken from what it runs, or "always"."""
+    return app.ear.set_take(_body(b).get("take"), "page")
 
 
 @route("DELETE", "/ear")
@@ -1104,6 +1143,87 @@ def _radio_note(app: App, m, q, b) -> Any:
         raise ChangeError(str(e)) from None
     hz = on_raster(int(m["freq"]), app.radio.region()[0])
     return app.radio.catalog.note(hz, name=b.get("name"), note=b.get("note"), tags=tags)
+
+
+@route("GET", "/radio/found")
+def _found(app: App, m, q, b) -> Any:
+    """Everything found and every place saved by hand, newest first (radio/found.py), of one
+    ``band`` if given, ``limit`` rows (at most 1000) from ``offset``."""
+    from wavescribe.radio import found
+
+    return found.page(found.of_app(app), **_found_page(q))
+
+
+def _found_page(q: dict[str, Any]) -> dict[str, Any]:
+    from wavescribe.radio.found import LIMIT
+
+    try:
+        limit = int(q.get("limit") or LIMIT)
+        offset = int(q.get("offset") or 0)
+    except ValueError:
+        raise ChangeError("limit and offset are whole numbers") from None
+    return {"band": q.get("band") or None, "limit": limit, "offset": offset}
+
+
+@route("POST", "/radio/found")
+def _found_save(app: App, m, q, b) -> Any:
+    """Save a place by hand to look at later (``mhz``, with a ``name`` and a ``note`` if
+    given): it is listed in Found, marked as yours. Saved is not listened to."""
+    from wavescribe.dsp import check_tunable
+    from wavescribe.radio import found
+    from wavescribe.radio.watch import on_raster
+
+    b = _body(b)
+    for key in ("name", "note"):
+        if b.get(key) is not None and not isinstance(b[key], str):
+            raise ChangeError(f"'{key}' is text")
+    try:
+        hz = round(float(b["mhz"]) * 1e6)
+    except (KeyError, TypeError, ValueError):
+        raise ChangeError("Say where, in MHz: for example 145.5.") from None
+    try:
+        check_tunable(hz)  # in the words `radio note` uses
+    except ValueError as e:
+        raise ChangeError(str(e)) from None
+    hz = on_raster(hz, app.radio.region()[0])
+    app.radio.catalog.note(hz, name=b.get("name"), note=b.get("note"), saved=True)
+    return {"saved": found.public(found.saved_at(found.of_app(app), hz))}
+
+
+@route("DELETE", "/radio/found/(?P<id>[0-9]{1,12})")
+def _found_forget(app: App, m, q, b) -> Any:
+    """Forget one place of Found by its ``id`` (its frequency in Hz): its mark until it is on
+    the air again, what the scans found there, and that it was saved by hand."""
+    from wavescribe.radio import found
+
+    try:
+        row = found.find(found.of_app(app), int(m["id"]))
+    except KeyError:
+        raise NotFound(f"Nothing was found or saved at {int(m['id']) / 1e6:g} MHz.") from None
+    return found.forget(app, row)
+
+
+@route("POST", "/radio/found/check")
+def _found_check(app: App, m, q, b) -> Any:
+    """Look again at the places of Found given by ``ids``, and only them, with ``receivers``
+    if given (``RadioService.check_places``)."""
+    from wavescribe.radio import found
+
+    b = _body(b)
+    ids, receivers = b.get("ids"), b.get("receivers")
+    if not (isinstance(ids, list) and ids and all(isinstance(i, int) for i in ids)):
+        raise ChangeError("'ids' is a list of places from Found (their ids)")
+    listed = isinstance(receivers, list) and all(isinstance(r, str) for r in receivers)
+    if receivers is not None and not listed:
+        raise ChangeError("'receivers' is a list of receiver ids")
+    rows = found.of_app(app)
+    chosen = []
+    for i in ids:
+        try:
+            chosen.append(found.find(rows, i))
+        except KeyError:
+            raise NotFound(f"Nothing was found or saved at {i / 1e6:g} MHz.") from None
+    return found.check(app, chosen, receivers)
 
 
 @route("DELETE", "/radio/heard(?:/(?P<freq>[0-9]+))?")

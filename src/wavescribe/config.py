@@ -473,11 +473,12 @@ def heard_by(station: Station, device: SdrDevice) -> bool:
     return any(hears(device, f, t.mode, t.channel_hz) for f in freqs)
 
 
-def _receiver_tip(centre_hz: float, instead: bool = False) -> str:
+def _receiver_tip(rx: str, centre_hz: float, instead: bool = False) -> str:
+    """Where to centre receiver ``rx``, with the page's act that does it."""
     from wavescribe.radio.bandplan import mhz_text
 
     return (f"Centre it on {mhz_text(round(centre_hz) / 1e6)} MHz{' instead' * instead} "
-            "(Radio → My setup, or center_mhz in the stations file)")  # fmt: skip
+            f"(Move Receiver {rx} there, on Radio)")  # fmt: skip
 
 
 def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str,
@@ -491,11 +492,11 @@ def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str,
     if any(in_band(f, device.center_hz, device.sample_rate, mode) for f in freqs):
         return (f"Receiver {rx} is tuned exactly to {name} ({mhz} MHz), where every receiver "
                 f"hears a hum of its own, so the sound would never fall silent. "
-                f"{_receiver_tip(centre, instead=True)}.")  # fmt: skip
+                f"{_receiver_tip(rx, centre, instead=True)}.")  # fmt: skip
     reach = device.sample_rate / 2 - margin_hz(mode)
     lo, hi = (device.center_hz - reach) / 1e6, (device.center_hz + reach) / 1e6
     return (f"Receiver {rx} doesn't hear {name} where it is tuned now: {mhz} MHz is outside "
-            f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(centre)}, or give {name} another "
+            f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(rx, centre)}, or give {name} another "
             "receiver.")  # fmt: skip
 
 
@@ -799,8 +800,7 @@ def _build_station(
             next(p for p in placed if not named or p[0].id == device_id),
         )
         if out_of_reach is not None and not named:
-            out_of_reach = _unheard_anywhere(name, watch, mode, freq, watch_width,
-                                             device.sample_rate)  # fmt: skip
+            out_of_reach = _unheard_anywhere(watch, freq, device)
         from wavescribe.radio.bandplan import STRICTNESS, stricter
 
         width = WFM_CHANNEL_HZ if mode == "wfm" else channel * 1e3 if channel else watch_width
@@ -889,24 +889,17 @@ def _build_station(
     )
 
 
-def _unheard_anywhere(name: str, watch: Watch | None, mode: str, freq_hz: int,
-                      width_hz: float | None, rate: int) -> str:  # fmt: skip
-    """Why no receiver hears a station that any of them may write, and where one would."""
+def _unheard_anywhere(watch: Watch | None, freq_hz: int, device: SdrDevice) -> str:
+    """Why a station that any receiver may write waits, in one line: no receiver is tuned
+    where it is heard. It names the page's act that starts it, moving ``device`` (the receiver
+    it is placed on: starting it moves that one, ``RadioService.start_station``) there."""
     from wavescribe.radio.bandplan import mhz_text
+    from wavescribe.radio.words import receiver_name
 
-    if watch is not None:
-        from wavescribe.radio.watch import plan_centre
-
-        centre = plan_centre(watch, width_hz or DEFAULT_CHANNEL_HZ[mode], rate)
-        what = f"all of {watch.label}"
-    else:
-        mhz = f"{mhz_text(freq_hz / 1e6)} MHz"
-        # A station kept without a name is named by its frequency: said once, not twice.
-        named = name.strip() not in (mhz, mhz_text(freq_hz / 1e6))
-        centre, what = freq_hz - OFF_CENTRE_HZ[mode], f"{name} ({mhz})" if named else mhz
-    return (f"No receiver hears {what} where they are tuned now. Centre one on "
-            f"{mhz_text(round(centre) / 1e6)} MHz (Radio → My setup, or center_mhz in the "
-            "stations file).")  # fmt: skip
+    what = (f"that hears all of {watch.label}" if watch is not None
+            else f"at {mhz_text(freq_hz / 1e6)} MHz")  # fmt: skip
+    return (f"Waits for a receiver {what}: none is tuned there now. Move Receiver "
+            f"{receiver_name(device.id)} there.")  # fmt: skip
 
 
 def _plan_watch(
@@ -938,9 +931,10 @@ def _plan_watch(
     if missing := outside(watch, device.center_hz, device.sample_rate, width):
         from wavescribe.radio.words import receiver_name
 
-        tip = _receiver_tip(plan_centre(watch, width, device.sample_rate))
+        rx = receiver_name(device.id)
+        tip = _receiver_tip(rx, plan_centre(watch, width, device.sample_rate))
         unheard = (
-            f"Receiver {receiver_name(device.id)} doesn't hear all of {watch.label} where it is "
+            f"Receiver {rx} doesn't hear all of {watch.label} where it is "
             f"tuned now: {len(missing)} of the {len(watch.channels)} channels {name} watches are "
             f"outside what it hears. {tip}, or have {name} watch the part it hears."
         )

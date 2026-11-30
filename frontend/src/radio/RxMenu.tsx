@@ -15,13 +15,14 @@ import { waitsForTerms } from "../lib/waitsForTerms";
 import { type Band, bandLabel } from "../manage/bands";
 import { bandOfWindow } from "../manage/dial";
 import { lookAlone, type RadioReceiver, stopLookAlone } from "./data";
-import { chosenOf, type LookAround, type LookGroup } from "./look";
+import { chosenOf, type LookAround, type LookGroup, type ScanJob } from "./look";
+import { scanShare } from "./sweep";
 import { offered } from "../lib/kinds";
 import { type RxAct, type RxItem, rxMenuItems } from "./rxitems";
 import { showReceiver } from "./setup/at";
 import { firstWatch, talksSometimes } from "./scan";
 import { useWatchesHere } from "./WatchPanel";
-import { type Job, rxName } from "./words";
+import { fmtRange, type Job, rxName } from "./words";
 
 /** What the receivers' actions need from the screen: the same for the menu and for Selected. */
 export interface RxActsOpts {
@@ -31,6 +32,8 @@ export interface RxActsOpts {
   bands: Band[];
   groups: LookGroup[] | undefined;
   lookAround: LookAround | null | undefined;
+  /** A receiver's own scan now, or the last one (the radio view's `scan`). */
+  scan?: ScanJob | null;
   paused: boolean;
   /** Shows band `band` with Watch this band offered with receiver `rx`. */
   onWatch: (rx: string, band: string) => void;
@@ -50,18 +53,21 @@ export function useRxActs(id: string | null, o: RxActsOpts, ask: (id: string) =>
   const watches = useWatchesHere();
   const rx = o.receivers.find((r) => r.id === id) ?? null, job = rx ? o.jobs[rx.id] : null;
   if (!rx || !job) return null;
-  // the band a watch is offered on: its own where people talk on it now and then and its kind may
-  // be watched (now, or behind its tick, which the watch asks for right there), else the one the
-  // page suggests elsewhere (scan.ts firstWatch)
+  // the band a watch is offered on, where the receiver is now (never its saved place): its own
+  // where people talk on it now and then and its kind may be watched (now, or behind its tick,
+  // which the watch asks for right there), else one its window holds whole (scan.ts firstWatch);
+  // none: the menu says there is nothing to watch here, and why
   const home = bandOfWindow(o.bands, rx.span_mhz[0], rx.span_mhz[1]);
   const watchOn = home && talksSometimes(home) && offered(S.kindRules, home.privacy, "watch") ? home : firstWatch(o.bands, [rx.span_mhz], S.kindRules);
   const names = Object.fromEntries((o.groups ?? []).map((g) => [g.id, g.name]));
   const items = rxMenuItems(rx.id, job, {
     band: watchOn ? { id: watchOn.id, name: bandLabel(watchOn) } : null,
+    here: home ? bandLabel(home) : null,
     watches,
     look: o.groups?.length ? { chosen: chosenOf(o.lookAround ?? null).map((g) => names[g] ?? g) } : null,
     otherScan: o.receivers.find((r) => r.id !== rx.id && o.jobs[r.id]?.words === "scanning")?.id ?? null,
     paused: o.paused,
+    scan: o.scan && o.scan.device === rx.id ? { range: `${fmtRange(o.scan.start_mhz, o.scan.stop_mhz)} MHz`, share: scanShare(o.scan) } : null,
     aside: rx.state !== undefined,
     acting: o.acting,
   });
@@ -69,7 +75,7 @@ export function useRxActs(id: string | null, o: RxActsOpts, ask: (id: string) =>
     now: () => true,
     stopScan: async () => { await stopLookAlone(); o.onChanged(); return true; },
     watch: () => { if (watchOn) o.onWatch(rx.id, watchOn.id); return false; },
-    look: async () => { await lookAlone(rx.id); o.onChanged(); return true; },
+    look: async () => { await lookAlone(rx.id, chosenOf(o.lookAround ?? null)); o.onChanged(); return true; },
     // My setup at this receiver, its details open: Test the antenna is there
     test: () => { openFold(`su-rx.${rx.id}`); showReceiver(rx.id); return false; },
     // My setup at this receiver, where Remove is in sight with what it does to its stations
@@ -165,12 +171,13 @@ export function RxActions({ id, skipNow = false, ...o }: RxActsOpts & { id: stri
           return (
             <li key={it.key} className={`rd-mi${it.current ? " now" : ""}${it.need ? " needs" : ""}`}>
               {it.current ? (
-                <p className="rd-rxa-now"><span className="t">{it.title}<span className="rd-mi-now">Now</span></span><span className="l" id={lid}>{it.line}</span></p>
+                <p className="rd-rxa-now" title={it.line}><span className="t">{it.title}<span className="rd-mi-now">Now</span></span><span className="sr-only" id={lid}>{it.line}</span></p>
               ) : (
-                <button type="button" className="rd-rxa" data-act={`rx-${it.key}`} onClick={() => void press(it)} aria-busy={busy === it.key || undefined}
+                // what it does is its hover title here (the menu shows it as a line), said to a screen reader
+                <button type="button" className="rd-rxa" data-act={`rx-${it.key}`} onClick={() => void press(it)} aria-busy={busy === it.key || undefined} title={it.line}
                         aria-describedby={`${lid}${why?.key === it.key ? ` ${why.need.id}-need` : ""}`}>
                   <span className="t">{it.title}</span>
-                  <span className="l" id={lid}>{it.line}</span>
+                  <span className="sr-only" id={lid}>{it.line}</span>
                 </button>
               )}
               {why?.key === it.key && <NeedLine need={why.need} told />}

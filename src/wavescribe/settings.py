@@ -247,14 +247,19 @@ def home_languages(
 
 
 def effective_config(
-    base: StationsConfig, data: Mapping[str, Any], bound: Mapping[str, str] | None = None
+    base: StationsConfig,
+    data: Mapping[str, Any],
+    bound: Mapping[str, str] | None = None,
+    lent: Mapping[str, int] | None = None,
 ) -> tuple[StationsConfig, dict[str, str]]:
     """``base`` plus the page's devices, overrides and added stations. Entries the page broke
     (say, a device that no longer covers a station) are reported, not fatal: the station keeps
     its base definition, or an added one is left out. A station whose frequency the page's
     region moves into a class that needs confirming is reported too, and switched off.
     ``bound`` puts radio stations on the receivers chosen to write them where those hear them
-    (station id → receiver id, ``build_station``'s ``prefer``)."""
+    (station id → receiver id, ``build_station``'s ``prefer``). ``lent``: the receivers lent
+    elsewhere now (receiver id → where the loan has it, Hz): stations are placed on them as
+    heard from there, where the dongle is, while the devices keep their saved places."""
     from wavescribe.radio import confirmations
 
     # What was confirmed for each kind of radio, before any station is checked against it.
@@ -286,6 +291,9 @@ def effective_config(
         except ConfigError as e:
             errors[f"device:{device_id}"] = str(e)
 
+    # Where the stations are placed: each receiver where its dongle is now (a loan's centre).
+    placing = {k: replace(d, center_hz=lent[k]) if k in (lent or {}) else d
+               for k, d in devices.items()}  # fmt: skip
     overrides = data.get("overrides", {})
     # A station that names no languages of its own translates into the home's, None included,
     # once there is a choice: the page's takes the place of the file's [defaults].
@@ -301,7 +309,7 @@ def effective_config(
             raw["translate_to"] = list(home)
             raw["alert_languages"] = raw["alert_languages"] or list(home)
         over = {k: v for k, v in overrides.get(s.id, {}).items() if k in OVERRIDE_KEYS}
-        stations.append(_build(raw, over, devices, errors, s, region, bound.get(s.id)))
+        stations.append(_build(raw, over, placing, errors, s, region, bound.get(s.id)))
         seen.add(s.id)
     for raw in data.get("station", []):
         sid = raw.get("id")
@@ -314,7 +322,7 @@ def effective_config(
             if home:
                 merged.setdefault("alert_languages", list(home))
         over = {k: v for k, v in overrides.get(sid, {}).items() if k in OVERRIDE_KEYS}
-        station = _build(merged, over, devices, errors, None, region, bound.get(str(sid)))
+        station = _build(merged, over, placing, errors, None, region, bound.get(str(sid)))
         if station is not None:
             stations.append(station)
             seen.add(station.id)

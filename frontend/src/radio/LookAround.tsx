@@ -15,8 +15,8 @@ import { asideRefusal } from "./aside";
 import { lookNow, type RadioView, Refused, startLook, stopLook } from "./data";
 import { usePoll } from "./hooks";
 import {
-  ASKS_NOTHING_NOTE, chosenOf, foundWords, GROUP_WHAT, groupNames, isLooking, LOOK_HASH, lookLead, type Look, type LookFind,
-  type LookAround, endedAdvice, finalRuns, foundSeps, hasEdges, type LookGroup, leftWords, lookingIn, lookingWords, NOTHING_FOUND, regionWords, startWords,
+  chosenOf, foundWords, GROUP_WHAT, groupNames, isLooking, LOOK_HASH, lookLead, type Look, type LookFind,
+  type LookAround, endedAdvice, finalRuns, foundSeps, hasEdges, type LookGroup, leftLabel, lookingIn, lookingWords, NOTHING_FOUND, regionWords, startWords,
   stretchFound, stretchWords,
 } from "./look";
 import { SETUP_HASH } from "./none";
@@ -56,8 +56,11 @@ export function bandOfGroup(look: Look, group: string, bands: readonly Band[], g
 /** The head of the dial (and of the narrow list): Look around for me, or the looking state with
  * Stop; and under it what the last look found, each group a button to its finds (`onGroup`,
  * where `leads` says it leads anywhere). */
-export function LookHead({ look, la = null, groups, bands, held, done = [], onGroup, leads, onStop, onStarted, onPick, phone = false }: {
+export function LookHead({ look, la = null, groups, bands, held, done = [], onGroup, leads, onStop, onStarted, onPick, phone = false, counts = "" }: {
   look: Look | null;
+  /** While it runs, what its sweeps found so far (news.ts countsWords): "found 3 · still there 5 ·
+   * not seen 1"; empty for nothing yet, or a server without the marks' news. */
+  counts?: string;
   /** Where to look, as the radio view says it: once chosen, Look around for me looks there
    * without asking again (lookingIn), saying so under it with the way to change it. */
   la?: LookAround | null;
@@ -79,7 +82,8 @@ export function LookHead({ look, la = null, groups, bands, held, done = [], onGr
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   if (look && isLooking(look)) {
-    const left = leftWords(look), words = lookingWords(look, held, done);
+    // one line of labels: who looks, what it found so far, what is left, where it looks
+    const left = leftLabel(look), words = lookingWords(look, held, done).replace(/\.$/, "").replace(/\. /g, " · ");
     // the server's own sentence as it is, once: not again where it is the state's own words
     const note = look.note && look.note !== words ? look.note : null;
     const where = groupNames(look.looked, groups);
@@ -87,7 +91,7 @@ export function LookHead({ look, la = null, groups, bands, held, done = [], onGr
       <div className={`rd-lookhead is-looking${phone ? " rd-phone" : ""}`}>
         <p className="rd-lh-state" role="status">
           <Lamp state={look.phase === "waiting" ? "wait" : "speech"} />
-          <span><b>{words}</b>{note && <> {note}</>}{left && <> {left}</>}{where && <> Looking in: {where}.</>}</span>
+          <span><b>{words}</b>{counts && <> · <span className="rd-lh-n">{counts}</span></>}{left && <> · {left}</>}{where && <> · {where}</>}{note && <> · {note}</>}</span>
         </p>
         <Button size="sm" icon="stop" busy={busy} onClick={async () => { setBusy(true); try { await onStop(); } finally { setBusy(false); } }}>
           Stop<span className="sr-only"> looking around</span>
@@ -164,7 +168,8 @@ export function LookHead({ look, la = null, groups, bands, held, done = [], onGr
 }
 
 /** Details: each stretch of the look, its range and bands, where it stands in plain words and,
- * once done, what it found there; a finished stretch's spectrum folds out under it. */
+ * once done, what it found there; a stretch's spectrum folds out under it as soon as it is swept
+ * (FM's may still be settled again while its names are read). */
 function Stretches({ look, bands, onPick }: { look: Look; bands: Band[]; onPick?: (mhz: number) => void }) {
   return (
     <details className="rd-lh-more">
@@ -172,7 +177,7 @@ function Stretches({ look, bands, onPick }: { look: Look; bands: Band[]; onPick?
       <ul className="rd-lh-runs">
         {finalRuns(look).map(({ r, i }) => {
           if (!hasEdges(r)) return null;
-          const sp = r.state === "done" ? look.spectra[i] ?? null : null, got = stretchFound(look, r, S.kindRules);
+          const sp = look.spectra[i] ?? null, got = stretchFound(look, r, S.kindRules);
           const where = r.bands.map((id) => { const b = bands.find((x) => x.id === id); return b ? bandLabel(b) : id; }).join(", ");
           return (
             <li key={`${r.lo_mhz}-${r.hi_mhz}-${r.bands.join(",")}`} className={`rd-lh-run is-${r.state}`}>
@@ -261,7 +266,6 @@ export function LookChooser({ v, jobs, onStarted, phone = false }: {
         })}
       </ul>
       {none && told.is(WHERE_ID) && <NeedLine key={told.key(WHERE_ID)} need={{ id: WHERE_ID, say: WHERE_SAY }} told />}
-      <p className="rd-hint rd-la-note">{ASKS_NOTHING_NOTE}</p>
       <div className="rd-la-go">
         <Button variant="primary" icon="eye" busy={busy} onClick={press}>
           Look around for me

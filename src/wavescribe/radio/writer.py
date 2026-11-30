@@ -68,7 +68,10 @@ class Kept:
 class Receiver:
     """A receiver and its place. ``since`` is when it came to this place: where windows
     overlap, the receiver there longest writes. ``tunes`` is where its tuner can be set, as
-    ranges lowest first (an E4000 has a gap; an R820T's until the dongle says otherwise)."""
+    ranges lowest first (an E4000 has a gap; an R820T's until the dongle says otherwise).
+    ``lent``: lent to be looked at or listened to elsewhere, ``center_hz`` being where the loan
+    has it: it writes what its window holds there (``writes``), but it isn't free, so it is never
+    sent anywhere."""
 
     id: str
     center_hz: int
@@ -77,10 +80,16 @@ class Receiver:
     held_by: str | None = None  # another program that has it open
     since: float = 0.0
     tunes: tuple[tuple[int, int], ...] = (TUNER_RANGE_HZ,)
+    lent: bool = False
 
     @property
     def free(self) -> bool:
         return self.connected and self.held_by is None
+
+    @property
+    def writes(self) -> bool:
+        """Whether it writes what its window holds: free, or lent (where the loan has it)."""
+        return self.connected and (self.held_by is None or self.lent)
 
 
 def within(hz: int, ranges: tuple[tuple[int, int], ...]) -> int:
@@ -138,7 +147,7 @@ def assign(
             out[k.id] = Waiting(CONFIRM)
             continue
         holding = [r for r in rs if covers(r, k)]
-        able = [r for r in holding if r.free]
+        able = [r for r in holding if r.writes]
         if able:
             pinned = [r for r in able if r.id == k.pin]
             now = [r for r in able if r.id == writing.get(k.id)]

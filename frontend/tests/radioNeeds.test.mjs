@@ -93,7 +93,7 @@ test("pressed without the tick, a button points at it, never ticks it; with noth
   for (const s of [need, panel, list, acts, watch, look]) assert.doesNotMatch(s, /setOk\(true\)|setAck\(true\)|onChange\(true\)/);
   // Keep: pressable; with no receiver free it says why, under the buttons from the start
   for (const [s, id] of [[panel, "rd-freq-free"], [list, "rd-at-free"]]) {
-    assert.match(s, new RegExp(`icon="plus"(?: data-act="keep" data-menu="Add as a station…")? onClick=\\{\\(\\) => \\(mark[^?]*\\? [^:]+ : told\\.tell\\("${id}"\\)\\)\\}>Add as a station…`));
+    assert.match(s, new RegExp(`icon="plus"(?: data-act="keep" data-menu="Add as a station…")?(?: title=\\{[^}]+\\})?\\s*onClick=\\{\\(\\) => \\(mark[^?]*\\? [^:]+ : told\\.tell\\("${id}"\\)\\)\\}>Add as a station…`));
     assert.match(s, new RegExp(`\\{noFree && <NeedLine key=\\{told\\.key\\("${id}"\\)\\} need=\\{\\{ id: "${id}", say: noFreeWords\\(`));
   }
   // the watch panel's buttons: the tick outside (Selected's) or its own

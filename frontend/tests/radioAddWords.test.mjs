@@ -60,5 +60,6 @@ test("the new words are where the old ones were", () => {
   assert.match(src("shell/card.ts"), /"Your station · written down, in Read"/);
   assert.match(src("reading/strings.ts"), /caughtWhat: "Open radio, not one of your stations"/);
   assert.match(src("shell/keepWords.ts"), /`Once added: \$\{words\}, not translated\.`/);
-  assert.match(src("shell/keepWords.ts"), /`Added \$\{st\.name\}: receiver \$\{went\} went there to write it\.`/);
+  assert.match(src("shell/keepWords.ts"), /export const ADDED_NOW = "Added\. Text starts now\.";/);
+  assert.match(src("shell/keepWords.ts"), /export const ADDED_WAITS = "Added\. It's written whenever a receiver is there\.";/);
 });

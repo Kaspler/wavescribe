@@ -5,7 +5,7 @@
 // stays in its lane a few seconds, said to be done, before the lane follows the receiver. The
 // page only shows: nothing here moves a receiver.
 import { useEffect, useRef, useState } from "react";
-import { hasEdges, isLooking, type Look, type LookFind, type Spectrum } from "./look";
+import { hasEdges, isLooking, type Look, type LookFind, type ScanJob, type Spectrum } from "./look";
 import { quiet, type Rules } from "./offers";
 
 /** How long a finished stretch stays in its lane once the receiver has moved on. */
@@ -114,6 +114,42 @@ export function laneSweeps(l: Look | null, last: Readonly<Last>, held: Readonly<
   return { sweeps, held: nextHeld, last: nextLast };
 }
 
+/** A receiver's own scan (the radio view's `scan`), drawn in its lane as a look's stretch is:
+ * the stretch it sweeps, what it found there so far, and its picture once it has one; a scan just
+ * ended stays a moment (`ended`, when the page saw it end), so its picture is seen. Nothing for a
+ * receiver that isn't on the dial, or a scan that ended before the page saw it run. */
+export function scanLane(s: ScanJob | null | undefined, ids: readonly string[], ended: number | null, now: number,
+  fmt: (mhz: number, mode: string | null) => string, rules?: Rules | null): Record<string, LaneSweep> {
+  if (!s || !ids.includes(s.device)) return {};
+  const done = s.phase === "done" || s.phase === "error";
+  if (done && (ended == null || now - ended > DWELL_MS || s.phase === "error")) return {};
+  const finds = s.signals
+    .filter((f) => !f.spur && f.mhz >= s.start_mhz && f.mhz <= s.stop_mhz)
+    .map((f) => ({ key: `f-${f.freq_hz}`, mhz: f.mhz, label: findLabel(f, fmt), isNew: false, seenOnly: quiet(rules, f.privacy) }))
+    .sort((a, b) => b.mhz - a.mhz);
+  return { [s.device]: { lo: s.start_mhz, hi: s.stop_mhz, n: 0, of: 0, phase: done ? "done" : s.phase === "rds" ? "rds" : "sweep", spectrum: s.spectrum, finds } };
+}
+
+/** How far a running scan has got, as a share of it, while it says; null when it can't. */
+export const scanShare = (s: ScanJob | null | undefined): number | null =>
+  s && s.phase === "sweep" && s.total > 1 ? Math.max(0, Math.min(99, Math.round((100 * s.done) / s.total))) : null;
+
+/** The scan's lane, kept a moment once the page saw it end. */
+export function useScanLane(s: ScanJob | null | undefined, ids: readonly string[], fmt: (mhz: number, mode: string | null) => string, rules?: Rules | null): Record<string, LaneSweep> {
+  const seen = useRef<{ started: string | null; ended: number | null }>({ started: null, ended: null });
+  const [, setTick] = useState(0);
+  const running = !!s && s.phase !== "done" && s.phase !== "error", key = s ? `${s.device}@${s.started}` : null;
+  if (running) seen.current = { started: key, ended: null };
+  else if (s && seen.current.started === key && seen.current.ended == null) seen.current.ended = Date.now();
+  const ended = seen.current.ended;
+  useEffect(() => {
+    if (ended == null) return;
+    const t = setTimeout(() => setTick((n) => n + 1), DWELL_MS + 50);
+    return () => clearTimeout(t);
+  }, [ended]);
+  return scanLane(s, ids, ended, Date.now(), fmt, rules);
+}
+
 /** A sweeping lane's caption: "sweeping 87.4–108.1 MHz · 2 of 5". */
 export function sweepWords(s: Pick<LaneSweep, "lo" | "hi" | "n" | "of" | "phase">, range: (lo: number, hi: number) => string): string {
   const at = `${range(s.lo, s.hi)} MHz`, of = s.n > 0 && s.of > 0 ? ` · ${s.n} of ${s.of}` : "";
@@ -122,19 +158,13 @@ export function sweepWords(s: Pick<LaneSweep, "lo" | "hi" | "n" | "of" | "phase"
   return `sweeping ${at}${of}`;
 }
 
-/** The one calm line under it. A sweep takes in no picture, so it says so; naming the FM
- * stations it found does, and `picture` says the part it listens to is drawn. */
+/** The one calm label under it, what its picture is (the manual says why): the strongest each
+ * frequency reached once swept, nothing new before (what was seen there earlier stays drawn), and
+ * while it names FM stations the part it listens to, once `picture` says that is marked. */
 export function sweepNote(s: Pick<LaneSweep, "spectrum" | "phase">, picture = false): string {
-  const swept = "The strongest each frequency reached while it was swept.";
-  if (s.phase === "rds") {
-    const now = picture
-      ? "The picture is the part it listens to now, for the name each station sends."
-      : "It listens to each station it found for the name it sends; the part it listens to shows here as it goes.";
-    return s.spectrum ? `${swept} ${now}` : now;
-  }
-  if (s.phase === "done") return swept;
-  if (s.spectrum) return `${swept} No waterfall while this receiver sweeps.`;
-  return "No waterfall while this receiver sweeps. This stretch's picture shows here once it is swept.";
+  const swept = s.spectrum ? "strongest while swept" : null;
+  if (s.phase === "rds") return [swept, picture ? "the part it listens to for names" : "listening for names"].filter(Boolean).join(" · ");
+  return swept ?? "nothing new until swept";
 }
 
 /** Where the part a receiver listens to while it names stations (`at`, lo and hi in MHz) lies in

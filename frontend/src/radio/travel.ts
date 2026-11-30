@@ -135,3 +135,19 @@ export function spanAt(c: number, span: Span): Span {
   const half = widthOf(span) / 2;
   return [toKhz(c - half), toKhz(c + half)];
 }
+
+/** Where a receiver is tuned now: the middle of what it takes in now (the radio view's `span_mhz`,
+ * Hear it's or a look's loan and a walk included), which needn't be its saved place
+ * (`center_mhz`). */
+export const nowCentre = (rx: { span_mhz: Span }) => Math.round(((rx.span_mhz[0] + rx.span_mhz[1]) / 2) * 1e6) / 1e6;
+
+/** The receivers where the screen draws them: each one's window at its centre in `centres` (where
+ * it is dragged, walked or lent, as the page knows it first), else where the radio view says it is
+ * now. The page judges by these, never by the saved places: which receiver covers a frequency
+ * when it is added, the band on a receiver's chip, the band a watch is offered on. */
+export function atCentres<R extends { id: string; span_mhz: Span }>(receivers: readonly R[], centres: Readonly<Record<string, number>>): R[] {
+  return receivers.map((rx) => {
+    const c = centres[rx.id];
+    return c == null || Math.abs(c - nowCentre(rx)) < 0.0005 ? rx : { ...rx, span_mhz: spanAt(c, rx.span_mhz) };
+  });
+}

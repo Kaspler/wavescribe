@@ -149,48 +149,47 @@ export function guideAntennas(b: GuideBand, kinds: readonly AntennaKind[]): Guid
   return out;
 }
 
-/** What Wavescribe does with what's said there, from the class's rules as the server sends them:
- * the kind's fact where one rules out hearing it (no decoder), shown live and not kept, or written
- * down and kept for so long (with its sound, where that is kept). */
+/** What Wavescribe keeps of what's said there, in one line, from the class's rules as the server
+ * sends them: the kind's fact where one rules out hearing it (no decoder), shown live and not
+ * kept, or the words kept for so long (with the sound, where that is kept). */
 export function doesWords(b: GuideBand, policies: Policies, retention: Retention | null): string {
   const fact = kindFact(policies, b.privacy);
   if (fact) return fact;
-  if (shownLive(b.privacy, policies)) return "Wavescribe shows what's said live, as it's said. Nothing is written down or kept.";
+  if (shownLive(b.privacy, policies)) return "Shown live; nothing kept.";
   const p = policies[b.privacy];
-  const lead = b.privacy === "broadcast" ? "Wavescribe writes down what's said on a station you add." : "Wavescribe writes down what's said on a channel you add or a band you watch.";
   const text = p?.text_days ?? null;
   const sound = !!p?.audio && (!retention || (retention.recording && (retention.audio_days ?? 0) > 0));
-  const words = text ? `kept ${days(text)} on this Mac` : "kept as long as everything else";
+  const long = text ? days(text) : "as long as everything else";
   // the sound ages out with the store's recordings: said apart where that isn't the words' days
   const soundDays = sound ? retention?.audio_days ?? null : null;
-  const kept = !sound ? `The words are ${words}; no sound is kept.`
-    : soundDays && (!text || Math.abs(soundDays - text) > 1e-6) ? `The words are ${words}, the sound ${days(soundDays)}.`
-    : `The words and the sound are ${words}.`;
-  return `${lead} ${kept}`;
+  if (!sound) return `Words kept ${long}; no sound.`;
+  if (soundDays && (!text || Math.abs(soundDays - text) > 1e-6)) return `Words kept ${long}, sound ${days(soundDays)}.`;
+  return `Words and sound kept ${long}.`;
 }
 
-/** Where listening to the class asks first: that Wavescribe asks once for the kind, the first
- * time, or that it was confirmed. Nothing where a fact rules hearing it out. */
+/** Where listening to the class was confirmed, the state, said beside the way to take it back.
+ * That Wavescribe asks first is said once, at the tick, when it asks; nothing here otherwise. */
 export function asksWords(b: GuideBand, policies: Policies): string | null {
   const p = policies[b.privacy];
-  if (kindFact(policies, b.privacy) || !p?.needs_ack) return null;
-  if (!p.asks) return "You confirmed you may listen to this kind of radio, so nothing here asks again.";
-  const what = shownLive(b.privacy, policies) ? "plays or shows" : "plays or writes down";
-  return `The first time it ${what} anything of this kind of radio, Wavescribe asks you to confirm, once, that you may listen to it where you are.`;
+  if (kindFact(policies, b.privacy) || !p?.needs_ack || p.asks) return null;
+  return "You confirmed this kind.";
 }
 
 /** Whether the small USB receiver reaches the band. */
 export const reachWords = (b: GuideBand): string =>
   b.tunable ? "The small USB receiver reaches it." : "The small USB receiver doesn't reach it.";
 
-/** The whole guide for a band, in its order; null for a band it has no words for. */
-export interface GuideLines { on: string; busy: string | null; does: string; asks: string | null; reach: string; antennas: GuideAntenna[]; tip: string | null }
+/** The whole guide for a band, in its order; null for a band it has no words for. `on` is one
+ * line (its first sentence); `more`, the rest of it, goes in the fold with what it takes. */
+export interface GuideLines { on: string; more: string | null; busy: string | null; does: string; asks: string | null; reach: string; antennas: GuideAntenna[]; tip: string | null }
 export function guideOf(b: GuideBand, policies: Policies, retention: Retention | null, kinds: readonly AntennaKind[]): GuideLines | null {
   const g = GUIDE[b.id];
   if (!g) return null;
   const antennas = guideAntennas(b, kinds);
+  const cut = g.on.search(/[.!?] /);
   return {
-    on: g.on, busy: g.busy ?? null, does: doesWords(b, policies, retention), asks: asksWords(b, policies),
+    on: cut < 0 ? g.on : g.on.slice(0, cut + 1), more: cut < 0 ? null : g.on.slice(cut + 2), busy: g.busy ?? null,
+    does: doesWords(b, policies, retention), asks: asksWords(b, policies),
     reach: reachWords(b), antennas, tip: antennas.length ? g.tip ?? null : null,
   };
 }

@@ -373,13 +373,13 @@ def test_an_older_store_gains_the_history_table(tmp_path: Path) -> None:
     db.commit()
     db.close()
     store = Store(path)
-    assert store.history(0, NOW) == [] and SCHEMA_VERSION == 17
+    assert store.history(0, NOW) == [] and SCHEMA_VERSION == 18
     h = History(store, "cept", clock=Clock())
     h.seen(NOW, FM, 180_000.0, receiver="a")
     assert h.flush() == 1
     store.close()
     db = sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 18
     db.close()
 
 

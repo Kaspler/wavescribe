@@ -10,6 +10,7 @@ import { type Act, type Ask, type Confirmations, type Given, askOf, asksFirst, d
 import { type Band, placeWords } from "./bands";
 import type { Receiver } from "./dial";
 import { heldByRegion } from "../radio/setup/receivers";
+import { EarTakeSetting } from "../radio/EarTakeSetting";
 import { askCard } from "../shell/cardAsk";
 import { foundLine, heardEver, keptLine, kindLabel, kindWords } from "../lib/kinds";
 
@@ -120,6 +121,7 @@ export function RegionChoice({ v, reload, held }: { v: Any; reload: () => Promis
                   onChange={(e) => act(async () => { await post("/radio/region", { region: e.target.value }); await reload(); }, "Region changed")}
                   options={v.regions.map((r: string) => [r, REGION_NAMES[r] || r])} />
         </Field>
+        <EarTakeSetting />
       </div>
       {held > 0 && <HeldStations n={held} />}
     </>

@@ -232,6 +232,8 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
         refused("POST", "/api/manage/live/b", {"mhz": 145.5})
         refused("POST", "/api/manage/radio/scan", {"device": "b", "band": "fm"})
         refused("POST", "/api/manage/receivers/b/move", {"center_mhz": 100.0})
+        refused("POST", "/api/manage/receivers/b/move",
+                {"center_mhz": 100.0, "look": True, "take": True})  # nor lent to look  # fmt: skip
         refused("POST", "/api/manage/radio/receivers/b/check")  # Check my setup
         err = refused("POST", LOOK, {})  # A writes Valley: B would have been the free one
         assert err["receivers"] == ["b"] and "receiver B is set aside" in err["error"]

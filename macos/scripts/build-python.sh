@@ -52,6 +52,18 @@ MACOSX_DEPLOYMENT_TARGET="${MACOS_MIN}" uv pip install --quiet --python "${PY}" 
 say "building and installing Wavescribe"
 uv build --quiet --wheel --out-dir "${WORK}/dist" "${REPO_DIR}"
 uv pip install --quiet --python "${PY}" --no-deps "${WORK}"/dist/wavescribe-*.whl
+# A test build carries its own version, the commit's (build_version in common.sh), which the
+# package reads from _test_build.py; a release carries pyproject's and has no such file.
+PACKAGE="${PY_DIR}/lib/python3.12/site-packages/wavescribe"
+BUILD_VERSION="$(build_version)"
+if [[ "${BUILD_VERSION}" != "$(project_version)" ]]; then
+    say "a test build, version ${BUILD_VERSION}"
+    printf '"""A test build of the Mac app: its own version."""\n\nVERSION = "%s"\n' \
+        "${BUILD_VERSION}" > "${PACKAGE}/_test_build.py"
+fi
+SAYS="$("${PY}" -I -B -c 'import wavescribe; print(wavescribe.__version__)')"
+[[ "${SAYS}" == "${BUILD_VERSION}" ]] ||
+    die "the installed Wavescribe says version ${SAYS}, and this checkout builds ${BUILD_VERSION}"
 # The app's own guide, beside the guides the wheel puts in the package's docs/ (the page lists
 # it first): its links to them lose the ../docs/ they need in the repository.
 GUIDES="${PY_DIR}/lib/python3.12/site-packages/wavescribe/docs"

@@ -278,7 +278,7 @@ def test_through_a_session_a_station_is_marked_within_a_second_and_looked_at() -
             when.setdefault(k, now)
     (wide,) = marks.marks.values()
     assert wide.kind == WIDE and wide.freq_hz == 92_400_000 and when[wide.id] - 1000.0 <= 1.2
-    assert not wide.new
+    assert wide.new and not wide.appeared  # never found here; on the air when the window landed
     assert session.status()["lines_known"] == 1
     assert looks[0].t - 1000.0 < 2.0
     assert [round(b.t - a.t) for a, b in itertools.pairwise(looks)] == [5, 5]
@@ -287,11 +287,12 @@ def test_through_a_session_a_station_is_marked_within_a_second_and_looked_at() -
     assert landed == [(1000.0, 92_000_000 - 1_140_000, 92_000_000 + 1_140_000)]
 
 
-def test_new_is_what_appeared_after_its_place_had_five_minutes_of_looking() -> None:
-    """In a window no mark was known in, what is first noted before its place has had
-    ``SETTLE_S`` of looking (settled looks that aren't deaf; time away doesn't count) may have
-    been on the air all along: not New. After that it is. A window holding marks read back
-    from the store has had its time; marks read back are never New."""
+def test_new_is_never_found_before_and_appeared_needs_five_minutes_of_looking() -> None:
+    """Every mark first found is New. In a window no mark was known in, what is first noted
+    before its place has had ``SETTLE_S`` of looking (settled looks that aren't deaf; time away
+    doesn't count) may have been on the air all along: it didn't appear while watched. After
+    that it did. A window holding marks read back from the store has had its time; marks read
+    back are never New."""
     w1, w2, w3 = (91.0 * MHZ, 93.4 * MHZ), (100.0 * MHZ, 102.4 * MHZ), (103.0 * MHZ, 105.4 * MHZ)
     marks = Marks("cept")
 
@@ -318,17 +319,19 @@ def test_new_is_what_appeared_after_its_place_had_five_minutes_of_looking() -> N
     marks.landed("a", 4850.0, *w3)
     looks(w3, 4855, 4955)  # 100 s, 200 s in all
     noted(marks, 104.4 * MHZ, t=4956.0)
-    new = {m.freq_hz / MHZ: m.new for m in marks.marks.values()}
-    assert new == {92.4: False, 92.0: False, 101.0: True, 91.6: False, 93.0: True, 104.0: False,
-                   104.4: False}  # fmt: skip
+    assert all(m.new for m in marks.marks.values())
+    appeared = {m.freq_hz / MHZ: m.appeared for m in marks.marks.values()}
+    assert appeared == {92.4: False, 92.0: False, 101.0: True, 91.6: False, 93.0: True,
+                        104.0: False, 104.4: False}  # fmt: skip
     again = Marks.restore(marks.rows(5000.0), region="cept")
-    assert not any(m.new for m in again.marks.values())
+    assert not any(m.new or m.appeared for m in again.marks.values())
     again.landed("a", 5100.0, *w1)  # holds marks read back: has had its time
     again.seen("a", "noted", 92.8 * MHZ, 180_000, 30.0, 5101.0, None, 0)
     again.landed("b", 5100.0, 106.0 * MHZ, 108.0 * MHZ)  # holds none
     again.seen("b", "noted", 107.0 * MHZ, 180_000, 30.0, 5101.0, None, 0)
-    fresh = {m.freq_hz / MHZ: m.new for m in again.marks.values() if m.first_seen > 5100}
-    assert fresh == {92.8: True, 107.0: False}
+    fresh = {m.freq_hz / MHZ: (m.new, m.appeared) for m in again.marks.values()
+             if m.first_seen > 5100}  # fmt: skip
+    assert fresh == {92.8: (True, True), 107.0: (True, False)}
 
 
 def test_the_time_about_a_deaf_look_is_not_looking_time() -> None:
@@ -346,7 +349,8 @@ def test_the_time_about_a_deaf_look_is_not_looking_time() -> None:
     noted(marks, 92.4 * MHZ, t=946.0)
     marks.look(Look("a", *window, 950.0))  # 300 s
     noted(marks, 92.0 * MHZ, t=951.0)
-    assert {m.freq_hz / MHZ: m.new for m in marks.marks.values()} == {92.4: False, 92.0: True}
+    assert {m.freq_hz / MHZ: m.appeared for m in marks.marks.values()} == {92.4: False,
+                                                                           92.0: True}  # fmt: skip
 
 
 def test_a_wide_signal_where_only_narrow_channels_are_is_never_a_mark() -> None:

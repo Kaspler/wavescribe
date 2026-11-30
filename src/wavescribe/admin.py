@@ -957,7 +957,7 @@ _monitors: dict[str, Any] = {}
 
 def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
     from wavescribe.radio import roles as receiver_roles
-    from wavescribe.radio.service import reach_center_mhz, span_mhz
+    from wavescribe.radio.service import reach_center_mhz, spans
     from wavescribe.settings import DEVICE_OVERRIDE_KEYS
     from wavescribe.sources import sdr
 
@@ -976,7 +976,8 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
             **device_dict(d),
             "origin": "page" if d.id in page_devices else "file",
             "overridden": sorted(k for k in overrides.get(d.id, {}) if k in DEVICE_OVERRIDE_KEYS),
-            "span_mhz": span_mhz(d),  # what it takes in, [lo, hi], as every view gives it
+            # what it takes in now and at its saved place, [lo, hi], as every view gives them
+            **spans(app, d),
             "running": dev is not None and dev.connected,
             # Why it sends nothing now: unplugged, busy (another program), stalled, failed.
             "trouble": sdr.trouble_of(d.serial),  # kept until a try sends samples
@@ -1152,7 +1153,11 @@ def update_device(app: App, device_id: str, changes: dict[str, Any], *,
     doesn't ask, and says afterwards what it changed.
 
     ``antenna`` (an antenna's id, or None) says which antenna feeds it (``link_antenna``):
-    a note, saved once the rest of the change is made, that retunes and restarts nothing."""
+    a note, saved once the rest of the change is made, that retunes and restarts nothing.
+
+    A change that retunes it is refused as a move is (``refuse_held``): set aside (code
+    ``set_aside``), or held by the hand tuner, a scan, a look around, Hear it or a look there
+    (code ``held``)."""
     from wavescribe.radio.service import retune_question
     from wavescribe.settings import DEVICE_OVERRIDE_KEYS
 
@@ -1191,6 +1196,8 @@ def update_device(app: App, device_id: str, changes: dict[str, Any], *,
              and s.id in after and after[s.id].out_of_reach]  # fmt: skip
     running = {s.id for s in on_device if s.id in app.running()}
     moved = next(x for x in config.devices if x.id == device_id)
+    if _tuning(moved) != _tuning(d):  # a change that retunes it, not one that leaves it as it is
+        refuse_held(app, device_id)
     if unfit and not retune:
         raise retune_question(device_id, moved.center_hz, unfit, running)
     if moved.center_hz != d.center_hz:
@@ -1201,6 +1208,26 @@ def update_device(app: App, device_id: str, changes: dict[str, Any], *,
     except ConfigError as e:
         raise AdminError(str(e)) from e
     return next(x for x in receivers_view(app)["devices"] if x["id"] == device_id)
+
+
+def _tuning(d: Any) -> tuple[Any, ...]:
+    return d.center_hz, d.gain_db, d.sample_rate, d.ppm
+
+
+def refuse_held(app: App, device_id: str) -> None:
+    """RadioError when receiver ``device_id`` can't be moved or retuned now: set aside for
+    another program (code ``set_aside``), or held (409, code ``held``, with ``holder``) by the
+    hand tuner, even sharing the window, a scan, a look around, a check of its setup, or a loan
+    to Hear it or to be looked at elsewhere (Keep it here, or sending it back, ends that)."""
+    from wavescribe.radio.service import RadioError
+
+    app.radio.refuse_aside(device_id)  # code ``set_aside``
+    live = getattr(app, "_live", None)
+    holder = "the hand tuner" if live is not None and live.is_open(device_id) else None
+    if (holder := holder or app.keeper.held_by(device_id)) is not None:
+        raise RadioError(f"Receiver {receiver_name(device_id)} is used by {holder} just now: "
+                         "move it once that is over or stopped.", "held",
+                         holder=holder)  # fmt: skip
 
 
 def move_receiver(app: App, device_id: str, center_mhz: Any, *,
@@ -1234,14 +1261,7 @@ def move_receiver(app: App, device_id: str, center_mhz: Any, *,
         check_tunable(center_hz, sdr.tuner_for(d.serial), f"Receiver {receiver_name(device_id)}")
     except ValueError as e:
         raise AdminError(sentence(str(e))) from e
-    app.radio.refuse_aside(device_id)  # code ``set_aside``
-    live = getattr(app, "_live", None)
-    # Held (409, code ``held``): by the hand tuner, even sharing the window, or a scan.
-    holder = "the hand tuner" if live is not None and live.is_open(device_id) else None
-    if (holder := holder or app.keeper.held_by(device_id)) is not None:
-        raise RadioError(f"Receiver {receiver_name(device_id)} is used by {holder} just now: "
-                         "move it once that is over or stopped.", "held",
-                         holder=holder)  # fmt: skip
+    refuse_held(app, device_id)
     with app._lock:
         config = app.config
         names = {s.id: s.name for s in config.stations}

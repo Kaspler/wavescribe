@@ -227,8 +227,15 @@ def test_what_a_look_around_finds_is_marked(
         ("wide", None, "broadcast")]  # fmt: skip
     assert (by[145_500_000]["kind"], by[145_500_000]["state"]) == ("narrow", "quiet")
     assert (by[446_031_250]["privacy"], by[446_031_250]["state"]) == ("private", "seen")
-    # A sweep is no look: nothing is New where nobody looked, and no receiver holds them now.
-    assert not any(m["new"] or m["held_by"] or m["steady"] for m in view["marks"])
+    # Found where nothing was found before: New, but nobody looked there first, so none
+    # appeared while watched; walkie-talkies stay quiet until listening is confirmed. A sweep is
+    # no look: no receiver holds them now.
+    assert all(m["new"] == (m["privacy"] != "private") for m in view["marks"])
+    assert not any(m["appeared"] or m["held_by"] or m["steady"] for m in view["marks"])
+    walkie, valley = by[446_031_250]["id"], by[92_400_000]["id"]
+    assert any(valley in n["new"] for n in view["news"])
+    assert not any(walkie in n["new"] or walkie in n["not_seen"] for n in view["news"])
+    assert any(walkie in n["still"] for n in view["news"])
     assert all(m["seen_looks"] == (m["kind"] == "wide") for m in view["marks"])
     assert radio.call("GET", "/api/manage/radio/marks?lo=118&hi=137")[1]["wide_ignored"] == 1
     assert radio.call("GET", "/api/manage/radio/marks?lo=87&hi=109")[1]["wide_ignored"] == 0

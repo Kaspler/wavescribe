@@ -4,7 +4,8 @@
 // address heard before it is kept; then says briefly what stopped. Writing goes on.
 import { toast } from "../components/ui";
 import { isTrial } from "../components/playingBar";
-import { type Call, EAR_SOURCE, earClient } from "../radio/ear";
+import { type Call, EAR_SOURCE, EAR_STOPPED, earClient } from "../radio/ear";
+import { emit } from "./store";
 import { A, stopAudio } from "./audio";
 import { stoppedWords } from "./stopWords";
 
@@ -24,7 +25,10 @@ export function stopEverySound(): string {
   const theEar = A.playing === EAR_SOURCE || A.waiting?.id === EAR_SOURCE;
   const trial = isTrial(A.playing) ? A.playing : isTrial(A.waiting?.id) ? A.waiting!.id : null;
   stopAudio();
-  if (theEar) ear.stop().catch(() => {});
+  if (theEar) {
+    ear.stop().catch(() => {});
+    emit(EAR_STOPPED);
+  }
   if (trial) call("DELETE", `/hear/${encodeURIComponent(trial)}`).catch(() => {});
   const said = stoppedWords(playing, label);
   toast(said);

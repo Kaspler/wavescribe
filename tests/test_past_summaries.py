@@ -230,10 +230,10 @@ def test_an_older_store_gains_the_summaries_table(tmp_path: Path) -> None:
     db.commit()
     db.close()
     store = Store(path)
-    assert store.digests() == [] and SCHEMA_VERSION == 17
+    assert store.digests() == [] and SCHEMA_VERSION == 18
     kept = store.add_digest(made(time.time() - 3600), made_at=time.time())
     assert store.digest(kept)["request_id"] == "made-0001"
     store.close()
     db = sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 18
     db.close()

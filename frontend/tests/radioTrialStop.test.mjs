@@ -55,8 +55,9 @@ test("an address forgotten by the server ended; one still listed as playing says
   for (const t of [[], [trial("playing")], null]) assert.doesNotMatch(stoppedNotice("trial.0000beef", REFUSED, t) ?? "", /station/i);
 });
 
-test("no waiting for an address's sound once its trial says it stopped", () => {
+test("no waiting for an address's sound once its stream is refused: its trial's words say why", () => {
   const src = readFileSync(new URL("../src/lib/audio.ts", import.meta.url), "utf8");
-  assert.match(src, /r\.status === 409 && i < JOIN_TRIES && !trialStopped\(a\.id\)/);
+  assert.match(src, /if \(!r\.ok \|\| !r\.body\) throw new Error\(refusalWords\(r\.status, await r\.text\(\)\)\);/);
+  assert.doesNotMatch(src, /JOIN_TRIES/);
   assert.match(src, /const said = stoppedNotice\(a\.id, e\.message, S\.trials\);\s*if \(said\) setNotice\(said\);/);
 });

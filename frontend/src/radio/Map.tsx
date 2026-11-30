@@ -20,14 +20,16 @@ import { heardEver } from "../lib/kinds";
 import { S } from "../lib/live";
 import { isMenuKey } from "../lib/menu";
 import { useSize } from "./hooks";
-import { Lane } from "./Lane";
+import { Lane, type LaneLent } from "./Lane";
+import type { WalkFind } from "./look";
 import { kindTitle, type LaneName, type Mark, type MarkLook, rulerDots } from "./marks";
+import { markState } from "./pointWords";
 import { type Light, lightLabel, nameLevel, reachSays } from "./reach";
 import { litStyle, rowOf, segments } from "./setup/light";
 import type { LaneSweep } from "./sweep";
 import type { MapGeo } from "./Events";
 import { clampView, DESK, funnelEdge, funnelPath, glideAt, inView, laneLayout, layout1D, makeRuler, panView, rulerEnds, rulerTicks, type Span, timeLabels, type View, viewShowing, viewSpan, viewWords, zoomView } from "./scale";
-import { bandTravel, centreRanges, keyTravel, laneDrag, rulerDrag, spanAt, widthOf } from "./travel";
+import { bandTravel, centreRanges, keyTravel, rulerDrag, spanAt, travelTo, widthOf } from "./travel";
 import { bandRange, bottomNote, coveringSentence, fmtMhz, fmtRange, foundWord, type Job, pinWords, rxName, topNote } from "./words";
 import { IDLE_DIAL } from "./none";
 import { bandCtx, ctxOn, markCtx } from "./CtxMenu";
@@ -56,19 +58,27 @@ export interface DialProps {
   onForget: (id: number) => void;
   sel: Sel;
   onSel: (s: Sel) => void;
-  /** A click inside a lane: whether it hears that point (or name), and hearing it. */
-  canHear?: (rx: string, mhz: number, n: LaneName | null) => string | null;
-  onHear?: (rx: string, mhz: number, n: LaneName | null) => void;
+  /** Inside a lane: what the pointer's label says at a point (or a mark), and a click there,
+   * which hears it. */
+  tip: (rx: string, mhz: number, n: LaneName | null) => string;
+  onHear: (rx: string, mhz: number, n: LaneName | null) => void;
+  /** A mark's dot on the scale clicked: hear it. */
+  onHearMark?: (id: number) => void;
   /** A receiver goes to centre `c`: shown only ("no"), sent now, or sent once the keys rest. */
   onTravel: (id: string, c: number, send: "no" | "now" | "soon") => void;
   onCancel: (id: string) => void;
   onRows: (id: string, centre: number) => void;
-  quiet: (rx: RadioReceiver, s: FallState) => { title: string; text: string } | null;
+  quiet: (rx: RadioReceiver, s: FallState) => { title: string; text?: string } | null;
   /** The receivers that hear nothing in FM (words.ts): their lanes say so. */
   hearsNothing: ReadonlySet<string>;
-  /** What the look that ended says under the lane of a receiver that heard nothing on radio
-   * stations, by receiver. */
-  heardNothing?: Readonly<Record<string, string>>;
+  /** Receivers lent for a look, by id: their lanes say so, with Keep it here and Send it back. */
+  lent?: Readonly<Record<string, LaneLent>>;
+  /** Each receiver a look walks, by id (look.ts walkingAt): its window count and finds there. */
+  walks?: Readonly<Record<string, { n: number; of: number; finds: readonly WalkFind[] }>>;
+  /** What each receiver's last sweep or look just found, for a few seconds (news.ts), by id. */
+  news?: Readonly<Record<string, { text: string; kind: string; n: number }>>;
+  /** The find sound, on or muted, beside the scale's key (findSound.ts). */
+  findSound?: { on: boolean; toggle: () => void };
   /** At the head of the dial, over the band names: Go to a frequency. */
   head?: ReactNode;
   /** Under it, across the dial: Look around for me, a look's state, what it found. */
@@ -81,7 +91,7 @@ export interface DialProps {
   light?: Light | null;
   /** What you hear while it plays: its frequency, as written ("94.1"), and the receiver it rides;
    * marked on the scale, and in that receiver's lane. */
-  ear?: { mhz: number; words: string; rx: string | null } | null;
+  ear?: { mhz: number; words: string; rx: string | null; lent?: boolean } | null;
   /** A look's stretches while it runs: lit on the scale where swept, the one being swept, and
    * those to come (look.ts sweepOf). */
   sweep?: { lo: number; hi: number; state: "done" | "now" | "wait" }[];
@@ -201,7 +211,7 @@ const PINCH_PX = 40;
 /** How long a word at the zoom's ends ("As close as it goes.") stays beside it. */
 const NOTE_MS = 2500;
 /** ⇧↑ ⇧↓ on a window while nothing plays. */
-export const NOTHING_HEARD = "Nothing is heard just now. ⇧↑ ⇧↓ move what you hear while something plays; ↑ ↓ move the window.";
+export const NOTHING_HEARD = "Nothing is heard just now. On a receiver's handle, ↑ ↓ move its window; ⇧↑ ⇧↓ step what you hear by ten.";
 
 export function Dial(p: DialProps) {
   const [lzRef, { w: W, h: H }] = useSize<HTMLDivElement>();
@@ -220,11 +230,10 @@ export function Dial(p: DialProps) {
   const shownBands = zoomed ? allBands.filter((b) => b.stop_mhz >= vlo && b.start_mhz <= vhi) : allBands;
   const nested = (b: Band) => allBands.some((o) => o !== b && o.start_mhz <= b.start_mhz && o.stop_mhz >= b.stop_mhz && o.stop_mhz - o.start_mhz > b.stop_mhz - b.start_mhz);
   // a receiver a look holds is drawn on the stretch it sweeps; every window glides where it goes,
-  // but the one the pointer drags (its handle, or its lane), which follows the pointer at once
+  // but the one the pointer drags by its handle, which follows the pointer at once
   const own = (rx: RadioReceiver) => spanAt(p.centres[rx.id] ?? rx.center_mhz, rx.span_mhz);
   const drag = useRef<{ id: string; pid: number; y0: number; c0: number; f0: number; moved: boolean; off: boolean } | null>(null);
-  const laneStart = useRef<Record<string, number>>({});
-  const held = new Set([...(drag.current?.moved ? [drag.current.id] : []), ...Object.keys(laneStart.current)]);
+  const held = new Set(drag.current?.moved ? [drag.current.id] : []);
   const glide = useGlide(Object.fromEntries(p.receivers.map((rx) => {
     const sw = p.sweeps?.[rx.id];
     return [rx.id, sw ? ([sw.lo, sw.hi] as Span) : own(rx)];
@@ -239,7 +248,6 @@ export function Dial(p: DialProps) {
   const selBand = p.sel?.t === "band" ? p.sel.id : null;
   const selMark = p.sel?.t === "mark" ? p.sel.id : null;
   const dots = H ? rulerDots(p.marks, p.looks, r.y) : [];
-  const pickName = (n: LaneName) => p.onSel(n.mark ? { t: "mark", id: n.mark.id, mhz: n.mhz } : { t: "freq", mhz: n.mhz });
   const homeOf = (rx: RadioReceiver) => { const s = span(rx); return bandOfWindow(allBands, s[0], s[1])?.id ?? null; };
 
   // what the view does is told once to a screen reader; at either end of the zoom, beside it too
@@ -310,7 +318,8 @@ export function Dial(p: DialProps) {
         cool = now + 180;
         return;
       }
-      if (!L.zoomed || (e.target as HTMLElement).closest(".rd-lane")) return;
+      // over the scale or a lane alike, the wheel scrolls the scale (a receiver moves by its handle)
+      if (!L.zoomed) return;
       e.preventDefault();
       L.pan(-dy);
     };
@@ -460,7 +469,7 @@ export function Dial(p: DialProps) {
       e.preventDefault();
       return p.onSel({ t: "rx", id: rx.id });
     }
-    // ⇧↑ ⇧↓ move what you hear (the playing bar takes them, from anywhere), not the window
+    // ⇧↑ ⇧↓ step what you hear by ten (the listening bar takes them), not the window
     if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       if (!p.ear) {
         e.preventDefault();
@@ -478,23 +487,17 @@ export function Dial(p: DialProps) {
     p.onTravel(rx.id, c, "soon");
   };
 
-  // dragging a lane: the same receiver, by the distance pulled (`laneStart`, above)
-  const onLaneDrag = (id: string, dy: number, done: boolean, moved: boolean) => {
-    const rx = p.receivers.find((x) => x.id === id), it = lanes.find((l) => l.id === id);
-    if (!rx || !it) return;
-    if (!(id in laneStart.current)) laneStart.current[id] = p.centres[id] ?? rx.center_mhz;
-    const c = laneDrag(laneStart.current[id], dy, widthOf(rx.span_mhz), it.h, rx.tunes_mhz);
+  // dragging a lane's picture scrolls the scale, zoomed in, as dragging the scale does; the
+  // receiver moves by its handle
+  const lanePan0 = useRef<{ v0: View | null } | null>(null);
+  const onLanePan = (dy: number, done: boolean) => {
+    if (!zoomed) return;
+    lanePan0.current ??= { v0: vw };
+    setView(panView(ENDS, lanePan0.current.v0, (dy / run) * Math.log(vhi / vlo)));
     if (done) {
-      delete laneStart.current[id];
-      if (moved) p.onTravel(id, c, "now");
-      else p.onCancel(id);
-    } else p.onTravel(id, c, "no");
-  };
-  const onLaneWheel = (id: string, deltaY: number) => {
-    const rx = p.receivers.find((x) => x.id === id);
-    if (!rx) return;
-    const c = keyTravel(p.centres[id] ?? rx.center_mhz, deltaY < 0 ? "ArrowUp" : "ArrowDown", widthOf(rx.span_mhz), rx.tunes_mhz);
-    if (c != null) p.onTravel(id, c, "soon");
+      lanePan0.current = null;
+      tell(viewWords(ENDS, vw));
+    }
   };
 
   // the band names in view, never overlapping, each as near the part of its band in view as the
@@ -532,6 +535,11 @@ export function Dial(p: DialProps) {
     if (panned.current) return void (panned.current = false);
     if ((e.target as HTMLElement).closest(".rd-brk, .rd-tab, .rd-mk, .rd-rl i")) return;
     const f = r.mhz(e.clientY - lzTop()), b = bandAt(allBands, f);
+    // with a receiver chosen (its chip or handle), a click on the scale sends it there to look, as
+    // its handle would (a look: loan.ts); else it shows the band there
+    const chosen = p.sel?.t === "rx" ? p.sel.id : null;
+    const rx = chosen ? p.receivers.find((x) => x.id === chosen && p.jobs[x.id]?.movable) : null;
+    if (rx) return p.onTravel(rx.id, travelTo(p.centres[rx.id] ?? rx.center_mhz, f, widthOf(rx.span_mhz), rx.tunes_mhz), "now");
     if (b) p.onSel({ t: "band", id: b.id });
   };
   const hoverRuler = (e: React.PointerEvent) => {
@@ -540,7 +548,9 @@ export function Dial(p: DialProps) {
     const lv = lt?.rows && b ? rowOf(lt.rows, b.id)?.level : null;
     const light = lv && lt ? ` · Receiver ${lightLabel(lt.ids)}: ${lv}` : "";
     const move = zoomed ? " · drag or scroll to move along the scale" : "";
-    (e.currentTarget as HTMLElement).title = `${f < 100 ? f.toFixed(1) : Math.round(f)} MHz${b ? ` · ${bandLabel(b)}: click to see it` : ""}${light}${move}`;
+    // where none of the receivers tunes, said as a state: nothing there can be heard
+    const none = p.receivers.length > 0 && !p.receivers.some((rx) => rx.tunes_mhz.some(([a, z]) => f >= a && f <= z)) ? " · no receiver reaches it" : "";
+    (e.currentTarget as HTMLElement).title = `${f < 100 ? f.toFixed(1) : Math.round(f)} MHz${b ? ` · ${bandLabel(b)}: click to see it` : ""}${none}${light}${move}`;
   };
   const scaleWords = `${Math.round(vlo)} to ${Math.round(vhi)} MHz${zoomed ? `, ${vw!.z} times closer` : ""}`;
 
@@ -592,10 +602,9 @@ export function Dial(p: DialProps) {
           return (
             <Lane key={rx.id} id={rx.id} colour={p.colours[rx.id]} span={s} centre={(s[0] + s[1]) / 2} top={it.top} h={it.h} w={LW}
                   lvl={D.lvl} tks={D.tks} job={p.jobs[rx.id]} phase={p.phases[rx.id] || "still"} names={p.names(rx, s[0], s[1])}
-                  looking={p.looking[rx.id] ?? null} quiet={(s) => p.quiet(rx, s)} onRows={p.onRows} onDrag={onLaneDrag} onWheel={onLaneWheel}
-                  onPickName={pickName} onPickLane={(id) => p.onSel({ t: "rx", id })} onForget={p.onForget}
-                  canHear={p.canHear} onHear={p.onHear} hearsNothing={p.hearsNothing.has(rx.id)} heardNothing={p.heardNothing?.[rx.id] ?? null}
-                  covering={rx.covering ? coveringSentence(rx.covering) : null} ear={p.sweeps?.[rx.id] ? null : ear} sweep={p.sweeps?.[rx.id] ?? null}
+                  looking={p.looking[rx.id] ?? null} quiet={(s) => p.quiet(rx, s)} onRows={p.onRows} onPan={onLanePan} onForget={p.onForget}
+                  tip={p.tip} onHear={p.onHear} hearsNothing={p.hearsNothing.has(rx.id)}
+                  covering={rx.covering ? coveringSentence(rx.covering) : null} lent={p.lent?.[rx.id] ?? null} news={p.news?.[rx.id] ?? null} walk={p.walks?.[rx.id] ?? null} ear={p.sweeps?.[rx.id] ? null : ear} sweep={p.sweeps?.[rx.id] ?? null}
                   onMenu={p.onMenu && ((at) => p.onMenu!(rx.id, document.querySelector<HTMLElement>(`.rd-brk[data-rx="${CSS.escape(rx.id)}"]`), at))}
                   onRemove={p.onRemove && (() => p.onRemove!(rx.id))} onUseAgain={p.onUseAgain && (() => p.onUseAgain!(rx.id))} />
           );
@@ -655,19 +664,24 @@ export function Dial(p: DialProps) {
               const t = r.y(Math.min(s.hi, HI)), h = Math.max(3, r.y(Math.max(s.lo, LO)) - t);
               return <span key={`sw-${s.lo}-${s.hi}`} className={`rd-sweep ${s.state}`} style={{ top: t, height: h }} aria-hidden="true" />;
             })}
-            {dots.map((d) => {
+            {/* top to bottom, so the keys go through them in order */}
+            {[...dots].sort((a, b) => a.y - b.y).map((d) => {
               const m = d.top, l = p.looks[m.id], one = d.ids.length === 1, band = m.band && allBands.find((b) => b.id === m.band);
               const name = m.name || kindTitle(m.kind).toLowerCase();
-              const tip = one ? `${name}, ${fmtMhz(m.mhz, band ? band.mode : null)} MHz${l.after}: click to see it` : `${d.ids.length} marks here${band ? `, ${bandLabel(band)}` : ""}: click to see them`;
+              // its click hears it (the most telling of a crowd: the one drawn), and shows it
+              const tip = one ? `${name}, ${fmtMhz(m.mhz, band ? band.mode : null)} MHz · ${markState(l)} · click to hear` : `${d.ids.length} marks here${band ? `, ${bandLabel(band)}` : ""} · click to hear ${name}`;
               const to: Sel = one || !band ? { t: "mark", id: m.id, mhz: m.mhz } : { t: "band", id: band.id };
               // its menu, on what its click shows: the mark in Selected, or the band its marks crowd
               const ctx = ctxOn(() => (to.t === "mark" ? markCtx(`m${m.id}`, `${m.name || kindTitle(m.kind)}, ${fmtMhz(m.mhz, band ? band.mode : null)} MHz`) : bandCtx(to.id, bandLabel(band as Band))), () => p.onSel(to));
               return (
-                <span key={d.ids.join(" ")} className={`rd-mk d-${l.dot}${l.isNew ? " new" : ""}${selMark != null && d.ids.includes(selMark) ? " sel" : ""}`} aria-hidden="true" title={tip}
+                <span key={d.ids.join(" ")} className={`rd-mk d-${l.dot}${l.isNew ? " new" : ""}${selMark != null && d.ids.includes(selMark) ? " sel" : ""}`} title={tip}
+                      role="button" tabIndex={0} aria-label={tip}
                       style={{ top: d.y, opacity: l.fade < 1 ? l.fade : undefined }}
-                      onClick={() => p.onSel(to)} onContextMenu={ctx.onContextMenu} />
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (p.onHearMark) p.onHearMark(m.id); else p.onSel(to); } else ctx.onKeyDown?.(e); }}
+                      onClick={() => (p.onHearMark ? p.onHearMark(m.id) : p.onSel(to))} onContextMenu={ctx.onContextMenu} />
               );
             })}
+            {/* an arrow only: its frequency is in the listening bar and on its lane, never over the scale's own labels */}
             {H > 0 && !idle && p.ear && <span className="rd-ear" aria-hidden="true" title={`What you hear: ${p.ear.words} MHz`} style={{ top: r.y(p.ear.mhz) }} />}
           </div>
           {H > 0 && lt && <span className="rd-rl-who" aria-hidden="true" style={{ ...litStyle(lt.colour, p.colours), top: top - 17 }}>{lightLabel(lt.ids)}</span>}
@@ -681,7 +695,8 @@ export function Dial(p: DialProps) {
             const pin = job?.movable && !sw && !gone ? pinWords(p.pins?.[rx.id] ?? []) : null;
             const tip = off ? `Receiver ${rxName(rx.id)}: ${fmtRange(s[0], s[1])} MHz, ${off === "up" ? "above" : "below"} the part of the scale in view. Click to bring it into view.`
               : sw ? `Receiver ${rxName(rx.id)} is ${sw.phase === "done" ? "done with" : "sweeping"} ${fmtRange(sw.lo, sw.hi)} MHz for the look around.`
-              : job?.movable ? `Receiver ${rxName(rx.id)}: ${fmtRange(s[0], s[1])} MHz. Drag to move.${pin ? ` ${pin}` : ""}` : `Receiver ${rxName(rx.id)} is ${job?.words}.`;
+              : p.ear?.lent && p.ear.rx === rx.id ? `Receiver ${rxName(rx.id)}: lent to what you hear. Keep receiver ${rxName(rx.id)} here, in Now playing, to move it from there.`
+              : job?.movable ? `Receiver ${rxName(rx.id)}: ${fmtRange(s[0], s[1])} MHz. Drag to move.${p.lent?.[rx.id] ? " Looking here for now." : ""}${pin ? ` ${pin}` : ""}` : `Receiver ${rxName(rx.id)} is ${job?.words}.`;
             // a receiver that can't be moved says why as its handle takes the keys
             const why = job?.movable ? pin : job?.aside ? `${job.aside.sentence} It can't be moved until you use it again.` : job?.trouble ? `${job.trouble.sentence} It can't be moved until it's back.` : `It can't be moved while it is ${job?.words}.`;
             return [
@@ -713,7 +728,7 @@ export function Dial(p: DialProps) {
         <div className={`rd-blabels${tight ? " tight" : ""}`} role="list" aria-label={idle ? IDLE_DIAL : zoomed ? `Bands from ${Math.round(vlo)} to ${Math.round(vhi)} MHz` : "Bands"}
              onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp}>
           {ends && !idle && topEnd && <span className="rd-end top" style={{ top: r.y(HI) }}>{topNote(HI)}</span>}
-          {ends && !idle && botEnd && <span className="rd-end bot" style={{ top: r.y(LO) + 4 }}>{bottomNote(LO)[0]}<br />{bottomNote(LO)[1]}</span>}
+          {ends && !idle && botEnd && <span className="rd-end bot" style={{ top: r.y(LO) + 4 }}>{bottomNote(LO)}</span>}
           {labs.map((L, i) => {
             const b = L.b, n = p.counts[b.id] || 0, k = p.kept[b.id] || 0, here = p.receivers.filter((rx) => homeOf(rx) === b.id);
             // greyed: the band's name, chosen to say what it is (again, to close it)
@@ -753,6 +768,20 @@ export function Dial(p: DialProps) {
             );
           })}
         </div>
+        {!idle && !ev && dots.length > 0 && (
+          <p className="rd-mk-key" aria-hidden="true" style={{ right: lab, maxWidth: xr + D.rul }}>
+            <span><i className="rd-mk" />on the air</span>
+            <span><i className="rd-mk d-ring" />seen before</span>
+            <span><i className="rd-mk d-faint" />gone</span>
+          </p>
+        )}
+        {!idle && !ev && p.findSound && (
+          // the find sound's own toggle, by the scale: on while this screen is in front
+          <button type="button" className={`rd-fsnd${p.findSound.on ? "" : " off"}`} aria-pressed={p.findSound.on} onClick={p.findSound.toggle}
+                  aria-label="Sound for finds" title={p.findSound.on ? "Sound for finds: on" : "Sound for finds: off"} style={{ right: lab }}>
+            <Icon name={p.findSound.on ? "speaker" : "mute"} size={13} aria-hidden="true" />
+          </button>
+        )}
         {!idle && <p className="sr-only" aria-live="polite">{said && <span key={said.n}>{said.text}</span>}</p>}
       </div>
     </section>

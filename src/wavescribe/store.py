@@ -124,26 +124,109 @@ def _unless_full(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 class NewerData(RuntimeError):
-    """A store written by a newer Wavescribe than this one, which can't read it: says which
-    version can (the one that last opened it, where it says so) and the other way forward."""
+    """A store written by a newer Wavescribe than this one, which can't read it: names the
+    version that wrote it (the one that last opened it, where it says so and isn't this one's
+    own number), and what to do. In the Mac app, which has one data folder, that is installing
+    that version; on the command line, another home too. A copy this version can read, which
+    the newer one kept as it brought the store up to date (``copy_name``), is named."""
 
     def __init__(self, path: Path | str, by: str | None) -> None:
         from wavescribe import __version__
+        from wavescribe.ready import mac_app
 
+        if by == __version__:  # a build that carried this one's number: it can't be told apart
+            by = None
         self.path, self.by = path, by
-        use = (f"Use Wavescribe {by} or newer" if by
-               else "Use the newer Wavescribe that wrote it")  # fmt: skip
+        newer = f"a newer Wavescribe, {by}," if by else "a newer Wavescribe,"
+        that = f"Wavescribe {by} or newer" if by else "the newer Wavescribe that wrote it"
+        copy = copy_name(Path(path), SCHEMA_VERSION)
+        if mac_app():
+            what = f"Wavescribe's data was written by {newer} and this one ({__version__})"
+            then = f"Install {that} to carry on with it."
+            where = f"in the data folder, as data/{copy.name}"
+        else:
+            what = f"The data in {path} was written by {newer} and this one ({__version__})"
+            then = f"Use {that}, or start with another home (--home)."
+            where = f"beside it, as {copy.name}"
+        kept = (f" A copy as it was before that version brought it up to date is {where}."
+                if copy.is_file() else "")  # fmt: skip
+        super().__init__(f"{what} can't read it. Nothing in it was changed. {then}{kept}")
+
+
+def copy_name(path: Path, version: int) -> Path:
+    """Where the store at schema ``version`` is copied before it is brought up to date:
+    ``wavescribe.schema-17.db`` beside ``wavescribe.db``, which the version that used it then
+    opens. One per schema: a later copy from the same schema takes its place."""
+    return path.with_name(f"{path.stem}.schema-{version}{path.suffix}")
+
+
+class NotCopied(RuntimeError):
+    """A store that wasn't brought up to date, because the copy kept from before couldn't be
+    made: left as it was, so the version that used it before still opens it."""
+
+    def __init__(self, path: Path, version: int, cause: BaseException) -> None:
+        from wavescribe.home import folder_problem
+
+        self.path, self.version, self.code = path, version, folder_problem(path.parent, cause)
+        if self.code == "full":
+            why = "there isn't room on its disk for the copy kept from before"
+            then = "Make room on that disk, then start again."
+        elif self.code == "read_only":
+            why = "the copy kept from before can't be written in its folder"
+            then = "Make the folder writable, or start with another home (--home)."
+        else:
+            why = "the copy kept from before couldn't be made"
+            then = ("Start again; if it says this again, start with another home (--home) and "
+                    "keep this folder as it is.")  # fmt: skip
         super().__init__(
-            f"{path} was written by a newer Wavescribe than this one ({__version__}), which "
-            f"can't read it. {use}, or choose another folder for Wavescribe's data (--home). "
-            "Nothing in it was changed."
+            f"The data in {path} wasn't brought up to date for this version, as {why}. Nothing "
+            f"in it was changed, so the version that used it before still opens it. {then}"
         )
+
+
+def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
+    """Copies the store, schema ``version``, beside it before it is brought up to date, so it
+    can be given back to the version that used it: one consistent copy through SQLite's backup,
+    with what the WAL holds, as a file of its own. It is written under a passing name and then
+    put in place, so one that fails leaves no half file and no earlier copy replaced. Where it
+    can't be made (no room for it: the store and its WAL, at most), ``NotCopied``."""
+    copy = copy_name(path, version)
+    part = copy.with_name(f"{copy.name}.{os.getpid()}.part")
+    started = time.monotonic()
+    try:
+        need = sum(p.stat().st_size for p in (path, path.with_name(path.name + "-wal"))
+                   if p.exists())  # fmt: skip
+        try:
+            free: int | None = shutil.disk_usage(path.parent).free
+        except OSError:
+            free = None  # not known: tried, and SQLite says if it runs out
+        if free is not None and free < need:
+            raise OSError(errno.ENOSPC, f"{need} bytes needed for the copy, {free} free")
+        out = sqlite3.connect(part)
+        try:
+            db.backup(out)
+            out.execute("PRAGMA journal_mode = DELETE")  # one file, without a WAL beside it
+        finally:
+            out.close()
+        os.replace(part, copy)
+    except (OSError, sqlite3.Error) as e:
+        for left in (part, part.with_name(part.name + "-journal")):
+            with contextlib.suppress(OSError):
+                left.unlink()
+        event(log, "store_not_copied", logging.WARNING, from_version=version, copy=str(copy),
+              error=str(e))  # fmt: skip
+        raise NotCopied(path, version, e) from e
+    event(log, "store_copied", from_version=version, copy=str(copy),
+          bytes=copy.stat().st_size, ms=round((time.monotonic() - started) * 1000))  # fmt: skip
+    return copy
 
 
 def _open(path: Path) -> sqlite3.Connection:
     """The store's connection, brought up to date: a folder it can't use, or an upgrade that
     fails, is said in a plain sentence (``home.FolderUnusable``, ``UpgradeFailed``) and the
-    store is left as it was; one a newer version wrote is refused (``NewerData``)."""
+    store is left as it was; one a newer version wrote is refused (``NewerData``). An older
+    store is copied as it is before anything in it changes (``_keep_copy``); without the copy
+    it isn't brought up to date (``NotCopied``)."""
     from wavescribe.home import FolderUnusable
 
     db: sqlite3.Connection | None = None
@@ -159,6 +242,12 @@ def _open(path: Path) -> sqlite3.Connection:
             by = _written_by(db)
             db.close()
             raise NewerData(path, by)
+        if 0 < version < SCHEMA_VERSION:
+            try:
+                _keep_copy(db, path, version)
+            except NotCopied:
+                db.close()
+                raise
         # New tables, triggers and indexes (IF NOT EXISTS): a no-op once there, harmless to the
         # version that used the store before, which doesn't read them.
         db.executescript(_SCHEMA)
@@ -213,6 +302,7 @@ def _upgrade(db: sqlite3.Connection, version: int) -> None:
         add("alerts", "exact_words", "INTEGER")
         add("marks", "ignored", "INTEGER NOT NULL DEFAULT 0")  # 15 -> 16: not to be told again
         add("alerts", "place", "TEXT")  # 16 -> 17: where the LLM that had a part answered
+        add("marks", "sound", "TEXT")  # 17 -> 18: what a short listen heard, kept with it
         # Pruning by class looks rows up by (class, age). Broadcast is never pruned that way
         # and is most of the rows, so it stays out of the index. Schema 5 indexed every row
         # with a class, which was right while broadcast rows had none.
@@ -286,11 +376,11 @@ def _written_by(db: sqlite3.Connection) -> str | None:
     return str(row[0]) if row and row[0] else None
 
 
-SCHEMA_VERSION = 17  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
+SCHEMA_VERSION = 18  # 2: transcripts.flags; 3: alerts; 4: deliveries, alerts.kind/reason;
 # 5: segments.privacy; 6: the class on every row, alerts.privacy; 7: catches, segments.freq_hz;
 # 8: outbox, deliveries.delivery and after_restart; 9: alerts.checked; 10: achievements;
 # 11: marks; 12: marks.let_go; 13: digests; 14: radio_events; 15: alerts.spans and exact_words;
-# 16: marks.ignored; 17: alerts.place
+# 16: marks.ignored; 17: alerts.place; 18: marks.sound
 # Beside the schema, in ``meta``: the version of Wavescribe that last opened the store
 # (``written_by``), so an older one that can't read it can say which to use (``NewerData``).
 # Snippet markers around matches; the page turns them into <mark>.
@@ -481,7 +571,8 @@ CREATE TABLE IF NOT EXISTS marks (
     looks_like TEXT,
     name TEXT,
     let_go INTEGER NOT NULL DEFAULT 0,  -- a mark let go at the cap: its place, nothing more
-    ignored INTEGER NOT NULL DEFAULT 0  -- the person asked not to be told it is new
+    ignored INTEGER NOT NULL DEFAULT 0, -- the person asked not to be told it is new
+    sound TEXT                          -- what a short listen heard: speech, music, speech:<lang>
 );
 -- What happened on the radio over time (radio/history.py): spans of one kind at one place,
 -- never words. Written only for classes that keep text, as long as they keep it

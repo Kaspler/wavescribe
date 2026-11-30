@@ -90,7 +90,7 @@ export const NOTES: Record<string, FirstNote> = {
     lines: [
       "With a small USB receiver (sold as \"RTL-SDR\") and its antenna, Wavescribe hears the radio near you, with no internet at all.",
       "**Look around for me** finds what is on the air, with every receiver that is free.",
-      "Click anything to see what it is. **Hear it** only plays it; **Add as a station…** writes it down whenever a receiver covers it.",
+      "Click anything to hear it. **Add as a station…** writes it down whenever a receiver covers it.",
     ],
     guide: "RADIO.md#the-radio-page",
   },
@@ -128,7 +128,7 @@ export const NOTES: Record<string, FirstNote> = {
     lines: [
       "Find out what is on the air near you without knowing a single frequency.",
       "**Look around for me** asks where to look the first time. Ticking more asks nothing: a sweep only finds where signals are.",
-      "Finds appear on the scale as they come, and FM stations are named from what they send.",
+      "Finds appear on the scale as they come. Some bands stay quiet for hours; radio stations never do, so a look at them checks the antenna.",
     ],
     guide: "RADIO.md#looking-around",
   },

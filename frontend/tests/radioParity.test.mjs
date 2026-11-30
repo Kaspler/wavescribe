@@ -49,8 +49,11 @@ test("the dial: Page Up and Page Down by band, ⇧↑ ⇧↓ left to what you he
   const shift = keys.indexOf("if (e.shiftKey && (e.key === \"ArrowUp\" || e.key === \"ArrowDown\"))");
   assert.ok(shift > 0 && shift < keys.indexOf("p.onTravel("));
   assert.match(keys, /if \(!p\.ear\) \{\s*e\.preventDefault\(\);\s*toast\(NOTHING_HEARD\);\s*\}\s*return;/);
-  // the bar steps what you hear from anywhere but a field
-  assert.match(src("components/NowPlaying.tsx"), /if \(!k\.shiftKey \|\| k\.metaKey \|\| k\.ctrlKey \|\| k\.altKey \|\| k\.defaultPrevented\) return;/);
+  // the bar steps what you hear from anywhere but a field: ↑ ↓ one step, Shift ten; a handle keeps
+  // the plain ones for its window
+  const np = src("components/NowPlaying.tsx");
+  assert.match(np, /keys\.current\(\(k\.key === "ArrowUp" \? 1 : -1\) \* \(k\.shiftKey \? 10 : 1\)\);/);
+  assert.match(np, /if \(!k\.shiftKey && t\.closest\?\.\("\[role=slider\]"\)\) return;/);
 });
 
 test("a digit 1 to 9 starts Go to, anywhere but a field, a dialog or a menu; 0 stays the whole scale", () => {
@@ -78,7 +81,8 @@ test("windows and lanes glide in under half a second, eased; at once with reduce
   assert.match(map, /const GLIDE_MS = 420;/);
   assert.match(map, /if \(!cur \|\| reduced \|\| still\.has\(id\)\) \{/);
   assert.match(map, /const jump = reducedMotion\(\) \|\| was\.current !== view;/);
-  assert.match(map, /const held = new Set\(\[\.\.\.\(drag\.current\?\.moved \? \[drag\.current\.id\] : \[\]\), \.\.\.Object\.keys\(laneStart\.current\)\]\);/);
+  // only a handle drags a receiver now: a lane's drag scrolls the scale
+  assert.match(map, /const held = new Set\(drag\.current\?\.moved \? \[drag\.current\.id\] : \[\]\);/);
   assert.match(map, /const lanes = laid\.map\(\(l\) => \(\{ \.\.\.l, top: tops\[l\.id\] \?\? l\.top \}\)\);/);
 });
 

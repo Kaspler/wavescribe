@@ -133,7 +133,8 @@ test("its words: what it is, and each kind it doesn't show now with why, in the 
   const nameOf = (c) => K.kind_names[c].name;
   const lead = caughtLead(nameOf, R);
   assert.match(lead, /^What your receivers wrote down without it being added as a station: short pieces of speech, newest first\. /);
-  assert.match(lead, / Not walkie-talkies, business radio and unlisted frequencies, until keeping more of it is confirmed\./);
+  // private radio keeps nothing by default: keeping its words at all is what it waits for
+  assert.match(lead, / Not walkie-talkies, business radio and unlisted frequencies, until you confirm you may keep its words\./);
   assert.deepEqual(caughtSettings(nameOf, R), [], "no setting of the person's closes it yet");
   // keeping more ticked, its words still kept no days: that setting closes it, said apart, never
   // as waiting for a tick and never as a fact
@@ -147,6 +148,9 @@ test("its words: what it is, and each kind it doesn't show now with why, in the 
   // a kind waiting on listening says so
   const l2 = caughtLead(nameOf, { ...R, utility: { ...R.utility, offers: { ...R.utility.offers, caught: { now: false, after: "listen", fact: null } } } });
   assert.match(l2, / Not aircraft and ship radio, until listening to it is confirmed\./);
+  // a kind that keeps some days by default waits for keeping them longer, not for keeping at all
+  const l4 = caughtLead(nameOf, { ...R, amateur: { ...R.amateur, offers: { ...R.amateur.offers, caught: { now: false, after: "keep_more", fact: null } } } });
+  assert.match(l4, / Not radio amateurs, until you choose keeping its words for longer\./);
   assert.equal(caughtLead(nameOf, null), "What your receivers wrote down without it being added as a station: short pieces of speech, newest first.");
   assert.equal(timesWords(1), "once");
   assert.equal(timesWords(3), "3 times");
@@ -155,7 +159,7 @@ test("its words: what it is, and each kind it doesn't show now with why, in the 
   assert.equal(emptyWords("last day", false, "C is watching Aircraft"), "Nothing caught yet. C is watching Aircraft: what it catches shows here.");
   assert.equal(emptyWords("last day", false, "C is watching Aircraft and B is watching Ships", true), "Nothing caught yet. C is watching Aircraft and B is watching Ships: what they catch shows here.");
   assert.equal(emptyWords("last hour", true, "C is watching Aircraft"), "Nothing caught in the last hour. C is watching Aircraft.");
-  assert.match(emptyWords("last day", false), /^Nothing caught yet\. A watch on a band/);
+  assert.equal(emptyWords("last day", false), "Nothing caught yet.");
   // a watch whose kind of radio keeps nothing: nothing it hears is ever listed here
   const live = "B is watching Walkie-talkies: it shows live in Read; nothing is kept, so nothing is listed here.";
   assert.equal(emptyWords("last day", false, null, false, live), `Nothing caught yet. ${live}`);
@@ -232,4 +236,15 @@ test("Selected and the narrow list note a frequency in Caught's one store: its n
   assert.match(panel, /notes: caught\.notes, onNoted: caught\.reloadNotes/);
   assert.match(list, /\{!k && <NoteBlock n=\{notedAt\(at\.notes, mhz\)\}/);
   assert.match(list, /notes: caught\.notes, onNoted: caught\.reloadNotes/);
+});
+
+test("on a phone the lead is one line, with which kinds aren't listed behind its ?", async () => {
+  const { CAUGHT_HEAD, CAUGHT_LINE, caughtLead, caughtWhy } = await import("../src/radio/caught.ts");
+  const nameOf = (c) => K.kind_names[c].name;
+  assert.equal(caughtLead(nameOf, R), `${CAUGHT_HEAD} ${caughtWhy(nameOf, R)}`);
+  assert.equal(caughtWhy(nameOf, null), "");
+  assert.ok(CAUGHT_LINE.split(" ").length <= 8, CAUGHT_LINE);
+  const list = src("CaughtList.tsx");
+  assert.match(list, /\{phone \? \(\s*\/\/[^\n]*\n\s*<details className="rd-hint rd-cg-lead rd-cg-why">/);
+  assert.match(list, /<summary title="Which kinds aren't listed, and why">\{CAUGHT_LINE\}/);
 });

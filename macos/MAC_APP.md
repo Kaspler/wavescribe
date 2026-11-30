@@ -131,6 +131,24 @@ The app doesn't update itself yet. To install a newer version: quit Wavescribe, 
 new one from its disk image into Applications and replace the old one. Your stations,
 settings, history and models stay, since they are in the folder above, not in the app.
 
+The first time a newer version opens your history, it may bring it up to date for itself.
+Before it changes anything, it keeps a copy of the history as it was, beside it in the data
+folder's `data`: `wavescribe.schema-17.db`, say, where the number is the history's format
+before. If the copy can't be made, for want of room on the disk, the history is left as it was
+and Wavescribe says so: make room, then open it again. A copy is as large as the history was;
+delete it once the newer version works as it should.
+
+An older version can't read history a newer one has brought up to date. It says so when it
+opens, naming the version that wrote it, changes nothing, and doesn't try again: install that
+version again to carry on. To go back to the older version with the history as it was before
+the newer one opened it (what was heard since isn't in it):
+
+1. Quit Wavescribe.
+2. In the data folder's `data`, move `wavescribe.db` into another folder, with
+   `wavescribe.db-wal` and `wavescribe.db-shm` if they are there, and rename the copy
+   `wavescribe.db`.
+3. Install the older version and open it.
+
 ## The command line
 
 The app carries Wavescribe's `wavescribe` command. **Copy Command-Line Tool Path** copies its
@@ -152,6 +170,8 @@ itself.
   [this section](../docs/GETTING_STARTED.md#a-receiver-is-plugged-in-but-wavescribe-doesnt-show-it)
   goes through it.
 - **Wavescribe says it could not start:** the menu's **Why It Could Not Start…** says why.
+  When it says the data was written by a newer Wavescribe, [A newer version](#a-newer-version)
+  says what to do.
 - **Asking someone for help:** **Help → Copy Details for a Report**, and paste it in.
 - **Anything else:** **Show Logs** in the menu; `shell.log` and `server-output.log` say what
   happened, and [Troubleshooting](../docs/GETTING_STARTED.md#troubleshooting) has the usual

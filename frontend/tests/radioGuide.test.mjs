@@ -122,31 +122,31 @@ test("antennas only for open radio, from the server's catalogue: a length where 
 });
 test("what Wavescribe does, from the class's rules as the server sends them", () => {
   const does = (id, p = POLICIES, r = RET) => G.doesWords(band(id), p, r);
-  assert.equal(does("fm"), "Wavescribe writes down what's said on a station you add. The words are kept as long as everything else, the sound 7 days.");
-  assert.equal(does("2m"), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 7 days on this Mac; no sound is kept.");
-  assert.equal(does("marine"), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 3 days on this Mac; no sound is kept.");
-  assert.equal(does("pmr446"), "Wavescribe shows what's said live, as it's said. Nothing is written down or kept.");
+  assert.equal(does("fm"), "Words kept as long as everything else, sound 7 days.");
+  assert.equal(does("2m"), "Words kept 7 days; no sound.");
+  assert.equal(does("marine"), "Words kept 3 days; no sound.");
+  assert.equal(does("pmr446"), "Shown live; nothing kept.");
   // a changed rule changes the sentence
   const changed = { ...POLICIES, amateur: { needs_ack: false, text_days: 30, audio: true }, private: { needs_ack: true, text_days: 2, audio: false } };
-  assert.equal(does("70cm", changed), "Wavescribe writes down what's said on a channel you add or a band you watch. The words are kept 30 days on this Mac, the sound 7 days.");
-  assert.equal(does("70cm", changed, { recording: true, audio_days: 30, text_days: null }), "Wavescribe writes down what's said on a channel you add or a band you watch. The words and the sound are kept 30 days on this Mac.");
-  assert.match(does("pmr446", changed), /The words are kept 2 days on this Mac; no sound is kept\.$/);
-  assert.equal(does("fm", POLICIES, { recording: false, audio_days: 7, text_days: null }), "Wavescribe writes down what's said on a station you add. The words are kept as long as everything else; no sound is kept.");
+  assert.equal(does("70cm", changed), "Words kept 30 days, sound 7 days.");
+  assert.equal(does("70cm", changed, { recording: true, audio_days: 30, text_days: null }), "Words and sound kept 30 days.");
+  assert.equal(does("pmr446", changed), "Words kept 2 days; no sound.");
+  assert.equal(does("fm", POLICIES, { recording: false, audio_days: 7, text_days: null }), "Words kept as long as everything else; no sound.");
   // digital: the server's fact, the same for every digital band, and no promise of more
   for (const id of ["dab", "dvbt", "adsb", "digital-emergency", "cellular", "gnss"].filter(band)) assert.equal(does(id), K.defaults.digital.fact, id);
   assert.doesNotMatch(src("guide.ts"), /can't read it|\byet\b.*signal/);
 });
 
-test("where listening to the class asks first, it says so plainly, once per kind, or that it was confirmed; nothing where a fact rules hearing out", () => {
+test("that listening to the class asks first is said at the tick, not in the band's guide; only that it was confirmed, beside the way to take it back", () => {
   const asks = (id, p = POLICIES) => G.asksWords(band(id), p);
-  assert.equal(asks("airband"), "The first time it plays or writes down anything of this kind of radio, Wavescribe asks you to confirm, once, that you may listen to it where you are.");
-  assert.equal(asks("pmr446"), "The first time it plays or shows anything of this kind of radio, Wavescribe asks you to confirm, once, that you may listen to it where you are.");
+  assert.equal(asks("airband"), null);
+  assert.equal(asks("pmr446"), null);
   assert.equal(asks("fm"), null);
   assert.equal(asks("2m"), null);
   for (const id of ["dab", "digital-emergency", "cellular"]) assert.equal(asks(id), null);
   // confirmed: said so, and nothing asks again
-  assert.equal(asks("airband", policiesOf(K.policies, confirmationsWith(["utility"]))), "You confirmed you may listen to this kind of radio, so nothing here asks again.");
-  assert.equal(asks("pmr446", policiesOf(K.policies, confirmationsWith(["private"]))), "You confirmed you may listen to this kind of radio, so nothing here asks again.");
+  assert.equal(asks("airband", policiesOf(K.policies, confirmationsWith(["utility"]))), "You confirmed this kind.");
+  assert.equal(asks("pmr446", policiesOf(K.policies, confirmationsWith(["private"]))), "You confirmed this kind.");
   // the take-back beside it, where the screen can ask for the radio view again, saying what stopped
   const guide = readFileSync(new URL("../src/radio/BandGuide.tsx", import.meta.url), "utf8");
   assert.match(guide, /const p = policies\[band\.privacy\], confirmed = !!p\?\.needs_ack && !p\.asks && !kindFact\(policies, band\.privacy\);/);

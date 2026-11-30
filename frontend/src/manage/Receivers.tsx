@@ -57,8 +57,7 @@ export function UseDongle({ dongles, tools, inApp = false, usb = NO_USB, what, t
   return (
     <>
       <p className="m-line">
-        {one ? "A USB receiver is" : `${dongles.length} USB receivers are`} plugged in, not in use yet. One press puts {one ? "it" : "one"} to
-        work; what it listens to can be changed later under <a className="rd-link" href="#/radio/setup">Radio → My setup</a>.
+        {one ? "A USB receiver is" : `${dongles.length} USB receivers are`} plugged in, not in use yet.
       </p>
       <div className="m-actions">
         <ActButton variant="primary" icon="antenna" run={async () => then(await makeReceiver(usable[0].serial, []))}>

@@ -97,19 +97,16 @@ test("when the look ends, the lanes are the receivers' own again (after a finish
   assert.deepEqual(laneSweeps(null, {}, {}, new Map(), 0, fmt).sweeps, {});
 });
 
-test("one calm line: no waterfall while it sweeps, the part it listens to while it names", () => {
-  assert.equal(sweepNote({ spectrum: null, phase: "sweep" }), "No waterfall while this receiver sweeps. This stretch's picture shows here once it is swept.");
-  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "sweep" }), "The strongest each frequency reached while it was swept. No waterfall while this receiver sweeps.");
-  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "done" }), "The strongest each frequency reached while it was swept.");
-  // naming: once the part it listens to is drawn, the line says what the picture is
-  assert.equal(sweepNote({ spectrum: null, phase: "rds" }, true), "The picture is the part it listens to now, for the name each station sends.");
-  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "rds" }, true), "The strongest each frequency reached while it was swept. The picture is the part it listens to now, for the name each station sends.");
-  assert.match(sweepNote({ spectrum: null, phase: "rds" }), /shows here as it goes\.$/);
+test("one calm label for what the lane's picture is: nothing until swept, the strongest once swept, the part it listens to while it names", () => {
+  assert.equal(sweepNote({ spectrum: null, phase: "sweep" }), "nothing new until swept");
+  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "sweep" }), "strongest while swept");
+  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "done" }), "strongest while swept");
+  assert.equal(sweepNote({ spectrum: null, phase: "rds" }, true), "the part it listens to for names");
+  assert.equal(sweepNote({ spectrum: spec(1, 2), phase: "rds" }, true), "strongest while swept · the part it listens to for names");
+  assert.equal(sweepNote({ spectrum: null, phase: "rds" }), "listening for names");
   for (const ph of ["sweep", "done"]) assert.equal(sweepNote({ spectrum: null, phase: ph }, true), sweepNote({ spectrum: null, phase: ph }), "a picture only while it names");
-  for (const ph of ["sweep", "rds", "done"]) assert.doesNotMatch(sweepNote({ spectrum: ph === "done" ? spec(1, 2) : null, phase: ph }), /lets the receiver go|the look has/);
-  assert.match(sweepNote({ spectrum: null, phase: "rds" }), /name it sends/);
-  assert.match(sweepNote({ spectrum: spec(1, 2), phase: "done" }), /strongest/);
-  for (const ph of ["sweep", "rds", "done"]) assert.doesNotMatch(sweepNote({ spectrum: null, phase: ph }), /encrypt|error|fail/i);
+  // labels, never a sentence
+  for (const ph of ["sweep", "rds", "done"]) for (const sp of [null, spec(1, 2)]) assert.doesNotMatch(sweepNote({ spectrum: sp, phase: ph }), /\.|encrypt|error|fail/i);
 });
 
 test("a spectrum is drawn down the lane, highest frequency at the top, strongest reaching left", () => {
@@ -133,11 +130,12 @@ test("the screen hands the look's lanes to the dial, and the dial glides them un
   const screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
   const map = readFileSync(new URL("../src/radio/Map.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/radio/radio.css", import.meta.url), "utf8");
-  assert.match(screen, /const sweeps = useSweeps\(look, fmtMhz, policies\)/);
+  assert.match(screen, /const looked = useSweeps\(look, fmtMhz, policies\), sweeps = \{ \.\.\.scanned, \.\.\.looked \}/);
   assert.match(screen, /sweeps=\{sweeps\}/);
   assert.match(map, /prefers-reduced-motion: reduce/);
   assert.match(map, /sweep=\{p\.sweeps\?\.\[rx\.id\] \?\? null\}/);
-  assert.match(css, /\.rd-lane\.no-pic \.rd-wf canvas, \.rd-lane\.no-pic \.rd-lvl canvas \{ visibility: hidden; \}/);
+  // a sweeping lane keeps its picture: what was seen in the stretch before, the spectrum over it
+  assert.doesNotMatch(css, /no-pic/);
   // sweep.ts only reads the look: it sends nothing
   const sweep = readFileSync(new URL("../src/radio/sweep.ts", import.meta.url), "utf8");
   assert.doesNotMatch(sweep, /fetch\(|manage\(|post\(|moveReceiver/);
@@ -153,18 +151,19 @@ test("naming the FM stations it found: the part it listens to, in its place in t
   assert.equal(namingStrip(null, [97.8, 100.2], 88, 108, 200), null);
   assert.equal(namingStrip({ phase: "rds" }, null, 88, 108, 200), null);
   const lane = readFileSync(new URL("../src/radio/Lane.tsx", import.meta.url), "utf8");
-  // the rows say they are a look's naming; the lane draws them squeezed into their place
-  assert.match(lane, /const nm = namingStrip\(sw, nameAt, lo, hi, p\.h\), noPic = sw \? !nm : !!nameAt;/);
-  assert.match(lane, /transform: `translateY\(\$\{nm\.top\.toFixed\(1\)\}px\) scaleY\(/);
-  assert.equal((lane.match(/style=\{picStyle\}/g) || []).length, 2, "the waterfall and its level line alike");
+  // the rows say they are a look's naming; they are drawn at their own frequencies, as every row
+  // is (history.ts), so the part is only marked, never squeezed into its place
+  assert.match(lane, /const nm = namingStrip\(sw, nameAt, lo, hi, p\.h\);/);
+  assert.doesNotMatch(lane, /scaleY\(|picStyle|no-pic/);
   assert.match(lane, /\{nm && !t && <span className="rd-naming" aria-hidden="true" style=\{\{ top: nm\.top, height: nm\.h \}\} \/>\}/);
   assert.match(lane, /sweepNote\(sw, !!nm\)/);
   // its own class: the names in lists keep theirs
   const css = readFileSync(new URL("../src/radio/radio.css", import.meta.url), "utf8");
   assert.match(css, /^\.rd-naming \{ position: absolute;/m);
   assert.doesNotMatch(css, /^\.rd-nm \{[^}]*position/m);
-  // naming over, its picture goes; and a look's naming is no move of the receiver's own
-  assert.match(lane, /if \(looking === "naming" \|\| !rows\.current\.latest\?\.naming\) return;\s*rows\.current\.clear\(\);/);
+  // naming over, the part is no longer marked, its rows stay where they were heard; and a look's
+  // naming is no move of the receiver's own
+  assert.match(lane, /if \(looking !== "naming"\) setNameAt\(null\);/);
   assert.match(lane, /if \(!last\.naming\) cb\.current\.onRows\(cb\.current\.id, centre\);/);
   // it only shows: nothing sent from here
   assert.doesNotMatch(lane, /manage\(|fetch\(|moveReceiver/);

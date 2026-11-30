@@ -19,7 +19,7 @@ from wavescribe.radio.bandplan import (
     region_band,
     region_bands,
 )
-from wavescribe.radio.words import masked_serial, receiver_name
+from wavescribe.radio.words import joined, masked_serial, receiver_name
 from wavescribe.ready import tool_missing
 
 
@@ -732,12 +732,257 @@ def _role(args: argparse.Namespace, client: Any) -> int:
     return 0
 
 
+FOUND_STATE = {"here": "on the air", "active": "on the air", "quiet": "quiet now",
+               "seen": "seen {t}", "ghost": "not seen since {t}",
+               "saved": "saved, nothing found there yet"}  # fmt: skip
+
+
+def _place_id(text: str) -> int:
+    """A place of Found as typed: its id (Hz), or its frequency in MHz (with a point)."""
+    try:
+        return round(float(text) * 1e6) if "." in text else int(text)
+    except ValueError:
+        raise SystemExit(f"{text!r} isn't a place: give its MHz (e.g. 145.5) or its id") from None
+
+
+def _found_places(args: argparse.Namespace, client: Any) -> int:
+    import time
+    from urllib.parse import urlencode
+
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    what = args.found_cmd or "list"
+    if what == "save":
+        answer = ask(client, "POST", "/api/manage/radio/found",
+                     {"mhz": args.mhz, "name": args.name, "note": args.note})  # fmt: skip
+        said = f"Saved {answer['saved']['freq_hz'] / 1e6:g} MHz: it is in Found, marked as yours."
+        print(to_json(answer) if args.json else f"{said} Saved is not listened to.")
+        return 0
+    if what == "forget":
+        answer = ask(client, "DELETE", f"/api/manage/radio/found/{_place_id(args.id)}")
+        print(to_json(answer) if args.json else f"Forgot {answer['forgot'] / 1e6:g} MHz.")
+        return 0
+    if what == "check":
+        body = {"ids": [_place_id(x) for x in args.ids], "receivers": args.receiver or None}
+        answer = ask(client, "POST", "/api/manage/radio/found/check", body)
+        n = len(body["ids"])
+        print(to_json(answer) if args.json else
+              f"Looking again at {n} place{'' if n == 1 else 's'}, and only there.")  # fmt: skip
+        return 0
+    q = {k: v for k, v in (("band", args.band), ("limit", args.limit)) if v}
+    answer = ask(client, "GET", "/api/manage/radio/found" + (f"?{urlencode(q)}" if q else ""))
+    if args.json:
+        print(to_json(answer))
+        return 0
+    if not answer["found"]:
+        print("Nothing found or saved yet: a look around finds what is on the air here.")
+        return 0
+    for r in answer["found"]:
+        t = r["last_seen"] or r["first_seen"]
+        state = FOUND_STATE[r["state"]].format(t=time.strftime("%d %b %H:%M", time.localtime(t)))
+        mine = " · saved by you" if r["saved"] else ""
+        note = f": {r['saved']['note']}" if r["saved"] and r["saved"].get("note") else ""
+        words = f" · {r['words']}" if r["words"] else ""
+        band = f" ({r['band']})" if r["band"] else ""
+        print(f"{r['freq_hz'] / 1e6:g} MHz{band}{words} · {state}{mine}{note}")
+    if answer["total"] > len(answer["found"]):
+        print(f"{len(answer['found'])} of {answer['total']}: --limit shows more.")
+    return 0
+
+
+def cmd_found(args: argparse.Namespace) -> int:
+    """Everything found and the places saved by hand, in the Wavescribe running in this home:
+    list them, save a place, forget one, look again at some (``/api/manage/radio/found``, as
+    the page's Found does)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_found_places, args)
+
+
 def cmd_role(args: argparse.Namespace) -> int:
     """What a receiver is for, in the Wavescribe running in this home
     (``POST /api/manage/receivers/<id>/role``, as the page does)."""
     from wavescribe.agent.home_cli import _run
 
     return _run(_role, args)
+
+
+def _hear(args: argparse.Namespace, client: Any) -> int:
+    from wavescribe.agent.client import Refused
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    if args.stop:
+        ask(client, "DELETE", "/api/manage/ear")
+        answer: Any = {"ear": None}
+        said = "Hear it stopped; a receiver lent to it goes back where it was."
+    elif args.keep:
+        answer = ask(client, "POST", "/api/manage/ear/keep", {})
+        said = answer["words"]
+    else:
+        if args.mhz is None:
+            print("wavescribe: give the frequency in MHz, or --keep or --stop.", file=sys.stderr)
+            return 2
+        body = {
+            "mhz": args.mhz,
+            "take": args.take,
+            "stop_look": args.stop_look,
+            "acknowledge": args.acknowledge,
+            "receiver": args.receiver,
+            "mode": args.mode,
+        }
+        try:
+            answer = ask(client, "POST", "/api/manage/ear",
+                         {k: v for k, v in body.items() if v not in (None, False)})  # fmt: skip
+        except Refused as e:
+            more = {
+                "would_stop": f" Pass --take to take it: `{typed('radio hear')} "
+                f"{args.mhz:g} --take`.",
+                "looking": " Pass --stop-look to end the look first.",
+                "acknowledge": " Pass --acknowledge to confirm it.",
+            }.get(e.code or "", "")
+            print(f"wavescribe: {e.message}{more}", file=sys.stderr)
+            return 1
+        ear = answer["ear"] or {}
+        on = ear.get("receiver")
+        said = (
+            f"Hear it plays {mhz_text(ear.get('mhz') or args.mhz)} MHz"
+            + (f" on receiver {on.upper()}" if on else "")
+            + " on the page."
+        )
+        loan = ear.get("loan")
+        if loan:
+            said += (f" Receiver {loan['receiver'].upper()} is lent to it at "
+                     f"{mhz_text(loan['center_mhz'])} MHz and goes back to "
+                     f"{mhz_text(loan['was_mhz'])} MHz when it stops")  # fmt: skip
+            said += f"; paused meanwhile: {', '.join(loan['paused'])}." if loan["paused"] else "."
+    if args.json:
+        print(to_json(answer))
+    else:
+        print(said)
+    return 0
+
+
+def cmd_hear(args: argparse.Namespace) -> int:
+    """Hear a frequency in the Wavescribe running in this home, as the page's Hear it does
+    (``POST /api/manage/ear``): on a receiver that holds it, else on one borrowed for it, by the
+    same rules. Its sound plays on the page; nothing plays here."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_hear, args)
+
+
+def _move(args: argparse.Namespace, client: Any) -> int:
+    from urllib.parse import quote
+
+    from wavescribe.agent.client import Refused
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    rid = args.receiver.strip().lower()
+    url, name = f"/api/manage/receivers/{quote(rid, safe='')}", rid.upper()
+    if args.back:
+        answer: Any = ask(client, "DELETE", f"{url}/loan")
+        said = f"Receiver {name} went back where it is saved; what it paused starts again."
+    elif args.keep:
+        answer = ask(client, "POST", f"{url}/loan/keep", {})
+        said = answer["words"]
+    else:
+        if args.mhz is None:
+            print("wavescribe: give the centre in MHz, or --back or --keep.", file=sys.stderr)
+            return 2
+        body = {"center_mhz": args.mhz, "look": args.look, "take": args.take,
+                "stop_look": args.stop_look, "force": args.force}  # fmt: skip
+        try:
+            answer = ask(client, "POST", f"{url}/move",
+                         {k: v for k, v in body.items() if v is not False})  # fmt: skip
+        except Refused as e:
+            more = {
+                "would_stop": f" Pass --take to take it: `{typed('radio move')} {rid} "
+                f"{args.mhz:g} --look --take`.",
+                "looking": " Pass --stop-look to end the look first.",
+                "pinned": " Pass --force to move it anyway.",
+            }.get(e.code or "", "")
+            print(f"wavescribe: {e.message}{more}", file=sys.stderr)
+            return 1
+        loan = answer.get("loan") if args.look else None
+        if loan:
+            said = (f"Receiver {name} is at {mhz_text(loan['center_mhz'])} MHz to be looked at, "
+                    f"and goes back to {mhz_text(loan['was_mhz'])} MHz when you send it back "
+                    f"(`{typed('radio move')} {rid} --back`)")  # fmt: skip
+            said += f"; paused meanwhile: {', '.join(loan['paused'])}." if loan["paused"] else "."
+        else:
+            said = f"Receiver {name} moved to {mhz_text(args.mhz)} MHz."
+            stopped = answer.get("stopped") or []
+            if stopped:
+                said += f" Stopped: {', '.join(str(x) for x in stopped)}."
+    if args.json:
+        print(to_json(answer))
+    else:
+        print(said)
+    return 0
+
+
+def cmd_move(args: argparse.Namespace) -> int:
+    """Move a receiver, or lend it to be looked at elsewhere, in the Wavescribe running in this
+    home (``POST /api/manage/receivers/<id>/move``, as the page does); send a lent one back or
+    keep it where it went."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_move, args)
+
+
+def _look(args: argparse.Namespace, client: Any) -> int:
+    from wavescribe.agent.home_cli import ask
+    from wavescribe.events import to_json
+
+    if args.stop:
+        answer: Any = ask(client, "DELETE", "/api/manage/radio/look")
+        said = "The look around stopped."
+    else:
+        body: dict[str, Any] = {"rds": not args.no_names, "walk": args.walk}
+        if args.receiver:
+            body["receivers"] = [r.strip().lower() for r in args.receiver]
+        answer = ask(client, "POST", "/api/manage/radio/look", body)
+        look = answer.get("look") or {}
+        who = joined([receiver_name(w) for w in look.get("chosen") or []])
+        said = "Looking around" + (f" with receiver {who}" if who else "")
+        said += " in the running Wavescribe; Radio shows it."
+    if args.json:
+        print(to_json(answer))
+    else:
+        print(said)
+    return 0
+
+
+def cmd_look(args: argparse.Namespace) -> int:
+    """Start (or stop) a look around in the Wavescribe running in this home
+    (``POST /api/manage/radio/look``, as the page does), with every free receiver or only those
+    named."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_look, args)
+
+
+def _take(args: argparse.Namespace, client: Any) -> int:
+    from wavescribe.agent.home_cli import ask
+
+    if args.choice is None:
+        answer = ask(client, "GET", "/api/manage/ear/take")
+    else:
+        answer = ask(client, "POST", "/api/manage/ear/take", {"take": args.choice})
+    print({"ask": "Hearing asks before it takes a receiver from what it runs.",
+           "always": "Hearing takes a receiver from what it runs without asking; what it "
+                     "stops starts again when you stop listening."}[answer["take"]])  # fmt: skip
+    return 0
+
+
+def cmd_take(args: argparse.Namespace) -> int:
+    """Whether hearing asks before taking a receiver from what it runs (``radio.ear.take``)."""
+    from wavescribe.agent.home_cli import _run
+
+    return _run(_take, args)
 
 
 def _confirm(args: argparse.Namespace, client: Any) -> int:
@@ -1005,12 +1250,116 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument("--json", action="store_true",
                    help="what is kept of each kind, as one line of JSON")  # fmt: skip
     p.set_defaults(func=cmd_kept)
+    p = rsub.add_parser(
+        "hear", help="hear a frequency on the page, borrowing a receiver if needed",
+        description="Hear a frequency in the Wavescribe running in this home, as the page's Hear "
+        "it does: on a receiver that holds it, else on one borrowed for it, which goes back when "
+        "listening ends. A receiver that would stop stations, a watch or their alerts is taken "
+        "only with --take (or `radio take always`). The sound plays on the page, not here. See "
+        "docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("mhz", type=float, nargs="?", help="the frequency in MHz, e.g. 145.5")
+    p.add_argument("--receiver", help="only this receiver (e.g. a)")
+    p.add_argument("--mode", choices=("wfm", "nfm", "am"), help="default: from the band plan")
+    p.add_argument(
+        "--take",
+        action="store_true",
+        help="take a receiver even if that stops what it runs, until you stop",
+    )
+    p.add_argument(
+        "--stop-look",
+        action="store_true",
+        help="end a look around or scan that has the only receiver that can hear it",
+    )
+    p.add_argument("--acknowledge", action="store_true",
+                   help="confirm you may listen to this radio here (docs/RADIO.md)")  # fmt: skip
+    p.add_argument(
+        "--keep",
+        action="store_true",
+        help="keep the lent receiver where it went, as a move of yours",
+    )
+    p.add_argument("--stop", action="store_true", help="stop hearing; a lent receiver goes back")
+    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.set_defaults(func=cmd_hear)  # the running serve asks for the terms, as for the page
+
+    p = rsub.add_parser(
+        "move", help="move a receiver, or lend it to be looked at elsewhere",
+        description="Move a receiver in the Wavescribe running in this home, as the page does. "
+        "With --look it is lent there to be looked at instead, its saved centre untouched: what "
+        "it runs pauses (only with --take, or `radio take always`, if it runs anything) and "
+        "starts again when it goes back. See docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("receiver", help="receiver id (e.g. a)")
+    p.add_argument("mhz", type=float, nargs="?", help="the centre in MHz, e.g. 145.5")
+    p.add_argument("--look", action="store_true",
+                   help="lend it there to be looked at; it goes back when sent back")  # fmt: skip
+    p.add_argument("--take", action="store_true",
+                   help="with --look: pause what it runs meanwhile")  # fmt: skip
+    p.add_argument("--stop-look", action="store_true",
+                   help="end a look around or scan that has it first")  # fmt: skip
+    p.add_argument("--force", action="store_true",
+                   help="move it although stations pinned to it stop")  # fmt: skip
+    p.add_argument("--back", action="store_true", help="send a lent receiver back")
+    p.add_argument("--keep", action="store_true",
+                   help="keep a lent receiver where it went, as a move")  # fmt: skip
+    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.set_defaults(func=cmd_move)
+
+    p = rsub.add_parser(
+        "look", help="look around in the running Wavescribe, with every free receiver or some",
+        description="Start a look around in the Wavescribe running in this home, as Radio's Look "
+        "around does: with every free receiver set to look around, or only those named with "
+        "--receiver, whatever their role. See docs/RADIO.md.",
+    )  # fmt: skip
+    p.add_argument("--receiver", action="append",
+                   help="only this receiver (e.g. a); give it again for more")  # fmt: skip
+    p.add_argument("--no-names", action="store_true", help="don't read FM stations' names")
+    p.add_argument("--walk", action="store_true",
+                   help="then walk the receivers over what was swept")  # fmt: skip
+    p.add_argument("--stop", action="store_true", help="stop the look around")
+    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.set_defaults(func=cmd_look)
+
+    p = rsub.add_parser(
+        "take", help="whether hearing asks before taking a receiver from what it runs",
+    )  # fmt: skip
+    p.add_argument("choice", nargs="?", choices=["ask", "always"],
+                   help="ask (the default) or always; none: say which it is")  # fmt: skip
+    p.set_defaults(func=cmd_take)
+
     p = rsub.add_parser("role", help="what a receiver is for: look around, stations or both")
     p.add_argument("receiver", help="receiver id (e.g. a)")
     p.add_argument("role", choices=["look", "stations", "both", "default"],
                    help="look, stations, both, or default to go back to the default")  # fmt: skip
     p.add_argument("--json", action="store_true", help="the answer, as JSON")
     p.set_defaults(func=cmd_role)
+
+    p = rsub.add_parser(
+        "found", help="everything found and the places you saved, newest first",
+        description="Every place where something was found, with what was learnt about it, and "
+        "the places you saved by hand to look at later. Saved is not listened to: nothing here "
+        "writes, watches or tunes.")  # fmt: skip
+    p.add_argument("--band", help="one band only, by id (list)")
+    p.add_argument("--limit", type=int, help="how many to list (200 if left out)")
+    p.add_argument("--json", action="store_true", help="the answer, as one line of JSON")
+    p.set_defaults(func=cmd_found, found_cmd=None)
+    fsub = p.add_subparsers(dest="found_cmd", metavar="list|save|forget|check")
+    q = fsub.add_parser("list", help="list them (the default)")
+    q.add_argument("--band", default=argparse.SUPPRESS, help="one band only, by id")
+    q.add_argument("--limit", type=int, default=argparse.SUPPRESS, help="how many to list")
+    lists = [q]
+    q = fsub.add_parser("save", help="save a place to look at later")
+    q.add_argument("mhz", type=float, help="where, in MHz (e.g. 145.5)")
+    q.add_argument("--name", help="a name of your own for it")
+    q.add_argument("--note", help="a note: what you hope to find there")
+    q = fsub.add_parser("forget", help="forget a place: as found, and as saved")
+    q.add_argument("id", help="the place: its MHz or its id")
+    q = fsub.add_parser("check", help="look again at these places only")
+    q.add_argument("ids", nargs="+", help="the places: their MHz or ids")
+    q.add_argument("--receiver", action="append", help="with this receiver (again for more)")
+    for q in [*lists, *(fsub.choices[c] for c in ("save", "forget", "check"))]:
+        q.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                       help="the answer, as one line of JSON")  # fmt: skip
 
     p = rsub.add_parser(
         "plan", help="stations you can add from here, and a plan for your receivers",

@@ -11,10 +11,9 @@ about comes up**: a road closure, a strike, a water cut, a wildfire. It works wi
 and with FM and other radio through an inexpensive RTL-SDR receiver. Everything runs on your Mac
 by default, with no account; nothing goes online unless you choose it.
 
-![The Wavescribe page following three synthetic test broadcasts (text-to-speech, not real stations) in French, German and Spanish, each sentence shown with its machine translation into English, and a "Road closed" alert raised by the German traffic report](assets/demo.gif)
+![The Wavescribe page on a test setup with made-up stations: the Radio screen looking around the bands and putting what it finds on one scale, the Read screen with two Dutch stations written down in English and a "Roads closed" alert arriving, and a question answered with a line one station said](assets/demo.gif)
 
-*Test broadcasts made with text-to-speech, not real stations. The recognition, the translation
-and the alert are the app's own output.*
+*A test setup: the stations are made up and their lines, translations and answers are scripted.*
 
 Early alpha, for macOS on Apple Silicon: a Mac app *(tester build)*, or from the source in the
 Terminal.
@@ -314,7 +313,9 @@ is less tried.
   antenna. Your stations always come first. While it runs, each receiver's window glides to the
   stretch it sweeps and its lane shows that stretch, its finds as they come and its spectrum once
   swept; while it names the FM stations it found, the lane shows the waterfall of the part it
-  listens to, in its place in the stretch. What it finds, and what a scan of a band finds, shows as marks on the Radio screen.
+  listens to, in its place in the stretch. Then it walks what it swept window by window, each
+  receiver's window gliding along with its live waterfall, the window count in its lane and each
+  find's rungs of how far it is identified, the time left said above. What it finds, and what a scan of a band finds, shows as marks on the Radio screen.
 - [Stations you can add from here](docs/RADIO.md#stations-you-can-add-from-here): after a look
   around, what was found (talk or music; kinds that ask first only counted, each with its tick to
   confirm listening to it there), a plan for your
@@ -335,11 +336,22 @@ is less tried.
   are, with one receiver's reach lit beside the scale in its colour, each band likely, possible or
   unlikely with its antenna and why on hover (one line names each receiver's antenna, with the way
   to change it), zoomed up to 16 times and scrolled without moving anything, what you hear
-  marked on it, a waterfall per receiver keeping ten minutes with marks where something was seen
-  (a station that leaves the air stays as a ghost), drag a receiver to move it or step it with
-  the keys, Page Up and Page Down band by band, gliding there (it says what changed, with Undo;
+  marked on it with its frequency, a waterfall per receiver keeping ten minutes, each line at its
+  own frequencies and time so a move never clears it, with marks where something was seen
+  (a station that leaves the air stays as a ghost), what each sweep or look just found said under
+  the lane for a few seconds (new, back on the air, not seen just now, still there) with a soft note
+  while the screen is in front (muted by the speaker by the scale) and counted on a look's line,
+  point and hear: a click on a lane, a find or a dot on the scale plays it, or Tab to it and Enter,
+  the pointer's label saying what is there (and where the antenna is weak, or the window's edge),
+  a receiver lent by itself where none holds it (asked once if it would stop your stations, sent
+  back when you stop, or kept there), why it can't play said in the listening bar, a key to the
+  dots under the scale; drag a receiver's handle to look elsewhere or step it with
+  the keys, Page Up and Page Down band by band, gliding there, lent for the look (asked once if it
+  would stop your stations; Keep it here or Send it back from its lane; an older Wavescribe moves
+  it for good and says what changed, with Undo;
   a pin marks one that one of your stations is pinned to, and says why it resists), a menu per
-  receiver from its chip or its lane (right-click or Shift+F10 too: watch a band with it, look around with it alone, test its
+  receiver from its chip or its lane (right-click or Shift+F10 too: watch a band with it, look around with it alone (a look
+  given only it, walked window by window after its quick pass, its lane live and each find's rungs shown), test its
   antenna, set it aside for another program and use it again; for one not plugged in, its dimmed lane says so, with Remove…
   to My setup; the same items in Selected when the receiver is chosen), Add a receiver beside them
   and in the narrow list (what the Mac sees that isn't used yet, each with Use it, or by its
@@ -354,16 +366,17 @@ is less tried.
   keep its text):
   `radio events`.
 - [Now playing](docs/RADIO.md#the-radio-page): one bar at the foot of every page while something
-  plays, with Stop, mute, volume, channel steps on radio, and Back to live after a recording.
+  plays, with Stop, mute, volume, and Back to live after a recording; on radio it is the tuner: the
+  frequency typed over, steps by the step chosen there (↓ ↑, Shift for ten), the receiver, Escape or ⌘. to stop.
 - [Band plans by region](docs/RADIO.md#band-plans-and-regions) (Europe, Africa and the Middle East,
   the Americas, Asia-Pacific, Japan): `radio bands`.
 - [A list of everything your scans heard](docs/RADIO.md#finding-stations), kept on the Mac:
   `radio heard`. Private radio is listed only until Wavescribe stops, unless you keep its text.
 - [How far each find is identified](docs/RADIO.md#how-far-a-find-is-identified): where it is,
   its shape, its sound and what it is, each saying only what was measured; only a name the
-  station sends confirms it. A free receiver staying on a find [listens for a
-  moment](docs/RADIO.md#listening-for-a-moment) (speech or music, an FM station's name), keeping
-  nothing. Ignore one to stop its "New here". On Radio, a find's panel shows
+  station sends confirms it. A receiver whose window holds a find, free or writing stations,
+  [listens for a moment](docs/RADIO.md#listening-for-a-moment) (speech or music, the language
+  it sounds like where a Whisper is loaded already, an FM station's name), keeping nothing. Ignore one to stop its "New here". On Radio, a find's panel shows
   the four rungs as the server says them; after a sweep, **Add as a station** first and **Stay
   here to learn more** after it.
 - [A receiver's own signals (spurs)](docs/RADIO.md#finding-stations), learnt with no antenna so that
@@ -393,19 +406,22 @@ is less tried.
   E4000, FC0012, FC0013) is read when it is first opened, by a station, a waterfall or a scan,
   with its own range and gain steps.
 - [Achievements](docs/RADIO.md#achievements): six small firsts Wavescribe notes by itself, such as
-  the first line written from a receiver, quietly beside Earlier in Read, and as a short note
-  above Radio's map the moment one is reached.
+  the first line written from a receiver, quietly beside Earlier in Read, as a short note above
+  Radio's map the moment one is reached, and as "5 of 11" in Radio's receivers' row.
 - [Hear whoever talks](docs/RADIO.md#the-radio-page), in a band's view on Radio: on a band whose
   channels talk now and then, such as walkie-talkies, plays whichever channel someone talks on, in
   what a receiver covers; a busy channel can be skipped, and nothing is kept.
 - [Listening by hand](docs/RADIO.md#listening-by-hand): **Hear it** on Radio plays any frequency a
-  receiver covers, or a click in its lane, with the kind of signal, squelch, step and channel
-  width under Details; nothing is stored.
+  receiver can tune to, or a click in its lane, borrowing a receiver for as long as you listen
+  (asking first if that stops anything), with the kind of signal, squelch and channel width under
+  Details and the step in Now playing; nothing is stored. A receiver can be lent the same way just
+  to look anywhere its tuner reaches.
 - [Stepping as on a radio](docs/RADIO.md#listening-by-hand): ← and → step the frequency selected
   on Radio by the band's raster or channel by channel, ten at a time with Shift; ⌥← and ⌥→ jump
-  to the next signal; Now playing's ▼ ▲ step too.
-- [Any frequency added as a station](docs/RADIO.md#adding-a-frequency-as-a-station), or transcribed
-  from the Terminal with `radio tune`.
+  to the next signal; Now playing's ▼ ▲ (↓ ↑) step too.
+- [Any frequency added as a station](docs/RADIO.md#adding-a-frequency-as-a-station), even one no
+  receiver hears now: it is saved and waits, with one line saying so and the move that starts it,
+  until a receiver is there; or transcribed from the Terminal with `radio tune`.
 - [Stations on whichever receiver hears them](docs/RADIO.md#which-receiver-writes-a-station):
   moving a receiver takes along what it still hears, starts what it comes to, and Undo puts it
   back; a station pinned to a receiver keeps it there.
@@ -415,6 +431,12 @@ is less tried.
 - [Caught](docs/RADIO.md#catching-radio-that-only-talks-now-and-then) (experimental), a tab on
   Radio: what a watch caught, by frequency and time, with its words and Read this moment, narrowed
   to one band or to speech only: `radio catches`.
+- [Found](docs/RADIO.md#found), the tab after Caught on Radio: every place found or saved,
+  with what was learnt about it and whether it is still on the air, by band; a click shows it,
+  Enter hears it, ticks add them as stations, check them again or forget them. **Save** in the
+  listening bar and under Selected keeps a place there, with a name and a note if you like; a
+  saved place is not listened to. `wavescribe radio found` and the API list them too, newest
+  first.
 - [Events](docs/RADIO.md#catching-radio-that-only-talks-now-and-then), Caught's map on Radio: what
   happened over the last hour, day or week, a row per band at its height on the scale, catches as
   dots and alerts from your stations as diamonds, one choice shared with Caught.
@@ -556,6 +578,10 @@ is less tried.
 - [Keeps listening on a full disk](docs/GETTING_STARTED.md#10-what-wavescribe-keeps-and-why):
   lines are shown and alerts go out, nothing new is kept, the header and Health say what to do,
   and keeping starts again by itself once there is room.
+- [Keeps a copy before an upgrade](docs/GETTING_STARTED.md#troubleshooting): what was heard is
+  copied as it was (`data/wavescribe.schema-<N>.db`) before a newer version brings it up to
+  date, so the version before can be given it back; an older version meeting newer data says
+  which version wrote it and changes nothing.
 - [Speech models compared](docs/MODELS.md#speech-recognition-chain-default-order) on a recording of
   your own station: `wavescribe record`, then `wavescribe bakeoff`.
 - [The guides come with it](docs/FEED.md#the-user-guides): the user guides ship inside

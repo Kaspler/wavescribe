@@ -384,7 +384,9 @@ Wavescribe stops start again.
   address. Selected text and text fields keep the Mac's own menu.
 - **Hear it** at the head of a station's column plays it; for a station that is off, it starts
   it first, as sound only (**Start** writes it down). **Now playing**, at the foot of every page
-  while something plays, names it, with Stop, mute and one volume for all.
+  while something plays, names it, with Stop, mute and one volume for all. Where a station has
+  no sound to play, the page says why at once (it isn't on, or it waits for a receiver, and
+  why); a connection that drops is tried again a few times, each wait longer, before it says so.
 - **Earlier**, beside **Live** in the bar above the columns, reads what the stations said
   before, around a moment you choose ([Earlier](#earlier)).
 - **The transcript** shows what was said, with its translation. Until a line's translation
@@ -1275,7 +1277,10 @@ meanwhile is saved and starts on resume. A restart doesn't keep the pause.
 - **Check everything** with `uv run wavescribe doctor` ([Troubleshooting](#troubleshooting)).
 - **Update:** stop Wavescribe, then `git pull` (or download the ZIP again) and `uv sync`. With
   the service, run `uv run wavescribe service install` again afterwards to restart it on the
-  new version.
+  new version. When the new version brings what was heard up to date for itself, it first
+  keeps a copy of it as it was, `data/wavescribe.schema-<N>.db`, which the version before
+  opens ([Troubleshooting](#troubleshooting)); delete it once the new version works as it
+  should.
 
 ### Health
 
@@ -1363,7 +1368,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | Too many alerts | Raise the rule's severity threshold, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything heard so far. |
 | No notifications | Check System Settings → Notifications for Script Editor or your terminal app (Wavescribe's notifications come through it), then run `uv run wavescribe alerts test`. |
 | Internet stations keep stopping | They need the internet; Wavescribe reconnects by itself when it comes back. |
-| Wavescribe stops at once, saying its data *was written by a newer Wavescribe* | A newer version opened this data folder and upgraded it, and this one can't read it. Use the version it names, or a newer one; or choose another folder for Wavescribe's data (`--home`, or `WAVESCRIBE_HOME`). Nothing in the folder was changed. |
+| Wavescribe stops at once, saying its data *was written by a newer Wavescribe* | A newer version opened this data folder and upgraded it, and this one can't read it. Use the version it names, or a newer one; or choose another folder for Wavescribe's data (`--home`, or `WAVESCRIBE_HOME`). Nothing in the folder was changed. The newer version kept a copy of the data as it was before, `data/wavescribe.schema-<N>.db`: to go back to this version with it (without what was heard since), stop Wavescribe, move `data/wavescribe.db` (with its `-wal` and `-shm` files) into another folder, and rename the copy `data/wavescribe.db`. |
 | The header says a file *can't be read* | A file you edit by hand (`config/stations.toml`, `config/alerts.toml`, `config/models.local.toml`) has a mistake on the line it names. Wavescribe started without what that file holds (for alerts.toml, with the example's alert rules instead) and left the file as it is: correct that line, then start Wavescribe again. |
 | Health says a file *was damaged* and a copy is kept | A file Wavescribe writes itself couldn't be read, so it was moved aside under the name given (`config/ui.damaged-<date>-<time>.toml`, say) and started afresh. For `config/ui.toml` that means the page's settings start again: the terms of use and every confirmation are asked again, never assumed. The copy is there to look at; delete it when you don't need it. |
 

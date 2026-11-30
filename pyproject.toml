@@ -1,6 +1,6 @@
 [project]
 name = "wavescribe"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Offline radio listener for Apple Silicon: transcribes, translates and alerts on FM, SDR and internet radio."
 keywords = [
     "sdr", "rtl-sdr", "radio", "fm-radio", "rds", "ham-radio", "speech-to-text", "transcription",

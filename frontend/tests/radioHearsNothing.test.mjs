@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { HEARS_NOTHING_WORD, hearingNothing, hearsNothingNews, hearsNothingOf, hearsNothingSentence } from "../src/radio/words.ts";
 
-const B = "Receiver B hears nothing here. In FM that usually means the antenna isn't connected, or doesn't suit this band.";
+const B = "Receiver B hears nothing here.";
 
 test("the server's hears_nothing is read as it says, and anything else is nothing", () => {
   assert.deepEqual(hearsNothingOf({ since: 1800000000 }), { since: 1800000000 });
@@ -17,7 +17,7 @@ test("the server's hears_nothing is read as it says, and anything else is nothin
   for (const x of [undefined, null, false, 0, "", "yes", true]) assert.equal(hearsNothingOf(x), null, String(x));
 });
 
-test("one sentence, a likely cause and never a verdict, and a quiet word for the chip", () => {
+test("one short sentence, never a verdict (the likely cause is the manual's), and a quiet word for the chip", () => {
   assert.equal(hearsNothingSentence("b"), B);
   assert.equal(HEARS_NOTHING_WORD, "hears nothing");
   assert.doesNotMatch(hearsNothingSentence("b") + HEARS_NOTHING_WORD, /broken|fault|error|fail|heard|encrypt|private|digital|safe|secure/i);

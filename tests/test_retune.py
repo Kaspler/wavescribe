@@ -61,7 +61,7 @@ def test_a_watch_its_receiver_cant_hear_is_listed_unavailable_not_refused(tmp_pa
     assert watch.out_of_reach == (
         "Receiver A doesn't hear all of Amateur 2 m where it is tuned now: 161 of the 161 "
         f"channels Two metres watches are outside what it hears. Centre it on {centre} MHz "
-        "(Radio → My setup, or center_mhz in the stations file), or have Two metres watch "
+        "(Move Receiver A there, on Radio), or have Two metres watch "
         "the part it hears."
     )
     assert "station 'ham2m'" not in watch.out_of_reach and "SN0042" not in watch.out_of_reach
@@ -85,14 +85,14 @@ def test_a_narrow_channel_its_receiver_cant_hear_is_listed_unavailable(tmp_path:
     outside = parse_stations(stations(98.0, rpt), P).get("rpt")
     assert outside.out_of_reach == (
         "Receiver A doesn't hear Repeater where it is tuned now: 145.6 MHz is outside 96.86 to "
-        "99.14 MHz. Centre it on 145.35 MHz (Radio → My setup, or center_mhz in the stations "
-        "file), or give Repeater another receiver."
+        "99.14 MHz. Centre it on 145.35 MHz (Move Receiver A there, on Radio), or give "
+        "Repeater another receiver."
     )
     on_it = parse_stations(stations(145.1, {**rpt, "mhz": 145.1}), P)
     assert on_it.get("rpt").out_of_reach == (
         "Receiver A is tuned exactly to Repeater (145.1 MHz), where every receiver hears a hum "
         "of its own, so the sound would never fall silent. Centre it on 144.85 MHz instead "
-        "(Radio → My setup, or center_mhz in the stations file)."
+        "(Move Receiver A there, on Radio)."
     )
     assert on_it.get("ham2m").out_of_reach is None  # a watch's floors take the spike in
 
@@ -107,7 +107,8 @@ def test_a_page_change_cant_tune_a_station_where_its_receiver_doesnt_hear_it(
         far = {"name": "Far", "device": "a", "mhz": 145.6}
         status, added = r.call("POST", "/api/manage/stations", far)
         assert status == 200 and added["available"] is True, added
-        assert added["receiver"] == {"id": "a", "center_mhz": 145.35, "moved": True}
+        assert r.app.config.devices[0].center_hz == 145_350_000
+        assert added["receiver"] is None  # added, not started: no receiver writes it yet
         # Changed, it can't be tuned where its receiver doesn't hear it.
         status, err = r.call("POST", f"/api/manage/stations/{added['id']}", {"mhz": 98.0})
         assert status == 400 and err["error"].startswith("Receiver A doesn't hear Far where")

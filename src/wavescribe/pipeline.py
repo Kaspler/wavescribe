@@ -841,6 +841,10 @@ class Pipeline:
             return
         self._finish(result)
 
+    def loaded_asr(self) -> frozenset[str]:
+        """The speech models loaded on the ASR thread now, by id."""
+        return frozenset(self._asr_models)
+
     def request_asr(
         self,
         run: Callable[[Callable[[ModelEntry, Path], Transcriber]], None],

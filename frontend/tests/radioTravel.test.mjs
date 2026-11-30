@@ -2,8 +2,9 @@
 // lane, the keys and the wheel, always kept where the receiver can tune its whole window, never in
 // a gap of what its tuner reaches.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { centreRanges, clampCentre, keyStep, keyTravel, laneDrag, reachOf, rulerDrag, spanAt, toKhz, travelTo, wheelTravel, widthOf } from "../src/radio/travel.ts";
+import { atCentres, centreRanges, clampCentre, keyStep, keyTravel, laneDrag, nowCentre, reachOf, rulerDrag, spanAt, toKhz, travelTo, wheelTravel, widthOf } from "../src/radio/travel.ts";
 
 const TUNES = [[24, 1766]];
 /** A made-up tuner with a gap: it reaches 24–1100 MHz and 1250–1766 MHz. */
@@ -125,4 +126,29 @@ test("a receiver's reach is read as a list of ranges, or one range from a bare p
   assert.deepEqual(reachOf([24, 1766]), [[24, 1766]]);
   // anything else is the tuner's own reach
   for (const v of [undefined, null, [], [[5, 1]], "24-1766", [[24]]]) assert.deepEqual(reachOf(v), [[24, 1766]], JSON.stringify(v));
+});
+
+test("a receiver is judged where it is now, never by its saved place", () => {
+  // the radio view's span_mhz is where it is now (a loan to Hear it or a look included); its saved
+  // place (center_mhz, saved_span_mhz) is apart
+  const lent = { id: "a", center_mhz: 145.0, span_mhz: [96.8, 99.2], saved_span_mhz: [143.8, 146.2] };
+  assert.equal(nowCentre(lent), 98);
+  assert.equal(nowCentre({ span_mhz: [143.80625, 146.20625] }), 145.00625);
+  // nothing moves it on the page: as the view says, the same object
+  const [same] = atCentres([lent], { a: 98 });
+  assert.equal(same, lent);
+  // dragged or walked elsewhere first: its window goes with it, its saved place stays
+  const [moved] = atCentres([lent], { a: 92 });
+  assert.deepEqual([moved.span_mhz, moved.saved_span_mhz, moved.center_mhz], [[90.8, 93.2], [143.8, 146.2], 145.0]);
+  assert.equal(atCentres([lent], {})[0], lent);
+});
+
+test("the screen draws and judges every receiver where it is now: its chip, its menu, the panel", () => {
+  const screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
+  assert.match(screen, /centres\[rx\.id\] = moves\[rx\.id\]\?\.c \?\? walks\[rx\.id\]\?\.center_mhz \?\? lc \?\? nowCentre\(rx\);/);
+  assert.match(screen, /const here = atCentres\(v\.receivers, centres\);/);
+  assert.match(screen, /receivers: here, jobs, bands: shown,/);
+  assert.match(screen, /\{here\.map\(\(rx\) => \{\n\s+const job = jobs\[rx\.id\], home = bandOfWindow\(shown, rx\.span_mhz\[0\], rx\.span_mhz\[1\]\)/);
+  assert.match(screen, /bands=\{bands\} receivers=\{here\} heard=\{v\.heard\}/);
+  assert.doesNotMatch(screen, /\?\? rx\.center_mhz;/);
 });

@@ -41,7 +41,10 @@ BURST_S = 0.5  # data comes in bursts shorter than this
 BURSTS = 3  # and at least this many of them
 
 # Rung 3.
-SOUNDS_P = 0.5  # a language-telling model's likeliest language at least this likely: "sounds"
+# A language-telling model's likeliest language at least this likely: "sounds like" it. High,
+# as a probe's few seconds of radio are noisy and its model splits them among close languages
+# (Portuguese, Spanish, Galician): below it, plain "speech" says no more than is known.
+SOUNDS_P = 0.8
 SPEECH_S = 1.0  # this much speech found by the voice detector: speech
 NOTHING_S = 10.0  # heard this long with no speech and no music: nothing heard
 MUSIC_SHARE = 0.6  # this share of the music detector's windows calling it music: music
@@ -183,14 +186,19 @@ def sound(heard_s: float, speech_s: float, music_windows: int, windows: int,
     if windows and music_windows / windows >= MUSIC_SHARE and speech_s < SPEECH_S:
         return Sound("music")
     if speech_s >= SPEECH_S:
-        language = None
-        if languages:
-            best = max(languages, key=languages.__getitem__)
-            language = best if languages[best] >= SOUNDS_P else None
-        return Sound("speech", language)
+        return Sound("speech", sounds_like(languages))
     if heard_s >= NOTHING_S:
         return Sound("nothing")
     return Sound("listening")
+
+
+def sounds_like(languages: dict[str, float] | None) -> str | None:
+    """The language a language-telling model's probabilities make likely enough to say it
+    "sounds like" (``SOUNDS_P``), or None: unsure, or no such model ran."""
+    if not languages:
+        return None
+    best = max(languages, key=languages.__getitem__)
+    return best if languages[best] >= SOUNDS_P else None
 
 
 # Rung 4.
@@ -249,11 +257,14 @@ class Heard:
     """What a receiver listening to it gave: a kept station running on it. ``speech`` and
     ``music``: an utterance passed the speech/music gate, or the gate called one a song;
     ``language``: the language set on the station (never ``auto``, never a recogniser's guess);
-    ``line``: its latest line, with a translation (``translated`` in ``into``)."""
+    ``line``: its latest line, with a translation (``translated`` in ``into``). Or what a short
+    listen heard: ``speech``, ``music``, and ``sounds_like``, a language a language-telling
+    model found likely (``sounds_like()``), said as "sounds like", never "is"."""
 
     speech: bool = False
     music: bool = False
     language: str | None = None
+    sounds_like: str | None = None
     line: str | None = None
     translated: str | None = None
     into: str | None = None
@@ -390,6 +401,10 @@ def _short(cls: str, looks_like: str | None, heard: Heard | None,
         from wavescribe.languages import language_name, primary_subtag
 
         return f"{kind or 'speech'}, {language_name(primary_subtag(heard.language))}"
+    if heard is not None and heard.sounds_like and heard.speech:
+        from wavescribe.languages import language_name, primary_subtag
+
+        return f"{kind}, sounds like {language_name(primary_subtag(heard.sounds_like))}"
     return kind or "speech"
 
 
@@ -413,6 +428,10 @@ def _sound(cls: str, looks_like: str | None, heard: Heard | None, talk_or_music:
         from wavescribe.languages import language_name
 
         said += f", in {language_name(heard.language)}"
+    elif heard is not None and heard.sounds_like and heard.speech:
+        from wavescribe.languages import language_name
+
+        said += f"; it sounds like {language_name(heard.sounds_like)}"
     if talk_or_music is not None and pty_name:
         said += f"; its programme type: {pty_name}"
     said += "."

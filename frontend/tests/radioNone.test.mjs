@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
-import { andList, firstReceiver, IDLE_DIAL, INTERNET_HASH, MEANWHILE, NONE_LEAD, NONE_TITLE, nextStep, noneNote, noneOf, SETUP_HASH, WHAT_TO_GET } from "../src/radio/none.ts";
+import { andList, IDLE_DIAL, INTERNET_HASH, MEANWHILE, NONE_LEAD, NONE_TITLE, noneNote, noneOf, SETUP_HASH, WHAT_TO_GET } from "../src/radio/none.ts";
 
 const src = (f) => readFileSync(new URL(`../src/radio/${f}`, import.meta.url), "utf8");
 const rx = (id, trouble = null) => ({ id, trouble });
@@ -112,7 +112,7 @@ test("both screens show it in place of the map or the list, the wide one over th
   assert.match(map, /<div className="rd-tb-lab">\{idle \? <span className="rd-idle-cap" aria-hidden="true">\{IDLE_DIAL\}<\/span> : p\.head\}<\/div>/);
   assert.match(map, /if \(idle\) \{\s*const on = selBand === b\.id;\s*return \(\s*<div key=\{b\.id\} role="listitem" className="rd-blab-li" style=\{\{ top: labTops\[i\] \}\}>\s*<button type="button" className=\{`rd-blab\$\{on \? " sel" : ""\}/);
   // named for what it is: a map of the bands, not a promise of what a receiver will hear
-  assert.equal(IDLE_DIAL, "What's on the air where you are, by frequency");
+  assert.equal(IDLE_DIAL, "On the air here, by frequency");
   assert.match(map, /aria-label=\{idle \? IDLE_DIAL : zoomed \? `Bands from \$\{Math\.round\(vlo\)\} to \$\{Math\.round\(vhi\)\} MHz` : "Bands"\}/);
 });
 
@@ -135,22 +135,10 @@ test("the pictures: the receiver plugged into a laptop for the state, held in a 
   assert.match(none, /role="img" aria-label=\{pic\.label\}/);
 });
 
-test("a first receiver, however it was set up, gets what to do next with it, until its antenna is chosen or the hint closed", () => {
-  assert.deepEqual(nextStep("A"), {
-    text: "Receiver A is ready. Next, pick the antenna that looks like yours, so Wavescribe knows what it can hear.",
-    link: "Pick its antenna in My setup", href: SETUP_HASH,
-  });
+test("no third ask for the antenna: the antenna line and My setup ask it; the None state's press sets nothing of its own", () => {
   assert.equal(SETUP_HASH, "#/radio/setup");
-  // the only receiver, with no antenna chosen as the server says: set up here, in Find or in Settings alike
-  assert.equal(firstReceiver([{ id: "a", antenna: null }]), "a");
-  assert.equal(firstReceiver([{ id: "a", antenna: "rabbit-ears" }]), null);
-  assert.equal(firstReceiver([{ id: "a", antenna: null }, { id: "b", antenna: null }]), null);
-  assert.equal(firstReceiver([]), null);
-  // a server that says nothing of antennas: no hint
-  assert.equal(firstReceiver([{ id: "a" }]), null);
-  assert.match(src("Panel.tsx"), /<NextStep receivers=\{p\.receivers\} \/>/);
-  assert.match(src("List.tsx"), /\{v && <NextStep receivers=\{v\.receivers\} \/>\}/);
-  // not tied to the route taken: nothing set from the None state's press
+  assert.doesNotMatch(src("Panel.tsx"), /NextStep/);
+  assert.doesNotMatch(src("List.tsx"), /NextStep/);
+  assert.doesNotMatch(src("NoReceiver.tsx"), /export function NextStep/);
   assert.match(src("NoReceiver.tsx"), /then=\{async \(\) => \{ await look\(\); \}\}/);
-  assert.match(src("NoReceiver.tsx"), /const rx = firstReceiver\(receivers\);\s*if \(!rx \|\| closed\) return null;/);
 });

@@ -1329,7 +1329,17 @@ from the page but not deleted.
   saved as `set_aside` in its overrides) is held by `SET_ASIDE`: covered as one another program
   holds, except the stations pinned to it, which wait; `reconcile` stops or moves what runs there,
   and the dongle layer opens it for nothing (`sdr.set_aside`: `shared_device` and the scan's rtl
-  tools refuse it, the dongle loop doesn't start rtl_sdr). A
+  tools refuse it, the dongle loop doesn't start rtl_sdr). A receiver lent to Hear it or to a
+  look elsewhere (`Ear.lent_to`) is held, but still writes what its window holds where the loan
+  has it (`Keeper.lent`, `Receiver.lent`/`writes` in radio/writer.py): `receivers()` gives it the
+  loan's centre, `effective_config(lent=…)` places stations as heard from there (`bind` rebinds
+  when a station's dongle centre differs, `_misplaced`), and `reconcile` neither moves it nor
+  stops its window's stations; the rest wait (`no_receiver`). The loan's own stations are not
+  among what it paused, and carrying the loan on asks nothing about them (`Ear._asked`). The
+  person's act on a lent receiver settles it (radio/service.py): an add or start its window
+  hears keeps the loan as the place (`Ear.keep_loan`, the answer's `loan_kept`), else the loan
+  ends (`Ear.end_loan`); `admin.update_device` refuses a held receiver as `move_receiver` does
+  (`refuse_held`, code `held`). A
   receiver is sent as a move of the keeper's (`kept_taken_over`; it
   sets `since` and the saved place, not `Keeper.last`, which only the person's moves set, so
   Undo never takes back a cover or a return). Each one sent remembers its cover
@@ -1535,6 +1545,12 @@ from the page but not deleted.
   sweep less what is swept, then naming as guessed (`naming_guess`, the estimate's own count)
   until `name_fm` reports its clusters, then 12.5 s per listen left; a stretch handed on to
   another receiver counts again as that receiver's to sweep.
+- *The walk* (`radio/walk.py`, a look's `walk`): after the quick pass, the look takes the free
+  receivers again, each with a monitor so its own session (radio/receiver.py) draws, and moves
+  them window by window (`RtlSdrDevice.move`) over what was swept: every window of a stretch of up
+  to 16, else those the pass found something in. Each landing and look goes to the marks as on any
+  free receiver; a walking receiver counts as free for probes (`RadioService.looked_with`). The
+  dwell (settled, looked, 2 s, up to 20 s while a probe is due) is set from constants, unmeasured.
 - *Stations you can add from here* (`radio/plan.py`, `GET`/`POST /api/manage/radio/plan`,
   `/api/v1/radio/plan`, `wavescribe radio plan`): pure planning over the heard list's finds, then
   the app's wiring. `finds_of` makes finds of the entries (`kind` from the RDS programme type, by
@@ -1620,9 +1636,28 @@ from the page but not deleted.
   a dongle's thread stays in memory. `GET /api/manage/radio/events` merges the rows with what is
   in memory, the catches and the radio alerts (by id, no words), drops rows of a class whose
   keeping is off now, and joins spans per zoom (`bucket_s`), at most `EVENTS_MAX`.
+- *Found* (radio/found.py): one row per place, merged at read time from the marks view, the
+  heard catalogue's entries (one within a mark's reach is that mark's) and the notes with
+  `saved` (a place saved by hand: `Catalog.note(saved=True)`); id = the frequency in Hz; newest
+  first; paged (`LIMIT` 200, at most 1000). Nothing is stored for it alone. `forget` dismisses
+  the mark, forgets the catalogue entry and unsaves the note; `check` calls
+  `RadioService.check_places` (a look over the windows that cover the places), refused as
+  `start_look` is. v1 filters rows by the token's classes before paging, as for marks.
 - *Marks:* `App._session_for` wires each session's `on_seen`, `on_look`, `on_land`,
-  `on_shape` and the probe's `choose_probe`, `on_probe` and `keep_probing` (radio/probe.py:
-  a free receiver listening for a moment to a find nobody kept, nothing kept, in memory only;
+  `on_shape` and the probe's `choose_probe` (given the dongle's whole window: each mode's own
+  margin is the chooser's, `dsp.in_band`, so broadcast FM sits 120 kHz inside its edges and a
+  narrow channel 60 kHz), `on_probe`, `on_probe_refused` (a probe its demodulator refuses is a
+  try of that place: none starts for `GAP_S`, and a place refused `TRIES` times waits
+  `AGAIN_S`) and `keep_probing` (radio/probe.py:
+  a receiver free or writing stations (`PROBE_ON`, its window as it is) listening for a moment
+  to a find nobody kept, nothing kept, in memory only, but speech or music heard, which
+  `MarkKeeper._heard` (`Prober.on_heard`) puts on the mark (`Mark.sound`, the marks table's
+  `sound`, schema 18: `speech`, `music` or `speech:<language>`) so it is written and read back
+  as the mark is. Where the gate heard speech, `MarkKeeper._identify` (`Prober.identify`) asks
+  a Whisper the ASR thread has loaded already (`Pipeline.loaded_asr`; never loaded for this) for
+  `identify_language` through `Pipeline.request_asr` at `IDENTIFY_PRIORITY` (after re-checks),
+  one at a time, on a kind a probe may hear now; `ladder.sounds_like` keeps a language at
+  `SOUNDS_P` (0.8) or more, else none ("speech");
   chosen on the dongle's thread from what `MarkKeeper._refresh` reads every 5 s on its own
   thread, so the dongle's thread takes no app lock) (on the dongle's thread) to one `MarkKeeper` (radio/marking.py, `App.marks`), which holds the
   `Marks` of radio/marks.py. `GET /api/manage/radio/marks` adds what only the app knows:
@@ -1649,9 +1684,18 @@ from the page but not deleted.
   starting. `on_land`
   passes the window's edges, and each settled look adds the time since the receiver's last
   look, when both heard, to every 100 kHz of its window (`Marks._looked`; time away and the
-  time about a deaf look are none). A mark first noted where that is under `SETTLE_S` (300 s)
-  is `new = False`, since it may have been on the air all along; a window holding marks read
-  back from the store (`Mark.kept`) has had its time, and marks read back are never new. A
+  time about a deaf look are none). A mark is `new` at a place never found before, whatever
+  found it: none there in what is kept (marks read back, `Mark.kept`, are never new), none let
+  go there at the cap, no steady station the heard catalogue knew. It `appeared` (came on the
+  air while watched) only where that time had reached `SETTLE_S` (300 s), since what is noted
+  sooner may have been on the air all along; a window holding marks read back from the store
+  has had its time. Each finished sweep stretch (the latest `SWEEP_NEWS_MAX`, 40) and each
+  receiver's latest look keep their `news` (`Marks.news`): the marks found new, back, still
+  there, and the wide ones not seen (a sweep: wide marks whole in the stretch it didn't find; a
+  look: those it missed, ghosts already left out); the view lists only ids of its own marks
+  (`news_of`), so v1's filter by class reaches the news too, and a mark quiet until its kind
+  is confirmed (`QUIET_UNTIL_CONFIRMED`) is neither `new` nor `appeared` and is only ever
+  counted still there. A
   band's `only`
   (bands.toml) is the one kind of signal its plan has: the session's detector gives
   `only = "wide"` bands (broadcast FM, DAB, DVB-T) `OpenBand(lines_only=True)`, so a narrow
@@ -1675,7 +1719,8 @@ from the page but not deleted.
   `held_by` untouched), a narrow one a short transmission at the sweep's time (left alone while
   a receiver follows one there). A sweep is no look: no `_missed_in`, no looking time, and
   `_make(swept=True)` treats a place never looked at as one with no looking time, so a sweep's
-  find is new only where `_looked` already reached `SETTLE_S`. A wide mark a sweep made has
+  find is new where nothing was found before, and `appeared` only where `_looked` already
+  reached `SETTLE_S`. A wide mark a sweep made has
   `first_snr_db = 0` and `swept = True` until a detector notes it (`_wide`), which sets its
   strength: rtl_power's averaging sees weaker stations than the detector notes, and a mark too
   weak for the detector would be missed in every look. The view's `wide_ignored` adds the latest
@@ -1993,7 +2038,11 @@ that applies: `scan`, `live` (the hand tuner), `watch` (a running watch, even be
 else null. Every view of a receiver (these, `GET /api/manage/receivers` and the hand tuner's
 `/api/manage/live/<id>`, where the hand tuner may have moved it) gives `span_mhz` as `[lo, hi]`
 in MHz: what it takes in, its centre ± half its sample rate (`span_mhz()`); a channel is heard
-a margin inside those edges (120 kHz for broadcast FM, 60 kHz for a narrow channel). Each
+a margin inside those edges (120 kHz for broadcast FM, 60 kHz for a narrow channel). In the
+receivers' views (these and `GET /api/manage/receivers`) `span_mhz` is where the dongle is
+now (`now_center_hz()`: a loan to Hear it or a look, a walk's window, else where its dongle is
+open, else its saved place), and `saved_span_mhz` is what it takes in at its saved place
+(`center_mhz`): the page draws and judges each receiver by the first. Each
 receiver keeps its full `serial`, so Settings can match a stick to its letter;
 the scan job (`scan`) names its receiver by `device` and its dongle by the serial's last
 characters only (`masked_serial`: `"…042"`), since a job's words get pasted into reports; the
@@ -2031,7 +2080,14 @@ and `_place`): it moves the receiver and starts the station, or asks the same qu
 `retune`) with nothing changed until the body has `retune: true`; where no centre hears the
 station at all, the refusal has code `out_of_reach`. Its answer is `{"ok": true}`, and after a
 move also `receiver`, `unfit`, `live_closed`, `waiting` and `start_error`. A receiver tuned by
-hand is let go first, and what it paused starts again where it is still heard.
+hand is let go first, and what it paused starts again where it is still heard. A start never
+answers a bare ok while nothing runs (`RadioService._still_waits`): a radio station that waits
+adds `running: false`, `waiting` and `waiting_why`, and one whose receiver a scan, a check or
+`SET_ASIDE` holds is switched off again and refused with `Keeper.words` (code `held` with
+`holder`, or `set_aside`). Adding always saves: a station on `any` that no receiver hears is
+added with `App.add_station(reach=False)` and waits, its `out_of_reach` the one waiting line
+(`config._unheard_anywhere`, naming the page's **Move Receiver X there**); `receiver` in the
+answers of add and tune is the receiver writing it, or null while it waits.
 
 **Codes beside refusals** (`refusal.py`). A refusal the page may act on carries a `code` beside
 its sentence, in the 400's JSON, so the page needn't judge from the words (which stay as they
@@ -2046,9 +2102,8 @@ questions (`acknowledge` with `privacy`, `busy` with `holders`, `scanning`, `lan
 refused with: `bad_frequency` (not a frequency in MHz, or none given), `out_of_band` (a
 frequency no receiver tunes, or one this receiver can't be tuned to hear), `bad_mode`,
 `bad_channel` and `bad_squelch` (`channel_khz`, `squelch_db`), `no_receiver`, `out_of_reach` (a
-change that would tune a station where its receiver doesn't hear it, a start of one that no
-centre of its receiver hears, or a `/radio/tune` on `device: "any"` that no receiver hears where
-they are), and for a watch
+change that would tune a station where its receiver doesn't hear it, or a start of one that no
+centre of its receiver hears; never an add, which saves and waits), and for a watch
 `unknown_band`, `bad_window` (not two frequencies, or the start not below the stop),
 `no_channels` (none on the band's raster in the range), `bad_threshold`, and `too_wide` with
 `slice_mhz: [start, stop]`, the slice that fits that the sentence offers. A station in language
@@ -2482,11 +2537,24 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
 - `achievements(id, reached_at)`: which of `radio/achievements.toml`'s firsts were reached and when, nothing else, schema 10. `radio/achievements.py` sets each once, only from broadcast and amateur radio heard here, where a line or its translations are stored (`Store.add_transcript`, `Store.add_translations`) and where Radio reads RDS names (`RadioService.adopt_rds_names`, a scan's names as they go into the catalogue); `GET /api/manage/radio/achievements` reads them, no route writes them, and no retention prunes them
 
 The schema version lives in `PRAGMA user_version`, and `meta(key, value)` keeps `written_by`,
-the version of Wavescribe that last opened the store. A store whose schema is newer than this
-build's is left untouched and refused (`NewerData`): the sentence names `written_by` as the
-version to use (or "the newer Wavescribe that wrote it", for a store from before it was kept)
-and the other way forward, another data folder. An older store is brought up to date in one
-transaction (`_upgrade`): every step from its version to this build's, or none, so a step that
+the version of Wavescribe that last opened the store. A test build of the Mac app carries its
+own version, pyproject's with its commit (macos/README.md, **Version**), so its `written_by`
+never passes for the release's. A store whose schema is newer than this build's is left
+untouched and refused (`NewerData`; the command stops with exit code 5, which the Mac app shows
+rather than starting the server again): the sentence names `written_by` as the version to use
+(or "the newer Wavescribe that wrote it", for a store from before it was kept or one whose
+`written_by` is this build's own number) and the other way forward, another data folder (in the
+Mac app, which has one, installing that version), and names the copy for this build's schema
+when one is beside it. An older store (schema above 0, below this build's) is copied before
+anything in it changes, beside it as `wavescribe.schema-<N>.db`, N its schema (`_keep_copy`):
+one consistent copy through SQLite's backup, with what the WAL holds, made a single file
+(rollback journal), written under a passing name and then put in place, and logged
+(`store_copied`, with its size and time). There is one per schema: a later upgrade from the
+same schema replaces it, and nothing else removes it. Where it can't be made (less free space
+than the store and its WAL, a folder that can't be written), the store isn't brought up to date
+and is left as it was (`NotCopied` says so in plain words; `store_not_copied` in the log). The
+store is then brought up to date in one transaction (`_upgrade`): every step from its version
+to this build's, or none, so a step that
 fails leaves the store as the build that used it before left it (`UpgradeFailed` says so), and
 each step looks at the columns there are, so a store an interrupted step left behind still comes
 up to date. New tables and indexes come first (`IF NOT EXISTS`), which the older build doesn't

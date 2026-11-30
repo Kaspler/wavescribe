@@ -20,14 +20,15 @@ A digital signal is a find like any other.
 Each mark, and each find of the heard list in the radio view (``ladders``), carries its
 identification ladder in words (``ladder.view``): the place, the shape the receivers measured
 (``on_shape``), the sound where a kept station on it runs (its gate, the language set on it,
-its latest line), where a free receiver staying on it listened for a moment (radio/probe.py:
-speech or music; no probe recognises words) or its
+its latest line), where a receiver whose window holds it listened for a moment (radio/probe.py:
+a free receiver, or one writing stations, with no retune: speech or music, and the language it
+sounds like where a Whisper is loaded already; no probe recognises words) or its
 programme type says, and a name only the station sends (RDS, from a kept station, a scan or a
 probe), or the person gave. Nothing here opens, moves or holds a receiver to find out more.
 What to listen to for a moment is chosen on the dongle's thread from what ``_refresh`` keeps,
-every ``FREE_S`` on its own thread: the receivers free, the kept stations' places and the kinds
-of radio that may be listened to. A mark the person ignores stays where it is and is never
-called new.
+every ``FREE_S`` on its own thread: the receivers free or writing stations, the kept stations'
+places and the kinds of radio that may be listened to. A mark the person ignores stays where
+it is and is never called new.
 
 The marks whose class keeps text are written every ``SAVE_S`` and when serve stops, for as long
 as their class keeps text (the store's own retention where the class says so); the others,
@@ -44,11 +45,12 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from wavescribe.dsp import NARROW_MARGIN_HZ
+from wavescribe.dsp import NARROW_MARGIN_HZ, in_band
 from wavescribe.log import event
 from wavescribe.radio import bandplan, ladder
 from wavescribe.radio.ladder import WIDE_HZ
 from wavescribe.radio.marks import (
+    GHOST_LOOKS,
     STICKY_HZ,
     WIDE,
     WIDE_STICKY,
@@ -78,6 +80,41 @@ HISTORY_KINDS = ("end", "short", "noted")
 LINES_S = 10.0  # a kept station's latest line is read again at most this often
 NEAR_WIDE_HZ, NEAR_NARROW_HZ = 50_000, 6_000  # a kept station this close is on the find
 FREE_S = 5.0  # the receivers free, the kept places and the kinds a probe may hear: this fresh
+# Receivers busy with this that a probe may still use: its find's channel comes from the window
+# they hold anyway, with no retune (``busy`` codes, radio/service.py).
+PROBE_ON = ("writing", "covering")
+# On the speech model's queue: after every live utterance and every re-check (asr/recheck.py
+# ``PRIORITY``), before the marker that stops it (infinity).
+IDENTIFY_PRIORITY = 2_000_000.0
+IDENTIFY_WAIT_S = 120.0  # a language handed over this long ago and not told: given up on
+
+
+def news_of(news: Sequence[dict[str, Any]], marks: Sequence[dict[str, Any]], lo_hz: float,
+            hi_hz: float, receiver: str | None = None,
+            quiet: frozenset[int] = frozenset()) -> list[dict[str, Any]]:  # fmt: skip
+    """The news (``Marks.news``) of stretches and looks that reach ``lo_hz`` to ``hi_hz`` (of
+    one receiver's looks only, with ``receiver``), each list holding only the ids of ``marks``:
+    what this answer may say of them. A ``quiet`` mark (its kind quiet until confirmed) is
+    only ever still there."""
+    ids = {m["id"] for m in marks}
+    out = []
+    for n in news:
+        if n["hi_hz"] < lo_hz or n["lo_hz"] > hi_hz:
+            continue
+        if receiver is not None and n["by"] == "look" and n["receiver"] != receiver:
+            continue
+        lists = {k: [i for i in n[k] if i in ids and (k == "still" or i not in quiet)]
+                 for k in ("new", "back", "still", "not_seen")}  # fmt: skip
+        lists["still"] += [i for k in ("new", "back") for i in n[k] if i in ids and i in quiet]
+        out.append({**n, **lists})
+    return out
+
+
+def _lit(mark: dict[str, Any], facts: dict[str, Any]) -> bool:
+    """Whether a mark of this class shows as more than seen now: not quiet until its kind is
+    confirmed (``QUIET_UNTIL_CONFIRMED``), or confirmed."""
+    cls = mark["privacy"]
+    return cls not in QUIET_UNTIL_CONFIRMED or bool(facts["confirmed"].get(cls, False))
 
 
 def too_weak_words(listens: int) -> str:
@@ -120,10 +157,16 @@ class MarkKeeper:
         self._lines: dict[str, tuple[float, dict[str, Any] | None]] = {}
         self._closed = threading.Event()
         self.probes = Prober(self._gate_path)
+        self.probes.on_heard = self._heard
+        self.probes.identify = self._identify
+        # One language at a time on the speech model's queue: when the waiting one was handed
+        # over (monotonic), or None; one that never ran (the pipeline stopped) frees it after
+        # ``IDENTIFY_WAIT_S``.
+        self._identifying: float | None = None
         # What a probe is chosen from on a dongle's thread, refreshed off it (``_refresh``):
         # the receivers free, the kept stations' places, the kinds that may be heard, and
         # whether speech and music can be told apart here.
-        self._free: frozenset[str] = frozenset()
+        self._free: frozenset[str] = frozenset()  # free, or writing stations (``PROBE_ON``)
         self._kept_at: tuple[int, ...] = ()
         self._may: dict[str, str | None] = {}
         self._can_hear = False
@@ -143,6 +186,7 @@ class MarkKeeper:
         session.on_shape = self._shape
         session.choose_probe = self._choose
         session.on_probe = self._probed
+        session.on_probe_refused = self._probe_refused
         session.keep_probing = self._still_free
         with self._lock:  # read on its own thread: here, a dongle's lock may be held
             if self._refresher is None:
@@ -152,15 +196,18 @@ class MarkKeeper:
 
     # -- listening for a moment (radio/probe.py) ---------------------------------------------
 
-    def _still_free(self, receiver: str) -> bool:
+    def _still_free(self, receiver: str) -> bool:  # free, or writing stations (``PROBE_ON``)
         return receiver in self._free
 
     def _choose(self, receiver: str, t: float, lo_hz: float, hi_hz: float,
                 starting: int | None) -> Target | None:  # fmt: skip
         """What receiver ``receiver`` listens to for a moment now, if anything: on its dongle's
-        thread, from what ``_refresh`` keeps and the marks alone."""
+        thread, from what ``_refresh`` keeps and the marks alone. ``lo_hz``..``hi_hz`` is its
+        dongle's whole window: a place is listened to only as far inside its edges as its mode
+        is heard (``dsp.in_band``: broadcast FM farther than a narrow channel)."""
         if receiver not in self._free:
             return None
+        centre, rate = (lo_hz + hi_hz) / 2, int(hi_hz - lo_hz)
         picks = []
         for m in self.marks.between(lo_hz, hi_hz):
             wide = m.kind == WIDE
@@ -176,6 +223,8 @@ class MarkKeeper:
             target = self._target(m.freq_hz, wide, m)
             if target is None or any(abs(k - m.freq_hz) <= near for k in self._kept_at):
                 continue
+            if not in_band(target.freq_hz, centre, rate, target.mode):
+                continue  # too near the window's edge for its demodulator to hear it
             if self.probes.too_weak(m.freq_hz, near, m.strength_db):
                 continue  # until it comes in stronger, or a receiver lands on it
             if not self.probes.due(m.freq_hz, near, t):
@@ -221,23 +270,96 @@ class MarkKeeper:
         near = NEAR_WIDE_HZ if target.fm else NEAR_NARROW_HZ
         self.probes.done(receiver, target, probe, t, near)
 
+    def _probe_refused(self, receiver: str, target: Target, t: float) -> None:
+        near = NEAR_WIDE_HZ if target.fm else NEAR_NARROW_HZ
+        self.probes.refused(receiver, target, t, near)
+
+    def _heard(self, target: Target, speech: bool, music: bool,
+               language: str | None = None) -> None:  # fmt: skip
+        """What probes heard at a place (``Prober.on_heard``), kept with the mark there too
+        (``Mark.sound``), so it outlives this run as the mark does: speech before music, with
+        the language it sounds like."""
+        m = self._mark_at(target)
+        if m is not None:
+            sound = ladder.Sound("speech", language) if speech else ladder.Sound("music")
+            self.marks.describe(m.id, sound=sound)
+
+    def _mark_at(self, target: Target) -> Mark | None:
+        near = NEAR_WIDE_HZ if target.fm else NEAR_NARROW_HZ
+        f = target.freq_hz
+        at = self.marks.between(f - near, f + near, dismissed=True)
+        return min(at, key=lambda m: abs(m.freq_hz - f)) if at else None
+
+    def _identify(self, target: Target, audio: Any, done: Callable[[dict[str, float]], None],
+                  ) -> bool:  # fmt: skip
+        """Tell the language of a probe's speech (``Prober.identify``): with a Whisper the
+        speech model's thread has loaded already (never loading or downloading one, so it
+        costs no memory more), at the lowest priority there, one at a time, and only on a
+        kind of radio a probe may hear now (as ``_target``: never digital, utility and
+        private only once listening to them is confirmed)."""
+        from wavescribe.asr.recheck import is_whisper
+
+        m = self._mark_at(target)
+        cls = m.privacy if m is not None else bandplan.privacy_of(
+            target.freq_hz, self.marks.region, WIDE_HZ if target.fm else None)  # fmt: skip
+        if cls == "digital" or ladder.may_probe(cls) is None:
+            return False
+        pipeline = getattr(self.app, "pipeline", None)
+        registry = getattr(self.app, "registry", None)
+        since = self._identifying
+        waiting = since is not None and time.monotonic() - since < IDENTIFY_WAIT_S
+        if pipeline is None or registry is None or waiting:
+            return False
+        loaded = pipeline.loaded_asr()
+        entry = next((e for e in registry.entries() if e.id in loaded and is_whisper(e)), None)
+        path = registry.local_path(entry) if entry is not None else None
+        if entry is None or path is None:
+            return False
+
+        def run(get: Any) -> None:
+            try:
+                if entry.id not in pipeline.loaded_asr():  # let go meanwhile: not loaded again
+                    return
+                t = get(entry, path)
+                probs = t.identify_language(audio) if hasattr(t, "identify_language") else None
+                if probs:
+                    done(probs)
+            finally:
+                self._identifying = None
+
+        self._identifying = time.monotonic()
+        if not pipeline.request_asr(run, IDENTIFY_PRIORITY):
+            self._identifying = None
+            return False
+        return True
+
     def _gate_path(self) -> Any:
         pipeline = getattr(self.app, "pipeline", None)
         return pipeline.gate_path() if pipeline is not None else None
 
     def _refresh(self) -> None:
         """What a probe is chosen from, read off the dongles' threads: the receivers free now
-        (``RadioService.free_for_look``: none while listening is paused), the kept stations'
-        places, which kinds of radio a probe may hear (``ladder.may_probe``), and whether the
-        gate's model is here."""
+        (``RadioService.free_for_look``: none while listening is paused) and those a walk or a
+        look there carries (``RadioService.looked_with``: they write nothing), the kept
+        stations' places, which kinds of radio a probe may hear (``ladder.may_probe``), and
+        whether the gate's model is here."""
         from wavescribe.radio.keeper import kept_of
 
         radio = getattr(self.app, "_radio", None)
         try:
             free = frozenset(d.id for d in radio.free_for_look(prefer=False)) if radio else None
+            busy = radio.busy() if radio is not None and hasattr(radio, "busy") else {}
+            writing = frozenset(r for r, (code, _) in busy.items() if code in PROBE_ON)
+            free = free | writing if free is not None else None
         except Exception:
             log.debug("free receivers not read", exc_info=True)
             free = None
+        looked_with = getattr(radio, "looked_with", None)
+        if free is not None and looked_with is not None:
+            try:
+                free |= looked_with()
+            except Exception:  # those free stay free
+                log.debug("receivers looked with not read", exc_info=True)
         config = getattr(self.app, "config", None)
         kept = []
         for s in config.stations if config is not None else ():
@@ -316,7 +438,7 @@ class MarkKeeper:
             finds.append((s.freq_hz, float(s.width_hz), s.snr_db, s.width_hz >= WIDE_HZ))
         ignored = tuple((f, w) for f, w, _, wide in finds if wide and out_of_place(f, w, region))
         at = time.time() if t is None else t
-        self.marks.swept([Found(*x) for x in finds], at)
+        self.marks.swept([Found(*x) for x in finds], at, lo_hz, hi_hz)
         history = getattr(self.app, "history", None)
         if history is not None:
             for f, w, _, is_wide in finds:
@@ -333,7 +455,9 @@ class MarkKeeper:
         receiver ``receiver``'s window covers now, if given), lowest first; the steady carriers
         the windows there hold, counted, and the wide signals out of place in each receiver's
         latest look there (``marks.out_of_place``), counted, with those the latest sweep found
-        where no running receiver looks; and each running receiver's latest look there."""
+        where no running receiver looks; each running receiver's latest look there; and what
+        the latest sweep stretches and looks there brought (``news``: ``Marks.news``, each id
+        one of ``marks``)."""
         windows = self._windows()
         if receiver is not None:
             windows = {k: v for k, v in windows.items() if k == receiver}
@@ -375,8 +499,10 @@ class MarkKeeper:
                 for _, _, ignored in sweeps
                 for f, _ in ignored
             )
+        quiet = frozenset(m["id"] for m in marks if not _lit(m, facts))
+        news = news_of(self.marks.news(), marks, lo_hz, hi_hz, receiver, quiet)
         return {"marks": marks, "steady_ignored": steady, "wide_ignored": wide, "looks": looks,
-                "let_go": self.marks.let_go}  # fmt: skip
+                "let_go": self.marks.let_go, "ghost_looks": GHOST_LOOKS, "news": news}  # fmt: skip
 
     def dismiss(self, mark_id: int) -> bool:
         return self.marks.dismiss(mark_id)
@@ -457,7 +583,7 @@ class MarkKeeper:
               facts: dict[str, Any]) -> dict:  # fmt: skip
         entry = self._entry(m, names)
         lad = self._ladder(m.freq_hz, m.kind == WIDE, m, entry, held, facts)
-        lit = m.privacy not in QUIET_UNTIL_CONFIRMED or facts["confirmed"].get(m.privacy, False)
+        lit = _lit({"privacy": m.privacy}, facts)
         return {
             "id": m.id, "freq_hz": m.freq_hz, "kind": m.kind, "width_hz": m.width_hz,
             "privacy": m.privacy, "band": m.band, "state": m.state if lit else "seen",
@@ -465,7 +591,9 @@ class MarkKeeper:
             "last_seen": m.last_seen, "last_active": m.last_active, "seen_looks": m.seen_looks,
             "missed_looks": m.missed_looks,
             "name": m.name or self._name(m, names),
-            "held_by": held, "new": m.new and not m.ignored, "ignored": m.ignored,
+            "held_by": held, "new": m.new and lit and not m.ignored,
+            "appeared": m.appeared and lit and not m.ignored, "ignored": m.ignored,
+            "misses": m.miss_run,
             "ladder": lad,
         }  # fmt: skip
 
@@ -545,14 +673,21 @@ class MarkKeeper:
         stay = "shape" if target is None else "name" if target.fm else "sound"
         busy = facts.get("busy")
 
-        def free(r: str) -> bool:
-            return r not in busy if busy is not None else r in self._free
+        def free(r: str) -> bool:  # free, or writing stations: a probe takes no retune
+            if busy is None:
+                return r in self._free
+            return r not in busy or busy[r][0] in PROBE_ON
 
         probe_wait, learnt, quiet_words = None, None, None
         if not listening:
             learnt = self.probes.learnt(freq, near)
             if heard is None and learnt is not None and (learnt.speech or learnt.music):
-                heard = ladder.Heard(speech=learnt.speech, music=learnt.music)
+                heard = ladder.Heard(speech=learnt.speech, music=learnt.music,
+                                     sounds_like=ladder.sounds_like(learnt.languages))  # fmt: skip
+            elif heard is None and learnt is None and m is not None and m.sound is not None:
+                kept = m.sound  # what a short listen heard before this run
+                heard = ladder.Heard(speech=kept.kind == "speech", music=kept.kind == "music",
+                                     sounds_like=kept.language)  # fmt: skip
             if cls == "broadcast" and learnt is not None and learnt.pty and not rds.get("pty"):
                 rds = {"pty": learnt.pty, "pty_name": learnt.pty_name}
             weak = (m is not None and learnt is not None
@@ -614,10 +749,6 @@ class MarkKeeper:
         name = receiver_name(rid)
         if code == "paused":
             return "Listening is paused: resume it, and a receiver here listens to it for a moment."
-        if code == "writing":
-            return (f"Receiver {name} {doing}, so it can't stop to listen to this. Add it as "
-                    f"a station and {name} writes it too, or free a receiver to hear "
-                    "it.")  # fmt: skip
         return (f"Receiver {name} {doing}, so it can't listen to this now. Add it as a station "
                 "to hear it, or free a receiver.")  # fmt: skip
 

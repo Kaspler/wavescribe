@@ -44,9 +44,10 @@ struct Alert: Sendable {
 ///
 /// The server is `python3 -m wavescribe serve` from the bundle, with `--port auto` (from the last
 /// port it had), a ready file and `--parent-pid`, so it exits if the app goes away. Exit codes:
-/// 0, 130 and 143 are clean stops; 2 is a configuration error and 4 a taken port (not restarted);
-/// 3 means another Wavescribe already serves this home, which the app then uses; anything else
-/// is restarted after a delay that doubles up to a minute.
+/// 0, 130 and 143 are clean stops; 2 is a configuration error, 4 a taken port and 5 data a newer
+/// Wavescribe wrote, which this one can't read (not restarted); 3 means another Wavescribe
+/// already serves this home, which the app then uses; anything else is restarted after a delay
+/// that doubles up to a minute.
 @MainActor
 final class Server {
     enum Phase: Equatable {
@@ -251,6 +252,15 @@ final class Server {
         case (false, 4):
             fail("The port Wavescribe asked for is taken by another program.")
             return
+        case (false, 5):
+            // The server's own sentence names the version that wrote the data: shown alone.
+            if let said = Self.lastSaid() {
+                fail(said, withLines: false)
+            } else {
+                fail("Wavescribe can't read its data: a newer version wrote it. Nothing in it was "
+                    + "changed. Install the newer version to carry on with it.")
+            }
+            return
         default:
             if ranFor > 300 { failures = 0 }
             restartLater()
@@ -272,11 +282,21 @@ final class Server {
             })
     }
 
-    private func fail(_ message: String) {
-        let lines = ShellLog.lastServerLines(12).joined(separator: "\n")
+    private func fail(_ message: String, withLines: Bool = true) {
+        let lines = withLines ? ShellLog.lastServerLines(12).joined(separator: "\n") : ""
         phase = .failed(lines.isEmpty ? message : message + "\n\n" + lines)
         ShellLog.shared.write(message)
         onChange()
+    }
+
+    /// The sentence the server stopped with, its last `wavescribe: ` line in this run's output,
+    /// without that start.
+    private static func lastSaid() -> String? {
+        let prefix = "wavescribe: "
+        guard let line = ShellLog.lastServerLines(12).last(where: { $0.hasPrefix(prefix) })
+        else { return nil }
+        let said = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+        return said.isEmpty ? nil : said
     }
 
     private func attach(_ url: URL, _ hello: Hello) {

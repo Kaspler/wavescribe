@@ -40,7 +40,48 @@ export interface LookAround {
 export type EstimateKind = "at_most" | "about" | null;
 const kindOfEstimate = (k: unknown): EstimateKind => (k === "at_most" || k === "about" ? k : null);
 
-export type LookPhase = "starting" | "looking" | "waiting" | "done" | "error";
+export type LookPhase = "starting" | "looking" | "walking" | "waiting" | "done" | "error";
+
+/** A find as the walk sees it at a window: where, how far it is identified (`rung`, the ladder's:
+ * 1 where, 2 shape, 3 sound, 4 what it is), what its next rung waits on (the ladder's word:
+ * "probing" while it is listened to; null for nothing), when last seen. */
+export interface WalkFind {
+  mhz: number;
+  rung: number;
+  waits: string | null;
+  last_seen: number | null;
+}
+
+/** A receiver the walk has at a window now: where (centre and width) since when, and the finds
+ * there. */
+export interface WalkAt {
+  receiver: string;
+  center_mhz: number;
+  span_mhz: number;
+  since: number | null;
+  finds: WalkFind[];
+}
+
+/** A place asked to be checked again (POST /radio/look with `places`): seen there or not (null
+ * until visited), how far identified, what it waits on. */
+export interface WalkPlace {
+  mhz: number;
+  seen: boolean | null;
+  rung: number;
+  waits: string | null;
+}
+
+/** The walk (POST /radio/look with `walk`): one receiver moved window by window, its own
+ * waterfall live; how many windows of how many, how long it is expected to take and what is left,
+ * and where each receiver is now. */
+export interface Walk {
+  windows_done: number;
+  windows_total: number;
+  expected_s: number | null;
+  left_s: number | null;
+  at: WalkAt[];
+  places: WalkPlace[];
+}
 
 export interface LookRun {
   /** Its edges; null where the server gives none (never expected of a stretch, but nothing
@@ -107,6 +148,11 @@ export interface Look {
    * from that stretch, another took it; the note says so, and to check the antenna. */
   heard_nothing: string[];
   note: string | null;
+  /** The receivers it was asked to look with (`receivers` on POST /radio/look: Look around with A
+   * alone); null for every free one. */
+  chosen: string[] | null;
+  /** The walk, where it walks; null otherwise and from a server without it. */
+  walk: Walk | null;
 }
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -130,13 +176,27 @@ export function lookAroundOf(raw: unknown): LookAround | null {
   };
 }
 
-function spectrumOf(raw: unknown): Spectrum | null {
+export function spectrumOf(raw: unknown): Spectrum | null {
   const s = raw as Partial<Spectrum> | null;
   if (!s || typeof s.start_mhz !== "number" || typeof s.stop_mhz !== "number" || !Array.isArray(s.db) || s.db.length < 2) return null;
   return { start_mhz: s.start_mhz, stop_mhz: s.stop_mhz, db: s.db.filter((x) => typeof x === "number") };
 }
 
-const PHASES: LookPhase[] = ["starting", "looking", "waiting", "done", "error"];
+const PHASES: LookPhase[] = ["starting", "looking", "walking", "waiting", "done", "error"];
+
+function walkOf(raw: unknown): Walk | null {
+  if (!raw || typeof raw !== "object") return null;
+  const w = raw as Record<string, unknown>;
+  const finds = (v: unknown): WalkFind[] => arr<Record<string, unknown>>(v).filter((f) => f && num(f.mhz) != null)
+    .map((f) => ({ mhz: num(f.mhz)!, rung: num(f.rung) ?? 0, waits: typeof f.waits === "string" ? f.waits : null, last_seen: num(f.last_seen) }));
+  return {
+    windows_done: num(w.windows_done) ?? 0, windows_total: num(w.windows_total) ?? 0, expected_s: num(w.expected_s), left_s: num(w.left_s),
+    at: arr<Record<string, unknown>>(w.at).filter((a) => a && typeof a.receiver === "string" && num(a.center_mhz) != null)
+      .map((a) => ({ receiver: a.receiver as string, center_mhz: num(a.center_mhz)!, span_mhz: num(a.span_mhz) ?? 2.28, since: num(a.since), finds: finds(a.finds) })),
+    places: arr<Record<string, unknown>>(w.places).filter((p) => p && num(p.mhz) != null)
+      .map((p) => ({ mhz: num(p.mhz)!, seen: typeof p.seen === "boolean" ? p.seen : null, rung: num(p.rung) ?? 0, waits: typeof p.waits === "string" ? p.waits : null })),
+  };
+}
 
 /** A stretch's edges as numbers, or null; its bands a list. */
 const edged = <T extends LookRun>(r: T): T => ({ ...r, lo_mhz: num(r.lo_mhz), hi_mhz: num(r.hi_mhz), bands: strs(r.bands) });
@@ -161,11 +221,49 @@ export function lookOf(raw: unknown): Look | null {
     spectra: arr<unknown>(r.spectra).map(spectrumOf),
     gave_up: arr(r.gave_up), heard_nothing: [...new Set(strs(r.heard_nothing))].sort(),
     note: typeof r.note === "string" && r.note.trim() ? r.note.trim() : null,
+    chosen: Array.isArray(r.chosen) ? strs(r.chosen) : null, walk: walkOf(r.walk),
   };
 }
 
-/** A look still at it: starting, sweeping, or waiting for a receiver to come free. */
-export const isLooking = (l: Look | null | undefined): boolean => !!l && (l.phase === "starting" || l.phase === "looking" || l.phase === "waiting");
+/** Where each receiver the walk has is now, by id: the window it is at, how many windows of how
+ * many (this one counted), and the finds there; none unless the look walks. */
+export function walkingAt(l: Look | null): Record<string, { center_mhz: number; n: number; of: number; finds: WalkFind[] }> {
+  const out: Record<string, { center_mhz: number; n: number; of: number; finds: WalkFind[] }> = {};
+  if (!l || l.phase !== "walking" || !l.walk) return out;
+  const w = l.walk;
+  for (const a of w.at) out[a.receiver] = { center_mhz: a.center_mhz, n: Math.min(w.windows_done + 1, w.windows_total || w.windows_done + 1), of: w.windows_total, finds: a.finds };
+  return out;
+}
+
+/** A receiver's scan, as the radio view's `scan` says it: which receiver, what and where it
+ * sweeps, how far it has got, its spectrum once it has one and what it found. */
+export interface ScanJob {
+  device: string;
+  what: string;
+  start_mhz: number;
+  stop_mhz: number;
+  phase: string;
+  done: number;
+  total: number;
+  /** When it started (seconds): which scan it is. */
+  started: number;
+  spectrum: Spectrum | null;
+  signals: LookFind[];
+}
+
+export function scanJobOf(raw: unknown): ScanJob | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>, lo = num(r.start_mhz), hi = num(r.stop_mhz);
+  if (typeof r.device !== "string" || lo == null || hi == null || !(hi > lo)) return null;
+  return {
+    device: r.device, what: typeof r.what === "string" ? r.what : "", start_mhz: lo, stop_mhz: hi, phase: typeof r.phase === "string" ? r.phase : "starting",
+    done: num(r.done) ?? 0, total: num(r.total) ?? 0, started: num(r.started) ?? 0, spectrum: spectrumOf(r.spectrum),
+    signals: arr<LookFind>(r.signals).filter((s) => s && typeof s.freq_hz === "number").map((s) => ({ ...s, short: typeof s.short === "string" && s.short.trim() ? s.short.trim() : null })),
+  };
+}
+
+/** A look still at it: starting, sweeping, walking, or waiting for a receiver to come free. */
+export const isLooking = (l: Look | null | undefined): boolean => !!l && (l.phase === "starting" || l.phase === "looking" || l.phase === "walking" || l.phase === "waiting");
 
 /** "B", "B and C", "A, B and C". */
 export function letters(ids: readonly string[]): string {
@@ -208,6 +306,12 @@ export function lookingWords(l: Look, held: readonly string[] = [], done: readon
  * while a receiver names stations, said so first, so a minute of naming never reads as a
  * countdown run out. */
 export function leftWords(l: Look): string | null {
+  // the walk says its own: what is left of it, else how long it is expected to take
+  if (l.phase === "walking" && l.walk) {
+    const w = l.walk;
+    if (w.left_s != null) return aboutWords(w.left_s, "about")?.replace(/\.$/, " left.") ?? null;
+    return w.expected_s != null ? aboutWords(w.expected_s, "about")?.replace(/^About/, "Takes about") ?? null : null;
+  }
   if (l.phase !== "looking") return null;
   const now = l.left_s != null;
   if (!now && l.estimate_s == null) return null;
@@ -215,6 +319,23 @@ export function leftWords(l: Look): string | null {
   const left = aboutWords(s, now ? l.left_kind : l.estimate_kind)?.replace(/\.$/, " left.") ?? null;
   const naming = l.receivers.some((r) => r.phase === "rds");
   return naming && left ? `Naming the stations found. ${left}` : left;
+}
+
+/** What is left of it as a label on its line: "about 1 min left", "a few seconds left", "takes
+ * about 1 min" as a walk begins (before it can tell what is left), "naming the stations found ·
+ * about 2 min left" while a receiver names them; null where the server can't tell. */
+export function leftLabel(l: Look): string | null {
+  const span = (s: number) => (s < 15 ? "a few seconds" : s < 5400 ? `about ${Math.max(1, Math.round(s / 60))} min` : `about ${Math.round(s / 3600)} h`);
+  if (l.phase === "walking" && l.walk) {
+    const w = l.walk;
+    return w.left_s != null ? `${span(w.left_s)} left` : w.expected_s != null ? `takes ${span(w.expected_s)}` : null;
+  }
+  if (l.phase !== "looking") return null;
+  const now = l.left_s != null;
+  if (!now && l.estimate_s == null) return null;
+  const s = now ? l.left_s! : Math.max(l.estimate_s! - l.seconds, 0);
+  const left = `${(now ? l.left_kind : l.estimate_kind) === "at_most" ? `up to ${span(s).replace(/^about /, "")}` : span(s)} left`;
+  return l.receivers.some((r) => r.phase === "rds") ? `naming the stations found · ${left}` : left;
 }
 
 /** The groups whose names read as plain words inside a sentence, so lower-cased there; the
@@ -263,13 +384,11 @@ export function foundText(f: { total: number; parts: readonly { words: string }[
 export const NOTHING_FOUND = "Found nothing this time.";
 
 /** What to try then. Radio stations are on all the time, so a look at them that found nothing
- * points at the antenna (then the gain, both in My setup); other bands can be quiet for hours,
- * so there it is only that, and the way to check the antenna. */
-export function nothingAdvice(receivers: readonly string[], looked: readonly string[]): string {
-  if (!looked.includes("broadcast"))
-    return "These bands can be quiet for hours: look again later. Radio stations are on all the time, so a look at them checks the antenna.";
-  const who = receivers.length === 1 ? `${letters(receivers)}'s antenna` : "each receiver's antenna";
-  return `Is ${who} connected? Check it and its cable, or raise the gain under the receiver's Details in My setup.`;
+ * points at the antenna (My setup is offered beside it); other bands can be quiet for hours, which
+ * Look around's note says (help/notes.ts), so there it is nothing. */
+export function nothingAdvice(receivers: readonly string[], looked: readonly string[]): string | null {
+  if (!looked.includes("broadcast")) return null;
+  return `Check ${receivers.length === 1 ? `${letters(receivers)}'s` : "each receiver's"} antenna and cable.`;
 }
 
 /** What an ended look says after what it found, beside the server's note: the page's own advice
@@ -399,11 +518,8 @@ export const GROUP_WHAT: Record<string, string> = {
 export function lookLead(nameOf: (kind: string) => string, rules: Rules | null | undefined): string {
   const brief = Object.keys(rules ?? {}).filter((k) => keptNothing(rules, k)).map(nameOf);
   const list = brief.length > 1 ? `${brief.slice(0, -1).join(", ")} or ${brief[brief.length - 1]}` : brief[0];
-  const stays = brief.length ? `, except a find on ${list}, which stays only until Wavescribe stops (what's kept of each kind is set in Settings, Storage and privacy)` : "";
-  return `Wavescribe sweeps the bands you tick with your free receivers. What it finds shows on the dial and in each band's list, with what you can do with it, and stays there${stays}. Nothing becomes a station until you add it.`;
+  return `Your free receivers sweep the bands you tick. Finds show on the scale${brief.length ? `; those on ${list} last until Wavescribe stops` : ""}.`;
 }
-export const ASKS_NOTHING_NOTE =
-  "Choosing where to look asks nothing: a sweep finds where signals are, never what they carry. Hearing a find on radio not meant for everyone asks you then, once for each kind.";
 export const KEPT_WIN = "Your stations always get a receiver back.";
 
 /** The line under Look around for me: how long and with which receivers, which keep writing

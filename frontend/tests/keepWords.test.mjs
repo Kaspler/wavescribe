@@ -47,10 +47,19 @@ test("the tick's sentence is the server's, as the mark carries it or the server 
   assert.doesNotMatch(dialog, /I may receive|tickWords/);
 });
 
-test("kept on the air: where its receiver went, if one moved", () => {
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "c", center_mhz: 156.5, moved: true } }), "Added Channel 16: receiver C went there to write it.");
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "b", center_mhz: 156.5, moved: false } }), "Added Channel 16: written whenever a receiver covers it.");
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "any" }), "Added Channel 16: written whenever a receiver covers it.");
+test("kept on the air: one line, whether its text starts now or it waits for a receiver", () => {
+  // a receiver writes it now: the one the answer names, moved there or not, or the view's writer
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "c", center_mhz: 156.5, moved: true } }), "Added. Text starts now.");
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "b", center_mhz: 156.5, moved: false } }), "Added. Text starts now.");
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: "a" }), "Added. Text starts now.");
+  // none writes it yet: it waits, and starts once a receiver is there
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: null }), "Added. It's written whenever a receiver is there.");
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: null }), "Added. It's written whenever a receiver is there.");
+  // the station view's own receiver (the one it was given) isn't who writes it
+  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "b" }), "Added. It's written whenever a receiver is there.");
+  for (const st of [{ receiver: null }, { receiver: { id: "b", center_mhz: 1, moved: false } }]) {
+    assert.doesNotMatch(keptOnAir({ id: "s1", name: "x", ...st }), /Terminal|wasn't added|out_of_reach/);
+  }
 });
 
 test("kept for its sound only: nothing written down", () => {

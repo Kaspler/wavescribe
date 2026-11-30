@@ -112,7 +112,8 @@ test("the find's panel draws only the server's words, the same for every kind of
   assert.match(list, /if \(!free\) return told\.tell\("rd-at-free"\);\s*setStaying\(true\);\s*try \{\s*await at\.onMove\(free, mhz\);/);
   // Ignore: a quiet link to the route, with the way back; never for a kept station or a ghost
   assert.match(panel, /\{m && !k && !look\?\.dismiss && \(/);
-  assert.match(panel, /data-act="ignore" onClick=\{\(\) => void ignore\(true\)\}>Ignore this one<\/button> · it stays on the scale, just not announced/);
+  assert.match(panel, /data-act="ignore" title="It stays on the scale, just not announced" onClick=\{\(\) => void ignore\(true\)\}>Ignore<\/button>/);
+  assert.match(panel, /<>Ignored · <button/);
   assert.match(panel, /data-act="unignore" onClick=\{\(\) => void ignore\(false\)\}>Stop ignoring it<\/button>/);
   assert.match(src("radio/data.ts"), /on \? await manage<\{ ignored\?: unknown \}>\("POST", `\/radio\/marks\/\$\{id\}\/ignore`, \{\}\) : await manage<\{ ignored\?: unknown \}>\("DELETE", `\/radio\/marks\/\$\{id\}\/ignore`\)/);
   // the other finds lately, never a kept station's place; a click only shows
@@ -126,8 +127,9 @@ test("the find's panel draws only the server's words, the same for every kind of
 test("Stay here says what it does; a heading the page focuses shows no ring; the band's rows take the ladder's words", () => {
   const panel = src("radio/Panel.tsx"), list = src("radio/List.tsx"), css = src("radio/radio.css");
   // nothing is written until a station is kept: Stay here says only that the receiver goes and stays
-  assert.equal(stayWords("b"), "Receiver B goes there and stays. No sound starts.");
-  assert.match(panel, /\{offer && mark && <p className="rd-hint">\{mark\.note\}<\/p>\}\s*\{shapeLink \? \(/);
+  assert.equal(stayWords("b"), "B goes there and stays.");
+  // while it plays, the note that says it isn't kept moves to Add as a station's hover
+  assert.match(panel, /\{offer && mark && mark\.note !== KEEP_PLAYING && <p className="rd-hint">\{mark\.note\}<\/p>\}\s*\{shapeLink \? \(/);
   assert.match(panel, /\) : stay && facts\.free && <p className="rd-hint">\{stayWords\(facts\.free\)\}<\/p>\}/);
   assert.match(list, /\{offer && mark && <p className="rd-hint">\{mark\.note\}<\/p>\}\s*\{shapeLink \? \(/);
   assert.match(list, /\) : stay && free && <p className="rd-hint">\{stayWords\(free\)\}<\/p>\}/);
@@ -170,7 +172,7 @@ test("Stay here says what staying would learn, from the ladder's stay_teaches; r
   }
   assert.equal(stayLabel("shape"), "Stay here to see its shape");
   assert.match(stayTitle("shape"), /it shows the shape, nothing plays$/);
-  assert.equal(stayWords("b"), "Receiver B goes there and stays. No sound starts.", "its line stays");
+  assert.equal(stayWords("b"), "B goes there and stays.", "its line stays");
   // probing, next and quiet: their reason and the server's words, nothing branches on them
   const said = [["probing", "Listening for a moment…"], ["next", "A receiver here listens to it for a moment soon"], ["quiet", "Nothing heard while a receiver listened for a moment; it listens again now and then"]];
   for (const [reason, words] of said) {

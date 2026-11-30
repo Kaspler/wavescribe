@@ -53,9 +53,9 @@ test("the receiver it listens on: the ear's own, else the one whose window holds
 
 test("what it says before it is pressed: what it does and where, or why not", () => {
   assert.equal(C.scanHint({ rx: "b", channels: [1, 2, 3, 4, 5, 6, 7] }, 7, null),
-    "Plays whichever of its 7 channels someone talks on. B stays where it is. Nothing is kept or written.");
+    "Plays whichever of its 7 channels someone talks on.");
   assert.equal(C.scanHint({ rx: "c", channels: new Array(276).fill(0) }, 2281, null),
-    "Plays whichever of the 276 channels in C's window someone talks on; 2005 more are outside it. C stays where it is. Nothing is kept or written.");
+    "Plays whichever of the 276 channels in C's window someone talks on; 2005 more are outside it.");
   assert.equal(C.scanHint(null, 161, null), "No receiver is on it now; you're asked before one goes there. Nothing is kept or written.");
   assert.equal(C.scanHint({ rx: "b", channels: [1] }, 8, "Receiver B is looking around just now"), "Receiver B is looking around just now: Hear whoever talks once it's free.");
 });
@@ -186,9 +186,11 @@ test("the bar: Hearing whoever talks on the band, the channel someone talks on, 
 test("a band to watch, and who watches what, for Caught", () => {
   const R = rulesWith();
   const bands = [AIR, TWO, PMR, FM, { ...TWO, id: "marine", start_mhz: 156, stop_mhz: 162.025, privacy: "utility" }];
-  assert.equal(C.firstWatch(bands, [[119.1, 121.5], [444.9, 447.3]], R).id, "2m");
-  // one a receiver's window holds whole comes first: aircraft too (its watch asks for its tick there)
+  // only a band a receiver's window holds whole where it is now: never one no receiver is on
+  assert.equal(C.firstWatch(bands, [[119.1, 121.5], [444.9, 447.3]], R), null);
+  assert.equal(C.firstWatch(bands, [[88.0, 90.4]], R), null, "in broadcast FM: nothing to watch there");
   assert.equal(C.firstWatch(bands, [[143.9, 146.3]], R).id, "2m");
+  assert.equal(C.firstWatch(bands, [[88.0, 90.4], [143.9, 146.3]], R).id, "2m");
   const tower = { ...AIR, id: "tower", start_mhz: 120, stop_mhz: 121 };
   assert.equal(C.firstWatch([tower, TWO], [[119.1, 121.5]], R).id, "tower");
   // never suggested: walkie-talkies, whose catches Caught holds back (even once listening to
@@ -222,7 +224,7 @@ const RECORDS = { recording: true, audio_days: 30, text_days: 0 };
 test("what a watch says it keeps: private radio, shown live and never written down", () => {
   const k = C.watchKeeps("private", POLICIES);
   assert.equal(k.live, true);
-  assert.equal(k.idle, "Shown live in Read while it runs. Nothing is written down or kept, not even when a channel was busy. Nothing plays.");
+  assert.equal(k.idle, "Shown live in Read; nothing kept.");
   assert.equal(k.running, "what's said shows live in Read and isn't kept.");
   // with no policy to go by, only open radio is said to be written down
   assert.equal(C.watchKeeps("private", {}).live, true);
@@ -232,35 +234,36 @@ test("what a watch says it keeps: private radio, shown live and never written do
 test("what a watch says it keeps: radio amateurs, for their days", () => {
   const k = C.watchKeeps("amateur", POLICIES, RECORDS);
   assert.equal(k.live, false);
-  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel. Kept 7 days on this Mac. Nothing plays.");
+  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel. Kept 7 days on this Mac.");
   assert.equal(k.running, "whatever is said on its channels is written down, with its channel, and kept 7 days.");
 });
 
 test("what a watch says it keeps: utility radio, for its days", () => {
   const k = C.watchKeeps("utility", POLICIES, RECORDS);
-  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel. Kept 3 days on this Mac. Nothing plays.");
+  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel. Kept 3 days on this Mac.");
   assert.equal(k.running, "whatever is said on its channels is written down, with its channel, and kept 3 days.");
 });
 
 test("what a watch says it keeps: broadcast, as long as everything else, with its sound where it is recorded", () => {
   const k = C.watchKeeps("broadcast", POLICIES, RECORDS);
-  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel and its sound. Kept as long as everything else. Nothing plays.");
+  assert.equal(k.idle, "Writes down whatever is said on its channels, each line with its channel and its sound. Kept as long as everything else.");
   assert.equal(k.running, "whatever is said on its channels is written down, with its channel and its sound, and kept as long as everything else.");
   // the store records nothing: no sound, whatever the kind allows
   assert.equal(C.watchKeeps("broadcast", POLICIES, { recording: false, audio_days: 0, text_days: 0 }).idle,
-    "Writes down whatever is said on its channels, each line with its channel. Kept as long as everything else. Nothing plays.");
-  for (const cls of Object.keys(POLICIES)) assert.match(C.watchKeeps(cls, POLICIES, RECORDS).idle, / Nothing plays\.$/);
+    "Writes down whatever is said on its channels, each line with its channel. Kept as long as everything else.");
+  // a state, not a reassurance: nothing says "Nothing plays" any more
+  for (const cls of Object.keys(POLICIES)) assert.doesNotMatch(C.watchKeeps(cls, POLICIES, RECORDS).idle, /Nothing plays/);
 });
 
 test("what a watch says it keeps follows the policy the person set, never the defaults", () => {
   // radio amateurs shown live only
   const live = C.watchKeeps("amateur", { ...POLICIES, amateur: { needs_ack: false, text_days: 0, audio: false } });
   assert.equal(live.live, true);
-  assert.match(live.idle, /^Shown live in Read while it runs\. Nothing is written down or kept/);
+  assert.equal(live.idle, "Shown live in Read; nothing kept.");
   // private radio written down for 2 days, its sound kept as long as the store's recordings
   const kept = C.watchKeeps("private", { ...POLICIES, private: { needs_ack: true, text_days: 2, audio: true } }, RECORDS);
   assert.equal(kept.live, false);
-  assert.equal(kept.idle, "Writes down whatever is said on its channels, each line with its channel and its sound. Words kept 2 days on this Mac, sound 30 days. Nothing plays.");
+  assert.equal(kept.idle, "Writes down whatever is said on its channels, each line with its channel and its sound. Words kept 2 days on this Mac, sound 30 days.");
   assert.equal(kept.running, "whatever is said on its channels is written down, with its channel and its sound; words kept 2 days, sound 30 days.");
   const p = src("radio/BandActs.tsx");
   assert.match(p, /watchKeeps\(b\.privacy, p\.policies, p\.retention\)\.idle/);

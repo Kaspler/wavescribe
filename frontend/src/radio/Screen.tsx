@@ -7,25 +7,37 @@ import { Icon } from "../components/Icon";
 import { Lamp, toast } from "../components/ui";
 import { useMenu } from "../lib/menu";
 import { bandLabel } from "../manage/bands";
-import { bandAt, bandOfWindow, onDial, onRaster } from "../manage/dial";
+import { bandAt, bandOfWindow, hears, onDial, onRaster } from "../manage/dial";
 import { parse, useHash } from "../lib/router";
 import { whenLabel } from "../lib/time";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { asideBar, asideWillStop, asideWorkingBar } from "./aside";
-import { dismissMark, type FallState, type KeptStation, keptStations, marksSource, moveReceiver, radioView, type RadioReceiver, type RadioView, Refused, type Retention, retention, setAside, undoMove } from "./data";
+import { dismissMark, type FallState, loanCalls, lookCalls, type KeptStation, keptStations, marksSource, moveReceiver, radioView, type RadioReceiver, type RadioView, Refused, type Retention, retention, setAside, undoMove } from "./data";
 import { Guard } from "./Guard";
-import { busyWith, earLabel, laneHears, sameMhz } from "./ear";
+import { KEPT_MOVE_TOPIC, takeKeptMove } from "./keptMove";
+import { on } from "../lib/store";
+import { earLabel, hearRule, sameMhz } from "./ear";
+import { barSay } from "../components/barSaid";
+import { kindName, kindWarning } from "../lib/kinds";
+import { S } from "../lib/live";
+import { clickSays, closeHearPanel, type HearDeps, hearByRules, openHearPanel } from "./hearAsk";
+import { lookingOf as loanLooking, lookLine, wouldStopOf } from "./loan";
+import type { LaneLent } from "./Lane";
+import { countsWords, type LaneNews, laneNews, lookCounts, NEWS_HOLD_MS, newsAfter } from "./news";
+import { findSoundOn, playFind, setFindSound } from "./findSound";
+import { marginAt, pointTip, weakWords } from "./pointWords";
+import { atCentres, nowCentre, spanAt, widthOf } from "./travel";
 import { focusHear, useArrival, useEar } from "./Hear";
 import { OWN_MOVE_MS, useClock, useCoverReturns, useHearsNothing, usePoll, useTroubles, useWide } from "./hooks";
 import { SimpleList } from "./List";
 import { Dial, type Phase, type Sel } from "./Map";
-import { finds, type LaneName, laneNames, letGoWords, lookingOf, type MarkLook, markLook, markMode, newsOf, nextSignal, sameMarks, sameSignal, seenOnly, unhidden } from "./marks";
+import { finds, type LaneName, laneNames, lookingOf, type MarkLook, markLook, markMode, newsOf, nextSignal, sameMarks, sameSignal, seenOnly, unhidden } from "./marks";
 import { keptNothing, UNLISTED } from "./offers";
 import { useStepKeys } from "./HearDetails";
 import { type Bar, type BarAct, type BarOpts, barText, type LineAt, lineGone, type MoveResult, movedBar, refusedBar, runsNow, waitsNow } from "./moved";
 import { rulerEnds } from "./scale";
 import { GoTo } from "./GoToField";
-import { isLooking, LOOK_HASH, lookCounted, sweepOf } from "./look";
+import { hasEdges, isLooking, LOOK_HASH, lookCounted, sweepOf, walkingAt } from "./look";
 import { bandOfGroup, LookChooser, LookHead, stopAll, useLook } from "./LookAround";
 import { PLAN_HASH } from "./plan";
 import { PlanSheet } from "./PlanSheet";
@@ -42,24 +54,25 @@ import { CtxHost } from "./CtxMenu";
 const atMoment = (hash: string) => { const r = parse(hash); return r.kind === "radio" ? r.at?.t ?? null : null; };
 import { Panel, usePanelTab } from "./Panel";
 import { useCaught } from "./CaughtList";
+import { useFound } from "./FoundList";
 import { EventCard, EventsBar, MapSwitch, TimeMap, useEvents } from "./Events";
 import { type Cluster, type MapMode, mapEmptyWords } from "./eventMap";
 import { useWatches, watchingOf } from "./BandActs";
-import { type AntennaLine, antennaLine, type Light, lightOf } from "./reach";
+import { type AntennaLine, antennaLine, antennaName, type Light, lightOf } from "./reach";
 import { earRides } from "./scan";
-import { useSweeps } from "./sweep";
+import { useScanLane, useSweeps } from "./sweep";
 import { RxMenu, type RxActsOpts } from "./RxMenu";
 import { AddReceiver } from "./AddReceiver";
 import { SetupLink, setupWhy } from "./SetupLink";
 import { showReceiver } from "./setup/at";
 import { focusSoon } from "./hooks";
 import { setupOf, useCatalogue } from "./setup/api";
-import { litStyle } from "./setup/light";
+import { litStyle, rowOf } from "./setup/light";
 import { SETUP_HASH } from "./none";
 import { seenTrouble } from "./trouble";
 import "./radio.css";
-import { bandCounts, coveringSentence, fmtMhz, HEARS_NOTHING_WORD, heardNothingSentence, hearsNothingSentence, heardName, type Job, jobsOf, pinsOf, rxColours, rxName, shownLive } from "./words";
-import { AchievementNote, useAchievementNote } from "./AchievementNote";
+import { bandCounts, coveringSentence, fmtMhz, HEARS_NOTHING_WORD, hearsNothingSentence, heardName, type Job, jobsOf, pinsOf, rxColours, rxName, shownLive } from "./words";
+import { AchievementNote, AchievementsEntry, useAchievementNote } from "./AchievementNote";
 
 /** Narrower than this, the map doesn't fit: the screen is the simple list. */
 export const MIN_WIDTH = 1100;
@@ -127,6 +140,24 @@ function RadioMap() {
   const marked = usePoll(() => marksSource(ends.current[0], ends.current[1]), marksOn ? MARKS_MS : NO_MARKS_MS, true, sameMarks);
   useEffect(() => { if (marked.data) setMarksOn(marked.data.available); }, [marked.data]);
   const [forgot, setForgot] = useState<ReadonlySet<number>>(() => new Set());
+  // a click to hear while its receiver moves or settles is taken once it rests; "Listen when it's
+  // done" once its receiver is done looking around or scanning (hearAt, below)
+  const queued = useRef<{ rx: string; go: () => void } | null>(null);
+  const waiting = useRef<{ rx: string; done: () => void }[]>([]);
+  const phasesNow = useRef<Record<string, Phase>>({});
+  const moving = useRef(new Set<string>());
+  useEffect(() => {
+    const q = queued.current;
+    if (q && phasesNow.current[q.rx] !== "drag" && !moving.current.has(q.rx)) {
+      queued.current = null;
+      q.go();
+    }
+    const busyNow = (id: string) => !!v?.receivers.find((x) => x.id === id && (x.looking || x.scanning || x.busy_code === "scan"));
+    const ready = waiting.current.filter((w) => !busyNow(w.rx));
+    if (!ready.length) return;
+    waiting.current = waiting.current.filter((w) => !ready.includes(w));
+    ready.forEach((w) => w.done());
+  });
   // New lasts a minute from when a mark was first seen: the clock is read often enough to end it
   // near then
   const now = useClock(5000);
@@ -144,6 +175,8 @@ function RadioMap() {
   const [moment, setMoment] = useState<number | null>(null);
   const tabs = usePanelTab();
   const caught = useCaught(tabs.tab === "caught" || mode === "events");
+  // Found, beside it, asked for often while its tab is open
+  const found = useFound(tabs.tab === "found");
   const evd = useEvents({ on: mode === "events", caught, kept, receivers: v?.receivers ?? NO_RX, bands, now });
   const watches = useWatches(v?.receivers ?? NO_RX);
   // the antenna catalogue, fetched once per version, for its line on how sure the reach light is
@@ -188,25 +221,26 @@ function RadioMap() {
   // an achievement the moment it is reached: a calm note above the map
   const ach = useAchievementNote(!!v);
   const look = lk.look;
-  // while it runs, each receiver it holds is drawn on the stretch it sweeps, its lane showing that
-  const sweeps = useSweeps(look, fmtMhz, policies);
-  // a look that ended where a receiver heard nothing on radio stations: its lane says so too
-  const heardNothing = useMemo(() => {
-    const out: Record<string, string> = {};
-    if (!look || isLooking(look)) return out;
-    const fm = shown.find((b) => b.privacy === "broadcast" && b.mode === "wfm");
-    for (const id of look.heard_nothing) out[id] = heardNothingSentence(id, fm ? bandLabel(fm) : "FM radio");
-    return out;
-  }, [look, shown]);
+  // while it runs, each receiver it holds is drawn on the stretch it sweeps, its lane showing that;
+  // a receiver's own scan is drawn the same way in its lane
+  const scanned = useScanLane(v?.scan, v?.receivers.map((rx) => rx.id) ?? [], fmtMhz, policies);
+  const looked = useSweeps(look, fmtMhz, policies), sweeps = { ...scanned, ...looked };
+  // and each receiver it walks goes window by window, its own picture live
+  const walks = walkingAt(look);
+  // and its line counts what its sweeps found so far, from the marks' news
+  const lookNow = look && isLooking(look) && marked.data?.newsKnown
+    ? countsWords(lookCounts(marked.data.news, look.started, look.runs.filter(hasEdges).map((r) => ({ lo_hz: r.lo_mhz * 1e6, hi_hz: r.hi_mhz * 1e6 }))))
+    : "";
   // while it runs, what it found so far counts in its bands before its stretch is marked
   const heardNow = v?.heard ?? [];
   const lookExtra = isLooking(look) ? lookCounted(look).filter((s) => !heardNow.some((h) => Math.abs(h.mhz - s.mhz) < 0.006)) : [];
   const counts = bandCounts(finds([...heardNow, ...lookExtra], marks));
-  // a new mark is told to a screen reader once, if its kind of radio may be followed
+  // a new mark is told to a screen reader once, if its kind of radio may be followed (a server
+  // without the marks' news; one with it says each find below)
   const told = useRef(new Set<number>());
   const [news, setNews] = useState("");
   useEffect(() => {
-    if (!bands.length) return; // said once the bands are known, with the band's name
+    if (!bands.length || marked.data?.newsKnown) return; // said once the bands are known, with the band's name
     const said: string[] = [];
     for (const m of marks) {
       if (told.current.has(m.id) || !looks[m.id]?.isNew) continue;
@@ -217,6 +251,41 @@ function RadioMap() {
     }
     if (said.length) setNews(said.join(". "));
   }, [marks, looks, bands]);
+  // what each sweep or look found: one line under its receiver's lane for a few seconds, told to a
+  // screen reader as well, with a soft sound while the screen is in front (findSound.ts); what came
+  // before the screen opened isn't news
+  const newsSince = useRef<number | null>(null);
+  const [laneSaid, setLaneSaid] = useState<Record<string, LaneNews & { n: number }>>({});
+  const [findSnd, setFindSnd] = useState(findSoundOn);
+  const saidN = useRef(0);
+  useEffect(() => {
+    const d = marked.data;
+    if (!d?.available || !d.newsKnown) return;
+    const last = d.news.length ? d.news[d.news.length - 1].t : 0;
+    if (newsSince.current == null) return void (newsSince.current = last);
+    const fresh = newsAfter(d.news, newsSince.current);
+    newsSince.current = Math.max(newsSince.current, last);
+    const byId = new Map(d.marks.map((m) => [m.id, m]));
+    const lines = fresh.map((n) => laneNews(n, (id) => byId.get(id), (f) => fmtMhz(f, bandAt(bands, f)?.mode), d.ghostLooks, (m) => seenOnly(m.privacy, policies))).filter((l): l is LaneNews => !!l);
+    if (!lines.length) return;
+    setLaneSaid((s) => {
+      const o = { ...s };
+      for (const l of lines) o[l.receiver] = { ...l, n: ++saidN.current };
+      return o;
+    });
+    setNews(lines.map((l) => `Receiver ${rxName(l.receiver)}: ${l.text}`).join(". "));
+    // the most telling one sounds, once
+    const top = (["new", "back", "gone", "still"] as const).find((k) => lines.some((l) => l.kind === k));
+    if (top) playFind(top);
+  }, [marked.data, bands, policies]);
+  // each line goes once it has been there a few seconds
+  useEffect(() => {
+    const ns = Object.values(laneSaid);
+    if (!ns.length) return;
+    const newest = Math.max(...ns.map((l) => l.n));
+    const tm = setTimeout(() => setLaneSaid((s) => Object.fromEntries(Object.entries(s).filter(([, l]) => l.n > newest))), NEWS_HOLD_MS);
+    return () => clearTimeout(tm);
+  }, [laneSaid]);
   const keptBand: Record<string, number> = {};
   for (const k of kept) {
     const b = keptMhz[k.id] != null ? bandAt(shown, keptMhz[k.id]) : null;
@@ -271,6 +340,17 @@ function RadioMap() {
   };
   const showBar = (bar: Bar | null, rx: string, at: number | null, r?: MoveResult, opts?: BarOpts) =>
     setGuard(bar && { bar, rx, n: ++said.current, line: { rx, at, shown: Date.now() }, r, opts });
+  // an Add that kept a lent receiver where it was lent: the line says what that stopped, with Undo,
+  // as for any move
+  const keptMoveNow = useRef<() => void>(() => {});
+  keptMoveNow.current = () => {
+    const r = takeKeptMove();
+    if (!r) return;
+    const opts: BarOpts = { live: liveOf, name: nameOf, waitsFor: (sid) => waitsFor(sid, null) };
+    showBar(movedBar(r, opts), r.receiver.id, r.receiver.center_mhz, r, opts);
+    void Promise.all([radio.reload(), stations.reload()]);
+  };
+  useEffect(() => on(KEPT_MOVE_TOPIC, () => keptMoveNow.current()), []);
   // the server moved the line's receiver since (sent it to cover, or back): the line goes, with its
   // Undo and offers, silently (the lane shows where it is); not while a move of the page's runs
   useEffect(() => {
@@ -288,11 +368,15 @@ function RadioMap() {
     setActing(true);
     // what it covered for before the move: the receiver the stations it leaves waiting wait for
     const coveredFor = v?.receivers.find((x) => x.id === id)?.covering?.for ?? null;
+    moving.current.add(id);
     try {
       const r = await call();
+      moving.current.delete(id);
       setActing(false);
       const opts: BarOpts = { live: liveOf, undid, name: nameOf, waitsFor: (sid) => waitsFor(sid, coveredFor) };
-      showBar(movedBar(r, opts), id, r.receiver.center_mhz, r, opts);
+      // a look's lane says it, with what it paused; a move of its own says what it changed here
+      if (!r.look || r.failed.length) showBar(movedBar(r, opts), id, r.receiver.center_mhz, r, opts);
+      else setGuard(null);
       await Promise.all([radio.reload(), stations.reload()]);
       // a receiver left with nothing to write sends nothing to settle on; any other, its first
       // row from there
@@ -300,10 +384,28 @@ function RadioMap() {
       else timers.current[id] = setTimeout(() => clear(id), SETTLE_MAX_MS);
       return r.receiver.moved;
     } catch (e) {
+      moving.current.delete(id);
       clear(id);
       setActing(false);
       // waiting for the terms of use: their own panel asks, the receiver stays where it was
       if (waitsForTerms(e)) return false;
+      // a look that would stop something, or whose receiver a look around holds: the one panel
+      // asks once, as for hearing (no tick)
+      const ws = e instanceof Refused ? wouldStopOf(e.code, e.data) : null;
+      const lk = e instanceof Refused ? loanLooking(e.code, { receiver: id, ...e.data }, e.message) : null;
+      if (ws || lk) {
+        openHearPanel({
+          f: fmtMhz(c, bandAt(bands, c)?.mode), name: null, tick: null, wouldStop: ws, looking: lk ? { ...lk, what: "looking around" } : null, verb: "look",
+          go: (o) => {
+            closeHearPanel();
+            if (o.always) loanCalls.remember("always").catch(() => {});
+            const again = () => go(id, c, () => moveReceiver(id, c, false, { take: !!ws || o.take, stopLook: o.stopLook }));
+            if (o.whenDone) void new Promise<void>((done) => { waiting.current.push({ rx: id, done }); }).then(again);
+            else void again();
+          },
+        });
+        return false;
+      }
       if (e instanceof Refused) showBar(refusedBar(id, c, { status: e.status, code: e.code, message: e.message, data: e.data }, { live: liveOf }), id, v?.receivers.find((x) => x.id === id)?.center_mhz ?? null);
       else toast((e as Error).message, true);
       return false;
@@ -317,7 +419,8 @@ function RadioMap() {
     if (Math.abs(c - rx.center_mhz) < 0.0005 && !force) return (clear(id), true);
     // the next move: the line about the last one goes
     if (!guardEl.current?.contains(document.activeElement)) setGuard(null);
-    return go(id, c, () => moveReceiver(id, c, force));
+    // a move by the handle, its keys or the scale is a look: lent there until sent back (loan.ts)
+    return go(id, c, () => moveReceiver(id, c, force, { take: false }));
   };
   // Leaving the bar (Leave it, or its ×) gives the keys back to the receiver's mark on the scale.
   const closeBar = () => {
@@ -400,6 +503,23 @@ function RadioMap() {
     focusNext.current = false;
     requestAnimationFrame(() => focusHear(".rd-panel", ".rd-panel .rd-bhead h2"));
   }, [sel]);
+  // Selected follows what the listening bar tunes to (its steps, a frequency typed, the keys): where
+  // it showed what played before, it shows what plays now; anything else chosen, or nothing, stays
+  // (so starting to listen from a list never pulls the panel away from it)
+  const earMhz = ear.m.ear && !ear.m.ear.stopped ? ear.m.ear.mhz : null;
+  const earWas = useRef<number | null>(null);
+  useEffect(() => {
+    const was = earWas.current;
+    earWas.current = earMhz;
+    if (earMhz == null || (was != null && sameMhz(was, earMhz))) return;
+    setSel((s) => {
+      const at = s && (s.t === "freq" || s.t === "mark") ? s.mhz : null;
+      if (at != null && sameMhz(at, earMhz)) return s;
+      if (!s || !(at != null && was != null && sameMhz(at, was))) return s;
+      const m = marks.find((x) => sameSignal(x, earMhz));
+      return m ? { t: "mark", id: m.id, mhz: m.mhz } : { t: "freq", mhz: earMhz };
+    });
+  }, [earMhz]);
   // ← → on a frequency selected: the next one by the band's step, what plays there following it;
   // ⌥← ⌥→: the next signal that way in any receiver's window
   const stepper = useStepKeys({
@@ -439,7 +559,7 @@ function RadioMap() {
         <div className="rd-work rd-work-none">
           <Dial bands={bands} receivers={[]} colours={{}} centres={{}} phases={{}} jobs={{}} counts={{}} kept={{}} names={() => []}
                 marks={[]} looks={{}} looking={{}} onForget={() => {}} sel={chosen ? { t: "band", id: chosen.id } : null} onSel={setSel} onTravel={() => {}} onCancel={() => {}}
-                onRows={() => {}} quiet={() => null} hearsNothing={new Set()}
+                onRows={() => {}} quiet={() => null} hearsNothing={new Set()} tip={() => ""} onHear={() => {}}
                 idle={<NoneState kind={none} rx={v.receivers.map((rx) => rxName(rx.id))} waiting={waiting} dongles={v.dongles} tools={v.tools?.rtl_sdr ?? true} inApp={!!v.tools?.mac_app} asked={<AskedNote screen="radio" />} usb={v.usb}
                                  look={radio.reload}
                                  head={chosen ? <BandCard key={chosen.id} band={chosen} policies={policies} retention={ret} onClose={close} /> : undefined} />} />
@@ -450,30 +570,89 @@ function RadioMap() {
     );
   }
   const centres: Record<string, number> = {}, phases: Record<string, Phase> = {};
+  // a receiver lent to what you hear is drawn where it is for now (the radio view keeps the centre
+  // it goes back to apart); one nothing moves, where the radio view says it is now
+  const lent = ear.m.ear && !ear.m.ear.stopped ? ear.m.ear.loan ?? null : null;
+  // and one lent for a look says so under its lane, with its two ways out
+  const lentLines: Record<string, LaneLent> = {};
+  const endLook = (id: string, back: boolean) => () => {
+    (back ? lookCalls.back(id) : lookCalls.keep(id)).then((said) => {
+      if (said) toast(said);
+      return Promise.all([radio.reload(), stations.reload()]);
+    }, (e) => toast((e as Error).message, true));
+  };
   for (const rx of v.receivers) {
-    centres[rx.id] = moves[rx.id]?.c ?? rx.center_mhz;
+    if (rx.loan?.for === "look") lentLines[rx.id] = { words: lookLine(rx.loan), onKeep: endLook(rx.id, false), onBack: endLook(rx.id, true) };
+    const lc = rx.loan?.center_mhz ?? (lent?.receiver === rx.id ? lent.center_mhz : null);
+    centres[rx.id] = moves[rx.id]?.c ?? walks[rx.id]?.center_mhz ?? lc ?? nowCentre(rx);
     phases[rx.id] = moves[rx.id]?.phase ?? "still";
   }
+  // and judged where it is drawn, never by its saved place: what covers a frequency to add, the
+  // band on its chip, the band a watch is offered on
+  const here = atCentres(v.receivers, centres);
   const selMhz = sel?.t === "freq" ? sel.mhz : null, selMark = sel?.t === "mark" ? sel.id : null;
-  // a click inside a lane hears that point, or the name there (laneHears says where it may); it
-  // is shown on the right too, with what came of it
+  // a click inside a lane, or on a mark on the scale, hears that point, or the mark it is on; it is
+  // shown on the right too. Whatever it needs first is asked once, in one panel (hearAsk.ts);
+  // whatever keeps it from playing is said in the listening bar: no click is ever silent.
   const pointOf = (mhz: number, n: LaneName | null) => {
     const m = n?.mark ? marks.find((x) => x.id === n.mark!.id) ?? null : null, b = bandAt(shown, m?.mhz ?? mhz);
     // a point on the band's channels or raster; a name where it is
     return { m, b, cls: m?.privacy ?? b?.privacy ?? null, at: n ? n.mhz : onRaster(b, mhz), mode: b?.mode ?? null };
   };
-  const canHear = (rx: string, mhz: number, n: LaneName | null) => {
-    const { cls, at, mode } = pointOf(mhz, n);
-    return laneHears({
-      ear: ear.m.missing === false, paused: ear.paused, moving: (phases[rx] ?? "still") !== "still", busy: busyWith(jobs[rx]),
-      cls, ghost: n?.mark?.look?.shape === "ghost", policies,
-    }) ? fmtMhz(at, mode) : null;
+  const tipAt = (rx: string, mhz: number, n: LaneName | null) => {
+    const { b, cls, at, mode } = pointOf(mhz, n), job = jobs[rx];
+    const fact = hearRule(cls, policies).fact;
+    const off = job?.trouble || job?.aside ? `Receiver ${rxName(rx)} · ${job.words}` : null;
+    // where the light rates its antenna weak for the band, in a few words; it can still be tried
+    const sr = setup.receivers.find((x) => x.id === rx), ant = sr?.antenna ? setup.antennas.find((a) => a.id === sr.antenna) : null;
+    const weak = weakWords(b && sr?.reach ? rowOf(sr.reach, b.id)?.level : null, ant ? antennaName(ant, setup.kinds) : null);
+    // inside the window where it isn't heard: its edge, or the spike at its centre
+    const vr = v.receivers.find((x) => x.id === rx), sp = vr ? spanAt(centres[rx] ?? vr.center_mhz, vr.span_mhz) : null;
+    const span: [number, number] | null = sp ? [sp[0], sp[1]] : null;
+    const margin = span ? marginAt(span, at, hears(span, at, mode, b?.channel_khz)) : null;
+    return pointTip({ f: fmtMhz(at, mode), name: n ? n.label : null, kept: !!n?.kept, look: n?.mark?.look ?? null, found: !!n && !n.mark && !n.kept, notPlayed: fact ? kindName(S.kindNames, cls ?? UNLISTED) : null, off, weak, margin });
   };
-  const hearAt = (_rx: string, mhz: number, n: LaneName | null) => {
-    const { m, at, mode } = pointOf(mhz, n);
+  phasesNow.current = phases;
+  const hearDeps: HearDeps = {
+    hear: (req) => (earPlaying ? ear.retune(req) : ear.hear(req)),
+    say: barSay,
+    remember: (t) => { loanCalls.remember(t).catch(() => {}); },
+    whenDone: (rx) => new Promise((done) => { waiting.current.push({ rx, done }); }),
+  };
+  const earPlaying = !!ear.m.ear && !ear.m.ear.stopped && ear.m.sound;
+  const hearAt = (rx: string, mhz: number, n: LaneName | null) => {
+    const { m, at, mode, cls } = pointOf(mhz, n);
     setSel(m ? { t: "mark", id: m.id, mhz: m.mhz } : { t: "freq", mhz: at });
-    const name = n && !n.mark ? n.label : m?.name || null;
-    ear.hear({ mhz: at, mode, acknowledge: false, label: earLabel(name, fmtMhz(at, mode)) });
+    const f = fmtMhz(at, mode), name = n && !n.mark && !/^\d/.test(n.label) ? n.label : m?.name || null;
+    // while its receiver is dragged, or its move not yet answered, the click is taken once it is;
+    // settling (the picture catching up) is no reason to wait
+    if (phases[rx] === "drag" || moving.current.has(rx)) {
+      queued.current = { rx, go: () => hearAt(rx, mhz, n) };
+      return barSay(`${f} MHz plays once Receiver ${rxName(rx)} is there.`);
+    }
+    const said = clickSays({ missing: ear.m.missing === true, paused: ear.paused, fact: hearRule(cls, policies).fact, f });
+    if (said) return barSay(said);
+    barSay("");
+    void hearByRules(hearDeps, { mhz: at, mode, acknowledge: false, label: earLabel(name, f), f, name, kind: cls }, { warning: hearRule(cls, policies).warning ?? kindWarning(S.kindNames, cls ?? UNLISTED) });
+  };
+  // the panel's Hear it (and its rows') by the same rules as a click: what the server asks first
+  // (the kind's tick, what a receiver taken there stops meanwhile, the look holding it) is asked in
+  // the one panel, never dropped
+  const panelEar: typeof ear = {
+    ...ear,
+    hear: (req) => {
+      const { cls } = pointOf(req.mhz, null), f = fmtMhz(req.mhz, req.mode), tail = ` · ${f} MHz`;
+      const name = req.label.endsWith(tail) ? req.label.slice(0, -tail.length) : null;
+      return hearByRules(hearDeps, { ...req, f, name, kind: cls }, { warning: hearRule(cls, policies).warning ?? kindWarning(S.kindNames, cls ?? UNLISTED) }).then(() => null);
+    },
+  };
+  // the receiver whose window holds a frequency now, if one does
+  const rxAt = (mhz: number) => v.receivers.find((x) => { const c = centres[x.id], w = widthOf(x.span_mhz) / 2; return mhz > c - w && mhz < c + w; })?.id ?? "";
+  // a mark on the scale: the receiver whose window holds it settles first, if one is moving
+  const hearMark = (id: number) => {
+    const m = marks.find((x) => x.id === id);
+    if (!m) return;
+    hearAt(rxAt(m.mhz), m.mhz, { key: `m-${m.id}`, mhz: m.mhz, label: m.name || "", kept: false, dim: false, sel: false, mark: { id: m.id, look: looks[m.id] } });
   };
   // a frequency typed at the head of the dial is shown as a click there would show it, and nothing
   // more: whatever its kind asks first is asked where it is shown
@@ -508,16 +687,18 @@ function RadioMap() {
   const heard = v.heard.map((h) => ({ mhz: h.mhz, band: h.band, privacy: h.privacy, name: heardName(h), ladder: h.ladder }));
   const quiet = (rx: RadioReceiver, f: FallState) => {
     const job = jobs[rx.id], A = rxName(rx.id), idle = f.idle;
-    if (job.words === "looking around") return { title: "Looking around", text: "Its picture comes back when it's done." };
-    if (job.words === "scanning") return { title: "Scanning", text: "Its picture comes back when the scan ends." };
-    if (job.words === "tuned by hand") return { title: "Tuned by hand", text: "Its picture comes back once it is no longer tuned by hand." };
-    if (job.words === "testing its antenna") return { title: "Testing its antenna", text: `Its picture is in My setup, under ${A}'s Details ("What the antenna picks up"), while the test runs.` };
+    // titles only: what each state means is the manual's
+    // a receiver a look walks shows its own picture, as any free one
+    if (job.words === "looking around") return f.looking === "walking" && !idle ? null : { title: "Looking around" };
+    if (job.words === "scanning") return { title: "Scanning" };
+    if (job.words === "tuned by hand") return { title: "Tuned by hand" };
+    if (job.words === "testing its antenna") return { title: "Testing its antenna" };
     if (!idle) return null;
-    if (f.paused) return { title: "Listening is paused", text: `${A}'s picture comes back when you resume.` };
+    if (f.paused) return { title: "Listening is paused" };
     // a server with a waterfall opens a free receiver while its lane is looked at
-    if (job.free && f.ring) return { title: `Opening ${A}`, text: `${A} is free, so it opens while you look here.` };
-    if (job.free) return { title: `No picture while ${A} is free`, text: `${A} shows what it sees while it writes a station. Drag it where to look, then add a station there.` };
-    return { title: "No picture yet", text: `${A} sends its picture once its stations run.` };
+    if (job.free && f.ring) return { title: `Opening ${A}…` };
+    if (job.free) return { title: `${A} is free` };
+    return { title: "No picture yet" };
   };
   const fmtAt = (mhz: number, band: string | null) => {
     const b = band ? bands.find((x) => x.id === band) : bandAt(bands, mhz);
@@ -528,7 +709,6 @@ function RadioMap() {
   const colours = rxColours(v.receivers.map((rx) => rx.id));
   const looking: Record<string, "looking" | "paused" | null> = {};
   for (const rx of v.receivers) looking[rx.id] = lookingOf(rx.id, rx.session, marked.data?.looks ?? []);
-  const letGo = marked.data?.available ? letGoWords(marked.data.letGo) : "";
   // forgetting a ghost hides it at once; the server is told, and keeps it hidden until it is on
   // the air again (a server without marks has nothing to tell)
   const forget = async (id: number) => {
@@ -555,14 +735,14 @@ function RadioMap() {
   const focusRx = sel?.t === "rx" ? sel.id : null;
   // what a receiver can do: one list, in its menu and in Selected when it is chosen (RxMenu.tsx)
   const rxActs: RxActsOpts = {
-    receivers: v.receivers, jobs, bands: shown, groups: v.groups, lookAround: v.look_around, paused: ear.paused,
+    receivers: here, jobs, bands: shown, groups: v.groups, lookAround: v.look_around, scan: v.scan, paused: ear.paused,
     onChanged: () => { radio.reload(); }, asideStops, onAside: (id, on) => { asideGo(id, on); }, acting,
     onWatch: (rx, band) => { setSel({ t: "band", id: band, with: rx }); focusSoon("#rd-watch-open", ".rd-panel .rd-bhead h2", 120); },
   };
   const light = lightOf(setup.receivers, focusRx);
   const antLine = antennaLine(setup.receivers, setup.antennas, setup.kinds, focusRx, light, cat?.texts.note ?? null);
   // what you hear, marked on the scale and in its receiver's lane while it plays
-  const e0 = ear.m.ear, earMark = e0 && !e0.stopped ? { mhz: e0.mhz, words: fmtMhz(e0.mhz, e0.mode), rx: e0.receiver } : null;
+  const e0 = ear.m.ear, earMark = e0 && !e0.stopped ? { mhz: e0.mhz, words: fmtMhz(e0.mhz, e0.mode), rx: e0.receiver, lent: e0.loan?.receiver === e0.receiver } : null;
   // Events: switching opens Caught; a dot chosen shows its catches there (an alert, its card)
   const toMode = (m: MapMode) => {
     setMode(m);
@@ -585,7 +765,7 @@ function RadioMap() {
     <main className="rd" id="main" tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape" && (sel || evd.sel)) { e.stopPropagation(); setSel(null); evd.setSel(null); } }}>
       <h1 className="sr-only">Radio</h1>
       <div className="rd-rxbar" role="group" aria-label="Receivers">
-        {v.receivers.map((rx) => {
+        {here.map((rx) => {
           const job = jobs[rx.id], home = bandOfWindow(shown, rx.span_mhz[0], rx.span_mhz[1]), t = job.trouble, aside = job.aside;
           const hn = deaf.ids.has(rx.id) ? hearsNothingSentence(rx.id) : null, cov = rx.covering ? coveringSentence(rx.covering) : null;
           const why = [(t || aside) && `rd-why-${rx.id}`, cov && `rd-cov-${rx.id}`, !t && hn && `rd-hn-${rx.id}`].filter(Boolean).join(" ");
@@ -619,7 +799,7 @@ function RadioMap() {
         <AddReceiver taken={v.receivers.map((rx) => rx.id)} plugged={v.receivers.filter((rx) => (trouble.troubles[rx.id] ?? seenTrouble(rx)) !== "unplugged").length}
                      onAdded={() => { radio.reload(); }} />
         {guard && <Guard key={guard.n} ref={guardEl} bar={shownBar(guard)} busy={acting} onAct={act} onClose={closeBar} />}
-        {letGo && <span className="rd-steady" title={letGo}>{letGo}</span>}
+        <AchievementsEntry count={ach.count} />
         <SetupLink why={setupWhy(v, (rx) => trouble.troubles[rx.id] ?? seenTrouble(rx))} />
       </div>
       <div className="rd-work">
@@ -627,14 +807,15 @@ function RadioMap() {
               antenna={antLine && <AntennaRow line={antLine} light={light} colours={colours} />} light={light}
               ear={earMark} colours={colours} centres={centres} phases={phases} jobs={jobs} counts={counts} kept={keptBand}
               names={names} marks={marks} looks={looks} looking={looking} onForget={forget}
-              sel={sel} onSel={setSel} onTravel={onTravel} onCancel={clear} onRows={onRows} quiet={quiet} hearsNothing={deaf.ids} heardNothing={heardNothing}
-              canHear={canHear} onHear={hearAt}
+              sel={sel} onSel={setSel} onTravel={onTravel} onCancel={clear} onRows={onRows} quiet={quiet} hearsNothing={deaf.ids} lent={lentLines}
+              news={laneSaid} walks={walks} findSound={marked.data?.newsKnown ? { on: findSnd, toggle: () => { setFindSound(!findSnd); setFindSnd(!findSnd); } } : undefined}
+              tip={tipAt} onHear={hearAt} onHearMark={hearMark}
               head={<GoTo id="rd-goto" reaches={v.receivers.map((rx) => rx.tunes_mhz)} onGo={goTo} digits />}
               pins={pinsOf(kept)}
               note={ach.now && <AchievementNote key={ach.now.id} a={ach.now} onDone={ach.done} />}
               top={offered ? (
-                <LookHead look={look} la={v.look_around ?? null} onStarted={() => Promise.all([lk.reload(), radio.reload()])} groups={v.groups ?? []} bands={bands} held={v.receivers.filter((rx) => rx.looking).map((rx) => rx.id)}
-                          done={Object.keys(sweeps).filter((id) => sweeps[id].phase === "done")} onStop={() => stopAll(lk.reload).then(() => { radio.reload(); })}
+                <LookHead look={look} la={v.look_around ?? null} onStarted={() => Promise.all([lk.reload(), radio.reload()])} counts={lookNow} groups={v.groups ?? []} bands={bands} held={v.receivers.filter((rx) => rx.looking).map((rx) => rx.id)}
+                          done={Object.keys(looked).filter((id) => looked[id].phase === "done")} onStop={() => stopAll(lk.reload).then(() => { radio.reload(); })}
                           leads={(g) => !!look && !!bandOfGroup(look, g, bands, v.groups ?? [])}
                           onGroup={(g) => { const b = look && bandOfGroup(look, g, bands, v.groups ?? []); if (b) showBand(b.id); }}
                           onPick={(mhz) => { setSel({ t: "freq", mhz }); requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>(".rd-panel .rd-bhead h2")?.focus())); }} />
@@ -648,10 +829,11 @@ function RadioMap() {
               ) : null}
               onUseAgain={acting ? undefined : (id) => asideGo(id, false)} />
         <Panel tabs={tabs} caught={caught} about={noteOf(hash)} pick={mode === "events" ? { chosen: evd.sel?.kind === "caught" ? evd.sel.ids : [], onPick: (ids) => { setSel(null); evd.pick("caught", ids, false); }, reveal: evd.reveal, rangeAbove: true } : undefined}
-               bands={bands} receivers={v.receivers} heard={v.heard} policies={policies} retention={ret} kept={kept} keptMhz={keptMhz}
+               bands={bands} receivers={here} heard={v.heard} policies={policies} retention={ret} kept={kept} keptMhz={keptMhz}
                marks={marks} looks={looks} onForget={forget}
+               found={{ data: found, onHear: (mhz, name) => hearAt(rxAt(mhz), mhz, name ? { key: `f-${mhz}`, mhz, label: name, kept: false, dim: false, sel: false, mark: null } : null), onChecked: () => { void Promise.all([lk.reload(), radio.reload()]); } }}
                jobs={jobs} sel={sel} onSel={setSel} toast={toast} onChanged={() => { radio.reload(); stations.reload(); }}
-               ear={ear} onMove={(rx, mhz) => send(rx, mhz)} look={look} light={light} colours={colours} step={stepper.step} onStep={stepper.setStep}
+               ear={panelEar} onMove={(rx, mhz) => send(rx, mhz)} look={look} light={light} colours={colours}
                rxActs={rxActs} />
       </div>
       <CtxHost />

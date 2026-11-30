@@ -95,10 +95,12 @@ def test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all
     monkeypatch.setattr(app.radio.catalog, "entries", lambda: [dict(BROADCAST), dict(PRIVATE)])
     app.radio._job = {"device": "a", "phase": "sweep", "done": 1, "total": 2, "started": 1.0,
                       "signals": [dict(BROADCAST), dict(PRIVATE)], "error": None}  # fmt: skip
-    marks = {"marks": [{"freq_hz": 92.4e6, "privacy": "broadcast"},
-                       {"freq_hz": 446.00625e6, "privacy": "private"},
-                       {"freq_hz": 446.1e6, "privacy": None}],
-             "looks": [], "steady_ignored": 0, "wide_ignored": 0, "let_go": [446.2e6]}  # fmt: skip
+    marks = {"marks": [{"id": 1, "freq_hz": 92.4e6, "privacy": "broadcast"},
+                       {"id": 2, "freq_hz": 446.00625e6, "privacy": "private"},
+                       {"id": 3, "freq_hz": 446.1e6, "privacy": None}],
+             "looks": [], "steady_ignored": 0, "wide_ignored": 0, "let_go": [446.2e6],
+             "news": [{"by": "sweep", "receiver": None, "lo_hz": 80e6, "hi_hz": 500e6, "t": 1.0,
+                       "new": [1, 2, 3], "back": [], "still": [], "not_seen": []}]}  # fmt: skip
     monkeypatch.setattr(app.marks, "view", lambda lo, hi, receiver=None: {
         **marks, "marks": list(marks["marks"])})  # fmt: skip
     app.radio.catalog.note(446_006_250, name="Next door", note=None, tags=None)
@@ -116,6 +118,7 @@ def test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all
         view = call(node, "GET", "/radio/marks?lo=80&hi=500", tok)[1]
         out["marks"] = [x["freq_hz"] for x in view["marks"]]
         out["let_go"] = view.get("let_go")
+        out["news"] = [i for n in view["news"] for i in n["new"]]
         return out
 
     # A control or admin token gets what may leave this machine: broadcast, not private radio,
@@ -123,12 +126,13 @@ def test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all
     for tok in (token(node, "control"), token(node, "admin")):
         assert freqs(tok) == {"heard": [92_400_000], "radio": [92_400_000],
                               "scan": [92_400_000], "notes": [92_400_000],
-                              "marks": [92.4e6], "let_go": None}  # fmt: skip
+                              "marks": [92.4e6], "let_go": None, "news": [1]}  # fmt: skip
     # One that reads all that is kept, here, gets it all.
     every = freqs(token(node, "admin", all_kept=True))
     assert every["heard"] == every["scan"] == [92_400_000, 446_006_250]
     assert every["notes"] == [92_400_000, 446_006_250]
     assert len(every["marks"]) == 3 and every["let_go"] == [446.2e6]
+    assert every["news"] == [1, 2, 3]
     # The "everything kept" choice counts only here: from elsewhere it reads what may leave.
     elsewhere = token(node, "read", all_kept=True)
     heard = call(node, "GET", "/radio/heard", elsewhere, headers={"X-Forwarded-For": "192.0.2.7"})

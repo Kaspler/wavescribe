@@ -26,6 +26,7 @@ from wavescribe import admin
 from wavescribe.radio.bandplan import lookup
 from wavescribe.radio.roles import ROLES
 from wavescribe.web import api, feed
+from wavescribe.web.v1.core import LOAN_KEPT, WRITER
 from wavescribe.web.v1.table import (
     STARTS,
     Call,
@@ -104,7 +105,12 @@ UNTRUSTED = b("always true: these words came from the air")
 RECEIVER = obj(
     ["id", "serial", "running"],
     id=s(), name=nullable(s()), serial=s("the dongle's serial"),
-    center_mhz=n("where it is tuned"), gain_db=nullable(n()), span_mhz=arr(n()),
+    center_mhz=n("its saved place: where it is tuned while nothing has it elsewhere"),
+    gain_db=nullable(n()),
+    span_mhz=arr(n(), description="what it takes in now, [lo, hi] in MHz: where Hear it or a "
+                 "look has it for now included"),
+    saved_span_mhz=arr(n(), description="what it takes in at its saved place, [lo, hi] in "
+                       "MHz; the same as span_mhz while it is there"),
     running=b(), trouble=nullable(s("why it sends nothing now: unplugged, busy, stalled, failed")),
     covering=nullable(obj()), monitoring=b("kept running with no station, for its spectrum"),
     antenna=nullable(s()), origin=s(enum=["page", "file"]),
@@ -124,7 +130,8 @@ ADDED = {**RECEIVER, "properties": {
 }}  # fmt: skip
 RECEIVER_EXAMPLE = {
     "id": "a", "name": "Receiver A", "serial": "00000001", "center_mhz": 92.0, "gain_db": 20,
-    "span_mhz": [91.0, 93.0], "running": True, "trouble": None, "covering": None,
+    "span_mhz": [91.0, 93.0], "saved_span_mhz": [91.0, 93.0], "running": True,
+    "trouble": None, "covering": None,
     "monitoring": False, "antenna": None, "origin": "page",
     "stations": [{"id": "valley", "name": "Valley", "mhz": 92.4, "running": True}],
     "role": "stations", "role_default": True, "colour_order": 0,
@@ -166,7 +173,10 @@ EAR = nullable(obj(description="what the ear plays, or played until it stopped b
 EAR_BODY = obj(
     ["mhz"], mhz=MHZ, mode=s("wfm, nfm, am"), receiver=s("only this receiver"),
     squelch_db=n(), channel_khz=n(),
+    take=b("yes to borrowing a receiver that would stop what it runs (code would_stop)"),
+    stop_look=b("yes to ending a look around or scan that has the only receiver (code looking)"),
 )  # fmt: skip
+EAR_TAKE = obj(["take"], take=s('"ask" (the default) or "always"', enum=["ask", "always"]))
 NOTE = obj(["freq_hz"], freq_hz=i(), name=nullable(s()), note=nullable(s()), tags=arr(s()))
 NOTE_EXAMPLE = {"freq_hz": 92400000, "name": "Valley", "note": "", "tags": []}
 SPURS_EXAMPLE = {"00000001": {"spurs_mhz": [96.0], "learned": 1764400000.0}}
@@ -314,13 +324,43 @@ def _delete_receiver(call: Call) -> Any:
 
 @route("POST", "/receivers/{id}/move", name="move_receiver", scope="control", tag="receivers",
        covers=("POST /receivers/{id}/move",),
-       summary="Move a receiver to another centre; the answer says what stopped and started",
+       summary="Move a receiver to another centre; the answer says what stopped and started. "
+       "With look, lend it there to be looked at instead, its saved centre untouched",
        body=obj(["center_mhz"], center_mhz=MHZ,
-                force=b("move it although stations pinned to it stop (code pinned)")),
+                force=b("move it although stations pinned to it stop (code pinned)"),
+                look=b("lend it there to be looked at: what it runs pauses until it is sent "
+                       "back, a listen starts on another receiver or nobody looks for a minute"),
+                take=b("with look: yes to pausing what it runs (code would_stop)"),
+                stop_look=b("with look: end a look around or scan that has it (code looking)")),
        response=obj(), example={"moved": True, "undo": {"center_mhz": 92.0}},
-       refusals=("not_found", "pinned", *STARTS))  # fmt: skip
+       refusals=("not_found", "pinned", "would_stop", "out_of_reach", "looking", "held",
+                 "set_aside", *STARTS))  # fmt: skip
 def _move(call: Call) -> Any:
     return api._move_receiver(call.app, call.path, {}, call.body)
+
+
+LOAN = obj(["receiver", "loan"], receiver=s(), loan=nullable(obj()))
+
+
+@route("DELETE", "/receivers/{id}/loan", name="send_receiver_back", scope="control",
+       tag="receivers", covers=("DELETE /receivers/{id}/loan",),
+       summary="Send a lent receiver back where it is saved; what its loan paused starts again",
+       response=LOAN, example={"receiver": "a", "loan": None},
+       refusals=("not_found", "no_loan"))  # fmt: skip
+def _send_back(call: Call) -> Any:
+    return api._send_back(call.app, call.path, {}, None)
+
+
+@route("POST", "/receivers/{id}/loan/keep", name="keep_receiver_loan", scope="control",
+       tag="receivers", covers=("POST /receivers/{id}/loan/keep",),
+       summary="Keep a lent receiver where it went, as a move: what the loan paused and the new "
+       "place hears starts again, the rest stops until a receiver hears it",
+       response=obj((), receiver=s(), moved=obj(), stopped=arr(s()), words=s()),
+       example={"receiver": "a", "moved": {}, "stopped": [],
+                "words": "Receiver A stays at 145.5 MHz."},
+       refusals=("not_found", "no_loan", "held", "set_aside"))  # fmt: skip
+def _keep_loan(call: Call) -> Any:
+    return api._keep_loan(call.app, call.path, {}, None)
 
 
 @route("POST", "/receivers/{id}/undo", name="undo_move", scope="control", tag="receivers",
@@ -499,9 +539,19 @@ def _look(call: Call) -> Any:
        covers=("POST /radio/look",),
        summary="Look around with every free receiver, in the groups chosen",
        body=obj((), groups=arr(s(), description="where to look first, as look_around chooses"),
-                rds=b("name FM stations (default true)")),
+                rds=b("name FM stations (default true)"),
+                walk=b("after the quick pass, carry the receivers' own sessions window by window "
+                       "over what was swept: a moving waterfall, real looks, probes (status: "
+                       "walk)"),
+                receivers=arr(s(), description="only these receivers look, whatever their role "
+                              "(the look's chosen); none free: no_receiver, saying why"),
+                places=arr(obj(["mhz"], mhz=MHZ, width_khz=n("its width, if known")),
+                           description="check these places again: no sweep, a walk over the "
+                           "windows that hold them, each answered in walk.places (seen, rung, "
+                           "waits)")),
        response=obj(["look"], look=LOOK), example={"look": None},
-       refusals=("paused", "looking", "no_receiver", *STARTS))  # fmt: skip
+       refusals=("paused", "looking", "no_receiver", "bad_receiver", "bad_places",
+                 *STARTS))  # fmt: skip
 def _start_look(call: Call) -> Any:
     """Looking around asks nothing, whatever the groups hold: a sweep finds where signals are,
     never what they carry."""
@@ -608,12 +658,19 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
                 language=s("BCP-47, or auto"), translate_to=arr(s()), squelch_db=n(),
                 transcribe=b(), translate=b(),
                 retune=b("yes to moving its receiver, when the answer asked (code retune)")),
-       response=obj(), example={"station": {"id": "valley"}},
-       refusals=("acknowledge", "retune", "out_of_reach", "bad_frequency", "out_of_band",
-                 "language", *STARTS))  # fmt: skip
+       response=obj(["receiver"], receiver=WRITER, loan_kept=LOAN_KEPT),
+       example={"id": "valley", "name": "Valley", "running": True, "waiting_why": None,
+                "receiver": {"id": "a", "center_mhz": 92.0, "moved": False},
+                "loan_kept": None},
+       refusals=("acknowledge", "retune", "bad_frequency", "out_of_band", "language",
+                 *STARTS))  # fmt: skip
 def _tune(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
-    call that confirms it). Digital radio asks nothing: it is never decoded."""
+    call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver
+    the station is always saved: where none hears it now it waits, kept, until one is there.
+    ``receiver`` is the receiver writing it (``id``, ``center_mhz``, ``moved``), or null while
+    it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the
+    loan as its place, so writing starts at once (``loan_kept``: the move's line with Undo)."""
     return _confirming(call, lambda: call.app.radio.tune(_plain(call)))
 
 
@@ -625,14 +682,50 @@ def _ear(call: Call) -> Any:
 
 
 @route("POST", "/radio/ear", name="hear", scope="control", tag="radio", covers=("POST /ear",),
-       summary="Hear a frequency on the running receiver that holds it, replacing what plays",
+       summary="Hear a frequency, replacing what plays: on a receiver that holds it, else on "
+       "one borrowed for it, which goes back when the ear ends",
        body=EAR_BODY, response=obj(["ear"], ear=EAR), example={"ear": None},
-       refusals=("acknowledge", "no_receiver", "bad_frequency", "out_of_band", "paused",
-                 *STARTS))  # fmt: skip
+       refusals=("acknowledge", "would_stop", "looking", "held", "set_aside", "no_receiver",
+                 "bad_frequency", "out_of_band", "paused", *STARTS))  # fmt: skip
 def _hear(call: Call) -> Any:
     """Nothing of the ear is written down or kept. Its sound goes to the page, never to this
-    API."""
+    API. A receiver that would stop stations, a watch or the alerts on them is borrowed only
+    with ``take`` or the remembered choice "always" (``radio_ear_take``); else ``would_stop``
+    names what would stop. An agent's call follows the same rules as the page's."""
     return _confirming(call, lambda: {"ear": _ear_open(call, call.app.ear.play(_plain(call)))})
+
+
+@route("POST", "/radio/ear/keep", name="keep_ear_receiver", scope="control", tag="radio",
+       covers=("POST /ear/keep",),
+       summary="Keep the receiver lent to the ear where it went, as a move: what the loan "
+       "paused and the new place hears starts again, the rest stops until a receiver hears it",
+       response=obj(["ear", "moved", "stopped", "words"], ear=EAR, moved=obj(),
+                    stopped=arr(s()), words=s()),
+       example={"ear": None, "moved": {}, "stopped": [], "words": "Receiver B stays at 145.5 MHz."},
+       refusals=("no_loan", "held", "set_aside"))  # fmt: skip
+def _keep_ear(call: Call) -> Any:
+    out = call.app.ear.keep()
+    return {**out, "ear": _ear_open(call, out["ear"])}
+
+
+@route("GET", "/radio/ear/take", name="get_ear_take", scope="read", tag="radio",
+       covers=("GET /ear/take",),
+       summary="Whether hearing asks before a receiver is taken from what it runs",
+       response=EAR_TAKE, example={"take": "ask"})  # fmt: skip
+def _ear_take(call: Call) -> Any:
+    return {"take": call.app.ear.take()}
+
+
+@route("POST", "/radio/ear/take", name="set_ear_take", scope="admin", tag="radio",
+       covers=("POST /ear/take",),
+       summary='Remember whether hearing asks ("ask") before a receiver is taken from what it '
+       'runs, or takes it ("always")',
+       body=EAR_TAKE, response=EAR_TAKE, example={"take": "ask"},
+       refusals=("bad_take",))  # fmt: skip
+def _set_ear_take(call: Call) -> Any:
+    """A setting, so an admin token's own call, named in the audit line (``act=ear_take``)."""
+    call.acts.append("ear_take")
+    return call.app.ear.set_take((call.body or {}).get("take"), by_token(call))
 
 
 @route("DELETE", "/radio/ear", name="stop_hearing", scope="control", tag="radio",
@@ -722,14 +815,38 @@ LADDER = obj(
        "may be given it",
        params=(Param("lo", n(minimum=0), "from (MHz)"), Param("hi", n(minimum=0), "to (MHz)"),
                Param("receiver", s(maxLength=80), "only what this receiver covers now")),
-       response=obj(["marks"], marks=arr(obj(["freq_hz"], freq_hz=n(), privacy=nullable(s()),
-                                              rung=i(), new=b(), ignored=b(),
-                                              ladder=LADDER)),
-                    looks=arr(obj())),
-       example={"marks": [], "looks": [], "steady_ignored": 0, "wide_ignored": 0})  # fmt: skip
+       response=obj(["marks"], marks=arr(obj(
+                        ["freq_hz"], freq_hz=n(), privacy=nullable(s()), rung=i(),
+                        new=b("found at a place never found before (none there in what is kept), "
+                              "whatever found it"),
+                        appeared=b("new, and came on the air while its place was being looked "
+                                   "at (it had 5 minutes of looking first)"),
+                        misses=i("looks in a row that missed it; a wide mark becomes a ghost "
+                                 "after ghost_looks"),
+                        ignored=b(), ladder=LADDER)),
+                    looks=arr(obj()), ghost_looks=i(),
+                    news=arr(obj(["by", "lo_hz", "hi_hz", "t", "new", "back", "still",
+                                  "not_seen"],
+                                 by=s("a finished stretch of a sweep, or a receiver's latest "
+                                      "look", enum=["sweep", "look"]),
+                                 receiver=nullable(s("the look's receiver")),
+                                 lo_hz=n(), hi_hz=n(), t=n(),
+                                 new=arr(i(), description="marks found new (ids)"),
+                                 back=arr(i(), description="marks back on the air"),
+                                 still=arr(i(), description="marks still there"),
+                                 not_seen=arr(i(), description="wide marks not seen just now")),
+                             description="what the latest sweep stretches and each receiver's "
+                             "latest look there brought, oldest first; only marks this answer "
+                             "lists")),
+       example={"marks": [], "looks": [], "steady_ignored": 0, "wide_ignored": 0,
+                "ghost_looks": 3, "news": []})  # fmt: skip
 def _marks(call: Call) -> Any:
+    from wavescribe.radio.marking import news_of
+
     view = manage(api._marks)(call)
     view["marks"] = _open(call, view["marks"])
+    if view.get("news"):  # only the marks this token may be given
+        view["news"] = news_of(view["news"], view["marks"], 0.0, float("inf"))
     if _classes(call) is not None:
         view.pop("let_go", None)  # the places of marks let go hold every kind
     return view
@@ -807,6 +924,115 @@ def _note(call: Call) -> Any:
     if not call.path["freq"].isdigit():
         raise Refused(400, "bad_request", "the frequency is a whole number of Hz")
     return api._radio_note(call.app, call.path, {}, call.body)
+
+
+FOUND_ROW = obj(
+    ["id", "freq_hz", "state", "first_seen"],
+    id=i("the place, by its frequency in Hz: what DELETE /radio/found/{id} and "
+         "POST /radio/found/check take"),
+    freq_hz=i(), band=nullable(s()), kind=nullable(s("wide, narrow or am; null where no "
+                                                     "receiver noted it")),
+    privacy=nullable(s()),
+    words=nullable(s("what was learnt about it in a few words (the ladder's), else its name")),
+    name=nullable(s()),
+    state=s("here, active (on the air now), quiet, seen (seen at last_seen), ghost (not seen "
+            "since last_seen), saved (saved by hand, nothing found there yet)",
+            enum=["here", "active", "quiet", "seen", "ghost", "saved"]),
+    new=b("found where nothing was found before"),
+    first_seen=n("when it was first found, or saved"), last_seen=nullable(n()),
+    last_active=nullable(n()), mark=nullable(i("its mark's id (GET /radio/marks)")),
+    saved=nullable(obj(["t"], t=n("when"), name=nullable(s()), note=nullable(s()),
+                       description="saved by you, to look at later: not listened to")),
+)  # fmt: skip
+FOUND_EXAMPLE = {"id": 145500000, "freq_hz": 145500000, "band": "2m", "kind": "narrow",
+                 "privacy": "amateur", "words": "speech", "name": None, "state": "quiet",
+                 "new": True, "first_seen": 1764460800.0, "last_seen": 1764461100.0,
+                 "last_active": 1764461100.0, "mark": 7, "saved": None}  # fmt: skip
+FOUND_PATH = {"type": "string", "pattern": "^[0-9]{1,12}$",
+              "description": "a place of Found, by its id (its frequency in Hz), or where it "
+              "was saved or heard"}  # fmt: skip
+
+
+@route("GET", "/radio/found", name="list_found", scope="control", tag="radio",
+       covers=("GET /radio/found",),
+       summary="Everything found and every place saved by hand, newest first, as far as this "
+       "token may be given it",
+       params=(Param("band", s(maxLength=40), "one band only, by id"),
+               Param("limit", i(minimum=1, maximum=1000), "rows (200 if left out)"),
+               Param("offset", i(minimum=0), "from this row")),
+       response=obj(["found", "total", "offset", "limit"], found=arr(FOUND_ROW),
+                    total=i("rows there are (of that band)"), offset=i(), limit=i()),
+       example={"found": [FOUND_EXAMPLE], "total": 1, "offset": 0, "limit": 200})  # fmt: skip
+def _found(call: Call) -> Any:
+    """What a request may not be given of a kind of radio is left out, as for the marks."""
+    from wavescribe.radio import found
+
+    q = api._found_page({k: str(v) for k, v in call.query.items()})
+    return found.page(_open(call, found.of_app(call.app)), **q)
+
+
+@route("POST", "/radio/found", name="save_place", scope="control", tag="radio",
+       covers=("POST /radio/found",),
+       summary="Save a place by hand to look at later; saved is not listened to",
+       body=obj(["mhz"], mhz=n(minimum=0), name=nullable(s(maxLength=80)),
+                note=nullable(s(maxLength=2000))),
+       response=obj(["saved"], saved=FOUND_ROW),
+       example={"saved": {**FOUND_EXAMPLE, "state": "saved", "kind": None, "words": None,
+                          "new": False, "last_seen": None, "last_active": None, "mark": None,
+                          "saved": {"t": 1764460800.0, "name": None,
+                                    "note": "voices here at night"}}})  # fmt: skip
+def _save_place(call: Call) -> Any:
+    return api._found_save(call.app, call.path, {}, call.body)
+
+
+def _found_rows(call: Call, ids: list[int]) -> list[dict[str, Any]]:
+    from wavescribe.radio import found
+
+    rows = _open(call, found.of_app(call.app))
+    out = []
+    for row_id in ids:
+        try:
+            out.append(found.find(rows, row_id))
+        except KeyError:
+            raise Refused(404, "not_found", f"nothing was found or saved at {row_id / 1e6:g} "
+                          "MHz: GET /radio/found lists the places") from None  # fmt: skip
+    return out
+
+
+@route("DELETE", "/radio/found/{id}", name="forget_found", scope="control", tag="radio",
+       covers=("DELETE /radio/found/{id}",),
+       summary="Forget a place of Found: its mark until it is on the air again, what the scans "
+       "found there, and that it was saved by hand",
+       response=obj(["forgot", "what"], forgot=i(),
+                    what=arr(s(enum=["mark", "heard", "saved"]))),
+       example={"forgot": 145500000, "what": ["mark", "heard"]},
+       refusals=("not_found",), path_params={"id": FOUND_PATH})  # fmt: skip
+def _forget_found(call: Call) -> Any:
+    from wavescribe.radio import found
+
+    if not call.path["id"].isdigit():
+        raise Refused(400, "bad_request", "a place's id is its frequency in Hz")
+    [row] = _found_rows(call, [int(call.path["id"])])
+    return found.forget(call.app, row)
+
+
+@route("POST", "/radio/found/check", name="check_found", scope="control", tag="radio",
+       covers=("POST /radio/found/check",),
+       summary="Look again at chosen places of Found, and only them",
+       body=obj(["ids"], ids=arr(i(), minItems=1, maxItems=200),
+                receivers=nullable(arr(s(maxLength=80)))),
+       response=obj(["look"], look=LOOK), example={"look": None},
+       refusals=("not_found", "bad_places", "paused", "looking", "no_receiver",
+                 *STARTS))  # fmt: skip
+def _check_found(call: Call) -> Any:
+    """A look over only the windows that hold those places (``RadioService.check_places``),
+    as ``GET /radio/look`` then shows it, each place answered in its ``walk.places``; refused
+    as a look around is (``no_receiver`` where no receiver is free for it)."""
+    from wavescribe.radio import found
+
+    body = call.body or {}
+    chosen = _found_rows(call, list(body.get("ids") or []))
+    return {"look": _look_open(call, found.check(call.app, chosen, body.get("receivers")))}
 
 
 @route("POST", "/radio/heard/{freq}", name="name_heard", scope="control", tag="radio",

@@ -18,6 +18,7 @@ export function useAchievementNote(on: boolean) {
   const since = useRef(Date.now() / 1000);
   const seen = useRef<Set<string> | null>(null);
   const [queue, setQueue] = useState<Achievement[]>([]);
+  const [count, setCount] = useState<{ reached: number; total: number } | null>(null);
   useEffect(() => {
     if (!on) return;
     let live = true, timer = 0;
@@ -26,6 +27,7 @@ export function useAchievementNote(on: boolean) {
         const list = await achievementsNow();
         if (!live) return;
         if (list) {
+          setCount((c) => { const reached = list.filter((a) => a.reached_at != null).length; return c && c.reached === reached && c.total === list.length ? c : { reached, total: list.length }; });
           const r = newlyReached(seen.current, list, since.current);
           seen.current = r.seen;
           if (r.fresh.length) setQueue((q) => [...q, ...r.fresh]);
@@ -39,7 +41,20 @@ export function useAchievementNote(on: boolean) {
       clearTimeout(timer);
     };
   }, [on]);
-  return { now: queue[0] ?? null, done: () => setQueue((q) => q.slice(1)) };
+  return { now: queue[0] ?? null, done: () => setQueue((q) => q.slice(1)), count };
+}
+
+/** In the receivers' row: how many achievements are reached, of how many, opening their list
+ * where it lives. None before the server says, or where it keeps none. */
+export function AchievementsEntry({ count }: { count: { reached: number; total: number } | null }) {
+  if (!count || !count.total) return null;
+  return (
+    <button type="button" className="rd-achs" onClick={openAchievements} title={`Achievements: ${count.reached} of ${count.total} reached. Opens ${ACHIEVEMENTS_HOME.where}`}>
+      <Icon name="medal" size={14} aria-hidden="true" />
+      <span className="num">{count.reached} of {count.total}</span>
+      <span className="sr-only"> achievements reached</span>
+    </button>
+  );
 }
 
 /** The list of achievements where it lives: its page, and the list, once drawn, brought into view. */

@@ -23,7 +23,8 @@ def test_a_wide_find_is_a_mark_on_its_raster_seen_once_and_held_by_none() -> Non
     m.swept([Found(92_412_000, 150e3, 25.0, True)], 100.0)
     mark = only(m)
     assert (mark.freq_hz, mark.kind, mark.privacy) == (92_400_000, "wide", "broadcast")
-    assert (mark.seen_looks, mark.first_look, mark.held_by, mark.new) == (1, 100.0, set(), False)
+    assert (mark.seen_looks, mark.first_look, mark.held_by, mark.new) == (1, 100.0, set(), True)
+    assert not mark.appeared  # nobody looked there first
     assert mark.state == "seen"
     m.swept([Found(92_396_000, 150e3, 25.0, True)], 200.0)  # the next sweep: the same mark
     assert (only(m).seen_looks, only(m).last_seen) == (2, 200.0)
@@ -35,7 +36,7 @@ def test_a_narrow_find_is_a_short_transmission() -> None:
     mark = only(m)
     assert (mark.freq_hz, mark.kind, mark.state, mark.last_active) == (145_500_000, "narrow",
                                                                        "quiet", 50.0)  # fmt: skip
-    assert mark.seen_looks == 0 and not mark.new
+    assert mark.seen_looks == 0 and mark.new and not mark.appeared
 
 
 def test_nothing_out_of_its_bands_plan_is_a_mark() -> None:
@@ -46,13 +47,44 @@ def test_nothing_out_of_its_bands_plan_is_a_mark() -> None:
     assert m.marks == {}
 
 
-def test_new_only_where_the_place_had_its_looking_time() -> None:
+def test_a_find_is_new_where_nothing_was_found_and_appeared_only_where_looked_at() -> None:
     m = Marks("cept")
     m.landed("a", 0.0, 145.0e6, 146.0e6)
     m.look(Look("a", 145.0e6, 146.0e6, 1.0))
     m.look(Look("a", 145.0e6, 146.0e6, 1.0 + SETTLE_S))
     m.swept([Found(145_500_000, 8e3, 20.0, False), Found(433_500_000, 8e3, 20.0, False)], 400.0)
-    assert {k.freq_hz: k.new for k in m.marks.values()} == {145_500_000: True, 433_500_000: False}
+    assert {k.freq_hz: (k.new, k.appeared) for k in m.marks.values()} == {
+        145_500_000: (True, True), 433_500_000: (True, False)}  # fmt: skip
+    m.swept([Found(433_500_000, 8e3, 20.0, False)], 500.0)  # found again: not new again
+    assert [c.what for c in m.swept([Found(433_500_000, 8e3, 20.0, False)], 600.0)] == ["quiet"]
+
+
+def test_each_stretch_and_look_says_what_it_brought() -> None:
+    """``news``: a stretch swept says what it found new, what is still there, and the wide marks
+    in it that it didn't find; a receiver's latest look says the same of its window."""
+    m = Marks("cept")
+    lo, hi = 88e6, 94e6
+    m.swept([Found(89_000_000, 150e3, 25.0, True), Found(92_400_000, 150e3, 25.0, True)], 100.0,
+            lo, hi)  # fmt: skip
+    at = {k.freq_hz: k.id for k in m.marks.values()}
+    [first] = m.news()
+    assert (first["by"], first["receiver"], first["lo_hz"], first["hi_hz"]) == ("sweep", None,
+                                                                               lo, hi)  # fmt: skip
+    assert (first["new"], first["still"], first["not_seen"]) == (
+        [at[89_000_000], at[92_400_000]], [], [])  # fmt: skip
+    m.swept([Found(92_400_000, 150e3, 25.0, True), Found(93_000_000, 150e3, 25.0, True)], 200.0,
+            lo, hi)  # fmt: skip
+    at = {k.freq_hz: k.id for k in m.marks.values()}
+    second = m.news()[-1]
+    assert (second["new"], second["still"], second["not_seen"]) == (
+        [at[93_000_000]], [at[92_400_000]], [at[89_000_000]])  # fmt: skip
+    m.landed("a", 300.0, 91e6, 94e6)
+    m.look(Look("a", 91e6, 94e6, 301.0, ((92_400_000, 150e3),)))
+    look = m.news()[-1]
+    assert (look["by"], look["receiver"], look["t"]) == ("look", "a", 301.0)
+    assert (look["new"], look["back"], look["still"], look["not_seen"]) == (
+        [], [], [at[92_400_000]], [at[93_000_000]])  # fmt: skip
+    assert len(m.news()) == 3  # the receiver's latest look only, beside each stretch
 
 
 def test_a_sweep_misses_nothing_and_its_mark_ghosts_only_once_a_detector_measured_it() -> None:

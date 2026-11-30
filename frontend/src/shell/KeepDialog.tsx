@@ -21,7 +21,8 @@ import { spokenFields } from "../manage/spokenLang";
 import { MODE_HINT, primaryTargets } from "../manage/Stations";
 import { type ModelsView, keepNeeds, keepNeedsLine, needsLicence, roomForAll } from "../lib/models";
 import { type Does, type HomeChoice, asks, choiceAfter, homeLangs, homeOnAdd, keepFields, modeAfter, newStationFields, sameAsHome, startMode, startTargets, waits } from "../lib/homeLanguage";
-import { fmtMhz, keepRefusal, keepVia } from "../radio/words";
+import { fmtMhz, keepVia } from "../radio/words";
+import { tellKeptMove } from "../radio/keptMove";
 import { ListenTick } from "../radio/need";
 import { K, type KeepRequest, closeKeep } from "./keep";
 import { type KeepMark, type KeptStation, isHls, keepMissing, keepSays, keptOnAir, moveWords, siteOf, streamFields, whereWords } from "./keepWords";
@@ -239,7 +240,8 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
     }
   };
 
-  const keep = async (retune = false) => {
+  // `wait`: added on any receiver, nothing moved: it waits, saying so, until one is there
+  const keep = async (retune = false, wait = false) => {
     setTrouble(null);
     try {
       // Asked once: what was chosen becomes the home's before the station is kept.
@@ -256,10 +258,10 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
         });
         said = addedToast(made, keptOnAir(made, does === "listen"));
       } else if (mark) {
-        const chosen = device === mark.device ? mark.cover ?? null : null;
+        const chosen = !wait && device === mark.device ? mark.cover ?? null : null;
         made = await keepVia((d) => post("/radio/tune", {
           device: d, mhz: mark.mhz, mode: mode || mark.mode || undefined, acknowledge: tick && ok, name: name.trim() || undefined, retune, ...fields,
-        }), device, chosen);
+        }), wait ? "any" : device, chosen);
         said = addedToast(made, keptOnAir(made, does === "listen"));
       } else {
         const sound = pre.follow || streamFields(pre.url!, pre.hls ?? isHls(pre.url!));
@@ -268,6 +270,8 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       }
       // Closed first, so the caller's own focus (onKept) wins over the opener's.
       closeKeep();
+      // a receiver lent there kept as its place: Radio's line says what that stopped, with Undo
+      tellKeptMove(made);
       const theirs = req.opts.onKept?.(made);
       toast(typeof theirs === "string" && !said.bad ? theirs : said.text, said.bad);
       if (writes && models) await startNeeded(made.language || lang);
@@ -278,7 +282,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       if (no.code === "retune" && !retune) setAsk({ question: no.text, stops: no.stops });
       else if (no.code === "acknowledge") { setSays(no.says ?? says); setOk(false); setTrouble(no.text); }
       else if (no.code === "language") { setNeedLang(true); setTrouble(no.text); }
-      else setTrouble((mark && keepRefusal(no.code, fmtMhz(mark.mhz, mark.mode))) || no.text);
+      else setTrouble(no.text);
     }
   };
 
@@ -358,6 +362,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
           <p className="m-line">{ask.question}</p>
           <div className="m-actions">
             <ActButton variant="primary" run={() => keep(true)}>{moveWords(ask.stops)}</ActButton>
+            {mark && !mark.live && <ActButton variant="secondary" run={() => keep(false, true)}>Add it to wait for a receiver</ActButton>}
             <Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>
           </div>
         </div>

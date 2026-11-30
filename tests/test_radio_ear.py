@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The ear (radio/ear.py) on the stand-in rtl_sdr: one at a time, a new one replacing the one
 playing on the same audio; a kept station's own audio where one is on the frequency; a class
-that needs confirming asked for once; never a receiver moved, but the one that could go there
-named; and it stops and says why when its receiver moves away, is unplugged or is taken, or
-listening pauses. What it plays is this machine's: the status says it here and nowhere else."""
+that needs confirming asked for once; a receiver borrowed where none holds it (more in
+test_radio_ear_loan.py); and it stops and says why when its receiver moves away, is unplugged
+or is taken, or listening pauses. What it plays is this machine's: the status says it here and
+nowhere else."""
 
 from __future__ import annotations
 
@@ -168,19 +169,20 @@ def test_the_log_says_where_the_ear_listens_only_where_that_radio_is_kept(
     assert [(f["privacy"], f.get("mhz")) for f in on] == [("private", None), ("private", 446.09375)]
 
 
-def test_no_receiver_holding_it_names_the_one_that_could_go_there(tmp_path: Path) -> None:
+def test_no_receiver_holding_it_borrows_the_one_that_loses_least(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        err = refused(r, mhz=98.3)
-        assert err["code"] == "no_receiver" and "move one" in err["error"]
-        # B writes nothing: it goes first; the number is off the window's centre.
-        assert err["nearest"] == {"id": "b", "center_mhz": 98.0}
-        assert refused(r, mhz=98.3, receiver="a")["nearest"] == {"id": "a", "center_mhz": 98.0}
+        # A writes Valley: asked for, it says so rather than going.
+        err = refused(r, mhz=98.3, receiver="a")
+        assert err["code"] == "would_stop" and err["stations"] == ["Valley"]
         assert refused(r, mhz=98.3, receiver="zz")["nearest"] is None
-        # Nothing moved, and B is still off.
+        # B writes nothing: it goes, off the window's centre, its saved centre untouched.
+        got = play(r, mhz=98.3)
+        assert got["receiver"] == "b" and got["loan"]["center_mhz"] == 98.0
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 145_000_000]
-        assert sdr.find_device("SIM00002") is None and now(r) is None
+        r.call("DELETE", URL)
+        wait_for(lambda: sdr.find_device("SIM00002") is None)
         for bad, code in (({"mhz": "soon"}, "bad_frequency"), ({"mhz": 3000}, "out_of_band"),
                           ({"mhz": 92.9, "mode": "usb"}, "bad_mode")):  # fmt: skip
             assert refused(r, **bad)["code"] == code, bad
@@ -234,7 +236,7 @@ def test_the_ear_stops_when_its_receiver_is_unplugged(
         unplug("SIM00001", "missing")
         wait_for(lambda: now(r)["stopped"] == "unplugged", 20)
         assert riding("SIM00001") == []
-        # Not opened again for an ear while it is away: nothing holds 92.9 now.
+        # Not opened again for an ear while it is away: nothing can hear 92.9 now.
         assert refused(r, mhz=92.9)["code"] == "no_receiver"
     finally:
         r.close()
@@ -249,7 +251,7 @@ def test_a_scan_takes_the_receiver_and_a_pause_stops_the_ear(tmp_path: Path) -> 
         r.app.radio.start_scan({"device": "a", "start_mhz": 97.0, "stop_mhz": 99.0,
                                 "pause": True})  # fmt: skip
         assert now(r)["stopped"] == "replaced" and riding("SIM00001") == []
-        assert refused(r, mhz=92.9)["code"] == "no_receiver"  # none rides a scan's receiver
+        assert refused(r, mhz=92.9)["code"] == "looking"  # a scan's receiver: asked first
         r.app.radio.cancel_scan()
         r.app.radio.wait_scan(10)
         wait_for(lambda: r.app.running() == {"valley"})
@@ -281,6 +283,22 @@ def test_what_plays_is_this_machines_only(tmp_path: Path) -> None:
         resp = conn.getresponse()
         assert resp.status == 200 and len(resp.read(16000)) == 16000
         conn.close()
+    finally:
+        r.close()
+
+
+def test_a_stream_with_nothing_to_play_says_why_in_one_sentence(tmp_path: Path) -> None:
+    """The page's player says a refusal as it is and doesn't ask again: so it names the
+    station and why it has no sound, a kept one that waits with the reason it waits."""
+    r = radio_app(tmp_path, stations(), ["valley", "river"])
+    try:
+        wait_for(lambda: r.app.running() == {"valley"})
+        assert r.call("GET", "/audio/ear.pcm") == (
+            409, b"Nothing plays by hand just now: press Hear it to hear a frequency.")  # fmt: skip
+        assert r.call("GET", "/audio/hill.pcm") == (409, b"Hill isn't on: start it to hear it.")
+        why = r.app.keeper.words(r.app.keeper.assignment())["river"]
+        status, said = r.call("GET", "/audio/river.pcm")
+        assert status == 409 and said.decode() == f"River isn't playing: it waits. {why}"
     finally:
         r.close()
 
@@ -324,11 +342,11 @@ def test_a_free_receiver_whose_window_holds_it_is_opened_for_the_ear_and_let_go_
         r.app.stop_station("ham")
         wait_for(lambda: not in_use("SIM00002"))
 
-        # None is opened that another program holds.
+        # None is opened that another program holds: A, which writes Valley, is asked about.
         held = {"SIM00002": {"program": "another program"}}
         monkeypatch.setattr(service.holders, "held_elsewhere", lambda: held)
         r.app.radio._held = None  # read afresh, not from the last few seconds
-        assert refused(r, mhz=145.5)["code"] == "no_receiver" and not in_use("SIM00002")
+        assert refused(r, mhz=145.5)["code"] == "would_stop" and not in_use("SIM00002")
     finally:
         r.close()
 

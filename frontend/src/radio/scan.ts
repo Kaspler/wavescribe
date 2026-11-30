@@ -81,7 +81,7 @@ export function scanHint(on: { rx: string; channels: number[] } | null, total: n
   if (busy) return `${busy}: ${SCAN_NAME} once it's free.`;
   const n = on.channels.length, rest = total - n;
   const which = rest > 0 ? `the ${plural(n, "channel")} in ${RX(on.rx)}'s window` : n === 1 ? "its one channel" : `its ${n} channels`;
-  return `Plays whichever of ${which} someone talks on${rest > 0 ? `; ${rest} more are outside it` : ""}. ${RX(on.rx)} stays where it is. ${nothing}`;
+  return `Plays whichever of ${which} someone talks on${rest > 0 ? `; ${rest} more are outside it` : ""}.`;
 }
 
 /** Its channel number, where the band lists its channels (walkie-talkies: channel 3); else null. */
@@ -154,7 +154,7 @@ export function watchKeeps(cls: string | null | undefined, policies: Policies, r
   if (!p || shownLive(c, policies)) {
     return {
       live: true,
-      idle: "Shown live in Read while it runs. Nothing is written down or kept, not even when a channel was busy. Nothing plays.",
+      idle: "Shown live in Read; nothing kept.",
       running: "what's said shows live in Read and isn't kept.",
     };
   }
@@ -167,21 +167,21 @@ export function watchKeeps(cls: string | null | undefined, policies: Policies, r
   const idle = kept(" on this Mac");
   return {
     live: false,
-    idle: `Writes down whatever is said on its channels, each line with its channel${own}. ${idle[0].toUpperCase()}${idle.slice(1)}. Nothing plays.`,
+    idle: `Writes down whatever is said on its channels, each line with its channel${own}. ${idle[0].toUpperCase()}${idle.slice(1)}.`,
     running: `whatever is said on its channels is written down, with its channel${own}${apart ? "; " : ", and "}${kept("")}.`,
   };
 }
 
-/** The band suggested for a first watch: one whose channels talk now and then, whose kind may be
- * watched (now, or behind its tick, which the watch then asks for) and whose catches Caught shows
- * now (the server's table: so nothing is suggested whose finds Caught would hold back, and no
- * kind that stays quiet is nudged), narrow enough for one receiver to hear whole; one a
- * receiver's window holds whole now first, then the narrowest. Null where none is. */
+/** The band suggested for a first watch: one a receiver's window holds whole where it is now
+ * (`spans`, never its saved place), whose channels talk now and then, whose kind may be watched
+ * (now, or behind its tick, which the watch then asks for) and whose catches Caught shows now (the
+ * server's table: so nothing is suggested whose finds Caught would hold back, and no kind that
+ * stays quiet is nudged); the narrowest first. Null where none is: a band no receiver is on is
+ * never offered. */
 export function firstWatch<B extends Pick<Band, "id" | "start_mhz" | "stop_mhz" | "mode" | "privacy">>(bands: readonly B[], spans: readonly Span[], rules: Rules | null | undefined): B | null {
-  const widest = Math.max(0, ...spans.map((s) => s[1] - s[0]));
-  const fits = bands.filter((b) => talksNowAndThen(b) && offered(rules, b.privacy, "watch") && openNow(rules, b.privacy, "caught") && b.stop_mhz - b.start_mhz <= widest);
   const held = (b: B) => spans.some((s) => s[0] <= b.start_mhz && s[1] >= b.stop_mhz);
-  return [...fits].sort((x, y) => Number(held(y)) - Number(held(x)) || (x.stop_mhz - x.start_mhz) - (y.stop_mhz - y.start_mhz))[0] ?? null;
+  const fits = bands.filter((b) => held(b) && talksNowAndThen(b) && offered(rules, b.privacy, "watch") && openNow(rules, b.privacy, "caught"));
+  return [...fits].sort((x, y) => (x.stop_mhz - x.start_mhz) - (y.stop_mhz - y.start_mhz))[0] ?? null;
 }
 
 /** Who watches what, for Caught: "C is watching Aircraft", joined with "and". */

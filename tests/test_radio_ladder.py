@@ -123,6 +123,7 @@ def test_what_a_probe_may_take_by_class(privacy: str, confirmed: bool, allowed: 
         ((6.0, 3.0, 5, 6, None), Sound("speech")),  # a voice over music is speech
         ((6.0, 3.0, 0, 6, {"pt": 0.9, "es": 0.08}), Sound("speech", "pt")),
         ((6.0, 3.0, 0, 6, {"pt": 0.45, "es": 0.4}), Sound("speech")),  # not sure enough
+        ((6.0, 3.0, 0, 6, {"pt": 0.7, "gl": 0.25}), Sound("speech")),  # close languages: unsure
     ],
 )
 def test_rung_three_from_what_the_audio_gave(args: tuple, expected: Sound) -> None:

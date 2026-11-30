@@ -5,7 +5,7 @@
 // can be tested without a page.
 import { bandsIn, type Catch, filterCatches, groupCatches, hasSpeech, type Note, type Spot } from "../manage/catches";
 import { offerOf, openNow } from "../lib/kinds";
-import { type Rules, settingOf } from "./offers";
+import { keptNothing, type Rules, settingOf } from "./offers";
 
 /** Radio with its panel on Caught (the router's), Radio with its map on Events (Caught's map, the
  * panel on Caught as it opens), and Radio itself. */
@@ -20,12 +20,26 @@ export const RADIO_HASH = "#/radio";
  * closes is said apart (caughtSettings), with the way to that setting. Never a tick here, and
  * nothing that urges one: the tick is where keeping more or listening is chosen. */
 export function caughtLead(nameOf: (kind: string) => string, rules: Rules | null | undefined): string {
-  const out = ["What your receivers wrote down without it being added as a station: short pieces of speech, newest first."];
-  const WAITS: Record<string, string> = { keep_more: "until keeping more of it is confirmed", listen: "until listening to it is confirmed" };
+  return [CAUGHT_HEAD, caughtWhy(nameOf, rules)].filter(Boolean).join(" ");
+}
+
+/** Caught's first sentence. */
+export const CAUGHT_HEAD = "What your receivers wrote down without it being added as a station: short pieces of speech, newest first.";
+/** Caught's lead on a phone: one line, the rest of it behind its "?". */
+export const CAUGHT_LINE = "Speech your receivers wrote down, newest first.";
+
+/** The lead after its first sentence: each kind Caught doesn't show now, and why ("" for none). */
+export function caughtWhy(nameOf: (kind: string) => string, rules: Rules | null | undefined): string {
+  const out: string[] = [];
+  // keeping more: where nothing of the kind is kept by default, keeping its words at all; where
+  // some days are, keeping them longer
+  const waits = (k: string, after: string) => after === "listen" ? "until listening to it is confirmed"
+    : after === "keep_more" ? (keptNothing(rules, k) ? "until you confirm you may keep its words" : "until you choose keeping its words for longer") : null;
   for (const k of Object.keys(rules ?? {})) {
     const o = offerOf(rules, k, "caught");
     if (o?.now || o?.setting) continue;
-    out.push(o?.fact ?? `Not ${nameOf(k)}${o?.after && WAITS[o.after] ? `, ${WAITS[o.after]}` : ""}.`);
+    const w = o?.after ? waits(k, o.after) : null;
+    out.push(o?.fact ?? `Not ${nameOf(k)}${w ? `, ${w}` : ""}.`);
   }
   return [...new Set(out)].join(" ");
 }
@@ -99,7 +113,8 @@ export function emptyWords(range: string, ever: boolean, watching: string | null
   const what = by ? `${by.band ? ` on ${by.band}` : ""}${by.speech ? " with speech" : ""}` : "";
   if (ever || by) return `Nothing caught${what} in the ${range}.${watching ? ` ${watching}.` : ""}${rest}`;
   if (watching) return `Nothing caught yet. ${watching}: what ${many ? "they catch" : "it catches"} shows here.${rest}`;
-  return apart ? `Nothing caught yet.${rest}` : "Nothing caught yet. A watch on a band writes down whatever is said on its channels, and what it catches shows here.";
+  // where catches come from is Watch a band's, beside it, and the manual's
+  return apart ? `Nothing caught yet.${rest}` : "Nothing caught yet.";
 }
 
 /** How often a frequency was caught: "once", "3 times". */

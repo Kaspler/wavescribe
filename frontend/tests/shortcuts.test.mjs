@@ -24,11 +24,11 @@ test("Radio's keys on the map are listed, each one the page takes", () => {
   const app = src("App.tsx"), map = src("radio/Map.tsx");
   const group = app.slice(app.indexOf("const map: [React.ReactNode, string][] = ["), app.indexOf("// Radio takes these while a frequency is heard by hand"));
   for (const row of ["Move the receiver whose window has the focus, half a window", "Move it band by band", "Go to a frequency, starting with that digit",
-    "Move what you hear, while something plays", "Zoom the scale in or out", "The whole scale"]) assert.ok(group.includes(`"${row}"`), row);
+    "Move what you hear, while something plays; Shift for ten steps", "Stop what you hear", "Zoom the scale in or out", "The whole scale"]) assert.ok(group.includes(`"${row}"`), row);
   assert.match(app, /<h3>Radio, on the map<\/h3>\s*<dl>\{map\.map\(/);
   // and the page takes them
   assert.match(map, /e\.key === "PageUp" \|\| e\.key === "PageDown" \? bandTravel\(/);
   assert.match(src("radio/goto.ts"), /\(\?:Digit\|Numpad\)\(\[1-9\]\)/);
-  assert.match(src("components/NowPlaying.tsx"), /if \(k\.key !== "ArrowUp" && k\.key !== "ArrowDown"\) return;/);
+  assert.match(src("components/NowPlaying.tsx"), /if \(!stepping \|\| k\.metaKey \|\| \(k\.key !== "ArrowUp" && k\.key !== "ArrowDown"\)\) return;/);
   assert.match(map, /if \(e\.key === "\+" \|\| e\.key === "="\) zoom\(1\);\s*else if \(e\.key === "-" \|\| e\.key === "_"\) zoom\(-1\);\s*else if \(e\.key === "0"\) whole\(\);/);
 });

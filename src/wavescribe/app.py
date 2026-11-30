@@ -703,8 +703,9 @@ class App:
         return [s for s in run.get("stations", []) if any(x.id == s for x in self.config.stations)]
 
     def _effective(self, data: dict[str, Any]) -> tuple[StationsConfig, dict[str, str]]:
-        """``effective_config`` with the radio stations on the receivers chosen to write them."""
-        return effective_config(self.base, data, self.keeper.bound)
+        """``effective_config`` with the radio stations on the receivers chosen to write them,
+        placed where each dongle is now (a loan's centre: ``Keeper.lent``)."""
+        return effective_config(self.base, data, self.keeper.bound, self.keeper.lent())
 
     def _rebind(self) -> None:
         """Put the radio stations on the receivers the keeper chose (``Keeper.bind``)."""
@@ -1068,13 +1069,16 @@ class App:
                     log.warning("station %s: %s", s.id, _untranslated(mt[0].id, found[s.id]))
         self.untranslated = found
 
-    def add_station(self, raw: dict[str, Any], *, start: bool = False) -> dict[str, Any]:
+    def add_station(self, raw: dict[str, Any], *, start: bool = False,
+                    reach: bool = True) -> dict[str, Any]:  # fmt: skip
         """A station from the page: a stream URL, a feed of another Wavescribe, or a device.
         One its receiver doesn't hear where that is tuned is refused (``_check_draft``): the
-        page's route moves the receiver first (``RadioService.add_station``)."""
+        page's route moves the receiver first (``RadioService.add_station``). With ``reach``
+        false it is saved all the same: a station on any receiver that none hears now waits,
+        kept, and is written once one is there."""
         raw = self.station_entry(raw)
         sid = str(raw["id"])
-        self._check_draft(lambda d: d.setdefault("station", []).append(raw), sid)
+        self._check_draft(lambda d: d.setdefault("station", []).append(raw), sid, reach=reach)
         self.settings.update(lambda d: d.setdefault("station", []).append(raw))
         self._reload()
         if start:

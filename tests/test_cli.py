@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+import subprocess
+import sys
+
 import pytest
 
 from wavescribe import __version__
@@ -10,6 +13,19 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_a_test_build_says_its_own_version_not_the_releases() -> None:
+    # What macos/scripts/build-python.sh writes into a test build's package, as it is imported.
+    code = (
+        "import sys, types; built = types.ModuleType('wavescribe._test_build'); "
+        "built.VERSION = '0.1.0a2+g1a2b3c4d'; sys.modules[built.__name__] = built; "
+        "import wavescribe, wavescribe.ready; "
+        "print(wavescribe.__version__, wavescribe.ready.fields(host='127.0.0.1', port=1, "
+        "started=0, home='.')['version'])"
+    )
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    assert out.stdout.split() == ["0.1.0a2+g1a2b3c4d", "0.1.0a2+g1a2b3c4d"], out.stderr
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

@@ -13,7 +13,7 @@ import { waitsForTerms } from "../lib/waitsForTerms";
 import { confirmListen, followPlan, planNow, type Policies, Refused, type Retention } from "./data";
 import { groupNames, LOOK_HASH, type LookGroup } from "./look";
 import { ListenTick } from "./need";
-import { addOffer, type Followed, kindsToConfirm, type PlanAnswer, type PlanFind, planPartOf, planX, rowOf, sheetRows, startOf } from "./plan";
+import { addOffer, type Followed, kindsToConfirm, type PlanAnswer, type PlanFind, planPartOf, planX, rowOf, sheetRows, startOf, takePlanFinds, chosenTicks } from "./plan";
 import type { Span } from "./scale";
 import { fmtMhz, keepText, rxName } from "./words";
 
@@ -57,11 +57,16 @@ export function PlanSheet({ groups, ends, colours, stopped, policies, retention,
   const load = async () => {
     setFailed(null);
     try {
+      // the finds ticked in Found open ticked here, with the plan for them
+      const asked = takePlanFinds();
       const a = await planNow();
       if (!a) throw new Error("Wavescribe's answer couldn't be read. Try again in a moment.");
       setFirst(a);
-      setCur(a);
-      setTicked(sheetRows(a, policies).ticked);
+      const want = asked ? chosenTicks(a, asked, policies) : [];
+      const mine = want.length ? await planNow(want) : null;
+      setCur(mine ?? a);
+      if (mine) setTicked(want);
+      else setTicked(sheetRows(a, policies).ticked);
     } catch (e) {
       if (!waitsForTerms(e)) setFailed((e as Error).message);
     }

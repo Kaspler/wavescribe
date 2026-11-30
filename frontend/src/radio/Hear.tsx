@@ -6,12 +6,12 @@ import { type Dispatch, type ReactNode, useEffect, useMemo, useReducer, useRef, 
 import { Button, Lamp } from "../components/ui";
 import { A, playSource, stopAudio } from "../lib/audio";
 import { S, paused as isPaused } from "../lib/live";
-import { useTopics } from "../lib/store";
+import { on, useTopics } from "../lib/store";
 import { parse, type RadioAt } from "../lib/router";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { RADIO_HASH } from "./caught";
 import { ear as client, type Policies, type RadioReceiver } from "./data";
-import { type Busy, busyWith, type Ear, hearBlocked, EAR0, EAR_SOURCE, earActions, earBusy, type EarClient, type EarEvent, type EarModel, type EarPlayer, earOf, earStep, type HearAsk, quietRefusal, type ScanReq, hearHint, hearRule, type HearView, hearView, PAUSED_WORDS, sameMhz } from "./ear";
+import { type Busy, busyWith, type Ear, hearBlocked, EAR0, EAR_SOURCE, earActions, earBusy, type EarClient, type EarRefusal, EAR_STOPPED, type EarEvent, type EarModel, type EarPlayer, earOf, earStep, type HearAsk, quietRefusal, type ScanReq, hearHint, hearRule, type HearView, hearView, PAUSED_WORDS, sameMhz } from "./ear";
 import { type Rules, UNLISTED } from "./offers";
 import type { Job } from "./words";
 
@@ -33,9 +33,10 @@ export interface EarApi {
   m: EarModel;
   /** Listening is paused on this Wavescribe. */
   paused: boolean;
-  hear: (req: HearAsk) => Promise<void>;
+  /** Hear it: its refusal, or null where it plays. */
+  hear: (req: HearAsk) => Promise<EarRefusal | null>;
   /** The same while the ear's sound plays here, which goes on as it is (earActions.retune). */
-  retune: (req: HearAsk) => Promise<void>;
+  retune: (req: HearAsk) => Promise<EarRefusal | null>;
   /** Hear whoever talks on a band's channels; stop going round (staying on the channel it is
    * on); skip a channel of it, or stop skipping it. */
   scan: (req: ScanReq) => Promise<void>;
@@ -59,6 +60,8 @@ export function useEar(player: EarPlayer = earPlayer, server: EarClient = client
   // it was, with nothing said of it here
   const acts = useMemo(() => earActions(server, player, (e) => dispatch(quietRefusal(e, waitsForTerms))), [server, player]);
   useEffect(() => { acts.ask(); }, [acts]);
+  // stopped from the bar or Stop Sound: nothing asked or refused is left behind
+  useEffect(() => on(EAR_STOPPED, () => dispatch({ t: "stop" })), []);
   const busy = earBusy(m) && !told;
   useEffect(() => {
     if (!busy) return;
@@ -221,25 +224,20 @@ export function HearButton(p: HearProps & { view: HearView; onBlocked?: (why: "t
 }
 
 /** What the ear says about the frequency: playing (with what it hears, where worth saying, and
- * what is kept of it), why it stopped or wasn't started, with "Move <receiver> there" where one
- * could go, or the nearest station while it hears only noise; else, before it is pressed, which
+ * what is kept of it), why it stopped or wasn't started (a receiver goes there by itself where one
+ * can), or the nearest station while it hears only noise; else, before it is pressed, which
  * receiver it would ride. Its sentences are told to a screen reader as they change. */
-export function HearLines(p: HearProps & { view: HearView; onMove: (rx: string, mhz: number) => Promise<boolean>; onNearest?: (mhz: number, name: string | null) => void }) {
+export function HearLines(p: HearProps & { view: HearView; onMove?: (rx: string, mhz: number) => Promise<boolean>; onNearest?: (mhz: number, name: string | null) => void }) {
   const v = p.view;
   const lamp = v.state === "playing" ? "speech" : v.state === "opening" || v.state === "idle" ? null : "trouble";
   const hint = v.state === "idle" ? (p.ear.paused ? PAUSED_WORDS : hearHint(p.cover, p.reachable, p.cover ? p.busy(p.cover) : null)) : null;
-  const moveThere = async () => {
-    if (!v.move) return;
-    const { rx, mhz } = v.move;
-    if (await p.onMove(rx, mhz)) await p.ear.hear({ mhz: p.mhz, mode: p.mode, acknowledge: p.tick === true, label: p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz` });
-  };
   return (
     <>
       <div role="status" className="rd-hear">
         {v.words && (
           <p className={`rd-hear-l s-${v.state}`}>
             {lamp && <Lamp state={lamp} />}
-            <span>{v.words}{v.hears && <span className="rd-hear-q"> {v.hears}</span>}{v.kept && <span className="rd-hear-k"> {v.kept}</span>}</span>
+            <span>{v.words}{v.kept && <span className="rd-hear-k"> {v.kept}</span>}{v.hears && <span className="rd-hear-q"> {v.hears}</span>}</span>
           </p>
         )}
       </div>
@@ -248,13 +246,6 @@ export function HearLines(p: HearProps & { view: HearView; onMove: (rx: string, 
           <Button variant="secondary" size="sm" icon="speaker" onClick={() => p.onNearest!(v.nearest!.mhz, v.nearest!.name)}
                   title={`Hear ${v.nearest.name ? `${v.nearest.name} on ` : ""}${p.fmt ? p.fmt(v.nearest.mhz) : v.nearest.mhz} MHz instead`}>
             {v.nearest.words}
-          </Button>
-        </div>
-      )}
-      {v.move && (
-        <div className="rd-actions">
-          <Button variant="secondary" size="sm" data-act="move" onClick={moveThere} title={`Move receiver ${v.move.rx.toUpperCase()} so that it covers ${p.f} MHz, then hear it`}>
-            Move {v.move.rx.toUpperCase()} there
           </Button>
         </div>
       )}

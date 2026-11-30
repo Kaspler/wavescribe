@@ -18,7 +18,9 @@ import type { Band } from "../manage/bands";
 import type { Catch, Note } from "../manage/catches";
 import type { EventsAnswer } from "./eventMap";
 import { earClient } from "./ear";
-import { groupsOf, type Look, type LookAround, lookAroundOf, type LookGroup, lookOf } from "./look";
+import { endLook, keepHere, lookAsk, readTake, rememberTake, type RxLoan, rxLoanOf, type TakeChoice } from "./loan";
+import { groupsOf, type Look, type LookAround, lookAroundOf, type LookGroup, lookOf, type ScanJob, scanJobOf } from "./look";
+import { foundApi } from "./found";
 import { fetchMarks, type Ladder, ladderOf, type Marks } from "./marks";
 import { type MoveResult, moveResultOf } from "./moved";
 import { type Followed, followedOf, findsQuery, type PlanAnswer, planOf } from "./plan";
@@ -90,9 +92,14 @@ export interface RxStation {
 
 export interface RadioReceiver {
   id: string;
+  /** Its saved place: where it is tuned while nothing has it elsewhere. */
   center_mhz: number;
-  /** What it sees now, lowest and highest MHz. */
+  /** What it sees now, lowest and highest MHz: where Hear it or a look has it for now, or a look
+   * walks it, included (travel.ts nowCentre). The page draws and judges a receiver by this. */
   span_mhz: Span;
+  /** What it sees at its saved place (`center_mhz`); the same as `span_mhz` while it is there,
+   * and from an older server, which doesn't say. */
+  saved_span_mhz: Span;
   /** What its tuner reaches, as ranges of MHz, lowest first; between two is a gap. */
   tunes_mhz: Reach;
   busy: string[];
@@ -122,6 +129,9 @@ export interface RadioReceiver {
   /** The antenna chosen for it, by id; null for none chosen yet, absent where the server doesn't
    * say. */
   antenna?: string | null;
+  /** Lent for a look or to what you hear (loan.ts); null while it isn't, absent where the server
+   * doesn't lend. */
+  loan?: RxLoan | null;
   /** With an antenna, how likely each band of the region's plan is on it where it stands (one
    * row a band: the server's level and why), and the antenna's own lines (what it is tuned for,
    * what its place costs); null with none chosen, absent where the server doesn't say. */
@@ -147,6 +157,8 @@ export interface RadioView {
   /** The groups of bands to look around in, in the server's order, and where a look looks. */
   groups?: LookGroup[];
   look_around?: LookAround | null;
+  /** A receiver's scan now, or the last one (look.ts scanJobOf); absent from a server that doesn't say. */
+  scan?: ScanJob | null;
   /** The region whose band plan names the bands, and where that came from (page, config, locale). */
   region?: string;
   region_source?: string;
@@ -262,6 +274,7 @@ export async function radioView(dongles = false): Promise<RadioView> {
       id: r.id,
       center_mhz: r.center_mhz,
       span_mhz: [r.span_mhz[0], r.span_mhz[1]],
+      saved_span_mhz: Array.isArray(r.saved_span_mhz) ? [r.saved_span_mhz[0], r.saved_span_mhz[1]] : [r.span_mhz[0], r.span_mhz[1]],
       tunes_mhz: reachOf(r.tunes_mhz),
       busy: r.busy || [],
       busy_code: r.busy_code ?? null,
@@ -274,6 +287,7 @@ export async function radioView(dongles = false): Promise<RadioView> {
       session: r.session && typeof r.session === "object" ? { settling: !!r.session.settling, deaf: !!r.session.deaf } : null,
       hears_nothing: hearsNothingOf(r.hears_nothing),
       covering: coveringOf(r.covering),
+      ...("loan" in r ? { loan: rxLoanOf(r.loan) } : {}),
       ...("antenna" in r ? { antenna: typeof r.antenna === "string" ? r.antenna : null } : {}),
       ...("reach" in r ? { reach: reachRowsOf(r.reach), texts: textsOf(r.texts) } : {}),
       ...(typeof r.serial === "string" ? { serial: r.serial } : {}),
@@ -285,6 +299,7 @@ export async function radioView(dongles = false): Promise<RadioView> {
     ...(Array.isArray(v.groups) ? { groups: groupsOf(v.groups) } : {}),
     ...(typeof v.region === "string" ? { region: v.region, region_source: typeof v.region_source === "string" ? v.region_source : "" } : {}),
     ...("look_around" in v ? { look_around: lookAroundOf(v.look_around) } : {}),
+    ...("scan" in v ? { scan: scanJobOf(v.scan) } : {}),
   };
 }
 
@@ -293,23 +308,27 @@ export async function lookNow(): Promise<Look | null> {
   return lookOf((await manage<{ look?: unknown }>("GET", "/radio/look")).look);
 }
 
-/** Looks around with every free receiver in `groups`, naming FM stations as it goes, and keeps
- * them as where to look; it asks no confirmation. Refused with 400 paused, looking, no_receiver,
+/** Looks around with every free receiver in `groups` (or only `receivers`), naming FM stations as
+ * it goes and then walking what it swept window by window, and keeps the groups as where to look;
+ * it asks no confirmation. Refused with 400 paused, looking, no_receiver, bad_receiver,
  * out_of_band, or set_aside. */
-export async function startLook(groups: string[]): Promise<Look | null> {
-  return lookOf((await manage<{ look?: unknown }>("POST", "/radio/look", { groups, rds: true })).look);
+export async function startLook(groups: string[], receivers?: string[]): Promise<Look | null> {
+  return lookOf((await manage<{ look?: unknown }>("POST", "/radio/look", { groups, rds: true, walk: true, ...(receivers ? { receivers } : {}) })).look);
 }
+
+/** Found's calls (found.ts): the list, Save, Forget, Check again. */
+export const foundCalls = foundApi((m, path, body) => manage<unknown>(m, path, body));
 
 /** Stops all of it; what it found so far stays. */
 export async function stopLook(): Promise<Look | null> {
   return lookOf((await manage<{ look?: unknown }>("DELETE", "/radio/look")).look);
 }
 
-/** Looks around with receiver `device` alone, in the groups chosen to look in (a scan of the
- * look-around bands, POST /radio/scan with band "look_around"): refused while it runs stations
- * (busy), looks around already (looking), another scan runs (scanning), or listening is paused. */
-export async function lookAlone(device: string): Promise<void> {
-  await manage("POST", "/radio/scan", { device, band: "look_around" });
+/** Looks around with receiver `device` alone, in the groups chosen to look in: a look given that
+ * receiver, which the page follows like any other. Refused while it looks around already
+ * (looking), with no_receiver where it isn't free, or while listening is paused. */
+export async function lookAlone(device: string, groups: string[]): Promise<void> {
+  await startLook(groups, [device]);
 }
 
 /** What a receiver set aside, or taken back, ended there, as the server names it. */
@@ -436,7 +455,7 @@ export interface FallState {
   ring: boolean;
   /** What a look around does with it, where the server says: "sweeping" (no rows meanwhile) or
    * "naming" (the rows are of the part it listens to for the names FM stations send). */
-  looking: "sweeping" | "naming" | null;
+  looking: "sweeping" | "naming" | "walking" | null;
 }
 
 const sameState = (a: FallState | null, b: FallState) => !!a && a.idle === b.idle && a.viewing === b.viewing && a.paused === b.paused && a.ring === b.ring && a.looking === b.looking;
@@ -527,6 +546,13 @@ export function waterfallSource(id: string, onRows: (rows: Row[]) => void, onSta
  * a receiver: with none covering it, refused with code no_receiver and the nearest receiver that
  * could go there. Nothing heard is kept or written. */
 export const ear = earClient(manage);
+/** The ear's borrowed receiver (loan.ts): the remembered answer, read and set, and keeping it where
+ * it is. */
+export const loanCalls = {
+  take: () => readTake(manage),
+  remember: (t: TakeChoice) => rememberTake(manage, t),
+  keep: () => keepHere(manage),
+};
 
 /** The marks between `lo` and `hi` MHz (the whole dial), polled about once a second. A server
  * without the marks endpoint answers 404: that is no marks (`available` false), not an error. */
@@ -551,11 +577,19 @@ export async function dismissMark(id: number): Promise<void> {
 
 /** Moves a receiver's window to centre on `mhz`, and says what that changed (moved.ts). Refused
  * with code "pinned" (`pinned`, the stations it would stop) when it would stop stations pinned to
- * it, unless `force`; with 409 (code "held") while a scan or the hand tuner holds it. */
-export async function moveReceiver(id: string, mhz: number, force = false): Promise<MoveResult> {
-  const r = await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/move`, { center_mhz: mhz, force });
+ * it, unless `force`; with 409 (code "held") while a scan or the hand tuner holds it. With `look`
+ * it is a look (loan.ts): lent there until sent back, refused with "would_stop" where it would stop
+ * something, unless `look.take` (or the remembered answer is "always"). */
+export async function moveReceiver(id: string, mhz: number, force = false, look?: { take: boolean; stopLook?: boolean }): Promise<MoveResult> {
+  const r = await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/move`, { center_mhz: mhz, force, ...(look ? lookAsk(look.take, look.stopLook) : {}) });
   return moveResultOf(r, id, mhz);
 }
+
+/** A look's receiver sent back where it was, or kept where it is. */
+export const lookCalls = {
+  back: (id: string) => endLook(manage, id, true),
+  keep: (id: string) => endLook(manage, id, false),
+};
 
 /** Puts a receiver back where it was before its last move; the answer is a move's. */
 export async function undoMove(id: string): Promise<MoveResult> {

@@ -57,15 +57,15 @@ def test_a_file_that_loaded_before_receivers_could_be_chosen_still_loads() -> No
     assert named.value.code == "acknowledge"
 
 
-def test_a_station_no_receiver_hears_is_kept_and_says_where_one_would() -> None:
+def test_a_station_no_receiver_hears_is_kept_and_waits_saying_the_act_that_starts_it() -> None:
     s = config({"id": "far", "fm_mhz": 104.0, "device": "any"}).get("far")
     assert s.sdr is not None and s.sdr.freq_hz == 104_000_000
-    assert s.out_of_reach == ("No receiver hears far (104 MHz) where they are tuned now. Centre "
-                              "one on 103.7 MHz (Radio → My setup, or center_mhz in the "
-                              "stations file).")  # fmt: skip
-    # Kept from the Radio page without a name, it is named by its frequency: said once.
-    unnamed = config({"id": "f", "name": "101.7 MHz", "fm_mhz": 101.7, "device": "any"})
-    assert unnamed.get("f").out_of_reach.startswith("No receiver hears 101.7 MHz where they")
+    # One line: what it waits for and why, and the page's act that moves a receiver there.
+    assert s.out_of_reach == ("Waits for a receiver at 104 MHz: none is tuned there now. Move "
+                              "Receiver A there.")  # fmt: skip
+    assert "stations file" not in s.out_of_reach
+    watch = config({"id": "w", "watch": [145.2, 145.6], "device": "any"}).get("w")
+    assert watch.out_of_reach.startswith("Waits for a receiver that hears all of 145.2-145.6 MHz")
 
 
 def test_a_named_receiver_pins_the_station_and_another_writes_it_only_when_chosen() -> None:

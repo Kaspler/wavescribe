@@ -33,3 +33,11 @@ export function whenLabel(t: When): string {
   const d = new Date(t * 1000);
   return d.toDateString() === new Date().toDateString() ? hm(t) : dated.format(d);
 }
+
+/** The widest of each form whenLabel writes, in this machine's language: today's time, and an
+ * earlier day's in each month (a two-digit day; no year, so a line from another year has the
+ * same form). Digits are drawn equally wide (.num), so no other time is wider than these. */
+export function stampForms(): string[] {
+  const at = (month: number) => new Date(2026, month, 28, 23, 59);
+  return [clock.format(at(0)), ...Array.from({ length: 12 }, (_, m) => dated.format(at(m)))];
+}

@@ -96,8 +96,10 @@ test("the buttons the menus repeat say so, with their own words", () => {
   const hear = src("Hear.tsx"), panel = src("Panel.tsx"), acts = src("BandActs.tsx"), caught = src("CaughtList.tsx");
   assert.match(hear, /icon="stop" data-act="stop" onClick=\{p\.ear\.stop\}>Stop<\/Button>/);
   assert.match(hear, /icon="speaker" data-act="hear" busy=/);
-  assert.match(hear, /data-act="move" onClick=\{moveThere\}/);
-  assert.match(panel, /data-act="keep" data-menu="Add as a station…" onClick=\{\(\) => \(mark \? keepThrough\(p, facts\)/);
+  // a receiver goes there by itself where one can (a loan): no separate Move <it> there
+  assert.doesNotMatch(hear, /data-act="move"/);
+  // other attributes (a title) may stand between the button's menu words and its onClick
+  assert.match(panel, /data-act="keep" data-menu="Add as a station…"[^>]*?onClick=\{\(\) => \(mark \? keepThrough\(p, facts\)/);
   assert.match(panel, /data-act="forget" onClick=\{\(\) => p\.onForget\(m!\.id\)\}>Forget it/);
   assert.match(panel, /data-copy=\{`\$\{f\} MHz`\}>\{f\} MHz<\/span>/);
   assert.match(panel, /data-act="stop" onClick=\{p\.ear\.stop\} aria-label=\{`Stop \$\{said\}`\}>Stop/);
@@ -121,7 +123,8 @@ test("opened on the four things only: a secondary click, or Shift+F10 on them or
   assert.match(panel, /\{\.\.\.ctxOn\(\(t\) => rowCtx\(h\.key, said, t\.closest\("li"\), ROW_ACTS\)\)\}/);
   // on the scale: a mark and a band's name, each shown first
   assert.match(map, /const ctx = ctxOn\(\(\) => \(to\.t === "mark" \? markCtx\([^]*?\), \(\) => p\.onSel\(to\)\);/);
-  assert.match(map, /onClick=\{\(\) => p\.onSel\(to\)\} onContextMenu=\{ctx\.onContextMenu\}/);
+  // a dot's click hears its mark (and shows it); its menu is on what it shows
+  assert.match(map, /onClick=\{\(\) => \(p\.onHearMark \? p\.onHearMark\(m\.id\) : p\.onSel\(to\)\)\} onContextMenu=\{ctx\.onContextMenu\}/);
   assert.match(map, /\{\.\.\.ctxOn\(\(\) => bandCtx\(b\.id, bandLabel\(b\)\), \(\) => p\.onSel\(\{ t: "band", id: b\.id \}\)\)\}/);
   assert.match(acts, /className="rd-block rd-bacts" onKeyDown=\{ctxOn\(\(\) => bandCtx\(b\.id, bandName\(b\)\)\)\.onKeyDown\}/);
   assert.match(acts, /rowCtx\(`t\$\{r\.mhz\}`/);

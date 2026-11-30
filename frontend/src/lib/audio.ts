@@ -129,14 +129,14 @@ export async function startAndPlay(id: string) {
     return;
   }
   if (onlyPlay) stationsChanged().catch(() => {});
-  if (audio === a) play(a, true);
+  if (audio === a) play(a);
 }
 
 /** Plays live source `id` (its stream at /audio/<id>.pcm), called `label` wherever the page says
  * what plays. With `start`, the stream is asked for only once `start` says yes (it asked the
  * server for what streams there): the audio context is made first, inside the click, so that a
- * browser's autoplay rule lets it sound after the wait; a no or a throw from `start` ends it. A
- * source just started joins its stream within a few seconds. Whether it plays. */
+ * browser's autoplay rule lets it sound after the wait; a no or a throw from `start` ends it.
+ * Whether it plays. */
 export async function playSource(id: string, label: string, start?: () => Promise<boolean>): Promise<boolean> {
   stopAudio();
   const a = begin(id);
@@ -149,14 +149,14 @@ export async function playSource(id: string, label: string, start?: () => Promis
     stopAudio();
     return false;
   }
-  play(a, !!start);
+  play(a);
   return true;
 }
 
 /** Plays live source `id` in place of what plays now, on the audio context already sounding:
  * no new context after a network call (Keep's answer), which Safari would keep suspended and
  * silent. Where nothing sounds, as playSource does (the bar then says if the browser holds the
- * sound back). A source just started joins its stream within a few seconds. */
+ * sound back). */
 export function switchSource(id: string, label: string): Promise<boolean> {
   const old = audio;
   if (!old || old.ctx.state === "closed") return playSource(id, label, async () => true);
@@ -168,7 +168,7 @@ export function switchSource(id: string, label: string): Promise<boolean> {
   A.replay = false;
   A.waiting = null;
   emit("audio");
-  play(a, true);
+  play(a);
   return Promise.resolve(true);
 }
 
@@ -215,25 +215,23 @@ function begin(id: string): Player {
  * station's does. */
 const isTrial = (id: string | null): id is string => !!id && id.startsWith("trial.");
 
-/** What the page says when live sound stops by itself (its stream ended or was refused): the
- * server's reason, for a station. For an address heard before it is kept, never the stream's own
- * words, which call it a station: nothing where its trial says it stopped, since Now playing says
+/** What the page says when live sound stops by itself (its stream was refused, or its connection
+ * dropped and didn't come back): the server's reason, for a station, as it is where it is a
+ * sentence of its own (else after "Audio stopped:"). For an address heard before it is kept,
+ * never the stream's own words: nothing where its trial says it stopped, since Now playing says
  * why in the trial's words (Check's sentence for one that never played); otherwise the trial's
  * own error where it has one, or a plain sentence. */
 export function stoppedNotice(id: string | null, message: string, trials: readonly Trial[] | null): string | null {
-  if (!isTrial(id)) return `Audio stopped: ${message}`;
+  if (!isTrial(id)) return /^[A-Z].*[.!?]$/s.test(message.trim()) ? message.trim() : `Audio stopped: ${message}`;
   const t = trialById(trials, id);
   // stopped, or no longer listed (forgotten, so ended): Now playing says why
   if (t?.state === "stopped" || (trials && !t)) return null;
   return t?.error ? (/[.!?]$/.test(t.error) ? t.error : `${t.error}.`) : "The address stopped playing.";
 }
 
-/** Whether an address's trial says it stopped: no use waiting for its sound to start. */
-const trialStopped = (id: string | null) => isTrial(id) && trialById(S.trials, id)?.state === "stopped";
-
-function play(a: Player, justStarted = false) {
+function play(a: Player) {
   watchHeld(a);
-  pump(a, justStarted)
+  pump(a)
     .catch((e) => {
       if (e.name !== "AbortError" && audio === a) {
         const said = stoppedNotice(a.id, e.message, S.trials);
@@ -245,28 +243,75 @@ function play(a: Player, justStarted = false) {
     });
 }
 
-const JOIN_TRIES = 20; // a station just started joins the stream within a few seconds
-const JOIN_WAIT_MS = 400;
+/** A dropped connection (no answer at all, or the stream cut off): the stream is asked for again
+ * after each of these waits, each longer than the last, and then the page says it stopped. A
+ * refusal (an answer with its reason) is never asked again: nothing would change by asking, so
+ * its reason is said at once. */
+export const DROP_WAITS_MS = [500, 1000, 2000, 4000, 8000];
+/** What the page says once a dropped connection didn't come back. */
+export const DROPPED_WORDS = "The sound's connection dropped and didn't come back. Nothing else stopped; play it again to hear it.";
 
-async function pump(a: Player, justStarted: boolean) {
-  let r = await fetchRead(`/audio/${a.id}.pcm`, { signal: a.abort.signal, cache: "no-store" });
-  // an address whose trial stopped meanwhile (Check found it doesn't play) won't join
-  for (let i = 1; justStarted && r.status === 409 && i < JOIN_TRIES && !trialStopped(a.id); i++) {
-    await new Promise((ok) => setTimeout(ok, JOIN_WAIT_MS));
-    r = await fetchRead(`/audio/${a.id}.pcm`, { signal: a.abort.signal, cache: "no-store" });
+/** The reason a refusal gives: its sentence, or the `error` of a JSON answer (a token asked for). */
+export function refusalWords(status: number, body: string): string {
+  const text = body.trim();
+  try {
+    const o = JSON.parse(text);
+    if (o && typeof o.error === "string") return o.error;
+  } catch {
+    /* a sentence, as the stream's refusals are */
   }
-  if (!r.ok || !r.body) throw new Error(await r.text());
-  const reader = r.body.getReader();
-  let carry = new Uint8Array(0);
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return;
-    const bytes = new Uint8Array(carry.length + value.length);
-    bytes.set(carry);
-    bytes.set(value, carry.length);
-    const usable = bytes.length - (bytes.length % 2);
-    carry = bytes.slice(usable);
-    if (usable) schedule(a, new Int16Array(bytes.buffer.slice(0, usable)));
+  return text || `the server answered ${status}`;
+}
+
+const stopped = (e: unknown) => (e as Error)?.name === "AbortError";
+
+/** The wait before asking again after the `n`th drop in a row (from 0), cut short if the sound
+ * stops meanwhile; the end, said, once the waits are all spent. */
+function waitAfterDrop(a: Player, n: number): Promise<void> {
+  if (n >= DROP_WAITS_MS.length) return Promise.reject(new Error(DROPPED_WORDS));
+  return new Promise((ok, no) => {
+    const end = () => {
+      clearTimeout(t);
+      no(new DOMException("stopped", "AbortError"));
+    };
+    const t = setTimeout(() => {
+      a.abort.signal.removeEventListener("abort", end);
+      ok();
+    }, DROP_WAITS_MS[n]);
+    if (a.abort.signal.aborted) end();
+    else a.abort.signal.addEventListener("abort", end, { once: true });
+  });
+}
+
+async function pump(a: Player) {
+  for (let drops = 0; ; ) {
+    let r: Response;
+    try {
+      r = await fetchRead(`/audio/${a.id}.pcm`, { signal: a.abort.signal, cache: "no-store" });
+    } catch (e) {
+      if (stopped(e)) throw e;
+      await waitAfterDrop(a, drops++); // no answer: the connection dropped
+      continue;
+    }
+    if (!r.ok || !r.body) throw new Error(refusalWords(r.status, await r.text()));
+    const reader = r.body.getReader();
+    let carry = new Uint8Array(0);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return; // ended by the server: the station stopped, or the ear moved on
+        if (value.length) drops = 0; // it played: a drop after this is a new spell
+        const bytes = new Uint8Array(carry.length + value.length);
+        bytes.set(carry);
+        bytes.set(value, carry.length);
+        const usable = bytes.length - (bytes.length % 2);
+        carry = bytes.slice(usable);
+        if (usable) schedule(a, new Int16Array(bytes.buffer.slice(0, usable)));
+      }
+    } catch (e) {
+      if (stopped(e)) throw e;
+    }
+    await waitAfterDrop(a, drops++); // cut off mid-way
   }
 }
 
@@ -311,5 +356,5 @@ function relive(a: Player, w: { id: string; label: string }) {
   A.replay = false;
   A.waiting = null;
   emit("audio");
-  play(a, true);
+  play(a);
 }

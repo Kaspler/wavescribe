@@ -7,8 +7,9 @@ import { type Achievement, achievementsFrom } from "./achievements";
 import "./achievements.css";
 
 /** The small firsts Wavescribe noted by itself, in the server's order and words: when for the
- * ones reached, what it takes for the others. Nothing else: no count, no progress, no nudge. An
- * answer it can't read (a server without them answers 404) leaves the section out. */
+ * ones reached, what it takes for the others. Radio's receivers' row counts the firsts reached
+ * ("5 of 11"); nothing more: no points, nothing ranked, no nudge. An answer it can't read (a
+ * server without them answers 404) leaves the section out. */
 export function Achievements() {
   const [list, setList] = useState<Achievement[] | null>(null);
   useEffect(() => {

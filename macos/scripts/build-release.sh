@@ -18,12 +18,14 @@
 [[ -z "$(git -C "${REPO_DIR}" status --porcelain)" ]] ||
     die "the checkout has changes: a release is built from a clean checkout"
 # The release's tag is the version's: 0.1.0a2 is v0.1.0-alpha.2, 1.2.0rc1 is v1.2.0-rc.1.
-VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1)"
-WANT="v$(sed -E 's/a([0-9]+)$/-alpha.\1/; s/b([0-9]+)$/-beta.\1/; s/rc([0-9]+)$/-rc.\1/' \
-    <<< "${VERSION}")"
+RELEASE_VERSION="$(project_version)"
+WANT="$(release_tag "${RELEASE_VERSION}")"
 TAG="$(git -C "${REPO_DIR}" describe --tags --exact-match HEAD 2>/dev/null || true)"
 [[ -z "${TAG}" || "${TAG}" == "${WANT}" ]] ||
-    die "the checkout is at ${TAG}, and version ${VERSION} is released as ${WANT}"
+    die "the checkout is at ${TAG}, and version ${RELEASE_VERSION} is released as ${WANT}"
+# At the tag, the version itself; elsewhere a test build's, with the commit (common.sh), which
+# the files' names carry too.
+VERSION="$(build_version)"
 
 "${MACOS_DIR}/scripts/build-python.sh"
 "${MACOS_DIR}/scripts/build-ffmpeg.sh"
@@ -69,6 +71,7 @@ if [[ -n "${TAG}" ]]; then
     echo "     attached: ${REPOSITORY}/releases/new?tag=${TAG}"
 else
     echo "This checkout isn't at a tag, so the notices point at the build folder rather than a"
-    echo "release: these files are for testing. A release is built from a checkout at its tag"
-    echo "(${WANT} for ${VERSION})."
+    echo "release: these files are for testing, and carry a test build's own version,"
+    echo "${VERSION}. A release is built from a checkout at its tag (${WANT} for"
+    echo "${RELEASE_VERSION})."
 fi

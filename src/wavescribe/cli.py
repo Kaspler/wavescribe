@@ -517,6 +517,7 @@ def process_id(value: str) -> int:
 
 USAGE = 2  # a command line, or a stations, alerts or settings file, that can't be used
 PORT_TAKEN = 4  # serve's exit code when its fixed --port is taken
+NEWER_DATA = 5  # the data was written by a newer Wavescribe, which this one can't read
 
 
 def _port_taken(port: int, host: str) -> int:
@@ -1615,7 +1616,16 @@ def main(argv: list[str] | None = None) -> int:
         return 130
     except (RuntimeError, ValueError) as e:
         print(f"wavescribe: {e}", file=sys.stderr)
-        return 1
+        return _exit_code(e)
     finally:
         if lock is not None:
             lock.release()
+
+
+def _exit_code(e: BaseException) -> int:
+    """The exit code for an error a command stopped on: ``NEWER_DATA`` for data a newer
+    Wavescribe wrote, which starting again won't change (the Mac app then says so rather than
+    starting it again), else 1. Only the store raises it, so it is loaded when that is what
+    this is."""
+    store = sys.modules.get("wavescribe.store")
+    return NEWER_DATA if store is not None and isinstance(e, store.NewerData) else 1

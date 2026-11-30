@@ -61,12 +61,13 @@ export function nameLevel(light: Light | null, band: string, heard: boolean, cho
   return r ? (ALPHA[r.level] ?? 1) : 1;
 }
 
-/** A band's why for receivers `ids` ("Receiver A · B: likely. Tuned for it…"), as its hover and
- * its place in Selected say it; null where the server rates nothing there. */
+/** A band's light for receivers `ids` ("Receiver A · B: likely"), as its hover and its place in
+ * Selected say it: the word only; what a band takes is in its guide's fold. Null where the server
+ * rates nothing there. */
 export function reachSays(ids: readonly string[], rows: readonly ReachRow[] | null | undefined, band: string): string | null {
   const r = rowOf(rows, band);
   if (!r) return null;
-  return `Receiver ${lightLabel(ids)}: ${r.level}.${r.why ? ` ${r.why}` : ""}`;
+  return `Receiver ${lightLabel(ids)}: ${r.level}.`;
 }
 
 /** "Window whip (magnetic whip)", "Rabbit ears, 52 cm each": an antenna as a person would say it
@@ -77,9 +78,9 @@ export function antennaName(a: Pick<Antenna, "name" | "kind" | "size_cm">, kinds
 }
 
 /** The line above the map, read in order: `lead`, each antenna with the receivers it feeds
- * (`words` null: none chosen for them yet), `end`, what the lit antenna is tuned for (`tail`, the
- * server's words), then the way to My setup (`link`: "Change", or the question "Which one is
- * it?" where one isn't chosen). */
+ * (`words` null: none chosen for them yet), `end`, then the way to My setup (`link`: "Change", or
+ * "Which one?" where one isn't chosen). Labels and states only: what the lit antenna is tuned
+ * for is on the line's hover (`note`), with how sure the light is; `tail` stays empty. */
 export interface AntennaLine {
   /** No antenna chosen for any receiver shown: nothing is lit for them, and the line asks. */
   ask: boolean;
@@ -116,10 +117,10 @@ export function antennaLine(rxs: readonly { id: string; antenna: string | null }
   const set = groups.filter((g) => g.a), unset = groups.filter((g) => !g.a).flatMap((g) => g.rx);
   const label = (q: string) => `${q} Choose the antenna on ${and(L(unset))} in My setup`;
   if (!set.length) {
-    const q = unset.length > 1 ? "Which ones are they?" : "Which one is it?";
+    const q = unset.length > 1 ? "Which ones?" : "Which one?";
     return {
-      ask: true, lead: unset.length > 1 ? "No antennas chosen for" : "No antenna chosen for", parts: [{ rx: unset, words: null }],
-      end: ` yet, so nothing is lit for ${unset.length > 1 ? "them" : "it"}.`, tail: "", link: { text: q, label: label(q) }, note,
+      ask: true, lead: unset.length > 1 ? "Antennas on" : "Antenna on", parts: [{ rx: unset, words: null }],
+      end: ": not chosen", tail: "", link: { text: q, label: label(q) }, note,
     };
   }
   // what the light is tuned for; whose it is where the line names more than one antenna. An
@@ -133,9 +134,9 @@ export function antennaLine(rxs: readonly { id: string; antenna: string | null }
     ask: false,
     lead: "Antenna on",
     parts: groups.map((g) => ({ rx: g.rx, words: g.a ? antennaName(g.a, kinds) : null })),
-    end: ".",
-    tail: [whose, tuned ?? ""].filter(Boolean).join(" "),
+    end: "",
+    tail: "",
     link: unset.length ? { text: `Which one is on ${and(L(unset))}?`, label: label(`Which one is on ${and(L(unset))}?`) } : { text: "Change", label: "Change the antennas in My setup" },
-    note,
+    note: [whose, tuned ?? "", note ?? ""].filter(Boolean).join(" ") || null,
   };
 }

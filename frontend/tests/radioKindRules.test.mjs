@@ -105,15 +105,15 @@ test("a setting that closes an act now is the server's sentence, said as plain t
 
 test("Look around's lead names each kind whose finds aren't kept by the server's name, and where that is set", () => {
   const lead = lookLead((k) => K.kind_names[k].name, rulesWith());
-  assert.match(lead, /, except a find on walkie-talkies, business radio and unlisted frequencies, which stays only until Wavescribe stops \(what's kept of each kind is set in Settings, Storage and privacy\)\./);
+  assert.match(lead, /; those on walkie-talkies, business radio and unlisted frequencies last until Wavescribe stops\.$/);
   assert.doesNotMatch(lead, /digital/, "a digital find's frequency and time are kept by default");
-  assert.doesNotMatch(lookLead((k) => k, null), /except/);
+  assert.equal(lookLead((k) => k, null), "Your free receivers sweep the bands you tick. Finds show on the scale.");
 });
 
 test("the tick: the server's sentence and the kind's warning where the act is, never ticked for the person, taken back in Settings", () => {
   const need = readFileSync(join(SRC, "radio/need.tsx"), "utf8");
   assert.match(need, /\{says\}\{" "\}\s*<span className="rd-hint">\s*\{warning && <>\{warning\} <\/>\}/);
-  assert.match(need, /You can take it back in <a className="rd-link" href=\{TAKE_BACK_HASH\}>Settings, Storage and privacy<\/a>\./);
+  assert.match(need, />The law where you are<\/a> is yours to check; take it back in <a className="rd-link" href=\{TAKE_BACK_HASH\}>Settings<\/a>\./);
   assert.match(need, /export const TAKE_BACK_HASH = "#\/settings\/storage";/);
   for (const f of PAGE.filter((p) => p.endsWith(".tsx"))) {
     const s = readFileSync(f, "utf8"), name = f.slice(SRC.length);

@@ -22,17 +22,17 @@ test("a frequency a receiver covers: written by whichever covers it, B as the fa
     mhz: 156.8, mode: "nfm", name: "Example Harbour", privacy: "utility", band: "Boats and ports",
     device: "any", cover: "b", asks: "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.",
     kept: "Once added: text kept 30 days · sound kept 7 days",
-    note: "Written whenever a receiver covers it: now B's window does. No sound starts.",
+    note: "Written while B covers it.",
   });
 });
 
 test("none covering it: a free receiver goes there, else one that may move; none at all, nothing to keep", () => {
   assert.equal(keepMark(at({ cover: null, free: "c" })).device, "c");
-  assert.equal(keepMark(at({ cover: null, free: "c" })).note, "Receiver C goes there to write it. No sound starts.");
+  assert.equal(keepMark(at({ cover: null, free: "c" })).note, "C goes there to write it.");
   // while it plays here, Keep says what it changes: the writing, not the sound
   assert.equal(KEEP_PLAYING, "Adding it as a station writes it down from now on; the sound goes on.");
   assert.equal(keepMark(at({ playing: true })).note, KEEP_PLAYING);
-  assert.match(keepMark(at({ playing: false })).note, /No sound starts\.$/);
+  assert.match(keepMark(at({ playing: false })).note, /goes there to write it\.$|^Written while/);
   assert.equal(keepMark(at({ cover: null, movable: "a" })).device, "a");
   assert.equal(keepMark(at({ cover: null })), null);
   // offered all the same, so the page can say no receiver can take it now
@@ -56,14 +56,28 @@ test("walkie-talkies behind their own tick; never digital radio, never off every
   assert.equal(keepMark(at({ name: "" })).name, null);
 });
 
-test("once kept: where a receiver went, and what it left waiting, in the screen's own words", () => {
+test("once kept: Keep's one line, then where a receiver went and what it left waiting, in the screen's own words", () => {
   const kept = [{ id: "valley", name: "Valley FM", waiting_on: "a" }, { id: "talk", name: "Harbour Talk", waiting_on: null }];
-  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: "b" }, [], kept), "Your station Example Harbour: written whenever a receiver covers it.");
-  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: { id: "c", center_mhz: 156.8, moved: false } }, [], kept), "Your station Example Harbour: written whenever a receiver covers it.");
+  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: null }, [], kept), "Added. It's written whenever a receiver is there.");
+  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: "b" }, [], kept), "Added. It's written whenever a receiver is there.");
+  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: "any", written_by: "b" }, [], kept), "Added. Text starts now.");
+  assert.equal(keptSaying({ id: "x", name: "Example Harbour", receiver: { id: "c", center_mhz: 156.8, moved: false } }, [], kept), "Added. Text starts now.");
   assert.equal(
     keptSaying({ id: "x", name: "Example Harbour", receiver: { id: "c", center_mhz: 156.8, moved: true }, waiting: ["valley", "talk"] }, [{ id: "c", covering: { for: "a" } }], kept),
-    "Your station Example Harbour: receiver C went there to write it. Valley FM and Harbour Talk wait for A.",
+    "Added. Text starts now. Receiver C went there to write it. Valley FM and Harbour Talk wait for A.",
   );
+});
+
+test("the bar's Add sends the receiver lent where it plays (to Hear it, or to be looked at there), never \"any\"", () => {
+  const np = src("components/NowPlaying.tsx");
+  assert.match(np, /const lent = await lentHere\(e\);/);
+  assert.match(np, /cover: e\.receiver, lent, free: null, movable: null,/);
+  // Hear it's own loan, else the radio view's word on that receiver now
+  assert.match(np, /if \(e\.loan\?\.receiver === rx\) return rx;/);
+  assert.match(np, /return v\.receivers\?\.some\(\(r\) => r\.id === rx && r\.loan\) \? rx : null;/);
+  const lent = keepMark(at({ cover: "b", lent: "b" }));
+  assert.deepEqual([lent.device, lent.cover], ["b", "b"]);
+  assert.equal(keepMark(at({ cover: "b" })).device, "any");
 });
 
 test("every Keep on Radio is the one Keep; none keeps by itself any more", () => {

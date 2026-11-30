@@ -260,11 +260,13 @@ def test_tune_on_any_receiver_moves_none(tmp_path: Path) -> None:
         assert view(r, kept["id"])["receiver"] == "any"
         status, far = r.call("POST", "/api/manage/radio/tune",
                              {"device": "any", "mhz": 98.3, "name": "River too"})  # fmt: skip
-        # As any station added: refused where no receiver hears it, saying where one would.
-        assert status == 400 and far["code"] == "out_of_reach"
-        assert "Centre one on 98" in far["error"]
+        # Where no receiver hears it: saved all the same, kept, and it waits; nothing moves.
+        assert status == 200, far
+        assert far["receiver"] is None and far["start_error"] is None
+        assert far["waiting_why"] == ("Waits for a receiver at 98.3 MHz: none is tuned there "
+                                      "now. Move Receiver A there.")  # fmt: skip
         assert r.app.config.devices[0].center_hz == 92_000_000
-        assert not any(s.name == "River too" for s in r.app.config.stations)
+        assert far["id"] in r.app.keeper.on
     finally:
         r.close()
 

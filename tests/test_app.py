@@ -20,6 +20,8 @@ from tests.test_rules import pack
 from tests.test_segmenter import EnergyVad, silence, tone
 from wavescribe.app import App, ChangeError
 from wavescribe.config import parse_stations
+from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.service import RadioService
 from wavescribe.registry import ModelRegistry
 from wavescribe.settings import Settings, effective_config
 from wavescribe.store import Store
@@ -87,7 +89,7 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
     settings = Settings(root / "ui.toml")
     settings.update(lambda d: d.update(page or {}))
     settings.update(lambda d: d.setdefault("node", {}).update(name=name))
-    return App(
+    app = App(
         parse_stations(BASE if stations is None else stations, root / "stations.toml"), settings,
         (models or registry)(root),
         store=Store(root / "w.db"), alerts_path=root / "alerts.toml",
@@ -100,6 +102,9 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
         },
         outputs_transport=transport,
     )  # fmt: skip
+    # Its radio's heard catalogue in the test's folder, never the checkout's data/radio.
+    app._radio = RadioService(app, Catalog(root / "radio"))
+    return app
 
 
 class Running:

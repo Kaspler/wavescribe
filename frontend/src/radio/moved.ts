@@ -30,6 +30,9 @@ export interface MoveResult {
   /** The stations this move left waiting for their own receiver (it was covering for one still
    * out, and no other receiver is free to), by id, in the settings' order. */
   waiting: string[];
+  /** The move was a look, lent there until sent back (loan.ts): its lane says so and what it
+   * paused, so no line beside the receivers does. */
+  look: boolean;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -70,6 +73,7 @@ export function moveResultOf(v: unknown, id: string, to: number | null = null): 
     undo: undo == null ? null : { center_mhz: undo },
     paused: o.paused === true,
     waiting: idsOf(o.waiting),
+    look: obj(rx.loan).for === "look" || obj(o.loan).for === "look",
   };
 }
 

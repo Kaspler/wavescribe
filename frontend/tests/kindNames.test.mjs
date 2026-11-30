@@ -69,7 +69,7 @@ test("the Radio tab titles a kind by the server's label and names it in a senten
   // the leads name each kind the table leaves out by the server's name, never the page's own
   assert.match(r("LookAround.tsx"), /\{lookLead\(\(k\) => kindName\(S\.kindNames, k\), S\.kindRules\)\}/);
   assert.match(r("CaughtList.tsx"), /\{caughtLead\(\(c\) => kindName\(S\.kindNames, c\), S\.kindRules\)/);
-  assert.match(r("look.ts"), /, except a find on \$\{list\}, which stays only until Wavescribe stops/);
+  assert.match(r("look.ts"), /; those on \$\{list\} last until Wavescribe stops/);
   // what may be done with a kind is the server's table (offers.ts), never a set of kinds here
   assert.doesNotMatch(r("words.ts"), /KEEPABLE|new Set\(\[/);
   assert.doesNotMatch(r("words.ts"), /CLASS_WORDS/);

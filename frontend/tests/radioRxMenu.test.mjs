@@ -55,7 +55,11 @@ test("one that writes stations keeps writing them; looking around alone says why
 
 test("what can't be done says why, and the item stays", () => {
   const off = rxMenuItems("a", job(), ctx({ band: null }));
-  assert.match(by(off, "watch").need.say, /No band to watch fits A's window/);
+  assert.equal(by(off, "watch").need.say, "Nothing to watch where A is now: its window is outside every band on the scale. Move A to a band where people talk now and then; its card on the scale offers Watch this band.");
+  // on a band where nobody talks now and then (broadcast FM): said, and never a band it isn't on
+  const fm = by(rxMenuItems("a", job(), ctx({ band: null, here: "FM broadcast" })), "watch");
+  assert.equal(fm.need.say, "Nothing to watch where A is now: no band in its window (FM broadcast) has people talking now and then. Move A to a band where people talk now and then; its card on the scale offers Watch this band.");
+  assert.equal(fm.line, "Opens a band; press Watch this band there to start it.");
   assert.match(by(rxMenuItems("a", job(), ctx({ otherScan: "c" })), "look").need.say, /Receiver C is scanning/);
   assert.match(by(rxMenuItems("a", job(), ctx({ paused: true })), "look").need.say, /paused/);
   assert.match(by(rxMenuItems("a", job(), ctx({ look: { chosen: [] } })), "look").need.say, /Nothing is chosen/);
@@ -180,7 +184,7 @@ test("Add a receiver, after the last chip: what the Mac sees beyond the receiver
   const data = readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8");
   assert.match(data, /dongles \? "\/radio\?dongles=1" : "\/radio"/);
   const screen = readFileSync(new URL("../src/radio/Screen.tsx", import.meta.url), "utf8");
-  const bar = screen.slice(screen.indexOf('<div className="rd-rxbar" role="group" aria-label="Receivers">\n        {v.receivers.map'));
+  const bar = screen.slice(screen.indexOf('<div className="rd-rxbar" role="group" aria-label="Receivers">\n        {here.map'));
   assert.ok(bar.indexOf("<AddReceiver ") > bar.indexOf("</Fragment>"), "after the last chip");
   assert.ok(bar.indexOf("<AddReceiver ") < bar.indexOf("<SetupLink "), "before My setup");
 });

@@ -297,7 +297,7 @@ def test_opens_a_version_8_database_and_adds_whether_an_alert_was_checked(tmp_pa
     assert store.alert(plain.id)["checked"] is None
     store.close()
     db = sqlite3.connect(tmp_path / "w.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 17
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
     assert db.execute("SELECT checked FROM alerts ORDER BY id").fetchall() == [
         (None,), (1,), (None,),
     ]  # fmt: skip
@@ -432,7 +432,7 @@ def test_an_older_database_gains_where_an_alert_matched(tmp_path: Path, version:
     store = Store(tmp_path / "w.db")
     tables = {r[0] for r in store._db.execute("SELECT name FROM sqlite_master")}
     assert "radio_events" in tables
-    assert store._db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 17
+    assert store._db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
     [before] = store.alerts()
     assert (before["spans"], before["exact_words"]) == ([], None)  # nothing is claimed
     alert = Alert("leave", "high", ["a"], "nl-NL", "verlaat het gebied", [], 2000.0, 2000.0,
@@ -462,11 +462,13 @@ def test_an_alert_on_an_utterance_pruned_already_is_still_recorded(tmp_path: Pat
 
 
 def test_a_store_a_newer_wavescribe_wrote_is_left_as_it_is_and_says_which_to_use(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from wavescribe import __version__
-    from wavescribe.cli import main
+    from wavescribe.cli import NEWER_DATA, main
     from wavescribe.store import NewerData
+
+    monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
 
     home = tmp_path / "h"
     path = home / "data" / "wavescribe.db"
@@ -480,16 +482,46 @@ def test_a_store_a_newer_wavescribe_wrote_is_left_as_it_is_and_says_which_to_use
     db.execute("UPDATE meta SET value = '9.9.9' WHERE key = 'written_by'")
     db.commit()
     db.close()
-    with pytest.raises(NewerData, match=r"Use Wavescribe 9\.9\.9 or newer, or choose another"):
+    with pytest.raises(NewerData, match=r"Use Wavescribe 9\.9\.9 or newer, or start with another"):
         Store(path)
-    assert main(["search", "x", "--home", str(home)]) == 1
+    assert main(["search", "x", "--home", str(home)]) == NEWER_DATA == 5  # not started again
     err = capsys.readouterr().err
-    assert err.startswith("wavescribe: data/wavescribe.db was written by a newer Wavescribe")
-    assert "Use Wavescribe 9.9.9 or newer" in err and "(--home)" in err and "Traceback" not in err
+    assert err == (
+        "wavescribe: The data in data/wavescribe.db was written by a newer Wavescribe, 9.9.9, "
+        f"and this one ({__version__}) can't read it. Nothing in it was changed. Use Wavescribe "
+        "9.9.9 or newer, or start with another home (--home).\n"
+    )
+    # The Mac app has one data folder: the way on is the version that wrote it.
+    monkeypatch.setenv("WAVESCRIBE_APP", "1")
+    with pytest.raises(NewerData) as said:
+        Store(path)
+    assert str(said.value) == (
+        "Wavescribe's data was written by a newer Wavescribe, 9.9.9, and this one "
+        f"({__version__}) can't read it. Nothing in it was changed. Install Wavescribe 9.9.9 or "
+        "newer to carry on with it."
+    )
+    # The copy that version kept as it brought it up to date from this one's schema: named.
+    (home / "data" / f"wavescribe.schema-{SCHEMA_VERSION}.db").write_bytes(b"")
+    with pytest.raises(NewerData, match=r"carry on with it\. A copy as it was before that version "
+                       rf"brought it up to date is in the data folder, as data/wavescribe\.schema-"
+                       rf"{SCHEMA_VERSION}\.db\.$"):  # fmt: skip
+        Store(path)
+    monkeypatch.delenv("WAVESCRIBE_APP")
+    beside = rf"is beside it, as wavescribe\.schema-{SCHEMA_VERSION}\.db"
+    with pytest.raises(NewerData, match=beside):
+        Store(path)
+    (home / "data" / f"wavescribe.schema-{SCHEMA_VERSION}.db").unlink()
     db = sqlite3.connect(path)  # left as it was
     assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION + 1,)
+    # A build that carried this one's number (a test build before they had their own): not
+    # "use the version you have".
+    db.execute("UPDATE meta SET value = ? WHERE key = 'written_by'", (__version__,))
+    db.commit()
+    with pytest.raises(NewerData, match="Use the newer Wavescribe that wrote it, or start") as said:
+        Store(path)
+    assert f"Use Wavescribe {__version__}" not in str(said.value)
     db.execute("DROP TABLE meta")  # one from before the version was noted
     db.commit()
     db.close()
-    with pytest.raises(NewerData, match="Use the newer Wavescribe that wrote it, or choose"):
+    with pytest.raises(NewerData, match="Use the newer Wavescribe that wrote it, or start"):
         Store(path)

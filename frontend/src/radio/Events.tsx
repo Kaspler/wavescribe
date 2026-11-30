@@ -308,7 +308,7 @@ function RxLine({ id, spans, xOf, colour, narrow = false }: { id: string; spans:
   );
 }
 
-/** What the marks mean: what the map can hold today, and the rest where it holds any; and once,
+/** What the marks mean: those the map holds now; and once,
  * where it holds them, which marks last only until Wavescribe stops. */
 const KEY: [EvKind, string][] = [
   ["caught", "Words caught"], ["alert", "Alert, from one of your stations"], ["said", "Something said"],
@@ -318,9 +318,12 @@ const KEY: [EvKind, string][] = [
 const keyWords = (k: EvKind, l: string) => (k === "said" ? `${l}, not what` : l);
 function Key({ ev }: { ev: EventsData }) {
   const has = new Set(ev.evs.map((e) => e.kind));
+  // a key to nothing is no help: it shows once there is something to read it by
+  if (!ev.evs.length && !ev.receivers.length) return null;
   return (
     <p className="rd-tm-key">
-      {KEY.filter(([k]) => k === "caught" || k === "alert" || has.has(k)).map(([k, l]) => <span key={k}><i className={`rd-evk k-${k}`} aria-hidden="true" />{keyWords(k, l)}</span>)}
+      {/* only the marks the map holds now */}
+      {KEY.filter(([k]) => has.has(k)).map(([k, l]) => <span key={k}><i className={`rd-evk k-${k}`} aria-hidden="true" />{keyWords(k, l)}</span>)}
       {ev.receivers.length > 0 && <span><i className="rd-evk k-rx" aria-hidden="true" />Receiver in trouble</span>}
       {ev.memory && <span className="rd-tm-mem">{ev.memory}</span>}
     </p>

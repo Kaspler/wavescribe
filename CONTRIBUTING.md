@@ -30,7 +30,8 @@ A stand-in `rtl_sdr` (`tests/fake_rtl_sdr.py`) plays a made-up sky
 (`tests/fake_world.py`: transmitters at fixed frequencies, and a dongle's edges, centre spike and
 clock error if asked), and `uv run python tests/page_fixture.py --port 8771` serves the page with
 three made-up receivers, from a scratch directory (`--alerts` adds the example alert rules; what
-an alert would show, say or play goes into the directory's `actions.log` instead).
+an alert would show, say or play goes into the directory's `actions.log` instead; `--one` serves
+one receiver and one antenna instead, saved on two metres with a station there).
 `tests/story_fixture.py --story <file> --scene <name>` serves the same stand-ins, scene by
 scene, to look at the page on a made-up, repeatable story: the story's clock, its lines fed as if
 heard, the local model's answers scripted, and no model loaded (its docstring has the story's

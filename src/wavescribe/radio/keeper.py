@@ -26,6 +26,11 @@ nothing starts at all.
 A look around (radio/look.py) holds the receivers it sweeps with, as a scan does, and gives
 one up when a kept station needs it (``_ask_look``): a kept station always comes first.
 
+Where a dongle is now is the truth. A receiver lent to Hear it or to be looked at elsewhere
+(radio/ear.py) writes the kept stations its window holds where the loan has it (``lent``): they
+are placed as heard from there, and the rest wait, its saved place untouched. Nothing sends it
+anywhere while it is lent; once the loan ends it writes from its saved place again.
+
 A receiver that can't run (unplugged, held by another program, ending without samples:
 ``RtlSdrDevice.trouble``) writes nothing: its stations go to one that hears them, or a free
 receiver is sent where it hears them (as a move), or they wait with the reason. One another
@@ -223,19 +228,39 @@ class Keeper:
 
     def receivers(self, config: StationsConfig) -> list[Receiver]:
         """Each receiver where it is, whether it can run, and where its tuner can be set (its
-        own tuner's ranges once the dongle has said which it has)."""
+        own tuner's ranges once the dongle has said which it has). One lent to Hear it or to be
+        looked at elsewhere is where the loan has it (``lent``): it writes what its window holds
+        there, and nothing sends it anywhere."""
         from wavescribe.sources import sdr
 
         out = []
+        lent = self.lent(config)
         for d in config.devices:
             trouble = self.trouble(d.serial)
             busy = ANOTHER_PROGRAM if trouble == "busy" else None
             tuner = sdr.tuner_for(d.serial)
             tunes = tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
-            out.append(Receiver(d.id, d.center_hz, d.sample_rate,
+            out.append(Receiver(d.id, lent.get(d.id, d.center_hz), d.sample_rate,
                                 connected=trouble not in ("unplugged", "failed"),
                                 held_by=self.held_by(d.id) or busy,
-                                since=self.since.get(d.id, 0.0), tunes=tunes))  # fmt: skip
+                                since=self.since.get(d.id, 0.0), tunes=tunes,
+                                lent=d.id in lent))  # fmt: skip
+        return out
+
+    def lent(self, config: StationsConfig | None = None) -> dict[str, int]:
+        """The receivers lent now to Hear it or to be looked at elsewhere (radio/ear.py), and
+        where each loan has its dongle (receiver id -> Hz): not while something else has it
+        first (a claim, set aside). Where the dongle is now is where its stations are heard
+        from: the kept ones its window holds there are written (``effective_config``'s
+        ``lent``), the rest wait; its saved place stays as it was."""
+        ear, config = getattr(self.app, "_ear", None), config or getattr(self.app, "config", None)
+        if ear is None or config is None:  # nothing lent before the app has both
+            return {}
+        out = {}
+        for d in config.devices:
+            at = ear.lent_at(d.id)
+            if at is not None and self.held_by(d.id) == ear.lent_to(d.id):
+                out[d.id] = at
         return out
 
     @staticmethod
@@ -248,9 +273,10 @@ class Keeper:
 
     def held_by(self, device_id: str) -> str | None:
         """What has a receiver to itself, so that nothing here starts or stops on it: a scan,
-        or the hand tuner (``/api/manage/live``) where it took the dongle
-        out of the window the stations use; or one of them about to (``claim``); or the person,
-        who set it aside for another program (SET_ASIDE)."""
+        or the hand tuner (``/api/manage/live``) where it took the dongle out of the window the
+        stations use, or Hear it or a look there where they borrowed it (``Ear.lent_to``: such
+        a receiver still writes what its window holds there, ``lent``); or one of them about
+        to (``claim``); or the person, who set it aside for another program (SET_ASIDE)."""
         if device_id in self.aside:
             return SET_ASIDE
         with self._claims_lock:
@@ -264,6 +290,9 @@ class Keeper:
             return by
         if live is not None and live.holds(device_id):
             return "the hand tuner"
+        ear = getattr(self.app, "_ear", None)
+        if ear is not None and (lent := ear.lent_to(device_id)):  # to Hear it or to be looked
+            return lent  # at elsewhere (radio/ear.py)
         return None
 
     @property
@@ -517,11 +546,21 @@ class Keeper:
             stations = {s.id: s for s in self.app.config.stations}
             self.bound = {**{sid: s.sdr.device.id for sid, s in stations.items() if s.sdr},
                           **want}  # fmt: skip
-            if any(stations[sid].sdr.device.id != rid for sid, rid in want.items()):
+            if (any(stations[sid].sdr.device.id != rid for sid, rid in want.items())
+                    or self._misplaced()):  # fmt: skip
                 self.app._rebind()
             self.waiting = {sid: x.reason for sid, x in a.items() if isinstance(x, Waiting)}
             self._unknown = self._undecided()
             return a
+
+    def _misplaced(self) -> bool:
+        """Whether a radio station is placed on its receiver other than where the dongle is now
+        (a loan began or ended since): then the stations are placed afresh (``bind``)."""
+        config = self.app.config
+        lent = self.lent(config)
+        where = {d.id: lent.get(d.id, d.center_hz) for d in config.devices}
+        return any(s.sdr.device.center_hz != where.get(s.sdr.device.id, s.sdr.device.center_hz)
+                   for s in config.stations if s.sdr is not None)  # fmt: skip
 
     def begin(self) -> dict[str, Assignment]:
         """The first ``bind``, at the start. A receiver still away covering from before a
@@ -583,7 +622,8 @@ class Keeper:
             if not isinstance(x, Waiting) or sid not in self.on:
                 continue
             if x.reason == NO_RECEIVER:
-                out[sid] = stations[sid].out_of_reach or "No receiver hears it where they are now."
+                out[sid] = stations[sid].out_of_reach or (
+                    "Waits for a receiver where it is heard: none is there now.")  # fmt: skip
                 continue
             if sid not in on:
                 continue
@@ -631,8 +671,11 @@ class Keeper:
             config = app.config
             by_id = {s.id: s for s in config.stations}
             self._wait_for(a)
-            # A receiver set aside isn't left to anyone: what runs there stops or moves.
-            held = {d.id for d in config.devices if self.held_by(d.id) not in (None, SET_ASIDE)}
+            # A receiver set aside isn't left to anyone: what runs there stops or moves. One lent
+            # writes what its window holds where the loan has it, and stops the rest.
+            lent = self.lent(config)
+            held = {d.id for d in config.devices if d.id not in lent
+                    and self.held_by(d.id) not in (None, SET_ASIDE)}  # fmt: skip
             stop, repoint, restart, start = [], [], [], []
             for sid, x in a.items():
                 s, run = by_id[sid], app.pipeline.tuning(sid)
@@ -677,12 +720,13 @@ class Keeper:
             return []
         config = app.config
         held = {d.id for d in config.devices if self.held_by(d.id)}
-        for d in config.devices:
+        for d in config.devices:  # a lent dongle stays where the loan has it
             dev = sdr.find_device(d.serial)
             if dev is None or dev.config == d or d.id in held:
                 continue
             if not sdr.forget_device(d.serial):  # still used: moved along with them
                 dev.move(d)
+        held -= set(self.lent(config))  # it writes what its window holds there
         now = {s.id: s for s in config.stations}
         started = []
         for sid in dict.fromkeys(s.id for s in wanted):

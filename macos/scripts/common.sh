@@ -44,3 +44,34 @@ no_local_paths() {
 
 # Size of a folder in MB.
 size_mb() { du -sm "$1" | cut -f1; }
+
+# The version in pyproject.toml.
+project_version() { sed -n 's/^version = "\(.*\)"$/\1/p' "${REPO_DIR}/pyproject.toml" | head -1; }
+
+# release_tag VERSION: the tag a version is released under: 0.1.0a2 is v0.1.0-alpha.2, 1.2.0rc1
+# is v1.2.0-rc.1.
+release_tag() {
+    local pre='s/a([0-9]+)$/-alpha.\1/; s/b([0-9]+)$/-beta.\1/; s/rc([0-9]+)$/-rc.\1/'
+    printf 'v%s\n' "$(sed -E "${pre}" <<< "$1")"
+}
+
+# The version this checkout builds. A release, built at its version's tag with nothing changed,
+# carries pyproject's version exactly. Any other build is a test build: pyproject's version with
+# the commit as its local part (PEP 440), 0.1.0a2+g1a2b3c4d, and .dirty after it when the
+# checkout has changes. A test build so never passes for the release: not in its About, its
+# /healthz, or the data it writes, which names the version that last opened it.
+build_version() {
+    local version tag head tagged changes
+    version="$(project_version)"
+    tag="$(release_tag "${version}")"
+    head="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+    tagged="$(git -C "${REPO_DIR}" rev-parse -q --verify "refs/tags/${tag}^{commit}" || true)"
+    changes="$(git -C "${REPO_DIR}" status --porcelain)"
+    if [[ "${tagged}" == "${head}" && -z "${changes}" ]]; then
+        printf '%s\n' "${version}"
+    elif [[ -z "${changes}" ]]; then
+        printf '%s+g%s\n' "${version}" "${head:0:8}"
+    else
+        printf '%s+g%s.dirty\n' "${version}" "${head:0:8}"
+    fi
+}

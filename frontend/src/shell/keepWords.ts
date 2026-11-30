@@ -68,7 +68,11 @@ export interface KeptStation {
   /** The language it was kept in: the one given, or the server's own when none was. */
   language?: string | null;
   reason?: string | null;
+  /** On the air: the receiver writing it now, where it went (`moved`), and null while it waits for
+   * one. A string is a station view's own field, the receiver it was given ("any" included). */
   receiver?: { id: string; center_mhz: number; moved: boolean } | string | null;
+  /** On the air: the receiver writing it now, as the station's view says it; null while it waits. */
+  written_by?: string | null;
   waiting?: unknown;
 }
 
@@ -110,14 +114,27 @@ export function whereWords(s: KeepSource, mhz = ""): string {
   return ["On the air", mhz && `${mhz} MHz`, s.mark.band].filter(Boolean).join(" · ");
 }
 
-/** What the toast says of a frequency on the air just added as a station: where its receiver
- * went, if one moved, and whether it is written down (`listen`: added for its sound only). */
+/** The receiver writing a station on the air just added, as the answer says it (`receiver`, else
+ * the view's `written_by`); null while it waits for one. */
+export const writtenNow = (st: Pick<KeptStation, "receiver" | "written_by">): string | null => {
+  const r = st.receiver;
+  return (r && typeof r === "object" ? r.id : null) ?? st.written_by ?? null;
+};
+
+/** What the toast says of a frequency on the air just added as a station, in one line: whether its
+ * text starts now (a receiver writes it) or it waits for a receiver to be there. Added for its
+ * sound only (`listen`): that, and where its receiver went if one moved. */
 export function keptOnAir(st: KeptStation, listen = false): string {
   const r = st.receiver;
   const went = r && typeof r === "object" && r.moved ? r.id.toUpperCase() : null;
   if (listen) return `Added ${st.name}, sound only${went ? `: receiver ${went} went there` : ""}. Nothing is written down.`;
-  return went ? `Added ${st.name}: receiver ${went} went there to write it.` : `Added ${st.name}: written whenever a receiver covers it.`;
+  return writtenNow(st) ? ADDED_NOW : ADDED_WAITS;
 }
+
+/** Added, and a receiver writes it from now on. */
+export const ADDED_NOW = "Added. Text starts now.";
+/** Added, and no receiver is where it is: it waits, and is written once one is there. */
+export const ADDED_WAITS = "Added. It's written whenever a receiver is there.";
 
 /** The answer to the server's question before a receiver moves: what the move stops, if anything. */
 export const moveWords = (stops: readonly string[]) =>

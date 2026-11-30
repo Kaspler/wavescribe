@@ -133,7 +133,7 @@ test("the page: the fold only while it plays here, its level followed only while
   assert.match(fold, /\{hasSquelch\(now\.mode\) && <p className="rd-tune-sq">\{sq\}<\/p>\}/);
   // Keep's line belongs to Keep: under what plays, above the fold
   for (const s of [panel, list]) {
-    const i = s.indexOf("<HearLines"), j = s.indexOf("offer && mark && <p className=\"rd-hint\">{mark.note}", i), k = s.indexOf("<TuneFold", i);
+    const i = s.indexOf("<HearLines"), j = s.indexOf("<p className=\"rd-hint\">{mark.note}", i), k = s.indexOf("<TuneFold", i);
     assert.ok(i > 0 && i < j && j < k, "Keep's line between what plays and the fold");
   }
   assert.match(panel, /playing: hv\?\.state === "playing"/);
@@ -145,10 +145,10 @@ test("the page: the fold only while it plays here, its level followed only while
   assert.match(screen, /mhz: sel && \(sel\.t === "freq" \|\| sel\.t === "mark"\) \? sel\.mhz : null/);
 });
 
-test("⌥← ⌥→ jump to the next signal by the same rules as ← →, said once in the Step hint", () => {
+test("⌥← ⌥→ jump to the next signal by the same rules as ← →; the keys are named in the shortcuts list, the step chosen in the bar", () => {
   const fold = src("HearDetails.tsx"), screen = src("Screen.tsx");
-  assert.match(fold, /Shift for ten\. ⌥← and ⌥→ jump to the next signal\./);
-  assert.equal((fold.match(/⌥← and ⌥→ jump to the next signal/g) || []).length, 1);
+  // the fold has no step of its own any more, nor its hint
+  assert.doesNotMatch(fold, /⌥← and ⌥→ jump to the next signal/);
   // the same way as a step: the selection, the heading's focus, the ear only where it played it, one request at a time
   assert.match(fold, /const hit = k\.altKey \? jump!\(mhz, dir\) : null;/);
   assert.match(fold, /const to = k\.altKey \? hit\?\.mhz \?\? null : arrowStep\(/);

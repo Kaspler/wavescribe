@@ -53,10 +53,12 @@ def test_the_marks_say_what_the_running_receivers_saw_and_who_covers_it(
         got = marks(r)
         valley = at(got, 92.4)
         assert {k: valley[k] for k in ("freq_hz", "kind", "privacy", "band", "state",
-                                       "held_by", "name", "steady", "rung", "new")} == {
+                                       "held_by", "name", "steady", "rung", "new",
+                                       "appeared")} == {
             "freq_hz": 92_400_000, "kind": "wide", "privacy": "broadcast", "band": "fm",
             "state": "here", "held_by": ["a"], "name": None, "steady": False, "rung": 1,
-            "new": False,  # on the air when its window landed
+            "new": True,  # never found here before
+            "appeared": False,  # on the air when its window landed
         }  # fmt: skip
         assert valley["first_seen"] <= valley["last_seen"] <= time.time()
         assert isinstance(valley["id"], int) and valley["width_hz"] > 100_000
@@ -64,7 +66,8 @@ def test_the_marks_say_what_the_running_receivers_saw_and_who_covers_it(
         assert look["receiver"] == "a" and look["settled"] and not look["deaf"]
         assert (look["lo_hz"], look["hi_hz"]) == (92_000_000 - 1_140_000, 92_000_000 + 1_140_000)
         assert got["steady_ignored"] == 0
-        nothing = {"marks": [], "steady_ignored": 0, "wide_ignored": 0, "looks": [], "let_go": 0}
+        nothing = {"marks": [], "steady_ignored": 0, "wide_ignored": 0, "looks": [], "let_go": 0,
+                   "ghost_looks": 3, "news": []}  # fmt: skip
         assert marks(r, "?lo=98&hi=99") == nothing
         # B runs too, elsewhere (looked at): it covers none of A's.
         assert r.app.views.look(r.app.config.devices[1])["viewing"]
@@ -217,8 +220,8 @@ def test_an_older_store_gains_the_marks_table(tmp_path: Path) -> None:
     db.commit()
     db.close()
     store = Store(path)
-    assert store.marks() == [] and SCHEMA_VERSION == 17
-    assert store._db.execute("PRAGMA user_version").fetchone()[0] == 17
+    assert store.marks() == [] and SCHEMA_VERSION == 18
+    assert store._db.execute("PRAGMA user_version").fetchone()[0] == 18
     store.close()
 
 

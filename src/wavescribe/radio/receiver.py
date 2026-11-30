@@ -333,11 +333,15 @@ class ReceiverSession:
         self._frames: deque[np.ndarray] = deque(maxlen=1)
         self._shaped_at: dict[int, float] = {}  # a narrow place (kHz) -> when last shaped
         # (receiver id, when, the window's lowest and highest Hz, a narrow place starting now
-        # or None): what to listen to for a moment, or None (radio/marking.py).
+        # or None): what to listen to for a moment, or None (radio/marking.py). The window is
+        # the dongle's whole band: how far inside its edges a place must sit for its mode to be
+        # heard (``dsp.margin_hz``: broadcast FM farther than a narrow channel) is the chooser's.
         self.choose_probe: Callable[[str, float, float, float, int | None],
                                     probe.Target | None] | None = None  # fmt: skip
         # (receiver id, its target, the probe or None where it was stopped, when)
         self.on_probe: Callable[[str, probe.Target, probe.Probe | None, float], None] | None = None
+        # (receiver id, its target, when): a probe its demodulator wouldn't take, a try of it
+        self.on_probe_refused: Callable[[str, probe.Target, float], None] | None = None
         # (receiver id): whether it is still free; a probe stops as soon as it isn't.
         self.keep_probing: Callable[[str], bool] | None = None
         self._probe: probe.Probe | None = None
@@ -488,7 +492,7 @@ class ReceiverSession:
             return self._probe_waits("deaf")  # as a look is: nothing it sees can be trusted
         self._again = False  # asked once as the gap ends; then at looks and transmissions
         config = self.device.config
-        half = config.sample_rate / 2 - NARROW_MARGIN_HZ
+        half = config.sample_rate / 2  # the whole window: each mode's margin is the chooser's
         target = self.choose_probe(config.id, t_end, config.center_hz - half,
                                    config.center_hz + half, starting)  # fmt: skip
         if target is None:
@@ -497,10 +501,21 @@ class ReceiverSession:
         try:
             self._probe = probe.Probe(target, config.sample_rate,
                                       target.freq_hz - config.center_hz)  # fmt: skip
-        except ValueError:  # a sample rate the narrow demodulator can't take
-            self._probe = None
-            if self.on_probe is not None:
-                self.on_probe(config.id, target, None, t_end)
+        except ValueError:  # what its demodulator can't take here (a place, a sample rate)
+            self._refused(target, t_end)
+
+    def _refused(self, target: probe.Target, t_end: float) -> None:
+        """A probe its demodulator wouldn't take: counted as a try of that place
+        (``on_probe_refused``), and none starts for ``probe.GAP_S``, as after a probe that
+        ended. Never asked again at every look."""
+        self._probe = None
+        self._probe_after = t_end + probe.GAP_S
+        self._again = True
+        rid = self.device.config.id
+        if self.on_probe_refused is not None:
+            self.on_probe_refused(rid, target, t_end)
+        elif self.on_probe is not None:
+            self.on_probe(rid, target, None, t_end)
 
     def _probe_waits(self, why: str) -> None:
         """No probe started when one could have: why, in the log when it changes."""

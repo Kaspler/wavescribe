@@ -30,15 +30,13 @@ test("which note a Radio address is about: The radio around you, Caught's or Eve
   assert.equal(noteOf("#/radio/setup"), null, "My setup shows its own");
 });
 
-test("beside the scale: the panel's top holds the address's note, The radio around you giving way once something is selected", () => {
+test("beside the scale: the panel's top holds the address's note; The radio around you and Tuning by hand only when asked for", () => {
   const panel = src("radio/Panel.tsx");
   assert.match(panel, /<div className="rd-pane" id="rd-pane"[^>]*>\n\s+<RadioNote about=\{p\.about \?\? null\} busy=\{!!p\.sel\} \/>/, "the top of the panel, before what is selected");
   assert.match(src("radio/Screen.tsx"), /<Panel tabs=\{tabs\} caught=\{caught\} about=\{noteOf\(hash\)\}/);
   const fn = src("radio/FirstNotes.tsx");
-  assert.match(fn, /if \(about === "radio" && !busy\) free\.current = true;/);
-  assert.match(fn, /\{\(free\.current \|\| NOTE\.open === "radio"\) && <FirstVisit screen="radio" away=\{busy && free\.current\} \/>\}/,
-    "gives way on a selection (as Not now), never put off unseen by one made before it stood");
-  assert.match(fn, /\{tuning && <FirstVisit screen="tuning" \/>\}/);
+  assert.match(fn, /\{NOTE\.open === "radio" && <FirstVisit screen="radio" \/>\}/, "never by itself: the panel stays labels and states");
+  assert.match(fn, /\{tuning && NOTE\.open === "tuning" && <FirstVisit screen="tuning" \/>\}/);
   assert.match(fn, /if \(about !== "radio"\) return about \? <FirstVisit key=\{about\} screen=\{about\} \/> : null;/);
 });
 

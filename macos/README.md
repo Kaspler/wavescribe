@@ -223,9 +223,10 @@ then the app. Needs Xcode.
   - `scripts/check-icons.py` fails the build if the app icon lacks a size or isn't the mark, or if
     a menu-bar image isn't a black-only template of 24×18 points.
 - **The server is kept running.** Exit codes 0, 130 and 143 are a clean stop; 2 (the settings)
-  and 4 (a fixed port taken) are shown and not restarted; 3 means another Wavescribe serves the
-  same home, which the app then uses. Anything else is restarted after 2 s, then 4, 8 and up to
-  60 s. Quit sends SIGTERM and SIGKILL after 15 s; SIGTERM to the app quits it the same way. If the
+  and 4 (a fixed port taken) are shown and not restarted, and so is 5 (the data was written by a
+  newer Wavescribe, which this one can't read), with the server's own sentence alone, which
+  names that version; 3 means another Wavescribe serves the same home, which the app then uses.
+  Anything else is restarted after 2 s, then 4, 8 and up to 60 s. Quit sends SIGTERM and SIGKILL after 15 s; SIGTERM to the app quits it the same way. If the
   app is killed, the server stops by itself (`--parent-pid`).
 - **A Wavescribe already serving the same home** (started in a terminal) is used instead of
   starting another, and the app starts its own once that one is gone.
@@ -278,9 +279,15 @@ then the app. Needs Xcode.
   each one fails and the server shows it.
 - **Signature:** ad hoc. There is no Developer ID signature and the app is not notarised, so
   macOS asks before the first open (below). The hardened runtime is off.
-- **Version:** pyproject's, the same as the bundled Wavescribe reports in `/api/hello`; the build
-  fails if they differ. The build number (`CFBundleVersion`) is the number of commits up to the
-  one built, so it grows with every commit; a shallow clone is refused.
+- **Version:** a release, built from a checkout at its version's tag with nothing changed,
+  carries pyproject's version (`0.1.0a2`). Any other build is a test build and carries its own,
+  pyproject's with the commit (`0.1.0a2+g1a2b3c4d`, and `.dirty` after it when the checkout
+  has changes), so it never passes for the release: in About, in `/api/hello` and `/healthz`,
+  and in the data it writes, which names the version that last opened it. `build-python.sh`
+  writes it into the bundled package (`wavescribe/_test_build.py`), and `build-app.sh` fails if
+  the bundled Wavescribe reports another version than the checkout builds. The build number
+  (`CFBundleVersion`) is the number of commits up to the one built, so it grows with every
+  commit; a shallow clone is refused.
 - **Size:** about 585 MB.
 
 ## Removing the app
@@ -360,7 +367,8 @@ above). `codesign --verify --strict --deep /Applications/Wavescribe.app` checks 
 `build-release.sh` refuses a checkout with changes, and a tag that isn't the version's
 (`v0.1.0-alpha.2` for `0.1.0a2`, `v1.2.0` for `1.2.0`). It runs the five builds (`--words FILE`
 goes to the image check), gathers in `build/release` what the release carries, and ends with the
-image's SHA-256 and the next steps:
+image's SHA-256 and the next steps. Off the tag, the files are for testing, and `<version>` is
+the test build's own (**Version** under [The app](#the-app)):
 
 - `Wavescribe-<version>.dmg`;
 - the exact source archives of the LGPL and GPL parts: FFmpeg's, libopus's, librtlsdr's and

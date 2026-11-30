@@ -90,7 +90,8 @@ test("a step refused: why, while what played goes on", () => {
   assert.equal(ack.kind, "ear");
   assert.equal(r("no_receiver").warn, "No receiver covers 120.5 MHz now: what played goes on.");
   assert.equal(r("paused").warn, "Listening is paused: nothing plays until you resume.");
-  assert.equal(r("out_of_reach").warn, "No receiver covers 120.5 MHz just now, so it wasn't added.");
+  // adding never answers out_of_reach any more: a code the bar doesn't word is the server's sentence
+  assert.equal(r("out_of_reach", "Something else").warn, "Something else.");
   assert.equal(r("bad_mode", "The mode is one of wfm, nfm, am").warn, "The mode is one of wfm, nfm, am.");
   assert.equal(barRefusalWords({ mhz: 1, code: null, message: "" }, "1"), "That didn't work.");
 });

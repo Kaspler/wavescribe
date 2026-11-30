@@ -224,10 +224,13 @@ class Catalog:
         name: str | None = None,
         note: str | None = None,
         tags: list[str] | None = None,
+        saved: bool | None = None,
         now: float | None = None,
     ) -> dict[str, Any]:
         """Note something about a frequency (a watch's catches show it). None leaves a field
-        as it is; "" or [] clears it. The name is the heard catalogue's name for it too."""
+        as it is; "" or [] clears it. The name is the heard catalogue's name for it too.
+        ``saved``: the place is saved by hand to look at later (radio/found.py), when (False:
+        not any more)."""
         from wavescribe.dsp import check_tunable
 
         check_tunable(freq_hz)  # a note is about something a receiver can hear
@@ -249,6 +252,10 @@ class Catalog:
                 if value is not None:
                     _set(n, key, value)
             n["t"] = now or time.time()
+            if saved:
+                n.setdefault("saved", n["t"])
+            elif saved is not None:
+                n.pop("saved", None)
             heard = data["entries"].get(str(freq_hz)) or self._unkept.get(str(freq_hz))
             if heard is not None and name is not None:
                 _set(heard, "user_name", name)

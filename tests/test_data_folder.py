@@ -33,6 +33,7 @@ from wavescribe.store import (
     GONE_SAID,
     SCHEMA_VERSION,
     AudioArchive,
+    NotCopied,
     Store,
     StoreDamaged,
     UpgradeFailed,
@@ -213,6 +214,120 @@ def test_a_store_an_interrupted_upgrade_left_behind_comes_up_to_date(
     Store(path).close()  # before: "duplicate column name", at every start
     db = sqlite3.connect(path)
     assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+
+
+def older(path: Path) -> None:
+    """A store as the version before this one's schema left it (``marks.sound`` came last)."""
+    Store(path).close()
+    old = sqlite3.connect(path)
+    old.execute("ALTER TABLE marks DROP COLUMN sound")
+    old.execute(f"PRAGMA user_version = {SCHEMA_VERSION - 1}")
+    old.commit()
+    old.close()
+
+
+def copies(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir() if ".schema-" in p.name)
+
+
+def test_an_older_store_is_copied_as_it_was_before_it_is_brought_up_to_date(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = tmp_path / "data" / "wavescribe.db"
+    older(path)
+    # Rows only in the WAL as it opens: another connection wrote them and nothing checkpointed.
+    writer = sqlite3.connect(path, isolation_level=None)
+    writer.execute("PRAGMA journal_mode = WAL")
+    writer.execute("PRAGMA wal_autocheckpoint = 0")
+    for n in range(50):
+        writer.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (f"row{n}", str(n)))
+    alone = tmp_path / "alone.db"  # the main file without its WAL: those rows aren't in it yet
+    alone.write_bytes(path.read_bytes())
+    assert sqlite3.connect(alone).execute("SELECT count(*) FROM meta WHERE key LIKE 'row%'"
+                                          ).fetchone() == (0,)  # fmt: skip
+    with caplog.at_level(logging.INFO, logger="wavescribe.store"):
+        Store(path).close()
+    writer.close()
+    previous = SCHEMA_VERSION - 1
+    copy = path.with_name(f"wavescribe.schema-{previous}.db")
+    assert copies(path.parent) == [copy.name]  # nothing passing left beside it
+    kept = sqlite3.connect(copy)
+    assert kept.execute("PRAGMA user_version").fetchone() == (previous,)
+    assert "sound" not in columns(kept, "marks")  # as it was, for the version that used it
+    assert kept.execute("SELECT count(*) FROM meta WHERE key LIKE 'row%'").fetchone() == (50,)
+    assert kept.execute("PRAGMA journal_mode").fetchone() == ("delete",)  # a file on its own
+    kept.close()
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+    assert "sound" in columns(db, "marks")
+    said = [r for r in caplog.records if r.getMessage() == "store_copied"]
+    assert len(said) == 1 and said[0].fields["from_version"] == previous  # type: ignore[attr-defined]
+    assert said[0].fields["bytes"] == copy.stat().st_size  # type: ignore[attr-defined]
+
+
+def test_a_new_store_or_one_up_to_date_isnt_copied(tmp_path: Path) -> None:
+    path = tmp_path / "wavescribe.db"
+    Store(path).close()
+    Store(path).close()
+    assert copies(tmp_path) == []
+
+
+def test_a_later_copy_from_the_same_schema_takes_the_place_of_the_earlier(tmp_path: Path) -> None:
+    path = tmp_path / "wavescribe.db"
+    older(path)
+    Store(path).close()
+    db = sqlite3.connect(path)  # given back to the version before, which wrote more
+    db.execute("ALTER TABLE marks DROP COLUMN sound")
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION - 1}")
+    db.execute("INSERT INTO meta (key, value) VALUES ('later', 'yes')")
+    db.commit()
+    db.close()
+    Store(path).close()
+    assert copies(tmp_path) == [f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"]
+    kept = sqlite3.connect(tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db")
+    assert kept.execute("SELECT value FROM meta WHERE key = 'later'").fetchone() == ("yes",)
+
+
+def test_without_room_for_the_copy_the_store_stays_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "wavescribe.db"
+    older(path)
+    copy = tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
+    copy.write_bytes(b"an earlier copy")  # never replaced by one that failed
+    real = store_module.shutil.disk_usage
+    monkeypatch.setattr(store_module.shutil, "disk_usage",
+                        lambda p: real(p)._replace(free=1024))  # fmt: skip
+    with pytest.raises(NotCopied) as said:
+        Store(path)
+    assert str(said.value) == (
+        f"The data in {path} wasn't brought up to date for this version, as there isn't room on "
+        "its disk for the copy kept from before. Nothing in it was changed, so the version that "
+        "used it before still opens it. Make room on that disk, then start again."
+    )
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION - 1,)
+    assert "sound" not in columns(db, "marks")
+    db.close()
+    assert copy.read_bytes() == b"an earlier copy"
+    assert copies(tmp_path) == [copy.name]
+    monkeypatch.undo()  # room made: the next start copies it and brings it up to date
+    Store(path).close()
+    assert sqlite3.connect(copy).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION - 1,)
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+
+
+def test_a_copy_that_cant_be_put_in_place_leaves_the_store_as_it_was(tmp_path: Path) -> None:
+    path = tmp_path / "wavescribe.db"
+    older(path)
+    in_the_way = tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
+    (in_the_way / "something").mkdir(parents=True)  # a folder by that name, not a file
+    with pytest.raises(NotCopied, match=r"as the copy kept from before couldn't be made\. Nothing "
+                       r"in it was changed, so the version that used it before still opens it\. "
+                       r"Start again"):  # fmt: skip
+        Store(path)
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION - 1,)
+    assert copies(tmp_path) == [in_the_way.name]  # no passing file left
 
 
 def test_a_full_disk_at_start_doesnt_stop_the_store_opening() -> None:

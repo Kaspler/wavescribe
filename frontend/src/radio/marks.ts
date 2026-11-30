@@ -1,11 +1,12 @@
 // Marks: what the receivers' detector has seen on the air, as the Radio screen draws it on the
 // lanes and the ruler. A mark is a place, a width, a kind, some times and a kind of radio; never
 // sound, never words. The server says what state each is in (here, active, quiet, seen, ghost)
-// and whether it appeared while a receiver was looking (`new`); the screen decides only how that
+// and whether it is a place never found before (`new`); the screen decides only how that
 // looks and what it says, and for how long it is New. A kind that stays quiet until hearing it
 // is confirmed (the server's table, offers.ts) is only "seen": nothing on it is new or lit. Steady
 // carriers are never marks, only counted. Pure functions, so they can be tested without a page.
 import { foundWord, quiet, type Rules, UNLISTED } from "./offers";
+import { type MarkNews, newsListOf } from "./news";
 
 export type MarkKind = "wide" | "narrow" | "am";
 
@@ -72,10 +73,14 @@ export interface Mark {
   /** The receivers whose window covers it now; empty when none does. The kept station on it, if
    * any, is found in the kept list by its frequency. */
   held_by: string[];
-  /** It appeared while a receiver was looking: first seen after its window's first look. False
-   * for what was on the air already when a window first looked, for anything read back from the
-   * store, and where the server doesn't say. Only such a mark is ever New. */
+  /** A place never found before, as the server says (never for a kind that stays quiet until
+   * hearing it is confirmed). Only such a mark is ever New. False where the server doesn't say. */
   new: boolean;
+  /** It appeared while a receiver was looking: first seen after its window's first look (the
+   * older, stricter rule). False where the server doesn't say. */
+  appeared: boolean;
+  /** How many looks in a row haven't seen it; null where the server doesn't say. */
+  misses: number | null;
 }
 
 /** A receiver's latest look: where it looked, when, whether its window had come to rest, and
@@ -104,9 +109,16 @@ export interface Marks {
    * a server that doesn't say. */
   letGo: number;
   looks: Look[];
+  /** How many looks in a row a mark may go unseen before it is a ghost (the server's; 3 where it
+   * doesn't say). */
+  ghostLooks: number;
+  /** What each sweep or look found, oldest first (news.ts); empty where the server doesn't say. */
+  news: MarkNews[];
+  /** The server says its news at all (then each find is said from it). */
+  newsKnown: boolean;
 }
 
-export const NO_MARKS: Marks = { available: false, marks: [], steadyIgnored: 0, wideIgnored: 0, letGo: 0, looks: [] };
+export const NO_MARKS: Marks = { available: false, marks: [], steadyIgnored: 0, wideIgnored: 0, letGo: 0, looks: [], ghostLooks: 3, news: [], newsKnown: false };
 
 const KINDS = new Set<string>(["wide", "narrow", "am"]);
 const STATES = new Set<string>(["here", "active", "quiet", "seen", "ghost"]);
@@ -174,6 +186,8 @@ function markOf(v: unknown): Mark | null {
     name: text(o.name),
     held_by: Array.isArray(o.held_by) ? o.held_by.filter((r) => typeof r === "string" || typeof r === "number").map(String) : [],
     new: o.new === true,
+    appeared: o.appeared === true,
+    misses: num(o.misses),
   };
 }
 
@@ -188,7 +202,8 @@ export function parseMarks(body: unknown): Marks {
     if (o.receiver == null || lo == null || hi == null || t == null) continue;
     looks.push({ receiver: String(o.receiver), lo_hz: lo, hi_hz: hi, t, settled: o.settled !== false, deaf: o.deaf === true });
   }
-  return { available: true, marks, steadyIgnored: count(v.steady_ignored), wideIgnored: count(v.wide_ignored), letGo: count(v.let_go), looks };
+  const ghostLooks = count(v.ghost_looks) || 3;
+  return { available: true, marks, steadyIgnored: count(v.steady_ignored), wideIgnored: count(v.wide_ignored), letGo: count(v.let_go), looks, ghostLooks, news: newsListOf(v.news), newsKnown: Array.isArray(v.news) };
 }
 
 /** An answer of the marks endpoint: a 404 is a server without marks yet, drawn as none; any other
@@ -217,12 +232,13 @@ export async function fetchMarks(get: (path: string) => Promise<{ status: number
 
 /** What of an answer the screen shows. A mark on the air now is seen again at every look; its
  * time and its count of looks show nowhere until it leaves, so they don't count. Nor does when
- * each receiver looked, only whether it was at rest and could see. */
+ * each receiver looked, only whether it was at rest and could see. Each new entry of the news is
+ * said, so the latest one's time counts. */
 function shownOf(v: Marks): unknown {
   const now = (m: Mark) => m.state === "here" || m.state === "active";
   return [
-    v.available, v.steadyIgnored, v.wideIgnored, v.letGo,
-    v.marks.map((m) => [m.id, m.freq_hz, m.kind, m.privacy, m.band, m.state, m.steady, m.first_seen, now(m) ? 0 : m.last_seen, m.last_active, m.name, m.held_by, m.new, m.ignored, m.ladder]),
+    v.available, v.steadyIgnored, v.wideIgnored, v.letGo, v.ghostLooks, v.news.length ? v.news[v.news.length - 1].t : 0,
+    v.marks.map((m) => [m.id, m.freq_hz, m.kind, m.privacy, m.band, m.state, m.steady, m.first_seen, now(m) ? 0 : m.last_seen, m.last_active, m.name, m.held_by, m.new, m.misses, m.ignored, m.ladder]),
     [...v.looks].sort((a, b) => b.t - a.t).map((l) => [l.receiver, l.settled, l.deaf]),
   ];
 }
@@ -293,10 +309,10 @@ export function ghostFade(ageS: number): number {
 export function markLook(m: Mark, now: number, clock: (t: number) => string, opts: { covered?: boolean; memoryOnly?: boolean; quiet?: boolean } = {}): MarkLook {
   const only = !!opts.quiet, memoryOnly = !!opts.memoryOnly, covered = opts.covered ?? m.held_by.length > 0;
   const shape: Shape = m.state === "seen" && covered && m.kind === "wide" ? "missing" : m.state;
-  // New for a minute from when it was first seen, and only if it appeared while a receiver was
-  // looking (a window's first look finds what was on the air already: nothing in it is New); a page
-  // clock a little behind the server's (a first time just ahead of `now`) is still New
-  const isNew = !only && m.new && (shape === "here" || shape === "active" || shape === "quiet") && m.first_seen != null && now - m.first_seen < NEW_HOLD_S;
+  // New for a minute from when it was first seen, where the server calls it a place never found
+  // before (that alone decides); a page clock a little behind the server's (a first time just
+  // ahead of `now`) is still New
+  const isNew = !only && m.new && m.first_seen != null && now - m.first_seen < NEW_HOLD_S;
   const since = memoryOnly ? " (since Wavescribe started)" : "";
   const at = (t: number | null) => (t == null ? null : clock(t));
   const active = at(m.last_active), last = at(m.last_seen);
@@ -507,13 +523,6 @@ export function ignoredWords(steady: number, wide: number): { text: string; titl
   if (!parts.length) return { text: "", title: "" };
   why.push(steady + wide === 1 ? "It isn't marked." : "They aren't marked.");
   return { text: `Ignoring ${parts.join(" and ")}`, title: why.join(" ") };
-}
-
-/** The quiet line for the marks let go this run because only so many are kept (`letGo`); empty
- * when none were. The server doesn't say how many it keeps, so the line doesn't either. */
-export function letGoWords(letGo: number): string {
-  if (!(letGo > 0)) return "";
-  return `Let go of ${letGo === 1 ? "the mark" : `the ${letGo.toLocaleString("en-GB")} marks`} seen longest ago.`;
 }
 
 /** Whether a receiver's window is being looked at just now ("looking"), or can't be ("paused"):

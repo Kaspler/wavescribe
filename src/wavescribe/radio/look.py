@@ -198,15 +198,27 @@ UNCOUNTED = ("left_out", "handed_on")
 
 class Look:
     def __init__(self, service: RadioService, plan: LookPlan, region: str, *, rds: bool,
-                 estimate: tuple[float, str] | None, tunes: dict[str, Tunes]) -> None:  # fmt: skip
+                 estimate: tuple[float, str] | None, tunes: dict[str, Tunes],
+                 only: list[str] | None = None, walk: bool = False,
+                 places: list[tuple[int, int]] | None = None) -> None:  # fmt: skip
         self.svc = service
+        self.only = set(only) if only else None  # the receivers chosen for it, if any
+        # After the quick pass, its receivers' own sessions carried window by window over what
+        # it swept (radio/walk.py): ``walking`` holds them meanwhile.
+        self.walk_wanted = walk or places is not None
+        # Places to check again (``RadioService.check_places``): no sweep, a walk over the
+        # windows that hold them, each answered (``walk.places``).
+        self.places = places
+        self.walk: Any = None  # the ``walk.Walk`` once it begins
+        self.walkers: dict[str, Any] = {}
         self.app = service.app
         self.plan = plan
         self.region = region
         self.rds = rds
         # As said before it started: seconds, and "about" or "at_most" (``look_estimate``).
         self.estimate_s, self.estimate_kind = estimate or (None, None)
-        self.parts = [self._part(k, r) for k, r in enumerate(plan.runs)]
+        self.parts = [] if places is not None else [self._part(k, r)
+                                                    for k, r in enumerate(plan.runs)]  # fmt: skip
         for p in self.parts:  # no receiver here reaches it: said, never waited for
             if not any(fits(p, t) for t in tunes.values()):
                 p.state = "left_out"
@@ -226,6 +238,8 @@ class Look:
         self.fallback: str | None = None
         self.started, self.ended = time.time(), None
         self.looked, self.not_looked = list(plan.looked), list(plan.not_looked)
+        if places is not None:  # no groups looked in: places checked again
+            self.looked, self.not_looked = [], []
         self.progressed = time.monotonic()  # the last hop swept or stretch done
         self.stopped_waiting = False
         self.stopped_failed = False  # stopped because only receivers that failed reach the rest
@@ -248,12 +262,14 @@ class Look:
 
     def holds(self, device_id: str) -> bool:
         with self._lock:
-            return self.running and device_id in self.workers
+            return self.running and (device_id in self.workers or device_id in self.walkers)
 
     def looking(self, device_id: str) -> tuple[str | None, IqLines | None]:
         """What it does with receiver ``device_id`` now: "sweeping" or "naming" (else None),
         and while naming, the picture of the IQ the names are read from (``IqLines``)."""
         with self._lock:
+            if self.running and device_id in self.walkers:  # its own session draws
+                return "walking", None
             w = self.workers.get(device_id) if self.running else None
             p = w.part if w is not None and not w.cancel.is_set() else None
             if p is None or p.receiver != device_id or p.state not in ("sweeping", "naming"):
@@ -364,9 +380,15 @@ class Look:
             # The receivers whose sweep of FM broadcast heard nothing in this look.
             "heard_nothing": sorted({p.receiver for p in parts if p.empty and p.receiver}),
             "receivers": looking,
+            # The receivers the person chose for it ("look around with this one alone"), or
+            # null: any free one.
+            "chosen": sorted(self.only) if self.only else None,
             "found": found,
             "signals": [s.to_dict() for s in signals],
             "spectra": [p.spectrum for p in parts],
+            # The walk after the quick pass (radio/walk.py ``Walk.view``: windows_done,
+            # windows_total, expected_s, left_s, at), or null.
+            "walk": self.walk.view() if self.walk is not None else None,
             "gave_up": gave_up,
             # The receivers that couldn't look around, each with why (``FAILED``'s codes) in a
             # sentence that says what to do.
@@ -416,6 +438,8 @@ class Look:
             for w in workers:  # cancelled: each lets its dongle go before the look ends
                 w.cancel.set()
             self._join(list(self._threads))  # and what was found is kept, or not, by then
+            if self.walk_wanted and not self.cancelled.is_set():
+                self._walk()
             self._end()
         except Exception as e:
             log.exception("a look around failed")
@@ -543,8 +567,10 @@ class Look:
         couldn't sweep, nor one it gave up while the stations it went for still wait."""
         waiting = self.svc.waiting_stations()
         out = []
-        for d in self.svc.free_for_look():
+        for d in self.svc.free_for_look(prefer=self.only is None):
             if d.id in self.workers or d.id in self.failed:
+                continue
+            if self.only is not None and d.id not in self.only:
                 continue
             if set(self.given.get(d.id, ())) & waiting:
                 continue
@@ -680,6 +706,8 @@ class Look:
                 if done > p.done:
                     self.progressed = time.monotonic()
                 p.done = done
+                if prog.spectrum is not None:  # shown at once: FM's may be settled again
+                    p.spectrum = prog.spectrum  # (``_settle``); final once the run is done
                 if prog.phase == "rds":
                     p.state = "naming"
                     p.naming = (prog.done, prog.total)
@@ -825,6 +853,99 @@ class Look:
         found.sort(key=lambda s: s.freq_hz)
         top.state, top.signals, top.spectrum = "done", found, sw.downsampled()
         return (d, self.plan, top.k, top.run, sw, found, now)
+
+    # -- the walk ---------------------------------------------------------------------------
+
+    def _walk(self) -> None:
+        """Carry the free receivers' own sessions window by window over what was swept
+        (radio/walk.py), each held by the look meanwhile; let go after."""
+        from wavescribe.radio import walk as W
+
+        stretches = [(p.k, p.run.lo_hz, p.run.hi_hz,
+                      [s.freq_hz for s in p.signals if not s.spur])
+                     for p in self.parts if p.state == "done"]  # fmt: skip
+        free = [d for d in self.svc.free_for_look(prefer=self.only is None)
+                if (self.only is None or d.id in self.only)
+                and d.id not in self.failed]  # fmt: skip
+        if (not stretches and self.places is None) or not free:
+            return
+        span = W.span_hz(free[0].sample_rate)
+        ws = (W.at_places([f for f, _ in self.places], span) if self.places is not None
+              else W.plan(stretches, span))  # fmt: skip
+        walkers = [w for d in free if (w := self._walker(d)) is not None]
+        if not ws or not walkers:
+            for w in walkers:
+                self._let_walker_go(w)
+            return
+        walk = W.Walk(ws, walkers, self._walk_finds, self.cancelled, places=self.places)
+        with self._lock:
+            self.walk = walk
+        self.phase = "walking"
+        event(log, "walk_start", windows=walk.total, receivers=len(walkers),
+              expected_s=walk.expected_s)  # fmt: skip
+        try:
+            walk.run()
+        finally:
+            for w in walkers:
+                self._let_walker_go(w)
+        event(log, "walk_done", windows=sum(w.done for w in walkers), skipped=walk.skipped,
+              seconds=round(time.time() - walk.started, 1))  # fmt: skip
+
+    def _walker(self, d: Any) -> Any:
+        """Take free receiver ``d`` to walk with, its session drawing (a monitor holds it)."""
+        from wavescribe.radio import walk as W
+        from wavescribe.sources import sdr
+
+        with claiming(self.app, d.id, BY):
+            if d.id not in {x.id for x in self.svc.free_for_look(claimed=d.id, prefer=False)}:
+                return None
+            deadline = time.monotonic() + LET_GO_S
+            while not sdr.forget_device(d.serial):  # a view or a try still has it
+                if time.monotonic() > deadline:
+                    return None
+                time.sleep(0.1)
+            try:
+                dev = sdr.shared_device(d)
+            except ValueError:
+                return None
+            if not dev.available:
+                return None
+            mon = sdr.SpectrumMonitor(dev)
+            mon.station_id = f"walk:{d.id}"
+            dev.attach(mon)  # type: ignore[arg-type]
+            w = W.Walker(d, dev, mon, self.svc.tunes(d.id))
+            with self._lock:
+                self.walkers[d.id] = w
+        return w
+
+    def _let_walker_go(self, w: Any) -> None:
+        from wavescribe.sources import sdr
+
+        w.monitor.close()
+        deadline = time.monotonic() + LET_GO_S
+        while not sdr.forget_device(w.device.serial) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with self._lock:
+            self.walkers.pop(w.device.id, None)
+
+    def _walk_finds(self, w: Any) -> list[dict[str, Any]]:
+        """What the marks hold in walker ``w``'s window now: each find's frequency, how far its
+        ladder has got (``rung``) and what its sound rung waits on (``waits``)."""
+        from wavescribe.radio import walk as W
+
+        marking = getattr(self.app, "marks", None)
+        if marking is None or w.at is None:
+            return []
+        half = W.span_hz(w.dev.config.sample_rate) / 2
+        c = w.at.center_hz
+        out = []
+        for m in marking.view(c - half, c + half)["marks"]:
+            rungs = (m.get("ladder") or {}).get("rungs") or []
+            waits = rungs[2].get("waits") if len(rungs) > 2 else None
+            out.append({"mhz": m["freq_hz"] / 1e6, "rung": m["rung"],
+                        "waits": waits["reason"] if waits else None,
+                        "last_seen": m.get("last_seen")})  # fmt: skip
+        return out
 
     def _back(self, p: Part) -> None:
         with self._lock:

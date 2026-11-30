@@ -1,22 +1,22 @@
 // Details under Hear it while a frequency plays: how strongly it comes in (words and a small
 // meter, followed only while the fold is open), the kind of signal (the band's usual one first),
-// the squelch where the kind has one, the step ← → take, and last, under Advanced, the channel's
-// width by hand for narrow FM and AM. A change goes to the ear at once and the sound goes on
-// (EarApi.retune); a kept station plays as it is kept, so only its level and step show. Nothing
-// here starts sound.
+// the squelch where the kind has one, and last, under Advanced, the channel's width by hand for
+// narrow FM and AM. A change goes to the ear at once and the sound goes on (EarApi.retune); a kept
+// station plays as it is kept, so only its level shows. The step is the listening bar's (steps.ts),
+// the one place it is chosen. Nothing here starts sound.
 import { useEffect, useId, useRef, useState } from "react";
+import { STEP_TOPIC, stepNow } from "./steps";
 import { Select } from "../components/ui";
 import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
 import { type Band } from "../manage/bands";
 import { bandAt } from "../manage/dial";
-import type { Step } from "../manage/tuning";
 import { type Ear, earLabel, earOf, type HearAsk, sameMhz } from "./ear";
 import { earPlayer, type EarApi } from "./Hear";
 import { fmtMhz } from "./words";
 import {
-  arrowStep, firstStep, ownsArrows, hasSquelch, hasWidth, kindChoices, kindValue, levelWords, METER_TOP_DB, meterShare, modeOfKind, SQUELCH_DB, squelchAt, squelchPlace,
-  squelchState, squelchWords, stepOf, stepOptions, usualMode, widthChoices,
+  arrowStep, ownsArrows, hasSquelch, hasWidth, kindChoices, kindValue, levelWords, METER_TOP_DB, meterShare, modeOfKind, SQUELCH_DB, squelchAt, squelchPlace,
+  squelchState, squelchWords, usualMode, widthChoices,
 } from "./tune";
 
 /** How long the squelch slider rests before the ear is asked, in ms. */
@@ -31,7 +31,7 @@ let leftOpen = false;
 let widthAt: { mhz: number; mode: string; khz: number } | null = null;
 const widthOf = (e: Pick<Ear, "mhz" | "mode">) => (widthAt && sameMhz(widthAt.mhz, e.mhz) && widthAt.mode === e.mode ? widthAt.khz : null);
 
-export function TuneFold({ ear, e, band, tick, label, step, onStep }: {
+export function TuneFold({ ear, e, band, tick, label }: {
   ear: EarApi;
   /** What the ear plays here now. */
   e: Ear;
@@ -40,9 +40,6 @@ export function TuneFold({ ear, e, band, tick, label, step, onStep }: {
   tick: boolean | null;
   /** It in the page's words, for what plays. */
   label: string;
-  /** The step ← → take, and its change; no step where there are no keys (the narrow list). */
-  step?: Step | null;
-  onStep?: (s: Step) => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(leftOpen);
@@ -69,7 +66,6 @@ export function TuneFold({ ear, e, band, tick, label, step, onStep }: {
     timer.current = window.setTimeout(() => ask({ squelch_db: squelchAt(v) }), SETTLE_MS);
   };
   const kept = e.kept != null;
-  const stepNow = step ?? firstStep(band, mode);
   return (
     <details className="rd-tune" open={open} onToggle={(ev) => { leftOpen = (ev.currentTarget as HTMLDetailsElement).open; setOpen(leftOpen); }}>
       <summary>Details<span className="sr-only"> of how it is heard</span></summary>
@@ -94,15 +90,6 @@ export function TuneFold({ ear, e, band, tick, label, step, onStep }: {
               </div>
             )}
           </>
-        )}
-        {onStep && (
-          <div className="rd-tune-f">
-            <label htmlFor={`${id}-step`}>Step</label>
-            <Select id={`${id}-step`} value={String(stepNow)} aria-describedby={`${id}-step-w`}
-                    options={stepOptions(band, mode).map((o) => [o.value, o.label] as [string, string])}
-                    onChange={(ev) => onStep(stepOf(ev.target.value))} />
-            <p className="rd-hint" id={`${id}-step-w`}>← and → move by it while it is selected; Shift for ten. ⌥← and ⌥→ jump to the next signal.</p>
-          </div>
         )}
         {!kept && hasWidth(mode) && (
           <details className="rd-tune-adv">
@@ -148,8 +135,8 @@ function Level({ e }: { e: Ear }) {
  * (the focus may be nowhere after a click on the dial): it moves by the step (Shift: ten), along
  * the band's channels or raster, and what plays there moves with it, the sound going on;
  * requests don't pile up (one at a time, the last one asked for next). A focus in the panel goes
- * to the new frequency's heading. The step is the band's own until the person picks one, and is
- * its own again on another band or kind of signal. ⌥← ⌥→ jump to the next signal that way
+ * to the new frequency's heading. The step is the listening bar's (steps.ts): the band's own until
+ * the person picks one there. ⌥← ⌥→ jump to the next signal that way
  * (`jump`: marks.ts nextSignal), by the same rules, what plays there heard as its band's kind
  * (or the one picked, in the same band). `said`: the frequency now, once per step, for a screen
  * reader, or that there is no signal further that way. */
@@ -164,8 +151,7 @@ export function useStepKeys({ mhz, bands, ear, select, jump }: {
   const band = mhz == null ? null : bandAt(bands, mhz) ?? null;
   const e = ear.m.ear, live = !!e && !e.stopped && earPlayer.playing();
   const mode = (live && mhz != null && sameMhz(e!.mhz, mhz) ? e!.mode : null) || band?.mode || "nfm";
-  const [step, setStep] = useState<Step | null>(null);
-  useEffect(() => setStep(null), [band?.id, mode]);
+  useTopics(STEP_TOPIC);
   const [said, setSaid] = useState<{ n: number; text: string } | null>(null);
   // where the ear was last sent from here, and one request at a time
   const sentTo = useRef<number | null>(null), busy = useRef(false), next = useRef<HearAsk | null>(null);
@@ -188,7 +174,7 @@ export function useStepKeys({ mhz, bands, ear, select, jump }: {
     const dir = k.key === "ArrowRight" ? 1 : -1;
     if (k.altKey && !jump) return;
     const hit = k.altKey ? jump!(mhz, dir) : null;
-    const to = k.altKey ? hit?.mhz ?? null : arrowStep(mhz, dir * (k.shiftKey ? 10 : 1), step ?? firstStep(band, mode), band, mode);
+    const to = k.altKey ? hit?.mhz ?? null : arrowStep(mhz, dir * (k.shiftKey ? 10 : 1), stepNow(band, mode), band, mode);
     if (k.altKey) k.preventDefault();
     if (to == null) {
       if (k.altKey) say(`No signal further ${dir > 0 ? "up" : "down"} in the receivers' windows.`);
@@ -218,5 +204,5 @@ export function useStepKeys({ mhz, bands, ear, select, jump }: {
     addEventListener("keydown", h);
     return () => removeEventListener("keydown", h);
   }, [on]);
-  return { step, setStep, said };
+  return { said };
 }

@@ -334,3 +334,26 @@ def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> Non
         ]
         assert (shown["tool"], shown["args"][0]) == ("osascript", "Wavescribe test")
         assert all(p["tool"] == "afplay" for p in played)  # its sound, if one of its own
+
+
+def test_the_page_fixture_has_a_one_receiver_scene(tmp_path: Path) -> None:
+    import tomllib
+
+    from tests import page_fixture as pf
+
+    env = pf.prepare(tmp_path / "one", one=True)
+    raw = tomllib.loads((tmp_path / "one" / "stations.toml").read_text())
+    assert [(d["id"], d["serial"], d["center_mhz"]) for d in raw["device"]] == [
+        ("a", pf.SERIALS[0], pf.ONE_CENTRE_MHZ)]  # fmt: skip
+    assert [(s["id"], s["device"], s["mhz"]) for s in raw["station"]] == [
+        ("relay", "a", [pf.ONE_STATION_MHZ])]  # fmt: skip
+    assert env["FAKE_RTL_SERIALS"] == pf.SERIALS[0]  # one dongle on USB
+    world = json.loads((tmp_path / "one" / "world.json").read_text())
+    assert pf.ONE_TRANSMITTER in world["transmitters"]
+    # the three-receiver scene is as it was
+    env = pf.prepare(tmp_path / "three")
+    raw = tomllib.loads((tmp_path / "three" / "stations.toml").read_text())
+    assert [d["id"] for d in raw["device"]] == ["a", "b", "c"]
+    assert env["FAKE_RTL_SERIALS"] == ",".join(pf.SERIALS)
+    world = json.loads((tmp_path / "three" / "world.json").read_text())
+    assert pf.ONE_TRANSMITTER not in world["transmitters"]

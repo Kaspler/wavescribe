@@ -37,7 +37,7 @@ export function andList(xs: readonly string[], max = 3): string {
 
 export const NONE_TITLE = "The radio around you";
 export const NONE_LEAD =
-  "With a small USB radio receiver and its antenna, Wavescribe hears what's on the air near you, with no internet at all: FM radio stations, boats, aircraft and radio amateurs.";
+  "A small USB radio receiver and its antenna hear what's on the air near you, no internet needed: FM stations, boats, aircraft, radio amateurs.";
 export const WHAT_TO_GET =
   "A small USB radio receiver, sold as “RTL-SDR”, comes with a small antenna, for about €40 to €60. One is enough to start; each one more lets Wavescribe listen in one more place at the same time. An antenna outdoors hears much further than the small one in the box.";
 export const MEANWHILE = "Meanwhile: stations from around the world";
@@ -59,16 +59,4 @@ export function noneNote(kind: NoneKind, rx: readonly string[] = [], waiting: re
 }
 
 /** The dial greyed beside it, named for what it is: a map of the bands, not a promise. */
-export const IDLE_DIAL = "What's on the air where you are, by frequency";
-
-/** The receiver a newcomer has just set up, however it was set up (here, Find or Settings): the
- * only one there is, with no antenna chosen yet, as the server says (null: none; a server that
- * says nothing of antennas gets no hint). Null otherwise. */
-export function firstReceiver(receivers: readonly { id: string; antenna?: string | null }[]): string | null {
-  return receivers.length === 1 && receivers[0].antenna === null ? receivers[0].id : null;
-}
-
-/** What a newcomer does next with a first receiver: tell it which antenna it has. */
-export function nextStep(rx: string): { text: string; link: string; href: string } {
-  return { text: `Receiver ${rx} is ready. Next, pick the antenna that looks like yours, so Wavescribe knows what it can hear.`, link: "Pick its antenna in My setup", href: SETUP_HASH };
-}
+export const IDLE_DIAL = "On the air here, by frequency";

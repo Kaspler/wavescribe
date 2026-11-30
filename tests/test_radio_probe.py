@@ -8,6 +8,7 @@ isn't, as the window moves, or as the receiver's work falls behind)."""
 from __future__ import annotations
 
 import ast
+import itertools
 import logging
 import time
 from dataclasses import replace
@@ -20,7 +21,7 @@ import pytest
 
 from tests.fake_world import World
 from wavescribe.config import SdrDevice, Station, StationsConfig
-from wavescribe.dsp.wfm import AUDIO_RATE, iq_from_u8
+from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator, iq_from_u8
 from wavescribe.radio import confirmations, ladder, probe
 from wavescribe.radio.marking import MarkKeeper
 from wavescribe.radio.marks import Mark
@@ -185,6 +186,70 @@ def test_a_failing_probe_never_costs_the_receiver_its_session(
     assert session.ring.count > 0
 
 
+# Broadcast FM 1.11 MHz from the centre of a 2.4 MHz window: inside a narrow channel's margin
+# (60 kHz from the edge), outside broadcast FM's (120 kHz), so its demodulator refuses it.
+EDGE = 93_110_000
+
+
+def test_a_probe_its_demodulator_refuses_counts_as_a_try_and_the_receiver_backs_off() -> None:
+    session, sky, probes = session_at(92.0, Target(EDGE, "wfm"))
+    prober = Prober(lambda: None)
+    refused: list[float] = []
+
+    def choose(rid: str, t: float, lo: float, hi: float, starting: int | None) -> Any:
+        probes.asked.append(t)
+        if not prober.due(EDGE, 100_000, t):
+            return None
+        prober.started(rid, Target(EDGE, "wfm"))
+        return Target(EDGE, "wfm")
+
+    def told(rid: str, target: Target, at: float) -> None:
+        refused.append(at)
+        prober.refused(rid, target, at, 100_000)
+
+    session.choose_probe = choose
+    session.on_probe_refused = told
+    sky.run(60.0)
+    # Told as a refusal (no probe ended), never at every look: GAP_S apart at least, then the
+    # place waits AGAIN_S once it was refused TRIES times.
+    assert not probes.ended and session._probe is None
+    assert len(refused) == probe.TRIES
+    assert all(b - a >= probe.GAP_S for a, b in itertools.pairwise(refused))
+    assert len(probes.asked) > probe.TRIES  # asked again at looks, and given nothing
+    assert prober.now == {} and prober.learnt(EDGE, 100_000) is None  # nothing learnt
+    assert prober.due(EDGE, 100_000, refused[-1] + probe.AGAIN_S)  # a new round, later
+    assert not session.settling and session.ring.count > 0  # the detector goes on
+
+
+def test_broadcast_fm_at_the_window_edge_is_never_offered_to_its_demodulator(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chooser is given the dongle's whole window (90.8-93.2 MHz here) and keeps each
+    mode's own margin: broadcast FM 120 kHz inside its edges, so what it offers, the wide
+    demodulator takes."""
+    k = keeper(tmp_path, monkeypatch)
+
+    def wide(freq: int) -> Mark:
+        return Mark(id=7, freq_hz=freq, kind="wide", width_hz=200_000, privacy="broadcast",
+                    band="fm", first_seen=0.0, last_seen=0.0, first_snr_db=30.0,
+                    held_by={"a"})  # fmt: skip
+
+    def offered(m: Mark) -> Target | None:
+        k.marks.between = lambda lo, hi, **_: [m]  # type: ignore[method-assign]
+        k.probes.now.clear()
+        return k._choose("a", time.time(), 90_800_000, 93_200_000, None)
+
+    assert offered(wide(EDGE)) is None
+    with pytest.raises(ValueError):
+        WfmDemodulator(RATE, EDGE - 92_000_000)  # what it would have refused
+    inside = 93_080_000  # 120 kHz inside the edge: heard
+    assert offered(wide(inside)) == Target(inside, "wfm")
+    WfmDemodulator(RATE, inside - 92_000_000)
+    assert offered(wide(90_920_000)) == Target(90_920_000, "wfm")  # the lower edge alike
+    assert offered(wide(90_890_000)) is None
+
+
 def test_a_narrow_probe_gathers_only_open_audio_and_ends_after_its_wall_time() -> None:
     _, sky, probes = session_at(92.0, Target(92_650_000, "nfm", 12_500))
     sky.run(9.0 + probe.WALL_S)
@@ -227,7 +292,9 @@ def run_probe(prober: Prober, target: Target, seconds: float = probe.PROBE_S,
     return got
 
 
-def test_no_probe_gives_words_or_a_language_on_any_kind_of_radio(tmp_path: Path) -> None:
+def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
+    tmp_path: Path,
+) -> None:
     gate = gate_file(tmp_path)
     prober = Prober(lambda: gate, scorer(speech=0.9, music=0.0))
     # Private radio, once confirmed, is listened to as utility radio is: whether someone speaks.
@@ -237,9 +304,11 @@ def test_no_probe_gives_words_or_a_language_on_any_kind_of_radio(tmp_path: Path)
                         looks_like="narrow_fm", covered=True,
                         heard=ladder.Heard(speech=walkie.speech))  # fmt: skip
     assert words["short"] == "speech" and words["rungs"][2]["says"] == "Speech."
-    # What a probe learns has no field for words or a language, and holds no audio.
+    # What a probe learns has no field for words, and holds no audio; a language only where a
+    # model that tells languages apart was handed its speech (tests/test_radio_probe_language).
     fields = set(Learnt.__dataclass_fields__)
     assert not fields & {"line", "text", "words", "language", "audio", "translated"}
+    assert walkie.languages is None
     assert all(not isinstance(v, np.ndarray) for v in vars(walkie).values())
     station = run_probe(prober, Target(VALLEY, "wfm"))
     heard = ladder.Heard(speech=station.speech, music=station.music)
@@ -550,9 +619,9 @@ def test_a_covered_find_nobody_listens_to_says_why_with_the_receiver_and_the_way
     fm = mark(VALLEY, "broadcast", "wide")
     assert waits(fm)["reason"] == "next"  # A is free: it listens for a moment
     busy["a"] = ("writing", "is writing Valley Talk and Hill News")
-    assert waits(fm) == {"reason": "needs_keeping", "words": (
-        "Receiver A is writing Valley Talk and Hill News, so it can't stop to listen to this. "
-        "Add it as a station and A writes it too, or free a receiver to hear it.")}  # fmt: skip
+    assert waits(fm)["reason"] == "next"  # from the window it holds for them, no retune
+    busy["a"] = ("covering", "covers for B")
+    assert waits(fm)["reason"] == "next"
     busy["a"] = ("held", "is held by a look around")
     assert waits(fm)["words"] == ("Receiver A is held by a look around, so it can't listen to "
                                   "this now. Add it as a station to hear it, or free a "

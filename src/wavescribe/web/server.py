@@ -1823,6 +1823,33 @@ class Handler(BaseHTTPRequestHandler):
         ) + b"data" + struct.pack("<I", len(pcm))  # fmt: skip
         self._send(HTTPStatus.OK, header + pcm, "audio/wav")
 
+    def _refuse_audio(self, status: HTTPStatus, said: str) -> None:
+        """``/audio/<id>.pcm`` has nothing to play: one sentence, which the page shows as it is
+        and doesn't ask again after (a refusal isn't a dropped connection)."""
+        self._send(status, said.encode(), "text/plain; charset=utf-8")
+
+    def _not_playing(self, station_id: str) -> str:
+        """Why a station has no sound to play: it isn't on, or, kept on, why it waits (the
+        sentence the stations view says, ``Keeper.words``)."""
+        hub = self.server.hub
+        if station_id == EAR_ID:
+            return "Nothing plays by hand just now: press Hear it to hear a frequency."
+        if station_id.startswith(TRIAL_PREFIX):
+            return "That address isn't playing any more."
+        station = next((s for s in hub.config.stations if s.id == station_id), None)
+        if station is None:
+            return "There is no such station here."
+        keeper = getattr(hub.app, "keeper", None)
+        why = None
+        if keeper is not None and station_id in keeper.on:
+            try:
+                why = keeper.words(keeper.assignment()).get(station_id)
+            except Exception:
+                log.debug("why %s waits not read", station_id, exc_info=True)
+        if why:
+            return f"{station.name} isn't playing: it waits. {why}"
+        return f"{station.name} isn't on: start it to hear it."
+
     def _audio(self, station_id: str) -> None:
         """Raw s16le mono PCM at SAMPLE_RATE until the listener leaves or the station stops."""
         hub = self.server.hub
@@ -1840,17 +1867,21 @@ class Handler(BaseHTTPRequestHandler):
         if self._hidden_here(station_id):
             self._send(HTTPStatus.NOT_FOUND, b"no such station", "text/plain")
             return
-        if any(s.id == station_id and s.remote for s in hub.config.stations):
-            self._send(HTTPStatus.CONFLICT, b"a remote station's audio stays on its machine",
-                       "text/plain")  # fmt: skip
+        remote = next((s for s in hub.config.stations if s.id == station_id and s.remote), None)
+        if remote is not None:
+            self._refuse_audio(HTTPStatus.CONFLICT,
+                               f"{remote.name} comes as text from another machine: its sound "
+                               "stays there.")  # fmt: skip
             return
         if not live and station_id not in hub.status().get("stations", {}):
             log.info("audio %s refused: station not running (%s)", station_id, agent)
-            self._send(HTTPStatus.CONFLICT, b"station is not running", "text/plain")
+            self._refuse_audio(HTTPStatus.CONFLICT, self._not_playing(station_id))
             return
         tap = trial_tap if trial_tap is not None else hub.tap(station_id)
         if tap.listeners >= MAX_LISTENERS:
-            self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"too many listeners", "text/plain")
+            self._refuse_audio(HTTPStatus.SERVICE_UNAVAILABLE,
+                               "It is playing on too many pages already: close one of them, "
+                               "then play it here again.")  # fmt: skip
             return
         q = tap.add_listener()
         token = self.token_id

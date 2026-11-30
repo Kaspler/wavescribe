@@ -1,14 +1,20 @@
 // The Ear: hearing one frequency at a time, live, on whichever running receiver covers it. The
 // server keeps at most one (POST /api/manage/ear starts it, replacing any other; DELETE stops it;
-// GET and the status event say what it plays); it never moves a receiver, and nothing heard is
-// kept or written. It can also hear whoever talks on a band's channels (POST /ear/scan): it goes
-// to whichever one someone talks on. Here: its answers read, what the screen knows of it, and what
+// GET and the status event say what it plays); where no window holds the frequency it borrows a
+// receiver that reaches it, by the server's rules (loan.ts), and nothing heard is kept or
+// written. It can also hear whoever talks on a band's channels (POST /ear/scan): it goes to
+// whichever one someone talks on. Here: its answers read, what the screen knows of it, and what
 // the Selected panel says about one frequency. No page in it, so it can be tested without one.
 import { openNow } from "../lib/kinds";
+import { LOAN, type Loan, loanAsk, loanOf, type Looking, lookingOf, type WouldStop, wouldStopOf } from "./loan";
 import { offering, type Rules, UNLISTED } from "./offers";
 
 /** The ear's stream, as the page's player names a source (/audio/ear.pcm). */
 export const EAR_SOURCE = "ear";
+/** Told (lib/store.ts) when the person stops the ear from outside the Radio page (the bar's Stop,
+ * Stop Sound): the page then forgets what it asked and what was refused, so the next click starts
+ * clean. */
+export const EAR_STOPPED = "earstopped";
 
 /** What the server's ear plays. */
 export interface Ear {
@@ -49,6 +55,8 @@ export interface Ear {
   /** While it does: how many of the channels asked for its receiver's window leaves out (after a
    * move of it, those the new window doesn't hold). */
   skipped: number | null;
+  /** A receiver lent to it, where no window held the frequency (loan.ts); null for none. */
+  loan?: Loan | null;
 }
 
 /** Hearing whoever talks, as the server says it (`scan` of the ear's view). */
@@ -114,6 +122,7 @@ export function earOf(v: unknown): Ear | null {
     stopped: str(e.stopped),
     scan: scanOf(e.scan),
     skipped: num(e.skipped),
+    loan: loanOf(e),
   };
 }
 
@@ -127,12 +136,29 @@ export interface EarRefusal {
   nearest: { id: string; center_mhz: number } | null;
   /** acknowledge: the server's sentence the person confirms for that kind of radio. */
   says?: string | null;
+  /** Taking the one receiver that reaches it would stop something: what (loan.ts); it may come
+   * with acknowledge, so the kind's question and what the receiver leaves are one panel. */
+  wouldStop?: WouldStop | null;
+  /** Only a receiver busy looking around or scanning reaches it (loan.ts). */
+  looking?: Looking | null;
+  /** The refusal's data as the server sent it (who holds a receiver, for held). */
+  data?: Record<string, unknown>;
 }
 
 /** A refusal as `manage()` throws it, read for the ear. */
 export function earRefusalOf(mhz: number, e: { status: number; code: string | null; message: string; data: Record<string, unknown> }): EarRefusal {
   const n = obj(e.data.nearest), id = n ? str(n.id) : null, c = n ? num(n.center_mhz) : null;
-  return { mhz, status: e.status, code: e.code, message: e.message, nearest: id && c != null ? { id, center_mhz: c } : null, ...(e.code === "acknowledge" ? { says: str(e.data.says) } : {}) };
+  return {
+    mhz, status: e.status, code: e.code, message: e.message, nearest: id && c != null ? { id, center_mhz: c } : null, ...(e.code === "acknowledge" ? { says: str(e.data.says) } : {}),
+    ...loanParts(e.code, e.data, e.message),
+  };
+}
+
+/** A refusal's loan parts (loan.ts), only those it carries: what taking a receiver would stop, the
+ * look holding the one that reaches it, and who holds a receiver (`held`). */
+function loanParts(code: string | null, data: Record<string, unknown>, message: string): Pick<EarRefusal, "wouldStop" | "looking" | "data"> {
+  const w = wouldStopOf(code, data), l = lookingOf(code, data, message);
+  return { ...(w ? { wouldStop: w } : {}), ...(l ? { looking: l } : {}), ...(code === LOAN.held ? { data } : {}) };
 }
 
 /** What the screen knows of the ear. */
@@ -227,6 +253,10 @@ export interface EarAsk {
   acknowledge?: boolean;
   squelch_db?: number | null;
   channel_khz?: number | null;
+  /** Go ahead although the receiver taken stops something; stop the look around or scan holding
+   * the one that reaches it (loan.ts). */
+  take?: boolean;
+  stopLook?: boolean;
 }
 
 /** Hearing whoever talks on these channels: how they are heard (`mode`, a channel width), the
@@ -254,6 +284,20 @@ export interface EarClient {
   stop(): Promise<void>;
 }
 
+/** The ear's requests on their way, by what they ask, whichever client sent them: the same ask
+ * again meanwhile (a second click, or two ways one act reaches the ear) is answered by the one on
+ * its way and never sent twice. Each one sent would start a borrowed receiver again. */
+const onTheWay = new Map<string, Promise<unknown>>();
+function once<T>(ask: object, send: () => Promise<T>): Promise<T> {
+  const key = JSON.stringify(ask), was = onTheWay.get(key);
+  if (was) return was as Promise<T>;
+  const p: Promise<T> = send().finally(() => {
+    if (onTheWay.get(key) === p) onTheWay.delete(key);
+  });
+  onTheWay.set(key, p);
+  return p;
+}
+
 /** The ear's requests over `call`; a server without the route (404, no code) throws NoEar, and
  * stopping an ear there is nothing to do. */
 export function earClient(call: Call): EarClient {
@@ -265,12 +309,16 @@ export function earClient(call: Call): EarClient {
     }
   };
   return {
-    hear: (req) => or(async () => earOf(await call("POST", "/ear", {
-      mhz: req.mhz, mode: req.mode || undefined, acknowledge: !!req.acknowledge,
-      // only what is asked for: else the server's own (the automatic squelch, the band's width)
-      ...(req.squelch_db != null ? { squelch_db: req.squelch_db } : {}),
-      ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
-    }))),
+    hear: (req) => {
+      const body = {
+        mhz: req.mhz, mode: req.mode || undefined, acknowledge: !!req.acknowledge,
+        // only what is asked for: else the server's own (the automatic squelch, the band's width)
+        ...(req.squelch_db != null ? { squelch_db: req.squelch_db } : {}),
+        ...(req.channel_khz != null ? { channel_khz: req.channel_khz } : {}),
+        ...loanAsk(req),
+      };
+      return or(() => once(body, async () => earOf(await call("POST", "/ear", body))));
+    },
     now: () => or(async () => earOf(await call("GET", "/ear"))),
     scan: (req) => or(async () => earOf(await call("POST", "/ear/scan", {
       freqs_mhz: req.freqs_mhz, mode: req.mode, acknowledge: !!req.acknowledge,
@@ -327,20 +375,34 @@ export function earActions(client: EarClient, player: EarPlayer, tell0: (e: EarE
     else if (e.t === "stop" || e.t === "missing") at = null;
     tell0(e);
   };
-  const ask = async (req: HearAsk): Promise<boolean> => {
+  // its refusal, or null where it plays
+  const ask = async (req: HearAsk): Promise<EarRefusal | null> => {
     try {
       tell({ t: "answer", ear: await client.hear(req) });
-      return true;
+      return null;
     } catch (e) {
-      if (e instanceof NoEar) tell({ t: "missing" });
-      else if (refusalLike(e)) tell({ t: "refused", refusal: earRefusalOf(req.mhz, e) });
-      else tell({ t: "refused", refusal: { mhz: req.mhz, status: 0, code: null, message: (e as Error).message, nearest: null } });
-      return false;
+      const r: EarRefusal = e instanceof NoEar ? { mhz: req.mhz, status: 404, code: "no_ear", message: e.message, nearest: null }
+        : refusalLike(e) ? earRefusalOf(req.mhz, e) : { mhz: req.mhz, status: 0, code: null, message: (e as Error).message, nearest: null };
+      tell(e instanceof NoEar ? { t: "missing" } : { t: "refused", refusal: r });
+      return r;
     }
   };
-  async function hear(req: HearAsk) {
-    tell({ t: "ask", mhz: req.mhz });
-    await player.start(req.label, () => ask(req));
+  // the hear on its way: the same one asked again meanwhile is it, the sound not started twice
+  let hearing: { key: string; p: Promise<EarRefusal | null> } | null = null;
+  /** Hears `req`, the page's sound with it; its refusal, or null where it plays. */
+  function hear(req: HearAsk): Promise<EarRefusal | null> {
+    const key = JSON.stringify([req.mhz, req.mode, req.squelch_db, req.channel_khz, !!req.acknowledge, !!req.take, !!req.stopLook]);
+    if (hearing?.key === key) return hearing.p;
+    const p = (async () => {
+      tell({ t: "ask", mhz: req.mhz });
+      let refused: EarRefusal | null = null;
+      await player.start(req.label, async () => (refused = await ask(req)) == null);
+      return refused;
+    })().finally(() => {
+      if (hearing?.p === p) hearing = null;
+    });
+    hearing = { key, p };
+    return p;
   }
   const told = (e: Ear | null) => {
     tell({ t: "told", ear: e });
@@ -358,12 +420,12 @@ export function earActions(client: EarClient, player: EarPlayer, tell0: (e: EarE
       }
     },
     hear,
-    async retune(req: HearAsk) {
+    async retune(req: HearAsk): Promise<EarRefusal | null> {
       if (!player.playing()) return hear(req);
       // another frequency is asked for as Hear it asks; the same one goes on playing as it was
       // until the answer says how it plays now
       if (at == null || !sameMhz(at, req.mhz)) tell({ t: "ask", mhz: req.mhz });
-      await ask(req);
+      return ask(req);
     },
     async scan(req: ScanReq) {
       tell({ t: "scan_ask", band: req.band });
@@ -467,7 +529,9 @@ export function nearestOffer(
 
 const letter = (id: string) => id.toUpperCase();
 const stop = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
-const first = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** What is kept of what you hear, as a label after it: "· not kept" for anything not kept yet,
+ * else the server's words without their stop. */
+export const keptLabel = (w: string) => `· ${/^not kept/i.test(w.trim()) ? "not kept" : w.trim().replace(/\.$/, "")}`;
 
 export const PAUSED_WORDS = "Listening is paused: nothing plays until you resume.";
 /** The server ended an ear whose sound nothing read for a while. */
@@ -518,7 +582,7 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
   const r = m.refusal;
   if (r && sameMhz(r.mhz, mhz)) {
     // the server rides no receiver a scan or the hand tuner has: it says no receiver; the page knows why
-    const held = busy(o.cover), w = held ? busyWords(o.cover!, held) : null, was = w?.was;
+    const held = busy(o.cover), w = held ? busyWords(o.cover!, held) : null;
     switch (r.code) {
       case "acknowledge":
         return { ...none, state: "confirm", words: "Listening to this kind of radio asks you first: tick the sentence above if it's true for you, then Hear it again." };
@@ -526,12 +590,13 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
         if (w && r.nearest?.id === o.cover) return { ...none, state: "held", words: `${w.was}: Hear it once it's ${w.until}.` };
         // the one covering it, busy with something the page doesn't show (a look across the bands)
         if (r.nearest && r.nearest.id === o.cover) return { ...none, state: "held", words: `Receiver ${letter(r.nearest.id)} covers ${f} MHz but can't take it just now: Hear it again in a moment.` };
-        if (r.nearest) {
-          const could = `Receiver ${letter(r.nearest.id)} could go there; you choose.`;
-          return { ...none, state: "no_receiver", words: was ? `${was}. ${could}` : `No receiver covers ${f} MHz now. ${could}`, move: { rx: r.nearest.id, mhz: r.nearest.center_mhz } };
-        }
         if (w) return { ...none, state: "held", words: `${w.was}: Hear it once it's ${w.until}.` };
-        return { ...none, state: "no_receiver", words: `No receiver covers ${f} MHz now, and none is free to go there.` };
+        // a receiver goes there by itself where one can (a loan): refused, none tunes there
+        return { ...none, state: "no_receiver", words: stop(r.message || `No receiver can hear ${f} MHz`) };
+      // asked in the one panel (hearAsk.ts), not here
+      case "would_stop":
+      case "looking":
+        return none;
       case "paused":
         return { ...none, state: "paused", words: PAUSED_WORDS };
       case "held":
@@ -556,9 +621,11 @@ export function hearView(m: EarModel, mhz: number, f: string, o: HearAround = {}
     }
     if (o.paused && !e.stopped && m.sound) return { ...none, state: "paused", words: PAUSED_WORDS };
     if (!e.stopped && m.sound) {
-      const where = e.receiver ? `You hear it, in ${letter(e.receiver)}'s window.` : "You hear it.";
+      // one line: where, then what is kept as a label ("You hear it on A · not kept"); Add as a
+      // station says the rest on its hover
+      const where = e.receiver ? `You hear it on ${letter(e.receiver)}` : "You hear it";
       const hears = hearsWords(e), nearest = o.classOf ? nearestOffer(e, o.classOf, o.fmt ?? ((x) => String(x)), o.nameAt, o.rules) : null;
-      return { ...none, state: "playing", words: where, hears: hears && stop(hears), nearest, kept: e.retention ? stop(first(e.retention)) : null };
+      return { ...none, state: "playing", words: where, hears: hears && stop(hears), nearest, kept: e.retention ? keptLabel(e.retention) : null };
     }
   }
   return none;
@@ -573,17 +640,16 @@ export function hearRule(cls: string | null | undefined, policies: Rules): { off
   return { offer: o.state === "open" || o.state === "tick", tick: o.state === "tick" ? o.says : null, warning: o.state === "tick" ? o.warning : null, fact: o.state === "fact" ? o.fact : null };
 }
 
-/** What Hear says before it is pressed: which receiver it would ride, or that one has to go there
- * first (the person is asked), or that the one covering it is busy (`held`: what with); null when
- * no receiver could. */
+/** What Hear says before it is pressed, as a label: which receiver it rides, or that it borrows
+ * one (asked first only where that would stop something: hearAsk.ts), or that the one covering it
+ * is busy (`held`: what with); null when no receiver could. */
 export function hearHint(cover: string | null, reachable: boolean, held: Busy | null = null): string | null {
-  const nothing = "Nothing is kept or written.";
   if (cover && held) {
     const w = busyWords(cover, held);
-    return reachable ? `${w.was}: Hear it asks before another goes there. ${nothing}` : `${w.was}: Hear it once it's ${w.until}.`;
+    return reachable ? `${w.was}: Hear it borrows another.` : `${w.was}: Hear it once it's ${w.until}.`;
   }
-  if (cover) return `Hear it uses ${letter(cover)}, which stays where it is. ${nothing}`;
-  if (reachable) return `Hear it: no receiver covers it now; you're asked before one goes there. ${nothing}`;
+  if (cover) return `Hear it uses ${letter(cover)}.`;
+  if (reachable) return "Hear it borrows a receiver.";
   return null;
 }
 

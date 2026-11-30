@@ -20,15 +20,16 @@ import type { Sel } from "./Map";
 import { RxActions, type RxActsOpts } from "./RxMenu";
 import { earLabel, hearBlocked } from "./ear";
 import { bandLookLine, type Look } from "./look";
-import { focusAfterKeep, keepMark, keepOffered, keptSaying, type MarkFacts } from "./keepMark";
+import { focusAfterKeep, KEEP_PLAYING, keepMark, keepOffered, keptSaying, type MarkFacts } from "./keepMark";
 import { type EarApi, HearButton, hearHere, HearLines } from "./Hear";
 import { ListenTick, noFreeWords } from "./need";
-import type { Step } from "../manage/tuning";
 import { TuneFold } from "./HearDetails";
 import { CAUGHT_HASH, EVENTS_HASH, RADIO_HASH } from "./caught";
 import { RadioNote } from "./FirstNotes";
 import { type Rules, UNLISTED } from "./offers";
 import { type CaughtData, CaughtList, type CaughtPick, NoteBlock, notedAt, notedName } from "./CaughtList";
+import { type FoundData, FoundList } from "./FoundList";
+import { SaveHere } from "./SaveHere";
 import { GuideLines } from "./BandGuide";
 import { type Light, reachSays } from "./reach";
 import { litStyle } from "./setup/light";
@@ -39,7 +40,6 @@ import { focusSoon } from "./hooks";
 import { bandOfWatch, firstWatch, talksSometimes } from "./scan";
 import type { Note } from "../manage/catches";
 import { kindTitle, kindWords, lately, type Mark, type MarkLook, markWord, sameSignal } from "./marks";
-import { NextStep } from "./NoReceiver";
 import { bandRange, coveringSentence, fmtMhz, fmtRange, heardName, type Job, keepRule, keepText, keptState, type Lamp as LampState, rxName, shownLive, stayLabel, stayTitle, stayWords } from "./words";
 
 /** Where a kept station stands, in the words its receiver's trouble is told in elsewhere. */
@@ -85,9 +85,6 @@ export interface PanelProps {
   light?: Light | null;
   /** Each receiver's colour by id, as its chip has it (words.ts rxColours). */
   colours?: Record<string, string>;
-  /** The step ← → take on a frequency selected (null: its band's own), and its change. */
-  step?: Step | null;
-  onStep?: (s: Step) => void;
 }
 
 /** The panel's tab, and Caught with it: the screen holds them, since Events, the map side of
@@ -100,6 +97,9 @@ export interface PanelOwn {
   pick?: CaughtPick;
   /** The first-visit note Radio's address is about (FirstNotes.tsx noteOf), at the panel's top. */
   about?: string | null;
+  /** Found (FoundList.tsx), where the server lists it: its data, hearing a place, and following
+   * the look Check again starts. */
+  found?: { data: FoundData; onHear: (mhz: number, name: string | null) => void; onChecked: () => void } | null;
 }
 
 /** What Keep needs to know of a frequency, as this panel knows it: the receiver covering it now,
@@ -130,8 +130,10 @@ function keepThrough(p: PanelProps, facts: MarkFacts, show?: () => void) {
 }
 
 const near = (a: number, b: number, khz = 6) => Math.abs(a - b) <= khz / 1000;
+/** A place chosen from a list: the mark there, if one is, else the frequency. */
+const markOrFreq = (marks: readonly Mark[], mhz: number): Sel => { const m = marks.find((x) => sameSignal(x, mhz)); return m ? { t: "mark", id: m.id, mhz: m.mhz } : { t: "freq", mhz }; };
 
-export type Tab = "this" | "kept" | "caught";
+export type Tab = "this" | "kept" | "caught" | "found";
 
 /** The panel's tab. Caught has its own address (#/radio/caught): it opens there, and choosing it
  * there or away from it says so in the address, without a new step in the history. */
@@ -183,7 +185,8 @@ export function Panel(p: PanelProps & PanelOwn) {
   const onWatch = toWatch ? () => { show({ t: "band", id: toWatch.id }); focusSoon("#rd-watch-open", ".rd-panel .rd-bhead h2"); } : undefined;
   const waiting = p.kept.filter((k) => keptOf(p, k).lamp !== "on").length;
   const n = caught.spots?.length ?? 0;
-  const labelled = tab === "kept" && p.kept.length ? "rd-tab-kept" : tab === "caught" ? "rd-tab-caught" : "rd-tab-this";
+  const fd = p.found && p.found.data.list ? p.found : null;
+  const labelled = tab === "kept" && p.kept.length ? "rd-tab-kept" : tab === "caught" ? "rd-tab-caught" : tab === "found" && fd ? "rd-tab-found" : "rd-tab-this";
   return (
     <aside className="rd-panel" aria-label="Selected">
       <div className="rd-ptabs" role="tablist" aria-label="Panel">
@@ -197,11 +200,17 @@ export function Panel(p: PanelProps & PanelOwn) {
         <button type="button" role="tab" id="rd-tab-caught" aria-selected={tab === "caught"} aria-controls="rd-pane" onClick={() => pick("caught")}>
           Caught{n > 0 && <span className="num rd-cnt">{n}</span>}
         </button>
+        {fd && (
+          <button type="button" role="tab" id="rd-tab-found" aria-selected={tab === "found"} aria-controls="rd-pane" onClick={() => pick("found")}>
+            Found{fd.data.list!.total > 0 && <span className="num rd-cnt">{fd.data.list!.total}</span>}
+          </button>
+        )}
       </div>
       <div className="rd-pane" id="rd-pane" tabIndex={-1} role="tabpanel" aria-labelledby={labelled}>
         <RadioNote about={p.about ?? null} busy={!!p.sel} />
         {tab === "kept" && p.kept.length ? <KeptList {...q} onSel={show} />
           : tab === "caught" ? <CaughtList c={caught} bands={p.bands} onKeep={keepFrom} isKept={isKept} watching={watching} onWatch={onWatch} pick={p.pick} />
+          : tab === "found" && fd ? <FoundList f={fd.data} bands={p.bands} onShow={(mhz) => show(markOrFreq(p.marks, mhz))} onHear={fd.onHear} onChecked={fd.onChecked} />
           : <This {...q} onSel={show} />}
       </div>
     </aside>
@@ -227,9 +236,7 @@ function This(p: PanelProps) {
   }
   return (
     <div className="rd-intro">
-      <NextStep receivers={p.receivers} />
-      <p>Click anything: this side says what it is. Nothing moves.</p>
-      <p className="rd-hint">To move a receiver, drag its mark on the scale or its lane, or focus its mark and press ↑ ↓.</p>
+      <p>Nothing selected.</p>
     </div>
   );
 }
@@ -418,7 +425,8 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
   const noFree = (!!hv && hv.state !== "playing" && hearBlocked({ ...hp, paused: p.ear.paused }) === "free") || (offer && !mark) || (stay && !facts.free);
   const hearBtn = hv && <HearButton {...hp} view={hv} onBlocked={(w) => told.tell(w === "tick" ? "rd-freq-tick" : "rd-freq-free")} secondary={stay && offer} />;
   const keepBtn = offer && (
-    <Button variant={hv && !stay ? "secondary" : "primary"} icon="plus" data-act="keep" data-menu="Add as a station…" onClick={() => (mark ? keepThrough(p, facts) : told.tell("rd-freq-free"))}>Add as a station…</Button>
+    <Button variant={hv && !stay ? "secondary" : "primary"} icon="plus" data-act="keep" data-menu="Add as a station…" title={mark?.note === KEEP_PLAYING ? KEEP_PLAYING : undefined}
+            onClick={() => (mark ? keepThrough(p, facts) : told.tell("rd-freq-free"))}>Add as a station…</Button>
   );
   // only noise here: the nearest station is selected and heard instead, and the panel's heading
   // (now its) takes the focus the button had
@@ -442,7 +450,8 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
       {look && <p className={`rd-mstate${look.isNew ? " new" : ""}`}>{look.words}</p>}
       <p className="rd-where">{cover ? `In ${rxName(cover.id)}'s window` : "No receiver is on it"}</p>
       {st && <p className="rd-state"><Lamp state={LAMP[st.lamp]} />{st.words}</p>}
-      {(k || !look?.dismiss) && <KeepLine text={keepText(cls, k ? "kept" : "hand", p.policies, p.retention)} />}
+      {/* while it plays, what is kept is said on the line that says you hear it */}
+      {(k || !look?.dismiss) && !(hv?.state === "playing" && !k) && <KeepLine text={keepText(cls, k ? "kept" : "hand", p.policies, p.retention)} />}
       {look?.dismiss ? (
         <div className="rd-actions">
           <Button variant="secondary" icon="close" data-act="forget" onClick={() => p.onForget(m!.id)}>Forget it</Button>
@@ -459,10 +468,11 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
                 <Button variant="secondary" icon="pin" data-act="stay" busy={staying} onClick={stayHere} title={stayTitle(lad!.stay_teaches)}>{stayLabel(lad!.stay_teaches)}</Button>
               )}
               {k && <a className="rd-link" href={`#/s/${encodeURIComponent(k.id)}`}>Read</a>}
+              {!k && <SaveHere mhz={p.mhz} name={name || null} />}
             </div>
           )}
           {hv && <HearLines {...hp} view={hv} onMove={p.onMove} onNearest={toNearest} />}
-          {offer && mark && <p className="rd-hint">{mark.note}</p>}
+          {offer && mark && mark.note !== KEEP_PLAYING && <p className="rd-hint">{mark.note}</p>}
           {shapeLink ? (
             <p className="rd-hint rd-stay">
               <button type="button" className="rd-link" data-act="stay" aria-busy={staying || undefined} onClick={() => void (staying || stayHere())} title={stayTitle(lad!.stay_teaches)}>{stayLabel(lad!.stay_teaches)}</button>
@@ -471,7 +481,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
           ) : stay && facts.free && <p className="rd-hint">{stayWords(facts.free)}</p>}
           {noFree && <NeedLine key={told.key("rd-freq-free")} need={{ id: "rd-freq-free", say: noFreeWords(p.receivers.map((rx) => rx.id), p.jobs) }} told={told.is("rd-freq-free")} />}
           {hv?.state === "playing" && p.ear.m.ear && (
-            <TuneFold ear={p.ear} e={p.ear.m.ear} band={b ?? null} tick={hp.tick} label={earLabel(name || null, f)} step={p.step} onStep={p.onStep} />
+            <TuneFold ear={p.ear} e={p.ear.m.ear} band={b ?? null} tick={hp.tick} label={earLabel(name || null, f)} />
           )}
         </div>
       )}
@@ -479,9 +489,9 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
         // ignoring only stops its New: it stays on the scale and its ladder goes on
         <p className="rd-hint rd-ign">
           {ignored ? (
-            <>Ignored: it stays on the scale, just not announced · <button type="button" className="rd-link" data-act="unignore" onClick={() => void ignore(false)}>Stop ignoring it</button></>
+            <>Ignored · <button type="button" className="rd-link" data-act="unignore" onClick={() => void ignore(false)}>Stop ignoring it</button></>
           ) : (
-            <><button type="button" className="rd-link" data-act="ignore" onClick={() => void ignore(true)}>Ignore this one</button> · it stays on the scale, just not announced</>
+            <button type="button" className="rd-link" data-act="ignore" title="It stays on the scale, just not announced" onClick={() => void ignore(true)}>Ignore</button>
           )}
         </p>
       )}
@@ -539,9 +549,11 @@ function RxView(p: PanelProps & { rx: RadioReceiver }) {
           })}
         </ul>
       )}
-      <p className="rd-hint rd-block">
-        {job?.movable ? "Drag its mark on the scale, or its lane, or press ↑ ↓ on its mark, to move it." : job?.aside ? "It can't be moved until you use it again." : job?.trouble ? "It can't be moved until it's back." : `It can't be moved while it is ${job?.words}.`}
-      </p>
+      {!job?.movable && (
+        <p className="rd-hint rd-block">
+          {job?.aside ? "It can't be moved until you use it again." : job?.trouble ? "It can't be moved until it's back." : `It can't be moved while it is ${job?.words}.`}
+        </p>
+      )}
       {/* the same items as its menu (what it does now is said above) */}
       {p.rxActs && <RxActions id={rx.id} {...p.rxActs} skipNow />}
     </div>

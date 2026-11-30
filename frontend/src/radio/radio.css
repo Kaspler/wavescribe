@@ -116,8 +116,16 @@
 
 /* a lane: waterfall, level, its own scale */
 .rd-lane { position: absolute; left: 0; display: grid; grid-template-columns: minmax(0, 1fr) 40px 52px; border-radius: 0 7px 7px 0; overflow: hidden; background: var(--band); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 34%, transparent), 0 18px 40px -18px rgb(0 0 0 / 0.7); z-index: 1; }
-.rd-wf, .rd-lvl, .rd-tks { position: relative; overflow: hidden; touch-action: none; cursor: ns-resize; }
-.rd-lane.fixed .rd-wf, .rd-lane.fixed .rd-lvl, .rd-lane.fixed .rd-tks { cursor: default; }
+/* the pointer tells the truth: the arrow over the picture (a click hears that place), the hand over
+   a mark (a click hears it), and the drag cursor only once a press has moved (the scale scrolls) */
+.rd-wf, .rd-lvl, .rd-tks { position: relative; overflow: hidden; touch-action: none; cursor: default; }
+.rd-lane.on-mark .rd-wf, .rd-lane.on-mark .rd-lvl, .rd-lane.on-mark .rd-tks { cursor: pointer; }
+.rd-lane.dragging .rd-wf, .rd-lane.dragging .rd-lvl, .rd-lane.dragging .rd-tks { cursor: grabbing; }
+/* where the pointer is: a thin line across, and the frequency there (or the mark and what a click
+   does) beside it */
+.rd-pt { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid color-mix(in srgb, var(--band-ink) 55%, transparent); z-index: 5; pointer-events: none; }
+.rd-pt-l { position: absolute; z-index: 6; padding: 1px 6px; border-radius: 4px; background: var(--band); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--band-ink) 25%, transparent); color: var(--band-ink); font: 500 var(--t-xs)/1.5 var(--font); white-space: nowrap; pointer-events: none; }
+.rd-pt[hidden], .rd-pt-l[hidden] { display: none; }
 .rd-wf canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55) 26%, #000 52%); mask-image: linear-gradient(90deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55) 26%, #000 52%); }
 .rd-desat { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(128 128 128 / 0.9), rgb(128 128 128 / 0) 50%); mix-blend-mode: saturation; pointer-events: none; }
 .rd-lvl { border-left: 1px solid color-mix(in srgb, var(--band-ink) 8%, transparent); }
@@ -143,18 +151,18 @@
    lane's own, solid (the caption's surface without its see-through), so neither the waterfall nor
    a mark shows through the words; they end 160 px short of the "now" edge, where the marks' names
    are drawn, so the names nearest it stay in sight beside them. */
-.rd-notes { position: absolute; left: 5px; top: 34px; z-index: 4; display: grid; justify-items: start; gap: 4px; max-width: min(560px, calc(100% - 92px - 5px - 160px)); }
+.rd-notes { position: absolute; left: 5px; top: 34px; z-index: 4; pointer-events: none; display: grid; justify-items: start; gap: 4px; max-width: min(560px, calc(100% - 92px - 5px - 160px)); }
 .rd-note { margin: 0; padding: 3px 7px; border-radius: 4px; background: var(--band); color: var(--band-ink-2); font-size: var(--t-sm); line-height: 1.45; text-wrap: pretty; }
+/* the notes let a click through to the picture under them; only their links take it */
+.rd-notes a, .rd-notes button { pointer-events: auto; }
 .rd-hn-a { color: var(--band-ink); font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--band-ink) 45%, transparent); text-underline-offset: 3px; white-space: nowrap; border-radius: 2px; }
 .rd-hn-a:hover { text-decoration-color: currentColor; }
 .rd-hn-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-rxc { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 4px; background: var(--c); color: var(--band); font: 700 var(--t-xs)/1 var(--font); text-shadow: none; }
 .rd-dcl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed color-mix(in srgb, var(--band-ink) 22%, transparent); }
-/* swept by a look: no waterfall can be had, so the canvas gives way to the stretch's spectrum once
-   it is swept, and its finds */
-/* a sweep takes in no picture; naming the FM stations it found does: the part it listens to,
-   in its place in the stretch, edged in the receiver's colour (Lane.tsx) */
-.rd-lane.no-pic .rd-wf canvas, .rd-lane.no-pic .rd-lvl canvas { visibility: hidden; }
+/* swept by a look: the waterfall shows what was seen in the stretch before, with the stretch's
+   spectrum over it once it is swept, and its finds; naming the FM stations it found, the part it
+   listens to is edged in the receiver's colour in its place in the stretch (Lane.tsx) */
 .rd-naming { position: absolute; left: 0; right: 0; pointer-events: none; border-block: 1px solid color-mix(in srgb, var(--c) 70%, transparent); }
 .rd-spec { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .rd-spec .f { fill: color-mix(in srgb, var(--c) 16%, transparent); stroke: none; }
@@ -167,12 +175,15 @@
 .rd-tab.sweeping.done { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent), 0 1px 3px rgb(0 0 0 / 0.4); }
 /* what you hear, in the lane: a line across, and the ear with its frequency under it */
 .rd-ear-l { position: absolute; left: 0; right: 0; height: 1px; margin-top: -0.5px; background: var(--accent); opacity: 0.85; z-index: 2; }
-.rd-ear-chip { position: absolute; right: 6px; z-index: 4; transform: translateY(3px); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--band) 86%, transparent); color: var(--accent); font-size: var(--t-xs); white-space: nowrap; }
+/* on the left of the picture, clear of the finds' names, which sit on the right */
+.rd-ear-chip { position: absolute; left: 6px; z-index: 4; transform: translateY(3px); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px 0 5px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--band) 86%, transparent); color: var(--accent); font-size: var(--t-xs); white-space: nowrap; }
 .rd-ear-chip b { font: 600 var(--t-xs)/1 var(--mono); color: var(--band-ink); }
 /* A name sits on that backing, so it reads the same over the picture, over the empty ground left of
    a young picture, or across the edge between them. */
 .rd-tname { position: absolute; right: 6px; z-index: 3; transform: translateY(-100%); padding: 1px 5px; border-radius: 4px; background: var(--rd-back); font-size: var(--t-sm); line-height: 1.35; font-weight: 650; color: var(--band-ink); white-space: nowrap; }
 .rd-tname.below { transform: none; }
+.rd-tname:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-mk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rd-tname.dim { font-weight: 500; color: var(--band-ink-2); font-family: var(--mono); font-size: var(--t-xs); }
 .rd-tname.sel { color: var(--accent); }
 .rd-tname.kept::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--band-lamp-speech); margin-right: 5px; vertical-align: 1px; }
@@ -237,6 +248,7 @@
 /* what you hear: a triangle at the axis, pointing at it */
 .rd-ear { position: absolute; right: 15px; width: 0; height: 0; margin-top: -5px; border: 5px solid transparent; border-left: 8px solid var(--accent); border-right: 0; filter: drop-shadow(0 0 2px var(--band)); pointer-events: none; z-index: 2; }
 .rd-ear::after { content: ""; position: absolute; left: 0; top: -0.5px; width: 14px; height: 1px; background: var(--accent); }
+/* its frequency beside it, over the scale's numbers, so the scale, the lane and the bar agree */
 .rd-axis { position: absolute; top: 14px; bottom: 14px; right: 14px; width: 1px; background: var(--band-tick); }
 .rd-tick { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
 .rd-tick i { position: absolute; right: 14px; width: 6px; height: 1px; background: var(--band-tick); }
@@ -248,13 +260,45 @@
 .rd-bar.heard { background: var(--band-ink); opacity: 0.8; }
 .rd-bar.sel { opacity: 1; background: var(--accent); box-shadow: none; }
 /* a mark on the ruler: a dot on its band's bar, wherever a receiver is; marks too close to tell
-   apart share one */
-.rd-mk { position: absolute; right: 5px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--band-ink); box-shadow: 0 0 0 1.5px var(--band); cursor: pointer; z-index: 1; transition: transform var(--fast) var(--ease), opacity 400ms var(--ease); }
-.rd-mk::after { content: ""; position: absolute; inset: -4px -6px; }
-.rd-mk:hover { transform: scale(1.35); }
+   apart share one. 10 px, hit from 24 px around it; on the air filled (lit while someone talks,
+   grey while quiet), seen before a ring, gone a dashed ring (the key under the scale says so) */
+.rd-mk { position: absolute; right: 3px; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--band-ink); box-shadow: 0 0 0 1.5px var(--band); cursor: pointer; z-index: 1; transition: transform var(--fast) var(--ease), opacity 400ms var(--ease); }
+.rd-mk::after { content: ""; position: absolute; inset: -7px; }
+.rd-mk:hover { transform: scale(1.25); }
 .rd-mk.d-lit { background: var(--band-lamp-speech); }
 .rd-mk.d-dim { background: var(--band-ink-2); }
-.rd-mk.d-ring, .rd-mk.d-faint { background: var(--band); box-shadow: inset 0 0 0 1.5px var(--band-ink-2), 0 0 0 1px var(--band); }
+.rd-mk.d-ring { background: var(--band); box-shadow: inset 0 0 0 2px var(--band-ink-2), 0 0 0 1px var(--band); }
+.rd-mk.d-faint { background: var(--band); box-shadow: 0 0 0 1px var(--band); outline: 1.5px dashed var(--band-ink-2); outline-offset: -1.5px; }
+/* the key to the dots, under the scale (Signal; Events has its own) */
+.rd-mk-key { position: absolute; bottom: 6px; z-index: 3; margin: 0; display: flex; gap: 2px 12px; flex-wrap: wrap; justify-content: flex-end; font-size: var(--t-xs); line-height: 1.5; color: var(--band-ink-2); pointer-events: none; }
+.rd-mk-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rd-mk-key i { position: static; display: inline-block; margin: 0; cursor: default; }
+.rd-mk-key i:hover { transform: none; }
+/* the find sound's toggle, above the key */
+.rd-fsnd { position: absolute; bottom: 28px; z-index: 3; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--surface); color: var(--band-ink-2); cursor: pointer; }
+.rd-fsnd:hover { color: var(--ink); border-color: var(--rule-strong); }
+.rd-fsnd.off { color: var(--ink-3); border-style: dashed; }
+.rd-fsnd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .rd-fsnd { width: 36px; height: 36px; } }
+/* what a sweep or a look just found, under its lane for a few seconds */
+.rd-said { font-weight: 600; color: var(--ink); }
+.rd-lh-n { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* a walked find, how far it is identified: a dot a rung, the next pulsing while it is listened to */
+/* (just under its line: a find's name sits just over it) */
+.rd-wk { position: absolute; z-index: 2; display: flex; gap: 3px; margin-top: 3px; padding: 1px 3px; border-radius: 4px; background: var(--rd-back); pointer-events: none; }
+.rd-wk i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--band-ink-2); }
+.rd-wk i.on { background: var(--band-ink); box-shadow: none; animation: rd-pop 300ms var(--ease) backwards; }
+.rd-wk.wait i.next { animation: rd-wk-wait 1.2s ease-in-out infinite; }
+@keyframes rd-wk-wait { 50% { background: var(--band-ink-2); } }
+.rd-said.k-new { border-left: 3px solid var(--band-lamp-speech); padding-left: 6px; }
+.rd-said.k-gone { color: var(--ink-2); }
+/* (a new find slides in with its New and its dot pops onto the scale: rd-in, rd-pop) the line
+   drops in, and a find gone quiet for good dims once on its way to the ghost's outline; with
+   reduced motion none of it moves (below), and the line and the sound stay */
+.rd-said { animation: rd-said-in 220ms var(--ease) backwards; }
+.rd-tname.s-ghost, .rd-mk.d-faint { animation: rd-ghost 600ms var(--ease) backwards; }
+@keyframes rd-said-in { from { opacity: 0; translate: 0 -4px; } }
+@keyframes rd-ghost { from { opacity: 1; } 50% { opacity: 0.3; } }
 .rd-mk.new { box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--band-lamp-speech); animation: rd-pop 300ms var(--ease) backwards; }
 .rd-mk.sel { box-shadow: 0 0 0 1.5px var(--band), 0 0 0 3px var(--accent); }
 @keyframes rd-pop { from { opacity: 0; transform: scale(0.3); } }
@@ -303,6 +347,9 @@
 .rd-ptabs { display: flex; gap: 2px; margin: calc(-1 * var(--s3)) 0 var(--s6); border-bottom: 1px solid var(--rule); }
 .rd-ptabs [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--ink-3); font-weight: 600; }
 .rd-ptabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+/* four tabs in the narrowest panel: each on one line, closer together */
+.rd-ptabs [role="tab"] { white-space: nowrap; }
+.rd-ptabs:has(#rd-tab-found) [role="tab"] { padding: 0 8px; gap: 4px; }
 .rd-ptabs [role="tab"]:hover { color: var(--ink); }
 .rd-cnt { font: 600 var(--t-xs)/1 var(--mono); color: var(--ink-3); background: var(--sunken); padding: 3px 5px; border-radius: 4px; }
 .rd-intro p { font-size: var(--t-md); color: var(--ink-2); max-width: 54ch; text-wrap: pretty; }
@@ -443,16 +490,16 @@ a.rd-sv-row:active { background: var(--sunken); }
 .rd-sv-none .rd-none-note, .rd-sv-none .rd-none-more .fold-body p { font-size: 15px; }
 @media (pointer: coarse) { .rd-none .btn, .rd-none .fold > summary { min-height: 44px; } }
 /* once a receiver is set up from here: what to do next with it */
-.rd-next { position: relative; margin-bottom: var(--s5); padding: var(--s4) calc(var(--s6) + 24px) var(--s4) var(--s5); border-radius: var(--r-control); background: var(--accent-wash); color: var(--ink); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
-.rd-next-x { position: absolute; top: var(--s2); right: var(--s2); width: 28px; height: 28px; border: 0; border-radius: var(--r-control); background: none; color: var(--ink-3); font-size: 18px; line-height: 1; }
-.rd-next-x:hover { color: var(--ink); background: var(--sunken); }
-@media (pointer: coarse) { .rd-next-x { width: 44px; height: 44px; top: 0; right: 0; } }
-.rd-sv-head .rd-next { flex-basis: 100%; margin: var(--s4) 0 0; font-size: 15px; }
 
 /* with reduced motion, marks only show or dim: nothing slides, pops or fills */
 /* Radio · Caught: in the panel's tab and the narrow list's section */
 .rd-cg { display: grid; gap: var(--s5); }
 .rd-cg-lead { margin: 0; }
+.rd-cg-why > summary { list-style: none; cursor: pointer; }
+.rd-cg-why > summary::-webkit-details-marker { display: none; }
+.rd-cg-why-q { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 2px; border: 1px solid var(--rule); border-radius: 50%; font-size: 11px; font-weight: 650; color: var(--ink-2); vertical-align: 1px; }
+.rd-cg-why[open] > summary { margin-bottom: var(--s2); }
+@media (pointer: coarse) { .rd-cg-why-q { width: 24px; height: 24px; } }
 /* How far back, the band and With speech only: one row, wrapping on a narrow screen */
 .rd-cg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
 button.rd-link { padding: 0; border: 0; background: none; font-size: var(--t-sm); cursor: pointer; }
@@ -682,7 +729,11 @@ button.rd-link { padding: 0; border: 0; background: none; font-size: var(--t-sm)
 /* what taking back a kind's confirmation stopped, said under its line (BandGuide.tsx) */
 .rd-g-said { display: block; margin-top: var(--s2); color: var(--ink-2); }
 .rd-g-said.bad { color: var(--trouble-ink); }
-.rd-g-tip { display: block; margin-top: var(--s2); }
+.rd-g-tip { margin-top: var(--s2); }
+/* What a band takes: shut until asked, on every band. */
+.rd-g-more > summary { cursor: pointer; font-size: var(--t-sm); font-weight: 650; color: var(--ink); }
+.rd-g-more > div { margin-top: var(--s2); color: var(--ink-2); font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.rd-g-more > div > p + p { margin-top: var(--s2); }
 .rd-g-ants { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); margin: var(--s3) 0 0; padding: 0; list-style: none; }
 .rd-g-ants li { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-sm); color: var(--ink); line-height: 1.35; max-width: 30ch; }
 .rd-guide .ap, .rd-gcard .ap { color: var(--ink-3); }
@@ -873,3 +924,32 @@ button.rd-link { padding: 0; border: 0; background: none; font-size: var(--t-sm)
 .rd-others .rd-link { font-weight: 400; font-size: var(--t-sm); text-align: left; }
 .rd-others .rd-mono { margin-right: 6px; }
 @media (max-width: 420px) { .rd-ladder li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* the one panel a click to hear may need (HearAskDialog.tsx): the kind's tick, what a receiver
+   lent there leaves, or the look holding the one that reaches it */
+.rd-ask { width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow-pop); }
+.rd-ask::backdrop { background: rgb(0 0 0 / 0.35); }
+.rd-ask-in { display: grid; gap: var(--s4); padding: var(--s6); }
+.rd-ask h2 { margin: 0; font-size: var(--t-ui); font-weight: 650; }
+.rd-ask-l { margin: 0; color: var(--ink-2); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
+.rd-ask .rd-actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+
+/* Found (FoundList.tsx): a band filter, ticks, one row a place */
+.rd-fd { display: grid; gap: var(--s3); }
+.rd-fd-head { display: flex; align-items: center; gap: var(--s2); }
+.rd-fd-acts { position: sticky; top: 0; z-index: 2; padding: var(--s2) 0; background: var(--surface); }
+.rd-fd-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.rd-fd-row { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: var(--s2); padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.rd-fd-main { display: grid; gap: 1px; min-width: 0; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+.rd-fd-main:hover { background: var(--sunken); }
+.rd-fd-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-fd-t { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.rd-fd-nm { font-weight: 500; }
+.rd-fd-s { font-size: var(--t-sm); color: var(--ink-3); overflow-wrap: anywhere; }
+.rd-fd-row.s-ghost .rd-fd-t, .rd-fd-row.s-seen .rd-fd-t { color: var(--ink-2); }
+@media (pointer: coarse) { .rd-fd-main { padding: 8px 4px; } }
+/* the achievements reached, of how many, in the receivers' row: quiet, before My setup */
+.rd-achs { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 2px 8px; border: 0; border-radius: 12px; background: transparent; color: var(--ink-3); font-size: var(--t-sm); cursor: pointer; }
+.rd-achs:hover { background: var(--sunken); color: var(--ink-2); }
+.rd-achs:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rd-achs + .rd-setup { margin-left: var(--s2); }

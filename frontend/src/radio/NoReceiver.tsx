@@ -9,34 +9,9 @@ import { docUrl } from "../manage/api";
 import { ToolSaid, UseDongle } from "../manage/Receivers";
 import { pictureMarkup } from "./antennas/Picture";
 import type { Dongle } from "./data";
-import { type ReactNode, useState } from "react";
-import { firstReceiver, INTERNET_HASH, MEANWHILE, NONE_LEAD, NONE_TITLE, type NoneKind, nextStep, noneNote, WHAT_TO_GET } from "./none";
+import type { ReactNode } from "react";
+import { INTERNET_HASH, MEANWHILE, NONE_LEAD, NONE_TITLE, type NoneKind, noneNote, WHAT_TO_GET } from "./none";
 import { NO_USB, type Usb, usbNote } from "./usb";
-import { rxName } from "./words";
-
-/** Where this browser keeps that the antenna hint was closed (a convenience: it may forget). */
-const CLOSED = "wavescribe.radio.antennaHint";
-
-/** A first receiver, however it was set up: what a newcomer does next with it, where Radio shows
- * it (the panel beside the map, the list's head), until its antenna is chosen or the hint closed. */
-export function NextStep({ receivers }: { receivers: readonly { id: string; antenna?: string | null }[] }) {
-  const [closed, setClosed] = useState(() => {
-    try { return localStorage.getItem(CLOSED) === "1"; } catch { return false; }
-  });
-  const rx = firstReceiver(receivers);
-  if (!rx || closed) return null;
-  const n = nextStep(rxName(rx));
-  const close = () => {
-    setClosed(true);
-    try { localStorage.setItem(CLOSED, "1"); } catch { /* closed for this visit only */ }
-  };
-  return (
-    <p className="rd-next">
-      {n.text} <a className="rd-link" href={n.href}>{n.link}</a>
-      <button type="button" className="rd-next-x" aria-label="Close" title="Close" onClick={close}>×</button>
-    </p>
-  );
-}
 
 /** The receiver's two pictures in the antenna set's manner (antennas/receiver-*.svg): plugged
  * into a laptop with rabbit ears beside it, and held between finger and thumb. */

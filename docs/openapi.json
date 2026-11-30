@@ -577,6 +577,63 @@
                         "null"
                       ],
                       "description": "why a radio station kept on doesn't run now"
+                    },
+                    "receiver": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "center_mhz": {
+                          "type": "number"
+                        },
+                        "moved": {
+                          "type": "boolean",
+                          "description": "it changed place for this"
+                        }
+                      },
+                      "description": "the receiver writing it now; null while it waits",
+                      "required": [
+                        "id",
+                        "center_mhz",
+                        "moved"
+                      ]
+                    },
+                    "loan_kept": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "receiver": {
+                          "type": "string"
+                        },
+                        "moved": {
+                          "type": "object",
+                          "properties": {},
+                          "description": "the move's own answer, with undo"
+                        },
+                        "stopped": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a station it no longer hears, by name"
+                          }
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "a receiver lent elsewhere kept as its place",
+                      "required": [
+                        "receiver",
+                        "moved",
+                        "stopped",
+                        "words"
+                      ]
                     }
                   },
                   "required": [
@@ -619,11 +676,11 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it).\n\nRefusal codes: `acknowledge`, `retune`, `out_of_reach`, `scope`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`).\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
-          "out_of_reach",
+          "out_of_band",
           "scope",
           "terms"
         ],
@@ -1413,6 +1470,51 @@
                   "properties": {
                     "ok": {
                       "type": "boolean"
+                    },
+                    "running": {
+                      "type": "boolean",
+                      "description": "false: started, kept, and waiting (waiting_why says why)"
+                    },
+                    "waiting": {
+                      "type": "string",
+                      "description": "why it waits: no_receiver, unplugged, held"
+                    },
+                    "waiting_why": {
+                      "type": "string",
+                      "description": "why it waits, in words"
+                    },
+                    "loan_kept": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "receiver": {
+                          "type": "string"
+                        },
+                        "moved": {
+                          "type": "object",
+                          "properties": {},
+                          "description": "the move's own answer, with undo"
+                        },
+                        "stopped": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a station it no longer hears, by name"
+                          }
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "a receiver lent elsewhere kept as its place",
+                      "required": [
+                        "receiver",
+                        "moved",
+                        "stopped",
+                        "words"
+                      ]
                     }
                   },
                   "required": [
@@ -1436,7 +1538,7 @@
             }
           }
         },
-        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed` and `confirm`, the route that confirms it.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `terms`.",
+        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed` and `confirm`, the route that confirms it. A radio station that waits once started says so (`running` false, `waiting_why`); one whose receiver a scan, a check of its setup or being set aside has is refused with those words (code `held` or `set_aside`), nothing changed. A receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`); one the station needs otherwise is given back first.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `out_of_reach`, `held`, `set_aside`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -1454,6 +1556,9 @@
           "unconfirmed",
           "switched_off",
           "retune",
+          "out_of_reach",
+          "held",
+          "set_aside",
           "terms"
         ],
         "x-core": true,
@@ -7711,7 +7816,7 @@
                           },
                           "center_mhz": {
                             "type": "number",
-                            "description": "where it is tuned"
+                            "description": "its saved place: where it is tuned while nothing has it elsewhere"
                           },
                           "gain_db": {
                             "type": [
@@ -7723,7 +7828,15 @@
                             "type": "array",
                             "items": {
                               "type": "number"
-                            }
+                            },
+                            "description": "what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included"
+                          },
+                          "saved_span_mhz": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            },
+                            "description": "what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there"
                           },
                           "running": {
                             "type": "boolean"
@@ -7841,6 +7954,10 @@
                         91.0,
                         93.0
                       ],
+                      "saved_span_mhz": [
+                        91.0,
+                        93.0
+                      ],
                       "running": true,
                       "trouble": null,
                       "covering": null,
@@ -7924,7 +8041,7 @@
                     },
                     "center_mhz": {
                       "type": "number",
-                      "description": "where it is tuned"
+                      "description": "its saved place: where it is tuned while nothing has it elsewhere"
                     },
                     "gain_db": {
                       "type": [
@@ -7936,7 +8053,15 @@
                       "type": "array",
                       "items": {
                         "type": "number"
-                      }
+                      },
+                      "description": "what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included"
+                    },
+                    "saved_span_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there"
                     },
                     "running": {
                       "type": "boolean"
@@ -8035,6 +8160,10 @@
                   "center_mhz": 92.0,
                   "gain_db": 20,
                   "span_mhz": [
+                    91.0,
+                    93.0
+                  ],
+                  "saved_span_mhz": [
                     91.0,
                     93.0
                   ],
@@ -8151,7 +8280,7 @@
                     },
                     "center_mhz": {
                       "type": "number",
-                      "description": "where it is tuned"
+                      "description": "its saved place: where it is tuned while nothing has it elsewhere"
                     },
                     "gain_db": {
                       "type": [
@@ -8163,7 +8292,15 @@
                       "type": "array",
                       "items": {
                         "type": "number"
-                      }
+                      },
+                      "description": "what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included"
+                    },
+                    "saved_span_mhz": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there"
                     },
                     "running": {
                       "type": "boolean"
@@ -8254,6 +8391,10 @@
                   "center_mhz": 92.0,
                   "gain_db": 20,
                   "span_mhz": [
+                    91.0,
+                    93.0
+                  ],
+                  "saved_span_mhz": [
                     91.0,
                     93.0
                   ],
@@ -8468,7 +8609,7 @@
     "/api/v1/receivers/{id}/move": {
       "post": {
         "operationId": "move_receiver",
-        "summary": "Move a receiver to another centre; the answer says what stopped and started",
+        "summary": "Move a receiver to another centre; the answer says what stopped and started. With look, lend it there to be looked at instead, its saved centre untouched",
         "tags": [
           "receivers"
         ],
@@ -8480,7 +8621,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Move a receiver to another centre; the answer says what stopped and started",
+            "description": "Move a receiver to another centre; the answer says what stopped and started. With look, lend it there to be looked at instead, its saved centre untouched",
             "content": {
               "application/json": {
                 "schema": {
@@ -8507,7 +8648,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `pinned`, `terms`.",
+        "description": "Refusal codes: `not_found`, `pinned`, `would_stop`, `out_of_reach`, `looking`, `held`, `set_aside`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -8523,6 +8664,11 @@
         "x-refusals": [
           "not_found",
           "pinned",
+          "would_stop",
+          "out_of_reach",
+          "looking",
+          "held",
+          "set_aside",
           "terms"
         ],
         "requestBody": {
@@ -8540,6 +8686,18 @@
                   "force": {
                     "type": "boolean",
                     "description": "move it although stations pinned to it stop (code pinned)"
+                  },
+                  "look": {
+                    "type": "boolean",
+                    "description": "lend it there to be looked at: what it runs pauses until it is sent back, a listen starts on another receiver or nobody looks for a minute"
+                  },
+                  "take": {
+                    "type": "boolean",
+                    "description": "with look: yes to pausing what it runs (code would_stop)"
+                  },
+                  "stop_look": {
+                    "type": "boolean",
+                    "description": "with look: end a look around or scan that has it (code looking)"
                   }
                 },
                 "required": [
@@ -8549,6 +8707,160 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/receivers/{id}/loan": {
+      "delete": {
+        "operationId": "send_receiver_back",
+        "summary": "Send a lent receiver back where it is saved; what its loan paused starts again",
+        "tags": [
+          "receivers"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Send a lent receiver back where it is saved; what its loan paused starts again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiver": {
+                      "type": "string"
+                    },
+                    "loan": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {}
+                    }
+                  },
+                  "required": [
+                    "receiver",
+                    "loan"
+                  ]
+                },
+                "example": {
+                  "receiver": "a",
+                  "loan": null
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Refusal codes: `not_found`, `no_loan`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]+$",
+              "maxLength": 80
+            }
+          }
+        ],
+        "x-refusals": [
+          "not_found",
+          "no_loan"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/loan/keep": {
+      "post": {
+        "operationId": "keep_receiver_loan",
+        "summary": "Keep a lent receiver where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it",
+        "tags": [
+          "receivers"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Keep a lent receiver where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "receiver": {
+                      "type": "string"
+                    },
+                    "moved": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "stopped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "words": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "receiver": "a",
+                  "moved": {},
+                  "stopped": [],
+                  "words": "Receiver A stays at 145.5 MHz."
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Refusal codes: `not_found`, `no_loan`, `held`, `set_aside`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]+$",
+              "maxLength": 80
+            }
+          }
+        ],
+        "x-refusals": [
+          "not_found",
+          "no_loan",
+          "held",
+          "set_aside"
+        ]
       }
     },
     "/api/v1/receivers/{id}/undo": {
@@ -10073,11 +10385,13 @@
             }
           }
         },
-        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry.\n\nRefusal codes: `paused`, `looking`, `no_receiver`, `terms`.",
+        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry.\n\nRefusal codes: `paused`, `looking`, `no_receiver`, `bad_receiver`, `bad_places`, `terms`.",
         "x-refusals": [
           "paused",
           "looking",
           "no_receiver",
+          "bad_receiver",
+          "bad_places",
           "terms"
         ],
         "x-core": true,
@@ -10098,6 +10412,38 @@
                   "rds": {
                     "type": "boolean",
                     "description": "name FM stations (default true)"
+                  },
+                  "walk": {
+                    "type": "boolean",
+                    "description": "after the quick pass, carry the receivers' own sessions window by window over what was swept: a moving waterfall, real looks, probes (status: walk)"
+                  },
+                  "receivers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "only these receivers look, whatever their role (the look's chosen); none free: no_receiver, saying why"
+                  },
+                  "places": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "mhz": {
+                          "type": "number",
+                          "description": "a frequency in MHz",
+                          "minimum": 0
+                        },
+                        "width_khz": {
+                          "type": "number",
+                          "description": "its width, if known"
+                        }
+                      },
+                      "required": [
+                        "mhz"
+                      ]
+                    },
+                    "description": "check these places again: no sweep, a walk over the windows that hold them, each answered in walk.places (seen, rung, waits)"
                   }
                 }
               }
@@ -10674,12 +11020,80 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {
+                    "receiver": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "center_mhz": {
+                          "type": "number"
+                        },
+                        "moved": {
+                          "type": "boolean",
+                          "description": "it changed place for this"
+                        }
+                      },
+                      "description": "the receiver writing it now; null while it waits",
+                      "required": [
+                        "id",
+                        "center_mhz",
+                        "moved"
+                      ]
+                    },
+                    "loan_kept": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "receiver": {
+                          "type": "string"
+                        },
+                        "moved": {
+                          "type": "object",
+                          "properties": {},
+                          "description": "the move's own answer, with undo"
+                        },
+                        "stopped": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a station it no longer hears, by name"
+                          }
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "a receiver lent elsewhere kept as its place",
+                      "required": [
+                        "receiver",
+                        "moved",
+                        "stopped",
+                        "words"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "receiver"
+                  ]
                 },
                 "example": {
-                  "station": {
-                    "id": "valley"
-                  }
+                  "id": "valley",
+                  "name": "Valley",
+                  "running": true,
+                  "waiting_why": null,
+                  "receiver": {
+                    "id": "a",
+                    "center_mhz": 92.0,
+                    "moved": false
+                  },
+                  "loan_kept": null
                 }
               }
             }
@@ -10695,11 +11109,10 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded.\n\nRefusal codes: `acknowledge`, `retune`, `out_of_reach`, `bad_frequency`, `out_of_band`, `language`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo).\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `language`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
-          "out_of_reach",
           "bad_frequency",
           "out_of_band",
           "language",
@@ -10815,7 +11228,7 @@
       },
       "post": {
         "operationId": "hear",
-        "summary": "Hear a frequency on the running receiver that holds it, replacing what plays",
+        "summary": "Hear a frequency, replacing what plays: on a receiver that holds it, else on one borrowed for it, which goes back when the ear ends",
         "tags": [
           "radio"
         ],
@@ -10827,7 +11240,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Hear a frequency on the running receiver that holds it, replacing what plays",
+            "description": "Hear a frequency, replacing what plays: on a receiver that holds it, else on one borrowed for it, which goes back when the ear ends",
             "content": {
               "application/json": {
                 "schema": {
@@ -10863,9 +11276,13 @@
             }
           }
         },
-        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API.\n\nRefusal codes: `acknowledge`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `terms`.",
+        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `terms`.",
         "x-refusals": [
           "acknowledge",
+          "would_stop",
+          "looking",
+          "held",
+          "set_aside",
           "no_receiver",
           "bad_frequency",
           "out_of_band",
@@ -10897,6 +11314,14 @@
                   },
                   "channel_khz": {
                     "type": "number"
+                  },
+                  "take": {
+                    "type": "boolean",
+                    "description": "yes to borrowing a receiver that would stop what it runs (code would_stop)"
+                  },
+                  "stop_look": {
+                    "type": "boolean",
+                    "description": "yes to ending a look around or scan that has the only receiver (code looking)"
                   }
                 },
                 "required": [
@@ -10953,6 +11378,215 @@
                 "schema": {
                   "$ref": "#/components/schemas/Refusal"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/radio/ear/keep": {
+      "post": {
+        "operationId": "keep_ear_receiver",
+        "summary": "Keep the receiver lent to the ear where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Keep the receiver lent to the ear where it went, as a move: what the loan paused and the new place hears starts again, the rest stops until a receiver hears it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ear": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {},
+                      "description": "what the ear plays, or played until it stopped by itself (stopped says why); null when nothing plays"
+                    },
+                    "moved": {
+                      "type": "object",
+                      "properties": {}
+                    },
+                    "stopped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "words": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ear",
+                    "moved",
+                    "stopped",
+                    "words"
+                  ]
+                },
+                "example": {
+                  "ear": null,
+                  "moved": {},
+                  "stopped": [],
+                  "words": "Receiver B stays at 145.5 MHz."
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Refusal codes: `no_loan`, `held`, `set_aside`.",
+        "x-refusals": [
+          "no_loan",
+          "held",
+          "set_aside"
+        ]
+      }
+    },
+    "/api/v1/radio/ear/take": {
+      "get": {
+        "operationId": "get_ear_take",
+        "summary": "Whether hearing asks before a receiver is taken from what it runs",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether hearing asks before a receiver is taken from what it runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "take": {
+                      "type": "string",
+                      "description": "\"ask\" (the default) or \"always\"",
+                      "enum": [
+                        "ask",
+                        "always"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "take"
+                  ]
+                },
+                "example": {
+                  "take": "ask"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "set_ear_take",
+        "summary": "Remember whether hearing asks (\"ask\") before a receiver is taken from what it runs, or takes it (\"always\")",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "admin",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Remember whether hearing asks (\"ask\") before a receiver is taken from what it runs, or takes it (\"always\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "take": {
+                      "type": "string",
+                      "description": "\"ask\" (the default) or \"always\"",
+                      "enum": [
+                        "ask",
+                        "always"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "take"
+                  ]
+                },
+                "example": {
+                  "take": "ask"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "A setting, so an admin token's own call, named in the audit line (`act=ear_take`).\n\nRefusal codes: `bad_take`.",
+        "x-refusals": [
+          "bad_take"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "take": {
+                    "type": "string",
+                    "description": "\"ask\" (the default) or \"always\"",
+                    "enum": [
+                      "ask",
+                      "always"
+                    ]
+                  }
+                },
+                "required": [
+                  "take"
+                ]
               }
             }
           }
@@ -11229,7 +11863,16 @@
                             "type": "integer"
                           },
                           "new": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "found at a place never found before (none there in what is kept), whatever found it"
+                          },
+                          "appeared": {
+                            "type": "boolean",
+                            "description": "new, and came on the air while its place was being looked at (it had 5 minutes of looking first)"
+                          },
+                          "misses": {
+                            "type": "integer",
+                            "description": "looks in a row that missed it; a wide mark becomes a ghost after ghost_looks"
                           },
                           "ignored": {
                             "type": "boolean"
@@ -11394,6 +12037,80 @@
                         "type": "object",
                         "properties": {}
                       }
+                    },
+                    "ghost_looks": {
+                      "type": "integer"
+                    },
+                    "news": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "by": {
+                            "type": "string",
+                            "description": "a finished stretch of a sweep, or a receiver's latest look",
+                            "enum": [
+                              "sweep",
+                              "look"
+                            ]
+                          },
+                          "receiver": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "the look's receiver"
+                          },
+                          "lo_hz": {
+                            "type": "number"
+                          },
+                          "hi_hz": {
+                            "type": "number"
+                          },
+                          "t": {
+                            "type": "number"
+                          },
+                          "new": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "marks found new (ids)"
+                          },
+                          "back": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "marks back on the air"
+                          },
+                          "still": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "marks still there"
+                          },
+                          "not_seen": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            },
+                            "description": "wide marks not seen just now"
+                          }
+                        },
+                        "required": [
+                          "by",
+                          "lo_hz",
+                          "hi_hz",
+                          "t",
+                          "new",
+                          "back",
+                          "still",
+                          "not_seen"
+                        ]
+                      },
+                      "description": "what the latest sweep stretches and each receiver's latest look there brought, oldest first; only marks this answer lists"
                     }
                   },
                   "required": [
@@ -11404,7 +12121,9 @@
                   "marks": [],
                   "looks": [],
                   "steady_ignored": 0,
-                  "wide_ignored": 0
+                  "wide_ignored": 0,
+                  "ghost_looks": 3,
+                  "news": []
                 }
               }
             }
@@ -11848,6 +12567,642 @@
                     "maxItems": 20
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/radio/found": {
+      "get": {
+        "operationId": "list_found",
+        "summary": "Everything found and every place saved by hand, newest first, as far as this token may be given it",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Everything found and every place saved by hand, newest first, as far as this token may be given it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "found": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "description": "the place, by its frequency in Hz: what DELETE /radio/found/{id} and POST /radio/found/check take"
+                          },
+                          "freq_hz": {
+                            "type": "integer"
+                          },
+                          "band": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kind": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "wide, narrow or am; null where no receiver noted it"
+                          },
+                          "privacy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "words": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "what was learnt about it in a few words (the ladder's), else its name"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "description": "here, active (on the air now), quiet, seen (seen at last_seen), ghost (not seen since last_seen), saved (saved by hand, nothing found there yet)",
+                            "enum": [
+                              "here",
+                              "active",
+                              "quiet",
+                              "seen",
+                              "ghost",
+                              "saved"
+                            ]
+                          },
+                          "new": {
+                            "type": "boolean",
+                            "description": "found where nothing was found before"
+                          },
+                          "first_seen": {
+                            "type": "number",
+                            "description": "when it was first found, or saved"
+                          },
+                          "last_seen": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "last_active": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "mark": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "its mark's id (GET /radio/marks)"
+                          },
+                          "saved": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "t": {
+                                "type": "number",
+                                "description": "when"
+                              },
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "note": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "description": "saved by you, to look at later: not listened to",
+                            "required": [
+                              "t"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "freq_hz",
+                          "state",
+                          "first_seen"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "rows there are (of that band)"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "found",
+                    "total",
+                    "offset",
+                    "limit"
+                  ]
+                },
+                "example": {
+                  "found": [
+                    {
+                      "id": 145500000,
+                      "freq_hz": 145500000,
+                      "band": "2m",
+                      "kind": "narrow",
+                      "privacy": "amateur",
+                      "words": "speech",
+                      "name": null,
+                      "state": "quiet",
+                      "new": true,
+                      "first_seen": 1764460800.0,
+                      "last_seen": 1764461100.0,
+                      "last_active": 1764461100.0,
+                      "mark": 7,
+                      "saved": null
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 200
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "What a request may not be given of a kind of radio is left out, as for the marks.",
+        "parameters": [
+          {
+            "name": "band",
+            "in": "query",
+            "required": false,
+            "description": "one band only, by id",
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "rows (200 if left out)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "from this row",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "save_place",
+        "summary": "Save a place by hand to look at later; saved is not listened to",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Save a place by hand to look at later; saved is not listened to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "description": "the place, by its frequency in Hz: what DELETE /radio/found/{id} and POST /radio/found/check take"
+                        },
+                        "freq_hz": {
+                          "type": "integer"
+                        },
+                        "band": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "wide, narrow or am; null where no receiver noted it"
+                        },
+                        "privacy": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "words": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "what was learnt about it in a few words (the ladder's), else its name"
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "here, active (on the air now), quiet, seen (seen at last_seen), ghost (not seen since last_seen), saved (saved by hand, nothing found there yet)",
+                          "enum": [
+                            "here",
+                            "active",
+                            "quiet",
+                            "seen",
+                            "ghost",
+                            "saved"
+                          ]
+                        },
+                        "new": {
+                          "type": "boolean",
+                          "description": "found where nothing was found before"
+                        },
+                        "first_seen": {
+                          "type": "number",
+                          "description": "when it was first found, or saved"
+                        },
+                        "last_seen": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "last_active": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "mark": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "description": "its mark's id (GET /radio/marks)"
+                        },
+                        "saved": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "t": {
+                              "type": "number",
+                              "description": "when"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "note": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "description": "saved by you, to look at later: not listened to",
+                          "required": [
+                            "t"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "freq_hz",
+                        "state",
+                        "first_seen"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "saved"
+                  ]
+                },
+                "example": {
+                  "saved": {
+                    "id": 145500000,
+                    "freq_hz": 145500000,
+                    "band": "2m",
+                    "kind": null,
+                    "privacy": "amateur",
+                    "words": null,
+                    "name": null,
+                    "state": "saved",
+                    "new": false,
+                    "first_seen": 1764460800.0,
+                    "last_seen": null,
+                    "last_active": null,
+                    "mark": null,
+                    "saved": {
+                      "t": 1764460800.0,
+                      "name": null,
+                      "note": "voices here at night"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mhz": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 80
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "mhz"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/radio/found/{id}": {
+      "delete": {
+        "operationId": "forget_found",
+        "summary": "Forget a place of Found: its mark until it is on the air again, what the scans found there, and that it was saved by hand",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forget a place of Found: its mark until it is on the air again, what the scans found there, and that it was saved by hand",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "forgot": {
+                      "type": "integer"
+                    },
+                    "what": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "mark",
+                          "heard",
+                          "saved"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "forgot",
+                    "what"
+                  ]
+                },
+                "example": {
+                  "forgot": 145500000,
+                  "what": [
+                    "mark",
+                    "heard"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "Refusal codes: `not_found`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,12}$",
+              "description": "a place of Found, by its id (its frequency in Hz), or where it was saved or heard"
+            }
+          }
+        ],
+        "x-refusals": [
+          "not_found"
+        ]
+      }
+    },
+    "/api/v1/radio/found/check": {
+      "post": {
+        "operationId": "check_found",
+        "summary": "Look again at chosen places of Found, and only them",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "control",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Look again at chosen places of Found, and only them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "look": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "signals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "short": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "the few words a label shows after its frequency, as the marks' ladder gives them: its name, else what was heard, else listening…; null for a kind of radio not confirmed and while nothing truthful can be said"
+                              }
+                            },
+                            "description": "a signal found, as `radio heard` lists one"
+                          }
+                        }
+                      },
+                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none"
+                    }
+                  },
+                  "required": [
+                    "look"
+                  ]
+                },
+                "example": {
+                  "look": null
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "A look over only the windows that hold those places (`RadioService.check_places`), as `GET /radio/look` then shows it, each place answered in its `walk.places`; refused as a look around is (`no_receiver` where no receiver is free for it).\n\nRefusal codes: `not_found`, `bad_places`, `paused`, `looking`, `no_receiver`, `terms`.",
+        "x-refusals": [
+          "not_found",
+          "bad_places",
+          "paused",
+          "looking",
+          "no_receiver",
+          "terms"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "minItems": 1,
+                    "maxItems": 200
+                  },
+                  "receivers": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
               }
             }
           }
@@ -13182,7 +14537,7 @@
                         },
                         "center_mhz": {
                           "type": "number",
-                          "description": "where it is tuned"
+                          "description": "its saved place: where it is tuned while nothing has it elsewhere"
                         },
                         "gain_db": {
                           "type": [
@@ -13194,7 +14549,15 @@
                           "type": "array",
                           "items": {
                             "type": "number"
-                          }
+                          },
+                          "description": "what it takes in now, [lo, hi] in MHz: where Hear it or a look has it for now included"
+                        },
+                        "saved_span_mhz": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "what it takes in at its saved place, [lo, hi] in MHz; the same as span_mhz while it is there"
                         },
                         "running": {
                           "type": "boolean"
@@ -13298,6 +14661,10 @@
                     "center_mhz": 92.0,
                     "gain_db": 20,
                     "span_mhz": [
+                      91.0,
+                      93.0
+                    ],
+                    "saved_span_mhz": [
                       91.0,
                       93.0
                     ],
