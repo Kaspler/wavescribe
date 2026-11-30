@@ -215,6 +215,11 @@ backend supports its format. These models (tier `byo`) never join the chains: na
 `--asr <id>` or `--translator <id>`. The app warns about unknown licences and unpinned
 revisions, and complying with the licence is your responsibility.
 
+A model found with **Find more models** (the online search) downloads only its weights,
+settings, tokenizer and vocabulary files, never code. One that asks to run a program of its own
+as it loads is not offered there, and one downloaded before is not loaded; the page says why.
+Adding such a model here is the way to use it anyway: what it runs is then your choice.
+
 ## Run a job somewhere else
 
 By default every model runs inside Wavescribe on your Mac. The assistant (questions, digests,

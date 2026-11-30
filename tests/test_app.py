@@ -1122,6 +1122,43 @@ def test_a_follower_started_again_is_told_what_was_stored_just_before(
         app.store.close()
 
 
+def test_a_followed_stations_token_never_goes_to_an_address_it_wasnt_given_for(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from wavescribe import remote
+
+    class Follower:
+        def __init__(self, *_a, **_k) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(remote, "RemoteFollower", Follower)
+    app = make_app(tmp_path, "central")
+    stored = lambda: next(s for s in app.settings.get("station") if s["id"] == "far")  # noqa: E731
+    try:
+        app.add_station({"id": "far", "name": "Far", "remote": "https://n.test:8766",
+                         "remote_station": "tsf", "remote_token": "wst_s3cret"})  # fmt: skip
+        # The same Wavescribe, written differently: its token stays.
+        app.update_station("far", {"remote": "https://N.test:8766/", "remote_station": "a"})
+        assert stored()["remote_token"] == "wst_s3cret"
+        assert app.config.get("far").remote_token == "wst_s3cret"
+        for moved in ("https://elsewhere.test:8766", "http://n.test:8766", "https://n.test:9"):
+            app.update_station("far", {"remote": "https://n.test:8766",
+                                       "remote_token": "wst_s3cret"})  # fmt: skip
+            view = app.update_station("far", {"remote": moved})
+            assert "remote_token" not in stored() and not view["remote_token"]
+            assert app.config.get("far").remote_token is None
+        # A new address with its own token, given in the same change, keeps that one.
+        app.update_station("far", {"remote": "https://new.test", "remote_token": "wst_new"})
+        assert stored()["remote_token"] == "wst_new"
+    finally:
+        app.pipeline.stop()
+        app.close()
+        app.store.close()
+
+
 def heard(station: str, text: str = "Olá", **more) -> dict:
     """An utterance event as another machine pushes it."""
     return {"type": "utterance", "station": {"id": station, "name": station.upper(),
@@ -1502,6 +1539,30 @@ def test_a_new_output_with_a_name_in_use_is_refused_and_the_old_one_kept(tmp_pat
                      "headers": {"Authorization": "•••"}})  # fmt: skip
     assert app.settings.get("output")[0]["headers"] == {"Authorization": "Bearer abc"}
     assert app.settings.get("output")[0]["url"] == "http://hub.test/v2"
+
+
+def test_an_outputs_secret_and_headers_stay_with_the_server_they_were_given_for(
+    tmp_path: Path,
+) -> None:
+    app = make_app(tmp_path)
+    saved = lambda: app.settings.get("output")[0]  # noqa: E731
+    app.save_output({"name": "Hub", "url": "https://hub.test/in", "secret": "s3cr3t",
+                     "headers": {"Authorization": "Bearer abc", "X-Room": "kitchen"}})  # fmt: skip
+    # The same server, another path or the host written in capitals: kept.
+    app.save_output({"id": "hub", "name": "Hub", "url": "https://HUB.test:443/v2", "secret": "•••",
+                     "headers": {"Authorization": "•••", "X-Room": "•••"}})  # fmt: skip
+    assert saved()["secret"] == "s3cr3t"
+    assert saved()["headers"] == {"Authorization": "Bearer abc", "X-Room": "kitchen"}
+    # Another server: what was masked isn't sent there; a value given anew is.
+    view = app.save_output({"id": "hub", "name": "Hub", "url": "https://elsewhere.test/in",
+                            "headers": {"Authorization": "•••", "X-Room": "hall"}})  # fmt: skip
+    assert "secret" not in saved() and saved()["headers"] == {"X-Room": "hall"}
+    assert view["secret"] is False and view["headers"] == {"X-Room": "•••"}
+    app.save_output({"id": "hub", "name": "Hub", "url": "https://elsewhere.test/in",
+                     "secret": "n3w"})  # fmt: skip
+    assert saved()["secret"] == "n3w"
+    app.save_output({"id": "hub", "name": "Hub", "url": "http://elsewhere.test/in"})
+    assert "secret" not in saved()  # plain http instead of https is another place too
 
 
 def test_an_alert_its_webhook_has_not_got_outlives_an_edit_and_the_app(tmp_path: Path) -> None:

@@ -48,6 +48,15 @@ def check_key(key: object) -> str:
     return key
 
 
+def check_host(host: str) -> str:
+    """The host a key is kept for: a host name, or an IPv4 or IPv6 address, as an address's host
+    reads. Nothing else, so it can't end the Keychain's quoted word or the key file's line."""
+    if not host or not all(c.isalnum() or c in "._:%-" for c in host):
+        raise KeyError_("the address's host has a character a host name doesn't have; give the "
+                        "job its address again")  # fmt: skip
+    return host
+
+
 def shown(key: str) -> str | None:
     """What may be shown of a key: its last four characters when it is long enough."""
     return key[-4:] if len(key) >= 16 else None
@@ -83,8 +92,9 @@ class Keychain:
         return key or None
 
     def set(self, job: str, host: str, key: str) -> None:
-        # -U replaces one already kept for this job and host. The key is checked (check_key)
-        # to hold no quote, backslash or space, so it can't end the quoted word early.
+        # -U replaces one already kept for this job and host. The key (check_key) and the host
+        # (check_host) hold no quote, backslash or space, so neither can end its quoted word.
+        check_host(host)
         command = f"add-generic-password -U -s '{SERVICE}' -a '{job}@{host}' -w '{key}'\n"
         r = subprocess.run([self.tool, "-i"], input=command, capture_output=True, text=True,
                            timeout=10)  # fmt: skip
@@ -187,6 +197,7 @@ class KeyStore:
         key = check_key(key)
         if not host:
             raise KeyError_("give the job an address first: a key is kept for its host")
+        check_host(host)
         with self._lock:
             self.backend.set(job, host, key)
             self._cache = {k: v for k, v in self._cache.items() if k[0] != job}

@@ -2375,6 +2375,7 @@ and by what you do with it:
   recording it, using what was said or passing it on;
 - in some countries even telling someone that a message was received counts as passing it on,
   so an alert from such radio that leaves the machine without its words can count too;
+- in a few, Belgium for one, even scanning for such radio can count;
 - in a few places owning or using a receiver needs a licence or a permit, in a vehicle for
   example;
 - what people say on the radio can identify them, so sharing transcripts beyond your household

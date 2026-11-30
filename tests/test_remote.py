@@ -335,3 +335,16 @@ def test_a_follower_and_follow_never_take_their_token_where_a_redirect_points(co
     finally:
         far.close()
         elsewhere.close()
+
+
+def test_another_wavescribes_answer_nested_too_deeply_is_refused_not_a_crash(monkeypatch) -> None:
+    from wavescribe import httpclient
+    from wavescribe.admin import AdminError, remote_stations
+
+    class Deep:
+        def open(self, req, timeout):
+            return io.BytesIO(b"[" * 200_000 + b"]" * 200_000)
+
+    monkeypatch.setattr(httpclient, "opener", lambda *handlers: Deep())
+    with pytest.raises(AdminError, match="nested too deeply"):
+        remote_stations("http://n.test:8766", None)

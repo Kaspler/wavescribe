@@ -236,3 +236,77 @@ def test_a_download_that_isnt_the_model_says_so_and_installs_nothing(
         reg.fetch(e)
     assert str(failed.value).endswith("then run the same command again.")
     assert list((tmp_path / "m").iterdir()) == [] and reg.local_path(e) is None
+
+
+def catalogued(mid: str, source: str = "hf:example-org/m") -> ModelEntry:
+    import dataclasses
+
+    return dataclasses.replace(entry(mid, ("*",), source), revision="0" * 40, origin="catalog")
+
+
+def test_a_model_from_the_catalogue_downloads_no_code_files(tmp_path: Path, monkeypatch) -> None:
+    import dataclasses
+    from fnmatch import fnmatch
+
+    import huggingface_hub
+
+    asked: list = []
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+
+    def download(repo: str, *, revision=None, allow_patterns=None, local_files_only=False) -> str:
+        asked.append(allow_patterns)
+        return str(snapshot)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", download)
+    monkeypatch.setattr(ModelRegistry, "_drop_damaged", lambda self, e: None)
+    monkeypatch.setattr(ModelRegistry, "_fetch_big_files", lambda self, e: None)
+    added, ours = catalogued("added"), dataclasses.replace(catalogued("ours"), origin="registry")
+    reg = ModelRegistry([added, ours], {}, models_dir=tmp_path / "models")
+    reg.fetch(added)
+    reg.fetch(ours)
+    patterns, everything = asked
+    assert everything is None  # a pinned model of the registry's own takes its whole revision
+    taken = ["config.json", "tokenizer_config.json", "model-00001-of-00002.safetensors",
+             "weights.npz", "merges.txt", "tokenizer.model", "chat_template.jinja"]  # fmt: skip
+    left = ["tokenization_x.py", "modeling.py", "pytorch_model.bin", "model.pt", "x.pkl"]
+    assert all(any(fnmatch(n, p) for p in patterns) for n in taken)
+    assert not any(fnmatch(n, p) for n in left for p in patterns)
+
+
+def test_a_model_from_the_catalogue_that_asks_to_run_code_of_its_own_is_not_loaded(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import dataclasses
+    import json
+
+    import huggingface_hub
+
+    from wavescribe.asr import load_transcriber
+    from wavescribe.registry import refuse_own_code
+    from wavescribe.translate import load_translator
+
+    folder = tmp_path / "snapshot"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"model_type": "qwen3_asr"}))
+    refuse_own_code(catalogued("added"), folder)  # nothing to run: loads as before
+    (folder / "tokenizer_config.json").write_text(json.dumps({"auto_map": {"AutoTokenizer": "x"}}))
+    (folder / "tokenization_x.py").write_text("raise SystemExit('never run')\n")  # an old download
+    added = catalogued("added")
+    for load in (load_transcriber, load_translator):
+        with pytest.raises(ModelError, match="Can't use added: it came from the Hugging") as no:
+            load(added, folder)
+    said = str(no.value)
+    assert "Nothing is broken" in said and "config/models.local.toml" in said
+    assert len(said) <= 300  # the Health page shows a load's error up to 300 characters
+    # The same model in the person's own file is theirs to run.
+    refuse_own_code(dataclasses.replace(added, origin="local"), folder)
+    refuse_own_code(dataclasses.replace(added, origin="registry"), folder)
+
+    # A download that turns out to ask for it says so at once.
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *a, **k: str(folder))
+    monkeypatch.setattr(ModelRegistry, "_drop_damaged", lambda self, e: None)
+    monkeypatch.setattr(ModelRegistry, "_fetch_big_files", lambda self, e: None)
+    reg = ModelRegistry([added], {}, models_dir=tmp_path / "models")
+    with pytest.raises(ModelError, match="asks to run a program of its own"):
+        reg.fetch(added)

@@ -760,6 +760,9 @@ class Digest:
             "unread": dict(self.unread),
             "notice": self.notice(),
             "text": self.text(),
+            # Made by an AI model, for programs: true once the model wrote any of it (``model``
+            # names it); false when the model wasn't asked and the words are Wavescribe's own.
+            "ai_generated": self.calls > 0,
             "model": self.model,
             "where": self.where,
             "online": self.where == "online",

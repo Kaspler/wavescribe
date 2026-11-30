@@ -408,6 +408,7 @@ def test_asking_answers_whole_with_its_sources_and_a_limit(
     status, data, _ = call(node, "POST", "/ask", read, body={"question": "water?", "about": "said"})
     assert status == 200 and data["answer"] == "Water is cut tomorrow [1]."
     assert data["sources"][0]["n"] == 1 and data["untrusted"] is True
+    assert (data["ai_generated"], data["model"]) == (True, "m")  # made by an AI model, named
     assert call(node, "POST", "/ask", read, body={"question": "x", "about": "guides"})[0] == 400
     assert all(call(node, "POST", "/ask", read, body={"question": q})[0] == 200 for q in "ab")
     status, data, headers = call(node, "POST", "/ask", read, body={"question": "c"})
@@ -572,6 +573,20 @@ def test_digests_pass_the_questions_gate_and_reading_aloud_is_a_control_from_her
     assert call(node, "POST", "/digest/speech/stop", control)[1] == {"stopped": False}
     status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60}, headers=ELSEWHERE)
     assert (status, data["code"]) == (403, "remote_ask_off")
+
+
+def test_kept_summaries_say_an_ai_model_wrote_them_and_which(node: Running) -> None:
+    from tests.test_past_summaries import made
+
+    store = node.app.hub.store
+    assert store is not None
+    kept = store.add_digest(made(time.time() - 3600), made_at=time.time())
+    read = token(node)
+    [listed] = call(node, "GET", "/digests", read)[1]["digests"]
+    status, one, _ = call(node, "GET", f"/digests/{kept}", read)
+    assert status == 200
+    for digest in (listed, one):
+        assert (digest["ai_generated"], digest["model"]) == (True, "fake-llm")
 
 
 # -- RDS --------------------------------------------------------------------------------------

@@ -35,7 +35,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from wavescribe import damaged, modelfiles, partfiles
+from wavescribe import damaged, jsonsafe, modelfiles, partfiles
 from wavescribe.httpclient import trust_store
 from wavescribe.invocation import typed
 
@@ -48,6 +48,15 @@ LOCAL_MODELS_PATH = Path("config/models.local.toml")
 # (tiers kept, so opt-in and restricted models still need an acceptance), unlike the
 # bring-your-own file, whose entries are all tier byo.
 CATALOG_MODELS_PATH = Path("config/models.catalog.toml")
+# What a model added from the catalogue downloads: weights, settings (JSON), tokenizer and
+# vocabulary files and chat templates; never code, nor weights in a format that runs code as it
+# loads. Some loaders run code a repo brings when its settings name it (mlx-audio passes
+# trust_remote_code=True for some families, which Wavescribe can't change): without code
+# files, and with such settings refused (refuse_own_code), there is nothing for them to run.
+CATALOG_FILES = ("*.safetensors", "*.npz", "*.json", "*.txt", "*.model", "*.tiktoken", "*.jinja")
+# The settings in which a repo can name code of its own for the loading library (``auto_map``).
+CODE_SETTINGS = ("config.json", "tokenizer_config.json", "preprocessor_config.json",
+                 "processor_config.json")  # fmt: skip
 LEDGER_PATH = Path("data/licenses-accepted.json")
 PART_SUFFIX = partfiles.SUFFIX  # a download that the next one continues (partfiles.py)
 # A download that nothing continues: the library's own, and a URL model's without a checksum.
@@ -127,6 +136,43 @@ def hub_cache() -> Path:
 def repo_folder(entry: ModelEntry) -> str:
     """A Hugging Face model's folder in the cache: models--<owner>--<name>."""
     return "models--" + entry.location.replace("/", "--")
+
+
+def download_patterns(entry: ModelEntry) -> list[str] | None:
+    """The files a download of ``entry`` takes: the ones the registry names, the catalogue's
+    allowed kinds for a model added from it, else all of them."""
+    if entry.files:
+        return list(entry.files)
+    return list(CATALOG_FILES) if entry.origin == "catalog" else None
+
+
+def asks_to_run_code(folder: Path) -> bool:
+    """Whether the model in ``folder`` names code of its own to run as it loads (``auto_map``
+    in its settings), read without loading it."""
+    if not folder.is_dir():
+        return False
+    for name in CODE_SETTINGS:
+        try:
+            data = jsonsafe.loads((folder / name).read_bytes())
+        except (OSError, ValueError):  # not there, or unreadable: the loader says so itself
+            continue
+        if isinstance(data, dict) and data.get("auto_map"):
+            return True
+    return False
+
+
+def refuse_own_code(entry: ModelEntry, path: Path) -> None:
+    """Refuse a model from the catalogue that asks to run code of its own, before anything
+    loads it; a download from an earlier version may still have code files. A model the person
+    added to config/models.local.toml is theirs to run."""
+    if entry.origin == "catalog" and asks_to_run_code(path):
+        log.warning("%s: its settings name code of its own (auto_map); not loaded", entry.id)
+        raise ModelError(
+            f"Can't use {entry.name or entry.id}: it came from the Hugging Face catalogue and "
+            "asks to run a program of its own, which Wavescribe doesn't do for catalogue "
+            "models. Nothing is broken; its download is kept. To use it anyway, add it yourself "
+            f"to {LOCAL_MODELS_PATH.as_posix()} (docs/MODELS.md)."
+        )
 
 
 def accept_command(entry: ModelEntry) -> str:
@@ -461,11 +507,12 @@ class ModelRegistry:
                 snapshot_download(
                     entry.location,
                     revision=entry.revision,
-                    allow_patterns=list(entry.files) if entry.files else None,
+                    allow_patterns=download_patterns(entry),
                 )
             )
             modelfiles.write_record(path, entry.files, self._record(entry))
             self.damaged.pop(entry.id, None)
+            refuse_own_code(entry, path)  # said now, not first when a station needs it
             return path
         raise ModelError(f"{entry.id}: unsupported source {entry.source!r}")
 
@@ -523,7 +570,7 @@ class ModelRegistry:
 
         tree = HfApi().list_repo_tree(entry.location, revision=entry.revision, recursive=True)
         big = [f for f in tree if getattr(f, "lfs", None) is not None and f.size >= BIG_FILE]
-        patterns = list(entry.files) if entry.files else None
+        patterns = download_patterns(entry)
         big = list(filter_repo_objects(big, allow_patterns=patterns, key=lambda f: f.path))
         blobs = hub_cache() / repo_folder(entry) / "blobs"
         wanted = {blobs / (f.lfs.sha256 + PART_SUFFIX) for f in big}

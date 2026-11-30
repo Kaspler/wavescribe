@@ -110,6 +110,7 @@ def test_the_command_prints_the_digest_and_its_sources(tmp_path: Path, capsys) -
         [line] = capsys.readouterr().out.splitlines()
         out = json.loads(line)
         assert set(out) == DIGEST_KEYS
+        assert (out["ai_generated"], out["model"]) == (True, "fake-llm")
         assert set(out["points"][0]) == DIGEST_POINT_KEYS
         assert set(out["window"]) == DIGEST_WINDOW_KEYS
         assert set(out["counts"]) == DIGEST_COUNT_KEYS
@@ -123,6 +124,7 @@ def test_the_command_prints_the_digest_and_its_sources(tmp_path: Path, capsys) -
         assert set(out) == DIGEST_KEYS
         assert out["counts"]["stations"] == {"b": 0} and out["window"]["minutes"] == 5
         assert out["text"] == "Nothing was said on b in the last 5 minutes."  # b's: 10 min ago
+        assert (out["ai_generated"], out["model"]) == (False, None)  # no model was asked
 
         assert main(["digest", "--url", url, "--stations", "zz"]) == 1
         assert capsys.readouterr().err == "wavescribe: unknown station 'zz' (HTTP 400)\n"

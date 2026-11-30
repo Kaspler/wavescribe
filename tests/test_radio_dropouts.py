@@ -115,6 +115,16 @@ def logged(records: list[logging.LogRecord], name: str) -> list[logging.LogRecor
     return [rec for rec in records if rec.getMessage() == name and rec.levelno >= logging.INFO]
 
 
+def rtl_words(records: list[logging.LogRecord]) -> list[str]:
+    """rtl_sdr's own lines that the JSON log keeps."""
+    return [rec.fields["stderr"] for rec in logged(records, "rtl_sdr")]  # type: ignore[attr-defined]
+
+
+def ends(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
+    """Every run's end, the quiet ones (a try that never sent samples) included."""
+    return [rec for rec in records if rec.getMessage() == "source_disconnect"]
+
+
 @pytest.mark.parametrize(("what", "trouble"), [("missing", "unplugged"), ("busy", "busy")])
 def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_each_try(
     plug, what: str, trouble: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -124,32 +134,42 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
     while the dongle is tried about once a second here (every 10 s for real), and an hour is
     3 s. rtl_sdr's words are copied once, the same words at the next tries only counted; no try
     that never sent samples is said to connect or end; the trouble is said once, again each
-    "hour" with the tries counted, and its end once."""
+    "hour" with the tries counted, and its end once. The log records come from the readers'
+    own threads, so it waits for them rather than for a fixed time: a slow machine only makes
+    it take longer."""
     monkeypatch.setattr(sdr, "STILL_S", 3.0)
     monkeypatch.setenv("FAKE_RTL_SERIALS", "SIM00001,SIM00002")  # rtl_sdr lists both each try
+    began = time.monotonic()  # the trouble starts no earlier (busy: from the start)
     if what == "busy":
         plug("SIM00001", "busy")
     r = radio_app(tmp_path, stations(), ["valley", "hill"])
     try:
         with caplog.at_level(logging.DEBUG):
             if what == "missing":
-                wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
+                wait_for(lambda: heard(r, "valley") == "VALLEY", 60)
                 # A first run's words are said: the dongles found, and which tuner it has.
-                words = [rec.fields["stderr"] for rec in logged(caplog.records, "rtl_sdr")]  # type: ignore[attr-defined]
-                assert "Found 2 device(s):" in words and logged(caplog.records, "sdr_tuner")
+                wait_for(lambda: "Found 2 device(s):" in rtl_words(caplog.records)
+                         and logged(caplog.records, "sdr_tuner"), 60)  # fmt: skip
                 caplog.clear()
+                began = time.monotonic()
                 plug("SIM00001", what)
-            wait_for(lambda: r.app.running() == set() and view(r, "valley")["waiting"], 20)
-            before = spawns(plug.spawns, "SIM00001")
-            time.sleep(7.0)
+            wait_for(lambda: r.app.running() == set() and view(r, "valley")["waiting"], 60)
+            before, start = spawns(plug.spawns, "SIM00001"), time.monotonic()
+            # Seven seconds of waiting and five tries at least: longer where the machine is slow.
+            wait_for(lambda: time.monotonic() - start >= 7.0
+                     and spawns(plug.spawns, "SIM00001") - before >= 5, 120)  # fmt: skip
             tries = spawns(plug.spawns, "SIM00001") - before
+            # Every one of those tries has said its end before the log is read.
+            wait_for(lambda: len(ends(caplog.records)) > tries, 60)
             out = list(caplog.records)
+            elapsed = time.monotonic() - began
+            tried = spawns(plug.spawns, "SIM00001") - before  # by the time the log was read
             plug("SIM00001", "")
-            wait_for(lambda: r.app.running() == {"valley", "hill"}, 20)
-            wait_for(lambda: logged(caplog.records, "source_connect"), 10)
+            wait_for(lambda: r.app.running() == {"valley", "hill"}, 60)
+            wait_for(lambda: logged(caplog.records, "source_connect"), 60)
         assert tries >= 5
         # Each of rtl_sdr's lines once at most, however many tries said it; the rest counted.
-        words = [rec.fields["stderr"] for rec in logged(out, "rtl_sdr")]  # type: ignore[attr-defined]
+        words = rtl_words(out)
         assert len(words) == len(set(words)) and len(words) <= 8, words
         quiet = [rec for rec in out if rec.getMessage() == "rtl_sdr"
                  and rec.levelno == logging.DEBUG]  # fmt: skip
@@ -158,16 +178,17 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
         assert logged(out, "source_connect") == []
         ended = [rec.fields["reason"] for rec in logged(out, "source_disconnect")]  # type: ignore[attr-defined]
         assert ended == (["eof"] if what == "missing" else [])
-        assert len([rec for rec in out if rec.getMessage() == "source_disconnect"]) > tries
+        assert len(ends(out)) > tries
         assert len(logged(out, "source_reconnect")) == len(ended)  # that run's drop
         # Said when it starts (a busy machine may stall it first: said apart) ...
         said = [rec.fields["trouble"] for rec in logged(out, "receiver_trouble")]  # type: ignore[attr-defined]
         assert said in ([trouble], ["stalled", trouble]), said
-        # ... once an "hour" while it lasts, with the tries since it began ...
+        # ... once an "hour" while it lasts (never at each try), with the tries since it began ...
         still = [rec.fields for rec in logged(out, "receiver_still")]  # type: ignore[attr-defined]
-        assert 1 <= len(still) <= 3, still
+        hours = elapsed // sdr.STILL_S  # whole "hours" since it began, at most
+        assert 1 <= len(still) <= hours + 1 and len(still) < tries, (still, elapsed)
         assert {x["trouble"] for x in still} == {trouble} and still[-1]["device"] == "a"
-        assert 2 <= still[-1]["tries"] <= tries + 2 and still[-1]["since"] < time.time() - 2
+        assert 2 <= still[-1]["tries"] <= tried + 2 and still[-1]["since"] < time.time() - 2
         # ... and when it ends, once.
         back = [rec.fields for rec in logged(caplog.records, "receiver_back")]  # type: ignore[attr-defined]
         assert len(back) == 1 and back[0]["was"] == trouble and back[0]["tries"] >= tries

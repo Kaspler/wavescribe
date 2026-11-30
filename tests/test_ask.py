@@ -82,6 +82,9 @@ def test_answers_from_the_matching_utterances_in_the_planned_range(tmp_path: Pat
     ]
     assert [s["n"] for s in sources] == [1, 2] and sources[0]["name"] == "a"
     assert "".join(d["text"] for e, d in events if e == "text") == "Water is back on [1]."
+    # Made by an AI model, said for programs, with the model that wrote it.
+    done = events[-1][1]
+    assert done["ai_generated"] is True and done["model"] == FakeLlm.model_id
 
     answer_prompt = llm.prompts[1][-1]["content"]
     assert (

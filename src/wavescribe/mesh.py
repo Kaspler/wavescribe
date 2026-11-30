@@ -25,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 COMMAND = "meshtastic"
 MESSAGE_BYTES = 200  # the longest message: a packet carries at most 239 bytes, all included
@@ -46,6 +46,7 @@ _HOST = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 _ACK = re.compile(r"\bACK\b")
 _NAK = re.compile(r"\bNAK\b")
 _IMPLICIT = re.compile(r"\bimplicit\b", re.IGNORECASE)
+ECHO = "Sending text message "  # how the program repeats what it sends
 
 
 def node_id(text: str) -> str | None:
@@ -70,6 +71,19 @@ def connection(device: str) -> list[str]:
     if not device:
         return []
     return ["--port", device] if _SERIAL.fullmatch(device) else ["--host", device]
+
+
+def command_error(command: str) -> str | None:
+    """What is wrong with the program a mesh output runs. It is only ever the Meshtastic
+    program: by its name (looked up as ``find`` says), or by a full path that ends in its name,
+    where pipx or a virtual environment outside the PATH put it. None when it is fine."""
+    if command == COMMAND or (command.startswith("/") and PurePosixPath(command).name == COMMAND):
+        return None
+    return (
+        f"only the Meshtastic program is run, so the command is {COMMAND} or its full path "
+        f"ending in /{COMMAND} (where pipx or a virtual environment put it); leave it out to use "
+        "the one on the PATH"
+    )
 
 
 def find(command: str = COMMAND) -> str | None:
@@ -100,7 +114,10 @@ def answer(
     again later. A relay heard (an implicit ACK) is not the node's acknowledgement either, but
     the message is out on the mesh: it isn't sent again. An ACK with a clean exit is the node's.
     A failure before any of that (no node attached, the port busy) sent nothing."""
-    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    # The program repeats the message as it sends it ("Sending text message <text> to …"): the
+    # words of an alert are never read as its answer.
+    lines = [line.strip() for line in said.splitlines()
+             if line.strip() and not line.strip().startswith(ECHO)]  # fmt: skip
     last = lines[-1][:160] if lines else ""
     unsure = "it may or may not have arrived"
     if timed_out:
@@ -141,6 +158,8 @@ def send(
 ) -> Sent:
     """Send ``text`` to ``node`` as a direct message and wait for its acknowledgement, at most
     ``timeout_s``. ``closed``: Wavescribe is stopping, so the program is stopped too."""
+    if wrong := command_error(command):  # the outputs refuse it first (outputs.py)
+        return Sent(False, False, False, f"not sent: {wrong}")
     exe = find(command)
     if exe is None:
         return Sent(

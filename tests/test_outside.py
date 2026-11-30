@@ -371,6 +371,15 @@ def test_the_keychain_gets_the_key_on_standard_input_never_as_an_argument(tmp_pa
     assert all(KEY not in " ".join(c["argv"]) for c in calls)
     assert calls[0]["argv"] == ["-i"] and KEY in calls[0]["stdin"]
     assert "assistant@api.example.com" in calls[0]["stdin"]
+    # A host only ever reads as a host there: a quote in one would add words to the line.
+    for host in ("a'-l'x.example", "a b.example", "a\\b", "a\nb", "a$b"):
+        with pytest.raises(KeyError_, match="character a host name doesn't have"):
+            KeyStore(chain).set("assistant", host, KEY)
+        with pytest.raises(KeyError_):
+            chain.set("assistant", host, KEY)
+    assert len(log.read_text().splitlines()) == len(calls)  # nothing more was run
+    for host in ("192.168.1.20", "fd00::5", "box.local", "fe80::1%en0", "bücher.example"):
+        KeyStore(chain).set("assistant", host, KEY)
 
 
 # -- what may go online --------------------------------------------------------------------------
@@ -1064,6 +1073,15 @@ def test_plain_http_only_on_your_network_never_with_a_key_and_never_through_a_pr
     assert Client("http://192.168.1.20:8080/v1", key=KEY)._key is None
     assert Client("http://127.0.0.1:8080/v1", key=KEY)._key == KEY
     assert Client("https://api.example.com/v1", key=KEY)._key == KEY
+    # The scheme's case changes nothing: plain http is plain however it is typed.
+    typed = check_address("HTTP://192.168.1.20:8080/v1", source="program", plain_http=True)
+    assert typed == "http://192.168.1.20:8080/v1"
+    assert Client("HTTP://192.168.1.20:8080/v1", key=KEY)._key is None
+    source = check_job("assistant", {"source": "program", "address": "Http://192.168.1.20/v1",
+                                     "model": "m", "plain_http": True})  # fmt: skip
+    assert source.plain
+    with pytest.raises(SourceError, match="online service needs https"):
+        check_address("HTTP://api.example.com/v1", source="online", plain_http=True)
 
     monkeypatch.setenv("http_proxy", "http://proxy.invalid:3128")
     monkeypatch.setenv("https_proxy", "http://proxy.invalid:3128")
@@ -1643,3 +1661,14 @@ def test_alerts_from_before_schema_17_get_a_place_column_and_claim_nothing(
     [row] = store.alerts()
     assert "place" not in row  # from before it was kept: nothing is claimed
     store.close()
+
+
+def test_a_programs_answer_nested_too_deeply_is_refused_not_a_crash() -> None:
+    import contextlib
+
+    deep = b"[" * 200_000 + b"]" * 200_000
+    client = Client("http://127.0.0.1:9/v1")
+    client._open = lambda *a, **k: contextlib.nullcontext(None)
+    client._pieces = lambda resp, deadline: iter([deep])
+    with pytest.raises(Refused, match="isn't JSON"):
+        client._json("GET", "/models", None, 1.0)

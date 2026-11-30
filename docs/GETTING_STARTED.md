@@ -115,7 +115,7 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   come first; **Read them later** opens the page without accepting them, and whatever would need
   them shows them again. They are always under Help and in **Settings → About**, which says
   which version you accepted and when and opens the text, with **Save a copy**. In the Terminal,
-  `uv run wavescribe terms` prints them and `uv run wavescribe terms accept --version 1` accepts
+  `uv run wavescribe terms` prints them and `uv run wavescribe terms accept --version 2` accepts
   them ([COMMANDS.md](COMMANDS.md#wavescribe-terms)); the acceptance is kept on this Mac only.
   Skipping the first run accepts nothing. A changed text asks again: what is already running
   carries on, and a restart resumes it, but nothing new starts until you accept.
@@ -235,8 +235,9 @@ language later and it joins **Download what's missing** then.
   use counts the two together, and says when they don't fit this Mac and how to have only one.
 - **Find more models**, under its fold, searches speech and translation models on Hugging
   Face: the page's only use of the network, and only when you search. Models with no licence,
-  or one that excludes the EU, are never offered; one added is pinned to the version found and
-  marked untested ([LICENSING.md](LICENSING.md)).
+  or one that excludes the EU, are never offered, nor are models that ask to run a program of
+  their own ([MODELS.md](MODELS.md#bring-your-own-model)); one added is pinned to the version
+  found, downloads no code and is marked untested ([LICENSING.md](LICENSING.md)).
 
 **Or in the Terminal:**
 
@@ -858,6 +859,10 @@ is the rule's `unverified`: on the page, **When a match can't be checked** in th
 A match the model looked at and found not real is dropped, whatever `unverified` says: this is
 only about checks that didn't happen. Under `wavescribe listen` there is no model to ask, so
 `verify` does nothing there and a match is raised at the rule's severity.
+
+**The model reads what was said on the air.** Words heard on the radio are untrusted input, for
+a rule in words and for the check alike: someone on the air could try to steer the model, to
+keep a rule quiet or have a real match dropped. Plain keyword rules ask no model.
 
 **A story told again and again is one alert.** Further mentions add to it (the page counts
 them) and are not announced again, unless it gets more serious. After 15 minutes without a

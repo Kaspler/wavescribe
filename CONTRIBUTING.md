@@ -148,15 +148,15 @@ against your own build.
   the matching doc in the same commit. Decisions live in ARCHITECTURE.md;
   revisit one with evidence, and record the change there.
 - A change to what a person can do updates, in the same change: its how-to in the guide where
-  that function is described, its line in the README's list
-  ([What it does](README.md#what-it-does)), and the API and the CLI so they keep covering it
+  that function is described, its line in [docs/FEATURES.md](docs/FEATURES.md) (the README
+  changes only when the core list changes), and the API and the CLI so they keep covering it
   (or says why neither applies); and its security is thought through. The guides are the one
   documentation, for people and for programs that drive Wavescribe, so they stay current; and
   what the page can do, the API and the CLI can do too. Tests hold what can be checked:
   every route of the page's control centre has a `/api/v1` route or a stated reason
   (`web/v1/parity.py`), every `/api/v1` route is a `wavescribe api` command and is named in
   docs/API.md, every command and option is in docs/COMMANDS.md, every top-level command is in
-  the README, and every screen of the page names the guide section that describes it
+  docs/FEATURES.md, and every screen of the page names the guide section that describes it
   (`DESCRIBED` in `frontend/src/lib/router.ts`). Security is reviewed, not tested.
 - **The page** is React + TypeScript + Vite. Sources live in `frontend/`; `npm --prefix frontend
   run build` writes `src/wavescribe/web/dist/`. The built page is always committed with its
@@ -177,16 +177,16 @@ against your own build.
   changing dependencies, run `uv sync --offline`, then
   `uv run --offline python scripts/licence_table.py` (on macOS, where every package installs),
   and stage the page;
-- a `wavescribe` command isn't named in README.md, written as `wavescribe <name>`: every
-  command has its line in the README's list. It is a tripwire for commands only; what the page
+- a `wavescribe` command isn't named in docs/FEATURES.md, written as `wavescribe <name>`: every
+  command has its line in that list. It is a tripwire for commands only; what the page
   can do has no such check, so add its line by hand.
 
 Checks of your own can go in `.git/hooks/pre-commit.local`: the hook runs it afterwards when it
 exists and is executable. Do what a blocked commit says and commit again; don't bypass the hook.
 
 Every pull request runs the same checks on GitHub: ruff, the tests that need no models, the
-page's own tests, a fresh build of the page compared with the committed one, the README's
-commands, and the licence check over every commit it brings
+page's own tests, a fresh build of the page compared with the committed one, the commands in
+docs/FEATURES.md, and the licence check over every commit it brings
 (`commit_checks.py check --base <rev>`).
 
 ## License

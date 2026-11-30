@@ -201,30 +201,32 @@ def add_parser(sub):
 """
 
 
-def test_every_command_needs_its_line_in_the_readme(repo):
-    assert cc.check_readme(repo) == []  # no command line here
-    readme = "- Models, with `wavescribe models fetch`.\n- Alerts: `wavescribe\n  alerts`.\n"
+def test_every_command_needs_its_line_in_the_feature_list(repo):
+    assert cc.check_features(repo) == []  # no command line here
+    features = "- Models, with `wavescribe models fetch`.\n- Alerts: `wavescribe\n  alerts`.\n"
     stage(
         repo,
         {
             "src/wavescribe/cli.py": CLI,
             "src/wavescribe/agent/cli.py": AGENT_CLI,
-            "README.md": readme,
+            "docs/FEATURES.md": features,
+            "README.md": "- The live feed: `wavescribe follow`.\n",  # the README doesn't count
         },
     )
-    problems = cc.check_readme(repo)
+    problems = cc.check_features(repo)
     assert len(problems) == 1 and "`wavescribe follow`" in problems[0]
     # Named ones pass, and a command's own actions (fetch, once) aren't asked for.
     for name in ("models", "alerts", "fetch", "once"):
         assert f"`wavescribe {name}`" not in problems[0]
-    assert "What it does" in problems[0] and "docs/" in problems[0]
+    assert "docs/FEATURES.md" in problems[0] and "how-to in docs/" in problems[0]
     assert cc.run_checks(repo) == problems
 
     # Its name alone, or as the start of another word, isn't its line.
-    stage(repo, {"README.md": readme + "`follow`, `wavescribe followers`, Wavescribe follow\n"})
-    assert "`wavescribe follow`" in cc.check_readme(repo)[0]
-    stage(repo, {"README.md": readme + "- The live feed: `wavescribe follow`.\n"})
-    assert cc.check_readme(repo) == []
+    near = "`follow`, `wavescribe followers`, Wavescribe follow\n"
+    stage(repo, {"docs/FEATURES.md": features + near})
+    assert "`wavescribe follow`" in cc.check_features(repo)[0]
+    stage(repo, {"docs/FEATURES.md": features + "- The live feed: `wavescribe follow`.\n"})
+    assert cc.check_features(repo) == []
 
     # A commit that adds a command without its line is blocked, with what to add.
     git(repo.root, "commit", "-qm", "commands")
@@ -237,11 +239,12 @@ def test_every_command_needs_its_line_in_the_readme(repo):
 
     blocked = check()
     assert blocked.returncode == 1 and "`wavescribe token`" in blocked.stderr
-    stage(repo, {"README.md": (repo.root / "README.md").read_text() + "`wavescribe token`\n"})
+    listed = (repo.root / "docs/FEATURES.md").read_text() + "`wavescribe token`\n"
+    stage(repo, {"docs/FEATURES.md": listed})
     assert check().returncode == 0
 
 
-def test_the_commands_read_from_the_sources_are_the_real_ones_and_the_readme_names_them():
+def test_the_commands_read_from_the_sources_are_the_real_ones_and_the_feature_list_names_them():
     """The check reads the sources instead of importing them: this holds it to the parser."""
     import argparse
 
@@ -255,7 +258,7 @@ def test_the_commands_read_from_the_sources_are_the_real_ones_and_the_readme_nam
         for name in cc.commands_in(path.read_text(encoding="utf-8"))
     ]
     assert sorted(found) == sorted(commands.choices)
-    assert cc.unlisted(found, (root / "README.md").read_text(encoding="utf-8")) == []
+    assert cc.unlisted(found, (root / cc.FEATURES).read_text(encoding="utf-8")) == []
 
 
 def test_spdx_expressions():

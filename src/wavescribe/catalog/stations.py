@@ -47,7 +47,7 @@ from wavescribe.audio import SAMPLE_RATE
 from wavescribe.httpclient import trust_store
 from wavescribe.languages import language_name, primary_subtag, same_language
 from wavescribe.log import event
-from wavescribe.sources.stream import ffmpeg_error, web_options
+from wavescribe.sources.stream import ffmpeg_error, is_web, web_options
 
 log = logging.getLogger(__name__)
 
@@ -851,7 +851,7 @@ def probe_stream(url: str, *, timeout: float = 12, ffprobe: str = "ffprobe") -> 
     pass URLs the user gave (http/https); ffprobe would also open local paths.
     """
     cmd = [ffprobe, "-v", "error", "-hide_banner"]
-    if _is_web(url):
+    if is_web(url):
         cmd += web_options(timeout)
     cmd += ["-show_streams", "-show_format", "-of", "json", url]
     started = time.monotonic()
@@ -917,7 +917,7 @@ def sample_audio(
     what arrived is returned; CatalogError if nothing did.
     """
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]
-    if _is_web(url):
+    if is_web(url):
         cmd += web_options(timeout)
     cmd += ["-i", url, "-t", f"{seconds:g}", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE)]
     cmd += ["-f", "s16le", "-acodec", "pcm_s16le", "pipe:1"]
@@ -935,10 +935,6 @@ def sample_audio(
         )
         raise CatalogError(f"no audio from {url}: {reason}")
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-
-
-def _is_web(url: str) -> bool:
-    return url.startswith(("http://", "https://"))
 
 
 # -- Station ids ---------------------------------------------------------------------------------

@@ -11,9 +11,10 @@
    updated in the same commit.
 3. **The package page matches the lock.** docs/PYTHON_PACKAGES.md lists every package in uv.lock
    with its locked version, and nothing else (`scripts/licence_table.py` writes it).
-4. **The README lists every command.** Each top-level `wavescribe` command must be named in
-   README.md as `wavescribe <name>`: its line in the list under "What it does". The names are
-   read from the sources, where each is registered with `sub.add_parser("<name>", ...)`.
+4. **The feature list names every command.** Each top-level `wavescribe` command must be named
+   in docs/FEATURES.md as `wavescribe <name>`: its line in that list of everything Wavescribe
+   does. The names are read from the sources, where each is registered with
+   `sub.add_parser("<name>", ...)`.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
 installed hook runs it after these when it exists and is executable.
@@ -44,7 +45,7 @@ BUILT = "src/wavescribe/web/dist"
 SOURCES = f"{BUILT}/.sources"
 LICENSING = "docs/LICENSING.md"
 MODELS = "src/wavescribe/models.toml"
-README = "README.md"
+FEATURES = "docs/FEATURES.md"
 PACKAGE_PAGE = "docs/PYTHON_PACKAGES.md"
 PAGE_ROW = re.compile(r"^\|\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\|\s*([^|\s]+)\s*\|", re.M)
 PACKAGE = "src/wavescribe"
@@ -486,7 +487,7 @@ def check_package_page(repo: Repo) -> list[str]:
     ]
 
 
-# ---- the README's list ----
+# ---- the feature list ----
 
 
 def commands_in(source: str) -> list[str]:
@@ -494,16 +495,16 @@ def commands_in(source: str) -> list[str]:
     return ADD_COMMAND.findall(source)
 
 
-def unlisted(commands: list[str], readme: str) -> list[str]:
-    """The commands ``readme`` doesn't name as `wavescribe <name>`."""
+def unlisted(commands: list[str], features: str) -> list[str]:
+    """The commands ``features`` doesn't name as `wavescribe <name>`."""
     return sorted(
         c
         for c in set(commands)
-        if not re.search(rf"(?<![\w-])wavescribe\s+{re.escape(c)}(?![\w-])", readme)
+        if not re.search(rf"(?<![\w-])wavescribe\s+{re.escape(c)}(?![\w-])", features)
     )
 
 
-def check_readme(repo: Repo) -> list[str]:
+def check_features(repo: Repo) -> list[str]:
     try:
         found = repo.git("grep", "--cached", "-lzF", "sub.add_parser(", "--", f"{PACKAGE}/*.py")
     except subprocess.CalledProcessError as e:
@@ -511,16 +512,16 @@ def check_readme(repo: Repo) -> list[str]:
             raise
         return []  # nothing registers a command
     commands = [c for p in found.split("\0") if p for c in commands_in(repo.read(p) or "")]
-    missing = unlisted(commands, repo.read(README) or "")
+    missing = unlisted(commands, repo.read(FEATURES) or "")
     if not missing:
         return []
     return [
-        f"{README} doesn't name these commands: "
+        f"{FEATURES} doesn't name these commands: "
         + ", ".join(f"`wavescribe {c}`" for c in missing)
-        + ". Every `wavescribe` command has a line in the README's list (What it does): add "
-        "one for each, saying in plain words what a person can do with it, with the command "
-        "written as `wavescribe <name>` and a link to its how-to in docs/, and stage "
-        f"{README} (CONTRIBUTING.md, Conventions)."
+        + f". Every `wavescribe` command has a line in {FEATURES}: add one for each, under "
+        "the group it belongs to, saying in plain words what a person can do with it, with "
+        "the command written as `wavescribe <name>` and a link to its how-to in docs/, and "
+        f"stage {FEATURES} (CONTRIBUTING.md, Conventions)."
     ]
 
 
@@ -543,7 +544,7 @@ def install(repo: Repo) -> list[str]:
 
 
 def run_checks(repo: Repo) -> list[str]:
-    return check_page(repo) + check_licences(repo) + check_package_page(repo) + check_readme(repo)
+    return check_page(repo) + check_licences(repo) + check_package_page(repo) + check_features(repo)
 
 
 def report(problems: list[str]) -> str:

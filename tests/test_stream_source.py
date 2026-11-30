@@ -113,6 +113,9 @@ def test_web_streams_may_only_use_web_protocols() -> None:
     # No TLS option: ffmpeg refuses an input when one is used by nothing (plain http).
     assert not {"-tls_verify", "-ca_file", "-verify"} & set(cmd)
     assert "-protocol_whitelist" not in StreamSource("x", "/tmp/clip.wav")._command()
+    # However a web address is written, it gets the list.
+    for url in ("HTTP://example.org/a.m3u8", " http://example.org/a", "Https://example.org/a"):
+        assert "-protocol_whitelist" in StreamSource("x", url)._command(), url
 
 
 def test_a_file_is_played_once(tmp_path: Path) -> None:

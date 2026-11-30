@@ -140,6 +140,10 @@ Alert fields:
   `pending` comes again with its new status; only the feed sends those (`change`: `update`).
 - `cap_url`: the same alert as a CAP 1.2 document. On the Wavescribe machine,
   `uv run wavescribe alerts cap <id>` prints it, with the number `wavescribe alerts` shows.
+  Its scope is `Restricted`, never `Public`, with a `<restriction>` saying it was made by
+  machine for the system it was sent to and is not an official warning; its note ends with
+  "Not an official warning.", and `senderName` is "Wavescribe (machine transcription): " and
+  the stations. Its status is `Actual`.
 - `page_url`: the page, open at this alert: the alerts show it, open, and its station's column
   scrolls to what was said (on a phone the alert sits above the column). An alert no longer
   kept opens the page with a note saying so. `GET /api/alerts/<id>` gives the alert as the
@@ -456,11 +460,13 @@ refused (400), so it never replaces that one and its secret or headers:
   with its status and where it pointed (`HTTP 302: redirected to …; not followed`). The
   `Authorization` header, other headers you set and the signature go only to the URL you
   gave: set the final address.
+- An edit keeps the secret and the headers' values, which the page shows as `•••`, only while
+  the URL leads to the same server (scheme, host and port). Pointed at another server, the
+  output drops them until you enter them again.
 - The page's *Test* button sends one sample event, once, with no retries. It counts among the
   output's sent or failed, and the log marks it as a test (`"test": true`, `ref` `test`). A
-  sample alert has `"rule": "test"` and `"status": "test"`; in CAP it is `<status>Test</status>` and
-  `<scope>Restricted</scope>` with a `<restriction>` saying it is a test, so a CAP consumer
-  never shows it to the public.
+  sample alert has `"rule": "test"` and `"status": "test"`; in CAP it is `<status>Test</status>`,
+  and its `<restriction>` says it is a test, so a CAP consumer never shows it to the public.
 
 **Chat.** The `chat` format posts what `text` sends, as JSON with the words under the two names
 chat services' incoming webhooks read: `text` and `content`. A batch of utterances is one
@@ -483,8 +489,9 @@ addresses look like these (made-up ids and tokens):
 | Rocket.Chat | `https://rocketchat.example.org/hooks/XXXXXXXXXXXXXXXXX/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` |
 | Google Chat | `https://chat.googleapis.com/v1/spaces/AAAAxxxxxxx/messages?key=XXXXXXXXXXXX&token=XXXXXXXXXXXX` |
 
-Discord reads `content`, the others `text`. Google Chat (`chat.googleapis.com`) refuses a field
-it doesn't know, so it gets `text` alone. Whoever has the address can post to the channel,
+Discord reads `content`, the others `text`. Discord also gets `"allowed_mentions": {"parse": []}`,
+so words heard on the air, such as `@everyone`, never ping anyone there. Google Chat
+(`chat.googleapis.com`) refuses a field it doesn't know, so it gets `text` alone. Whoever has the address can post to the channel,
 so keep it to yourself; Wavescribe keeps it in `config/ui.toml`.
 
 **One line.** The `line` format is for channels that take small messages: an SMS gateway, a
@@ -562,7 +569,8 @@ meshtastic [--port <serial port> | --host <address>] --dest '!1a2b3c4d' --sendte
   15:03 Radio Example [HIGH] water: Corte de agua mañana entre las 9 y las 17 h en la zona norte.
   ```
 
-- **Acknowledged, or not.** Wavescribe reads what the program prints. A line with `ACK` and a
+- **Acknowledged, or not.** Wavescribe reads what the program prints, apart from the line where
+  it repeats the message, so an alert's own words never read as an answer. A line with `ACK` and a
   clean exit is the node's acknowledgement: the delivery log says *acknowledged*. A `NAK`, or
   no answer within `timeout_s`, is *not acknowledged*: `sent to !1a2b3c4d, not acknowledged
   within 120 s: it may or may not have arrived`. That alert stays in the outbox and goes again,
@@ -591,7 +599,7 @@ meshtastic [--port <serial port> | --host <address>] --dest '!1a2b3c4d' --sendte
 | `min_gap_s` | the floor between two messages: 120 s by default, 30 to 3600 |
 | `daily_cap` | the most messages in any 24 hours: 20 by default, 1 to 200 |
 | `timeout_s` | how long to wait for the acknowledgement: 120 s by default, 10 to 600 |
-| `command` | the program: `meshtastic` on the `PATH` by default, else in `~/.local/bin`, where pipx puts it; or a full path |
+| `command` | the program, only ever Meshtastic's: `meshtastic` on the `PATH` by default, else in `~/.local/bin`, where pipx puts it; or a full path ending in `/meshtastic` (a virtual environment's, say). Any other program is refused, from the page, the API or `config/ui.toml` alike |
 
 ```toml
 [[output]]
@@ -658,6 +666,9 @@ privacy = "amateur"         # optional: handle its text at least this strictly
   whose clock runs fast sends the last few minutes again, since their times were stored here
   as they arrived; what it sends again is recognised by its words and length and skipped.
 - On a lost connection it reconnects, backing off from 2 s to 60 s.
+- The token goes only to the address it was given with. A change of a page station's address
+  to another server (scheme, host or port) forgets its token, unless the same change gives a
+  new one.
 
 **The places push.** Use this when they sit behind NAT. On the central server, make a token
 with the `push` scope. On each place, add an output (Settings → **Connections** → **Webhooks
@@ -781,7 +792,8 @@ Each in the list:
  "outcome": "points", "text": "- News EN: … [1]\n- Radio Example: … [2, 3]",
  "notice": "Written by the local model from 38 of 41 lines heard between 09:00 and 10:00; …",
  "counts": {"said": 41, "read": 38, "skipped": 2, "weak": 1, "calls": 1, "uncited": 0,
-            "stations": {"news-en": 25, "radio-example": 16}, "kept_here": 0}}
+            "stations": {"news-en": 25, "radio-example": 16}, "kept_here": 0},
+ "ai_generated": true, "model": "qwen3.5-9b"}
 ```
 
 - `id`: its number here, for `before_id` and for fetching it; never given to another one.
@@ -791,6 +803,10 @@ Each in the list:
 - `kind`, `language`, `stations`, `names`, `window`, `outcome`, `text`, `notice` and `counts`:
   as the answer to `POST /api/digest` had them (`counts.weak`: the lines heard through hiss
   left out).
+- `ai_generated`: true when an AI model wrote it, false when the model wasn't asked (as when
+  nothing was said) and the words are Wavescribe's own; `model`: the id of the model that wrote
+  it, or null. The answer to `POST /api/digest` carries both too, and so does the `done` event
+  of a question (`POST /api/ask`), whose answer is always the model's.
 
 One by its `id` is the whole answer as `POST /api/digest` gave it, with `points`, `sources`,
 `alerts`, `unread`, `model`, `timings`, `where` and `online` (where its model ran), `place`,

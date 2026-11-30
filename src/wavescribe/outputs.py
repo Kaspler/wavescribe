@@ -191,7 +191,7 @@ class OutputConfig:
                 raise OutputError(f"{who}: ntfy carries alerts only")
             if fmt not in NTFY_FORMATS:
                 raise OutputError(f"{who}: an ntfy message is one line (line) or text (text)")
-        node, device = "", ""
+        node, device, command = "", "", mesh.COMMAND
         if kind == "mesh":
             node = mesh.node_id(str(raw.get("node", ""))) or ""
             if not node:
@@ -202,10 +202,9 @@ class OutputConfig:
             device = str(raw.get("device", "")).strip()
             if wrong := mesh.device_error(device):
                 raise OutputError(f"{who}: {wrong}")
-            command = str(raw.get("command") or "")
-            if "/" in command and not command.startswith("/"):
-                raise OutputError(f"{who}: command is the program's name, or its full path "
-                                  "(/…): a path relative to the home isn't taken")  # fmt: skip
+            command = str(raw.get("command") or "").strip() or mesh.COMMAND
+            if wrong := mesh.command_error(command):  # from the page, the API or ui.toml alike
+                raise OutputError(f"{who}: {wrong}")
             if events != ("alert",):
                 raise OutputError(f"{who}: a mesh node gets alerts only")
             if fmt != "line":
@@ -280,7 +279,7 @@ class OutputConfig:
             max_bytes=int(max_bytes),
             node=node,
             device=device,
-            command=str(raw.get("command") or mesh.COMMAND),
+            command=command,
             min_gap_s=min_gap_s,
             daily_cap=int(daily_cap),
         )
@@ -383,12 +382,19 @@ def urllib_transport(url: str, body: bytes, headers: dict[str, str], timeout: fl
 GOOGLE_CHAT_HOST = "chat.googleapis.com"  # refuses a field it doesn't know, such as content
 
 
-def chat_message(url: str, text: str) -> dict[str, str]:
+DISCORD_HOSTS = ("discord.com", "discordapp.com")  # and their subdomains (ptb., canary.)
+
+
+def chat_message(url: str, text: str) -> dict[str, Any]:
     """A chat webhook's message: the words under ``text`` (Slack, Mattermost, Rocket.Chat,
-    Google Chat) and ``content`` (Discord), or under ``text`` alone for Google Chat."""
+    Google Chat) and ``content`` (Discord), or under ``text`` alone for Google Chat. Discord
+    also gets an empty ``allowed_mentions``, so words heard on the radio ("@everyone", "@here")
+    never ping anyone there."""
     host = (urllib.parse.urlsplit(url).hostname or "").rstrip(".").lower()
     if host == GOOGLE_CHAT_HOST:
         return {"text": text}
+    if any(host == h or host.endswith("." + h) for h in DISCORD_HOSTS):
+        return {"text": text, "content": text, "allowed_mentions": {"parse": []}}
     return {"text": text, "content": text}
 
 

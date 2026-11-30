@@ -505,6 +505,11 @@ def infer_backend(raw: Mapping[str, Any], capability: str) -> tuple[str | None, 
         if family in MLX_AUDIO_FAMILIES:
             return "mlx-audio", ""
         if library == "mlx-audio":
+            # Some mlx-audio families load their tokenizer with trust_remote_code=True, which
+            # Wavescribe can't change. A catalogue model still has nothing of its own to run:
+            # its download takes no code files (registry.CATALOG_FILES), and a repo whose
+            # settings name code to run (auto_map) is neither offered (_runs_own_code) nor
+            # loaded (registry.refuse_own_code).
             return "mlx-audio", f"a model family Wavescribe hasn't run ({family or 'unknown'})"
         return None, "no Wavescribe speech backend loads this model family"
     if capability in ("translate", "llm"):
@@ -515,6 +520,26 @@ def infer_backend(raw: Mapping[str, Any], capability: str) -> tuple[str | None, 
             return "mlx-lm", "a vision-language checkpoint: mlx-lm uses its text part"
         return None, "mlx-lm doesn't load this model as text-only"
     return None, f"no catalogue backend for {capability!r}"
+
+
+# Why a repo whose settings name code of its own to run is never offered. A person who wants
+# it anyway adds it to config/models.local.toml by hand (bring-your-own).
+OWN_CODE = "it asks to run a program of its own, which Wavescribe doesn't do for catalogue models"
+
+
+def _runs_own_code(raw: Mapping[str, Any]) -> bool:
+    """Whether a repo asks the loading library to run code it brings (``auto_map`` in its
+    config, or in the tokenizer settings the hub shows within it), or the hub says so: it tags
+    such repos ``custom_code``. The download is checked again (registry.refuse_own_code)."""
+    config = raw.get("config")
+    config = config if isinstance(config, dict) else {}
+    tokenizer = config.get("tokenizer_config")
+    tags = {str(t).lower() for t in raw.get("tags") or []}
+    return (
+        bool(config.get("auto_map"))
+        or (isinstance(tokenizer, dict) and bool(tokenizer.get("auto_map")))
+        or "custom_code" in tags
+    )
 
 
 # -- Hugging Face search (online) -------------------------------------------------------------
@@ -808,9 +833,12 @@ def _catalog_model(
             if unlicensed
             else _byo_reason(license_id)
         )
+    own_code = _runs_own_code(raw)
     if backend is None:
         reasons.append(note)
-    elif tier == "byo":
+    if own_code:
+        reasons.append(OWN_CODE)
+    if backend is not None and (tier == "byo" or own_code):
         reasons.append("you can still add it to config/models.local.toml yourself")
     if backend and note:
         caveats.append(note)

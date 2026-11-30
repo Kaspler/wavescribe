@@ -97,7 +97,7 @@ class JobSource:
     @property
     def plain(self) -> bool:
         """Plain http to another computer: no key goes with it (``client.py``)."""
-        return self.address.startswith("http://") and not self.loopback
+        return urllib.parse.urlsplit(self.address).scheme == "http" and not self.loopback
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -215,7 +215,8 @@ def check_address(text: str, *, source: str, plain_http: bool) -> str:
                 "192.168.1.20, 10.0.0.5 or fd00::5, or a name ending .local); anything else "
                 "needs https://"
             )
-    return text.rstrip("/")
+    # The scheme as checked (urlsplit lower-cases it), so "HTTP://" counts as plain everywhere.
+    return (parts.scheme + text[len(parts.scheme) :]).rstrip("/")
 
 
 def check_job(job: str, raw: object, programs: set[str] | None = None) -> JobSource:

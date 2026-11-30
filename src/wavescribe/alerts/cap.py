@@ -10,6 +10,10 @@ Honesty about what we know: a keyword heard on the radio says nothing about how 
 urgent the underlying event is, so certainty and urgency are always "Unknown". The CAP severity
 maps from the rule's configured severity. A station alert (a station gone silent, an RDS traffic
 announcement) was seen on the station's status rather than heard, and its note says so.
+
+Every alert goes out with scope Restricted and a ``<restriction>`` saying it was made by machine
+and isn't an official warning, so a consumer never passes it on as a public warning. Its status
+is Actual (a real alert, not a drill); an output's Test button sends Test.
 """
 
 from __future__ import annotations
@@ -22,6 +26,16 @@ NS = "urn:oasis:names:tc:emergency:cap:1.2"
 SEVERITY = {"critical": "Extreme", "high": "Severe", "medium": "Moderate", "low": "Minor"}
 CATEGORY = {"silence": "Infra", "traffic": "Transport"}  # station alerts; words are "Other"
 TEST_RESTRICTION = "A test of a Wavescribe output, for its receiver only: disregard."
+RESTRICTION = (
+    "Made by machine from radio speech recognition, for the system it was sent to. "
+    "Not an official warning."
+)
+# A station alert was seen on the station's status, not in what was said.
+STATION_RESTRICTION = (
+    "Made by machine from a radio station's status, for the system it was sent to. "
+    "Not an official warning."
+)
+NOT_OFFICIAL = "Not an official warning."
 
 
 def _seconds(epoch: float) -> int:
@@ -64,18 +78,23 @@ def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None
     test = alert.get("status") == "test"  # an output's Test button
     sub(root, "status", "Test" if test else "Actual")  # Test: "all recipients disregard"
     sub(root, "msgType", "Update" if update else "Alert")
-    if test:  # for nobody but the receiver being tried; Restricted needs its <restriction>
-        sub(root, "scope", "Restricted")
+    kind = alert.get("kind") or "keyword"
+    # Restricted, never Public: made by machine, for the system it was sent to; Restricted
+    # needs its <restriction>.
+    sub(root, "scope", "Restricted")
+    if test:  # for nobody but the receiver being tried
         sub(root, "restriction", TEST_RESTRICTION)
     else:
-        sub(root, "scope", "Public")  # derived from public broadcasts
-    kind = alert.get("kind") or "keyword"
+        sub(root, "restriction", STATION_RESTRICTION if kind in CATEGORY else RESTRICTION)
     if kind in CATEGORY:
-        note = f"Seen by Wavescribe on the station's status ({kind}), not in what was said."
+        note = (
+            f"Seen by Wavescribe on the station's status ({kind}), not in what was said. "
+            f"{NOT_OFFICIAL}"
+        )
     else:
         note = (
             f"Heard on the radio by Wavescribe; {alert['mentions']} mention(s). "
-            "Keyword match on speech recognition output: verify before acting."
+            f"Keyword match on speech recognition output: verify before acting. {NOT_OFFICIAL}"
         )
     sub(root, "note", note)
     sub(root, "incidents", incident)
@@ -89,7 +108,7 @@ def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None
         sub(el, "severity", SEVERITY.get(alert["severity"], "Unknown"))
         sub(el, "certainty", "Unknown")
         sub(el, "effective", _time(alert["first_at"]))
-        sub(el, "senderName", f"Wavescribe: {', '.join(stations)}")
+        sub(el, "senderName", f"Wavescribe (machine transcription): {', '.join(stations)}")
         sub(el, "headline", f"{alert['rule']}: {', '.join(stations)}"[:160])
         sub(el, "description", description)
         for name, value in (

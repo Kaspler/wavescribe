@@ -2,7 +2,9 @@
 """Requests to other machines (webhooks, pushes, remote stations, ``wavescribe follow``) never
 follow a redirect. urllib follows 301, 302 and 303 for a POST as a GET, and every redirect with
 the same headers, so a token, an Authorization header or a signature would go wherever the
-answer points. A 3xx is reported instead, with where it pointed (``Redirected``).
+answer points. A 3xx is reported instead, with where it pointed (``Redirected``). For the same
+reason a secret kept for an address (a feed token, an output's headers) is dropped when the
+address is changed to another server (``same_place``).
 
 Downloads (models, the station and model catalogues, playlists) check the server's certificate
 against the certificates the operating system trusts (``trust_store``)."""
@@ -12,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import os
 import ssl
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -63,3 +66,24 @@ def redirected(e: Any) -> Redirected | None:
         headers = getattr(e, "headers", None)
         return Redirected(code, headers.get("Location") if headers is not None else None)
     return None
+
+
+def same_place(a: object, b: object) -> bool:
+    """Whether two http(s) addresses lead to the same server: the same scheme, host and port
+    (the scheme's own port when none is written), the case of the scheme and host aside."""
+    here = _place(a)
+    return here is not None and here == _place(b)
+
+
+def _place(url: object) -> tuple[str, str, int] | None:
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+        port = parts.port
+    except ValueError:  # a port that isn't a number, or a broken IPv6 address
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https") or not parts.hostname:
+        return None
+    return scheme, parts.hostname, port or (443 if scheme == "https" else 80)

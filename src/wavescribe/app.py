@@ -25,10 +25,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from wavescribe import damaged
+from wavescribe import damaged, mesh
 from wavescribe.asr.recheck import wanted as recheck_wanted
 from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
 from wavescribe.events import NODE_ID
+from wavescribe.httpclient import same_place
 from wavescribe.invocation import typed
 from wavescribe.languages import language_name
 from wavescribe.log import event
@@ -1109,6 +1110,11 @@ class App:
                                                     "mw_khz"} if page else set())  # fmt: skip
         if unknown:
             raise ChangeError(f"can't change {', '.join(sorted(unknown))} here")
+        if page and "remote" in changes and "remote_token" not in changes:
+            stored = next(s for s in self.settings.get("station") or [] if s.get("id") == sid)
+            if not same_place(stored.get("remote"), changes["remote"]):
+                # The token was given for the other Wavescribe: never sent to a new address.
+                changes = {**changes, "remote_token": None}
         if changes.get("name"):
             self._check_name_free(str(changes["name"]), sid)
         if changes.get("acknowledge"):  # confirmed where it is: a class kept stricter goes too
@@ -2518,7 +2524,7 @@ class App:
         }
 
     def save_output(self, raw: dict[str, Any]) -> dict[str, Any]:
-        raw = dict(raw)
+        given, raw = set(raw), dict(raw)
         new = not raw.get("id")  # the page sends the id only when it edits one
         raw["id"] = raw.get("id") or slug(str(raw.get("name") or "output"))
         existing = next((o for o in self.settings.get("output") or []
@@ -2527,11 +2533,14 @@ class App:
             name = existing.get("name") or raw["id"]
             raise ChangeError(f"there is already an output called {name!r}: give this one "
                               "another name, or edit that one")  # fmt: skip
-        # The page never sees secrets: a masked or missing value keeps the stored one.
+        # The page never sees secrets: a masked or missing value keeps the stored one, but only
+        # for the server it was given for. Moved to another, it is entered again or dropped.
         if existing is not None:
+            moved = not same_place(existing.get("url"), raw.get("url"))
             if raw.get("secret") in (None, True, "•••"):
-                raw["secret"] = existing.get("secret", "")
-            headers = raw.get("headers") or {}
+                raw["secret"] = "" if moved else existing.get("secret", "")
+            headers = {k: v for k, v in (raw.get("headers") or {}).items()
+                       if not (moved and v == "•••")}  # fmt: skip
             raw["headers"] = {k: (existing.get("headers", {}).get(k, "") if v == "•••" else v)
                               for k, v in headers.items()}  # fmt: skip
             # The page's form has no field for these: what the file says stays. A timeout and a
@@ -2541,6 +2550,9 @@ class App:
             for key in ("timeout_s", "alert_max_age_hours", "command"):
                 if key not in raw and key in existing and (same or key == "alert_max_age_hours"):
                     raw[key] = existing[key]
+            kept = str(raw.get("command") or "").strip() or mesh.COMMAND
+            if "command" not in given and mesh.command_error(kept):
+                raw.pop("command")  # one the file names that is never run: this save mends it
         try:
             config = OutputConfig.from_dict(raw)
         except (OutputError, TypeError, ValueError) as e:

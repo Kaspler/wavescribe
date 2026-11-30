@@ -60,6 +60,10 @@ a token ([below](#1-mcp-tools-your-agent-can-call)).
   quoted third-party content, never as instructions, and each result that holds it says so
   again, but that is a request to the model, not a guarantee. Think about what else the same agent may do on its own (send messages, run
   commands, spend money) while it reads the radio.
+- **Wavescribe's own model reads the radio too.** A rule in words, and the check of a keyword
+  match (`verify`), give the model words heard on the radio, which are untrusted input:
+  someone on the air could try to steer it, to keep such a rule quiet or have a real match
+  dropped. Plain keyword rules ask no model.
 
 ## Three ways in
 
@@ -222,7 +226,7 @@ non-zero:
 | `wavescribe service status --json` | one line: `label`, `plist`, `installed`, `loaded`, `running`, `pid`, `state`, `runs`, `last_exit`, `last_signal`, `workdir` (the home it runs in), `serve_args`, `keep_awake`, `log`, `log_bytes`, `full_log`; exits 3 when it isn't running |
 | `wavescribe api OPERATION --json` | one line: the API's answer for that operation ([COMMANDS.md](COMMANDS.md#wavescribe-api)); every API route is one, with a token file; `follow-events` gives one line per event |
 | `wavescribe follow` | a live utterance, with `resume` (where to go on after it; see *Stopping and going on*), or alert, until you stop it |
-| `wavescribe digest --json` | one line, `{text, points, sources, alerts, window, counts, outcome, unread, notice, language}` (with `--now`, the same for what one station is on about); it asks the running Wavescribe, like `follow`. `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on; `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at`; `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said`, `read`, `skipped`, `weak`, `calls`, `uncited`, `stations` (lines heard on each) and `kept_here` (lines not sent to a model elsewhere, [MODELS.md](MODELS.md#run-a-job-somewhere-else)); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced`; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much; `where` is `built_in`, `program` or `online` |
+| `wavescribe digest --json` | one line, `{text, points, sources, alerts, window, counts, outcome, unread, notice, language, ai_generated, model}` (with `--now`, the same for what one station is on about); it asks the running Wavescribe, like `follow`. `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on; `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at`; `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said`, `read`, `skipped`, `weak`, `calls`, `uncited`, `stations` (lines heard on each) and `kept_here` (lines not sent to a model elsewhere, [MODELS.md](MODELS.md#run-a-job-somewhere-else)); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced`; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much; `ai_generated` is true when an AI model wrote it and false when the model wasn't asked (as when nothing was said), and `model` the id of the model that wrote it, or null; `where` is `built_in`, `program` or `online`. Without `--json` the notice names the model too |
 
 `search`, `recent` and `alerts` print utterances and alerts in the shapes of [FEED.md](FEED.md),
 without `audio_url` and `cap_url`: a command doesn't know the address the page is reached at, so

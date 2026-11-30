@@ -22,21 +22,25 @@ from wavescribe.web.v1.table import (
     i,
     limited,
     n,
+    nullable,
     obj,
     route,
     s,
 )
 
 REQUEST_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$"}
+AI_GENERATED = b("true when an AI model wrote it (`model` names it); false when the model wasn't "
+                 "asked and the words are Wavescribe's own")  # fmt: skip
 PAST_ID = {"type": "string", "pattern": "^[0-9]{1,18}$"}
 DIGEST = obj(["id", "untrusted"], description="the summary, as the page shows it (its fields "
              "can change with the page)", kind=s(),
              id={"type": ["string", "integer"], "description": "a digest's request id; a kept "
                  "one's number"}, language=s(), stations=arr(s()),
+             ai_generated=AI_GENERATED, model=nullable(s("the model that wrote it")),
              untrusted=UNTRUSTED)  # fmt: skip
 DIGEST_EXAMPLE = {"id": "2b9f0c1e-digest", "kind": "digest", "language": "en",
                   "stations": ["news"], "text": "Roadworks on the ring road [1].",
-                  "untrusted": True}  # fmt: skip
+                  "ai_generated": True, "model": "qwen3.5-9b", "untrusted": True}  # fmt: skip
 HERE_ONLY = "only the Wavescribe machine itself reads aloud: its speakers are in that room"
 
 
@@ -145,7 +149,10 @@ def _cancel(call: Call) -> Any:
        summary="The summaries kept, made on request or on a schedule, newest first",
        params=(Param("limit", i(minimum=1, maximum=200), "at most this many (20)"),
                Param("before_id", i(minimum=1), "older than this one")),
-       response=obj(["digests", "untrusted"], digests=arr(obj()), untrusted=UNTRUSTED),
+       response=obj(["digests", "untrusted"],
+                    digests=arr(obj(ai_generated=AI_GENERATED,
+                                    model=nullable(s("the model that wrote it")))),
+                    untrusted=UNTRUSTED),
        example={"digests": [], "untrusted": True})  # fmt: skip
 def _past(call: Call) -> Any:
     from wavescribe.store import DIGESTS_KEPT

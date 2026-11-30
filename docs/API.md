@@ -119,12 +119,12 @@ with its method.
 | `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
 | `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations`, `limit` (at most 10,000; 500 by default) and `langs` narrow it; oldest first |
 | `GET /api/v1/search?q=…` | read | search what was said, in its own words and in translation, newest first; `station`, `limit` |
-| `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`) |
+| `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`), `ai_generated: true` and `model`, the model that wrote it |
 | `GET /api/v1/alerts` | read | the recent alerts, newest first, each with the lines just before it; `since`, `langs` |
 | `GET /api/v1/events` | read | live events ([below](#live-events)) |
-| `POST /api/v1/digest` | read | a summary by the local model of what stations said over a while (`kind: "digest"`, `minutes` or `since`, `until`) or are on about now (`kind: "now"`), in `language`; `speak: true` also reads it aloud here (control) |
+| `POST /api/v1/digest` | read | a summary by the local model of what stations said over a while (`kind: "digest"`, `minutes` or `since`, `until`) or are on about now (`kind: "now"`), in `language`, with `ai_generated` and `model` (below); `speak: true` also reads it aloud here (control) |
 | `POST /api/v1/digest/{id}/cancel` | read | cancel a digest being made, by the `id` you gave it |
-| `GET /api/v1/digests`, `GET /api/v1/digests/{id}` | read | the summaries kept, newest first (`limit`, `before_id`), or one |
+| `GET /api/v1/digests`, `GET /api/v1/digests/{id}` | read | the summaries kept, newest first (`limit`, `before_id`), or one, each with `ai_generated` and `model` |
 | `POST /api/v1/digest/speak`, `POST /api/v1/digest/speech/stop` | control | read aloud here a digest already made (`id`), or stop; from the Wavescribe machine only (403 `here_only`) |
 | `POST /api/v1/stations/{id}/translate-later` | control | translate the station's stored lines that have no translation, behind live work: `since`, `until` (the last 24 hours by default), `limit` (500); refused with `nothing_untranslated`, `no_languages`, `no_translator` or `too_many` |
 | `GET /api/v1/translate-later`, `DELETE /api/v1/translate-later/{id}` | read, control | the requests to translate later, with their progress (`state`, `total`, `done`, `message`); stop one after the line under way |
@@ -252,7 +252,11 @@ A station added to a radio receiver that doesn't hear it where it is tuned is re
 
 Lines and alerts have the feed's shape ([FEED.md](FEED.md#event-format-version-1)). Every answer
 that holds words heard on the air or written by a model carries `"untrusted": true`
-([Security notes](#security-notes)).
+([Security notes](#security-notes)). An answer to a question, and every summary, also says
+whether an AI model wrote it: `ai_generated` (always true for an answer; for a summary, false
+only when the model wasn't asked, as when nothing was said, and the words are Wavescribe's
+own) and `model`, the id of the model that wrote it (null when none did). The MCP tools return
+the same fields. Transcripts and translations don't carry them.
 
 ```sh
 curl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8765/api/v1/search?q=water"
@@ -456,7 +460,7 @@ each step the one it needs.
 
    ```sh
    wavescribe api get-terms --token-file read.token    # the text, version and sha256
-   wavescribe terms accept --version 1
+   wavescribe terms accept --version 2
    ```
 
    An agent calls `get_terms`, shows the person the text, and only on their word calls

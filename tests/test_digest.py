@@ -331,6 +331,8 @@ def test_every_point_cites_the_utterances_it_rests_on(tmp_path: Path) -> None:
     )
     d = digester(store, llm)
     out = d.run(d.request({"minutes": 60, "language": "en"})).payload()
+    # Made by an AI model, said for programs, with the model that wrote it.
+    assert (out["ai_generated"], out["model"]) == (True, "fake-llm")
 
     assert out["points"] == [  # who said it is where its sources were heard, whatever it says
         {"text": "Water is cut tomorrow.", "stations": ["a"], "sources": [1]},
@@ -854,6 +856,8 @@ def test_a_window_of_only_music_says_so(tmp_path: Path) -> None:
     played["a"] = NOW - 10 * MIN  # before the window: it says nothing of it
     out = d.run(d.request({"kind": "now", "stations": ["a"], "minutes": 2})).payload()
     assert out["text"] == "Nothing was said on a in the last 2 minutes."
+    # No model was asked: the words are Wavescribe's own, and no model is named.
+    assert (out["ai_generated"], out["model"]) == (False, None)
     store.close()
 
 

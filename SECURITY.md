@@ -43,6 +43,11 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   entered for; it is never written to a settings file, a log or an API answer, and never sent
   over plain `http://` to another computer. That place gets only the lines of kinds of radio
   that may go online.
+- **Models from the online search.** A model added from the Hugging Face search downloads only
+  its weights, settings, tokenizer and vocabulary files, never code, and one whose settings ask
+  to run code of its own is neither offered nor loaded. A model added by hand to
+  `config/models.local.toml` is the person's own choice and runs as it is
+  ([docs/MODELS.md](docs/MODELS.md), "Bring your own model").
 - **Not the web.** ffmpeg and ffprobe open a stream URL with web protocols only, so a playlist
   can't point them at local files or sockets. Answers from the station and model catalogues,
   from another Wavescribe's feed and from pushes are size-limited and checked before use.

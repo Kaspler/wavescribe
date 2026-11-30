@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from wavescribe import httpclient
+from wavescribe import httpclient, jsonsafe
 from wavescribe.outside.source import is_loopback
 
 log = logging.getLogger(__name__)
@@ -84,14 +84,15 @@ class Client:
         self.program = program
         self.limits = limits or Limits()
         self._sleep = sleep
-        host = urllib.parse.urlsplit(self.base).hostname or ""
-        plain = self.base.startswith("http://")
+        parts = urllib.parse.urlsplit(self.base)  # the scheme lower-cased, as urllib uses it
+        host = parts.hostname or ""
+        plain = parts.scheme == "http"
         # Plain http carries the key in clear: only to this Mac.
         self._key = key if not plain or is_loopback(host) else None
         handlers: list[Any] = []
         if plain or is_loopback(host):
             handlers.append(urllib.request.ProxyHandler({}))  # never through a proxy
-        if self.base.startswith("https://"):
+        if parts.scheme == "https":
             handlers.append(urllib.request.HTTPSHandler(context=httpclient.trust_store()))
         self._opener = httpclient.opener(*handlers)
         self.host = host
@@ -230,7 +231,7 @@ class Client:
         with self._open(method, path, body, timeout) as resp:
             raw = b"".join(self._pieces(resp, deadline))
         try:
-            return json.loads(raw)
+            return jsonsafe.loads(raw)
         except ValueError:
             raise Refused(f"{self.host} answered with something that isn't JSON") from None
 
@@ -248,7 +249,7 @@ class Client:
                 if payload == b"[DONE]":
                     break
                 try:
-                    chunk = json.loads(payload)
+                    chunk = jsonsafe.loads(payload)
                 except ValueError:
                     continue
                 choice = (chunk.get("choices") or [{}])[0] if isinstance(chunk, dict) else {}

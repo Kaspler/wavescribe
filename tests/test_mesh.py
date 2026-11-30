@@ -86,6 +86,11 @@ def test_what_the_program_says_decides_what_became_of_the_message(
     assert sent.error.startswith(said)
 
 
+@pytest.mark.parametrize("text", ["Pump NAK reported", "an implicit ACK of the order"])
+def test_the_words_of_the_message_are_never_read_as_its_answer(fake_cli: str, text: str) -> None:
+    assert mesh.send(text, POCKET, command=fake_cli) == mesh.Sent(True, True, False, None)
+
+
 def test_no_acknowledgement_in_time_stops_the_program(fake_cli, monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("FAKE_MESH_ANSWER", "silent")
     t0 = time.monotonic()
@@ -99,6 +104,15 @@ def test_without_the_program_nothing_is_sent(tmp_path: Path) -> None:
     sent = mesh.send("hello", POCKET, command=str(tmp_path / "nowhere" / "meshtastic"))
     assert not sent.on_air and sent.retry and "isn't installed" in sent.error
     assert mesh.find("no-such-program-here") is None
+
+
+def test_no_program_but_meshtastic_is_ever_run(tmp_path: Path) -> None:
+    other = tmp_path / "sh"
+    other.write_text("#!/bin/sh\ntouch ran\n")
+    other.chmod(other.stat().st_mode | stat.S_IEXEC)
+    sent = mesh.send("hello", POCKET, command=str(other))
+    assert not sent.on_air and not sent.retry and "only the Meshtastic program" in sent.error
+    assert not (tmp_path / "ran").exists()
 
 
 def test_ids_and_connections() -> None:
@@ -270,7 +284,11 @@ def test_stopping_while_it_waits_for_an_acknowledgement_keeps_the_alert(
         ({"min_gap_s": 5}, "min_gap_s is 30 to 3600"),
         ({"daily_cap": 0}, "daily_cap is a whole number from 1 to 200"),
         ({"daily_cap": 2.5}, "daily_cap is a whole number"),
-        ({"command": "bin/meshtastic"}, "a path relative to the home isn't taken"),
+        ({"command": "bin/meshtastic"}, "only the Meshtastic program is run"),
+        ({"command": "sh"}, "the command is meshtastic or its full path ending in /meshtastic"),
+        ({"command": "/bin/sh"}, "only the Meshtastic program is run"),
+        ({"command": "/opt/meshtastic/bin/python3"}, "only the Meshtastic program is run"),
+        ({"command": "/opt/bin/meshtastic-old"}, "only the Meshtastic program is run"),
     ],
 )
 def test_a_mesh_output_that_cant_work_is_refused(change: dict, why: str) -> None:
@@ -285,6 +303,8 @@ def test_a_mesh_output_has_stated_defaults_and_a_webhook_none_of_its_fields() ->
     assert config.to_dict()["command"] == "meshtastic"
     full = {"id": "pocket", "kind": "mesh", "node": POCKET, "command": "/opt/bin/meshtastic"}
     assert OutputConfig.from_dict(full).command == "/opt/bin/meshtastic"  # a full path is taken
+    for named in ("meshtastic", " meshtastic ", ""):
+        assert OutputConfig.from_dict({**full, "command": named}).command == "meshtastic"
     hook = OutputConfig.from_dict({"id": "h", "url": "http://h"}).to_dict()
     assert not {"node", "device", "command", "min_gap_s", "daily_cap"} & set(hook)
 
@@ -293,6 +313,7 @@ def test_the_page_saves_a_mesh_output_and_an_edit_keeps_what_it_has_no_field_for
     tmp_path: Path,
 ) -> None:
     from tests.test_app import make_app
+    from wavescribe.app import ChangeError
 
     hook = {"id": "pocket", "name": "pocket", "url": "http://hub.test/in", "timeout_s": 3}
     app = make_app(tmp_path, page={"output": [hook]})
@@ -309,6 +330,15 @@ def test_the_page_saves_a_mesh_output_and_an_edit_keeps_what_it_has_no_field_for
         assert saved["command"] == "/opt/mesh/bin/meshtastic" and saved["daily_cap"] == 10
         view = app.outputs_view()["outputs"][0]
         assert view["status"]["mesh"]["daily_cap"] == 10 and view["node"] == POCKET
+        # Another program, from the API or written into the settings file, is never taken.
+        with pytest.raises(ChangeError, match="only the Meshtastic program is run"):
+            app.save_output({"id": "pocket", "name": "pocket", "kind": "mesh", "node": POCKET,
+                             "command": "/bin/sh"})  # fmt: skip
+        app.settings.update(lambda d: d["output"][0].update(command="/usr/bin/osascript"))
+        assert app.outputs_view()["outputs"] == []  # skipped, and the log says why
+        # The page's form has no field for it: saving there mends it with the default.
+        app.save_output({"id": "pocket", "name": "pocket", "kind": "mesh", "node": POCKET})
+        assert app.settings.get("output")[0]["command"] == "meshtastic"
     finally:
         app.close()
         app.store.close()

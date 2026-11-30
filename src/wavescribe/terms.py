@@ -67,7 +67,12 @@ SUMMARY = (
 QUESTION = "Have you read the terms of use, and do you accept them?"
 # For a version after the first: two or three lines saying what changed, shown above the
 # summary when an older version was accepted ("1" has none).
-WHAT_CHANGED: dict[str, tuple[str, ...]] = {}
+WHAT_CHANGED: dict[str, tuple[str, ...]] = {
+    "2": (
+        "What Wavescribe keeps of broadcasts is for private use as far as the law where you are "
+        "allows a private copy, and work use can need the broadcaster's permission.",
+    ),
+}
 SETTINGS_FILE = Path("config/ui.toml")  # where the record is read when no settings are bound
 
 

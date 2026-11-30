@@ -10,7 +10,8 @@ from typing import Any
 from wavescribe.agent.client import Client
 from wavescribe.events import alert_event, utterance_event
 
-KEPT = ("text", "points", "window", "counts", "outcome", "notice", "unread", "language", "speech")
+KEPT = ("text", "points", "window", "counts", "outcome", "notice", "unread", "language",
+        "ai_generated", "model", "speech")  # fmt: skip
 
 
 @dataclass(frozen=True)

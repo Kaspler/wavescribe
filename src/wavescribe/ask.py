@@ -257,7 +257,8 @@ class Asker:
             )
             where = str(stats.pop("where", getattr(llm, "where", "built_in")))
             place = str(stats.pop("place", getattr(llm, "place", "built_in")))
-            emit("done", {"model": llm.model_id, **timings, **stats, "where": where,
+            emit("done", {"model": llm.model_id, "ai_generated": True, **timings, **stats,
+                          "where": where,
                           "online": where == "online", **place_fields(place),
                           "left_out": left_out})  # fmt: skip
         except Stopped as e:  # the model goes back to its other work

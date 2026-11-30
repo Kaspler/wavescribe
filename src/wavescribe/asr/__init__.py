@@ -9,7 +9,7 @@ from typing import Protocol
 
 import numpy as np
 
-from wavescribe.registry import ModelEntry
+from wavescribe.registry import ModelEntry, refuse_own_code
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ class Transcriber(Protocol):
 
 def load_transcriber(entry: ModelEntry, path: Path) -> Transcriber:
     """Instantiate the backend for a registry entry. GPU backends: call from the worker thread."""
+    refuse_own_code(entry, path)
     if entry.backend == "parakeet-mlx":
         from wavescribe.asr.parakeet import ParakeetMlx
 

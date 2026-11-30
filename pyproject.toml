@@ -74,6 +74,7 @@ build-backend = "hatchling.build"
 # The user guides, so they read with no internet (wavescribe/guides.py lists them): named one
 # by one, as are the images they show, so nothing else in docs/ goes into a wheel.
 "docs/GETTING_STARTED.md" = "wavescribe/docs/GETTING_STARTED.md"
+"docs/FEATURES.md" = "wavescribe/docs/FEATURES.md"
 "docs/HARDWARE.md" = "wavescribe/docs/HARDWARE.md"
 "docs/RADIO.md" = "wavescribe/docs/RADIO.md"
 "docs/TERMS.md" = "wavescribe/docs/TERMS.md"

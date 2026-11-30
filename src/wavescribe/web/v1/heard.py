@@ -174,10 +174,12 @@ ASK_BODY = {
        response=obj(["answer", "sources", "untrusted"], answer=s(), untrusted=UNTRUSTED,
                     sources=arr(obj(), description="the lines the answer quotes, numbered"),
                     plan=obj(description="how the lines were looked for"),
-                    model=nullable(s()), total_ms=i()),
+                    ai_generated=b("true: the answer was written by an AI model"),
+                    model=nullable(s("the model that wrote it")), total_ms=i()),
        example={"answer": "A water cut was announced for tomorrow morning [1].",
                 "sources": [{"n": 1, "station": "news", "text": "Coupure d'eau demain matin"}],
-                "plan": {}, "model": "qwen3.5-9b", "total_ms": 5400, "untrusted": True},
+                "plan": {}, "ai_generated": True, "model": "qwen3.5-9b", "total_ms": 5400,
+                "untrusted": True},
        refusals=("no_store", "no_llm", "no_model", "not_set_up", "remote_ask_off", "busy",
                  "timeout", "ask_failed", "slow_down"))  # fmt: skip
 def _ask(call: Call) -> Any:
@@ -231,7 +233,7 @@ def _answered(events: queue.Queue[tuple[str, dict[str, Any]]], halt: list[str],
               time_up: Any, why: str, limit_s: float) -> dict[str, Any]:  # fmt: skip
     """The whole answer from ``events``, or 504 ``timeout`` when ``limit_s`` passes first."""
     text: list[str] = []
-    out: dict[str, Any] = {"sources": [], "plan": {}, "model": None}
+    out: dict[str, Any] = {"sources": [], "plan": {}, "ai_generated": True, "model": None}
     deadline = time.monotonic() + limit_s
     started = False
     while True:

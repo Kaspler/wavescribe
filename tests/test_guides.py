@@ -60,12 +60,12 @@ def guide_images() -> dict[str, list[str]]:
 
 
 def test_the_guides_are_listed_once_in_order_each_for_an_audience() -> None:
-    assert [g.id for g in GUIDES] == ["mac-app", "getting-started", "hardware", "radio", "terms",
-                                      "feed", "commands", "models", "licensing", "agent-tools",
-                                      "api"]  # fmt: skip
+    assert [g.id for g in GUIDES] == ["mac-app", "getting-started", "features", "hardware",
+                                      "radio", "terms", "feed", "commands", "models", "licensing",
+                                      "agent-tools", "api"]  # fmt: skip
     assert len({g.file for g in GUIDES}) == len(GUIDES)
     starting = {g.id for g in GUIDES if g.audience == "starting"}
-    assert starting == {"mac-app", "getting-started", "hardware", "radio", "terms"}
+    assert starting == {"mac-app", "getting-started", "features", "hardware", "radio", "terms"}
     assert [g.id for g in GUIDES if not g.tracked] == ["mac-app"]
     assert {g.audience for g in GUIDES} == {"starting", "developers"}
     assert not FILES & NOT_GUIDES

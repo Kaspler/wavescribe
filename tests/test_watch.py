@@ -220,6 +220,9 @@ def test_a_silence_alert_is_stored_and_its_cap_says_how_it_was_found(tmp_path: P
     root = ET.fromstring(to_cap(kept))
     q = lambda el, tag: el.find(f"{{{NS}}}{tag}").text  # noqa: E731
     assert "station's status (silence)" in q(root, "note")
+    assert q(root, "note").endswith("not in what was said. Not an official warning.")
+    assert (q(root, "status"), q(root, "scope")) == ("Actual", "Restricted")
+    assert q(root, "restriction").startswith("Made by machine from a radio station's status")
     [info] = root.findall(f"{{{NS}}}info")
     assert q(info, "category") == "Infra" and q(info, "language") == "en"
 

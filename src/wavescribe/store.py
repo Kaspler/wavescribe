@@ -2239,7 +2239,9 @@ class Store:
         here and ``request_id`` the answer's id, ``made_at`` and ``scheduled``; None when it
         isn't kept, or ``exports`` doesn't let it leave."""
         with self._lock:
-            row = self._db.execute("SELECT * FROM digests WHERE id = ?", (digest_id,)).fetchone()
+            row = self._db.execute(
+                f"SELECT *, {DIGEST_MODEL} FROM digests WHERE id = ?", (digest_id,)
+            ).fetchone()
         if row is None or not _digest_shown(row, exports):
             return None
         return {**_digest_listed(row), **json.loads(row["details"])}
@@ -2627,15 +2629,17 @@ DIGESTS_KEPT = 200  # summaries kept at most, the newest (``Store.add_digest``)
 # What a summary's answer holds beyond the list's fields, kept whole in ``digests.details``.
 DIGEST_DETAILS = ("points", "sources", "alerts", "unread", "model", "timings", "where", "online",
                   "place", "place_words", "leaves")  # fmt: skip
+DIGEST_MODEL = "json_extract(details, '$.model') AS model"  # the model that wrote it, or null
 DIGEST_LISTED = (
     "id, request_id, made_at, scheduled, kind, since, until, stations, names, language, "
-    "outcome, text, notice, counts, heard_on, privacy"
+    f"outcome, text, notice, counts, heard_on, privacy, {DIGEST_MODEL}"
 )
 
 
 def _digest_listed(row: sqlite3.Row) -> dict[str, Any]:
     """A kept summary as the list of past ones gives it."""
     since, until = row["since"], row["until"]
+    counts = json.loads(row["counts"])
     return {
         "id": row["id"],
         "request_id": row["request_id"],
@@ -2649,7 +2653,10 @@ def _digest_listed(row: sqlite3.Row) -> dict[str, Any]:
         "outcome": row["outcome"],
         "text": row["text"],
         "notice": row["notice"],
-        "counts": json.loads(row["counts"]),
+        "counts": counts,
+        # Made by an AI model (``Digest.payload``): once the model was called for it.
+        "ai_generated": bool(counts.get("calls")),
+        "model": row["model"],
     }
 
 

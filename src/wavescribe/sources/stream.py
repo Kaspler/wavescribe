@@ -31,6 +31,14 @@ from wavescribe.sources import SourceHealth
 # What ffmpeg may open for a web stream. A playlist may name other protocols (file:, concat:, a
 # listening socket); every ffmpeg and ffprobe run on a URL from the web gets this list.
 WEB_PROTOCOLS = "http,https,tcp,tls,crypto"
+_WEB = re.compile(r"\s*https?://", re.IGNORECASE)
+
+
+def is_web(url: str) -> bool:
+    """Whether ``url`` is a web address, which gets ``web_options``: http or https whatever the
+    case of its scheme and any space before it, so that no way of writing one goes without the
+    list of protocols."""
+    return bool(_WEB.match(url))
 
 
 def web_options(timeout_s: float) -> list[str]:
@@ -231,7 +239,7 @@ class StreamSource:
         self._stall_timeout = stall_timeout
         self._backoff_initial = backoff_initial
         self._backoff_max = backoff_max
-        self._web = url.startswith(("http://", "https://"))
+        self._web = is_web(url)
         self._max_reconnects = max_reconnects if max_reconnects is not None or self._web else 0
         self._realtime = realtime
         self._ffmpeg = ffmpeg

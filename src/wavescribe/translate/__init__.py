@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Protocol
 
-from wavescribe.registry import ModelEntry
+from wavescribe.registry import ModelEntry, refuse_own_code
 
 # Sentence ends across common scripts. Latin, Cyrillic, Greek, Devanagari (danda) and Arabic put
 # a space after the mark; CJK full stops and full-width marks (U+3002, U+FF01, U+FF1F) don't.
@@ -39,6 +39,7 @@ def unsupported_targets(entry: ModelEntry, path: Path, targets: Iterable[str]) -
 
 
 def load_translator(entry: ModelEntry, path: Path, *, threads: int = 4) -> Translator:
+    refuse_own_code(entry, path)
     if entry.backend == "ctranslate2-madlad":
         from wavescribe.translate.madlad import MadladTranslator
 

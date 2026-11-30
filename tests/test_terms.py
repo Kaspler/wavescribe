@@ -57,9 +57,11 @@ def running(app) -> set[str]:
 
 def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
     text = terms.current()
-    assert text is not None and text.version == "1" and len(text.sha256) == 64
+    assert text is not None and text.version == "2" and len(text.sha256) == 64
     assert guides.read("terms")["title"] == "Terms of use"
-    assert "Version 1 · 29 November 2026" in text.markdown
+    assert "Version 2 · 30 November 2026" in text.markdown
+    # A version after the first says what changed to whoever accepted an older one.
+    assert len(terms.WHAT_CHANGED[text.version]) in (1, 2, 3)
     # What exists today: each kind not meant for the public asks once to listen, keep more or send.
     said = " ".join(text.markdown.split())  # as it reads, across line breaks
     assert ("Wavescribe asks you once for each kind: the first time you listen to it, keep more "
@@ -73,8 +75,9 @@ def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
 
 
 def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
-    docs: Path, tmp_path: Path
+    docs: Path, tmp_path: Path, monkeypatch
 ) -> None:
+    monkeypatch.setattr(terms, "WHAT_CHANGED", {})  # the test's own versions, none said yet
     r = Running(make_app(tmp_path, stations={}))
     try:
         status, v = r.call("GET", "/api/manage/setup/terms")

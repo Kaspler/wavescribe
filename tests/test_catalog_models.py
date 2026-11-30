@@ -518,6 +518,31 @@ def test_a_conversion_of_an_unlicensed_upstream_is_not_offered() -> None:
     assert any("the upstream example-up/unlicensed says none" in c for c in m.caveats)
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [{"config": {"model_type": "qwen3_asr", "auto_map": {"AutoTokenizer": "tok.Tok"}}},
+     {"config": {"model_type": "qwen3_asr",
+                 "tokenizer_config": {"auto_map": {"AutoTokenizer": ["tok.Tok", None]}}}},
+     {"config": {"model_type": "qwen3_asr"}, "tags": ["mlx", "custom_code"]}],
+)  # fmt: skip
+def test_a_repo_that_brings_code_of_its_own_to_run_is_not_offered(extra: dict) -> None:
+    raw = model("example-org/qwen3-asr-own-code-y", 100,
+                {"license": "apache-2.0", "library_name": "mlx-audio"},
+                "config.json", "model.safetensors", "tok.py", **extra)  # fmt: skip
+    m = catalog._catalog_model(raw, "asr")
+    assert m.backend == "mlx-audio" and m.tier == "default"
+    assert not m.offered and catalog.OWN_CODE in m.reason
+    assert m.reason.endswith("you can still add it to config/models.local.toml yourself")
+    with pytest.raises(ValueError, match="isn't offered: it asks to run a program of its own"):
+        to_registry_entry(m, "asr")
+    # Without it, the same repo is offered: its code files are simply never downloaded.
+    plain = model("example-org/qwen3-asr-own-code-y", 100,
+                  {"license": "apache-2.0", "library_name": "mlx-audio"},
+                  "config.json", "model.safetensors", "tok.py",
+                  config={"model_type": "qwen3_asr"})  # fmt: skip
+    assert catalog._catalog_model(plain, "asr").offered
+
+
 def test_a_registry_entry_takes_its_tier_from_the_licence_not_the_caller() -> None:
     # The page sends a search result back to be added; its tier and "offered" are its say-so.
     claimed = CatalogModel(

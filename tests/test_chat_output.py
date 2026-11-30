@@ -38,6 +38,18 @@ def test_an_alert_goes_to_a_chat_webhook_as_json_with_the_text_twice() -> None:
         hook.close()
 
 
+def test_words_heard_on_the_radio_never_ping_anyone_on_discord() -> None:
+    from wavescribe.outputs import chat_message
+
+    for url in ("https://discord.com/api/webhooks/1/x", "https://ptb.discord.com/api/webhooks/1/x",
+                "https://discordapp.com/api/webhooks/1/x"):  # fmt: skip
+        message = chat_message(url, "@everyone listen")
+        assert message["allowed_mentions"] == {"parse": []} and message["content"].startswith("@")
+    # Elsewhere nothing is added that a service might refuse.
+    for url in ("https://hooks.slack.com/services/T/B/X", "https://notdiscord.com/hook"):
+        assert set(chat_message(url, "@everyone")) == {"text", "content"}
+
+
 def test_a_batch_of_utterances_is_one_chat_message() -> None:
     rec = Recorder()
     outs = outputs([{"id": "chat", "url": "http://h/chat", "format": "chat",
@@ -151,6 +163,9 @@ def test_every_other_chat_webhook_gets_text_and_content(url: str) -> None:
         outs.on_alert(ALERT, "high", "Corte de água", {})
         wait_for(lambda: rec.requests)
         text = "[HIGH] water · a\nCorte de água"
-        assert json.loads(rec.requests[0][1]) == {"text": text, "content": text}
+        message = json.loads(rec.requests[0][1])
+        if "discord.com" in url:  # and nothing the words say pings anyone there
+            assert message.pop("allowed_mentions") == {"parse": []}
+        assert message == {"text": text, "content": text}
     finally:
         outs.close()

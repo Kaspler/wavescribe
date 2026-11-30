@@ -80,7 +80,7 @@ LAG_KEYS = {
 PAUSE_KEYS = {"paused", "since", "resumes"}
 # `wavescribe digest --json`'s line (also with --now)
 DIGEST_KEYS = {"text", "points", "sources", "alerts", "window", "counts", "outcome", "unread",
-               "notice", "language"}  # fmt: skip
+               "notice", "language", "ai_generated", "model"}  # fmt: skip
 DIGEST_POINT_KEYS = {"text", "stations", "sources"}
 DIGEST_WINDOW_KEYS = {"since", "until", "minutes"}
 DIGEST_COUNT_KEYS = {"said", "read", "skipped", "weak", "calls", "uncited", "stations",

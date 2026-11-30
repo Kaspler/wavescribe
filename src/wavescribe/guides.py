@@ -45,6 +45,7 @@ class Guide:
 GUIDES = (
     Guide("mac-app", "MAC_APP.md", "starting", tracked=False),
     Guide("getting-started", "GETTING_STARTED.md", "starting"),
+    Guide("features", "FEATURES.md", "starting"),  # everything it does, one line each
     Guide("hardware", "HARDWARE.md", "starting"),
     Guide("radio", "RADIO.md", "starting"),
     Guide("terms", "TERMS.md", "starting"),  # the terms of use (terms.py)

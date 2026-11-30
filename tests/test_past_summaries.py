@@ -85,8 +85,9 @@ def test_summaries_asked_for_and_on_a_schedule_are_both_kept(tmp_path: Path) -> 
         asked = listed[1]
         assert (asked["request_id"], asked["made_at"]) == ("asked-0001", NOW)
         for key in ("kind", "language", "stations", "names", "window", "outcome", "text",
-                    "notice", "counts"):  # fmt: skip
+                    "notice", "counts", "ai_generated", "model"):  # fmt: skip
             assert asked[key] == answer[key], key
+        assert (asked["ai_generated"], asked["model"]) == (True, "fake-llm")
         assert "points" not in asked and "sources" not in asked  # the list stays light
         assert listed[0]["text"].startswith("- a: Water is cut tomorrow.")
 

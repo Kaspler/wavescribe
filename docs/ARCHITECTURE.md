@@ -614,7 +614,8 @@ this machine.
 `POST /api/ask`, which streams Server-Sent Events back: `waiting` (`says`, while the built-in
 model loads before the answer begins, `WebHub.model_loading`, looked at every `ASK_LOOK_S`),
 `plan` (stations, time range, search words), `sources` (the numbered excerpts), `text` (the
-answer as the model writes it), then `done` with timings, or `error` (with its `code`; a cause
+answer as the model writes it), then `done` with timings, `model` and `ai_generated: true`, or
+`error` (with its `code`; a cause
 joins after a full stop, `ask.unanswered`, and anything unexpected is `ask.FAILED` here as
 elsewhere, what went wrong in the log only). A question refused for now is `busy` with the
 `limit` it met (`questions`, `model`). Another machine may ask only when `serve` runs with
@@ -1194,7 +1195,11 @@ into the same tiers as `models.toml` (LICENSING.md, "Online model catalogue"); a
 licence never appears and stays bring-your-own. Catalogue models added from the page go to
 `config/models.catalog.toml`, pinned to the commit they were found at and marked untested; the
 server reads the licence again from the model card at that commit (`catalog.models.model_at`)
-and ignores whatever licence the request carries.
+and ignores whatever licence the request carries. Their downloads take only weights, settings,
+tokenizer and vocabulary files (`registry.CATALOG_FILES`), never code, and a repo whose settings
+name code of its own (`auto_map`, or the hub's `custom_code` tag) is neither offered nor loaded
+(`registry.refuse_own_code`, also for a download from an earlier version); bring-your-own
+(`config/models.local.toml`) is the way to run one.
 
 **Feed, outputs and remote stations** ([FEED.md](FEED.md) is the reference). One JSON shape
 per event (`events.py`, version 1: `utterance`, `alert`, `batch`) serves all three:
@@ -2493,7 +2498,10 @@ transcript (source language) ─► RuleSet.evaluate ─► hits ─► Alerter 
   on the radio says nothing about either. Severity maps critical/high/medium/low to
   Extreme/Severe/Moderate/Minor. A station alert's category is `Infra` (silence) or
   `Transport` (traffic), and its note says it was seen on the station's status, not in what was
-  said.
+  said. Every alert's scope is `Restricted` with a `<restriction>` saying it was made by machine
+  for the system it was sent to and is not an official warning (a test's says it is a test);
+  the note ends "Not an official warning.", `senderName` is "Wavescribe (machine
+  transcription): " and the stations, and the status stays `Actual` (`Test` for a test).
 - **Views:** the page has an alert feed (recent alerts above `low`, in the viewer's language when
   a checked translation exists; tap to open the station, ▶ to replay) and highlights the words
   that matched in the original text, or underlines the utterance when a translation is shown.

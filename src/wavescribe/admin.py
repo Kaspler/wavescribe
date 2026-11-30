@@ -1607,11 +1607,10 @@ def link_antenna(app: App, device_id: str, antenna_id: Any) -> None:
 def remote_stations(url: str, token: str | None) -> dict[str, Any]:
     """What another Wavescribe offers (its /feed/v1/node and /stations), fetched from here
     because the page can't read another origin."""
-    import json
     import urllib.error
     import urllib.request
 
-    from wavescribe import httpclient
+    from wavescribe import httpclient, jsonsafe
 
     url = url.strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
@@ -1625,7 +1624,7 @@ def remote_stations(url: str, token: str | None) -> dict[str, Any]:
         try:
             # A redirect isn't followed: the token would go wherever it points.
             with httpclient.opener().open(req, timeout=10) as resp:
-                out[key] = json.loads(resp.read(2_000_000))
+                out[key] = jsonsafe.loads(resp.read(2_000_000))
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 raise AdminError("that Wavescribe needs a feed token (read scope)") from e

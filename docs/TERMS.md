@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 1 · 29 November 2026
+Version 2 · 30 November 2026
 
 ## What Wavescribe is
 
@@ -29,8 +29,9 @@ responsibility.
 - **Your receiver.** In a few places, owning or using a radio receiver needs a licence or a
   permit, in a car for example. That is yours to check.
 - **Broadcasts and streams.** What Wavescribe writes down, translates and keeps of them is for
-  your own and your household's use. Broadcasts are copyrighted and stations' streams have their
-  own terms: republishing is yours to clear.
+  your own and your household's use, as far as the law where you are allows a private copy; work
+  use can need the broadcaster's permission. Broadcasts are copyrighted and stations' streams
+  have their own terms: republishing is yours to clear.
 - **Other radio** (aircraft, ships, walkie-talkies, business radio) isn't meant for the public.
   In some countries even listening to it is against the law; in more, so is recording it or
   passing it on. Wavescribe asks you once for each kind: the first time you listen to it, keep

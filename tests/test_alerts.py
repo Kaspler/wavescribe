@@ -426,11 +426,21 @@ def test_cap_document(tmp_path: Path) -> None:
     q = lambda el, tag: el.find(f"{{{NS}}}{tag}").text  # noqa: E731
     assert root.tag == f"{{{NS}}}alert" and q(root, "status") == "Actual"
     assert q(root, "sent").endswith("+00:00")
+    # Real, but made by machine for the system it was sent to: Restricted, never Public, and
+    # said not to be an official warning, where consumers route (scope) and where people read.
+    head = [el.tag.split("}")[1] for el in root if not el.tag.endswith("info")]
+    assert q(root, "scope") == "Restricted" and head[head.index("scope") + 1] == "restriction"
+    assert q(root, "restriction") == (
+        "Made by machine from radio speech recognition, for the system it was sent to. "
+        "Not an official warning.")  # fmt: skip
+    assert q(root, "note").endswith("verify before acting. Not an official warning.")
     src, en = root.findall(f"{{{NS}}}info")
     assert (q(src, "language"), q(src, "description")) == ("pt-PT", alert["quote"])
     assert (q(src, "severity"), q(src, "certainty"), q(src, "urgency")) == (
         "Extreme", "Unknown", "Unknown")  # fmt: skip
     assert q(en, "language") == "en" and q(en, "description") == EN
+    senders = {q(el, "senderName") for el in (src, en)}
+    assert senders == {"Wavescribe (machine transcription): Rádio A"}
     params = {q(p, "valueName"): q(p, "value") for p in en.findall(f"{{{NS}}}parameter")}
     assert params["machine_translation"] == "fake-mt"
     assert "machine_translation" not in {
