@@ -135,7 +135,7 @@ can change with the page):
 | Route | Scope | What it does |
 |---|---|---|
 | `GET /api/v1/node`, `POST` | read, admin | this Wavescribe's name and the address other machines reach its page at |
-| `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days`, `audio_days`, `audio_max_gb`; what is older goes at the next pruning and can't be brought back |
+| `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days` (a number of days more than 0, or `"keep"`: no age limit), `audio_days` (a number of days more than 0, or `"never"`: speech audio is not recorded), `audio_max_gb` (more than 0); `0` days or a cap of `0` is refused, so that a number never means something else; one left out or `null` stays as it is; answers give them the same way (`audio_days` `null`: this run records no speech audio, as `audio_off` says); what is older goes at the next pruning and can't be brought back |
 | `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only |
 | `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
 | `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing |
@@ -232,7 +232,7 @@ The radio, as the Radio tab and the receivers do:
 | `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one; nothing is retuned |
 | `GET /api/v1/radio/antenna_kinds` | read | the catalogue of antennas for the region in effect: every kind and group with how likely each band is with one, the length to set per band for a kind whose length is set (`set_cm`), and the lines said the same for every antenna; `version` changes only with what is in it ([RADIO.md](RADIO.md#tuners-and-antennas)) |
 | `GET /api/v1/radio/antenna_reach` | read | how likely each band would be with an antenna not saved: `kind`, `size_cm`, `place`, `filtered`, `range_mhz` (`470-790`), `coated_glass`, `receiver` (its tuner) |
-| `POST /api/v1/radio/policy/{kind}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days`, `audio`, `export`; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
+| `POST /api/v1/radio/policy/{kind}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days` (a number of days more than 0, `"keep"`: as long as the general retention, or `"never"`: none kept, shown live only; `0` is refused, so that a number never means something else), `audio`, `export`; answers give `text_days` the same way; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
 | `DELETE /api/v1/radio/policy` | admin | what is kept of each kind, back to the defaults |
 | `POST /api/v1/radio/region` | admin | the region's band plan (`region`; `null`: from this Mac's locale); a station the new plan would put in a less strict kind keeps the one it has until that kind is confirmed |
 
@@ -349,8 +349,11 @@ Wavescribe asks three things once for each kind of radio, never per station or p
 in one sentence that is the person's to answer for ([RADIO.md](RADIO.md#what-wavescribe-asks-you-once-per-kind)):
 
 - `listen`: listening to aircraft and ship radio (`utility`) or to walkie-talkies, business
-  radio and unlisted frequencies (`private`). "I may listen to {kind} where I am, and I take
-  responsibility for doing so."
+  radio and unlisted frequencies (`private`). "Some countries restrict this, so Wavescribe asks:
+  I confirm I may listen to {kind} where I am and keep its transcript on this Mac for {its
+  default days}, and I take responsibility for it." (`private`, which keeps nothing by default,
+  has no part about its transcript.) Each sentence opens with why Wavescribe asks: it is the
+  app's safeguard, and the person confirms they may do it where they are.
 - `keep_more`: keeping a kind's words longer than its default (3 days for `utility`; any days for
   `private`, which keeps nothing by default) or its sound (`amateur` too, whose words never ask).
 - `send_out`: letting a kind other than broadcast leave this Mac (the feed, webhooks, alerts,
@@ -538,8 +541,17 @@ admin token (`act=terms`) and each confirmation (`act=confirm`). `tests/test_hea
 Until Wavescribe's terms of use are accepted on this machine, what would receive, download,
 process or send answers 409 with code `terms`: starting a station or a receiver, hearing a
 stream, downloading a model, asking, a digest, and an answer that holds what was said (lines,
-search, alerts, live events, digests, catches) or sends it (testing an output). `read` and
-`accept` in the refusal name the two routes:
+search, alerts, live events, digests, catches) or sends it (testing an output). Before any version
+was accepted, nothing goes online or listens either: searching the station directory online
+(`search_station_catalog` with `online`) or fetching it again (`refresh_station_catalog`),
+searching or adding a model from the model hub (`search_model_catalog`, `add_catalog_model`),
+reading a playlist from its address (`read_playlist` with `url`), checking a stream's address
+(`check_address`), reaching another Wavescribe (`list_remote_stations`), the ear
+(`hear`, `hear_whoever_talks`), a scan or a look around (`start_scan`, `start_look`), suggesting
+rule words, and taking what another Wavescribe pushes (`/feed/v1/ingest`) all answer 409
+`terms`; a receiver's waterfall shows no picture. The station directory saved on this Mac, the
+settings, the guides and these routes stay open. `read` and `accept` in the refusal name the two
+routes:
 
 | Route | Scope | What it does |
 |---|---|---|

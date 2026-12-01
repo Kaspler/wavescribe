@@ -22,7 +22,8 @@ VIEW = obj(
     heading=s(), summary=arr(s(), description="the three lines shown above the text"),
     question=s(), what_changed=nullable(arr(s())),
     accepted=b("the text here now is accepted"),
-    changed=b("an older text was accepted, not this one; what was running carries on"),
+    changed=b("an older text was accepted, not this one; stations that are already running "
+              "keep running"),
     accepted_at=nullable(i("when, in seconds since 1970")),
     via=nullable(s("where it was accepted: page, cli, env or api")),
     accepted_previous=nullable(obj(["version", "at"], version=s(), at=i())),

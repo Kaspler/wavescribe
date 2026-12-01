@@ -95,6 +95,7 @@ ALERT_MAX_AGE_LIMIT_HOURS = 168.0
 DELIVERY_HEADER = "X-Wavescribe-Delivery"
 CLOSE_WAIT_S = 2.0  # closing waits this long for the requests on their way to finish
 PACE_CHECK_S = 30.0  # alerts held back by a mesh node's floor or cap look again this often
+TERMS_CHECK_S = 5.0  # what waits for the terms of use to be accepted looks again this often
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 
 # transport(url, body, headers, timeout) -> HTTP status (a ``Status`` with what the other end
@@ -651,6 +652,11 @@ class _Worker:
                     return None
                 old = self._old()
                 if not old:
+                    if self._q and self.config.enabled and not _may_send():
+                        # Alerts an earlier run left in the outbox wait, kept, until the
+                        # terms of use are accepted, as everything new does (on_alert).
+                        self._cv.wait(min(TERMS_CHECK_S, self._next_check() or TERMS_CHECK_S))
+                        continue
                     if self._q and self.config.enabled:
                         hold, why = self.outputs.pace(self.config)
                         if hold > 0:  # a mesh node's floor or cap: the alerts wait

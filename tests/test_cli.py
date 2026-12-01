@@ -245,7 +245,7 @@ def test_listen_keeps_the_store_pruned_while_nothing_is_said(tmp_path, monkeypat
     stations = tmp_path / "stations.toml"
     stations.write_text('[[station]]\nid = "news"\nlanguage = "es-ES"\n'
                         'stream = "https://example.org/a.mp3"\n')  # fmt: skip
-    args = ["listen", "news", "--config", str(stations), "--no-alerts", "--audio-days", "0"]
+    args = ["listen", "news", "--config", str(stations), "--no-alerts", "--audio-days", "never"]
     assert main(args) == 0
     assert len(pruning) == 1
 

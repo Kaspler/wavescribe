@@ -20,7 +20,7 @@ const at = (more = {}) => ({ mhz: 156.8, mode: "nfm", cls: "utility", band: "Boa
 test("a frequency a receiver covers: written by whichever covers it, B as the fallback; the tick in the server's words", () => {
   assert.deepEqual(keepMark(at()), {
     mhz: 156.8, mode: "nfm", name: "Example Harbour", privacy: "utility", band: "Boats and ports",
-    device: "any", cover: "b", asks: "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.",
+    device: "any", cover: "b", asks: K.says.utility.listen,
     kept: "Once added: text kept 30 days · sound kept 7 days",
     note: "Written while B covers it.",
   });

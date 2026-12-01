@@ -320,9 +320,10 @@ def test_radio_watch_plans_the_window_and_writes_nothing_down_for_private_radio(
     with pytest.raises(ValueError, match="Pass --acknowledge to confirm") as e:
         args.func(args)
     assert "acknowledge = true" not in str(e.value)  # the stations file's key, not this
-    assert str(e.value).endswith('Passing --acknowledge says: "I may listen to walkie-talkies, '
+    assert str(e.value).endswith('Passing --acknowledge says: "Some countries restrict this, so '
+                                 "Wavescribe asks: I confirm I may listen to walkie-talkies, "
                                  "business radio and unlisted frequencies where I am, and I "
-                                 'take responsibility for doing so."')  # fmt: skip
+                                 'take responsibility for it."')  # fmt: skip
     args = build_parser().parse_args([*argv, "--acknowledge", "--languages", "pt-PT", "es"])
     assert args.func(args) == 0
     # Kept for the kind, as the page keeps it: asked once (radio/confirmations.py).

@@ -12,7 +12,8 @@
 // and beside them the kept stations, what the store keeps, Keep itself, and what a reader on
 // another machine may see (/api/state, since /api/manage answers only this machine).
 import { fetchRead } from "../lib/auth";
-import type { KindRule, KindRules } from "../lib/kinds";
+import type { Retention } from "../lib/retention";
+import type { KeptDays, KindRule, KindRules } from "../lib/kinds";
 import { S } from "../lib/live";
 import type { Band } from "../manage/bands";
 import type { Catch, Note } from "../manage/catches";
@@ -42,8 +43,8 @@ export interface Policy extends Partial<KindRule> {
   warning?: string | null;
   /** Listening to this kind asks first, once for the kind: true while it is confirmed too. */
   needs_ack: boolean;
-  /** null: as long as any station's text; 0: shown live, never stored. */
-  text_days: number | null;
+  /** "keep": as long as any station's text; "never": shown live, never stored (lib/kinds.ts daysOf). */
+  text_days: KeptDays | null;
   audio: boolean;
   /** The sentence the person confirms before listening to this kind, as the server words it
    * (the radio view's `confirmations`), while that isn't confirmed yet; null (or absent) when
@@ -52,12 +53,9 @@ export interface Policy extends Partial<KindRule> {
 }
 export type Policies = Record<string, Policy>;
 
-/** What the store keeps of any station: `text_days` 0 keeps text for good. */
-export interface Retention {
-  recording: boolean;
-  audio_days: number | null;
-  text_days: number | null;
-}
+/** What the store keeps of any station: speech audio's days or "never", text's days or "keep"
+ * (lib/retention.ts). */
+export type { Retention } from "../lib/retention";
 
 /** A frequency heard on the air (the heard catalogue). */
 export interface Heard {

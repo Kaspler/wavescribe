@@ -478,7 +478,7 @@ def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_o
         assert status == 200 and [x["code"] for x in out["refused"]] == ["acknowledge"], out
         assert out["refused"][0]["confirm"] == ("POST /api/v1/radio/confirmations/private/"
                                                 "listen (an admin token)")  # fmt: skip
-        assert out["refused"][0]["says"].startswith("I may listen to walkie-talkies")
+        assert "I confirm I may listen to walkie-talkies" in out["refused"][0]["says"]
         assert call(r, "POST", "/radio/confirmations/private/listen", control)[0] == 403
         status, _, _ = call(r, "POST", "/radio/confirmations/private/listen", token(r, "admin"))
         assert status == 200

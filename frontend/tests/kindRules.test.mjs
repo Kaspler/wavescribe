@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { heardEver, keptLine, kindWarning, offerOf } from "../src/lib/kinds.ts";
+import { daysOf, heardEver, keptLine, kindWarning, offerOf } from "../src/lib/kinds.ts";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const FACT = "No decoder for it: it shows that a signal is there.";
@@ -44,7 +44,7 @@ test("each row says what it keeps, and a kind with nothing to hear has no sound 
   assert.match(r, /const hearable = heardEver\(confs\?\.kind_rules, cls\);/);
   assert.match(r, /\{line && <span className="rd-sub rd-kept-line">\{line\}<\/span>\}/);
   assert.match(r, /\{hearable\n\s+\? <Switch label=\{`\$\{label\}: keep audio`\}[^\n]*\n\s+: <span className="m-muted">nothing to hear<\/span>\}/);
-  assert.match(r, /k === "0" \? "Not kept" : l/, "Never isn't 'shown live only' for what is never heard");
+  assert.match(r, /k === "never" \? "Not kept" : l/, "Never isn't 'shown live only' for what is never heard");
   assert.match(r, /cols=\{\[\{ label: "Kind of radio" \}, \{ label: "Kept for" \}, \{ label: "Audio kept" \}, \{ label: "Leaves this machine" \}\]\}/);
 });
 
@@ -103,4 +103,16 @@ test("adding a station asks with its kind's warning beside the tick, as every li
   const k = src("shell/KeepDialog.tsx");
   assert.match(k, /<ListenTick id="keep-tick" says=\{says \?\? ""\} warning=\{kindWarning\(S\.kindNames, mark\.privacy\)\}/);
   assert.doesNotMatch(k, /cf-warn/, "shown once, by the tick itself");
+});
+
+test("a kind's days are a number, \"keep\" or \"never\": What's kept writes them so, never 0", () => {
+  assert.equal(daysOf("never"), 0);
+  assert.equal(daysOf("keep"), null);
+  assert.equal(daysOf(3), 3);
+  assert.equal(daysOf(null), null); // an older answer: as long as the store keeps text
+  const r = src("manage/Radio.tsx");
+  assert.match(r, /\[\["never", "Never: shown live only"\]/);
+  assert.match(r, /e\.target\.value === "keep" \|\| e\.target\.value === "never" \? e\.target\.value : \+e\.target\.value/);
+  assert.doesNotMatch(r, /\["0", "Never/);
+  assert.match(src("manage/Confirm.tsx"), /w\.back_to_days === 0 \? "never"/);
 });

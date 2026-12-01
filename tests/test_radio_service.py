@@ -200,7 +200,7 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         # A shorter time applies soon: pruned already, or due at once (never, before).
         assert store is None or store._next_text_prune != float("inf")
         assert view["policies"]["private"]["changed"] == ["audio", "text_days"]
-        assert view["policies"]["private"]["default"]["text_days"] == 0
+        assert view["policies"]["private"]["default"]["text_days"] == "never"
         assert POLICIES["private"].audio and POLICIES["private"].needs_ack
         assert radio.app.settings.get("radio")["policy"]["private"] == {  # chosen and confirmed
             "text_days": 1,
@@ -211,7 +211,8 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
             radio.call("POST", "/api/manage/radio/policy/private", {"needs_ack": False})[0] == 400
         )
         status, view = radio.call("DELETE", "/api/manage/radio/policy")
-        assert view["policies"]["private"]["text_days"] == 0 and not POLICIES["private"].audio
+        assert view["policies"]["private"]["text_days"] == "never"
+        assert not POLICIES["private"].audio
     finally:
         apply_policies()
 

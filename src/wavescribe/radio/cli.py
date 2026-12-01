@@ -486,6 +486,7 @@ def cmd_events(args: argparse.Namespace) -> int:
     only (private radio, unless you keep it). Digital services: never."""
     from wavescribe.cli import DATA_DIR
     from wavescribe.radio.history import History
+    from wavescribe.retention import stored
     from wavescribe.settings import Settings
     from wavescribe.store import Store
 
@@ -498,7 +499,8 @@ def cmd_events(args: argparse.Namespace) -> int:
         return 0
     store = Store(path)
     try:
-        days = (Settings().data.get("retention") or {}).get("text_days")
+        # the page's text days, "keep" (0 in the store) for no age limit
+        days = stored(Settings().data.get("retention")).get("text_days")
         if days is not None:
             store.set_retention(text_days=days)
         until = time.time()
@@ -1052,7 +1054,12 @@ def _kept(args: argparse.Namespace, client: Any) -> int:
 
     changes: dict[str, Any] = {}
     if args.days is not None:
-        changes["text_days"] = "keep" if args.days == "keep" else float(args.days)
+        days = _days_given(args.days)
+        if days is None:
+            print('wavescribe: --days takes a number of days, "keep" or "never".',
+                  file=sys.stderr)  # fmt: skip
+            return 2
+        changes["text_days"] = days  # 0 goes as given: the server says why it isn't a time
     if args.sound is not None:
         changes["audio"] = args.sound
     if args.leaves is not None:
@@ -1083,6 +1090,20 @@ def _kept(args: argparse.Namespace, client: Any) -> int:
         if r["kept"].get("found_line"):
             print(f"  {r['kept']['found_line']}")
     return 0
+
+
+def _days_given(value: str) -> float | str | None:
+    """``--days`` as the API takes it: "keep", "never" or a number; None for anything else."""
+    from wavescribe.radio.bandplan import KEEP, NEVER
+
+    word = value.strip().lower()
+    if word in (KEEP, NEVER):
+        return word
+    try:
+        days = float(word)
+    except ValueError:
+        return None
+    return days if days == days and days != float("inf") else None  # not nan, not inf
 
 
 def cmd_kept(args: argparse.Namespace) -> int:
@@ -1241,8 +1262,9 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument("kind", nargs="?", choices=("amateur", "utility", "private", "digital"),
                    help="the kind of radio (default: every kind)")  # fmt: skip
     p.add_argument("--days", metavar="DAYS",
-                   help='how many days its words are kept (0: not at all), or "keep": as long '
-                   "as the store keeps text")  # fmt: skip
+                   help='how many days its words are kept (more than 0), "keep": as long as '
+                   'the general retention keeps text, or "never": none kept, shown live '
+                   "only")  # fmt: skip
     p.add_argument("--sound", action=argparse.BooleanOptionalAction, default=None,
                    help="keep its speech audio too, or not")  # fmt: skip
     p.add_argument("--leaves", action=argparse.BooleanOptionalAction, default=None,

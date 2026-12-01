@@ -1256,6 +1256,9 @@ def suggest_terms(app: App, terms: list[str], languages: list[str]) -> dict[str,
     langs = [x for x in dict.fromkeys(languages) if x][: suggest.MAX_LANGUAGES]
     if not terms or not langs:
         raise ChangeError("give some words and at least one language")
+    from wavescribe import terms as terms_of_use
+
+    terms_of_use.check("assistant", carrying_on=True)  # a model writes them: processing
     mt = app.plan.mt
     if not app.assistant.available():
         using = f"; this run translates with {mt[0].id}" if mt else ""

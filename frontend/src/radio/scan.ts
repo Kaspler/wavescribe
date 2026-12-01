@@ -9,7 +9,8 @@ import { hears } from "../manage/dial";
 import { isOpen } from "./caught";
 import type { Policies, Retention } from "./data";
 import type { Ear, EarScan } from "./ear";
-import { offered, openNow } from "../lib/kinds";
+import { daysOf, offered, openNow } from "../lib/kinds";
+import { audioDaysOf } from "../lib/retention";
 import type { Rules } from "./offers";
 import { days, fmtMhz, shownLive } from "./words";
 
@@ -158,11 +159,12 @@ export function watchKeeps(cls: string | null | undefined, policies: Policies, r
       running: "what's said shows live in Read and isn't kept.",
     };
   }
-  const text = p?.text_days ?? null;
-  const sound = !!p?.audio && (!retention || (retention.recording && (retention.audio_days ?? 0) > 0));
+  const text = daysOf(p?.text_days);
+  const soundDays = audioDaysOf(retention); // null: "never", or none recorded on this run
+  const sound = !!p?.audio && (!retention || (retention.recording && soundDays !== null));
   const own = sound ? " and its sound" : "";
   // the sound ages out with the store's recordings: said apart where that isn't the words' days
-  const apart = sound && text && retention?.audio_days && Math.abs(retention.audio_days - text) > 1e-6 ? retention.audio_days : null;
+  const apart = sound && text && soundDays && Math.abs(soundDays - text) > 1e-6 ? soundDays : null;
   const kept = (mac: string) => (apart ? `words kept ${days(text!)}${mac}, sound ${days(apart)}` : text ? `kept ${days(text)}${mac}` : "kept as long as everything else");
   const idle = kept(" on this Mac");
   return {

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 
 import pytest
@@ -38,10 +37,8 @@ def page_table(monkeypatch: pytest.MonkeyPatch) -> str:
         k: {a: confirmations.says(k, a) for a in confirmations.ACTS if confirmations.asks(k, a)}
         for k in kinds.KIND_NAMES
     }
-    policies = {
-        k: asdict(v) if is_dataclass(v) else dict(vars(v))
-        for k, v in bandplan.DEFAULT_POLICIES.items()
-    }
+    # as the radio view gives them: a kind's days a number, "keep" or "never"
+    policies = {k: bandplan.policy_view(v) for k, v in bandplan.DEFAULT_POLICIES.items()}
     out = {"defaults": defaults, "private_listen": private_listen,
            "private_kept_more": private_kept_more, "kind_names": kinds.view(), "says": says,
            "policies": policies}  # fmt: skip

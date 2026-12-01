@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe.web import api
-from wavescribe.web.v1.table import Call, Param, arr, b, nullable, obj, route, s
+from wavescribe.web.v1.table import STARTS, Call, Param, arr, b, nullable, obj, route, s
 
 URL = s("http:// or https://", maxLength=2000)
 TRIAL_ID = {"type": "string", "pattern": "^trial\\.[0-9a-f]{8}$"}
@@ -30,7 +30,8 @@ TRIAL_EXAMPLE = {"id": "trial.0a1b2c3d", "url": "https://example.org/talk.mp3", 
        body=obj(["url"], additional=False, url=URL,
                 detect=b("listen 20 s and name the language spoken (slower)")),
        response=obj(description=f"what the address carries, {LOOSE}"),
-       example={"url": "https://example.org/talk.mp3", "ok": True})  # fmt: skip
+       example={"url": "https://example.org/talk.mp3", "ok": True},
+       refusals=STARTS)  # fmt: skip
 def _probe(call: Call) -> Any:
     return api._probe(call.app, {}, {}, call.body)
 
@@ -41,7 +42,8 @@ def _probe(call: Call) -> Any:
        body=obj(["url"], additional=False, url=URL,
                 token=nullable(s("a read token of that Wavescribe, if it asks for one"))),
        response=obj(description=f"its name and stations, {LOOSE}"),
-       example={"node": {"name": "cabin"}, "stations": []})  # fmt: skip
+       example={"node": {"name": "cabin"}, "stations": []},
+       refusals=STARTS)  # fmt: skip
 def _remote_probe(call: Call) -> Any:
     return api._remote_probe(call.app, {}, {}, call.body)
 
@@ -51,7 +53,8 @@ def _remote_probe(call: Call) -> Any:
        body=obj((), additional=False, text=nullable(s("the playlist itself", maxLength=12000)),
                 url=nullable(URL)),
        response=obj(["entries"], entries=arr(obj())),
-       example={"entries": [{"name": "Talk", "url": "https://example.org/talk.mp3"}]})  # fmt: skip
+       example={"entries": [{"name": "Talk", "url": "https://example.org/talk.mp3"}]},
+       refusals=STARTS)  # fmt: skip
 def _playlist(call: Call) -> Any:
     return api._playlist(call.app, {}, {}, call.body)
 
@@ -64,7 +67,8 @@ def _playlist(call: Call) -> Any:
                Param("country", s(maxLength=2), "a country, as two letters"),
                Param("online", b(), "search the online directory (needs control)")),
        response=obj(description=f"the stations found, {LOOSE}"),
-       example={"results": [], "source": "local"})  # fmt: skip
+       example={"results": [], "source": "local"},
+       refusals=STARTS)  # fmt: skip
 def _catalog_stations(call: Call) -> Any:
     from wavescribe import admin
 
@@ -80,7 +84,8 @@ def _catalog_stations(call: Call) -> Any:
        tag="find", covers=("POST /catalog/stations/refresh",),
        summary="Fetch the station catalogue again, in the background",
        response=obj(description=f"how the refresh stands, {LOOSE}"),
-       example={"state": "running"})  # fmt: skip
+       example={"state": "running"},
+       refusals=STARTS)  # fmt: skip
 def _catalog_refresh(call: Call) -> Any:
     return api._catalog_refresh(call.app, {}, {}, None)
 

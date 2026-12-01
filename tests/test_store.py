@@ -341,7 +341,7 @@ def test_audio_goes_with_its_text_in_a_run_that_records_none(tmp_path: Path) -> 
     audio = tmp_path / "audio"
     audio.mkdir()
     (audio / "old.ogg").write_bytes(b"OggS")
-    store = Store(tmp_path / "w.db", audio_dir=audio)  # as started with --audio-days 0
+    store = Store(tmp_path / "w.db", audio_dir=audio)  # as started with --audio-days never
     seg = store.add_transcript(result("a", "gravado noutra execução", time.time() - 40 * 86400))
     with store._tx() as db:
         db.execute(

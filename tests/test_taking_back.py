@@ -52,7 +52,7 @@ def node(tmp_path: Path):
     n = Running(make_app(tmp_path))
     archive = AudioArchive(tmp_path / "audio")
     archive.enabled = False  # no ffmpeg here: the files are written by hand
-    archive.root.mkdir()
+    archive.root.mkdir(parents=True, exist_ok=True)
     n.app.store.archive = archive
     try:
         yield n

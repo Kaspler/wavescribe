@@ -3,7 +3,7 @@
 // forbidden to them: an act is open now, or open behind its kind's tick (the server's sentence
 // and the kind's warning, right where the act is, never ticked for them), or ruled out by a fact
 // said in its place (digital radio has no decoder here). Pure, so the node tests read it directly.
-import { type KindAct, type KindOffer, type KindRule, keptOf, offerOf } from "../lib/kinds";
+import { daysOf, type KeptDays, type KindAct, type KindOffer, type KindRule, keptOf, offerOf } from "../lib/kinds";
 
 /** Each kind's rule as the page has it: the radio view's policies (words.ts policiesOf: the rule,
  * with the sentences of the confirmations not given yet and the kind's warning), or /api/state's
@@ -63,9 +63,9 @@ export function settingParts(says: string): [string, string] | null {
 export const foundWord = (rules: Rules | null | undefined, cls: string | null | undefined) => (quiet(rules, cls) ? "seen" : "found");
 
 /** Whether nothing of a kind is kept now (the table's days, else the policy's `text_days`, in the
- * radio view, are 0): its words, where it has any, are only shown as they come, and where and when
+ * radio view, are "never"): its words, where it has any, are only shown as they come, and where and when
  * each find was made lasts only until Wavescribe stops. */
-export function keptNothing(rules: (Rules & Readonly<Record<string, { text_days?: number | null } | undefined>>) | null | undefined, cls: string | null | undefined): boolean {
+export function keptNothing(rules: (Rules & Readonly<Record<string, { text_days?: KeptDays | null } | undefined>>) | null | undefined, cls: string | null | undefined): boolean {
   const k = keptOf(rules, cls);
-  return k ? k.days === 0 : !!cls && rules?.[cls]?.text_days === 0;
+  return k ? daysOf(k.days) === 0 : !!cls && daysOf(rules?.[cls]?.text_days) === 0;
 }

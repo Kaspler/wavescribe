@@ -24,6 +24,7 @@ from typing import Any
 
 from wavescribe import admin
 from wavescribe.radio.bandplan import lookup
+from wavescribe.radio.confirmations import says
 from wavescribe.radio.roles import ROLES
 from wavescribe.web import api, feed
 from wavescribe.web.v1.core import LOAN_KEPT, WRITER
@@ -79,8 +80,9 @@ CONFIRMATIONS = obj(
                    "setting, the sentence when one of the person's settings closes it now "
                    "(what is kept), or null. kept: line "
                    "(what is kept, in a few words), found_line (how long the frequency and "
-                   "time of its finds are kept, a sentence; null for digital radio), days (0: "
-                   "nothing; null: as long as the store keeps text), sound, leaves (may leave "
+                   "time of its finds are kept, a sentence; null for digital radio), days (a "
+                   "number of days, \"never\": nothing kept, or \"keep\": as long as the "
+                   "general retention keeps text), sound, leaves (may leave "
                    "this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks "
                    "show only as seen on the dial until listening to it is confirmed"),
     taking_back=nullable(s("a take-back's answer only: what it did, as the confirmations said "
@@ -92,8 +94,7 @@ CONFIRMATIONS = obj(
 CONFIRMATIONS_EXAMPLE = {
     "kinds": {"utility": {"name": "aircraft and ship radio",
                           "acts": {"listen": None, "keep_more": None, "send_out": None},
-                          "says": {"listen": "I may listen to aircraft and ship radio where I "
-                                             "am, and I take responsibility for doing so."},
+                          "says": {"listen": says("utility", "listen")},
                           "taking_back": {"listen": None, "keep_more": None,
                                           "send_out": None},
                           "taking_back_count": {"listen": None, "keep_more": None,
@@ -1201,9 +1202,11 @@ def _delete_antenna(call: Call) -> Any:
        covers=("POST /radio/policy/{cls}",),
        summary="What is kept of one kind of radio (amateur, utility, private, digital): how "
        "long its text, its sound, whether it may leave this Mac",
-       body=obj((), text_days={"type": ["number", "string"], "description": 'days (0: never '
-                               'kept), or "keep": as long as the store keeps text; for digital '
-                               'radio, which gives no words, the frequency and time of each find'},
+       body=obj((), text_days={"type": ["number", "string"], "description": 'a number of days '
+                               'more than 0, "keep": as long as the general retention keeps '
+                               'text, or "never": none kept, shown live only (0 is refused: say '
+                               '"never"); for digital radio, which gives no words, the frequency '
+                               'and time of each find'},
                 audio=b("its speech audio may be kept"),
                 export=b("its text may leave this Mac (feed, webhooks, followers)")),
        response=obj(["policies"], policies=obj()), example={"policies": {}},

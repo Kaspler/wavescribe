@@ -42,7 +42,7 @@
    "kept": {
     "line": "Words kept · sound kept",
     "found_line": "The frequency and time of each find are kept as long as its words.",
-    "days": null,
+    "days": "keep",
     "sound": true,
     "leaves": true
    },
@@ -189,7 +189,7 @@
    "kept": {
     "line": "Frequency and time of each find kept",
     "found_line": null,
-    "days": null,
+    "days": "keep",
     "sound": false,
     "leaves": false
    },
@@ -238,7 +238,7 @@
    "kept": {
     "line": "Shown live · nothing kept",
     "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
-    "days": 0,
+    "days": "never",
     "sound": false,
     "leaves": false
    },
@@ -289,7 +289,7 @@
    "kept": {
     "line": "Words kept · sound kept",
     "found_line": "The frequency and time of each find are kept as long as its words.",
-    "days": null,
+    "days": "keep",
     "sound": true,
     "leaves": true
    },
@@ -436,7 +436,7 @@
    "kept": {
     "line": "Frequency and time of each find kept",
     "found_line": null,
-    "days": null,
+    "days": "keep",
     "sound": false,
     "leaves": false
    },
@@ -485,7 +485,7 @@
    "kept": {
     "line": "Shown live · nothing kept",
     "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
-    "days": 0,
+    "days": "never",
     "sound": false,
     "leaves": false
    },
@@ -536,7 +536,7 @@
    "kept": {
     "line": "Words kept · sound kept",
     "found_line": "The frequency and time of each find are kept as long as its words.",
-    "days": null,
+    "days": "keep",
     "sound": true,
     "leaves": true
    },
@@ -683,7 +683,7 @@
    "kept": {
     "line": "Frequency and time of each find kept",
     "found_line": null,
-    "days": null,
+    "days": "keep",
     "sound": false,
     "leaves": false
    },
@@ -732,7 +732,7 @@
    "kept": {
     "line": "Shown live · nothing kept",
     "found_line": "The frequency and time of each find are shown until Wavescribe stops, and not kept.",
-    "days": 0,
+    "days": "never",
     "sound": false,
     "leaves": false
    },
@@ -775,27 +775,27 @@
  "says": {
   "broadcast": {},
   "amateur": {
-   "keep_more": "I may keep more of radio amateurs on this Mac (its words for longer, its sound), and I take responsibility for it.",
-   "send_out": "I may let what Wavescribe hears on radio amateurs leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+   "keep_more": "Some countries restrict this, so Wavescribe asks: I confirm I may keep more of radio amateurs on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "Some countries restrict this, so Wavescribe asks: I confirm I may let what Wavescribe hears on radio amateurs leave this Mac, to the people and programs I send it to, and I take responsibility for it."
   },
   "utility": {
-   "listen": "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.",
-   "keep_more": "I may keep more of aircraft and ship radio on this Mac (its words for longer, its sound), and I take responsibility for it.",
-   "send_out": "I may let what Wavescribe hears on aircraft and ship radio leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+   "listen": "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft and ship radio where I am and keep its transcript on this Mac for 3 days, and I take responsibility for it.",
+   "keep_more": "Some countries restrict this, so Wavescribe asks: I confirm I may keep more of aircraft and ship radio on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "Some countries restrict this, so Wavescribe asks: I confirm I may let what Wavescribe hears on aircraft and ship radio leave this Mac, to the people and programs I send it to, and I take responsibility for it."
   },
   "digital": {
-   "send_out": "I may let the frequencies and times at which Wavescribe found digital radio leave this Mac, to the people and programs I send them to, and I take responsibility for it."
+   "send_out": "Some countries restrict this, so Wavescribe asks: I confirm I may let the frequencies and times at which Wavescribe found digital radio leave this Mac, to the people and programs I send them to, and I take responsibility for it."
   },
   "private": {
-   "listen": "I may listen to walkie-talkies, business radio and unlisted frequencies where I am, and I take responsibility for doing so.",
-   "keep_more": "I may keep more of walkie-talkies, business radio and unlisted frequencies on this Mac (its words for longer, its sound), and I take responsibility for it.",
-   "send_out": "I may let what Wavescribe hears on walkie-talkies, business radio and unlisted frequencies leave this Mac, to the people and programs I send it to, and I take responsibility for it."
+   "listen": "Some countries restrict this, so Wavescribe asks: I confirm I may listen to walkie-talkies, business radio and unlisted frequencies where I am, and I take responsibility for it.",
+   "keep_more": "Some countries restrict this, so Wavescribe asks: I confirm I may keep more of walkie-talkies, business radio and unlisted frequencies on this Mac (its words for longer, its sound), and I take responsibility for it.",
+   "send_out": "Some countries restrict this, so Wavescribe asks: I confirm I may let what Wavescribe hears on walkie-talkies, business radio and unlisted frequencies leave this Mac, to the people and programs I send it to, and I take responsibility for it."
   }
  },
  "policies": {
   "broadcast": {
    "needs_ack": false,
-   "text_days": null,
+   "text_days": "keep",
    "audio": true,
    "export": true,
    "online": true
@@ -816,14 +816,14 @@
   },
   "private": {
    "needs_ack": true,
-   "text_days": 0,
+   "text_days": "never",
    "audio": false,
    "export": false,
    "online": false
   },
   "digital": {
    "needs_ack": false,
-   "text_days": null,
+   "text_days": "keep",
    "audio": false,
    "export": false,
    "online": false

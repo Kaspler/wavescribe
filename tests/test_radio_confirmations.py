@@ -36,15 +36,44 @@ def test_what_asks_and_its_one_sentence() -> None:
                     "utility": ["listen", "keep_more", "send_out"],
                     "private": ["listen", "keep_more", "send_out"],
                     "digital": ["send_out"]}  # nothing of it to keep more of  # fmt: skip
+    # Listening says what is then kept by default, its days read from the defaults: one
+    # sentence for what happens. Each opens with why Wavescribe asks: a safeguard, not a proof.
     assert confirmations.says("utility", "listen") == (
-        "I may listen to aircraft and ship radio where I am, and I take responsibility for "
-        "doing so.")  # fmt: skip
+        "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft "
+        "and ship radio where I am and keep its transcript on this Mac for "
+        f"{bandplan.DEFAULT_POLICIES['utility'].text_days:g} days, and I take responsibility "
+        "for it.")  # fmt: skip
+    assert confirmations.says("private", "listen") == (  # nothing of it kept by default
+        "Some countries restrict this, so Wavescribe asks: I confirm I may listen to "
+        "walkie-talkies, business radio and unlisted frequencies where I am, and I take "
+        "responsibility for it.")  # fmt: skip
     assert "walkie-talkies, business radio and unlisted frequencies" in confirmations.says(
         "private", "send_out")  # fmt: skip
     assert confirmations.says("digital", "send_out") == (
-        "I may let the frequencies and times at which Wavescribe found digital radio leave "
-        "this Mac, to the people and programs I send them to, and I take responsibility for "
-        "it.")  # fmt: skip
+        "Some countries restrict this, so Wavescribe asks: I confirm I may let the frequencies "
+        "and times at which Wavescribe found digital radio leave this Mac, to the people and "
+        "programs I send them to, and I take responsibility for it.")  # fmt: skip
+    assert all(confirmations.says(k, a).startswith(confirmations.ASKS_BECAUSE)
+               for k in bandplan.STRICTNESS for a in confirmations.ACTS
+               if confirmations.asks(k, a))  # fmt: skip
+
+
+def test_a_new_wording_keeps_every_confirmation_given() -> None:
+    """A confirmation is its kind, act, time and who, never the sentence or a hash of it: a
+    new wording neither asks again nor drops one given before."""
+    saved: dict = {"radio": {"confirmed": {"utility": {"listen": {"at": 1.0, "by": "page"}}}}}
+
+    def update(mutate):  # Settings.update, in memory
+        mutate(saved)
+
+    try:
+        confirmations.load({}, saved["radio"])
+        assert confirmations.confirmed("utility", "listen")
+        assert confirmations.record(update, "utility", "keep_more", "page")
+        assert saved["radio"]["confirmed"]["utility"]["keep_more"].keys() == {"at", "by"}
+        assert saved["radio"]["confirmed"]["utility"]["listen"] == {"at": 1.0, "by": "page"}
+    finally:
+        confirmations.load({}, {})
 
 
 def test_digital_and_a_sweep_ask_nothing_and_listening_asks_once_per_kind() -> None:
@@ -54,7 +83,7 @@ def test_digital_and_a_sweep_ask_nothing_and_listening_asks_once_per_kind() -> N
     with pytest.raises(ConfigError) as e:
         radio_policy(156_800_000, "nfm", "cept", False, "Harbour")
     assert e.value.code == "acknowledge"
-    assert e.value.extra["act"] == "listen" and e.value.extra["says"].startswith("I may listen")
+    assert e.value.extra["act"] == "listen" and "I confirm I may listen" in e.value.extra["says"]
     assert e.value.extra["confirm"] == "POST /api/manage/radio/confirmations/utility/listen"
     confirmations.CONFIRMED["utility"] = {"listen": confirmations.Given(1.0, "page")}
     radio_policy(156_800_000, "nfm", "cept", False, "Harbour")  # confirmed for the kind

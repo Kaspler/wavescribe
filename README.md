@@ -5,16 +5,18 @@
   </picture>
 </h1>
 
-**Wavescribe transcribes and translates FM and internet radio on an Apple Silicon Mac, with
-local models.** It hears FM and other radio offline through an RTL-SDR receiver, and runs
-speech-to-text and translation for several stations at once. When something you care about is
-said, such as a road closure, a strike, a water cut or a wildfire, it can raise an alert. There
-is no account, and nothing goes online unless you choose it. AI agents and other programs can
-read it all too, through an MCP server, the command line or an HTTP API.
+**Wavescribe transcribes and translates FM and internet radio locally, on your own computer.** For
+now it runs on Macs with Apple Silicon. It hears FM and other radio offline through a radio receiver
+(SDR), and runs speech-to-text and translation with local models, for several stations at once. When
+something you care about is said, such as a road closure, a strike, a water cut or a wildfire, it
+can raise an alert. There is no account, and nothing goes online unless you choose it. AI agents and
+other programs can read it all too, through an MCP server, the command line or an HTTP API.
 
 ![The Wavescribe page on a test setup with made-up stations: the Radio screen looking around the bands and putting what it finds on one scale, the Read screen with two Dutch stations written down in English and a "Roads closed" alert arriving, and a question answered with a line one station said](assets/demo.gif)
 
 *A test setup: the stations are made up and their lines, translations and answers are scripted.*
+
+[Watch the 2-minute demo on YouTube](https://www.youtube.com/watch?v=7sP-p2LF7gY)
 
 Early alpha for macOS on Apple Silicon, as a Mac app *(tester build)* or from source.
 **[Download](https://github.com/Kaspler/wavescribe/releases)** · [Getting started](docs/GETTING_STARTED.md) · [Website](https://wavescribe.org) · [Docs](#documentation)
@@ -25,12 +27,12 @@ follow official warnings and the emergency services.
 
 ## What it does
 
-- **Internet radio and FM.** Stations from a directory or a stream link, and FM through a USB
-  RTL-SDR receiver; walkie-talkie, amateur, marine and aviation channels too *(experimental)*.
+- **Internet radio and FM.** Stations from a directory or a stream link, and FM through a USB radio
+  receiver (SDR); walkie-talkie, amateur, marine and aviation channels too *(experimental)*.
 - **Several stations transcribed at once,** each line a few seconds behind the broadcast, in 25
   European languages with the default model and about 100 with Whisper. Most songs are skipped.
-- **Translation into your languages** as it is said, with a model on your Mac. Each reader picks
-  the language to read in, with or without the original beside it.
+- **Translation into your languages** as it is said, with a model on your own computer. Each reader
+  picks the language to read in, with or without the original beside it.
 - **What's on the air.** A scan or a look around on the Radio screen finds the signals near you
   and names FM stations from their RDS, with a live waterfall for each receiver.
 - **Text and sound kept** for as long as you choose. Any line plays again from its moment, and
@@ -40,8 +42,8 @@ follow official warnings and the emergency services.
 - **Alerts.** Keyword rules match the station's own words; rules in plain language let the local
   model judge what was said. Alerts go to the page, Mac notifications and spoken alerts, a phone
   through ntfy, a webhook, or a Meshtastic® mesh *(experimental)*.
-- **Local models, no account.** Every model runs on your Mac, with no telemetry; nothing is sent
-  anywhere unless you set it up, and with a receiver it needs no internet after the downloads.
+- **Local models, no account.** Every model runs on your own computer, with no telemetry; nothing is
+  sent anywhere unless you set it up, and with a receiver it needs no internet after the downloads.
 - **A server with an API.** `wavescribe serve` runs without a screen, or as a background service
   started at login; programs drive it over HTTP, and webhooks send them alerts or every line.
 - **Reading on other devices.** Phones, tablets and other computers on the same network read
@@ -66,7 +68,7 @@ everything kept, answers that quote their moments, and alerts it can act on.
 - **Webhooks** push alerts, or every line, as JSON, CAP 1.2 XML or text, and the `/feed/v1` text
   feed can be pulled.
 
-Wavescribe can run on the agent's machine or elsewhere on the network, and a Mac with no screen
+Wavescribe can run on the agent's machine or elsewhere on the network, and a computer with no screen
 can be set up and run from the Terminal or the API. Desktop assistants and coding agents connect
 over MCP or the command line; chat bots and home automation take webhooks or call the API.
 
@@ -84,13 +86,13 @@ model, and [the API guide](docs/API.md) every route.
 
 - **People who don't speak the local language** read the news and announcements in their own.
 - **Language learners**, and people keeping up with home, read each line next to its translation.
-- **Deaf and hard-of-hearing people** read the radio sentence by sentence, on the Mac or a phone.
-  Speech recognition makes mistakes; this is not a certified captioning service.
+- **Deaf and hard-of-hearing people** read the radio sentence by sentence, on the computer or a
+  phone. Speech recognition makes mistakes; this is not a certified captioning service.
 - **The curious** plug in a receiver and see what is on the air around them.
 - **Journalists, researchers, OSINT analysts and media monitors** follow many stations in many
   languages, search them and ask about them.
 - **Home automation and chat bots** act on alerts that reach them by webhook.
-- **A household** reads along on their phones while one Mac listens.
+- **A household** reads along on their phones while one computer listens.
 - **Off the grid, and when the networks go down,** it runs on a receiver with no internet. During
   the power cut of 28 April 2025 in Spain and Portugal, radio was how people learned what was
   going on, in Spanish and Portuguese only.
@@ -112,7 +114,7 @@ git clone https://github.com/Kaspler/wavescribe.git
 cd wavescribe
 brew install ffmpeg uv librtlsdr        # librtlsdr only for an RTL-SDR receiver
 uv sync
-uv run wavescribe models fetch          # about 8 GB: half an hour at 35 Mbit/s
+uv run wavescribe models fetch          # asks you to accept the terms, then about 8 GB
 uv run wavescribe serve --open          # opens the page: pick stations and read along
 ```
 
@@ -164,28 +166,12 @@ the page, Ask and the API read. Details are in [docs/ARCHITECTURE.md](docs/ARCHI
 
 ## Using it responsibly
 
-**Don't rely on it for safety.** Wavescribe is not an emergency alert system and no substitute
-for official warnings (sirens, cell broadcast, civil protection, the emergency services). An
-alert may come late, be wrong or not come at all, and a quiet page doesn't mean nothing is
-happening. Transcripts and translations are made by machine: check the original before you act
-on one.
+Don't rely on Wavescribe for safety, and check the original before you act on a transcript or
+translation: both are made by machine. Laws on receiving, keeping and sharing radio differ by
+country and by kind of radio, and you are responsible for following yours.
 
-**You are responsible for using Wavescribe lawfully where you are.** Laws on receiving radio differ
-by country and by kind of radio. Broadcast radio is meant for the public; transcripts and recordings
-are for your personal use, as far as the law where you are allows a private copy, and broadcasts are
-copyrighted. Using them for work can need the broadcaster's permission. Internet streams come with
-their broadcaster's terms of use, which can limit where and how they may be played. Other radio
-(aircraft, ships, walkie-talkies) isn't meant for the public, and in some countries even listening
-to it is against the law; in more, so is recording it or passing it on. Wavescribe asks once for
-each kind before it listens to such radio, keeps what's said on it longer than its default, or lets
-any of it leave the Mac, alerts included; only you can say whether you may there. By default it
-keeps little of such radio, and nothing of walkie-talkies and other private radio, not even where
-one was heard: what scans and receivers find of it is shown while Wavescribe runs and gone when it
-stops. You set what is kept. It only receives (it cannot transmit) and has no digital decoder.
-
-[The law where you are](docs/RADIO.md#the-law-where-you-are) has the details. This is not legal
-advice. Wavescribe is provided "as is", without warranty of any kind (Apache License 2.0,
-sections 7 and 8).
+The [terms of use](docs/TERMS.md) have the details, and
+[The law where you are](docs/RADIO.md#the-law-where-you-are) covers each kind of radio.
 
 ## Contributing
 

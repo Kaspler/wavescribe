@@ -240,9 +240,9 @@ takes [the options for what runs](#options-for-what-runs).
 | `--translator MODEL` | the translation model's id |
 | `--no-gate` | transcribe songs too: no speech/music gate |
 | `--no-store` | keep nothing in `data/wavescribe.db`: no search, no questions, no alert history, and an alert that hasn't reached its webhook is lost at a restart |
-| `--audio-days DAYS` | keep speech audio this long (default 7; 0: never, and the page can't switch recording on until Wavescribe starts without it) |
+| `--audio-days DAYS` | keep speech audio this many days (default 7), or `never`: speech audio is not recorded, and the page can't switch recording on until Wavescribe starts without it. `0` is refused, so that a number never means something else: say `never` |
 | `--audio-max-gb GB` | the cap on the speech audio kept (default 2) |
-| `--text-days DAYS` | keep text and translations this long (default 365; 0: no age limit). About 11 GB a year for four talk stations |
+| `--text-days DAYS` | keep text and translations this many days (default 365), or `keep`: no age limit. `0` is refused: say `keep`. About 11 GB a year for four talk stations |
 | `--alerts FILE` | the alert rules file (default `config/alerts.toml`, else the example) |
 | `--no-alerts` | no alerts: no rule runs |
 | `-v`, `--verbose` | log pipeline events to the Terminal |
@@ -582,14 +582,14 @@ stations file confirms, which only the file takes back) or no Wavescribe runs in
 Settings' *What's kept* shows it: how long its words are kept, its sound, and whether it may
 leave this Mac. With a `KIND` (`amateur`, `utility`, `private` or `digital`) and a change, it
 changes that kind, as the page does. For digital radio, which gives no words, the days are how
-long the frequency and time of each find are kept (`--days 0`: not written at all).
+long the frequency and time of each find are kept (`--days never`: not written at all).
 
 | Option | What it does |
 |---|---|
-| `--days DAYS` | how many days its words are kept (`0`: not at all), or `keep`: as long as the store keeps text |
+| `--days DAYS` | how many days its words are kept (more than 0), `keep`: as long as the general retention keeps text, or `never`: none kept, shown live only. `0` is refused, so that a number never means something else: say `never` |
 | `--sound` / `--no-sound` | keep its speech audio too, or not (digital radio has none: refused) |
 | `--leaves` / `--no-leaves` | let it leave this Mac (the feed, webhooks, followers), or not |
-| `--json` | what is kept of each kind, as one line of JSON: per kind `line`, `found_line` (how long the frequency and time of its finds are kept), `days`, `sound` and `leaves` |
+| `--json` | what is kept of each kind, as one line of JSON: per kind `line`, `found_line` (how long the frequency and time of its finds are kept), `days` (a number, `"keep"` or `"never"`), `sound` and `leaves` |
 
 Keeping a kind's words longer than its default (radio amateurs' never wait), or its sound, or
 letting a kind leave, waits for its confirmation: it exits 1
@@ -1000,12 +1000,14 @@ Every step to do again; the choices (goals, country, languages) stay.
 ## `wavescribe terms`
 
 Prints the terms of use ([TERMS.md](TERMS.md)), with their version and whether that version is
-accepted. Until they are accepted nothing receives, downloads, processes or sends: a command
-that would asks first in a terminal ("Have you read the terms of use, and do you accept them?
-[y/N]", after the three lines the page shows), and with no terminal to ask in it stops and says
-what to do. `WAVESCRIBE_ACCEPT_TERMS=1` in the environment accepts the current version for an
-unattended install, recorded as such. Open whatever is said: `serve`, the page, the guides,
-`doctor`, the station directory and the settings.
+accepted. Until they are accepted nothing receives, downloads, processes or sends, and before
+any version was accepted nothing goes online either (the station directory online, the model
+hub, a stream's or a playlist's address, another Wavescribe): a command that would asks first
+in a terminal ("Have you read the terms of use, and do you accept them? [y/N]", after the three
+lines the page shows), and with no terminal to ask in it stops and says what to do.
+`WAVESCRIBE_ACCEPT_TERMS=1` in the environment accepts the current version for an unattended
+install, recorded as such. Open whatever stays on this Mac: `serve`, the page, the guides,
+`doctor`, the station directory as last saved here, and the settings.
 
 | Option | What it does |
 |---|---|
@@ -1016,8 +1018,8 @@ unattended install, recorded as such. Open whatever is said: `serve`, the page, 
 Records that you accept the version you read, as the page's tick box and button do. It goes
 through the `serve` running in this home (whose waiting stations then start), or, with none
 running, into this home's `config/ui.toml`, so an install can accept before its first start. A
-changed text asks again; what is already running carries on, and a restart resumes it. It never
-accepts by itself, and skipping the first run accepts nothing.
+changed text asks again; stations that are already running keep running, and a restart resumes
+them. It never accepts by itself, and skipping the first run accepts nothing.
 
 | Option | What it does |
 |---|---|

@@ -55,8 +55,12 @@ test("Earlier opens an hour ago with text today, else at the end of the newest d
 test("how long text and sound are kept, in words", () => {
   assert.equal(keptWords({ text_days: 365, audio_days: 30, audio_max_gb: 2, recording: true }),
     "Text is kept 365 days; the sound of speech 30 days, or until it fills 2 GB.");
-  assert.equal(keptWords({ text_days: 0, audio_days: 7, audio_max_gb: 0, recording: true }),
+  assert.equal(keptWords({ text_days: "keep", audio_days: 7, audio_max_gb: 0, recording: true }),
     "Text is kept with no age limit; the sound of speech 7 days.");
+  assert.equal(keptWords({ text_days: 0, audio_days: 7, audio_max_gb: 0, recording: true }),
+    "Text is kept with no age limit; the sound of speech 7 days.", "an older server's 0: the same");
+  assert.equal(keptWords({ text_days: 30, audio_days: "never", audio_max_gb: 2, recording: false }),
+    "Text is kept 30 days; the sound of speech isn't kept, so lines don't play.");
   assert.equal(keptWords({ text_days: 30, audio_days: null, audio_max_gb: null, recording: false }),
     "Text is kept 30 days; the sound of speech isn't kept, so lines don't play.");
   assert.equal(keptWords({ text_days: 1, audio_days: 0, recording: true }), "Text is kept 1 day; the sound of speech isn't kept, so lines don't play.");

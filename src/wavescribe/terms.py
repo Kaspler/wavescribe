@@ -12,13 +12,22 @@ hash are those of the text here now, so nobody accepts a text they weren't shown
 ``WAVESCRIBE_ACCEPT_TERMS=1`` accepts the current text for an unattended install (``via`` env).
 
 The gate (``terms_needed``) answers for an action, until the text is accepted: nothing receives,
-downloads, processes or sends. ``receiver`` opens a receiver; ``station`` starts a station that
-writes down what it hears; ``listen`` plays a station without writing; ``download`` fetches a
-model; ``assistant`` asks a question, writes a summary or translates stored lines afterwards;
-``send`` lets something leave this
-computer (a feed token answered with what was said, a webhook, a push, a mesh message).
-``GATED`` says which it covers, and ``ENFORCED`` switches it on. Open whatever is said: serve,
-the page, the guides and these terms, ``doctor``, browsing the station directory, the settings.
+downloads, processes, sends or goes online. ``receiver`` opens a receiver (a station on one, a
+scan, a look around, the ear, the hand tuner, a receiver's waterfall); ``station`` starts a
+station that writes down what it hears, or takes what another Wavescribe pushes; ``listen``
+plays a station without writing, or reaches a stream or another Wavescribe to see what it
+offers; ``download`` fetches a model, a guide video, the station directory, a model catalogue's
+search or a playlist from its address; ``assistant`` asks a question, writes a summary, suggests
+rule words or translates stored lines afterwards; ``send`` lets something leave this computer (a
+feed token answered with what was said, a webhook, a push, a mesh message, an alert an earlier
+run left in the outbox). ``GATED`` says which it covers, and ``ENFORCED`` switches it on.
+
+Before any version was accepted, only what stays on this computer runs: serve and the page,
+the guides and these terms, ``doctor``, the settings and the first-run steps, the station
+directory as last saved on this computer, the list of models, and finding the receivers that are
+plugged in (without opening them). Nothing goes online: the page and these terms come from this
+computer.
+
 What is already running carries on when the text changes (``carrying_on``): a 24/7 listener
 doesn't stop for a new text, and serve, restarted, resumes what was running when an older version
 was accepted; new starts wait for the new text to be accepted.
@@ -65,12 +74,14 @@ SUMMARY = (
     "missing: never rely on Wavescribe where life, health or property is at stake.",
 )
 QUESTION = "Have you read the terms of use, and do you accept them?"
+# Said while a newer text waits, here and on the page (frontend/src/terms/words.ts carriesOn).
+KEEP_RUNNING = "Stations that are already running keep running."
 # For a version after the first: two or three lines saying what changed, shown above the
 # summary when an older version was accepted ("1" has none).
 WHAT_CHANGED: dict[str, tuple[str, ...]] = {
     "2": (
-        "What Wavescribe keeps of broadcasts is for private use as far as the law where you are "
-        "allows a private copy, and work use can need the broadcaster's permission.",
+        "What Wavescribe keeps of broadcasts is for your own and your household's use where the "
+        "law where you are allows it, and work use can need the broadcaster's permission.",
     ),
 }
 SETTINGS_FILE = Path("config/ui.toml")  # where the record is read when no settings are bound
@@ -225,7 +236,7 @@ def needed_words(rec: dict[str, Any] | None = None, text: Text | None = None) ->
            f'"{typed(f"terms accept --version {version}")}" or by setting {ENV}=1.')  # fmt: skip
     if rec is not None:
         return (f"Wavescribe's terms of use have changed since you accepted version "
-                f"{rec['version']}. {how} What is running carries on.")  # fmt: skip
+                f"{rec['version']}. {how} {KEEP_RUNNING}")  # fmt: skip
     return f"Wavescribe's terms of use haven't been accepted yet. {how}"
 
 

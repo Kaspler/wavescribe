@@ -46,8 +46,18 @@ test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/manage/receivers/a/move"), "move a receiver");
   assert.equal(whatFor("/api/manage/receivers/a/monitor"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/radio/receivers/a/check"), "check a receiver");
+  assert.equal(whatFor("/api/manage/ear"), "listen with a receiver");
+  assert.equal(whatFor("/api/manage/ear/scan"), "listen with a receiver");
+  assert.equal(whatFor("/api/manage/catalog/stations/refresh"), "download the station directory");
+  assert.equal(whatFor("/api/manage/catalog/stations?q=x&online=1"), "search the station directory online");
+  assert.equal(whatFor("/api/manage/catalog/models?q=x"), "find a model online");
+  assert.equal(whatFor("/api/manage/playlist"), "read a playlist from its address");
+  assert.equal(whatFor("/api/manage/remote/probe"), "reach another Wavescribe");
+  assert.equal(whatFor("/api/manage/probe"), "check a stream address");
+  assert.equal(whatFor("/api/manage/rules/suggest"), "suggest words for a rule");
   assert.equal(whatFor("/api/manage/somewhere"), "do this");
-  assert.equal(W.ask("download a model"), "To download a model, read and accept the terms of use. It takes about three minutes, once.");
+  assert.equal(W.ask("download a model"), "To download a model, read and accept the terms of use, once.");
+  assert.doesNotMatch(JSON.stringify(W), /three minutes|carries on/);
 });
 
 test("the text is drawn without its own title and version line; every heading and list stays", () => {
@@ -77,6 +87,11 @@ test("read again says which version was accepted and when; a changed text says w
   assert.equal(acceptedLine(view()), null);
   assert.equal(acceptedLine(view({ accepted: true, accepted_at: null })), "You accepted version 1.");
   assert.match(changedLead(view({ version: "2", changed: true, accepted_previous: { version: "1", at } })), /^Version 2 replaces version 1, which you accepted on .*2026\.$/);
+  // a version the record doesn't hold is left out, never a bare "?"
+  assert.match(changedLead(view({ version: "2", changed: true, accepted_previous: { version: "", at } })), /^Version 2 replaces the version you accepted on .*2026\.$/);
+  assert.equal(changedLead(view({ version: "2", changed: true, accepted_previous: { version: "", at: null } })), "Version 2 replaces the version you accepted before.");
+  assert.equal(changedLead(view({ version: "2", changed: true, accepted_previous: { version: "1", at: null } })), "Version 2 replaces version 1.");
+  assert.doesNotMatch(src("terms/TermsPage.tsx"), /\|\| "\?"/); // no bare "?" for a version either
 });
 
 test("the page's words: the tick, the buttons, no capitals for emphasis", () => {

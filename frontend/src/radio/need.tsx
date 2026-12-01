@@ -26,7 +26,7 @@ export function ListenTick({ id, says, warning, checked, onChange, told, disable
       {says}{" "}
       <span className="rd-hint">
         {warning && <>{warning} </>}
-        <a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">The law where you are</a> is yours to check; take it back in <a className="rd-link" href={TAKE_BACK_HASH}>Settings</a>.
+        Check <a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">The law where you are</a> for this kind of radio; you can take it back in <a className="rd-link" href={TAKE_BACK_HASH}>Settings</a>.
       </span>
     </NeedTick>
   );

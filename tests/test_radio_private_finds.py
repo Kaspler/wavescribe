@@ -290,7 +290,7 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
     radio.app.marks.save()
     assert private_rows(db)["marks"] == 1 and private_rows(db)["catches"] == 1
 
-    assert radio.call("POST", "/api/manage/radio/policy/private", {"text_days": 0})[0] == 200
+    assert radio.call("POST", "/api/manage/radio/policy/private", {"text_days": "never"})[0] == 200
     assert not any(t in written(root) for t in TRACES)  # at once
     wait_for(lambda: private_rows(db) == NONE, 5)  # within the minute: the pruner wakes now
     view = radio.call("GET", "/api/manage/radio")[1]

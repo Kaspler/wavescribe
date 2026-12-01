@@ -136,37 +136,38 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
     that never sent samples is said to connect or end; the trouble is said once, again each
     "hour" with the tries counted, and its end once. The log records come from the readers'
     own threads, so it waits for them rather than for a fixed time: a slow machine only makes
-    it take longer."""
+    it take longer. It listens from before the app starts, so a first run's words said while
+    the app is still starting are heard too."""
     monkeypatch.setattr(sdr, "STILL_S", 3.0)
     monkeypatch.setenv("FAKE_RTL_SERIALS", "SIM00001,SIM00002")  # rtl_sdr lists both each try
     began = time.monotonic()  # the trouble starts no earlier (busy: from the start)
     if what == "busy":
         plug("SIM00001", "busy")
+    caplog.set_level(logging.DEBUG)  # before the app starts: its first run's words are heard
     r = radio_app(tmp_path, stations(), ["valley", "hill"])
     try:
-        with caplog.at_level(logging.DEBUG):
-            if what == "missing":
-                wait_for(lambda: heard(r, "valley") == "VALLEY", 60)
-                # A first run's words are said: the dongles found, and which tuner it has.
-                wait_for(lambda: "Found 2 device(s):" in rtl_words(caplog.records)
-                         and logged(caplog.records, "sdr_tuner"), 60)  # fmt: skip
-                caplog.clear()
-                began = time.monotonic()
-                plug("SIM00001", what)
-            wait_for(lambda: r.app.running() == set() and view(r, "valley")["waiting"], 60)
-            before, start = spawns(plug.spawns, "SIM00001"), time.monotonic()
-            # Seven seconds of waiting and five tries at least: longer where the machine is slow.
-            wait_for(lambda: time.monotonic() - start >= 7.0
-                     and spawns(plug.spawns, "SIM00001") - before >= 5, 120)  # fmt: skip
-            tries = spawns(plug.spawns, "SIM00001") - before
-            # Every one of those tries has said its end before the log is read.
-            wait_for(lambda: len(ends(caplog.records)) > tries, 60)
-            out = list(caplog.records)
-            elapsed = time.monotonic() - began
-            tried = spawns(plug.spawns, "SIM00001") - before  # by the time the log was read
-            plug("SIM00001", "")
-            wait_for(lambda: r.app.running() == {"valley", "hill"}, 60)
-            wait_for(lambda: logged(caplog.records, "source_connect"), 60)
+        if what == "missing":
+            wait_for(lambda: heard(r, "valley") == "VALLEY", 60)
+            # A first run's words are said: the dongles found, and which tuner it has.
+            wait_for(lambda: "Found 2 device(s):" in rtl_words(caplog.records)
+                     and logged(caplog.records, "sdr_tuner"), 60)  # fmt: skip
+            caplog.clear()
+            began = time.monotonic()
+            plug("SIM00001", what)
+        wait_for(lambda: r.app.running() == set() and view(r, "valley")["waiting"], 60)
+        before, start = spawns(plug.spawns, "SIM00001"), time.monotonic()
+        # Seven seconds of waiting and five tries at least: longer where the machine is slow.
+        wait_for(lambda: time.monotonic() - start >= 7.0
+                 and spawns(plug.spawns, "SIM00001") - before >= 5, 120)  # fmt: skip
+        tries = spawns(plug.spawns, "SIM00001") - before
+        # Every one of those tries has said its end before the log is read.
+        wait_for(lambda: len(ends(caplog.records)) > tries, 60)
+        out = list(caplog.records)
+        elapsed = time.monotonic() - began
+        tried = spawns(plug.spawns, "SIM00001") - before  # by the time the log was read
+        plug("SIM00001", "")
+        wait_for(lambda: r.app.running() == {"valley", "hill"}, 60)
+        wait_for(lambda: logged(caplog.records, "source_connect"), 60)
         assert tries >= 5
         # Each of rtl_sdr's lines once at most, however many tries said it; the rest counted.
         words = rtl_words(out)

@@ -50,8 +50,18 @@ export type KindAct = "add" | "hear" | "scan" | "watch" | "ear" | "caught";
  * can't be, whatever is confirmed, else null; `setting`: where one of the person's own settings
  * closes it now, the sentence that says so and where to change it, else null. */
 export interface KindOffer { now: boolean; after: "listen" | "keep_more" | null; fact: string | null; setting?: string | null }
+/** A kind's days as the server writes them: a number of days (more than 0), "keep" (as long as
+ * the store keeps any text) or "never" (nothing kept). An older answer said 0 and null. */
+export type KeptDays = number | "keep" | "never";
+
+/** A kind's days as a number to compare or count with: "never" 0, "keep" (or none said) null. */
+export function daysOf(d: KeptDays | null | undefined): number | null {
+  if (d === "never") return 0;
+  return typeof d === "number" ? d : null;
+}
+
 export interface KindKept {
-  line: string; days: number | null; sound: boolean; leaves: boolean;
+  line: string; days: KeptDays | null; sound: boolean; leaves: boolean;
   /** How long the frequency and time of this kind's finds are kept, in a sentence; null where `line` says it. */
   found_line?: string | null;
 }
@@ -91,8 +101,8 @@ export function kindFact(rules: KindRules | null | undefined, kind: string | nul
   return (kind && rules?.[kind]?.fact) || null;
 }
 
-/** What is kept of a kind, whole: its line, how many days (0: nothing; null: as long as the store
- * keeps it), its sound, whether it may leave this Mac; null where the server says nothing. */
+/** What is kept of a kind, whole: its line, how many days ("never": nothing; "keep": as long as the
+ * store keeps it), its sound, whether it may leave this Mac; null where the server says nothing. */
 export function keptOf(rules: KindRules | null | undefined, kind: string | null | undefined): KindKept | null {
   return (kind && rules?.[kind]?.kept) || null;
 }

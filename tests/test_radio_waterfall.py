@@ -224,7 +224,11 @@ def test_the_hand_tuner_takes_a_receiver_that_is_only_looked_at(tmp_path: Path) 
         r.close()
 
 
-def test_the_radio_view_says_each_receivers_range_session_and_the_groups(tmp_path: Path) -> None:
+def test_the_radio_view_says_each_receivers_range_session_and_the_groups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A's rtl_sdr names no tuner here, so it stays not checked however soon its words are read.
+    monkeypatch.setenv("FAKE_RTL_TUNERS", f"{A['serial']}=-")
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})

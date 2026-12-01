@@ -139,7 +139,8 @@ def kind_rules() -> dict[str, dict[str, Any]]:
         out[kind] = {
             "offers": {act: offer(kind, act) for act in OFFERS},
             "kept": {"line": kept_line(kind), "found_line": found_line(kind),
-                     "days": policy.text_days, "sound": policy.audio, "leaves": policy.export},
+                     "days": bandplan.days_out(policy.text_days), "sound": policy.audio,
+                     "leaves": policy.export},
             "fact": DIGITAL_FACT if kind == "digital" else None,
             "marks_quiet": marks_quiet(kind),
         }  # fmt: skip

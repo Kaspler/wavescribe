@@ -142,6 +142,22 @@ def quick(monkeypatch):
     return monkeypatch
 
 
+# What a test started, stopped after it even when it fails, so that its threads never go on
+# logging into the next test: the pipelines, and the translators they may be waiting on.
+_started: list = []
+_translators: list = []
+
+
+@pytest.fixture(autouse=True)
+def _stopped_after_each_test():
+    yield
+    for mt in _translators:
+        mt.release()
+    while _started:
+        _started.pop().stop()
+    _translators.clear()
+
+
 class SlowTranslator:
     """Slower than speech: every line waits until ``release()``; after that they go as fast as
     they come. It notes what it was given and what it finished."""
@@ -152,6 +168,7 @@ class SlowTranslator:
         self.go = threading.Event()
         self.started: list[str] = []
         self.done: list[str] = []
+        _translators.append(self)
 
     def translate(self, text: str, source: str, target: str) -> str:
         self.started.append(text)
@@ -168,6 +185,7 @@ def held(st):
 
 
 def started(pipeline, *stations):
+    _started.append(pipeline)
     run_in_background(pipeline)
     assert wait_for(lambda: pipeline.ready and set(pipeline.status()["stations"]) == {
         s.id for s in stations})  # fmt: skip
@@ -197,8 +215,10 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
         pipeline.ingest(line(b, text))
     pipeline.ingest(line(a, "a 2"))
 
-    # Past the bound, the less important station gives way; the other keeps its turn.
-    assert wait_for(lambda: paused(pipeline, "b"))
+    # Past the bound, the less important station gives way; the other keeps its turn. Its two
+    # lines waiting are counted just after it pauses (from the run loop): it waits for both.
+    assert wait_for(lambda: paused(pipeline, "b") and pipeline.status()["stations"]["b"][
+        "translation_paused"]["lines"] == 2)  # fmt: skip
     status = pipeline.status()
     assert not paused(pipeline, "a")
     view = status["stations"]["b"]["translation_paused"]

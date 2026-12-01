@@ -525,9 +525,17 @@ def test_the_disk_is_weighed_against_the_limits(folder: Path) -> None:
     assert status(run(folder, free_gb=6), "space") == WARN
     assert status(run(folder, free_gb=0.5), "space") == FAIL
     assert status(run(folder, "--no-store", free_gb=2), "space") == OK
-    (folder / "config" / "ui.toml").write_text("[retention]\ntext_days = 0\n")
+    (folder / "config" / "ui.toml").write_text('[retention]\ntext_days = "keep"\n')
     found = run(folder, free_gb=50)
     assert status(found, "space") == WARN and "no age limit" in found["space"][0].summary
+    assert '(text days "keep")' in found["space"][0].summary
+    assert found["space"][0].details["text_days"] == "keep"
+    # An earlier version's 0, not yet written "keep" by serve: read as it meant
+    (folder / "config" / "ui.toml").write_text("[retention]\ntext_days = 0\n")
+    assert run(folder, free_gb=50)["space"][0].summary == found["space"][0].summary
+    # Speech audio "never": its cap isn't counted, as with an earlier 0
+    (folder / "config" / "ui.toml").write_text('[retention]\naudio_days = "never"\n')
+    assert run(folder, free_gb=50)["space"][0].details["audio_max_gb"] == 0
     assert "will be created" in found["data folder"][0].summary
     (folder / "data").mkdir()
     assert run(folder)["data folder"][0].summary.endswith("is writable")
@@ -671,3 +679,18 @@ def test_with_serve_running_it_does_the_check(folder: Path) -> None:
 
     (line,) = setup_doctor(folder).check_setup(["a"], client=Busy())
     assert line.status == FAIL and "looking around" in line.summary
+
+
+def test_a_stations_files_0_days_still_means_never_and_doctor_says_how_it_is_written(
+    folder: Path,
+) -> None:
+    """The stations file is the person's and never rewritten: an earlier ``text_days = 0``
+    keeps meaning that the kind's text is never kept, and doctor says once how it is written."""
+    path = folder / "config" / "stations.toml"
+    path.write_text(STATIONS + "\n[radio.policy.utility]\ntext_days = 0\n")
+    (check,) = run(folder)["radio rules"]
+    assert check.status == OK and check.details["kinds"] == ["utility"]
+    assert "[radio.policy.utility]" in check.summary and '"never"' in check.summary
+    assert path.read_text().endswith("text_days = 0\n")  # never rewritten
+    path.write_text(STATIONS + '\n[radio.policy.utility]\ntext_days = "never"\n')
+    assert "radio rules" not in run(folder)

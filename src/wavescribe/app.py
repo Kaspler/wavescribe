@@ -282,6 +282,8 @@ class App:
         # Every dongle opened gets a session: its waterfall (radio/receiver.py, radio/views.py).
         sdr.on_new_device = self._session_for
         self._migrate_confirmations()  # once, from an earlier version
+        self._spell_never()  # a kind's text days of 0, written "never", which it meant
+        self._spell_retention()  # the general retention's 0s, written "never" and "keep"
         self.config, self.config_errors = self._effective(settings.snapshot())
         self.keeper.guard()  # the dongle layer knows what is set aside before anything opens
         self._pin_acknowledgements()
@@ -1480,6 +1482,27 @@ class App:
             n += 1
         return f"{base}-{n}"
 
+    def _spell_never(self) -> None:
+        """A kind's ``text_days`` of 0 in config/ui.toml, as an earlier version wrote "never",
+        written "never" (radio/bandplan.py ``spell_never``): nothing kept changes."""
+        from wavescribe.radio.bandplan import spell_never
+
+        if spell_never(self.settings.snapshot()):
+            self.settings.update(spell_never)
+            log.info('radio rules: text days of 0 in the page\'s settings are written "never" '
+                     "now, which is what they meant")  # fmt: skip
+
+    def _spell_retention(self) -> None:
+        """An earlier version's ``[retention]`` 0s in config/ui.toml written as what they meant
+        (retention.py ``spell``): ``audio_days`` "never", ``text_days`` "keep". Nothing kept
+        changes."""
+        from wavescribe.retention import spell
+
+        if spell(self.settings.snapshot()):
+            self.settings.update(spell)
+            log.info('retention: 0 days in the page\'s settings are written "never" (speech '
+                     'audio) and "keep" (text) now, which is what they meant')  # fmt: skip
+
     def _migrate_confirmations(self) -> None:
         """From an earlier version, once: confirmations given per station, or for looking
         around, become the kind's ``listen`` (radio/confirmations.py), and what waits for a
@@ -1916,12 +1939,17 @@ class App:
     # -- retention ---------------------------------------------------------------------------
 
     def _apply_retention(self, r: dict[str, Any]) -> None:
+        """``r`` as config/ui.toml keeps it ("never", "keep" or days) into effect in the store,
+        which holds 0 for both words (retention.py ``stored``)."""
         if self.store is None:
             return
+        from wavescribe.retention import stored
+
+        days = stored(r)
         self.store.set_retention(
-            audio_days=r.get("audio_days"),
-            audio_max_gb=r.get("audio_max_gb"),
-            text_days=r.get("text_days"),
+            audio_days=days.get("audio_days"),
+            audio_max_gb=days.get("audio_max_gb"),
+            text_days=days.get("text_days"),
         )
 
     def recheck_view(self) -> dict[str, Any]:
@@ -1964,29 +1992,36 @@ class App:
         return self.recheck_view()
 
     def set_retention(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """How long things are kept, as the page and the API change it: ``audio_days`` days or
+        "never", ``text_days`` days or "keep", ``audio_max_gb``; one left out or null stays as
+        it is. 0 days is refused with nothing changed (retention.py ``given``)."""
+        from wavescribe.retention import audio_on, given
+
         if self.store is None:
             raise ChangeError(no_store("how long things are kept can't be set"), "no_store")
-        clean: dict[str, float] = {}
-        limits = {"audio_days": 3650, "audio_max_gb": 10000, "text_days": 36500}
-        for key, top in limits.items():
+        clean: dict[str, float | str] = {}
+        for key in ("audio_days", "audio_max_gb", "text_days"):
             if key in changes and changes[key] is not None:
-                v = float(changes[key])
-                if not 0 <= v <= top:
-                    raise ChangeError(f"{key} is between 0 and {top}")
-                clean[key] = v
-        if self.store.archive is None and clean.get("audio_days"):
+                try:
+                    clean[key] = given(key, changes[key])
+                except ValueError as e:
+                    raise ChangeError(str(e)) from None
+        if self.store.archive is None and audio_on(clean.get("audio_days", 0)):
             raise ChangeError(self._audio_off() or "recording is off for this run", "audio_off")
         self.settings.update(lambda d: d.setdefault("retention", {}).update(clean))
         self._apply_retention(clean)
         return self.retention_view()
 
     def retention_view(self) -> dict[str, Any]:
-        """How long things are kept (``Store.retention``), and ``audio_off``: why recording
-        can't be switched on here and how to have it, when Wavescribe was started with it off
-        (null: the page switches it)."""
+        """How long things are kept (``Store.retention``, written as retention.py ``view``
+        does: speech audio days or "never", null when this run records none; text days or
+        "keep"), and ``audio_off``: why recording can't be switched on here and how to have it,
+        when Wavescribe was started with it off (null: the page switches it)."""
         if self.store is None:
             return {}
-        return {**self.store.retention(), "audio_off": self._audio_off()}
+        from wavescribe.retention import view
+
+        return {**view(self.store.retention()), "audio_off": self._audio_off()}
 
     def _audio_off(self) -> str | None:
         option = getattr(self.store, "audio_off", None) if self.store is not None else None

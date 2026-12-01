@@ -2,7 +2,8 @@
 // whether Keep is offered and whether it asks first, how many were heard in each band, what a
 // receiver is doing, and where a kept station stands. Pure functions of what the server sends,
 // so they can be tested without a page.
-import { kindFact, keptOf, type KindNames, type KindRules, kindWarning } from "../lib/kinds";
+import { daysOf, kindFact, keptOf, type KindNames, type KindRules, kindWarning } from "../lib/kinds";
+import { audioDaysOf, textDaysOf } from "../lib/retention";
 import type { Heard, KeptStation, Policies, Policy, RadioReceiver, Retention } from "./data";
 import type { StayTeaches } from "./marks";
 import { foundWord as foundOf, keptNothing, offering, type Rules } from "./offers";
@@ -58,10 +59,12 @@ export const shownLive = (cls: string, policies: Policies) => keptNothing(polici
  * "text kept 365 days · sound kept 7 days". */
 export function keptFor(cls: string, policies: Policies, retention: Retention | null): string {
   const p = policies[cls];
-  const text = p?.text_days === null || p?.text_days === undefined ? retention?.text_days ?? null : p.text_days;
+  const own = daysOf(p?.text_days); // "keep" (null): as long as the store keeps text
+  const text = own === null ? textDaysOf(retention) : own; // the store's "keep": no age limit
   const words = text ? `text kept ${days(text)}` : "text kept";
-  const audio = !!p?.audio && (!retention || (retention.recording && (retention.audio_days ?? 0) > 0));
-  const sound = !audio ? "sound not kept" : retention?.audio_days ? `sound kept ${days(retention.audio_days)}` : "sound kept";
+  const soundDays = audioDaysOf(retention); // null: "never", or none recorded on this run
+  const audio = !!p?.audio && (!retention || (retention.recording && soundDays !== null));
+  const sound = !audio ? "sound not kept" : soundDays ? `sound kept ${days(soundDays)}` : "sound kept";
   return `${words} · ${sound}`;
 }
 

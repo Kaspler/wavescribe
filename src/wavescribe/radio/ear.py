@@ -193,7 +193,11 @@ class Ear:
         needs confirming), ``no_receiver`` (none running holds it; ``nearest`` is the receiver
         that could go there, or None), ``set_aside`` (only one set aside for another program
         would, or the one asked for is), ``bad_frequency``, ``out_of_band``, ``bad_mode``,
-        ``bad_squelch``, ``bad_channel``, ``paused``."""
+        ``bad_squelch``, ``bad_channel``, ``paused``; ``terms`` on a home where the terms of use
+        were never accepted (terms.py)."""
+        from wavescribe import terms
+
+        terms.check("receiver", carrying_on=True)
         if self.app.paused_since is not None:
             raise RadioError(PAUSED, "paused")
         region, _ = self.app.radio.region()
@@ -312,7 +316,10 @@ class Ear:
         around has does), ``held`` (only one a scan, the hand tuner or another program has),
         ``no_receiver`` (only one that can't run), ``set_aside`` (only one set aside for another
         program), ``acknowledge``, ``bad_frequency``,
-        ``bad_mode``, ``bad_channel``, ``paused``."""
+        ``bad_mode``, ``bad_channel``, ``paused``; ``terms`` as ``play``'s."""
+        from wavescribe import terms
+
+        terms.check("receiver", carrying_on=True)
         if self.app.paused_since is not None:
             raise RadioError(PAUSED, "paused")
         if not isinstance(raw.get("freqs_mhz"), list) or not raw["freqs_mhz"]:

@@ -1,8 +1,9 @@
 # Getting started
 
-This guide takes you from nothing to radio stations transcribed, translated and watched for
-alerts on your Mac. It's organised by what you want to do, not by screen. No radio knowledge
-is needed. Allow about half an hour, plus the time to download the models.
+This guide takes you from nothing to radio stations transcribed, translated and watched for alerts
+on your own computer; for now, that is a Mac with Apple Silicon. It's organised by what you want to
+do, not by screen. No radio knowledge is needed. Allow about half an hour, plus the time to download
+the models.
 
 > Wavescribe is an early alpha, installed from the Terminal.
 
@@ -106,19 +107,20 @@ Nothing downloads until you press **Download and continue**. From the Terminal i
 Nothing in it is sent anywhere, and
 skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
 
-- **The terms of use** ([TERMS.md](TERMS.md)): what Wavescribe is and isn't, using it lawfully
-  where you are, what you add (models, agents), no warranty, and the licence. Three lines sum
-  them up above the full text; you tick that you have read and accept them, and nothing is
-  ticked for you. Until then nothing receives, downloads, processes or sends: no receiver opens,
-  no station starts, no model downloads, no question is answered and nothing leaves this Mac.
-  The page, the guides, the station directory and the settings stay open. On the page the terms
-  come first; **Read them later** opens the page without accepting them, and whatever would need
-  them shows them again. They are always under Help and in **Settings → About**, which says
-  which version you accepted and when and opens the text, with **Save a copy**. In the Terminal,
-  `uv run wavescribe terms` prints them and `uv run wavescribe terms accept --version 2` accepts
-  them ([COMMANDS.md](COMMANDS.md#wavescribe-terms)); the acceptance is kept on this Mac only.
-  Skipping the first run accepts nothing. A changed text asks again: what is already running
-  carries on, and a restart resumes it, but nothing new starts until you accept.
+- **The terms of use** ([TERMS.md](TERMS.md)): what Wavescribe is and isn't, using it lawfully where
+  you are, what you add (models, agents), no warranty, and the licence. Three lines sum them up
+  above the full text; you tick that you have read and accept them, and nothing is ticked for you.
+  Until you accept them, Wavescribe listens to nothing, downloads no models, fetches no station
+  directory or model catalogue and makes no outgoing network call; the page and the terms come from
+  the Mac itself. (A Terminal command you point at another Wavescribe with `--url` asks only that
+  one, which has its own terms.) On the page the terms come first; **Read them later** opens the
+  page without accepting them, and whatever would need them shows them again. They are always under
+  Help and in **Settings → About**, which says which version you accepted and when and opens the
+  text, with **Save a copy**. In the Terminal, `uv run wavescribe terms` prints them and `uv run
+  wavescribe terms accept --version 2` accepts them ([COMMANDS.md](COMMANDS.md#wavescribe-terms));
+  the acceptance is kept on this Mac only. Skipping the first run accepts nothing. A changed text
+  asks again: what is already running carries on, and a restart resumes it, but nothing new starts
+  until you accept.
 - **What you want it for**: internet radio as text, FM and medium-wave radio near you, radio
   amateurs, aircraft and boats, translation, alerts on words you choose, summaries and
   questions. Several at once, none chosen for you. They decide which steps show, which downloads
@@ -234,7 +236,7 @@ language later and it joins **Download what's missing** then.
   run ([MODELS.md](MODELS.md)). So a Whisper model offered beside the speech model your stations
   use counts the two together, and says when they don't fit this Mac and how to have only one.
 - **Find more models**, under its fold, searches speech and translation models on Hugging
-  Face: the page's only use of the network, and only when you search. Models with no licence,
+  Face, and goes online only when you search. Models with no licence,
   or one that excludes the EU, are never offered, nor are models that ask to run a program of
   their own ([MODELS.md](MODELS.md#bring-your-own-model)); one added is pinned to the version
   found, downloads no code and is marked untested ([LICENSING.md](LICENSING.md)).
@@ -1004,8 +1006,9 @@ which keeps the Mac's model busy: `serve --lan --allow-remote-ask` lets them. `s
 start who can read and ask ([FEED.md](FEED.md), *Who can read what*).
 
 > **Only on a network you trust.** The page is plain HTTP with no login: anyone on the same
-> network can read your broadcast stations' transcripts. Radio that isn't broadcast never
-> reaches other devices ([section 10](#10-what-wavescribe-keeps-and-why)).
+> network can read your broadcast stations' transcripts. Transcripts of other radio stay on the
+> Mac by default, and an alert heard on amateur radio reaches other devices without its words
+> ([section 10](#10-what-wavescribe-keeps-and-why)).
 
 Behind a proxy (`serve --behind-proxy`, without `--public-read`), the page opens on another
 device at *This Wavescribe asks for an access code*: its owner makes a read token on the
@@ -1109,16 +1112,19 @@ Everything stays on your Mac, in the `data` folder inside the Wavescribe folder.
 depends on the kind of radio, because what people say on the radio can identify them, and
 radio that isn't broadcast is often protected by law:
 
-| Kind of radio | Text kept | Audio kept | Leaves the Mac | You confirm first |
-|---|---|---|---|---|
-| Broadcast radio and internet stations | a year | a week, at most 2 GB | yes, where you send it | no |
-| Radio amateurs | 7 days | no | no | no |
-| Aircraft, ships | 3 days | no | no | yes |
-| Walkie-talkies, CB, anything unlisted | nothing | no | no | yes |
-| Digital radio (no decoder: no sound or words) | no words; where and when it was found, like broadcast | no | no | only to let its finds leave |
+| Kind of radio | Text kept | Audio kept | Text leaves the Mac | Alerts leave the Mac | You confirm first |
+|---|---|---|---|---|---|
+| Broadcast radio and internet stations | a year | a week, at most 2 GB | yes, where you send it | yes, with the words | no |
+| Radio amateurs | 7 days | no | no | yes, without the words | no |
+| Aircraft, ships | 3 days | no | no | no | yes |
+| Walkie-talkies, CB, anything unlisted | nothing | no | no | no | yes |
+| Digital radio (no decoder: no sound or words) | no words; where and when it was found, like broadcast | no | no | no | only to let its finds leave |
 
-"Leaves the Mac" means the phone view, the text feed, webhooks and other Wavescribes. Alerts
-from radio that stays on the Mac reach them without the words that were said.
+"Leaves the Mac" means the phone view, the text feed, webhooks, a mesh node and other
+Wavescribes. An alert heard on amateur radio leaves with the rule that matched, the time and the
+station, but not the words. Alerts heard on aircraft and ship radio, walkie-talkies or digital
+radio stay on the Mac until you confirm you may send that kind out
+([RADIO.md](RADIO.md#what-wavescribe-does-with-each-kind-of-radio)).
 
 For walkie-talkies, CB and anything unlisted, *nothing* includes where and when they were found:
 scans, Look around and the Radio page show them while Wavescribe runs, and they are gone when it
@@ -1171,11 +1177,11 @@ export WAVESCRIBE_HOME=~/Documents/radio-home   # the same for every command aft
 Settings → **Storage and privacy** holds what Wavescribe keeps, from top to bottom:
 
 - **How long it's kept**, for broadcast and internet stations, with how much is kept now:
-  **Keep speech audio (days)** (0 stops recording the sound of speech), **Keep text (days)** (0
-  keeps text with no age limit) and **Audio cap (GB)** (above it, the oldest sound goes first),
+  **Keep speech audio (days)** (or **Never**: the sound of speech is not recorded), **Keep text
+  (days)** (or **No age limit**) and **Audio cap (GB)** (above it, the oldest sound goes first),
   then **Save**, and the last day's text as a file (**Last 24 h as CSV**; NDJSON under
   **Advanced**). A Wavescribe started from Terminal with nothing kept says *Nothing is kept*
-  here instead, with how to start it with everything kept. One started from Terminal with recording off (`--audio-days 0` or `--audio-max-gb 0`) says
+  here instead, with how to start it with everything kept. One started from Terminal with recording off (`--audio-days never` or `--audio-max-gb 0`) says
   so beside **Keep speech audio**, with how to start it with recording on; the Mac app never
   starts it that way.
 - **What's kept of each kind of radio** that isn't broadcast: how long it is kept (its words; for
@@ -1356,7 +1362,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | The background service doesn't run | `uv run wavescribe service status` shows its last exit, and `data/logs/service.log` says why it stopped. Fix that (`uv run wavescribe doctor` helps), then `uv run wavescribe service install` again. |
 | `models fetch` says *this Mac couldn't reach* a site or *the download was cut off* | The Mac isn't online, or the download was cut off. Nothing is broken and what was downloaded is kept: check the internet and run the same command again (on the page, start the download again). What the download library itself said is in the log (on the page's downloads, `data/logs/wavescribe.jsonl`), never in the sentence. It downloads only what is missing, and a large file that was cut off continues where it stopped. |
 | `models fetch` says *this Mac doesn't trust* a site's *certificate* | Downloads check the server's certificate against the certificates macOS trusts (the Keychain), as a browser does. Check the Mac's date and time. If a company proxy or a security program inspects HTTPS, add its certificate to the System keychain. Then run the same command again. |
-| A station says *this station's address has a certificate the Mac doesn't trust* (or *that has expired*, or *made out for another address*) | The ffmpeg that plays the station checks every https address's certificate, as a browser does, and doesn't play one it can't trust. Check the Mac's date and time first. Then, the safer way: if the station publishes an http:// address, give the station that address instead. Or allow this one station's certificate: add `accept_invalid_certificate = true` to the station in `config/stations.toml`. It is off unless you add it, it is for that station only (`[defaults]` refuses it), and it has a cost: anyone between your Mac and the station (a network you share, a router) could feed it other audio, and Wavescribe would write it down, and could raise alerts on it, as the station's. An HLS stream (an address ending in `.m3u8`) can't be allowed this way, since ffmpeg checks each piece of it; nor can an https address that sends ffmpeg on to plain http. The station then says so: use another of its addresses. An ffmpeg built without TLS, or without access to the system's certificates, refuses every https stream this way. |
+| A station says *this station's address has a certificate the Mac doesn't trust* (or *that has expired*, or *made out for another address*) | The ffmpeg that plays the station checks every https address's certificate, as a browser does, and doesn't play one it can't trust. Check the Mac's date and time first, then look for another https address the station publishes. Failing that, two ways play it, and both have the same cost: anyone between your Mac and the station (a network you share, a router) could feed it other audio, and Wavescribe would transcribe it, and could raise alerts on it, as the station's. One is the station's http:// address, if it publishes one. The other is to allow this one station's certificate: add `accept_invalid_certificate = true` to the station in `config/stations.toml`. It is off unless you add it, and it is for that station only (`[defaults]` refuses it). An HLS stream (an address ending in `.m3u8`) can't be allowed this way, since ffmpeg checks each piece of it; nor can an https address that sends ffmpeg on to plain http. The station then says so: use another of its addresses. An ffmpeg built without TLS, or without access to the system's certificates, refuses every https stream this way. |
 | Health says *https certificates aren't checked* | The ffmpeg in use is older than version 9 (Homebrew's 7.1, for one), which plays an https station whatever its certificate. Install ffmpeg 9 or later; `wavescribe doctor` says the same. |
 | `models fetch` says *Not enough room on the disk* | It says how much is missing, and nothing was downloaded. On the page it counts what the downloads already running still have to write on the same disk. Make that much room, or name fewer models (`uv run wavescribe models list` shows their sizes), then run it again. |
 | The header says the language model *hasn't answered for* some minutes | It's stuck inside a call it can't leave by itself. Listening and keyword alerts go on; translations, questions and summaries wait for it, and Ask says so at once. Quit Wavescribe and start it again (with the background service, `uv run wavescribe service install` again restarts it). If it keeps happening, the log in `data/logs/` says what the model was doing. |

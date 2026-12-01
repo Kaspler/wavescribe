@@ -681,7 +681,7 @@ class Store:
             raise FolderUnusable(path.parent, e) from e
         self.path = path
         self.archive = archive
-        # The start option that left it with no audio archive ("--audio-days 0"), if one did:
+        # The start option that left it with no audio archive ("--audio-days never"), if one did:
         # then recording can't be switched on until Wavescribe starts without it.
         self.audio_off: str | None = None
         # What can't be kept now for want of space (words, sound) -> since when (wall clock).
@@ -739,7 +739,8 @@ class Store:
     ) -> None:
         """Change how long things are kept, from the next prune on: at once under
         ``keep_pruned``, else at the next write. ``audio_days`` 0 stops recording (what is kept
-        still ages out); ``text_days`` 0 keeps text forever."""
+        still ages out); ``text_days`` 0 keeps text with no age limit. People and programs say
+        "never" and "keep" for those (retention.py)."""
         if text_days is not None:
             self.max_text_age_s = text_days * 86400 if text_days > 0 else None
         if self.archive is not None:

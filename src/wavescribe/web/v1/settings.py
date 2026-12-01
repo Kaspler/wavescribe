@@ -18,6 +18,7 @@ from wavescribe.registry import LicenseError
 from wavescribe.web import api
 from wavescribe.web.v1.table import (
     PREFIX,
+    STARTS,
     Call,
     Param,
     Refused,
@@ -65,12 +66,23 @@ def _set_node(call: Call) -> Any:
 
 @route("POST", "/retention", name="set_retention", scope="admin", tag="settings",
        covers=("POST /retention",),
-       summary="How long what is heard is kept: text and audio, in days (null: for good)",
-       body=obj((), additional=False, text_days=nullable(n(minimum=0, maximum=36500)),
-                audio_days=nullable(n(minimum=0, maximum=3650)),
-                audio_max_gb=nullable(n("the most audio kept, in GB", minimum=0))),
-       response=_view("how long things are kept, and audio_off: why recording can't be "
-                      "switched on here and how to have it (null: it can)"),
+       summary='How long what is heard is kept: text and audio, in days ("keep": text with no '
+       'age limit; "never": no speech audio)',
+       body=obj((), additional=False,
+                text_days={"type": ["number", "string", "null"],
+                           "description": 'days text is kept (more than 0), or "keep": no age '
+                           'limit; 0 is refused: say "keep"; null or left out: as it is',
+                           "minimum": 0, "maximum": 36500},
+                audio_days={"type": ["number", "string", "null"],
+                            "description": 'days speech audio is kept (more than 0), or "never": '
+                            'speech audio is not recorded; 0 is refused: say "never"; null or '
+                            "left out: as it is", "minimum": 0, "maximum": 3650},
+                audio_max_gb=nullable(n("the most audio kept, in GB (more than 0; 0 is "
+                                        'refused: say "never" for audio_days)', minimum=0))),
+       response=_view('how long things are kept: text_days (days, or "keep"), audio_days (days, '
+                      'or "never"; null: this run records no speech audio, as audio_off says), '
+                      "audio_max_gb, recording, and audio_off: why recording can't be switched "
+                      "on here and how to have it (null: it can)"),
        example={"text_days": 30, "audio_days": 2},
        refusals=("no_store", "audio_off"))  # fmt: skip
 def _retention(call: Call) -> Any:
@@ -274,7 +286,8 @@ def _set_recheck(call: Call) -> Any:
        summary="Search the model hub for more models of a job (reaches the network)",
        params=(Param("q", s(maxLength=200), "words to look for"),
                Param("capability", s(enum=["asr", "translate"]), "the job (default asr)")),
-       response=obj(["results"], results=arr(obj())), example={"results": []})  # fmt: skip
+       response=obj(["results"], results=arr(obj())), example={"results": []},
+       refusals=STARTS)  # fmt: skip
 def _catalog_models(call: Call) -> Any:
     return manage(api._catalog_models)(call)
 
@@ -284,7 +297,8 @@ def _catalog_models(call: Call) -> Any:
        summary="Add a model a search found to its job's chain, pinned to its revision",
        body=obj(["model", "capability"], model=obj(description="a search result, as found"),
                 capability=s(enum=["asr", "translate"])),
-       response=_view("the model added"), example={"id": "whisper-small"})  # fmt: skip
+       response=_view("the model added"), example={"id": "whisper-small"},
+       refusals=STARTS)  # fmt: skip
 def _catalog_add(call: Call) -> Any:
     return api._catalog_add(call.app, {}, {}, call.body)
 

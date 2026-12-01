@@ -1,9 +1,9 @@
 # Radio: finding stations and listening to any frequency
 
-With an RTL-SDR dongle, Wavescribe can find what is on the air where you are, name FM stations
-from what they broadcast about themselves, and turn any frequency into a station that is
-transcribed, translated and watched by your alert rules. Everything happens on your own machine,
-from your own receptions: no station list is downloaded.
+With a radio receiver (SDR), such as an RTL-SDR dongle, Wavescribe can find what is on the air where
+you are, name FM stations from what they broadcast about themselves, and turn any frequency into a
+station that is transcribed, translated and watched by your alert rules. Everything happens on your
+own machine, from your own receptions: no station list is downloaded.
 
 > **You're responsible for how you use radio.** Broadcast radio is meant for everyone. Other
 > radio (walkie-talkies, aircraft, ships, radio amateurs) is often protected by law: where you
@@ -1204,9 +1204,9 @@ borrowed receiver doesn't start again.
   shows plays on it; Hear it elsewhere on the same receiver carries the loan on.
 
 Aircraft and ship radio, walkie-talkies, business radio and unlisted frequencies ask you first,
-once for each kind, the first time: a tick with Wavescribe's own sentence ("I may listen to
-aircraft and ship radio where I am, and I take responsibility for doing so."). Broadcast and
-amateur radio don't, and digital radio is never offered to play (tuned by hand, it is only
+once for each kind, the first time: a tick with Wavescribe's own sentence
+([What Wavescribe asks you, once per kind](#what-wavescribe-asks-you-once-per-kind)). Broadcast
+and amateur radio don't, and digital radio is never offered to play (tuned by hand, it is only
 noise): its fact is said in place of the button. Then:
 
 - **Details**, under Hear it while it plays, says how strongly it comes in (a word, the dB over
@@ -2155,47 +2155,53 @@ key-up that lasts is taken as the new floor after ten seconds, and the watch hea
 
 ## What Wavescribe does with each kind of radio
 
-The band plan gives every frequency a class. The class's rules apply everywhere Wavescribe
-handles the text: the store, the feed, webhooks, remote followers and alerts. These are the
+The band plan puts every frequency in a class, and the class decides what happens to what is
+heard there: in the store, the feed, webhooks, remote followers and alerts. These are the
 defaults:
 
-| Class | Examples | Asks before you listen | Text kept | Audio kept | Leaves this machine |
-|---|---|---|---|---|---|
-| broadcast | FM, medium wave, weather radio | no | like any station | yes | yes |
-| amateur | 2 m, 70 cm | no | 7 days | no | no |
-| utility | airband, marine VHF | yes | 3 days | no | no |
-| private | PMR446, FRS, CB, 433 MHz, business and public-service radio on VHF (157.45-160.6 MHz, between the marine channels), anything no plan lists | yes | never (shown live only) | no | no |
-| digital | DAB, DVB-T, digital emergency networks, mobile networks, ADS-B, satellite navigation | no: nothing decodes it | no words (nothing decodes it); where and when it was found: like broadcast stations | no | no |
+| Class | Examples | Asks before you listen | Text kept | Audio kept | Text leaves this machine | Alerts leave this machine |
+|---|---|---|---|---|---|---|
+| broadcast | FM, medium wave, weather radio | no | like any station | yes | yes | yes, with the words |
+| amateur | 2 m, 70 cm | no | 7 days | no | no | yes, without the words |
+| utility | airband, marine VHF | yes | 3 days | no | no | no |
+| private | PMR446, FRS, CB, 433 MHz, business and public-service radio on VHF (157.45-160.6 MHz, between the marine channels), anything no plan lists | yes | never (shown live only) | no | no | no |
+| digital | DAB, DVB-T, digital emergency networks, mobile networks, ADS-B, satellite navigation | no: nothing decodes it | no words; where and when it was found: like broadcast stations | no | no | no |
 
-- **Leaves this machine** covers the `/feed/v1` API, webhooks and live pushes, a mesh output,
-  digests for other machines, and other Wavescribe nodes following this one. An alert heard on
-  aircraft and ship radio, walkie-talkies or digital radio stays on this Mac altogether, not even
-  that a rule matched leaving, until you confirm you may pass that kind on. An alert heard on
-  amateur radio, or also on a station whose text leaves, goes out with only which rule matched,
-  when and on which station: no words, matched terms or audio. Heard on one of the kinds that stay
-  here and on broadcast too, it goes out as heard on broadcast: those stations and their kind
-  aren't named. Text that does leave carries its
-  class, and the machine that receives it applies its own rules for that class.
-- **An alert's words** are there where its kind's text is kept, and are kept as long as that
-  text. Where it isn't kept, as for private radio by default, the alert says that a
-  rule matched, not what was said. There is no separate setting for it.
+- **Leaves this machine**, in both columns, means the `/feed/v1` API, webhooks and live
+  pushes, a mesh output, the page on other devices, digests for other machines, and other
+  Wavescribe nodes following this one. A transcript that leaves carries its class, and the machine that receives it applies
+  its own rules for that class.
+- **Where an alert was heard decides what of it leaves:**
+  - On broadcast: the whole alert, with the words.
+  - On amateur radio: the rule that matched, the time and the station, without the words, the
+    matched terms or the audio. The words go too once you let amateur text leave.
+  - Only on aircraft and ship radio, walkie-talkies or digital radio: nothing, not even that a
+    rule matched, until you confirm you may send that kind out. After that the alert leaves
+    without its words, and with them once you also let that kind's text leave.
+  - On one of those kinds and on broadcast or amateur radio at the same time: the alert leaves
+    without its words, as heard on the broadcast or amateur stations only. The other stations
+    and their kind aren't named.
+  - An alert heard on several stations carries its words only if every one of them may send
+    its text out.
+- **An alert's words** are saved only where that kind's transcript is kept, and for as long.
+  For private radio, which keeps no transcript by default, the alert says that a rule matched
+  and not what was said. There is no separate setting for this.
 - **Never (shown live only)**: the page shows the words as they are heard, and nothing is
-  written down. For private radio, nothing includes where and when it was found
+  saved. For private radio that includes the frequency and time at which it was found
   ([What is found of private radio](#what-is-found-of-private-radio)).
-- **Where a signal is isn't its content.** A look around, a scan and the receivers' marks note
-  where signals are, their frequency, width and strength, in every band they cover, also in
-  bands whose content isn't kept, such as private radio by default and digital radio, which has
-  none. That stays on this Mac,
-  under the rules for each ([You decide what is kept](#you-decide-what-is-kept)), and never
-  holds what was said or sent.
+- **Finding a signal doesn't record what it says.** A look around, a scan and the receivers'
+  marks note where signals are (frequency, width and strength) in every band they cover,
+  including bands whose content isn't kept, such as private radio by default, and digital radio,
+  which Wavescribe can't read at all. These finds follow the rules of their class
+  ([You decide what is kept](#you-decide-what-is-kept)) and never hold what was said or sent.
 - **Digital signals aren't decoded.** Wavescribe has no digital decoder, for public services
-  (DAB, DVB-T, ADS-B) and the others alike, so a digital signal gives no sound and no words. It is
-  a find like any other: where and when it was seen is kept, by default as long as broadcast
-  stations' text, and you can name it. The page never offers to play them, and tuning one by hand asks
-  nothing: the analogue demodulators make only noise of a digital signal. You can still tune
-  their frequencies, because a band plan can be wrong where you are.
-- Wavescribe's receivers only receive: it has no code that transmits with them. A mesh
-  output is apart from them: it hands an alert to a Meshtastic® node, which sends it
+  (DAB, DVB-T, ADS-B) or any other, so a digital signal gives no sound and no words. It is a find
+  like any other: the frequency and time at which it was seen are kept, by default as long as
+  broadcast stations' transcripts, and you can name it. The page never offers to play one, and
+  tuning one by hand asks nothing: the analogue demodulators only make noise from it. You can
+  still tune these frequencies, because a band plan can be wrong where you are.
+- Wavescribe's receivers only receive: it has no code that transmits with them. A mesh output
+  is separate from them. It hands an alert to a Meshtastic® node, and the node sends it
   ([FEED.md](FEED.md#push-outputs)).
 
 ### What Wavescribe asks you, once per kind
@@ -2205,91 +2211,102 @@ one sentence. Nothing is asked ahead of need and nothing is ticked for you:
 
 | When | Which kinds | You confirm |
 |---|---|---|
-| you first listen to it: hear it, tune it, add it, watch it | aircraft and ship radio (utility), walkie-talkies, business radio and unlisted frequencies (private) | "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so." |
-| you keep its words longer than its default (3 days for aircraft and ship radio; any days for private radio, which keeps nothing by default), or its sound | amateur radio (its sound only: its words are kept 7 days, and longer asks nothing), utility, private | "I may keep more of aircraft and ship radio on this Mac (its words for longer, its sound), and I take responsibility for it." |
-| you let it leave this Mac: the feed, webhooks, a mesh output, followers, the assistant's model online | every kind but broadcast | "I may let what Wavescribe hears on aircraft and ship radio leave this Mac, to the people and programs I send it to, and I take responsibility for it." |
+| you first listen to it: hear it, tune it, add it, watch it | aircraft and ship radio (utility), walkie-talkies, business radio and unlisted frequencies (private) | "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft and ship radio where I am and keep its transcript on this Mac for 3 days, and I take responsibility for it." (Private radio keeps nothing by default, so its sentence ends after "where I am".) |
+| you keep its words longer than its default (3 days for aircraft and ship radio; any days for private radio, which keeps nothing by default), or its sound | amateur radio (its sound only: its words are kept 7 days, and longer asks nothing), utility, private | "Some countries restrict this, so Wavescribe asks: I confirm I may keep more of aircraft and ship radio on this Mac (its words for longer, its sound), and I take responsibility for it." |
+| you let it leave this Mac: the feed, webhooks, a mesh output, followers, the assistant's model online | every kind but broadcast | "Some countries restrict this, so Wavescribe asks: I confirm I may let what Wavescribe hears on aircraft and ship radio leave this Mac, to the people and programs I send it to, and I take responsibility for it." |
 
-Each sentence names the kind it is for: radio amateurs, aircraft and ship radio,
-walkie-talkies, business radio and unlisted frequencies, or digital radio. Digital radio gives
-no words, so its sentence is about letting the frequencies and times at which it was found leave.
+The table quotes the sentences for aircraft and ship radio. Each kind has its own, naming it:
+radio amateurs, aircraft and ship radio, walkie-talkies, business radio and unlisted
+frequencies, or digital radio. Digital radio gives no words, so its sentence is about letting
+the frequencies and times at which it was found leave this Mac.
 
-- Looking around, sweeping a band, and tuning a digital frequency ask nothing: a sweep finds
-  where signals are, never what they carry, and digital radio is never decoded.
+- Looking around, sweeping a band and tuning a digital frequency ask nothing. A sweep finds
+  where signals are, never what they carry, and digital radio is never decoded. The short listen
+  to a find that follows runs only on kinds you may already listen to
+  ([Listening for a moment](#listening-for-a-moment)).
 - Once a kind is confirmed for listening, every station and frequency of that kind runs without
-  asking again. A station that moves to a kind you haven't confirmed (another frequency, another
-  region) asks then.
-- Changing what is kept or what leaves (below) waits for its confirmation: until you give it,
-  the change is refused with code `unconfirmed`, with the `act` (`keep_more` or `send_out`), the
-  sentence (`says`) and the call that confirms it (`confirm`), and nothing is changed.
-- On the command line: `wavescribe radio confirm utility listen` (also `keep-more`, `send-out`)
-  confirms one in the Wavescribe running in this home, and `--acknowledge` on `radio tune` or
-  `radio watch` confirms listening to the kind it tunes. From a program:
-  `GET /api/v1/radio/confirmations` lists them (`kinds`: each with `name`, `acts` with `at`
-  and `by` or null, and `says`; `waiting`: what waits for one, below; `kind_names`: every kind,
-  broadcast included, with its one `label`, its `name` in a sentence and its `words`, as
-  `/api/state` gives them too), and
-  `POST /api/v1/radio/confirmations/<kind>/<act>` gives one (`given` is false when it was
-  given already).
-- A confirmation is as easy to take back: on Radio, a band's guide says when listening to its
-  kind is confirmed, with **Take it back**, which then says what that stopped; in Settings →
-  **Storage and privacy** → *What's kept of each kind of radio*, each confirmation is a line
-  under its kind (what it lets it do, who gave it and when) with **Take back** and what that
-  does (next point); keeping more, which removes, asks a second press after that; or
-  `wavescribe radio confirm utility listen --withdraw`, or
-  `DELETE /api/v1/radio/confirmations/<kind>/<act>`. The answer says what that stopped
-  (`stopped`): for `listen`, the stations of that kind (listed, switched off until you confirm
-  again), and Hear it or the hand tuner if they played it; for `keep_more`, what it removes
-  within a minute (`removes`, as below) and the days its text is kept for now (`text_days`); for
-  `send_out`, nothing of it leaves, its alerts included, and it no longer goes to the
-  assistant's model online. Taking back listening or letting it leave removes nothing.
-- **What taking one back does** is said beside each confirmation you gave, before you take it
-  back, in the sentence the API gives as `taking_back` (with the number it answers as
-  `taking_back_count`):
-  - listening: the kind's stations and watches stay listed, switched off, and Hear it and the
-    hand tuner stop playing it until you confirm again; private radio's marks go quiet on the
-    dial. Nothing is removed.
-  - keeping more: within a minute, what the confirmation let Wavescribe keep goes. That is all
-    of the kind older than its default days (all of private radio's; none of radio amateurs',
-    whose keep more is its sound alone): its lines with their translations, the transmissions
-    caught on it, the frequency and time of its finds and the words of its alerts (that each
-    alert was raised stays); and all the sound kept of it, whatever its age. With nothing to
-    remove it says "Removes nothing: none of it is kept beyond the default now." To keep less
-    from now on without removing anything, change **Kept for** or **Audio kept** under *What's
-    kept* instead: a shorter time removes only what is older than it.
-  - letting it leave: what is heard on it stops leaving this Mac, its alerts included, and the
-    assistant's model online stops reading it (of digital radio, the frequency and time of its
-    finds stop leaving). Nothing is removed here, and what has already left can't be called
-    back.
-  - One given in the stations file says "Confirmed in the stations file: take it out of that
-    file to take it back."
+  asking again. A station that moves into a kind you haven't confirmed (another frequency,
+  another region) asks then.
+- A change to what is kept or what leaves (below) that needs a confirmation is refused until you
+  give it, and nothing changes. The refusal has the code `unconfirmed`, the `act` (`keep_more`
+  or `send_out`), the sentence (`says`) and the call that confirms it (`confirm`).
+- On the command line, `wavescribe radio confirm utility listen` gives a confirmation to the
+  Wavescribe running in this home (also `keep-more` and `send-out`), and `--acknowledge` on
+  `radio tune` or `radio watch` confirms listening to the kind it tunes. A program reads them
+  with `GET /api/v1/radio/confirmations`:
+  - `kinds`: each kind with its `name`, its `acts` (each with `at` and `by`, or null) and `says`;
+  - `waiting`: what waits for an answer (see *After an upgrade* below);
+  - `kind_names`: every kind, broadcast included, with its `label`, its `name` as it reads in a
+    sentence, and its `words`, as `/api/state` gives them too.
+
+  `POST /api/v1/radio/confirmations/<kind>/<act>` gives one. Its `given` is true when this call
+  gave it, and false when it had been given already.
+- **Taking a confirmation back** is as easy as giving it:
+  - On Radio, a band's guide says when listening to its kind is confirmed, with **Take it
+    back**, and then says what that stopped.
+  - In Settings → **Storage and privacy** → *What's kept of each kind of radio*, each
+    confirmation is a line under its kind: what it allows, who gave it and when, with **Take
+    back** and what taking it back does. Taking back keeping more deletes, so it asks for a
+    second press.
+  - `wavescribe radio confirm utility listen --withdraw`, or
+    `DELETE /api/v1/radio/confirmations/<kind>/<act>`.
+
+  The answer says what stopped (`stopped`). For `listen`, that is the stations of that kind,
+  which stay listed and switched off until you confirm again, and Hear it or the hand tuner if
+  they were playing it. For `keep_more`, it is what will be deleted within a minute (`removes`,
+  below) and how many days the kind's transcripts are kept from now on (`text_days`). For
+  `send_out`, nothing of that kind leaves this Mac any more, its alerts included, and none of it
+  goes to the assistant's model online. Taking back listening or sending out deletes nothing.
+- **What taking one back does** is shown beside each confirmation before you take it back. The
+  API gives that sentence as `taking_back`, and the number in it as `taking_back_count`.
+  - Listening: the kind's stations and band watches stay listed but switched off, and Hear it
+    and the hand tuner stop playing it until you confirm again. Private radio's marks go quiet
+    on the dial. Nothing is deleted.
+  - Keeping more: within a minute, Wavescribe deletes what this confirmation let it keep. That
+    is everything of the kind older than its default number of days, and all of its sound,
+    whatever its age. For private radio, which keeps nothing by default, that is all of it. For
+    amateur radio it is only the sound, since keeping its transcripts longer never needed a
+    confirmation. What goes: transcript lines with their translations, transmissions caught on
+    it, the frequency and time of its finds, and the words of its alerts (the record that each
+    alert was raised stays). With nothing to delete it says "Removes nothing: none of it is kept
+    beyond the default now." To keep less without taking the confirmation back, change **Kept
+    for** or **Audio kept** under *What's kept* instead: a shorter time deletes only what is
+    older than it.
+  - Sending out: what is heard on that kind stops leaving this Mac, its alerts included, and
+    the assistant's model online stops reading it. For digital radio, the frequency and time of
+    its finds stop leaving. Nothing is deleted, and what has already left can't be called back.
+  - A confirmation given in the stations file says "Confirmed in the stations file: take it out
+    of that file to take it back."
 - In the stations file, `[radio.confirmed]` confirms for you as the file's author
-  (`utility = ["listen"]`); only the file takes those back (code `in_file`). A station's own
-  `acknowledge = true` holds for that station, for the kind its frequency is in when the file is
-  read; write the kind instead (`acknowledge = "utility"`) to have it asked again if that ever
-  changes.
-- **From an earlier version**, each kind you had confirmed on a station or for looking around is
-  confirmed for listening, and nothing else is assumed. Text you kept longer than the default,
-  on the page or in the stations file's `[radio.policy]`, is never deleted by the upgrade, nor
-  by `wavescribe listen` run before `serve` has carried it over: it waits, and the log, the page
-  (Settings → **Health**, *Waiting for your answer*, and under the kind in *What's kept*, each
-  with **Confirm…** and, where it applies, **Back to** the kind's default) and `GET /api/v1/health`
-  (`radio_waiting`) say so in one line, such as "You keep aircraft and ship radio for 30 days:
-  confirm you may, or it goes back to 3 days." Confirm keep more, or set the days back. Sound of
-  such a kind isn't kept, and nothing of it leaves ("Aircraft and ship radio no longer leaves
-  this Mac until you confirm you may pass it on."), until you confirm.
+  (`utility = ["listen"]`), and only editing the file takes those back (code `in_file`). A
+  station's own `acknowledge = true` holds for that station, for the kind its frequency is in
+  when the file is read. Write the kind instead (`acknowledge = "utility"`) to be asked again if
+  that ever changes.
+- **After an upgrade from an earlier version**, each kind you had confirmed on a station or for
+  looking around counts as confirmed for listening, and nothing else is assumed. Transcripts you
+  kept longer than the default, on the page or in the stations file's `[radio.policy]`, are
+  never deleted by the upgrade, nor by `wavescribe listen` run before `serve` has carried them
+  over. They wait for your answer, and the log, the page and the API say so in one line, such as
+  "You keep aircraft and ship radio for 30 days: confirm you may, or it goes back to 3 days." On
+  the page that line is in Settings → **Health**, under *Waiting for your answer*, and under the
+  kind in *What's kept*, each with **Confirm…** and, where it applies, **Back to** the kind's
+  default. In the API it is `radio_waiting` in `GET /api/v1/health`. Confirm keeping more, or
+  set the days back. Until you confirm, no sound of that kind is kept and nothing of it leaves
+  this Mac ("Aircraft and ship radio no longer leaves this Mac until you confirm you may pass it
+  on.").
 
 ### You decide what is kept
 
 The defaults are cautious, and you can change every one: on the page (Settings → **Storage and
-privacy** → *What's kept of each kind of radio*), or in the stations file. Keeping a kind's words
-longer than its default (radio amateurs' never ask), or its sound, or letting a kind other than
-broadcast leave, asks once for the kind (above). On the
-page the sentence shows in place under the change, unticked; ticking it confirms and makes the
-change, and leaving it changes nothing.
+privacy** → *What's kept of each kind of radio*), or in the stations file. Some changes ask once
+for the kind (above): keeping a kind's transcripts longer than its default (amateur radio never
+asks for this), keeping its sound, and letting a kind other than broadcast leave this Mac. On the
+page the sentence appears under the change, unticked. Ticking it confirms and makes the change;
+leaving it unticked changes nothing.
 
 ```toml
 [radio.policy.amateur]
-text_days = 30          # days, 0 for never, or "keep" for the store's own retention
+text_days = 30          # a number of days, "keep" (as long as the general retention) or "never"
 audio = true            # keep the audio of what was said (asks: keep more)
 export = false          # let the text leave this machine (feed, webhooks, followers; asks: send out)
 online = false          # its words may go to the assistant's model online (asks: send out)
@@ -2298,98 +2315,106 @@ online = false          # its words may go to the assistant's model online (asks
 amateur = ["keep_more"] # confirmed by the file's author (listen, keep_more, send_out)
 ```
 
-A `quote_in_alerts` key from an earlier version is left out, said once in the log: alerts carry
-the words where the kind's text is kept.
+`text_days = "never"` keeps no transcript of that kind: its words are only shown live. It
+replaces the old `0`, which still works in older files. The general retention for broadcast
+stations is a separate setting, where text with no age limit is `"keep"`: `serve --text-days
+keep`, or **No age limit** under *How long it's kept* on the page.
 
-Digital radio gives no words: its `text_days` are how long the frequency and time of each
-find are kept, by default as long as broadcast stations' text, and 0 writes nothing (finds are
-shown for this run only). Nothing about it asks before you keep it, since there is nothing to
-keep more of; letting its finds leave asks.
+An earlier version's `quote_in_alerts` key is ignored, and the log says so once: alerts carry
+the words wherever the kind's transcripts are kept.
 
-`wavescribe radio kept` shows and changes the same from a terminal, as the page does
+Digital radio gives no words, so its `text_days` say how long the frequency and time of each
+find are kept: by default as long as broadcast stations' transcripts, and with `"never"` nothing
+is saved (finds are shown for this run only). Keeping it longer asks nothing, since there is
+nothing more of it to keep. Letting its finds leave this Mac asks.
+
+`wavescribe radio kept` shows and changes the same settings from a terminal
 ([COMMANDS.md](COMMANDS.md#wavescribe-radio-kept)).
 
-`text_days = 0` here means the text is never kept. For broadcast stations it is the other way
-round: `--text-days 0`, and 0 under *How long it's kept* on the page, keep text with no age
-limit.
-
 `online` matters only when you run the assistant online
-([MODELS.md](MODELS.md#run-a-job-somewhere-else)): broadcast always may go, every other kind
-only when you turn it on and have confirmed that kind may leave this Mac. That is fine for your
-own walkie-talkies; passing on other people's conversations is against the law in many
-countries, so check yours.
+([MODELS.md](MODELS.md#run-a-job-somewhere-else)). Broadcast may always go there. Any other kind
+goes only when you turn `online` on for it and have confirmed that kind may leave this Mac. Turn
+it on only for radio you may pass on to that service: in many countries passing on other
+people's conversations is against the law.
 
-The page's changes are laid over the file's. They apply at once, also to what is already kept:
-a shorter time removes older text, and the words kept in alerts, within a minute, also while
-nothing is being received.
+Changes on the page are laid over the file's settings and apply at once, also to what is
+already kept: within a minute, a shorter time deletes older transcripts and the words kept in
+alerts, even while nothing is being received.
 
-What these rules keep is content: words and audio. Where signals are is kept apart, on this Mac
-only and never with their content: a look around or a scan records each signal it finds
-(frequency, width and strength) in the heard list, until you forget it
-(`DELETE /api/v1/radio/heard`), and in the last 20 scans saved. Private radio is the
-exception, below. A mark is kept as long as its class keeps text, so private marks
-are forgotten when serve stops by default (digital ones like broadcast stations, for digital's days)
-([What the receivers saw](#catching-radio-that-only-talks-now-and-then)); a shorter time, or
-never, removes them from the store within a minute. Digital radio is in the heard list too:
+These rules are about content: words and audio. Where signals are is kept apart from it, on this
+Mac, and never with what was said; the one thing of it that can leave is digital radio's finds,
+once you let that kind leave. A look around or a scan records each signal it finds (frequency,
+width and strength) in the heard list, until you forget it (`DELETE /api/v1/radio/heard`), and
+in the last 20 saved scans. Private radio is the exception (below). A receiver's mark is kept as
+long as its class keeps transcripts, so by default private marks are forgotten when serve stops,
+and digital ones last for digital radio's days
+([What the receivers saw](#catching-radio-that-only-talks-now-and-then)). A shorter time, or
+`"never"`, deletes them from the store within a minute. Digital radio is in the heard list too:
 where and when it was found, and the name you give it.
 
 ### What is found of private radio
 
-Where and when a walkie-talkie, a CB radio or anything no band plan names was heard can tell
-when your neighbours talk, so it follows what you keep of private radio's text. By default,
-*Never: shown live only*, it lives in memory only and is gone when Wavescribe stops:
+Where and when a walkie-talkie, a CB radio or anything no band plan names was heard can show
+when your neighbours talk, so it follows what you keep of private radio's transcripts. By
+default (*Never: shown live only*) it lives in memory only and is gone when Wavescribe stops:
 
-- A scan, a look around and the receivers' marks show it as they show anything else: on the
-  dial, under *What's here*, as a mark that is only "seen" until you confirm you may listen to
-  it, and in the last scan's spectrum. Once you confirm that, you can hear it, add it as a
-  station and watch its band ([Your own walkie-talkies](#your-own-walkie-talkies)).
-- Nothing of it is written: not in the heard list (`data/radio/heard.json`), not in the saved
-  scans (`data/radio/scans/`: their signals leave it out and their spectrum is flat wherever
-  private radio is, so a scan of walkie-talkie channels alone saves no file), not in the store
-  (marks, catches), and not in the log, which says that the hand tuner or *Hear it* is on
-  private radio, never on which frequency. `radio heard` lists only what is written.
-- After a restart it simply isn't there until it is found again.
+- A scan, a look around and the receivers' marks show it like anything else: on the dial, under
+  *What's here*, in the last scan's spectrum, and as a mark that says only "seen" until you
+  confirm you may listen to it. Once you confirm that, you can hear it, add it as a station and
+  watch its band ([Your own walkie-talkies](#your-own-walkie-talkies)).
+- None of it is saved. It isn't in the heard list (`data/radio/heard.json`) or in the store
+  (marks, catches). The saved scans (`data/radio/scans/`) leave its signals out and show a flat
+  spectrum where private radio is, so a scan of walkie-talkie channels alone saves no file. The
+  log says that the hand tuner or *Hear it* is on private radio, never on which frequency.
+  `radio heard` lists only what is saved.
+- After a restart it isn't there until it is found again.
 
-Keep private text for some days instead (it asks once: keep more), and what is found of it is
-written too and goes when those days are up, counted from when it was last heard. Set it back to *Never* and it leaves the
-disk at once (the store's marks and catches within a minute), and stays on the page until
-Wavescribe stops. Private finds that an earlier version of Wavescribe wrote are removed when
-Wavescribe starts, unless you keep private radio. A note you write about a frequency
-(`radio note`) is your own and stays; a name you give a private find under *What's here* stays
-with the find.
+If you keep private transcripts for some days instead (this asks once: keep more), its finds are
+saved too, and deleted when those days are up, counted from when each was last heard. Set it
+back to *Never* and they leave the disk at once (the store's marks and catches within a minute),
+and stay on the page until Wavescribe stops. Private finds that an earlier version of
+Wavescribe saved are deleted when Wavescribe starts, unless you keep private radio. A note you
+write about a frequency (`radio note`) is yours and stays, and a name you give a private find
+under *What's here* stays with the find.
 
 ## The law where you are
 
 Laws on receiving radio differ by country, and **you are responsible for following yours**.
-Wavescribe is software: it can't know where you are or what you are allowed to do, so it leaves
-the decisions to you and makes them explicit. What the law restricts differs by kind of radio
-and by what you do with it:
+Wavescribe can't know where you are or what you may do there, so it leaves those decisions to
+you and asks for them when they come up. This section is about radio itself; the
+[terms of use](TERMS.md) cover the rest, such as copyright, other people's privacy and
+liability. What the law restricts depends on the kind of radio and on what you do with it:
 
-- broadcast radio is meant for the public: listening is free; broadcasts are copyrighted, so
-  what you keep of them is for your personal use, as far as the law where you are allows a
-  private copy, and stations' streams have their own terms;
-- amateur radio is open to listeners, though using or passing on what is heard can be
+- broadcast radio is meant for the public; what you keep of it, and stations' streams, are
+  covered in the [terms of use](TERMS.md#using-it-lawfully-where-you-are);
+- amateur radio may usually be listened to, though using or passing on what is heard can be
   restricted;
 - other radio (walkie-talkies, business radio, aviation and maritime traffic) isn't meant for
-  the public: in some countries even listening to it is against the law, and in more, so is
-  recording it, using what was said or passing it on;
+  the public: in some countries even listening to it is against the law, and in others
+  recording it, using what was said or passing it on is;
 - in some countries even telling someone that a message was received counts as passing it on,
-  so an alert from such radio that leaves the machine without its words can count too;
-- in a few, Belgium for one, even scanning for such radio can count;
+  so an alert from such radio can count too, even without its words;
+- in a few countries even scanning for such radio can count;
 - in a few places owning or using a receiver needs a licence or a permit, in a vehicle for
-  example;
-- what people say on the radio can identify them, so sharing transcripts beyond your household
-  may bring in data-protection law (such as the GDPR in the EU).
+  example.
 
-Wavescribe's defaults are cautious, but they are not the strictest reading: it asks before it
-listens to radio that is neither broadcast nor amateur, shows walkie-talkie and unlisted channels
-live only, keeps aircraft and marine text for 3 days and amateur text for 7, keeps no audio of
-any of them, sends none of their words off the machine, and keeps alerts heard on radio that isn't
-meant for the public on the machine until you confirm you may pass that kind on. Where you may not listen to a kind of
-radio, don't confirm it. Where what is said may not be written down at all, set `text_days = 0`
-for that class before you tune it. You can change all of this (above), within what the law
-where you are allows. If you're unsure, ask your national radio regulator. Nothing here is
-legal advice.
+Wavescribe's defaults are cautious, but they aren't the strictest reading of every country's
+law. Out of the box it asks before it listens to radio that is neither broadcast nor amateur,
+shows walkie-talkie and unlisted channels live only, keeps aircraft and ship transcripts for 3
+days and amateur transcripts for 7, keeps no audio of any of them and sends none of their words
+off this Mac. Alerts heard on aircraft and ship radio, walkie-talkies and digital radio stay on
+this Mac until you confirm you may send that kind out; an amateur alert leaves without its words
+([above](#what-wavescribe-does-with-each-kind-of-radio)).
+
+- Where you may not listen to a kind of radio, don't confirm it.
+- Where you may listen but not keep a transcript, set `text_days = "never"` for that kind before
+  you tune it: its words are then only shown live.
+- Where what is said may not be transcribed at all, add the station as **Sound only**
+  ([Listen only, transcribe, or translate](#listen-only-transcribe-or-translate)), or don't tune
+  it.
+
+You can change all of this (above), within what the law where you are allows. If you're unsure,
+ask your national radio regulator. Nothing here is legal advice.
 
 ## Band plans and regions
 

@@ -2,6 +2,7 @@
 // day's name, the parts of a day, the moment a day and a time of day make, the moment Earlier
 // opens on, and how long text and sound are kept. Plain functions of their inputs, in the
 // browser's own time zone, so they can be tested without a page.
+import { audioDaysOf, type Retention, textDaysOf } from "../lib/retention";
 
 /** A day a station has text on, as GET /api/history/days gives it: "YYYY-MM-DD" in the reader's
  * time zone, and the first and last line's time that day (seconds since 1970). */
@@ -84,14 +85,16 @@ export function openingMoment(days: Day[], now: number): number {
   return newest.last;
 }
 
-/** How long text and sound are kept, as Settings → Storage holds them (`store.retention`):
- * text_days 0 keeps text with no age limit; audio_days null (recording off) or 0 keeps no sound;
- * audio_max_gb caps the sound kept. Null when the page doesn't know (another device). */
-export function keptWords(r: { text_days?: number | null; audio_days?: number | null; audio_max_gb?: number | null; recording?: boolean } | null | undefined): string | null {
+/** How long text and sound are kept, as Settings → Storage holds them (`store.retention`,
+ * lib/retention.ts): text_days "keep" keeps text with no age limit; audio_days "never" or null
+ * (none recorded on this run) keeps no sound; audio_max_gb caps the sound kept. Null when the
+ * page doesn't know (another device). */
+export function keptWords(r: Partial<Retention> | null | undefined): string | null {
   if (!r || r.text_days == null) return null;
   const n = (x: number) => +x.toFixed(1);
-  const text = r.text_days > 0 ? `Text is kept ${n(r.text_days)} ${r.text_days === 1 ? "day" : "days"}` : "Text is kept with no age limit";
-  if (r.recording === false || !r.audio_days) return `${text}; the sound of speech isn't kept, so lines don't play.`;
+  const t = textDaysOf(r), a = audioDaysOf(r);
+  const text = t ? `Text is kept ${n(t)} ${t === 1 ? "day" : "days"}` : "Text is kept with no age limit";
+  if (r.recording === false || !a) return `${text}; the sound of speech isn't kept, so lines don't play.`;
   const cap = r.audio_max_gb && r.audio_max_gb > 0 ? `, or until it fills ${n(r.audio_max_gb)} GB` : "";
-  return `${text}; the sound of speech ${n(r.audio_days)} ${r.audio_days === 1 ? "day" : "days"}${cap}.`;
+  return `${text}; the sound of speech ${n(a)} ${a === 1 ? "day" : "days"}${cap}.`;
 }

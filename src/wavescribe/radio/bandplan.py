@@ -36,7 +36,8 @@ class Policy:
     """What happens to what is heard on a channel of one privacy class."""
 
     needs_ack: bool  # listening asks first, once per kind (radio/confirmations.py)
-    text_days: float | None  # how long text is kept (None: the store's own retention; 0: never)
+    # How long text is kept: None, "keep" (the store's own retention); 0, "never" (days_out).
+    text_days: float | None
     audio: bool  # speech audio may be archived
     export: bool  # the text leaves the machine (feed, webhooks, remote followers)
     # Its words may go to a model online (a job the person runs on an online service, or a
@@ -98,15 +99,27 @@ def stricter(a: str, b: str) -> bool:
 
 
 POLICY_KEYS = ("text_days", "audio", "export", "online")
+# A kind's ``text_days`` as people and programs write it, beside a number of days more than 0:
+# "keep", as long as the general retention keeps text; "never", none kept (shown live only).
+# Inside, a policy holds None and 0 (``Policy.text_days``).
+KEEP, NEVER = "keep", "never"
+ZERO_DAYS = (
+    'Days kept must be more than 0, so nothing was changed. To keep none of it, say "never".'
+)
 # Read from an earlier version's files and left out, said once in the log: whether alerts carry
 # the words follows from whether the kind's text is kept (``quotable``), and whether they leave
 # with them from whether it may leave (``Exports.quotes``).
 RETIRED_KEYS = ("quote_in_alerts",)
 
 
-def check_policies(raw: object, where: str) -> dict[str, dict[str, object]]:
+def check_policies(
+    raw: object, where: str, *, zero_is_never: bool = False
+) -> dict[str, dict[str, object]]:
     """``{class: {text_days, audio, export}}`` as the user wrote it, checked. ``text_days`` is a
-    number of days (0: never kept) or "keep" (the store's own retention)."""
+    number of days more than 0, "keep" (as long as the general retention) or "never" (none
+    kept). ``zero_is_never``: a file an earlier version wrote, or a person, where 0 was how
+    "never" was written; it still means that there (``old_never``). Given anywhere else, 0 is
+    refused: a number of days is never taken to mean something else."""
     if not isinstance(raw, dict):
         raise ValueError(f"{where}: policy must be a table per class")
     out: dict[str, dict[str, object]] = {}
@@ -129,17 +142,55 @@ def check_policies(raw: object, where: str) -> dict[str, dict[str, object]]:
             )
         for k, v in changes.items():
             if k == "text_days":
-                ok = v == "keep" or (
-                    isinstance(v, int | float) and not isinstance(v, bool) and v >= 0
-                )
+                if _zero(v) and not zero_is_never:
+                    raise ValueError(ZERO_DAYS)
+                ok = v in (KEEP, NEVER) or (_number(v) and v >= 0)  # type: ignore[operator]
                 if not ok:
                     raise ValueError(
-                        f'{where}.{cls}.text_days: a number of days (0: never), or "keep"'
+                        f'{where}.{cls}.text_days: a number of days more than 0, "keep" or "never"'
                     )
             elif not isinstance(v, bool):
                 raise ValueError(f"{where}.{cls}.{k}: true or false")
         out[cls] = dict(changes)
     return out
+
+
+def _number(v: object) -> bool:
+    return isinstance(v, int | float) and not isinstance(v, bool)
+
+
+def _zero(v: object) -> bool:
+    return _number(v) and v == 0
+
+
+def old_never(policies: Mapping[str, object] | None) -> list[str]:
+    """The kinds whose ``text_days`` is written 0, as an earlier version wrote "never", in
+    ``policies`` (``[radio.policy]`` as a dict)."""
+    return [cls for cls, changes in (policies or {}).items()
+            if isinstance(changes, Mapping) and _zero(changes.get("text_days"))]  # fmt: skip
+
+
+def spell_never(d: dict[str, object]) -> bool:
+    """In ``d`` (config/ui.toml as a dict), each kind's ``text_days`` written 0 by an earlier
+    version, written "never", which is what it meant. Whether anything changed."""
+    policy = (d.get("radio") or {}).get("policy") or {}  # type: ignore[union-attr]
+    kinds = old_never(policy)
+    for cls in kinds:
+        policy[cls]["text_days"] = NEVER
+    return bool(kinds)
+
+
+def days_out(days: float | None) -> float | str:
+    """A kind's ``text_days`` as people and programs see and write it: a number of days,
+    "keep" or "never" (inside, None and 0)."""
+    if days is None:
+        return KEEP
+    return NEVER if days == 0 else days
+
+
+def policy_view(policy: Policy) -> dict[str, object]:
+    """A policy as the page and the API show it, ``text_days`` spelled (``days_out``)."""
+    return {**vars(policy), "text_days": days_out(policy.text_days)}
 
 
 def apply_policies(*layers: dict[str, dict[str, object]] | None) -> None:
@@ -151,9 +202,15 @@ def apply_policies(*layers: dict[str, dict[str, object]] | None) -> None:
             for k, v in changes.items():
                 if k in RETIRED_KEYS:  # an earlier version's, no longer used
                     continue
-                merged[cls][k] = None if (k == "text_days" and v == "keep") else v
+                merged[cls][k] = days_in(v) if k == "text_days" else v
     POLICIES.clear()
     POLICIES.update({cls: Policy(**d) for cls, d in merged.items()})  # type: ignore[arg-type]
+
+
+def days_in(v: object) -> object:
+    """A checked ``text_days`` as a policy holds it: "keep" None, "never" (or an earlier
+    version's 0) 0, else its days."""
+    return None if v == KEEP else 0 if v == NEVER else v
 
 
 def policy_of(station: object) -> Policy | None:

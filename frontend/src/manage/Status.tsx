@@ -6,7 +6,8 @@ import { S } from "../lib/live";
 import { type Lamp as LampState } from "../lib/station";
 import { useTopics } from "../lib/store";
 import { ago, day, hm } from "../lib/time";
-import { ActButton, Advanced, Field, Input, Lamp, LinkButton, Section, Table, Tag, cx } from "../components/ui";
+import { ActButton, Advanced, Check, Field, Input, Lamp, LinkButton, Section, Table, Tag, cx } from "../components/ui";
+import { retentionBody, retentionForm, type RetentionForm } from "../lib/retention";
 import { T, behindLines, pausedLines } from "../reading/strings";
 import { PAUSED_HEAD, PAUSED_LABEL, pausedOf, pausedOnly } from "../lib/later";
 import { type Any, bytes, get, mb, num, post, secs, useEvery, useLoad } from "./api";
@@ -17,7 +18,6 @@ import { offSaid } from "./off";
 import { WaitingLines } from "./Confirm";
 import { AGAIN, againOf, damagedRows } from "./damaged";
 
-const kept = (v: string, old: number | null) => (v.trim() === "" ? old : +v);
 
 export function Status() {
   const { data: s, error, reload } = useLoad(() => get("/status"));
@@ -300,9 +300,9 @@ function OutputHealth({ outs }: { outs: Record<string, Any> }) {
 function Retention({ s }: { s: Any }) {
   const st = s.store;
   const r = st?.retention || {};
-  const [audioDays, setAudioDays] = useState(String(r.audio_days ?? 0));
-  const [audioGb, setAudioGb] = useState(String(r.audio_max_gb ?? 0));
-  const [textDays, setTextDays] = useState(String(r.text_days ?? 0));
+  // speech audio's days or Never, text's days or No age limit: 0 is neither (lib/retention.ts)
+  const [f, setF] = useState<RetentionForm>(() => retentionForm(r));
+  const edit = (change: Partial<RetentionForm>) => setF((was) => ({ ...was, ...change }));
   if (!st) {
     return (
       <Section id="st-keep" title="Nothing is kept">
@@ -317,17 +317,26 @@ function Retention({ s }: { s: Any }) {
              description={`${st.utterances.toLocaleString()} lines since ${day(st.oldest)} · database ${bytes(st.db_bytes)} · speech audio ${bytes(st.audio_bytes)} in ${st.audio_files.toLocaleString()} files`}
              actions={r.recording ? <Tag tone="good">recording speech</Tag> : <Tag tone="muted">not recording</Tag>}>
       <div className="m-form m-form-3">
-        <Field id="ret-audio" label="Keep speech audio (days)" hint={recOff ? offSaid(r.audio_off) ?? "Recording is off: Wavescribe was started with audio keeping off, so this can't change until it starts again." : "0 stops recording. Each line's audio replays from its time in the transcript."}>
-          <Input id="ret-audio" type="number" min={0} step={0.5} value={audioDays} disabled={recOff} onChange={(e) => setAudioDays(e.target.value)} />
+        <Field id={!recOff && f.audioNever ? undefined : "ret-audio"} label="Keep speech audio (days)"
+               hint={recOff ? offSaid(r.audio_off) ?? "Recording is off: Wavescribe was started with audio keeping off, so this can't change until it starts again." : f.audioNever ? "Speech audio isn't recorded from now on; what was recorded goes as it ages." : "Each line's audio replays from its time in the transcript."}>
+          {recOff ? <Input id="ret-audio" type="number" value="" disabled /> : (
+            <div className="m-spoken">
+              {!f.audioNever && <Input id="ret-audio" type="number" min={0.5} step={0.5} value={f.audioDays} onChange={(e) => edit({ audioDays: e.target.value })} />}
+              <Check checked={f.audioNever} onChange={(audioNever) => edit({ audioNever })}>Never</Check>
+            </div>
+          )}
         </Field>
-        <Field id="ret-text" label="Keep text (days)" hint="0 keeps text with no age limit. Four talk stations add about 11 GB a year.">
-          <Input id="ret-text" type="number" min={0} step={1} value={textDays} onChange={(e) => setTextDays(e.target.value)} />
+        <Field id={f.textKeep ? undefined : "ret-text"} label="Keep text (days)" hint="Four talk stations add about 11 GB a year.">
+          <div className="m-spoken">
+            {!f.textKeep && <Input id="ret-text" type="number" min={1} step={1} value={f.textDays} onChange={(e) => edit({ textDays: e.target.value })} />}
+            <Check checked={f.textKeep} onChange={(textKeep) => edit({ textKeep })}>No age limit</Check>
+          </div>
         </Field>
       </div>
       <Advanced id="storage">
         <div className="m-form m-form-3">
           <Field id="ret-cap" label="Audio cap (GB)" hint="Above this, the oldest audio goes first.">
-            <Input id="ret-cap" type="number" min={0} step={0.5} value={audioGb} disabled={r.audio_max_gb == null} onChange={(e) => setAudioGb(e.target.value)} />
+            <Input id="ret-cap" type="number" min={0} step={0.5} value={f.audioGb} disabled={r.audio_max_gb == null} onChange={(e) => edit({ audioGb: e.target.value })} />
           </Field>
         </div>
         <p className="m-line">
@@ -337,10 +346,11 @@ function Retention({ s }: { s: Any }) {
       </Advanced>
       <div className="m-actions">
         <ActButton variant="primary" done="Saved"
-                   run={() => post("/retention", {
-                     // an emptied field keeps its value: +"" would be 0, which stops recording
-                     audio_days: recOff ? null : kept(audioDays, r.audio_days), audio_max_gb: r.audio_max_gb == null ? null : kept(audioGb, r.audio_max_gb), text_days: kept(textDays, r.text_days),
-                   })}>
+                   run={() => {
+                     // 0 days is refused here as the server refuses it; an emptied field keeps its value
+                     const body = retentionBody(f, r);
+                     return "refused" in body ? Promise.reject(new Error(body.refused)) : post("/retention", body);
+                   }}>
           Save
         </ActButton>
         <LinkButton href={`/feed/v1/utterances?format=csv&since=${since}&limit=10000`} icon="download">Last 24 h as CSV</LinkButton>

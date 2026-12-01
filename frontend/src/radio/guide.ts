@@ -6,7 +6,8 @@
 // sends them (its table, offers.ts), never from here: what may be done, and a fact where one
 // rules it out.
 import type { Policies, Retention } from "./data";
-import { kindFact } from "../lib/kinds";
+import { daysOf, kindFact } from "../lib/kinds";
+import { audioDaysOf } from "../lib/retention";
 import type { AntennaKind } from "./setup/model";
 import { days, shownLive } from "./words";
 
@@ -157,11 +158,12 @@ export function doesWords(b: GuideBand, policies: Policies, retention: Retention
   if (fact) return fact;
   if (shownLive(b.privacy, policies)) return "Shown live; nothing kept.";
   const p = policies[b.privacy];
-  const text = p?.text_days ?? null;
-  const sound = !!p?.audio && (!retention || (retention.recording && (retention.audio_days ?? 0) > 0));
+  const text = daysOf(p?.text_days);
+  const recorded = audioDaysOf(retention); // null: "never", or none recorded on this run
+  const sound = !!p?.audio && (!retention || (retention.recording && recorded !== null));
   const long = text ? days(text) : "as long as everything else";
   // the sound ages out with the store's recordings: said apart where that isn't the words' days
-  const soundDays = sound ? retention?.audio_days ?? null : null;
+  const soundDays = sound ? recorded : null;
   if (!sound) return `Words kept ${long}; no sound.`;
   if (soundDays && (!text || Math.abs(soundDays - text) > 1e-6)) return `Words kept ${long}, sound ${days(soundDays)}.`;
   return `Words and sound kept ${long}.`;

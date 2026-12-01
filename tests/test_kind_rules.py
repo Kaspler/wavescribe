@@ -88,7 +88,7 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
         "caught": (False, "keep_more"),
     }
     assert got["private"]["kept"] == {
-        "line": "Shown live · nothing kept", "days": 0, "sound": False, "leaves": False,
+        "line": "Shown live · nothing kept", "days": "never", "sound": False, "leaves": False,
         "found_line": offers.found_line("private")}  # fmt: skip
     assert offered(got["utility"])["caught"] == (True, None)
     assert got["utility"]["kept"]["line"] == "Words kept 3 days"
@@ -101,7 +101,7 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
                                         "setting": None}
                for a in ("add", "hear", "watch", "ear", "caught"))  # fmt: skip
     assert digital["kept"]["line"] == "Frequency and time of each find kept"
-    assert digital["kept"]["days"] is None  # like broadcast stations' words
+    assert digital["kept"]["days"] == "keep"  # like broadcast stations' words
     assert digital["kept"]["found_line"] is None  # its line says it
     found = {k: r["kept"]["found_line"] for k, r in got.items() if k != "digital"}
     assert found == {
@@ -237,7 +237,7 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         assert call(r, "DELETE", "/radio/confirmations/private/send_out", admin)[0] == 200
         assert leaving() == [] and rules(r, "private")["kept"]["leaves"] is False
         status, got, _ = call(r, "DELETE", "/radio/confirmations/private/keep_more", admin)
-        assert status == 200 and got["stopped"]["text_days"] == 0
+        assert status == 200 and got["stopped"]["text_days"] == "never"
         wait_for(lambda: store.recent("walkie") == [], 20)  # gone within a minute: at once here
         assert heard_on_air not in [u["id"] for u in r.call("GET", "/api/state")[1]["caught"]]
         with held(h, monkeypatch, url=f"{r.url}/"):
@@ -355,7 +355,8 @@ def test_nothing_shown_to_a_person_says_what_protects_a_signal() -> None:
     ("page", "days"),
     [
         ({}, None),  # no entry: the default, like broadcast stations
-        ({"digital": {"text_days": 0}}, 0),  # an entry a save wrote: as written
+        ({"digital": {"text_days": 0}}, 0),  # an entry an earlier version wrote: never
+        ({"digital": {"text_days": "never"}}, 0),
         ({"digital": {"text_days": 5}}, 5),
     ],
 )
@@ -410,8 +411,16 @@ def test_what_is_kept_is_said_and_changed_from_a_terminal_and_the_api(
             code, out, _ = run(capsys, h, "radio", "kept")
             assert code == 0 and "Private radio: Shown live · nothing kept" in out.splitlines()
             assert "Digital radio: Frequency and time of each find kept" in out.splitlines()
-            code, out, _ = run(capsys, h, "radio", "kept", "digital", "--days", "0")
+            # 0 is a number of days, never taken for "never": refused, and nothing changed
+            code, out, err = run(capsys, h, "radio", "kept", "digital", "--days", "0")
+            assert (code, out) == (1, "") and bandplan.ZERO_DAYS in err, err
+            assert bandplan.POLICIES["digital"].text_days is None
+            code, out, _ = run(capsys, h, "radio", "kept", "digital", "--days", "never")
             assert (code, out) == (0, "Digital radio: Nothing kept\n")
+            code, out, _ = run(capsys, h, "radio", "kept", "digital", "--json")
+            assert json.loads(out)["digital"]["days"] == "never"
+            code, out, err = run(capsys, h, "radio", "kept", "digital", "--days", "soon")
+            assert code == 2 and '"keep" or "never"' in err
             code, out, err = run(capsys, h, "radio", "kept", "private", "--days", "3")
             assert (code, out) == (1, "") and err.endswith(
                 f"To confirm it: `{typed('radio confirm private keep-more')}`\n")  # fmt: skip
@@ -425,8 +434,16 @@ def test_what_is_kept_is_said_and_changed_from_a_terminal_and_the_api(
             code, out, _ = run(capsys, h, "radio", "kept", "amateur")
             assert out == ("Radio amateurs: Words kept 7 days\n  The frequency and time of "
                            "each find are kept 7 days, as its words are.\n")  # fmt: skip
-        status, _, _ = call(r, "POST", "/radio/policy/digital", token(r, "admin"),
-                            {"text_days": "keep"})  # fmt: skip
+        admin = token(r, "admin")
+        status, err, _ = call(r, "POST", "/radio/policy/digital", admin, {"text_days": 0})
+        assert status == 409 and err["error"] == bandplan.ZERO_DAYS, err
+        assert bandplan.POLICIES["digital"].text_days == 0  # still "never", as set above
+        status, got, _ = call(r, "POST", "/radio/policy/digital", admin, {"text_days": "keep"})
         assert status == 200 and bandplan.POLICIES["digital"].text_days is None
+        assert got["policies"]["digital"]["text_days"] == "keep"  # as it was written
+        assert r.app.settings.get("radio")["policy"]["digital"]["text_days"] == "keep"
+        status, got, _ = call(r, "POST", "/radio/policy/digital", admin, {"text_days": "never"})
+        assert got["policies"]["digital"]["text_days"] == "never"
+        assert r.app.settings.get("radio")["policy"]["digital"]["text_days"] == "never"
     finally:
         r.close()

@@ -514,6 +514,15 @@ class Doctor:
                 self.add(g, "stations", OK, summary, path=str(path))
             else:  # a new home: no stations yet, which is no fault
                 counted = self.add(g, "stations", OK, no_stations_hint(), path=None)
+            from wavescribe.radio.bandplan import old_never
+
+            # The file is the person's, never rewritten: 0 still means never there.
+            if kinds := old_never(base.radio_policies):
+                listed = ", ".join(f"[radio.policy.{k}]" for k in kinds)
+                self.add(g, "radio rules", OK,
+                         f'{path}: text_days = 0 under {listed} still means its text is never '
+                         'kept; it is written text_days = "never" now',
+                         'write text_days = "never" there', kinds=kinds)  # fmt: skip
 
         settings_path = Path(self.serve.settings)
         try:
@@ -551,7 +560,7 @@ class Doctor:
             from wavescribe.radio.bandplan import check_policies
 
             try:
-                check_policies(policy, f"{settings_path} [radio.policy]")
+                check_policies(policy, f"{settings_path} [radio.policy]", zero_is_never=True)
             except ValueError as e:
                 again = "set them again under Settings → Storage and privacy (What's kept)"
                 self.add(g, "radio rules", WARN, f"ignored: {e}", again)
@@ -968,12 +977,17 @@ class Doctor:
         while not probe.exists() and probe != probe.parent:
             probe = probe.parent  # not created yet: the filesystem it will be on
         free = self.disk_usage(probe).free
-        r = self.settings.get("retention") or {}
+        from wavescribe.retention import audio_on as records
+        from wavescribe.retention import days_in, stored
+
+        # The page's settings over serve's options, each in the store's terms: 0 days for
+        # "never" (speech audio) and "keep" (text), as for an earlier version's 0
+        r = stored(self.settings.get("retention"))
         s = self.serve
-        audio_on = not s.no_store and s.audio_days > 0 and s.audio_max_gb > 0
-        audio_on = audio_on and float(r.get("audio_days", s.audio_days)) > 0
+        audio_on = not s.no_store and records(s.audio_days) and s.audio_max_gb > 0
+        audio_on = audio_on and records(r.get("audio_days", s.audio_days))
         audio_cap = float(r.get("audio_max_gb", s.audio_max_gb)) * GB
-        text_days = float(r.get("text_days", s.text_days if s.text_days > 0 else 0))
+        text_days = r.get("text_days", days_in("text_days", s.text_days) or 0.0)
         stations = len(self._stations(transcribed=True))
         audio_now = tree_bytes(data / "audio") or 0
         db_now = sum(p.stat().st_size for p in data.glob("wavescribe.db*") if p.is_file())
@@ -996,7 +1010,7 @@ class Doctor:
         room = f"; up to {size_text(need_all - HEADROOM_GB * GB)} more by the limits ("
         room = room + ", ".join(parts) + ")" if parts else ""
         details = {"free_gb": round(free / GB, 2), "audio_mb": round(audio_now / MB, 1),
-                   "db_mb": round(db_now / MB, 1), "text_days": text_days,
+                   "db_mb": round(db_now / MB, 1), "text_days": text_days or "keep",
                    "audio_max_gb": round(audio_cap / GB, 2) if audio_on else 0}  # fmt: skip
         head = f"{free / GB:.1f} GB free"
         if free < need_now:
@@ -1013,9 +1027,9 @@ class Doctor:
                      "space, or lower the limits under Settings → Storage and privacy (How "
                      "long it's kept)", **details)  # fmt: skip
         elif text_more is None:
-            self.add(g, "space", WARN, f"{head}; text is kept with no age limit (text days 0), "
-                     "so it grows without bound", "set how long text is kept under Settings → "
-                     "Storage and privacy", **details)  # fmt: skip
+            self.add(g, "space", WARN, f"{head}; text is kept with no age limit (text days "
+                     '"keep"), so it grows without bound', "set how long text is kept under "
+                     "Settings → Storage and privacy", **details)  # fmt: skip
         else:
             self.add(g, "space", OK, head + room, **details)
 

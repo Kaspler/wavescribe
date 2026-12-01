@@ -727,9 +727,19 @@ HF_UNREACHABLE = (
 )
 
 
+def _waits_for_terms(action: str) -> None:
+    """Refused (``terms.TermsNeeded``, 409 ``terms``) on a home where the terms of use were never
+    accepted: nothing goes online or listens before then. Where an older version was accepted
+    it goes on, as what was set up under it does (terms.py)."""
+    from wavescribe import terms
+
+    terms.check(action, carrying_on=True)
+
+
 def search_models(query: str, capability: str) -> list[dict[str, Any]]:
     from wavescribe.catalog import models as cat
 
+    _waits_for_terms("download")  # Hugging Face, online
     m = cat.machine()
     out = []
     try:
@@ -753,6 +763,7 @@ def add_catalog_model(app: App, raw: dict[str, Any], capability: str) -> dict[st
     request can't make a model's licence look more permissive than it is."""
     from wavescribe.catalog import models as cat
 
+    _waits_for_terms("download")  # its model card, read again online
     repo, sha = str(raw.get("repo") or ""), str(raw.get("sha") or "")
     try:
         model = cat.model_at(repo, sha, capability)
@@ -797,7 +808,8 @@ def station_catalog(query: str, language: str | None, country: str | None,
                     online: bool) -> dict[str, Any]:  # fmt: skip
     from wavescribe.catalog import stations as cat
 
-    if online:
+    if online:  # the copy saved on this Mac is searched whatever the terms say
+        _waits_for_terms("download")
         results = cat.search_online(query, language=language, country=country, limit=50)
         source = "online"
     elif STATION_SNAPSHOT.exists():
@@ -818,6 +830,7 @@ def station_catalog(query: str, language: str | None, country: str | None,
 def refresh_station_catalog() -> dict[str, Any]:
     from wavescribe.catalog import stations as cat
 
+    _waits_for_terms("download")
     if _refresh["state"] == "running":
         return dict(_refresh)
 
@@ -840,6 +853,7 @@ def import_playlist(text: str | None, url: str | None) -> list[dict[str, Any]]:
     if url:
         if not url.startswith(("http://", "https://")):
             raise AdminError("a playlist URL starts with http:// or https://")
+        _waits_for_terms("download")  # pasted text is read here, whatever the terms say
         entries = cat.fetch_playlist(url)
     elif text:
         entries = cat.parse_playlist(text)
@@ -863,6 +877,7 @@ def probe(app: App, url: str, detect: bool) -> dict[str, Any]:
     from wavescribe.catalog import stations as cat
 
     url = stream_url(url)
+    _waits_for_terms("listen")  # it opens the stream
     p = cat.probe_stream(url)
     out: dict[str, Any] = {"probe": dataclasses.asdict(p)}
     if p.ok and detect:
@@ -1615,6 +1630,7 @@ def remote_stations(url: str, token: str | None) -> dict[str, Any]:
     url = url.strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
         raise AdminError("the address starts with http:// or https://")
+    _waits_for_terms("listen")  # the first step to following it
     headers = {"Accept": "application/json", "User-Agent": "wavescribe"}
     if token:
         headers["Authorization"] = f"Bearer {token.strip()}"

@@ -342,3 +342,98 @@ def test_a_person_at_a_terminal_is_asked(
     assert "Accepted version 1." in capsys.readouterr().out
     saved = tomllib.loads((h / "config" / "ui.toml").read_text())["setup"]["terms"]
     assert saved["via"] == "cli"
+
+
+def test_the_page_says_what_keeps_running_in_the_servers_own_words() -> None:
+    """The page's line while a newer text waits starts with the server's sentence, word for
+    word, and neither says how long reading takes."""
+    page = (Path(__file__).parent.parent / "frontend" / "src" / "terms" / "words.ts").read_text(
+        "utf-8"
+    )
+    assert f'carriesOn: "{terms.KEEP_RUNNING} ' in page
+    rec = {"version": "1", "sha256": "x", "accepted_at": 1, "via": "page", "token": None}
+    assert terms.needed_words(rec).endswith(terms.KEEP_RUNNING)
+    assert "three minutes" not in page and "carries on" not in terms.needed_words(rec)
+
+
+def test_before_any_acceptance_nothing_goes_online_or_listens(
+    docs: Path, gate, tmp_path: Path, monkeypatch
+) -> None:
+    """On a home where no version was ever accepted, nothing reaches out (the station
+    directory, the model hub, a playlist's or a stream's address, another Wavescribe) and no
+    receiver listens (the ear, a scan, a look around, a waterfall), whichever way it is asked:
+    the page, the API (and so its tools), or the service itself. The directory saved here and
+    the settings stay open. What an older acceptance covers carries on, as before."""
+    from types import SimpleNamespace
+
+    from tests.test_api_v1 import call, token
+    from wavescribe.catalog import models as model_hub
+    from wavescribe.catalog import stations as directory
+    from wavescribe.radio import views
+    from wavescribe.sources import sdr
+
+    def online(*_a, **_k):
+        raise AssertionError("went online before the terms of use were accepted")
+
+    for module, name in ((directory, "search_online"), (directory, "refresh_snapshot"),
+                         (directory, "fetch_playlist"), (directory, "probe_stream"),
+                         (model_hub, "search_hf"), (model_hub, "model_at"),
+                         (sdr, "shared_device")):  # fmt: skip
+        monkeypatch.setattr(module, name, online)
+    monkeypatch.setattr("urllib.request.urlopen", online)
+    r = Running(make_app(tmp_path))
+    try:
+        app = r.app
+        refused = (
+            ("GET", "/api/manage/catalog/stations?q=x&online=1", None),
+            ("POST", "/api/manage/catalog/stations/refresh", {}),
+            ("GET", "/api/manage/catalog/models?q=whisper", None),
+            ("POST", "/api/manage/catalog/models",
+             {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"}),
+            ("POST", "/api/manage/playlist", {"url": "http://example.org/a.m3u"}),
+            ("POST", "/api/manage/probe", {"url": "http://example.org/a"}),
+            ("POST", "/api/manage/remote/probe", {"url": "http://example.org"}),
+            ("POST", "/api/manage/ear", {"mhz": 156.8}),
+            ("POST", "/api/manage/ear/scan", {"freqs_mhz": [446.00625]}),
+            ("POST", "/api/manage/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
+        )  # fmt: skip
+        for method, path, body in refused:
+            status, out = r.call(method, path, body)
+            assert (status, out.get("code")) == (409, "terms"), (path, out)
+        control, admin = token(r, "control"), token(r, "admin")
+        for method, path, tok, body in (
+            ("GET", "/catalog/stations?q=x&online=1", control, None),
+            ("POST", "/catalog/stations/refresh", control, {}),
+            ("POST", "/probe", control, {"url": "http://example.org/a"}),
+            ("POST", "/remote/probe", control, {"url": "http://example.org"}),
+            ("POST", "/radio/scan", control, {"device": "rx"}),
+            ("POST", "/radio/look", control, {}),
+            ("POST", "/radio/ear", control, {"mhz": 156.8}),
+            ("GET", "/catalog/models?q=whisper", control, None),
+            ("POST", "/catalog/models", admin,
+             {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"}),
+        ):  # fmt: skip
+            status, out, _ = call(r, method, path, tok, body)
+            assert (status, out.get("code")) == (409, "terms"), (path, out)
+        for start in (app.radio.start_scan, app.radio.start_look):  # however it is asked
+            with pytest.raises(terms.TermsNeeded):
+                start({})
+        receiver = SimpleNamespace(id="rx", serial="SIM00001")
+        assert views.Views(app)._open(receiver, 0.0) is None  # no picture, nothing opened
+        # What another Wavescribe pushes waits at the sender.
+        monkeypatch.setattr(feed, "grant", lambda h, q, scope: feed.Grant("t1"))
+        status, out = r.call("POST", "/feed/v1/ingest", {"type": "batch", "events": []})
+        assert (status, out["code"]) == (409, "terms")
+        # Open: what stays on this Mac.
+        status, out = r.call("GET", "/api/manage/catalog/stations?q=x")
+        assert status == 200 and out["source"] in ("snapshot", "none")
+        status, out = r.call("POST", "/api/manage/playlist", {"text": "#EXTM3U\nhttp://a/b\n"})
+        assert status == 200 and out["entries"][0]["url"] == "http://a/b"
+
+        # An older version accepted: what was set up under it carries on, as before.
+        app.settings.update(lambda d: d.setdefault("setup", {}).update(
+            terms={"version": "0", "sha256": "old", "accepted_at": 1, "via": "page"}))  # fmt: skip
+        assert terms.terms_needed("receiver", carrying_on=True) is None
+        assert terms.terms_needed("receiver") is not None  # new starts on the page still ask
+    finally:
+        r.close()

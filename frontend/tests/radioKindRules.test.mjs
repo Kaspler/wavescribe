@@ -113,7 +113,7 @@ test("Look around's lead names each kind whose finds aren't kept by the server's
 test("the tick: the server's sentence and the kind's warning where the act is, never ticked for the person, taken back in Settings", () => {
   const need = readFileSync(join(SRC, "radio/need.tsx"), "utf8");
   assert.match(need, /\{says\}\{" "\}\s*<span className="rd-hint">\s*\{warning && <>\{warning\} <\/>\}/);
-  assert.match(need, />The law where you are<\/a> is yours to check; take it back in <a className="rd-link" href=\{TAKE_BACK_HASH\}>Settings<\/a>\./);
+  assert.match(need, /Check <a className="rd-link" href=\{docUrl\("RADIO\.md#the-law-where-you-are"\)\}[^>]*>The law where you are<\/a> for this kind of radio; you can take it back in <a className="rd-link" href=\{TAKE_BACK_HASH\}>Settings<\/a>\./);
   assert.match(need, /export const TAKE_BACK_HASH = "#\/settings\/storage";/);
   for (const f of PAGE.filter((p) => p.endsWith(".tsx"))) {
     const s = readFileSync(f, "utf8"), name = f.slice(SRC.length);

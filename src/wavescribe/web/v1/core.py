@@ -250,9 +250,9 @@ def _update(call: Call) -> Any:
        body=obj((), switch_on=b("also switch it on, when it was off until confirmed")),
        response=STATION, example=STATION_EXAMPLE, refusals=("not_found", *STARTS))  # fmt: skip
 def _confirm(call: Call) -> Any:
-    """The person's responsibility, as the sentence says ("I may listen to … where I am, and I
-    take responsibility for doing so.", radio/confirmations.py), kept for the station's kind with
-    the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md).
+    """The person's responsibility, as the sentence says ("… I confirm I may listen to … where I
+    am …, and I take responsibility for it.", radio/confirmations.py), kept for the station's
+    kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md).
     Digital radio is never decoded, confirmed or not."""
     from wavescribe.radio import confirmations
     from wavescribe.web.v1.radio import by_token

@@ -600,3 +600,36 @@ def test_outputs_working_at_once_leave_the_outbox_whole(tmp_path: Path) -> None:
     outs.close()
     assert store._db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     store.close()
+
+
+def test_an_alert_left_in_the_outbox_waits_until_the_terms_are_first_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A home where the terms of use were never accepted sends nothing at the start either: an
+    alert an earlier run left waits, kept, and goes once they are."""
+    from wavescribe import terms
+
+    hook = Hook()
+    store = Store(tmp_path / "w.db")
+    outs = outputs([HOOK], hook, store)
+    outs.on_alert(alert(), "high", WORDS, {})
+    wait_for(lambda: hook.refused)
+    outs.close()
+    store.close()
+
+    monkeypatch.setattr(terms, "ENFORCED", True)  # as shipped, with nothing accepted here
+    monkeypatch.setattr(terms, "_bound", None)
+    monkeypatch.setattr(terms, "SETTINGS_FILE", tmp_path / "ui.toml")
+    monkeypatch.setattr(module, "TERMS_CHECK_S", 0.05)
+    hook.up.set()
+    store = Store(tmp_path / "w.db")  # the next run
+    outs = outputs([HOOK], hook, store)
+    time.sleep(0.5)
+    assert hook.got == [] and len(store.outbox()) == 1  # kept, not sent, not given up
+    (tmp_path / "ui.toml").write_text(  # accepted, as the page records it
+        f'[setup.terms]\nversion = "x"\nsha256 = "{terms.current().sha256}"\naccepted_at = 1\n'
+    )
+    wait_for(lambda: hook.got and not store.outbox())
+    assert json.loads(hook.got[0][1])["text"] == WORDS
+    outs.close()
+    store.close()

@@ -49,20 +49,39 @@ VERSION = 1  # ``[radio.confirmed] version``: the migration from earlier version
 NAMES = {k: KIND_NAMES[k].name for k in ("amateur", "utility", "private", "digital")}
 
 
+# Each sentence opens with why Wavescribe asks: a safeguard where some countries restrict the
+# act, not a proof that it is lawful. The person confirms they may do it where they are.
+ASKS_BECAUSE = "Some countries restrict this, so Wavescribe asks: "
+
+
 def says(kind: str, act: str) -> str:
-    """The sentence the person confirms, for ``act`` on ``kind``."""
+    """The sentence the person confirms, for ``act`` on ``kind``. Listening says what is then
+    kept of it by default (its default days, ``bandplan.DEFAULT_POLICIES``), so that one
+    sentence covers what happens; keeping more than that is ``keep_more``'s. Nothing records
+    the sentence itself: a confirmation is its kind, act, time and who (``record``), so a new
+    wording asks nothing again."""
     name = NAMES.get(kind, kind)
     if act == "listen":
-        return f"I may listen to {name} where I am, and I take responsibility for doing so."
+        return (f"{ASKS_BECAUSE}I confirm I may listen to {name} where I am"
+                f"{_kept_after_listening(kind)}, and I take responsibility for it.")  # fmt: skip
     if act == "keep_more":
-        return (f"I may keep more of {name} on this Mac (its words for longer, its sound), and "
-                "I take responsibility for it.")  # fmt: skip
+        return (f"{ASKS_BECAUSE}I confirm I may keep more of {name} on this Mac (its words for "
+                "longer, its sound), and I take responsibility for it.")  # fmt: skip
     if kind == "digital":  # no words or sound: the frequency and time of each find
-        return (f"I may let the frequencies and times at which Wavescribe found {name} leave "
-                "this Mac, to the people and programs I send them to, and I take "
-                "responsibility for it.")  # fmt: skip
-    return (f"I may let what Wavescribe hears on {name} leave this Mac, to the people and "
-            "programs I send it to, and I take responsibility for it.")  # fmt: skip
+        return (f"{ASKS_BECAUSE}I confirm I may let the frequencies and times at which "
+                f"Wavescribe found {name} leave this Mac, to the people and programs I send "
+                "them to, and I take responsibility for it.")  # fmt: skip
+    return (f"{ASKS_BECAUSE}I confirm I may let what Wavescribe hears on {name} leave this "
+            "Mac, to the people and programs I send it to, and I take responsibility for "
+            "it.")  # fmt: skip
+
+
+def _kept_after_listening(kind: str) -> str:
+    """What listening to ``kind`` keeps of it by default, as its sentence says it: its
+    transcript for its default days; nothing to say where it keeps none."""
+    default = bandplan.DEFAULT_POLICIES.get(kind)
+    days = default.text_days if default is not None else 0
+    return "" if days == 0 else f" and keep its transcript on this Mac for {_days(days)}"
 
 
 @dataclass(frozen=True)
@@ -140,8 +159,8 @@ def wanted(kind: str, changes: Mapping[str, Any]) -> list[str]:
         return []
     acts = []
     days = changes.get("text_days")
-    longer = days is not None and _longer(None if days == "keep" else float(days),
-                                          default.text_days)  # fmt: skip
+    # "never" is the shortest and "keep" the longest, as 0 and None are in a policy
+    longer = days is not None and _longer(bandplan.days_in(days), default.text_days)  # type: ignore[arg-type]
     if asks(kind, "keep_more") and (changes.get("audio") is True or (longer and kind != "amateur")):
         acts.append("keep_more")
     if changes.get("export") is True or changes.get("online") is True:
@@ -241,6 +260,12 @@ def held(kind: str) -> dict[str, Any]:
     return out
 
 
+def held_view(kind: str) -> dict[str, Any]:
+    """``held`` as the page and the API show it: its days spelled (``bandplan.days_out``)."""
+    return {k: bandplan.days_out(v) if k in ("text_days", "text_days_held") else v
+            for k, v in held(kind).items()}  # fmt: skip
+
+
 def lines() -> list[dict[str, Any]]:
     """What the person is told about choices waiting for a confirmation: each with its kind,
     the act, and the line (as in the page's What's kept and the log)."""
@@ -258,9 +283,12 @@ def lines() -> list[dict[str, Any]]:
                 "until you confirm you may pass it on.")})  # fmt: skip
         if "text_days_held" in h:
             default = bandplan.DEFAULT_POLICIES[kind].text_days
-            out.append({"kind": kind, "act": "keep_more", "back_to_days": default, "line": (
-                f"You keep {name} for {_days(h['text_days_held'])}: confirm you may, or it "
-                f"goes back to {_days(default)}.")})  # fmt: skip
+            back = ("none of it is kept again" if default == 0
+                    else f"it goes back to {_days(default)}")  # fmt: skip
+            out.append({"kind": kind, "act": "keep_more",
+                        "back_to_days": bandplan.days_out(default), "line": (
+                f"You keep {name} for {_days(h['text_days_held'])}: confirm you may, or "
+                f"{back}.")})  # fmt: skip
         if h.get("audio"):
             out.append({"kind": kind, "act": "keep_more", "line": (
                 f"The sound of {name} isn't kept until you confirm you may keep it.")})  # fmt: skip
@@ -522,7 +550,7 @@ def migrate(
         default = bandplan.DEFAULT_POLICIES.get(kind)
         if (default is not None and kind in NOT_PUBLIC and days is not None
                 and "keep_more" not in (table.get(kind) or {})):  # fmt: skip
-            value = None if days == "keep" else days
+            value = bandplan.days_in(days)  # "never" (an earlier 0) is never longer
             if isinstance(value, int | float | type(None)) and _longer(value, default.text_days):
                 d["radio"].setdefault("held", {})[kind] = "keep" if value is None else value
     table["version"] = VERSION

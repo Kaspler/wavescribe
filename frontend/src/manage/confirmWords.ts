@@ -25,7 +25,8 @@ export type Confirmations = {
   /** What may be done with each kind now and what is kept of it (lib/kinds.ts). */
   kind_rules?: KindRules;
 };
-export type Waiting = { kind: string; act: Act; line: string; back_to_days?: number | null };
+/** `back_to_days`: the kind's default days, as the server writes them (a number, "keep" or "never"). */
+export type Waiting = { kind: string; act: Act; line: string; back_to_days?: number | "keep" | "never" | null };
 
 const ACTS: readonly string[] = ["listen", "keep_more", "send_out"];
 
@@ -112,15 +113,15 @@ export const BACK_WORDS = {
   fileOnly: "only the stations file takes it back",
 };
 
-/** A number of days kept, as the page says it. */
-export function daysWords(d: number | null | undefined): string {
-  if (d == null) return "as long as broadcast stations";
-  if (d === 0) return "never";
+/** A number of days kept, as the page says it ("keep" and "never" as the server writes them). */
+export function daysWords(d: number | "keep" | "never" | null | undefined): string {
+  if (d == null || d === "keep") return "as long as broadcast stations";
+  if (d === 0 || d === "never") return "never";
   return d === 1 ? "1 day" : `${+d.toFixed(1)} days`;
 }
 
 /** The second choice beside a waiting line that has one: back to the default days. */
-export const backLabel = (d: number | null | undefined): string => (d == null ? "Back to the default" : `Back to ${daysWords(d)}`);
+export const backLabel = (d: number | "keep" | "never" | null | undefined): string => (d == null ? "Back to the default" : `Back to ${daysWords(d)}`);
 
 const and = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const count = (n: number, one: string, many: string) => `${n === 1 ? "1" : n} ${n === 1 ? one : many}`;
@@ -145,7 +146,8 @@ export function stoppedWords(act: Act, stopped: Record<string, unknown> | null |
     // own); `removes`: how much goes, as the server counted it. The lines removed take their sound
     // with them, so `sound` counts other lines, which stay without it. A find is said as what it
     // keeps everywhere else (found_line): its frequency and time.
-    const d = typeof s.text_days === "number" || s.text_days === null ? (s.text_days as number | null) : undefined;
+    const t = s.text_days; // a number, "keep" or "never" (an older server: 0 or null)
+    const d = t === "never" ? 0 : t === "keep" ? null : typeof t === "number" || t === null ? (t as number | null) : undefined;
     const rm = (s.removes && typeof s.removes === "object" ? s.removes : {}) as Record<string, unknown>;
     const n = (k: string) => (typeof rm[k] === "number" ? (rm[k] as number) : 0);
     const gone = [

@@ -904,24 +904,25 @@ def open_store(args: argparse.Namespace) -> Store | None:
     """The SQLite store (and audio archive) unless ``--no-store``."""
     if args.no_store:
         return None
+    from wavescribe.retention import audio_on, text_age_days
     from wavescribe.store import AudioArchive, Store
 
     archive = None
-    if args.audio_days > 0 and args.audio_max_gb > 0:
+    recording = audio_on(args.audio_days)  # "never" (or 0 from a program): not recorded
+    if recording and args.audio_max_gb > 0:
         archive = AudioArchive(
             DATA_DIR / "audio",
             max_bytes=int(args.audio_max_gb * 1024**3),
-            max_age_days=args.audio_days,
+            max_age_days=float(args.audio_days),
         )
-    text_days = args.text_days if args.text_days > 0 else None
     store = Store(
         DATA_DIR / "wavescribe.db",
         archive=archive,
         audio_dir=DATA_DIR / "audio",
-        max_text_age_days=text_days,
+        max_text_age_days=text_age_days(args.text_days),  # "keep": no age limit
     )
     if archive is None:  # which option switched recording off, for the page to say
-        store.audio_off = "--audio-days 0" if args.audio_days <= 0 else "--audio-max-gb 0"
+        store.audio_off = "--audio-days never" if not recording else "--audio-max-gb 0"
     return store
 
 
@@ -1159,18 +1160,26 @@ def add_store_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--no-store", action="store_true", help="don't keep anything in data/wavescribe.db"
     )
+    from wavescribe.retention import audio_arg, text_arg
+
     p.add_argument(
-        "--audio-days", type=float, default=7.0, help="keep speech audio this long (0: never)"
+        "--audio-days",
+        type=audio_arg,
+        default=7.0,
+        metavar="DAYS",
+        help='keep speech audio this many days (more than 0), or "never": speech audio is not '
+        "recorded",
     )
     p.add_argument(
         "--audio-max-gb", type=float, default=2.0, help="cap on the speech audio archive"
     )
     p.add_argument(
         "--text-days",
-        type=float,
+        type=text_arg,
         default=365.0,
-        help="keep text and translations this long (0: no age limit; about 11 GB a year for 4 talk "
-        "stations)",
+        metavar="DAYS",
+        help='keep text and translations this many days (more than 0), or "keep": no age '
+        "limit; about 11 GB a year for 4 talk stations",
     )
 
 

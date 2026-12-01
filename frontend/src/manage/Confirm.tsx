@@ -137,7 +137,7 @@ export function WaitingLines({ lines, confs, then }: { lines: Waiting[]; confs?:
   }, [confs, lines.length, loaded]);
   const back = async (w: Waiting) => {
     try {
-      await post(`/radio/policy/${w.kind}`, { text_days: w.back_to_days == null ? "keep" : w.back_to_days });
+      await post(`/radio/policy/${w.kind}`, { text_days: w.back_to_days == null ? "keep" : w.back_to_days === 0 ? "never" : w.back_to_days });
       toast("Saved");
       await then();
     } catch (e) {

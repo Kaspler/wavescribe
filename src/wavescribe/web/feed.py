@@ -334,6 +334,13 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
     if grant(h, query, "push") is None:
         h._unauthorised("pushing needs a feed token with the push scope")
         return True
+    from wavescribe import terms
+
+    # What another Wavescribe pushes becomes stations here: not before the terms are accepted.
+    # The sender keeps it and tries again (an older acceptance lets it carry on).
+    if (refusal := terms.terms_needed("station", carrying_on=True)) is not None:
+        h._json({"error": str(refusal), "code": "terms"}, HTTPStatus.CONFLICT)
+        return True
     ctype = (h.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     if ctype != "application/json":  # a page can't send this cross-site without asking first
         h._json({"error": "send JSON (Content-Type: application/json)"},

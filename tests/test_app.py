@@ -296,25 +296,26 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
     from wavescribe.service import LABEL
 
     assert node.call("GET", "/api/manage/status")[1]["store"]["retention"]["audio_off"] is None
-    node.app.store.audio_off = "--audio-days 0"  # as cli.open_store marks it
+    node.app.store.audio_off = "--audio-days never"  # as cli.open_store marks it
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
-    by_hand = ("Recording was switched off when Wavescribe started (--audio-days 0), so it can't "
-               "be switched on here: start Wavescribe again without --audio-days 0.")  # fmt: skip
+    by_hand = ("Recording was switched off when Wavescribe started (--audio-days never), so it "
+               "can't be switched on here: start Wavescribe again without --audio-days "
+               "never.")  # fmt: skip
     view = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert view["audio_off"] == by_hand and view["recording"] is False
     status, err = node.call("POST", "/api/manage/retention", {"audio_days": 3})
     assert (status, err["error"], err.get("code")) == (400, by_hand, "audio_off")
     monkeypatch.setenv("XPC_SERVICE_NAME", LABEL)  # launchd started it: the background service
     assert node.app.retention_view()["audio_off"] == (
-        "Recording was switched off when Wavescribe started (--audio-days 0), so it can't be "
-        "switched on here: set up the background service again without --audio-days 0 "
+        "Recording was switched off when Wavescribe started (--audio-days never), so it can't "
+        "be switched on here: set up the background service again without --audio-days never "
         f"(`{typed('service install')}` in Terminal, with the options you want).")  # fmt: skip
     # Which option it was, as serve's start marks it.
     monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
     (tmp_path / "data").mkdir()
-    for days, gb, said in ((0.0, 2.0, "--audio-days 0"), (7.0, 0.0, "--audio-max-gb 0"),
+    for days, gb, said in (("never", 2.0, "--audio-days never"), (7.0, 0.0, "--audio-max-gb 0"),
                            (7.0, 2.0, None)):  # fmt: skip
-        ns = argparse.Namespace(no_store=False, audio_days=days, audio_max_gb=gb, text_days=0)
+        ns = argparse.Namespace(no_store=False, audio_days=days, audio_max_gb=gb, text_days="keep")
         store = cli.open_store(ns)
         assert store is not None and store.audio_off == said
         store.close()
@@ -347,7 +348,7 @@ def test_status_retention_and_node(node: Running, monkeypatch) -> None:
     status, view = node.call("GET", "/api/manage/status")
     assert status == 200
     assert {"pipeline", "system", "store", "history", "outputs"} <= set(view)
-    assert view["store"]["retention"]["text_days"] == 0  # no limit given in this test
+    assert view["store"]["retention"]["text_days"] == "keep"  # no age limit given in this test
     status, kept = node.call("POST", "/api/manage/retention", {"text_days": 30})
     assert status == 200 and kept["text_days"] == 30
     assert node.call("POST", "/api/manage/retention", {"text_days": -1})[0] == 400
@@ -897,7 +898,7 @@ def test_what_a_deleted_station_left_behind_stays_here(tmp_path: Path, monkeypat
         store.archive = AudioArchive(tmp_path / "audio")
         ham = kept(store, "ham", "cq cq falta água no repetidor", "amateur")
         gone = kept(store, "gone", "notícias da água de ontem")  # a stream, deleted since
-        store.archive.root.mkdir()
+        store.archive.root.mkdir(parents=True, exist_ok=True)  # its saver may make it first
         (store.archive.root / "ham.ogg").write_bytes(b"OggS")
         from dataclasses import replace
 

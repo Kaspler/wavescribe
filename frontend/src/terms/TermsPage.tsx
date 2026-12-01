@@ -105,7 +105,7 @@ export default function TermsPage({ mode }: { mode: TermsMode }) {
                 </ul>
               )}
               <div className="terms-ver">
-                <span>{W.version(v.version || "?")}</span>
+                <span>{v.version ? W.version(v.version) : W.read}</span>
                 <Button onClick={save}>{W.save}</Button>
               </div>
               <div className="terms-text"><Blocks blocks={blocks} ctx={CTX} /></div>

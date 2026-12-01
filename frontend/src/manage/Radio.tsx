@@ -12,7 +12,7 @@ import type { Receiver } from "./dial";
 import { heldByRegion } from "../radio/setup/receivers";
 import { EarTakeSetting } from "../radio/EarTakeSetting";
 import { askCard } from "../shell/cardAsk";
-import { foundLine, heardEver, keptLine, kindLabel, kindWords } from "../lib/kinds";
+import { daysOf, foundLine, heardEver, keptLine, kindLabel, kindWords } from "../lib/kinds";
 
 const REGION_NAMES: Record<string, string> = {
   cept: "Europe (CEPT)",
@@ -183,10 +183,10 @@ export function ScanProgress({ job, bands }: { job: Any; bands: Band[] }) {
 
 // -- what is kept of each kind of radio: the user decides -------------------------------------------
 
-const KEEP: [string, string][] = [["0", "Never: shown live only"], ["1", "1 day"], ["3", "3 days"], ["7", "7 days"], ["30", "30 days"], ["keep", "Like broadcast stations"]];
+const KEEP: [string, string][] = [["never", "Never: shown live only"], ["1", "1 day"], ["3", "3 days"], ["7", "7 days"], ["30", "30 days"], ["keep", "Like broadcast stations"]];
 /** For a kind nothing of which is heard (the server's kind_rules: no hear now or after), what is
  * kept is where and when it was found, so "shown live only" isn't what Never means. */
-const keepFor = (hearable: boolean): [string, string][] => (hearable ? KEEP : KEEP.map(([k, l]) => [k, k === "0" ? "Not kept" : l] as [string, string]));
+const keepFor = (hearable: boolean): [string, string][] => (hearable ? KEEP : KEEP.map(([k, l]) => [k, k === "never" ? "Not kept" : l] as [string, string]));
 
 function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
   // Every kind the server keeps a policy for, in its order; broadcast's is the row above.
@@ -230,10 +230,12 @@ function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
 function KeptRow({ cls, p, confs, reload }: { cls: string; p: Any; confs: Confirmations | null; reload: () => Promise<void> }) {
   const [pending, setPending] = useState<{ ask: Ask; changes: Any } | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const value = p.text_days === null ? "keep" : String(p.text_days);
+  // the server writes a kind's days as a number, "keep" or "never"; so does the choice here
+  const d = daysOf(p.text_days);
+  const value = d === null ? "keep" : d === 0 ? "never" : String(d);
   const hearable = heardEver(confs?.kind_rules, cls);
   const keep = keepFor(hearable);
-  const options = keep.some(([k]) => k === value) ? keep : [...keep, [value, days(p.text_days)] as [string, string]];
+  const options = keep.some(([k]) => k === value) || d === null ? keep : [...keep, [value, days(d)] as [string, string]];
   const label = kindLabel(confs?.kind_names, cls, confs?.kinds?.[cls]?.name);
   const line = keptLine(confs?.kind_rules, cls);
   const found = foundLine(confs?.kind_rules, cls);
@@ -256,7 +258,7 @@ function KeptRow({ cls, p, confs, reload }: { cls: string; p: Any; confs: Confir
   // A time chosen that waits for its confirmation with no line of its own (from the stations file).
   const held = p.held ?? {};
   if ("text_days" in held && !("text_days_held" in held) && !waiting.some((w) => w.act === "keep_more")) {
-    waiting.push({ kind: cls, act: "keep_more", line: `You chose to keep its text for ${daysWords(held.text_days)}: it is kept for ${daysWords(p.text_days)} until you confirm you may keep more.` });
+    waiting.push({ kind: cls, act: "keep_more", line: `You chose to keep its text for ${daysWords(daysOf(held.text_days))}: it is kept for ${daysWords(d)} until you confirm you may keep more.` });
   }
   const more = pending || waiting.length > 0 || given.length > 0 || said;
   return (
@@ -272,7 +274,7 @@ function KeptRow({ cls, p, confs, reload }: { cls: string; p: Any; confs: Confir
         </td>
         <td data-label="Kept for">
           <Select aria-label={`${label}: how long it's kept`} value={value} options={options}
-                  onChange={(e) => set({ text_days: e.target.value === "keep" ? "keep" : +e.target.value })} />
+                  onChange={(e) => set({ text_days: e.target.value === "keep" || e.target.value === "never" ? e.target.value : +e.target.value })} />
           {line && <span className="rd-sub rd-kept-line">{line}</span>}
           {found && <span className="rd-sub rd-kept-line rd-found-line">{found}</span>}
         </td>

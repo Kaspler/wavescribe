@@ -8,7 +8,10 @@ change. One file, one writer, atomic replaces. Sections:
     [node]               this machine's name and public URL (for feeds and webhook links)
     [home]               the home's languages: translate_to, or translate = false for the
                          original words only (home_languages)
-    [retention]          audio_days, audio_max_gb, text_days
+    [retention]          audio_days (days, or "never": speech audio is not recorded),
+                         audio_max_gb, text_days (days, or "keep": no age limit); 0 days is
+                         refused, and an earlier version's 0 is written so at start
+                         (retention.py)
     [models]             chain order per capability, e.g. asr = ["whisper-…", "parakeet-…"]
     [asr]                recheck = false: no Whisper second opinion on lines heard in another
                          language (asr/recheck.py); left out, it is on
@@ -209,7 +212,8 @@ def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
 
     page = (data.get("radio") or {}).get("policy") or {}
     try:
-        page = check_policies(page, "config/ui.toml [radio.policy]")
+        # 0, as an earlier version wrote "never", means that until serve writes it again
+        page = check_policies(page, "config/ui.toml [radio.policy]", zero_is_never=True)
     except ValueError as e:
         log.warning("ignoring the page's radio rules: %s", e)
         page = {}

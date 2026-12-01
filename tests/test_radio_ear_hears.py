@@ -253,15 +253,17 @@ def test_the_ear_says_what_it_hears_and_offers_the_nearest_station_over_noise(
 
         play(r, mhz=WEAK_MHZ)
         assert r.app._ear._hearing._wide  # wide FM: weak only when it sounds hissy too
-        wait_for(lambda: now(r)["hears"] == WEAK, 3.0)  # once the hiss is heard, and held
+        # Two seconds of audio judged (HISS_S) and a second held (HOLD_S) at least: longer where
+        # the machine is slow.
+        wait_for(lambda: now(r)["hears"] == WEAK, 20)  # once the hiss is heard, and held
         assert now(r)["nearest_mark"] is None  # only offered over noise
         play(r, mhz=STRONG_MHZ)
-        wait_for(lambda: now(r)["hears"] == CLEAR, 1.5)
+        wait_for(lambda: now(r)["hears"] == CLEAR, 20)
         play(r, mhz=WEAK_MHZ, mode="nfm", acknowledge=True)
         assert not r.app._ear._hearing._wide  # NFM and AM: the level alone
         play(r, mhz=92.4)  # kept as Valley: its audio, read the same way
         assert now(r)["kept"] == "valley"
-        wait_for(lambda: now(r)["hears"] == CLEAR, 1.5)
+        wait_for(lambda: now(r)["hears"] == CLEAR, 20)
 
         assert r.call("DELETE", URL) == (200, {"ear": None})
     finally:

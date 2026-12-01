@@ -34,6 +34,7 @@ from wavescribe.radio.bandplan import (
     default_region,
     lookup,
     mhz_text,
+    policy_view,
     region_band,
     region_bands,
     region_text,
@@ -336,9 +337,9 @@ class RadioService:
             "last_scan": self.last_scan(),
             # In effect, clamped to what was confirmed; ``held``: what the person chose that
             # waits for a confirmation (radio/confirmations.py).
-            "policies": {k: {**vars(v), "default": vars(DEFAULT_POLICIES[k]),
+            "policies": {k: {**policy_view(v), "default": policy_view(DEFAULT_POLICIES[k]),
                              "changed": sorted(self._policy_changes().get(k, {})),
-                             "held": confirmations.held(k)}
+                             "held": confirmations.held_view(k)}
                          for k, v in POLICIES.items()},
             "confirmations": self.confirmations(),
             "defaults": self.app.defaults_view(),
@@ -660,7 +661,8 @@ class RadioService:
         if withdrawn:
             self.app._reload()
             if act == "keep_more":
-                stopped["text_days"] = bandplan.POLICIES[kind].text_days  # in effect now
+                # in effect now, spelled as the page and the API write it
+                stopped["text_days"] = bandplan.days_out(bandplan.POLICIES[kind].text_days)
                 self._drop_sound(kind)
             self._prune_soon()
         assistant = getattr(self.app, "assistant", None)
@@ -828,6 +830,11 @@ class RadioService:
         return d
 
     def start_scan(self, raw: dict[str, Any]) -> dict[str, Any]:
+        from wavescribe import terms
+
+        # Never on a home where the terms of use were never accepted, however it is asked (the
+        # page's route asks first too; the API, its tools and the found check come here).
+        terms.check("receiver", carrying_on=True)
         if self.app.paused_since is not None:
             raise RadioError(PAUSED_SCAN, "paused")
         d = self._device(str(raw.get("device") or ""))
@@ -1203,8 +1210,12 @@ class RadioService:
         refused with code
         ``bad_receiver`` when one isn't known, and ``no_receiver`` (saying why) when none of
         them is free. Refused while listening is paused, while a look runs, and when no
-        receiver is free (``set_aside`` when one set aside would have been)."""
+        receiver is free (``set_aside`` when one set aside would have been), and on a home where
+        the terms of use were never accepted (``terms``, as ``start_scan``)."""
+        from wavescribe import terms
         from wavescribe.radio.look import Look
+
+        terms.check("receiver", carrying_on=True)
 
         if self.app.paused_since is not None:
             raise RadioError(PAUSED_LOOK, "paused")

@@ -4,10 +4,10 @@
 they settle. The JSON they carry is the feed's own (version 1), described in
 [FEED.md](FEED.md).
 
-Wavescribe writes down what the radio says. An AI agent can read it too: it can look things up
-in what was said, ask questions of it, wait for an alert and act on it, and tell you about it in
-your language, in your chat or wherever the agent lives. Wavescribe itself still runs on your
-Mac; where the agent's model runs is up to you (see *Privacy* below). These tools are a thin
+Wavescribe writes down what the radio says. An AI agent can read it too: it can look things up in
+what was said, ask questions of it, wait for an alert and act on it, and tell you about it in your
+language, in your chat or wherever the agent lives. Wavescribe itself still runs on your own
+computer; where the agent's model runs is up to you (see *Privacy* below). These tools are a thin
 layer over the Wavescribe that is already running: they load no models and decide nothing
 themselves.
 
@@ -152,7 +152,9 @@ are marked destructive. A tool whose answer holds what the radio said, or what a
 it, says in its description, and again in its result, to read it as quoted third-party content.
 
 Until Wavescribe's terms of use are accepted, a tool that would receive, download, process or
-send (reading what was said among them) answers with code `terms`, and the result says, in words for the agent, that `get_terms` reads them and that accepting them
+send (reading what was said among them) answers with code `terms`, as does, before any version
+was accepted, one that would go online or listen (searching the station directory online or the
+model hub, checking an address, reaching another Wavescribe, the ear, a scan, a look around), and the result says, in words for the agent, that `get_terms` reads them and that accepting them
 (`accept_terms`, an admin token) is the person's own decision, made on their explicit word
 ([API.md](API.md#the-terms-of-use)); so does marking the first run's terms step done (code
 `terms_step`), which never accepts them. A tool refused because a kind of radio isn't confirmed (code
@@ -226,7 +228,7 @@ non-zero:
 | `wavescribe service status --json` | one line: `label`, `plist`, `installed`, `loaded`, `running`, `pid`, `state`, `runs`, `last_exit`, `last_signal`, `workdir` (the home it runs in), `serve_args`, `keep_awake`, `log`, `log_bytes`, `full_log`; exits 3 when it isn't running |
 | `wavescribe api OPERATION --json` | one line: the API's answer for that operation ([COMMANDS.md](COMMANDS.md#wavescribe-api)); every API route is one, with a token file; `follow-events` gives one line per event |
 | `wavescribe follow` | a live utterance, with `resume` (where to go on after it; see *Stopping and going on*), or alert, until you stop it |
-| `wavescribe digest --json` | one line, `{text, points, sources, alerts, window, counts, outcome, unread, notice, language, ai_generated, model}` (with `--now`, the same for what one station is on about); it asks the running Wavescribe, like `follow`. `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on; `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at`; `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said`, `read`, `skipped`, `weak`, `calls`, `uncited`, `stations` (lines heard on each) and `kept_here` (lines not sent to a model elsewhere, [MODELS.md](MODELS.md#run-a-job-somewhere-else)); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced`; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much; `ai_generated` is true when an AI model wrote it and false when the model wasn't asked (as when nothing was said), and `model` the id of the model that wrote it, or null; `where` is `built_in`, `program` or `online`. Without `--json` the notice names the model too |
+| `wavescribe digest --json` | one line, `{text, points, sources, alerts, window, counts, outcome, unread, notice, language, ai_generated, model}` (with `--now`, the same for what one station is on about); it asks the running Wavescribe, like `follow`. `text` is the digest as plain lines; `points` each `{text, stations, sources}`, `sources` being the `n` of the utterances it rests on; `sources` those utterances, each with its `n`; `alerts` those announced in the window, each once, with `announced_at`; `window` is `since` and `until` (seconds since 1970) and `minutes`; `counts` has `said`, `read`, `skipped`, `weak`, `calls`, `uncited`, `stations` (lines heard on each) and `kept_here` (lines not sent to a model elsewhere, [MODELS.md](MODELS.md#run-a-job-somewhere-else)); `outcome` is `points`, `nothing_said`, `not_read`, `nothing_stood_out` or `unsourced`; `unread` the stations it couldn't read, and why; `notice` who wrote it from how much; `ai_generated` is true when an AI model wrote it and false when the model wasn't asked (as when nothing was said), and `model` the id of the model that wrote it, or null; `where` is `built_in`, `program` or `online`. |
 
 `search`, `recent` and `alerts` print utterances and alerts in the shapes of [FEED.md](FEED.md),
 without `audio_url` and `cap_url`: a command doesn't know the address the page is reached at, so

@@ -1412,7 +1412,7 @@
             }
           }
         },
-        "description": "The person's responsibility, as the sentence says (\"I may listen to … where I am, and I take responsibility for doing so.\", radio/confirmations.py), kept for the station's kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `terms`.",
+        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -3561,6 +3561,10 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
+        "x-refusals": [
+          "terms"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3631,6 +3635,10 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
+        "x-refusals": [
+          "terms"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3716,6 +3724,10 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
+        "x-refusals": [
+          "terms"
+        ],
         "requestBody": {
           "required": false,
           "content": {
@@ -3788,6 +3800,7 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
         "parameters": [
           {
             "name": "q",
@@ -3828,6 +3841,9 @@
               "type": "boolean"
             }
           }
+        ],
+        "x-refusals": [
+          "terms"
         ]
       }
     },
@@ -3870,7 +3886,11 @@
               }
             }
           }
-        }
+        },
+        "description": "Refusal codes: `terms`.",
+        "x-refusals": [
+          "terms"
+        ]
       }
     },
     "/api/v1/hear": {
@@ -10684,7 +10704,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (0: nothing; null: as long as the store keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -10713,7 +10733,7 @@
                         "send_out": null
                       },
                       "says": {
-                        "listen": "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so."
+                        "listen": "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft and ship radio where I am and keep its transcript on this Mac for 3 days, and I take responsibility for it."
                       },
                       "taking_back": {
                         "listen": null,
@@ -10792,7 +10812,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (0: nothing; null: as long as the store keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -10821,7 +10841,7 @@
                         "send_out": null
                       },
                       "says": {
-                        "listen": "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so."
+                        "listen": "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft and ship radio where I am and keep its transcript on this Mac for 3 days, and I take responsibility for it."
                       },
                       "taking_back": {
                         "listen": null,
@@ -10937,7 +10957,7 @@
                     "kind_rules": {
                       "type": "object",
                       "properties": {},
-                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (0: nothing; null: as long as the store keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
+                      "description": "what may be done with each kind of radio now. offers: add, hear, scan, watch, ear (the nearest station, a moment's listening) and caught (Read's Caught on the air), each {now, after, fact, setting}: now, whether it may be done now; after, the confirmation that gives it (listen, keep_more) or null; fact, why it can't be whatever is confirmed, or null; setting, the sentence when one of the person's settings closes it now (what is kept), or null. kept: line (what is kept, in a few words), found_line (how long the frequency and time of its finds are kept, a sentence; null for digital radio), days (a number of days, \"never\": nothing kept, or \"keep\": as long as the general retention keeps text), sound, leaves (may leave this Mac now). fact: the kind's fact line, or null. marks_quiet: its marks show only as seen on the dial until listening to it is confirmed"
                     },
                     "taking_back": {
                       "type": [
@@ -10966,7 +10986,7 @@
                         "send_out": null
                       },
                       "says": {
-                        "listen": "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so."
+                        "listen": "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft and ship radio where I am and keep its transcript on this Mac for 3 days, and I take responsibility for it."
                       },
                       "taking_back": {
                         "listen": null,
@@ -14401,7 +14421,7 @@
                       "number",
                       "string"
                     ],
-                    "description": "days (0: never kept), or \"keep\": as long as the store keeps text; for digital radio, which gives no words, the frequency and time of each find"
+                    "description": "a number of days more than 0, \"keep\": as long as the general retention keeps text, or \"never\": none kept, shown live only (0 is refused: say \"never\"); for digital radio, which gives no words, the frequency and time of each find"
                   },
                   "audio": {
                     "type": "boolean",
@@ -15984,7 +16004,7 @@
     "/api/v1/retention": {
       "post": {
         "operationId": "set_retention",
-        "summary": "How long what is heard is kept: text and audio, in days (null: for good)",
+        "summary": "How long what is heard is kept: text and audio, in days (\"keep\": text with no age limit; \"never\": no speech audio)",
         "tags": [
           "settings"
         ],
@@ -15996,13 +16016,13 @@
         ],
         "responses": {
           "200": {
-            "description": "How long what is heard is kept: text and audio, in days (null: for good)",
+            "description": "How long what is heard is kept: text and audio, in days (\"keep\": text with no age limit; \"never\": no speech audio)",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {},
-                  "description": "how long things are kept, and audio_off: why recording can't be switched on here and how to have it (null: it can), as the page shows it; its fields can change with the page"
+                  "description": "how long things are kept: text_days (days, or \"keep\"), audio_days (days, or \"never\"; null: this run records no speech audio, as audio_off says), audio_max_gb, recording, and audio_off: why recording can't be switched on here and how to have it (null: it can), as the page shows it; its fields can change with the page"
                 },
                 "example": {
                   "text_days": 30,
@@ -16037,16 +16057,20 @@
                   "text_days": {
                     "type": [
                       "number",
+                      "string",
                       "null"
                     ],
+                    "description": "days text is kept (more than 0), or \"keep\": no age limit; 0 is refused: say \"keep\"; null or left out: as it is",
                     "minimum": 0,
                     "maximum": 36500
                   },
                   "audio_days": {
                     "type": [
                       "number",
+                      "string",
                       "null"
                     ],
+                    "description": "days speech audio is kept (more than 0), or \"never\": speech audio is not recorded; 0 is refused: say \"never\"; null or left out: as it is",
                     "minimum": 0,
                     "maximum": 3650
                   },
@@ -16055,7 +16079,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "the most audio kept, in GB",
+                    "description": "the most audio kept, in GB (more than 0; 0 is refused: say \"never\" for audio_days)",
                     "minimum": 0
                   }
                 },
@@ -17159,6 +17183,7 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
         "parameters": [
           {
             "name": "q",
@@ -17183,6 +17208,9 @@
               ]
             }
           }
+        ],
+        "x-refusals": [
+          "terms"
         ]
       },
       "post": {
@@ -17224,6 +17252,10 @@
             }
           }
         },
+        "description": "Refusal codes: `terms`.",
+        "x-refusals": [
+          "terms"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -18576,7 +18608,7 @@
                     },
                     "changed": {
                       "type": "boolean",
-                      "description": "an older text was accepted, not this one; what was running carries on"
+                      "description": "an older text was accepted, not this one; stations that are already running keep running"
                     },
                     "accepted_at": {
                       "type": [
@@ -18742,7 +18774,7 @@
                     },
                     "changed": {
                       "type": "boolean",
-                      "description": "an older text was accepted, not this one; what was running carries on"
+                      "description": "an older text was accepted, not this one; stations that are already running keep running"
                     },
                     "accepted_at": {
                       "type": [

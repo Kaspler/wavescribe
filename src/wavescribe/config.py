@@ -257,7 +257,11 @@ def parse_stations(raw: Mapping[str, Any], path: Path) -> StationsConfig:
     from wavescribe.radio.bandplan import check_policies
 
     try:
-        policies = check_policies(radio.get("policy", {}), f"{path} [radio.policy]")
+        # A person's file, never rewritten: 0, as "never" was written before, means that
+        # (doctor says how it is written now)
+        policies = check_policies(
+            radio.get("policy", {}), f"{path} [radio.policy]", zero_is_never=True
+        )
     except ValueError as e:
         raise ConfigError(str(e)) from e
     confirmed_ = _confirmed_table(radio.get("confirmed", {}), f"{path} [radio.confirmed]")

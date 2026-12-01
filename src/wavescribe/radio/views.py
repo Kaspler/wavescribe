@@ -178,8 +178,11 @@ class Views:
         return dev is None or not dev.in_use
 
     def _open(self, d: SdrDevice, now: float) -> View | None:
+        from wavescribe import terms
         from wavescribe.sources import sdr
 
+        if terms.terms_needed("receiver", carrying_on=True) is not None:
+            return None  # a polled picture: no receiver opens before the terms are accepted
         if sdr.find_device(d.serial) is not None:
             sdr.forget_device(d.serial)  # idle, perhaps somewhere else: afresh where it is saved
         try:
