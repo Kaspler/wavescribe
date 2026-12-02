@@ -34,6 +34,7 @@ checks.
 | ctranslate2 | 4.8.5 | MIT | running | yes |
 | dacite | 1.9.2 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | decorator | 5.3.1 | BSD-2-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
+| execnet | 2.1.2 | MIT | development | no |
 | filelock | 4.2.10 | MIT | running | yes |
 | flatbuffers | 25.12.19 | Apache 2.0 | running | no |
 | fsspec | 2026.9.0 | BSD-3-Clause | running | no |
@@ -76,6 +77,8 @@ checks.
 | pydantic-core | 2.50.4 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
 | pygments | 2.21.0 | BSD-2-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
 | pytest | 9.2.0 | MIT | development | no |
+| pytest-timeout | 2.4.0 | MIT | development | no |
+| pytest-xdist | 3.8.0 | MIT | development | no |
 | pyyaml | 6.0.3 | MIT | running | yes |
 | regex | 2026.11.9 | Apache-2.0 AND CNRI-Python | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | requests | 2.34.2 | Apache-2.0 | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |

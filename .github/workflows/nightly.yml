@@ -1,0 +1,31 @@
+name: Nightly
+
+# The tests marked `slow` pass only in real time: they sleep, or race a thread. Every pull
+# request leaves them out; this runs them, and only them, once a day.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch: # run by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  slow-tests:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: brew install ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      - run: uv sync --locked
+      # A slow test may take longer than the everyday limit per test. pytest exits with 5 when
+      # no test is marked slow, which isn't a failure here.
+      - run: uv run pytest -m "slow and not models" -rs --durations=50 --timeout=600 || [ $? -eq 5 ]

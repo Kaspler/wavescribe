@@ -193,6 +193,8 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 | snowballstemmer | Stemmers | BSD-3-Clause | Imported: per-language stemming for keyword rules |
 | hatchling | Python build backend | MIT | Builds the package; not used at runtime |
 | pytest, ruff, coverage | Test runner; linter and formatter; which code the tests run | MIT / MIT / Apache-2.0 | Development only |
+| pytest-timeout | pytest plugin: a time limit per test | MIT | Development only: a test that hangs fails with every thread's stack |
+| pytest-xdist (+ execnet) | pytest plugin: runs the tests in several processes | MIT | Development only: CI runs the tests in parallel |
 
 ### Transitive Python dependencies
 

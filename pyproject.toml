@@ -46,7 +46,7 @@ Repository = "https://github.com/Kaspler/wavescribe"
 Issues = "https://github.com/Kaspler/wavescribe/issues"
 
 [dependency-groups]
-dev = ["coverage>=7.6", "pytest>=8", "ruff>=0.15"]
+dev = ["coverage>=7.6", "pytest>=8", "pytest-timeout>=2.4", "pytest-xdist>=3.8", "ruff>=0.15"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -103,6 +103,13 @@ skip_empty = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A misspelt marker is an error, not a mark that silently selects nothing.
+addopts = ["--strict-markers"]
+# A test that hangs fails here with every thread's stack (pytest-timeout), instead of holding
+# the run until CI's job limit.
+timeout = 180
 markers = [
     "models: needs downloaded models (run `wavescribe models fetch` first); skipped otherwise",
+    # The everyday run leaves these out: `-m "not models and not slow"`.
+    "slow: passes only in real time (it sleeps, or races a thread); run nightly with `-m slow`",
 ]

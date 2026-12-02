@@ -216,9 +216,10 @@ def test_a_switched_off_watch_constrains_nothing(tmp_path: Path) -> None:
         assert r.app.unavailable["ham2m"] == "switched off on the page"
         # Back to 2 m from the receivers page: only the station just added is asked about.
         status, ask = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 145.0})
-        assert status == 400 and ask["unfit"] == [
-            {"id": st["id"], "name": "99.5 MHz", "running": st["id"] in r.app.running()}
-        ]
+        # Whether the station just added runs yet depends on when its start lands, so only who
+        # is asked about is compared here; the next test holds what "running" says.
+        assert status == 400
+        assert [(u["id"], u["name"]) for u in ask["unfit"]] == [(st["id"], "99.5 MHz")]
     finally:
         r.close()
 

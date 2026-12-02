@@ -19,6 +19,10 @@ jobs:
     # Wavescribe targets macOS on Apple Silicon, and its MLX dependencies exist only there.
     runs-on: macos-latest
     timeout-minutes: 45
+    env:
+      # Processes the tests run in: `auto` is one per CPU, and `0` runs them all in this one.
+      # Each test file stays in one process (--dist loadfile).
+      TEST_WORKERS: auto
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,9 +50,12 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       # Tests marked `models` need about 8 GB of downloaded models and run on a developer's Mac
-      # only. Tests that need a real Mac (efficiency cores, a GPU) skip themselves on this
-      # virtual one; -rs lists every skipped test with its reason.
-      - run: uv run pytest -m "not models" -rs
+      # only; those marked `slow` run nightly (nightly.yml). Tests that need a real Mac
+      # (efficiency cores, a GPU) skip themselves on this virtual one; -rs lists every skipped
+      # test with its reason, and --durations the 50 slowest tests, to see where the time goes.
+      - run: >-
+          uv run pytest -m "not models and not slow" -rs --durations=50
+          -n "$TEST_WORKERS" --dist loadfile
 
   page:
     # The built page is committed with its sources, so running Wavescribe never needs Node.
