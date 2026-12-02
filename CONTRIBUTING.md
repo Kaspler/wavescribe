@@ -218,8 +218,12 @@ wording looked at.
   only in real time is marked `slow`, which the everyday run leaves out and the nightly run
   takes. A marker pyproject.toml doesn't register is refused, and a test still running after
   three minutes stops with every thread's stack.
-- `-n auto --dist loadfile` runs the tests in parallel, one process per CPU with each test file
-  kept in one, as CI does.
+- **The fast suite** is what CI runs on every push:
+  `uv run pytest -m "not models and not slow" -n auto --dist loadfile`. It leaves out the tests
+  marked `models`, which need the downloaded models and run on a developer's Mac, and those
+  marked `slow`, which run each night (`.github/workflows/nightly.yml`). `-n auto --dist
+  loadfile` runs it in parallel, one process per CPU with each test file kept in one. The
+  page's tests are `npm --prefix frontend test`.
 
 ### Comments
 
@@ -287,6 +291,29 @@ Commented-out code is deleted.
   docs/COMMANDS.md, `DESCRIBED` in `frontend/src/lib/router.ts`).
 
 ### Where things live
+
+- `src/wavescribe/`: the program ([Code map](#code-map)), with `models.toml`, the model
+  registry.
+- `tests/`: the tests, one file per area; `tests/support/` holds the harness, the v1 client and
+  the fakes, and the stand-in programs (`fake_rtl_sdr.py`, `fake_rtl_power.py`, with
+  `fake_world.py`) and the page and story fixtures sit beside the tests.
+- `frontend/`: the page's sources. The build goes to `src/wavescribe/web/dist/`, which is
+  committed.
+- `macos/`: the Mac app's shell and its build scripts ([macos/README.md](macos/README.md)).
+- `scripts/`: the commit checks, the layer check and the measuring tools.
+- `config/`: the tracked examples (`*.example.toml`, `keywords/*.example.toml`). A real config
+  file there is ignored by git.
+- `docs/`: the guides for people starting out (GETTING_STARTED, FEATURES, HARDWARE, RADIO,
+  TERMS) and for developers (FEED, COMMANDS, MODELS, LICENSING, AGENT_TOOLS, API), then
+  ARCHITECTURE, MEASUREMENTS and PYTHON_PACKAGES. `docs/openapi.json` is made from the API's
+  route table (`uv run python -m wavescribe.web.v1 > docs/openapi.json`), and a test fails when
+  it is out of date.
+- **In the package:** the wheel carries the examples in `wavescribe/examples/` and the guides
+  `guides.py` lists, with the images they show, in `wavescribe/docs/`. `hatch_build.py` works them
+  out as the wheel is built and takes only `*.example.toml` files git tracks, so a real config file
+  never goes into a wheel. An installed package reads
+  its examples and guides from there, a Wavescribe folder from `config/` and `docs/`
+  (`home.packaged`, `guides.locate`). Nothing else in `docs/` is packaged or served.
 
 | Helper | The one place |
 | --- | --- |

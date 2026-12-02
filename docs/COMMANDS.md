@@ -507,7 +507,7 @@ around** does: with every free receiver set to look around, or only those named
 
 `radio watch RECEIVER WINDOW` watches every channel of a band at once and writes down whatever
 is said on any of them (experimental). `WINDOW` is a band's id or `START:STOP` in MHz, about
-2.2 MHz at most. It takes `--gain`, `--ppm`, `--config`, `--region` and
+2.25 MHz at most. It takes `--gain`, `--ppm`, `--config`, `--region` and
 [the options for what runs](#options-for-what-runs).
 
 | Option | What it does |
@@ -870,7 +870,7 @@ It finds the `serve` as [`pause`](#wavescribe-pause) does.
 |---|---|
 | `--hours H` | the lines heard in the last H hours (default: 24) |
 | `--limit N` | at most N lines, the newest first (default and most: 500) |
-| `--json` | the request as it ended, as one line of JSON, as `GET /api/v1/translate-later` gives it ([ARCHITECTURE.md](ARCHITECTURE.md)) |
+| `--json` | the request as it ended, as one line of JSON, as `GET /api/v1/translate-later` gives it ([API.md](API.md#routes)) |
 ## `wavescribe setup`
 
 The first run from the Terminal, as the page runs it, so a Mac without a screen is set up the
@@ -1235,7 +1235,7 @@ this machine.
 |---|---|
 | 0 | done; also `serve` that stopped because its `--parent-pid` process ended |
 | 1 | it couldn't be done, with the reason after `wavescribe:`; also `search` and `alerts check` with no match, `recent` with nothing to print, `doctor` with something broken, and `pause`, `resume` and `stations` with no `serve` running in this home |
-| 2 | a command or an option it doesn't take, or a value it refuses; also a `--home` that can't be made or isn't a folder; `serve`: a stations, alerts or settings file that doesn't load, or a station named that isn't one; `listen`: no station at all |
+| 2 | a command or an option it doesn't take, or a value it refuses; also a `--home` that can't be made or isn't a folder; `serve`: a `--config` that names no file, an alerts file whose rules are wrong, or a station named that isn't one (a file that can't be read at all doesn't stop it: what it holds is left out, and said); `listen`: no station at all |
 | 3 | `serve`, `listen`, `radio tune` and `radio watch`: another of them is running with this home (the message names its pid, and its page's address when it has one); `service status`: the service isn't running |
 | 4 | `serve`: another program listens on its `--port` (the message names it when it can) |
 | 3, 4, 5 | `api`: see [`wavescribe api`](#wavescribe-api) |

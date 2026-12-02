@@ -35,6 +35,31 @@ system's file cache (a first load from disk is slower). A Mac with 16 GB keeps 1
 (`WAVESCRIBE_MEMORY_GB=16`): the three together are under it while they work and at it at their
 peak (10.1 GB, the whole process); Whisper and Qwen3.5 without Parakeet stay under it.
 
+**2026-11-29, a look over the FM band, on the air.** An RTL-SDR Blog V4L with an indoor whip.
+The sweeps took 3.1–3.8 s for 10 hops, as the look's estimate counts them. Naming each cluster
+of FM stations took 12.5 s, which is the cap, because nearly every cluster held a station that
+sent no RDS or was too weak to read. So the estimate counts 12.5 s a cluster; at 8.5 s a
+cluster, that look ran a minute past "a few seconds left".
+
+**2026-11-28, what the ear reads: level and hiss.** Two checks on the air with an RTL-SDR Blog
+V4L, an indoor whip and 20 dB gain. The ear's level is the highest bin near the frequency over
+the window's floor, from the mean of the last second of the waterfall:
+
+| | First check | Second check |
+|---|---|---|
+| Strong station | 23.8 dB | 19.8 dB (18.7–21.5) |
+| Weak station | 15.0 dB | 15.2 dB (90 % of reads under 16.7) |
+| Empty frequency | −0.5 dB | −0.2 dB |
+
+Hence `noise` under 6 dB and `clear` from 18. On the second check the hiss measure, over 2 s
+windows (`hiss_db`: the quietest tenth of the 6–7.5 kHz band in 64 ms pieces, over the median
+power), read:
+- −36.8 to −23.0 dB for the strong station;
+- −22.4 to −15.3 for the weak one;
+- about −12 for the empty frequency.
+
+So in wide FM, `weak` also needs hissy audio: on from −21 dB, off under −24.
+
 **2026-11-28, broadcast FM heard through hiss (the `weak` flag).** A synthetic English news
 script (TTS, about 30 s, then 3 s of silence, looped for 3 minutes) sent as broadcast FM at a
 given carrier-to-noise ratio (CNR) over the noise of an RTL-SDR, demodulated by

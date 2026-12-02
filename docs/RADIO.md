@@ -12,10 +12,10 @@ own machine, from your own receptions: no station list is downloaded.
 > decoder. See [The law where you are](#the-law-where-you-are).
 
 What the Radio page does can also be done from a terminal or a program. The `wavescribe radio`
-commands scan, tune, show the plan and add its finds, confirm, set a receiver's role and set one aside
-([COMMANDS.md](COMMANDS.md#wavescribe-radio)). Looking around, the antennas and a receiver's
-check go through `wavescribe api` with a token, by the operation's name, as everything else the
-page does: `wavescribe api start-look`, `wavescribe api get-look`, `wavescribe api list-antennas`,
+commands scan, tune, look around (`radio look`), hear, move, show the plan and add its finds,
+confirm, set a receiver's role and set one aside ([COMMANDS.md](COMMANDS.md#wavescribe-radio)).
+The antennas and a receiver's check go through `wavescribe api` with a token, by the operation's
+name, as everything else the page does: `wavescribe api list-antennas`,
 `wavescribe api check-receiver a` ([API.md](API.md), [COMMANDS.md](COMMANDS.md#wavescribe-api)).
 The routes this guide names are the API's (`/api/v1`); API.md says which token each needs.
 
@@ -134,15 +134,16 @@ aside](#setting-a-receiver-aside)).
 
 ### Choosing an antenna
 
-**Choose its antenna**, under a receiver, opens *Which antenna do you have?*: each kind drawn to
-scale beside a person or a hand, with a strip under it of what is likely with it. Pointing at
-one lights the scale with it, before anything is saved, with a thin line for what the receiver
-has now. Choose the one that looks like yours (for some, *Which one is it?* asks which of a few
-alike), then say what you know of it: how long it is or how far it is pulled out, where it
-stands (indoors, at a window, outdoors or on a roof), whether a filter is built in, the range
-printed on it, metal-coated windows or chargers near it, and a name if you like. A length or a
-range can be left empty, and the filter answered *Not sure*. **Use this one** saves it; **Close and keep the antenna as it was** leaves
-it. An antenna you added before is under **Yours**, ready to put on another receiver.
+**Choose its antenna**, under a receiver, opens *Which one looks like yours?* (from Your
+antennas, *Which antenna do you have?*): each kind drawn to scale beside a person or a hand, with a
+strip under it of what is likely with it. Pointing at one lights the scale with it, before anything
+is saved, with a thin line for what the receiver has now. Choose the one that looks like yours (for
+some, *Which one is it?* asks which of a few alike), then say what you know of it: how long it is or
+how far it is pulled out, where it stands (indoors, at a window, outdoors or on a roof), whether a
+filter is built in, the range printed on it, metal-coated windows or chargers near it, and a name if
+you like. A length or a range can be left empty, and the filter answered *Not sure*. **Use this
+one** saves it; **Close and keep the antenna as it was** leaves it. An antenna you added before is
+under **Yours**, ready to put on another receiver.
 
 ## Tuners and antennas
 
@@ -295,8 +296,7 @@ it, answering which receivers it fed (`unlinked`). `POST /api/v1/receivers/<id>`
 Everything the page draws of antennas is worked out on the server, in two parts: the catalogue,
 which changes only with the region and Wavescribe's version, and what depends on your antennas.
 
-`GET /api/v1/radio/antenna_kinds` (and `GET /api/v1/radio/antenna_kinds`, read scope) gives
-the catalogue for the region in effect:
+`GET /api/v1/radio/antenna_kinds` (read scope) gives the catalogue for the region in effect:
 
 - `version`, which changes only with what is in it, and `region`;
 - `antenna_kinds`: each kind with `key`, `name`, `group` (its group's name, such as *White
@@ -335,12 +335,11 @@ own lines: `tuned` (the bands it suits) and `place` (what its place costs). `sui
 `weak_mhz` are where it is tuned and near, as ranges; `reach_mhz` is the stretches of what the
 receiver's tuner tunes that the antenna suits (`fit: "suits"`) or hears weakly (`"weak"`).
 
-`GET /api/v1/radio/antenna_reach?kind=rod&size_cm=52&place=indoors` (and `GET
-/api/v1/radio/antenna_reach`, read scope) gives the same for an antenna not saved yet, as the
-picker previews it: `{antenna, reach, tuned_mhz, texts}`, `antenna` with `size_known`. It takes
-`kind` and, where they apply, `size_cm`, `place`, `filtered` (`true` or `false`), `range_mhz`
-(`470-790`), `coated_glass` and `receiver` (that receiver's tuner; the usual one otherwise),
-and refuses what saving would, with the same codes.
+`GET /api/v1/radio/antenna_reach?kind=rod&size_cm=52&place=indoors` (read scope) gives the
+same for an antenna not saved yet, as the picker previews it: `{antenna, reach, tuned_mhz, texts}`,
+`antenna` with `size_known`. It takes `kind` and, where they apply, `size_cm`, `place`, `filtered`
+(`true` or `false`), `range_mhz` (`470-790`), `coated_glass` and `receiver` (that receiver's tuner;
+the usual one otherwise), and refuses what saving would, with the same codes.
 
 ### Checking a receiver's setup
 
@@ -401,7 +400,7 @@ firsts reached and nothing more: no points, nothing ranked. One
 reached while the Radio page is open shows there for a few seconds as a quiet note at the right of
 the row above the map ("Achievement: First words written"), longer while you point at it, with no
 sound; pressing it opens Earlier at the achievements. The receivers' row on Radio says how many
-are reached, of how many ("5 of 11"), before My setup; pressing it opens the same list. A program
+are reached, of how many ("2 of 6"), before My setup; pressing it opens the same list. A program
 reads them at `GET /api/manage/radio/achievements`.
 
 ## Finding stations
@@ -505,9 +504,9 @@ both of two sweeps are kept for that receiver's serial (`data/radio/spurs.json`)
 scans mark them and leave them out. Entries in `spurs.json` without a `bin_hz` were learnt in
 steps of about 87 kHz, which hide narrow lines, and `radio spurs a` says so: learn them again. A signal that disappears when only the antenna is
 disconnected comes in through the antenna: it is either real or interference near it. Narrow
-lines that sit on multiples of 2.4 MHz are another receiver's clock; the scan marks them and
-keeps them under Show more, and `radio scan` lists them marked but counts them, and spurs,
-apart from the signals it found.
+lines that sit on multiples of 2.4 MHz are another receiver's clock; the scan marks them, the
+page leaves them out as it does spurs, and `radio scan` lists them marked but counts them, and
+spurs, apart from the signals it found.
 
 **One program per dongle.** A dongle opens in one process at a time. A scan with a receiver
 that is running stations (or the spectrum monitor) pauses them for the scan and starts them again
@@ -559,8 +558,9 @@ an error too: it never reports a band it didn't hear.
   from; a dot on the scale (10 px, hit from 24 px around it) hears its find. Either shows on the
   right too. A click while something plays replaces it. Where no receiver's window holds it, one
   that can tune there goes by itself, one that stops nothing first; one that would stop your
-  stations, watches or alerts is asked for once ("Receiver A leaves FM while you listen here…",
-  **Listen here** or **Not now**, and **Don't ask again: always do this**, never ticked for you;
+  stations, watches or alerts is asked for once ("Receiver A can hear … MHz, but going there
+  stops …", **Listen here** or **Not now**, and **Don't ask again: always do this**, never
+  ticked for you;
   **Borrow a receiver to listen or look** in Settings → Radio, under the band plan, *Ask each
   time* or *Always*, is the same answer, `radio.ear.take`), and goes back when you stop. Selected
   then says "You hear it on A · not kept" in one line (**Add as a station…** says the rest on its
@@ -596,9 +596,9 @@ an error too: it never reports a band it didn't hear.
   around runs, its line counts the same: "found 3 · still there 5 · not seen 1". A soft note goes
   with each line, only while the Radio screen is in front (never in a hidden window); the speaker
   button by the scale turns it off or on again, for this browser. With reduced motion nothing
-  slides or pops; the line and the note stay. Under the lane, a quiet **Ignoring …**
-  line counts what is seen and not marked: steady carriers (constant tones that carry nothing)
-  and stray wide signals where a band has only narrow channels; hover it for what each is.
+  slides or pops; the line and the note stay. A receiver's Details in My setup has a quiet
+  **Ignoring …** line that counts the steady carriers it sees and doesn't mark (constant tones
+  that carry nothing); hover it for what they are.
   [What the receivers saw](#catching-radio-that-only-talks-now-and-then) has the rules.
 - **What a receiver can do**: the small arrow after its chip in the receivers bar opens a short
   menu, as does a right-click (a two-finger click, Ctrl-click) on the chip or on the receiver's
@@ -654,20 +654,19 @@ an error too: it never reports a band it didn't hear.
 
   Moving a receiver this way is a **look**: it is lent there for as long as you look, by the same
   rules as a receiver lent to what you hear. One that would stop your stations, watches or alerts
-  asks once, in the same panel ("Receiver A leaves where it is while you look here…", **Look here**
-  or **Not now**, and **Don't ask again**, which is Settings' same answer); one a look around holds
-  asks there too: **Look when it's done** or **Stop the look around and look here**. A kind of
-  radio's own question is asked only for hearing. While it looks, its lane says "Looking here for
-  now · 3 stations paused", with **Keep it here** (a move of its own from then on, saying what that
-  changed) and **Send it back**; it also goes back when you start listening on another receiver, and
-  by itself a minute after its lane is no longer on screen. While it looks, your stations its
-  window holds there are written; only the others pause. Listening inside its window keeps it
-  lent; listening elsewhere on it lends it to what you hear instead. A receiver lent to what you hear
-  says so on its handle's hover: **Keep receiver A here**, in Now playing, moves it.
+  asks once, in the same panel ("Looking at … MHz with receiver A stops … while you look",
+  **Look here** or **Not now**, and **Don't ask again**, which is Settings' same answer); one a look
+  around holds asks there too: **Look when it's done** or **Stop the look around and look here**. A
+  kind of radio's own question is asked only for hearing. While it looks, its lane says "Looking
+  here for now · 3 stations paused", with **Keep it here** (a move of its own from then on, saying
+  what that changed) and **Send it back**; it also goes back when you start listening on another
+  receiver, and by itself a minute after its lane is no longer on screen. While it looks, your
+  stations its window holds there are written; only the others pause. Listening inside its window
+  keeps it lent; listening elsewhere on it lends it to what you hear instead. A receiver lent to
+  what you hear says so on its handle's hover: **Keep receiver A here**, in Now playing, moves it.
 
-  A Wavescribe that doesn't lend receivers for looking moves it for good, as before. If that would
-  leave out stations it writes, the page asks first: **Move anyway** or **Leave it**. Then one
-  line says what changed: where it went, which of your
+  When **Keep it here** would leave out stations it writes, the page asks first: **Move anyway**
+  or **Leave it**. Then one line says what changed: where it went, which of your
   stations each receiver writes now, which stopped (they stay your stations, and start again when a receiver
   hears them) and anything that didn't start, and why, with **Undo**; when another receiver could
   write what stopped, **Move B there** sends it.
@@ -696,12 +695,12 @@ an error too: it never reports a band it didn't hear.
   heard is kept or written. Where it hears only noise (no station on the frequency), the hiss
   plays 12 dB lower, never muted, and back at full level as soon as a station is heard.
   While it plays, **Details** under Hear it shows how strongly it comes in and sets the **Kind of
-  signal**, the **Squelch** (**Automatic** opens it for a signal and keeps it quiet between them)
-  and the **Step**; ← and → step the frequency selected (Shift for ten steps), and what plays
-  goes with it. ⌥← and ⌥→ jump to the next signal below or above that a receiver's window holds,
-  of any kind, passing over steady carriers. For narrow FM and AM, **Advanced** sets the
-  **Channel width** by hand (the band's usual width comes first); another frequency or kind of
-  signal goes back to the usual width.
+  signal** and the **Squelch** (**Automatic** opens it for a signal and keeps it quiet between
+  them); ← and → step the frequency selected by the **Step** chosen in the listening bar (Shift
+  for ten steps), and what plays goes with it. ⌥← and ⌥→ jump to the next signal below or above that
+  a receiver's window holds, of any kind, passing over steady carriers. For narrow FM and AM,
+  **Advanced** sets the **Channel width** by hand (the band's usual width comes first); another
+  frequency or kind of signal goes back to the usual width.
 - **Selected** also takes a name, tags and a note for a frequency (**Add a name, tags or a
   note**), the same ones **Caught** shows (the tab beside Selected, `#/radio/caught`: what the
   receivers wrote down without it being added as a station); the list on a phone offers them too,
@@ -939,17 +938,17 @@ at once to 12.5 when a station sends none or is too weak to read, as one nearly 
 air). The stations counted are those the heard list has. How
 many FM stations there are to name isn't known before a first look or scan has found them, so until
 then naming is counted as if every 2 MHz of the FM band held stations, the most it can take, and
-the page says "up to about". In Europe the first look around (FM, 2 m and 70 cm) takes about 17
-seconds of sweeping with one receiver and 8 with two, plus the names: at most about 85 seconds.
+the page says "up to about". In Europe the first look around (FM, 2 m and 70 cm) takes about 16
+seconds of sweeping with one receiver and 8 with two, plus the names: at most about 2½ minutes.
 
 From a program: `POST /api/v1/radio/look_around` with `groups` (ids from `groups` in
 `GET /api/v1/radio`) keeps the choice in `config/ui.toml` (`[radio.look_around] groups`)
 and answers with the radio view. It asks no confirmation, whatever the groups hold. A choice is
 refused, never narrowed:
 
-- `not_offered` (400, with `groups`): your region has no band of that group a receiver tunes.
-  `unknown_group` (400, with `groups`): no such group. `no_groups` (400): none chosen.
-  `bad_groups` (400): `groups` isn't a list of ids.
+- `not_offered` (409, with `groups`): your region has no band of that group a receiver tunes.
+  `unknown_group` (409, with `groups`): no such group. `no_groups` (409): none chosen. A
+  `groups` that isn't a list of ids is a 400 `bad_request`.
 
 `GET /api/v1/radio` gives `look_around`: `groups` (the choice; null until one is made),
 `default` (the groups a first look around covers), `looked` and `not_looked` (group ids; `groups`
@@ -1151,17 +1150,19 @@ also says). The answer:
   until this kind of Mac is measured);
 - `words`: what the page says first.
 
-`POST /api/v1/radio/plan` with `finds` (ids), `languages` (id → BCP-47), `acknowledge` (the
-kinds that ask first you confirm: `utility`, `private`) and `plan` (the id GET gave) adds them.
+`POST /api/v1/radio/plan` with `finds` (ids), `languages` (id → BCP-47) and `plan` (the id GET
+gave) adds them.
 A find `languages` doesn't name is given the language you said is on the air at the first run;
 several are told apart among them, and with none named ("I don't know yet") it is told apart by
 itself. It plans again from what is here now and answers `started` and `waiting` (each `find`,
 `station`, `name`, `receiver`, `state`, `reason`, `station_reason` and `words`), `moved` (`receiver`,
 `from_mhz`, `to_mhz`, `words`), `refused` (each `find`, `name`, `code`, `error`: `acknowledge`,
-`kept`, a reason of `not`, or Add as a station's own) and `words`. Refused as a whole: `paused`, `looking`
-(a look around runs), `no_finds`, `bad_finds`, `unknown_find` (not heard here, with `finds`),
-`bad_acknowledge`, `bad_languages`, and `changed` (409, with `plan`: the plan as it stands now,
-when the receivers changed since the plan you send was made). A started station's `state` is
+with `says` and `confirm`, the call that confirms the kind, `POST
+/api/v1/radio/confirmations/{kind}/listen`, an admin token's own; `kept`, a reason of `not`, or
+Add as a station's own) and `words`. Refused as a whole (409): `paused`, `looking` (a look around
+runs), `no_finds`, `bad_finds`, `unknown_find` (not heard here, with `finds`), `bad_languages`,
+and `changed` (with `plan`: the plan as it stands now, when the receivers changed since the plan
+you send was made). A started station's `state` is
 `running`, or `starting`: made and given a receiver, and not running yet, which takes a moment and
 is never a sign it is stuck. A waiting one's `reason` is the receivers' code, or `not_started` with
 what starting it said. `station_reason` is the station's own line, as the stations list says it
@@ -1180,24 +1181,26 @@ while it starts, or on what already plays, asks once: what plays goes on as it i
 borrowed receiver doesn't start again.
 
 - A receiver that writes nothing just goes.
-- One that would stop something (stations written or listened to, a watch, the alerts on them)
-  asks first, naming what would stop: **Take it** goes ahead, and what it stopped starts again
-  when you stop listening, however that happens (you stop, you listen elsewhere, the page closes,
-  the receiver is unplugged, listening is paused: then on resume). You can choose to be asked
-  never again (*always take it*), and change that back: the setting is `radio.ear.take`.
+- One that would stop something (stations written or listened to, a watch, the alerts on them) asks
+  first, naming what would stop: **Listen here** (**Look here** for a look) goes ahead, and what it
+  stopped starts again when you stop listening, however that happens (you stop, you listen
+  elsewhere, the page closes, the receiver is unplugged, listening is paused: then on resume). You
+  can choose to be asked never again (**Don't ask again: always do this**), and change that back:
+  the setting is `radio.ear.take`.
 - A receiver that is looking around or scanning is never taken unasked: Hear it says how long
-  the look has left, and **Stop the look** ends it first.
-- **Keep it here** makes the receiver stay where it went, as a move of yours: what that place
-  hears starts again, and what it doesn't is said once and waits for a receiver that hears it.
-  **Send it back** is Stop.
-- While it is lent, moving that receiver waits for Hear it to end, or for Keep it here, and so
-  does changing its centre under its Details (code `held`). Meanwhile it writes your stations
+  the look has left; **Listen when it's done** waits for it, and **Stop looking and listen now**
+  (**Stop the scan and listen now**) ends it first.
+- **Keep receiver A here**, in Now playing (**Keep it here** on a look's lane), makes the receiver
+  stay where it went, as a move of yours: what that place hears starts again, and what it doesn't is
+  said once and waits for a receiver that hears it. **Send it back** is Stop.
+- While it is lent, moving that receiver waits for Hear it to end, or for Keep receiver A here, and
+  so does changing its centre under its Details (code `held`). Meanwhile it writes your stations
   that its window holds where it is now; only the others pause, and they start again when it goes
-  back. Adding or starting a station it hears there keeps it there, as Keep it here does;
+  back. Adding or starting a station it hears there keeps it there, as Keep receiver A here does;
   starting one only its saved place hears sends it back first.
 - **Looking elsewhere** with a receiver, to see any place its tuner reaches (with one receiver
   and one antenna, say), lends it there the same way: its saved place untouched, the same one
-  question if that would stop anything (answered once for both by *always take it*), and **Send
+  question if that would stop anything (answered once for both by **Don't ask again**), and **Send
   it back** or **Keep it here**. It also goes back by itself when you start listening on another
   receiver, a minute after nobody looks at its waterfall, when it is unplugged, or when a scan
   or the hand tuner takes it; on a pause, what it paused waits for resume. Hear it inside what it
@@ -1292,9 +1295,10 @@ there.
 
 **On a receiver lent elsewhere.** With one receiver, it is often lent to Hear it or to a look
 somewhere else when you add what you hear there. Where it is now is what counts: adding a
-station its window hears there keeps it there, as **Keep it here** would (a move of yours, its
-new saved place), so the station is written at once. The stations it no longer hears stop, said
-in the usual line with **Undo**; with *always take it* nothing is asked first. Adding on a
+station its window hears there keeps it there, as **Keep receiver A here** would (a move of
+yours, its new saved place), so the station is written at once. The stations it no longer hears
+stop, said in the usual line with **Undo**; with **Don't ask again** ticked nothing is asked
+first. Adding on a
 receiver lent where its window doesn't hear the station sends it back first, then goes on as
 above. The answer says which receiver writes the station now (`receiver`), or none while it
 waits.
@@ -1442,17 +1446,17 @@ was sent to cover go home to it, pinned or not, and the
 receiver sent goes back where it was, as it does whenever it writes nothing there (they also
 stopped, say). It stays where it is if you moved it, pinned one of those stations to another
 receiver, or added a station of your own there meanwhile; a scan, the hand tuner or its own
-trouble only delays it. When you move a receiver while it covers (dragging it, Undo, or its
-centre under its Details in Radio → My setup) and the receiver it covers for is still out, your
-move stands: it isn't sent back to those stations while it stays where you put it. Another free
-receiver may cover them; if none is free, they wait for their own receiver and say why
-(`waiting_why`: "Waits for A: you moved B, which was covering it, elsewhere."), and the move's
-answer lists them (`waiting`). Your next move of that receiver (Undo included), tuning it by hand,
-or a scan you start with it ends this: it may then be sent to cover like any free receiver. It
-ends anyway when the receiver it covered for comes back (its stations go home), and it isn't
-kept across a restart (after one, a free receiver may be sent again). After a restart nothing
-changes until it is known whether the receiver it covers for runs (it sends samples, or the
-USB registry says it is gone or held): meanwhile the stations stay with the receiver sent.
+trouble only delays it. When you move a receiver while it covers (in the narrow list, by
+`POST /api/v1/receivers/{id}/move`, Undo, or its centre under its Details in Radio → My setup) and
+the receiver it covers for is still out, your move stands: it isn't sent back to those stations
+while it stays where you put it. Another free receiver may cover them; if none is free, they wait
+for their own receiver and say why (`waiting_why`: "Waits for A: you moved B, which was covering it,
+elsewhere."), and the move's answer lists them (`waiting`). Your next move of that receiver (Undo
+included), tuning it by hand, or a scan you start with it ends this: it may then be sent to cover
+like any free receiver. It ends anyway when the receiver it covered for comes back (its stations go
+home), and it isn't kept across a restart (after one, a free receiver may be sent again). After a
+restart nothing changes until it is known whether the receiver it covers for runs (it sends samples,
+or the USB registry says it is gone or held): meanwhile the stations stay with the receiver sent.
 Before a free receiver is sent to cover, the USB registry is asked about the free ones (on
 macOS, without opening them): one it plainly says is gone or held by another program is never
 sent, and shows that trouble from then on. Until it goes back, its `covering` in
@@ -1550,37 +1554,41 @@ as a station's. One plays at a time: a new one replaces it on the same audio. It
 receiver that runs already and whose window holds the frequency, beside its stations; else a
 free receiver whose window holds it where it was left is opened for it, as a waterfall you look
 at opens one (not while listening is paused, nor one another program, a scan or the hand tuner
-has), and let go when the ear stops unless something else started on it meanwhile. It never
-moves a receiver: where none holds the frequency, it is refused with code `no_receiver` and
-`nearest` (the receiver that could go there, one writing nothing first, and the centre to send
-it to with `/receivers/<id>/move`). Where one holds it but can't be opened, the code is the same
-with `nearest` null, `receiver`, and `trouble` (`unplugged`, `busy`, `failed`, or null), and the
-sentence says what to do: "Receiver C hears those channels, but it isn't plugged in: plug it
-in, then try again." Where one of your stations is on the frequency, its own audio plays and
-nothing more is demodulated. A frequency that isn't one of your stations needs its class confirmed, as Add as a
-station asks (code `acknowledge`, then `acknowledge: true`; kept for the kind, so it isn't asked
-again: [What Wavescribe asks you](#what-wavescribe-asks-you-once-per-kind)). While
-it plays it keeps its receiver on. Nothing of it is written. `GET /api/v1/radio/ear` says what
-plays: `mhz`, `mode`, `receiver`, `kept` (the station whose audio it is, or null), `privacy`,
-`band`, `retention` ("not kept until you add it": nothing the ear hears is kept, on any kind of
-radio), `signal_db`, `squelch_open`, `rds`, `over_floor_db` (how far the frequency
-stands over its receiver's floor, in dB), `hears` (`noise` under 6 dB, `clear` from 18 dB,
-`weak` between; in wide FM `weak` only when the audio also sounds hissy, and `clear` when that
-isn't known yet; a new word is said once it has held for a second, and a level must pass a
-threshold by 3 dB to change it), `nearest_mark` (while it hears only noise: `freq_hz` and `name` of the
-nearest station on the air in the same receiver's window that may be heard, or null: a kind
-that asks first once you have confirmed listening to it, and never digital radio, which gives no
-sound), and `stopped`: it stops by itself and says
-why, `moved` when its receiver no longer holds the frequency, `unplugged` when the dongle went
-away, `replaced` when a scan, the hand tuner or another program took the receiver, `unheard`
-when nothing has listened to `/audio/ear.pcm` for 30 s (a page closed while it played leaves no
-receiver running for it). A pause stops it. `DELETE /api/v1/radio/ear` stops it. The page's status event carries it as `ear` on this
-machine only; another machine sees no `ear` and can't hear it.
+has), and let go when the ear stops unless something else started on it meanwhile. Where none
+holds the frequency, it borrows one that can tune there, as Hear it does: at a centre of its own,
+its saved centre untouched, back when the ear ends. One that would stop something goes only with
+`take: true` (or with `radio.ear.take` "always"), else the play is refused with code
+`would_stop`, saying what would stop; one a look around or a scan has is refused with `looking`
+(`stop_look: true` ends it first), one set aside with `set_aside`, one the hand tuner or another
+program has with `held`, and with `no_receiver` and `nearest` null when none tunes there. Where one
+holds it but can't be opened, the code is `no_receiver` with `nearest` null, `receiver`, and
+`trouble` (`unplugged`, `busy`, `failed`, or null), and the sentence says what to do: "Receiver C
+hears those channels, but it isn't plugged in: plug it in, then try again." Where one of your
+stations is on the frequency, its own audio plays and nothing more is demodulated. A frequency that
+isn't one of your stations needs listening to its kind confirmed: it is refused with 409 and code
+`acknowledge`, with `confirm`, the call that confirms it (`POST
+/api/v1/radio/confirmations/{kind}/listen`, an admin token's own); an `acknowledge` in the body is
+ignored ([What Wavescribe asks you](#what-wavescribe-asks-you-once-per-kind)). While it plays it
+keeps its receiver on. Nothing of it is written. `GET /api/v1/radio/ear` says what plays: `mhz`,
+`mode`, `receiver`, `kept` (the station whose audio it is, or null), `privacy`, `band`, `retention`
+("not kept until you add it": nothing the ear hears is kept, on any kind of radio), `signal_db`,
+`squelch_open`, `rds`, `over_floor_db` (how far the frequency stands over its receiver's floor, in
+dB), `hears` (`noise` under 6 dB, `clear` from 18 dB, `weak` between; in wide FM `weak` only when
+the audio also sounds hissy, and `clear` when that isn't known yet; a new word is said once it has
+held for a second, and a level must pass a threshold by 3 dB to change it), `nearest_mark` (while it
+hears only noise: `freq_hz` and `name` of the nearest station on the air in the same receiver's
+window that may be heard, or null: a kind that asks first once you have confirmed listening to it,
+and never digital radio, which gives no sound), and `stopped`: it stops by itself and says why,
+`moved` when its receiver no longer holds the frequency, `unplugged` when the dongle went away,
+`replaced` when a scan, the hand tuner or another program took the receiver, `unheard` when nothing
+has listened to `/audio/ear.pcm` for 30 s (a page closed while it played leaves no receiver running
+for it). A pause stops it. `DELETE /api/v1/radio/ear` stops it. The page's status event carries it
+as `ear` on this machine only; another machine sees no `ear` and can't hear it.
 
 **Hearing whoever talks (the ear's scan).** `POST /api/v1/radio/ear/scan` with `freqs_mhz` (a
 list) and `mode` (`nfm` by default, `am` or `wfm`), and if you want them `channel_khz`,
 `threshold_db` (10: how far over the floor a channel counts as talking), `hold_s` (2: how long
-it stays on a channel after it goes quiet), `acknowledge` and `receiver` (only that one, as for
+it stays on a channel after it goes quiet) and `receiver` (only that one, as for
 `POST /api/v1/radio/ear`; `device` works too),
 plays whichever of those channels someone talks on, at `/audio/ear.pcm`, and answers
 `{"ear": …}`. It replaces what the ear plays. It is the hand tuner's scan: every channel is
@@ -1593,7 +1601,8 @@ counted (`skipped`). Refused with code `band` when no receiver's window holds an
 those channels is in what receiver C hears now (444.800 to 447.200 MHz).", with `nearest` as for
 `no_receiver`), `looking` when only a receiver a look around has holds them, `held` (409, with
 `holder`) when only one a scan, the hand tuner or another program has does, `no_receiver` when
-only one that can't run does, and `acknowledge` once per class, as for a single frequency.
+only one that can't run does, and `acknowledge` once per kind not confirmed, as for a single
+frequency.
 While it runs, `GET /api/v1/radio/ear` adds `scan`, as the hand tuner gives it (`freqs_mhz`,
 `mode`, `threshold_db`, `hold_s`, `holding_mhz`: the channel someone talks on now, or null;
 `locked_out_mhz`, `hits` and `levels` per channel, `seconds`), and `skipped`; both are null
@@ -1633,9 +1642,9 @@ air all along, for marks read back from the store, and for one you ignore), `ign
 place there, in a band with only narrow channels, in each receiver's latest look) and `looks`
 (each running receiver's latest
 look there: `receiver`, `lo_hz`, `hi_hz`, `t`, `settled`, `deaf`) and `let_go` (marks let go
-this run because of the cap below). Private radio and digital
-services are only ever `seen`. `DELETE /api/v1/radio/marks/<id>` forgets a mark until it is
-on the air again.
+this run because of the cap below). Private radio is only `seen` until listening to it is
+confirmed; digital services show their state like any other. `DELETE /api/v1/radio/marks/<id>`
+forgets a mark until it is on the air again.
 
 What a sweep finds is marked too: a look around ([Looking around](#looking-around)), and a scan
 of a band (a scan of the whole tuner range or of a range you type is not). Each find counts
@@ -1685,9 +1694,10 @@ Each mark, and each find of the heard list (`heard` in `GET /api/v1/radio`), car
    speech/music gate let through (speech, music), the language you set on the station (never a
    guess), and its latest line with its translation. A free receiver staying on it gives what
    it heard while it [listened for a moment](#listening-for-a-moment): speech, music or both,
-   never words or a language. An FM station's programme type (RDS) says talk or music. Digital radio says
-   "Digital: Wavescribe gives no sound from it";
-   bursts too short for speech say so.
+   and, where a speech model that tells languages apart is loaded already, the language it
+   sounds like ("sounds like", never "is"); never words. An FM station's programme type (RDS) says
+   talk or music. Digital radio says "Digital: Wavescribe gives no sound from it"; bursts too short
+   for speech say so.
 4. **What it is:** **Confirmed** only when the station sends its own name (RDS: read by one of
    your stations, a scan, or a receiver listening for a moment). A name you gave
    it says so and never confirms. Otherwise **Looks like**, from the place, the shape and the
@@ -1869,8 +1879,7 @@ receiver) do both, so nothing changes until you set one. A role is a preference,
 
 - A look around takes the free receivers set to look around (or to both). When none of them is
   plugged in and free, it uses whatever receiver is free, and its line says so.
-- A receiver set to look around can still be given a station; the page offers to change its
-  role.
+- A receiver set to look around can still be given a station.
 - A plan of what to add ([Stations you can add from here](#stations-you-can-add-from-here))
   never moves a receiver set to look around.
 - Changing a role stops and retunes nothing.
@@ -2049,11 +2058,12 @@ whisper-large-v3-turbo`). A watch with one language works with any model.
 
 **What is kept.** A watch takes the strictest class of any channel in its window, with the same
 confirmation. Its catches are kept as long as text of that class, with the words heard in each
-and their translations, and leave this machine only where that class's text may: `/feed/v1/catches` ([FEED.md](FEED.md)) and the agent tool
-`catches` ([AGENT_TOOLS.md](AGENT_TOOLS.md)) give no others. With the defaults, a PMR446 watch keeps nothing: its catches and
-words are shown while `radio watch` runs and never written down, so `radio catches` stays empty.
-A 2 m watch keeps both for 7 days, on this machine only. Notes on frequencies (`radio note`) stay
-on this machine and are its heard list's names too.
+and their translations, and leave this machine only where that class's text may: `/feed/v1/catches`
+([FEED.md](FEED.md)) and the `list_catches` operation (`GET /api/v1/radio/catches`, through the
+agent tools' `call_operation`: [AGENT_TOOLS.md](AGENT_TOOLS.md)) give no others. With the defaults,
+a PMR446 watch keeps nothing: its catches and words are shown while `radio watch` runs and never
+written down, so `radio catches` stays empty. A 2 m watch keeps both for 7 days, on this machine
+only. Notes on frequencies (`radio note`) stay on this machine and are its heard list's names too.
 
 **Reading it.** In Read a watch is a station: a row in the list with its own column, each
 stretch of talk headed by the channel it was heard on (*446.03125 MHz · Walkie-talkies, channel
@@ -2440,7 +2450,7 @@ of its region setting (the time zone says where the Mac is; the region setting s
 move), but each frequency takes the strictest class any region gives it (FM broadcast excepted):
 a Mac set to US English may well be in Europe, where 446 MHz is walkie-talkies rather than
 amateur radio. Set your region with `[radio] region = "2"` in the stations file, or on the page (**Radio → My
-setup** → **Where you are** → **Bands as used in**). Look around's *Where shall I look?* ends
+setup** → **Where you are** → **Band plan**). Look around's *Where shall I look?* ends
 with *Where you are* and the band plan its bands come from, and where it came from when it
 wasn't chosen on the page; its **Change it in My setup** leads to that setting. Where a region
 has its own version of a band, the usual name finds it: `airband` is the Americas' `airband-25`

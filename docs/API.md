@@ -140,7 +140,7 @@ can change with the page):
 | `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days` (a number of days more than 0, or `"keep"`: no age limit), `audio_days` (a number of days more than 0, or `"never"`: speech audio is not recorded), `audio_max_gb` (more than 0); `0` days or a cap of `0` is refused, so that a number never means something else; one left out or `null` stays as it is; answers give them the same way (`audio_days` `null`: this run records no speech audio, as `audio_off` says); what is older goes at the next pruning and can't be brought back |
 | `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only |
 | `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
-| `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing |
+| `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing ([The model plan](#the-model-plan)) |
 | `POST /api/v1/models/chain` | admin | the order a job tries its models in |
 | `POST /api/v1/models/{id}/fetch`, `/stop` | admin | download a model from where its makers publish it (409, `no_room`, when the disk has no room for it), or stop its download (409, `not_downloading`, when nothing of it is downloading); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
 | `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it; a model of your own isn't removed here (409, `own_model`, on both); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
@@ -229,12 +229,12 @@ The radio, as the Radio tab and the receivers do:
 | `DELETE /api/v1/radio/marks/{id}` | control | forget a mark until it is on the air again |
 | `POST /api/v1/radio/marks/{id}/ignore` | control | ignore a mark: it stays on the scale and is never called new |
 | `DELETE /api/v1/radio/marks/{id}/ignore` | control | take back ignoring a mark |
-| `GET /api/v1/radio/notes`, `POST /api/v1/radio/notes/{hz}` | control | the names, notes and tags given to frequencies; give one |
-| `POST`, `DELETE /api/v1/radio/heard/{hz}`, `DELETE /api/v1/radio/heard` | control | name a frequency the scans found; forget one, or all |
+| `GET /api/v1/radio/notes`, `POST /api/v1/radio/notes/{freq}` (in Hz) | control | the names, notes and tags given to frequencies; give one |
+| `POST`, `DELETE /api/v1/radio/heard/{freq}` (in Hz), `DELETE /api/v1/radio/heard` | control | name a frequency the scans found; forget one, or all |
 | `GET`, `POST /api/v1/radio/antennas`, `POST`, `DELETE /api/v1/radio/antennas/{id}` | control | the antennas and the kinds there are (`antenna_catalogue`: the catalogue's version), and per antenna and receiver how likely each band is on it (`reach`, `tuned_mhz`, `texts`); add one (`kind`, `name`, `size_cm`, `place`, `chargers_near`, `filtered`, `range_mhz`, `coated_glass`), change one, delete one; nothing is retuned |
 | `GET /api/v1/radio/antenna_kinds` | read | the catalogue of antennas for the region in effect: every kind and group with how likely each band is with one, the length to set per band for a kind whose length is set (`set_cm`), and the lines said the same for every antenna; `version` changes only with what is in it ([RADIO.md](RADIO.md#tuners-and-antennas)) |
 | `GET /api/v1/radio/antenna_reach` | read | how likely each band would be with an antenna not saved: `kind`, `size_cm`, `place`, `filtered`, `range_mhz` (`470-790`), `coated_glass`, `receiver` (its tuner) |
-| `POST /api/v1/radio/policy/{kind}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days` (a number of days more than 0, `"keep"`: as long as the general retention, or `"never"`: none kept, shown live only; `0` is refused, so that a number never means something else), `audio`, `export`; answers give `text_days` the same way; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
+| `POST /api/v1/radio/policy/{cls}` | admin | what is kept of a kind of radio (`amateur`, `utility`, `private`, `digital`): `text_days` (a number of days more than 0, `"keep"`: as long as the general retention, or `"never"`: none kept, shown live only; `0` is refused, so that a number never means something else), `audio`, `export`; answers give `text_days` the same way; `text_days` longer than the default (but amateur radio's) or `audio` waits for its confirmation (`unconfirmed`); for digital radio, which gives no words, `text_days` is how long the frequency and time of each find are kept, and its sound is refused as that fact (`nothing_to_keep`) |
 | `DELETE /api/v1/radio/policy` | admin | what is kept of each kind, back to the defaults |
 | `POST /api/v1/radio/region` | admin | the region's band plan (`region`; `null`: from this Mac's locale); a station the new plan would put in a less strict kind keeps the one it has until that kind is confirmed |
 
@@ -419,8 +419,8 @@ token isn't given that kind of radio." So it is with:
   the station as it would be made (as wide as it is made) is of such a kind;
 - a place a look checks again (`places`);
 - saving, naming, noting or forgetting such a frequency (`POST /radio/found`,
-  `POST /radio/heard/{hz}`, `POST /radio/notes/{hz}`, `DELETE /radio/heard/{hz}`), the same
-  whether or not a signal is there.
+  `POST /radio/heard/{freq}`, `POST /radio/notes/{freq}`, `DELETE /radio/heard/{freq}`), the
+  same whether or not a signal is there.
 
 Where a fact rules an act out for every token (Hear it never plays digital radio), that act's own
 refusal (`fact`) answers instead.
@@ -560,7 +560,7 @@ until confirmed again and still listed, and the ear or a hand-tuned receiver on 
 `keep_more` undoes what it gave within a minute: the kind's words older than its default days
 (all of private radio's; none of amateur radio's, whose `keep_more` is its sound alone), with
 their translations, catches, finds and alerts' words, and all its kept sound. Turning the days
-or the sound down instead (`POST /api/v1/radio/policy/{kind}`) keeps what is already there until
+or the sound down instead (`POST /api/v1/radio/policy/{cls}`) keeps what is already there until
 its time: a shorter time removes only what is older than it. Taking back `listen` or `send_out`
 removes nothing, and what has already left can't be called back. One the stations file gives is
 refused there (code `in_file`, 409, and its `taking_back` says so): only the file takes it
@@ -589,7 +589,7 @@ may leave this Mac now). From a terminal, `wavescribe radio kept` says the same 
 
 A call that needs a confirmation not given is refused with 409 and what to do: tuning, hearing
 or a station of a kind not confirmed for listening with code `acknowledge`, and starting a
-station with code `unconfirmed`; keeping more or letting a kind leave (`/radio/policy/{kind}`)
+station with code `unconfirmed`; keeping more or letting a kind leave (`/radio/policy/{cls}`)
 with code `unconfirmed`. Each answer names the kind (`kind`), the act (`act`), the sentence
 (`says`) and the call that confirms it (`confirm`). Each confirmation is named in the audit
 line (`act=confirm`, and `act=withdraw` for one taken back) and logged with its kind, act and
@@ -742,6 +742,49 @@ Accepting is the person's own decision, as on the page and with `wavescribe term
 own call, never part of another, kept with `via: "api"` and the token's id, and named in the
 audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
 A reader set up before a new text carries on; new starts wait for it.
+
+## The model plan
+
+`GET /api/v1/models/plan` says what to download for what the person wants on this Mac, before
+any station exists. It reads the registry and the disk only: nothing goes online, nothing is
+downloaded and no model loads. `want` is `read` (written down), `translate` (also translated
+into the languages in `into`) or `assist` (also summaries and answers); `languages` are those
+spoken, BCP-47 and comma-separated, where `auto` takes models that tell languages apart.
+
+- `jobs.speech`: one job per language, `{language, recommended, options, cannot, stronger,
+  no_stronger}`. `jobs.translation` is the same without `language`, null for `read`; a
+  translator must know each language spoken and each of `into`. `jobs.assistant` is null
+  unless `assist`, with `same_as: "translation"` when the translator also writes, so it is
+  counted once.
+- `always`: the speech detector and the music filter, as *Download what's missing* counts
+  them (an installed one, else the first in its chain).
+- `download`: the recommended and `always` models not installed, each once. `download_gb` adds
+  up their sizes; `unknown_sizes` names those with no size known, left out of the sum.
+- `memory_gb`: what the recommended models need together. `memory_measured` lists the
+  measurements of models loaded together that it counts, each `{models, peak_gb, steady_gb,
+  measured}`.
+- `disk_free_gb`: the least free space where the downloads go; `machine`, as
+  `GET /api/v1/models` gives it.
+
+The recommended models fit together in what Wavescribe may use on this Mac: a model two jobs
+share counts once, and models measured loaded together count by their peak. The translator is
+placed first, then the model that writes, then speech for each language, each the first in its
+order that fits beside those already placed; when no translator leaves room for every
+language, speech is placed first. A job's order is its chain's measured models, its other
+models, then the registry's other models of the kind, measured first. A stronger model (one
+whose entry names the recommended one in `stronger_than`) is `stronger` where it fits beside
+the others with room, never recommended on that alone; else `no_stronger` says why. A job with
+no model has `recommended` null and `cannot` saying why, with the numbers.
+
+Each option has `id`, `name`, `summary`, `tier`, `license`, `accepted`, `installed`, `fit`,
+`size_gb`, `download_gb` (0 when installed), `memory_gb` (null with no size known),
+`memory_measured`, `measured`, `tested` and `evidence`. `role` is `recommended`, `stronger`,
+`alternative` or `doesnt_fit` (too big for this Mac alone), and options come in that order.
+`fits` is for this Mac alone, and `fits_beside` beside the other jobs' recommended models (for
+a Whisper that would stay loaded beside another speech model to listen again to its lines,
+that model too). `why` says, for a newcomer, why it is offered; `doesnt_fit` is null or why it
+doesn't fit; `unsafe` is a sentence for a translator that invented facts in our tests, else
+null.
 
 ## Accepting a licence
 

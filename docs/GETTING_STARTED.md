@@ -70,8 +70,9 @@ uv run wavescribe serve --open
 Your browser opens Wavescribe's page at <http://localhost:8765>. It keeps running as long as
 this Terminal window does; press **Ctrl-C** there to stop it.
 
-The first time, there are no stations yet, so the page asks **What do you want to hear?** and
-offers two doors:
+The first time, the page shows the terms of use and then the first run
+([below](#the-first-run)). Afterwards, with no station yet, it asks **What do you want to
+hear?** and offers two doors:
 
 - **Stations from around the world** opens **Internet**: search the station directory by name,
   country and language, or paste the link to a station's sound, as its website gives it.
@@ -87,8 +88,8 @@ Start alone plays no sound: to hear the station, press **Hear it** at the head o
 Until the models are downloaded (next step) a station has no text yet, and its text starts by
 itself once they are.
 Stations that were running when you stopped Wavescribe start again next time. To start some
-from the Terminal, name them: `uv run wavescribe serve <station id> …` (the ids are in the
-station list).
+from the Terminal, name them: `uv run wavescribe serve <station id> …` (a station's id is
+under *Details* on its card, its **⋯**, or in `uv run wavescribe stations list`).
 
 ### The first run
 
@@ -407,8 +408,8 @@ Wavescribe stops start again.
   speech recognised so badly that the model said so, or answered with a comment about the text
   ("the meaning is unclear…") instead of a translation. Such a reply is never shown as what the
   station said; the line is kept with a note of why, which the feed carries as the flag
-  `untranslated:<language>:<why>` (`busy`, `declined`, `remark`, `too_long`, `empty` or
-  `failed`). On
+  `untranslated:<language>:<why>` (`busy`, `no_model`, `declined`, `remark`, `too_long`,
+  `empty` or `failed`). On
   the page such a line starts with the label **"no translation"**, like "heard as …"; hovering
   over, focusing or tapping it says why. A
   note the model added in brackets ("[missing word]", "(possibly a recognition error)") is taken
@@ -581,18 +582,17 @@ said or cite the wrong moment, so read its moments before you rely on it.
 On the page, press **Summary** at the top of Read and choose how far back: the last 15 minutes,
 the last hour, since a time (or between two), last night (by day, on the Wavescribe machine), or
 since you last looked when this browser knows. It covers every running station in your list,
-whether or not its column is on screen ("Showing 2 of 3" changes nothing); **Choose stations**
-in the same menu leaves some out until the page is loaded again, and the summary names the
-stations it covers. A column's **⋯** menu asks for that station alone, or *What are they
-talking about now?* in a line under its name. While one is being made, the panel says where it
-stands: waiting for its turn behind other summaries, waiting behind the model's other work
-(live translation, alerts…) with about when its turn comes, or writing, part 2 of 3. When the
-model is busy, **Try again at …** names the second from which the button works. The points come
-beside the columns (on a phone, in their place); press a point's
-time to read that line in the transcript. **Cancel** stops one being written, on the server too,
-and so does leaving the page. On the Wavescribe machine, **Read it aloud** under a summary has
-the Mac read it and **Stop** ends that; *Read it aloud on this Mac when it's ready* reads one as
-soon as it is written.
+whether or not its column is on screen ("2 of 3 stations fit side by side" changes nothing);
+**Choose stations** in the same menu leaves some out until the page is loaded again, and the
+summary names the stations it covers. A column's **⋯** menu asks for that station alone, or
+*What are they talking about now?* in a line under its name. While one is being made, the panel says
+where it stands: waiting for its turn behind other summaries, waiting behind the model's other work
+(live translation, alerts…) with about when its turn comes, or writing, part 2 of 3. When the model
+is busy, **Try again at …** names the second from which the button works. The points come beside the
+columns (on a phone, in their place); press a point's time to read that line in the transcript.
+**Cancel** stops one being written, on the server too, and so does leaving the page. On the
+Wavescribe machine, **Read it aloud** under a summary has the Mac read it and **Stop** ends that;
+*Read it aloud on this Mac when it's ready* reads one as soon as it is written.
 
 From the command line, with Wavescribe running, in another Terminal window:
 
@@ -1202,8 +1202,8 @@ Settings → **Storage and privacy** holds what Wavescribe keeps, from top to bo
   them). Keeping a kind's words longer than its default (radio amateurs' never ask), or its
   sound, or letting it leave, shows its sentence to tick first, unticked, and a confirmation given can be taken back there
   ([RADIO.md](RADIO.md#you-decide-what-is-kept)). The band plan of where you are, which decides what
-  kind of radio a frequency counts as, is named above the table and changed in Radio → **My
-  setup** → **Where you are**.
+  kind of radio a frequency counts as, is changed in Radio → **My setup** → **Where you
+  are**.
 - **Heard on the air**: the frequencies heard here, with their names, so Radio can show them
   again. **Forget everything heard** clears that list only; your stations, everything they wrote
   down, what was caught on the air and each receiver's own signals stay. Nothing on the page
@@ -1384,7 +1384,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | The receiver is found but busy | Only one program can use a receiver at a time. Close other radio programs (GQRX, SDR++), and stop any `rtl_fm` or `rtl_power` left running. |
 | A look around says a receiver *isn't plugged in* | It was unplugged, or pulled out as it swept. The look went on with the other receivers, or ended with the rest not looked at. Plug it in, then look around again. |
 | The header says a receiver *shares its serial with another receiver* | Receivers often leave the factory with the same serial, and Wavescribe opens a receiver by its serial, so it can't tell those two apart: either may be opened, and which one may change when they are plugged in again. Give each its own serial, one receiver plugged in at a time, as step 2 of [HARDWARE.md](HARDWARE.md) shows; then plug them both in again. |
-| A receiver hears nothing, or not much | Press [**Check it**](#check-a-receivers-setup) beside it in Radio → **My setup**: it says what is wrong and what to try. |
+| A receiver hears nothing, or not much | Press [**Check Receiver A**](#check-a-receivers-setup) (under *Check it*) beside it in Radio → **My setup**: it says what is wrong and what to try. |
 | A scan finds few stations | Extend the antenna to about 75 cm, stand it upright near a window and away from the Mac. |
 | A scan finds stations everywhere, or they sound distorted | The gain is too high: lower it under the receiver's Details in Radio → **My setup**. |
 | Too many alerts | Raise the rule's severity threshold, turn on **Let the model confirm**, or use more specific phrases. `uv run wavescribe alerts replay` shows what a draft rule would have announced on everything heard so far. |
@@ -1449,8 +1449,8 @@ If it doesn't show, go through these in order:
 
 ### Check a receiver's setup
 
-A receiver that shows but hears nothing, or less than you expect, is checked in one go:
-**Check it** beside the receiver in Radio → **My setup**, or in Terminal
+A receiver that shows but hears nothing, or less than you expect, is checked in one go: **Check
+Receiver A** (under *Check it*) beside the receiver in Radio → **My setup**, or in Terminal
 `uv run wavescribe doctor --receiver a` (its id; `--receiver all` checks each one). On the page
 it says first how long it takes and which stations stop meanwhile, then shows each step as a
 question with its short answer, with **Stop the check**; at the end one line, or the first

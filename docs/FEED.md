@@ -361,7 +361,7 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   at once (the feed, the page's live events and audio), and its unused tickets stop working.
 - **Where a header can't be set** (a browser's EventSource), trade a `read` token for a stream
   ticket and put that in the URL: `POST /feed/v1/ticket` with the token in the
-  `Authorization` header (never in the URL) returns `{"ticket": "wsk_…", "expires_in": 60}`,
+  `Authorization` header (never in the URL) returns `{"ticket": "wsk_…", "expires_in": 60.0}`,
   then `GET /feed/v1/events?ticket=wsk_…` (or `/api/events?ticket=…`) opens the stream. A
   ticket works once, within 60 s, and only for reading, so one found in a log is spent. An
   EventSource reconnects with the URL it was given, which no longer works: close it, get a new
@@ -860,9 +860,9 @@ nothing can change them.
 | `GET /api/guides/<id>/<path>` | an image that guide shows, at its path relative to the guide |
 | `GET /api/guides/video/<screen>.<mp4\|vtt\|jpg>` | a screen's short video, its captions or its still, when this version lists it and it is on this Mac (`GET /api/manage/guides/videos` lists them); whole, or one byte range when asked (`Range: bytes=…`, 206; one past the end, 416). Where reading needs a token, it goes in the Authorization header: a `?token=` in a video's address is refused (401), and the request log keeps no query of these addresses |
 
-The ids are `getting-started`, `hardware`, `radio`, `terms`, `feed`, `commands`, `models`,
-`licensing`, `agent-tools` and `api`. A packaged build may add a guide of its own to the package; where it is
-there, it comes first. One guide in the list:
+The ids are `getting-started`, `features`, `hardware`, `radio`, `terms`, `feed`, `commands`,
+`models`, `licensing`, `agent-tools` and `api`. A packaged build may add a guide of its own to
+the package; where it is there, it comes first. One guide in the list:
 
 ```json
 {"id": "radio", "file": "RADIO.md", "audience": "starting",
@@ -871,9 +871,10 @@ there, it comes first. One guide in the list:
               {"anchor": "achievements", "title": "Achievements", "level": 3}, …]}
 ```
 
-- `audience`: `starting` for a person starting out (getting started, hardware, radio),
-  `developers` for one who builds on Wavescribe (feed, commands, models, licensing, agent
-  tools). The list keeps its order; a reader can lead with the first group.
+- `audience`: `starting` for a person starting out (getting started, features, hardware,
+  radio, terms), `developers` for one who builds on Wavescribe (feed, commands, models,
+  licensing, agent tools, API). The list keeps its order; a reader can lead with the first
+  group.
 - `title`: the guide's first `#` heading. `sections`: each `##` (level 2) and `###` (level 3)
   heading as it reads, with the anchor GitHub gives it, so a link such as
   `RADIO.md#looking-around` names the same section.

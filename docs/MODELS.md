@@ -201,8 +201,8 @@ model's Details:
     so. Nothing listed is stronger than Qwen3.5 9B or Parakeet.
   - **Doesn't fit:** a model too big for this Mac is shown with why, not hidden.
 
-  A job this Mac can't run says why. The fields are in ARCHITECTURE.md, under the Languages
-  tab.
+  A job this Mac can't run says why. The fields are in
+  [API.md, "The model plan"](API.md#the-model-plan).
 
 "Tested" means measured on this project's M1 Max (the results above);
 catalogue models are always untested.
