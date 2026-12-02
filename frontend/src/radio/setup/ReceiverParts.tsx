@@ -21,12 +21,12 @@ import { type Any, ApiError, del, get, post } from "../../lib/http";
 import {
   type Band,
   type Listening,
-  and,
   listeningWords,
   watchListening,
   watchListensWords,
 } from "../../manage/bands";
 import { type Receiver, type Span, usable } from "../../manage/dial";
+import { andWords } from "../../lib/words";
 import type { RxStation } from "../data";
 import { fallRgb, fallStops } from "../../lib/fall";
 import { retrying } from "../../lib/retry";
@@ -98,7 +98,7 @@ export function useTuning(d: Receiver, reload: () => Promise<void>) {
       .map((s) => s.name);
     toast(
       left.length
-        ? `Receiver ${rxName(d.id)} retuned; out of its reach now: ${and(left)}`
+        ? `Receiver ${rxName(d.id)} retuned; out of its reach now: ${andWords(left)}`
         : "Receiver retuned; its stations restarted",
     );
     await reload();
@@ -217,7 +217,9 @@ export function ApplyBar({ t }: { t: Tuning }) {
         {t.asked ? (
           <>
             <ActButton key="yes" variant="primary" run={() => t.apply(true)}>
-              {t.asked.stops.length ? `Stop ${and(t.asked.stops)} and apply` : "Apply all the same"}
+              {t.asked.stops.length
+                ? `Stop ${andWords(t.asked.stops)} and apply`
+                : "Apply all the same"}
             </ActButton>
             <Button variant="ghost" onClick={t.keep}>
               Keep it as it is

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Segmented, act, cx, toast } from "../../components/ui";
 import { type Any, get, post } from "../../lib/http";
-import { useEvery, useLoad } from "../../manage/api";
+import { usePoll } from "../../lib/poll";
 import { useRadio } from "../../manage/Radio";
 import { FirstReceiver } from "../../manage/Receivers";
 import { AntennaPicture } from "../antennas/Picture";
@@ -54,14 +54,16 @@ const placeSaid = (a: Antenna) => (a.place ? `, ${PLACE_WORDS[a.place]}` : "");
 
 export function ReceiversOneByOne() {
   const { v, error, reload } = useRadio();
-  const { data: rv, reload: reloadRx } = useLoad(() => get<Any>("/receivers?scan=1"));
   const [setup, setSetup] = useState<Setup | null>(null);
+  // Often while no receiver is set up yet, so one plugged in shows within seconds.
+  const { data: rv, reload: reloadRx } = usePoll(
+    () => get<Any>("/receivers?scan=1"),
+    rxEvery(setup ? setup.receivers.length : null),
+  );
   const cat = useCatalogue((v as Any)?.antenna_catalogue);
   useEffect(() => {
     if (v) setSetup(setupOf(v as Any, cat));
   }, [v, cat]);
-  // Often while no receiver is set up yet, so one plugged in shows within seconds.
-  useEvery(rxEvery(setup ? setup.receivers.length : null), reloadRx);
   const [open, setOpen] = useState(0);
   const [done, setDone] = useState<Record<string, boolean>>({});
   if (!v || !setup)

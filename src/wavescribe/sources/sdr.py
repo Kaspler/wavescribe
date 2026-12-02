@@ -34,7 +34,7 @@ import numpy as np
 
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.config import SdrDevice, SdrTuning
-from wavescribe.dsp.channel import NarrowbandDemodulator
+from wavescribe.dsp.channel import NarrowbandDemodulator, make_demod
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 from wavescribe.log import event
@@ -461,10 +461,9 @@ class RtlSdrDevice:
         with self._lock:
             return [*self._channels, *self._watchers]
 
-    def _run_once(self, stop: threading.Event) -> bool:  # noqa: C901 - one rtl_sdr lifetime: spawn, read, stall or stop, reap
+    def _run_once(self, stop: threading.Event) -> bool:
         """One rtl_sdr lifetime: spawn, read until EOF/stall/stop, then reap. True if data came."""
         from wavescribe import terms
-        from wavescribe.radio import holders
 
         # The last guard: no receiver opens before the terms of use were ever
         # accepted (what an older version covered carries on; terms.py).
@@ -483,14 +482,18 @@ class RtlSdrDevice:
         with self._lock:
             command = self.command()
             self._moving = False
+        serial, config, words = self.config.serial, self.config, self.said
+        # A trouble said already (by this device, or before it was let go): its words again
+        # only to a debug log. Through a spell of trouble, what a try says that the last run
+        # said too is only counted: a debug line.
+        level = logging.DEBUG if trouble_of(serial) in CANT_RUN else self._trouble_level
+        with _troubles_lock:
+            troubled = self.trouble is not None or serial in _spells
+            before = _said_last.get(serial, frozenset()) if troubled else frozenset()
+        words.clear()
         try:
-            proc = holders.own(
-                subprocess.Popen(
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
+            cap = Capture(
+                command, lambda text: _stderr_line(text, config, words, level, before), keep=0
             )
         except OSError as e:
             event(
@@ -502,30 +505,13 @@ class RtlSdrDevice:
                 error=str(e),
             )
             return False
+        proc = cap.proc
         with self._lock:
             self._proc = proc
             if self.command() != command:  # moved while it was starting: start it again there
                 self._moving = True
                 proc.kill()
-        assert proc.stdout is not None and proc.stderr is not None
-        self.said.clear()
-        serial = self.config.serial
-        # A trouble said already (by this device, or before it was let go): its words again
-        # only to a debug log. Through a spell of trouble, what a try says that the last run
-        # said too is only counted: a debug line.
-        level = logging.DEBUG if trouble_of(serial) in CANT_RUN else self._trouble_level
-        with _troubles_lock:
-            troubled = self.trouble is not None or serial in _spells
-            before = _said_last.get(serial, frozenset()) if troubled else frozenset()
-        drain = threading.Thread(
-            target=_drain_stderr,
-            args=(proc.stderr, self.config, self.said, level, before),
-            daemon=True,
-            name=f"rtl_sdr-stderr-{self.config.id}",
-        )
-        drain.start()
         started = time.monotonic()
-        fd = proc.stdout.fileno()
         block_s = self._chunk_bytes / 2 / self.config.sample_rate
         buf = bytearray()
         first, got = True, False
@@ -533,11 +519,10 @@ class RtlSdrDevice:
         clipped_max, next_level = 0.0, self._clock() + LEVEL_LOG_S
         try:
             while not stop.is_set():
-                ready, _, _ = select.select([fd], [], [], self._stall_timeout)
-                if not ready:
+                data = cap.read(self._stall_timeout)
+                if data is None:
                     reason = "stall"
                     break
-                data = os.read(fd, 1 << 20)
                 if not data:
                     break
                 buf += data
@@ -596,11 +581,7 @@ class RtlSdrDevice:
                 reason = "closed"
             elif self._moving:
                 reason = "moved"
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
-            proc.stdout.close()
-            drain.join(2)  # all it said, for ``said``
+            cap.close()  # and all it said, for ``said``
             with _troubles_lock:  # what the next try says alike is only counted
                 _said_last[serial] = frozenset(self.said)
             with self._lock:
@@ -1082,19 +1063,21 @@ class SdrChannelSource:
 
     def _new_demod(self) -> None:
         t = self.tuning
-        offset = t.freq_hz - t.device.center_hz
-        self._demod: WfmDemodulator | NarrowbandDemodulator
-        if t.mode == "wfm":
-            self._demod = WfmDemodulator(t.device.sample_rate, offset, t.deemphasis_us)
+        self._demod = make_demod(
+            t.device.sample_rate,
+            t.freq_hz - t.device.center_hz,
+            t.mode,
+            deemphasis_us=t.deemphasis_us,
+            channel_hz=t.channel_hz,
+            squelch_db=t.squelch_db,
+        )
+        if isinstance(self._demod, WfmDemodulator):
             # RDS keeps decoding across gaps: the station's name doesn't change with a dropout.
             if getattr(self, "_rds", None) is None:
                 self._rds = RdsDecoder()
             self._demod.on_mpx = self._rds
         else:
             self._rds = None
-            self._demod = NarrowbandDemodulator(
-                t.device.sample_rate, offset, t.mode, t.channel_hz, t.squelch_db
-            )
 
     @property
     def health(self) -> SourceHealth:
@@ -1189,6 +1172,79 @@ class SdrChannelSource:
         self._discontinuity = True
 
 
+class Capture:
+    """A receiver program (``rtl_sdr``, ``rtl_power``) started for what it writes, the one way
+    each is run. While it runs it is this process's own (``own``: ``radio.holders.own`` unless
+    said). Its stdout is read with ``read``. Its stderr is read on a thread as it comes, so a
+    full pipe can't stall it: each line, stripped, goes to ``on_line`` and into ``said`` (the
+    last ``keep`` lines; None: all of them; 0: none, ``on_line`` keeps what it wants). Closing
+    it, as a ``with`` block ends, kills it if it still runs, reaps it and waits for the last of
+    what it said. OSError if it can't be started."""
+
+    def __init__(
+        self,
+        command: list[str],
+        on_line: Callable[[str], None] | None = None,
+        *,
+        keep: int | None = None,
+        own: Callable[[subprocess.Popen[Any]], subprocess.Popen[Any]] | None = None,
+    ) -> None:
+        if own is None:
+            from wavescribe.radio import holders  # here: holders imports this module
+
+            own = holders.own
+        self.proc: subprocess.Popen[bytes] = own(
+            subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
+        )
+        assert self.proc.stdout is not None and self.proc.stderr is not None
+        self._fd = self.proc.stdout.fileno()
+        self.said: deque[str] = deque(maxlen=keep)
+        self._on_line = on_line
+        self._reader = threading.Thread(
+            target=self._read_stderr,
+            args=(self.proc.stderr,),
+            daemon=True,
+            name=f"{os.path.basename(command[0])}-stderr",
+        )
+        self._reader.start()
+
+    def _read_stderr(self, stream: IO[bytes]) -> None:
+        with stream:
+            for raw in stream:
+                line = raw.decode("utf-8", "replace").strip()
+                if line:
+                    self.said.append(line)
+                    if self._on_line is not None:
+                        self._on_line(line)
+
+    @property
+    def text(self) -> str:
+        """What it said on stderr (as ``said`` keeps it), one line after another."""
+        return "\n".join(self.said)
+
+    def read(self, timeout_s: float) -> bytes | None:
+        """What it has written to stdout since, as much as is there (up to 1 MiB), waiting up
+        to ``timeout_s`` for some: b"" once it has ended, None if nothing came in time."""
+        ready, _, _ = select.select([self._fd], [], [], timeout_s)
+        return os.read(self._fd, 1 << 20) if ready else None
+
+    def close(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
+        assert self.proc.stdout is not None
+        self.proc.stdout.close()
+        self._reader.join(2)  # the last of what it said
+
+    def __enter__(self) -> Capture:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
 def claimed(text: str) -> bool:
     """Whether an rtl tool's stderr says another program has the dongle open."""
     t = text.lower()
@@ -1261,30 +1317,26 @@ def missing(text: str) -> bool:
     )
 
 
-def _drain_stderr(
-    stream: IO[bytes],
+def _stderr_line(
+    text: str,
     config: SdrDevice,
     said: deque[str],
     trouble: int = logging.WARNING,
     before: frozenset[str] = frozenset(),
 ) -> None:
-    # Keeps rtl_sdr from blocking on a full stderr pipe, and puts its messages in our log (what
-    # sounds like trouble at ``trouble``) and in ``said``, the account of a run that gave nothing.
-    # A line the last run said too (``before``: given through a spell of trouble) goes only to a
-    # debug log: a try that says what the last one said is counted, not copied.
+    # A line rtl_sdr wrote on stderr (``Capture``): into our log (what sounds like trouble at
+    # ``trouble``) and into ``said``, the account of a run that gave nothing. A line the last
+    # run said too (``before``: given through a spell of trouble) goes only to a debug log: a
+    # try that says what the last one said is counted, not copied.
     # The first run that opens the dongle also says which tuner it has (``_tuners``).
     # "Tuned to 92000000 Hz." is left out of both: where a receiver is tuned may be private
     # radio, which the log never places, and only what tuned it there knows (``source_connect``).
+    if text.startswith("Tuned to"):
+        return
+    said.append(text)
     noisy = ("error", "failed", "no matching", "no supported", "lost", "not locked", "usb_")
-    with stream:
-        for line in stream:
-            text = line.decode("utf-8", "replace").strip()
-            if text and not text.startswith("Tuned to"):
-                said.append(text)
-                level = trouble if any(w in text.lower() for w in noisy) else logging.INFO
-                if text in before:
-                    level = logging.DEBUG
-                event(
-                    log, "rtl_sdr", level=level, device=config.id, serial=config.serial, stderr=text
-                )
-                note_tuner(config.serial, text, config.id)
+    level = trouble if any(w in text.lower() for w in noisy) else logging.INFO
+    if text in before:
+        level = logging.DEBUG
+    event(log, "rtl_sdr", level=level, device=config.id, serial=config.serial, stderr=text)
+    note_tuner(config.serial, text, config.id)

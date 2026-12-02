@@ -21,10 +21,10 @@ test("both setup pages poll at that pace and ask the first-receiver step to say 
     const s = src(f);
     assert.match(
       s,
-      /useEvery\(rxEvery\(setup \? setup\.receivers\.length : null\), reloadRx\);/,
+      /usePoll\(\s*\(\) => get<Any>\("\/receivers\?scan=1"\),\s*rxEvery\(setup \? setup\.receivers\.length : null\),?\s*\)/,
       f,
     );
-    assert.doesNotMatch(s, /useEvery\(10000, reloadRx\)/, f);
+    assert.doesNotMatch(s, /useEvery\(|\b10_?000\b/, f);
     assert.match(s, /<FirstReceiver\s+[^>]*looking\s+\/>/, f);
   }
 });

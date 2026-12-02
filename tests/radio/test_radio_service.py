@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The page's Radio, through /api/manage/radio: scan an idle receiver, tune what it found."""
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -148,7 +149,7 @@ def test_the_scan_job_names_the_receiver_and_only_the_end_of_its_serial(radio: R
 
 
 class Adding(dict):
-    """A scan's job as its thread leaves it: a key is added to it while it is read."""
+    """What a scan's job says as its thread leaves it: a key is added to it while it is read."""
 
     def items(self):  # type: ignore[override]
         for i, kv in enumerate(super().items()):
@@ -160,7 +161,7 @@ class Adding(dict):
 def test_the_scan_job_is_read_whole_while_its_thread_adds_to_it(radio: Running) -> None:
     """``GET /radio/scan`` polled as a scan ends: the job is copied at once, so a key the
     scan's thread adds meanwhile never breaks the answer."""
-    radio.app.radio._job = Adding({"device": "x", "phase": "sweep", "seconds": 3})
+    radio.app.radio._job = service.ScanJob("x", Adding({"seconds": 3}), phase="sweep")
     assert radio.app.radio.scan_status() == {"device": "x", "phase": "sweep", "seconds": 3}
 
 
@@ -231,7 +232,7 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
     wait_for(lambda: radio.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
     assert calls == [("stop", st["id"]), ("start", st["id"])]  # and back on after the scan
 
-    radio.app.radio._job = {"device": "x", "phase": "sweep"}
+    radio.app.radio._job = service.ScanJob("x", phase="sweep")
     status, err = radio.call("POST", "/api/manage/radio/tune", {**body, "mhz": 446.01875})
     assert status == 400 and err["code"] == "scanning"
 
@@ -357,7 +358,6 @@ def test_one_rtl_test_at_a_time_and_one_listing_for_those_asking_together(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import subprocess
-    import threading
     import time
 
     from wavescribe.sources import sdr
@@ -420,3 +420,37 @@ def test_a_change_of_region_alone_never_loosens_a_stations_class(radio: Running)
     # Stricter the other way round needs no floor: back in Europe it is private again.
     assert radio.call("POST", "/api/manage/radio/region", {"region": "cept"})[0] == 200
     assert radio.app.config.get(st["id"]).privacy == "private"
+
+
+def test_listening_is_refused_by_its_code_in_the_words_the_page_shows() -> None:
+    """One check for the tuner, the ear and the hand tuner: what decides is the refusal's code,
+    never its words, and the page says how to confirm in its own."""
+    with pytest.raises(service.RadioError) as asked:
+        service.require_listen(446_006_250, "nfm", "cept", False, 12_500)
+    e = asked.value
+    assert (e.code, e.extra["kind"], e.extra["privacy"]) == ("acknowledge", "private", "private")
+    assert str(e).startswith("446.00625 MHz is PMR446")  # no "where" before it
+    assert str(e).endswith("Confirm you may listen to it where you are (docs/RADIO.md).")
+    with pytest.raises(service.RadioError) as wrong:
+        service.require_listen(98_000_000, "fm", "cept", True)
+    assert wrong.value.code == "bad_mode" and wrong.value.extra["privacy"] == "broadcast"
+    assert service.require_listen(446_006_250, "nfm", "cept", True, 12_500)[0] == "private"
+
+
+def test_a_scan_holds_its_receiver_while_it_runs_and_is_waited_for_by_its_thread() -> None:
+    job = service.ScanJob("a", {"what": "FM", "_paused": {"stations": ["x"]}})
+    assert job.holds("a") and not job.holds("b")
+    # What the routes give: its receiver and phase, and nothing kept from them.
+    assert job.view() == {"device": "a", "phase": "starting", "what": "FM"}
+    go = threading.Event()
+
+    def run() -> None:
+        go.wait(5)
+        job.phase = "done"
+
+    job.start_thread(run, name="radio-scan")
+    job.wait(0.01)
+    assert job.thread is not None and job.thread.is_alive() and job.holds("a")
+    go.set()
+    job.wait(5)  # until its thread ends, the receiver let go by then
+    assert not job.thread.is_alive() and not job.running and not job.holds("a")

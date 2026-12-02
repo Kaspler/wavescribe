@@ -221,11 +221,9 @@ def test_notes_are_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 def test_radio_catches_prints_the_log_and_its_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from wavescribe import cli
     from wavescribe.radio import watch_cli
 
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
+    monkeypatch.chdir(tmp_path)  # the home: its data/ is tmp_path's
     args = argparse.Namespace(mhz=None, width=0.0, hours=24.0, limit=100, json=False)
     watch_cli.cmd_catches(args)
     assert "Nothing caught and kept" in capsys.readouterr().out
@@ -574,8 +572,7 @@ def test_the_command_line_refuses_a_frequency_no_receiver_tunes(
 ) -> None:
     from wavescribe import cli
 
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
+    monkeypatch.chdir(tmp_path)  # the home: its data/ is tmp_path's
     with pytest.raises(SystemExit) as e:
         cli.main(["radio", *argv])
     assert e.value.code == 2 and said in capsys.readouterr().err

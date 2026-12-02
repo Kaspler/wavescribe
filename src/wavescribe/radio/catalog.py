@@ -26,10 +26,11 @@ from typing import Any
 
 from wavescribe import damaged
 from wavescribe.files import write_atomic
+from wavescribe.home import DATA_DIR
 from wavescribe.radio import bandplan
 from wavescribe.radio.scan import SPUR_BIN_HZ, Signal, Sweep
 
-DEFAULT_DIR = Path("data/radio")
+DEFAULT_DIR = DATA_DIR / "radio"
 KEEP_SCANS = 20
 MAX_NAME, MAX_NOTE, MAX_TAGS = 80, 2000, 20
 MAX_NOTES = 5_000  # frequencies with a note: the file is read whole, so it stays small

@@ -21,6 +21,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+from wavescribe.home import CONFIG_DIR, READY_PATH  # serve's ready file in its home
 from wavescribe.invocation import typed
 
 USAGE = 2  # as cli.USAGE: an option or a value that can't be used
@@ -31,7 +32,6 @@ NO_LANGUAGE = (
     "own words only. Settings > Languages on the page chooses them for every station "
     "that names none"
 )
-READY_FILE = Path("data") / "serve.json"  # serve's ready file in its home, by default
 LIST_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 MODES = {"listen": {"transcribe": False}, "transcribe": {"translate": False}, "translate": {}}
 
@@ -79,7 +79,7 @@ def own_url() -> str:
     if isinstance(holder.get("url"), str) and holder["url"]:
         return holder["url"]
     try:
-        written = json.loads(READY_FILE.read_text(encoding="utf-8"))
+        written = json.loads(READY_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         written = None
     if isinstance(written, dict) and isinstance(written.get("url"), str) and written["url"]:
@@ -214,7 +214,7 @@ def example_lists() -> dict[str, Path]:
     name: the home's ``config/`` first, then the package's copy."""
     from wavescribe.home import packaged
 
-    places = [Path("config")]
+    places = [CONFIG_DIR]
     shipped = packaged("stations.example.toml")
     if shipped is not None:
         places.append(shipped.parent)

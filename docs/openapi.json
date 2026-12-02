@@ -11817,12 +11817,13 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given, as a saved centre is (`GET /receivers`), though it chose the frequency.\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `language`, `not_given`, `stopping`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given, as a saved centre is (`GET /receivers`), though it chose the frequency.\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `bad_mode`, `language`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
           "bad_frequency",
           "out_of_band",
+          "bad_mode",
           "language",
           "not_given",
           "stopping",
@@ -16768,7 +16769,7 @@
                 "schema": {
                   "type": "object",
                   "properties": {},
-                  "description": "how long things are kept: text_days (days, or \"keep\"), audio_days (days, or \"never\"; null: this run records no speech audio, as audio_off says), audio_max_gb, recording, and audio_off: why recording can't be switched on here and how to have it (null: it can), as the page shows it; its fields can change with the page"
+                  "description": "how long things are kept: text_days (days, or \"keep\"), audio_days (days, or \"never\"; null: this run records no speech audio, as audio_off says), audio_max_gb (GB as Finder counts them), recording, and audio_off: why recording can't be switched on here and how to have it (null: it can), as the page shows it; its fields can change with the page"
                 },
                 "example": {
                   "text_days": 30,
@@ -16825,7 +16826,7 @@
                       "number",
                       "null"
                     ],
-                    "description": "the most audio kept, in GB (more than 0; 0 is refused: say \"never\" for audio_days)",
+                    "description": "the most audio kept, in GB as Finder counts them (more than 0; 0 is refused: say \"never\" for audio_days)",
                     "minimum": 0
                   }
                 },

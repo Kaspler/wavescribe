@@ -1,6 +1,8 @@
 // The three-level light: each band likely, possible or unlikely with an antenna where it stands, as
 // the server gives it (`reach`), placed on the receiver's scale. The page draws the levels and
-// says the server's whys; it works none of them out. Pure: no imports at run time.
+// says the server's whys; it works none of them out. Pure: its one import at run time is
+// lib/words.ts, itself pure.
+import { andWords } from "../../lib/words";
 
 export type Level = "likely" | "possible" | "unlikely";
 export interface Row {
@@ -60,13 +62,10 @@ export function likelyNames(
     .map(name);
 }
 
-const and = (xs: string[]) =>
-  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
 /** Under the light: what the antenna is tuned for (the server's line) and the bands likely here.
  * With no band likely the page adds nothing: the server's line says how things stand, and the page
  * gives no verdict of its own. */
 export function sayLine(tuned: string | null | undefined, likely: string[]): string {
-  const l = likely.length ? `Likely here: ${and(likely)}.` : "";
+  const l = likely.length ? `Likely here: ${andWords(likely)}.` : "";
   return [tuned, l].filter(Boolean).join(" ");
 }

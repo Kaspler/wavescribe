@@ -5,7 +5,8 @@ import numpy as np
 import pytest
 
 from wavescribe.dsp import off_centre
-from wavescribe.dsp.channel import NarrowbandDemodulator, XlatingDecimator
+from wavescribe.dsp.channel import NarrowbandDemodulator, XlatingDecimator, make_demod
+from wavescribe.dsp.wfm import WfmDemodulator
 
 FS = 2_400_000
 # NFM audio: full deviation is 0.8 of full scale at 300 Hz, and the de-emphasis (one pole at
@@ -215,3 +216,15 @@ def test_output_does_not_depend_on_chunking() -> None:
 def test_unknown_mode_is_refused() -> None:
     with pytest.raises(ValueError):
         NarrowbandDemodulator(FS, 0, "usb")
+
+
+def test_one_place_picks_the_demodulator_by_mode_and_gives_it_its_settings() -> None:
+    fm = make_demod(2_400_000, 300_000, "wfm", deemphasis_us=75.0, squelch_db=-40.0)
+    assert isinstance(fm, WfmDemodulator) and fm.offset_hz == 300_000
+    am = make_demod(2_400_000, -200_000, "am", channel_hz=8_333, squelch_db=-40.0)
+    assert isinstance(am, NarrowbandDemodulator)
+    assert (am.mode, am.offset_hz, am.channel_hz, am.squelch_db) == ("am", -200_000, 8_333, -40.0)
+    nfm = make_demod(2_400_000, 100_000, "nfm")
+    assert (nfm.mode, nfm.channel_hz, nfm.squelch_db) == ("nfm", 12_500, None)  # the mode's own
+    with pytest.raises(ValueError, match="not narrowband"):
+        make_demod(2_400_000, 100_000, "usb")

@@ -66,12 +66,12 @@ from wavescribe.config import (
     radio_policy,
 )
 from wavescribe.files import write_atomic
+from wavescribe.home import SETTINGS_PATH
 from wavescribe.invocation import typed
 from wavescribe.refusal import said
 
 log = logging.getLogger(__name__)
 
-DEFAULT_SETTINGS_PATH = Path("config/ui.toml")
 HEADER = (
     f"# Written by the Wavescribe page ({typed('serve')}). Your hand-edited stations.toml and\n"
     "# alerts.toml are never touched: what you change on the page is kept here and laid over\n"
@@ -109,7 +109,7 @@ DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 class Settings:
     """The page's settings: read once, changed through ``update``, saved atomically."""
 
-    def __init__(self, path: Path = DEFAULT_SETTINGS_PATH, *, set_aside: bool = False) -> None:
+    def __init__(self, path: Path = SETTINGS_PATH, *, set_aside: bool = False) -> None:
         """``set_aside``: serve's. A file that can't be read is moved aside as a dated copy and
         the settings start afresh (damaged.py), which asks again for every confirmation and the
         terms of use; any other reader refuses, saying so."""

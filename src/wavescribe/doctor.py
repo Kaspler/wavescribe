@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from wavescribe.home import current, example
+from wavescribe.home import DATA_DIR, current, example
 from wavescribe.invocation import typed
 from wavescribe.sources.stream import tls_verify_default
 from wavescribe.units import GB, MB, size_text
@@ -376,7 +376,7 @@ class Doctor:
         self.port_choice = port_choice or ports.choose  # --port auto: the port serve would take
         self.disk_usage = disk_usage
         self.workdir = workdir or Path.cwd()
-        self.data_dir = self.workdir / "data"
+        self.data_dir = self.workdir / DATA_DIR
         self.checks: list[Check] = []
         self.config: Any = None  # the stations with the page's changes, once they load
         self.settings: dict[str, Any] = {}

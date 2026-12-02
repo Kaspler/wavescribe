@@ -267,7 +267,7 @@ def test_a_watch_too_wide_says_so_with_the_slice_that_fits(tmp_path: Path) -> No
         assert status == 400 and err["code"] == "too_wide"
         assert err["error"] == f"station 'ships' (ships): {said.value}"  # the words as they were
         assert err["slice_mhz"] == [156.0, 157.425]
-        assert "e.g. 156.000:157.425 (58 channels)" in err["error"]
+        assert "e.g. 156:157.425 (58 channels)" in err["error"]
         assert all(s.id != "ships" for s in r.app.config.stations)
     finally:
         r.close()
@@ -306,7 +306,7 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
             ({**tune, "mhz": 2000}, "out_of_band", "The receiver tunes 24 to 1766 MHz, no higher."),
             ({**tune, "mhz": "abc"}, "bad_frequency", "'abc' isn't one: give a frequency in MHz"),
             ({**tune, "mhz": 99.5, "device": "z"}, "no_receiver", "There is no receiver 'z'."),
-            ({**tune, "mhz": 99.5, "mode": "ssb"}, "refused", "'mode' must be one of"),  # as ever
+            ({**tune, "mhz": 99.5, "mode": "ssb"}, "bad_mode", "The mode is one of wfm"),
         ]:
             status, err = r.call("POST", "/api/manage/radio/tune", body)
             assert status == 400 and err["code"] == code and words in err["error"], (body, err)
@@ -364,7 +364,7 @@ def test_each_receiver_says_in_a_word_what_holds_it(
         r.app._live = ByHand()
         held.add("rpt")
         assert code() == "live"
-        radio._job = {"device": "a", "phase": "sweep"}
+        radio._job = service.ScanJob("a", phase="sweep")
         assert code() == "scan"
         r.app._live, radio._job = None, None
         held.clear()

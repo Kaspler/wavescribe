@@ -311,8 +311,7 @@ class Keeper:
             if by := self.claims.get(device_id):
                 return by[0]
         radio, live = getattr(self.app, "_radio", None), getattr(self.app, "_live", None)
-        job = radio._job if radio is not None else None
-        if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
+        if radio is not None and radio.scanning(device_id):
             return "a scan"
         if radio is not None and (by := radio.holding(device_id)):
             return by

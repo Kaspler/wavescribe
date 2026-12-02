@@ -31,7 +31,7 @@ import numpy as np
 from scipy.signal import butter, ellip, lfilter, lfilter_zi, sosfilt
 
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ, MAX_CHANNEL_HZ, MIN_CHANNEL_HZ, NARROW_IF_RATE
-from wavescribe.dsp.wfm import Decimator, lowpass
+from wavescribe.dsp.wfm import Decimator, WfmDemodulator, lowpass
 
 AUDIO_RATE = 16_000
 VOICE_HZ = 3_800  # what a narrowband voice channel carries
@@ -316,3 +316,20 @@ class NarrowbandDemodulator:
         self._held_open = [bool(passed[-2]), bool(passed[-1])]
         self._was_open = bool(now[-1])
         return audio[: m * SUB_BLOCK] * gain.reshape(-1)
+
+
+def make_demod(
+    rate: int,
+    offset_hz: float,
+    mode: str,
+    *,
+    deemphasis_us: float = 50.0,
+    channel_hz: float | None = None,
+    squelch_db: float | None = None,
+) -> WfmDemodulator | NarrowbandDemodulator:
+    """The demodulator for a channel ``offset_hz`` from the centre of a receiver sampling at
+    ``rate``: broadcast FM (``wfm``) with its de-emphasis, or narrowband FM or AM with its
+    channel width and squelch. ValueError where the channel doesn't fit."""
+    if mode == "wfm":
+        return WfmDemodulator(rate, offset_hz, deemphasis_us)
+    return NarrowbandDemodulator(rate, offset_hz, mode, channel_hz, squelch_db)

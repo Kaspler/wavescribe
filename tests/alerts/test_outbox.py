@@ -652,7 +652,7 @@ def test_an_alert_left_in_the_outbox_waits_until_the_terms_are_first_accepted(
 
     monkeypatch.setattr(terms, "ENFORCED", True)  # as shipped, with nothing accepted here
     monkeypatch.setattr(terms, "_bound", None)
-    monkeypatch.setattr(terms, "SETTINGS_FILE", tmp_path / "ui.toml")
+    monkeypatch.setattr(terms, "SETTINGS_PATH", tmp_path / "ui.toml")
     monkeypatch.setattr(module, "TERMS_CHECK_S", 0.05)
     hook.up.set()
     store = Store(tmp_path / "w.db")  # the next run

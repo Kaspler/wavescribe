@@ -8,7 +8,7 @@ import sys
 import time
 from typing import Any, NamedTuple
 
-from wavescribe.home import given_path, holds
+from wavescribe.home import DATA_DIR, given_path, holds
 from wavescribe.invocation import typed
 from wavescribe.radio.bandplan import (
     AUTO,
@@ -43,7 +43,7 @@ def listen_policy(
 
     try:
         privacy, band = radio_policy(
-            freq_hz, mode, region, acknowledge, where, width_hz, "Pass --acknowledge"
+            freq_hz, mode, region, acknowledge, where, width_hz, "Pass --acknowledge to confirm"
         )
     except ConfigError as e:
         if e.code != "acknowledge":
@@ -434,11 +434,7 @@ def shareable(entry: dict[str, Any], ids: dict[str, str]) -> dict[str, Any]:
 
 
 def cmd_rds(args: argparse.Namespace) -> int:
-    import os
-    import select
     import shutil
-    import subprocess
-    import threading
 
     import numpy as np
 
@@ -446,7 +442,7 @@ def cmd_rds(args: argparse.Namespace) -> int:
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
     from wavescribe.radio.scan import ScanError
-    from wavescribe.sources.sdr import claimed, device_arg, ppm_args
+    from wavescribe.sources.sdr import Capture, claimed, device_arg, ppm_args
 
     config = _config(args)
     rx = resolve_receiver(args.receiver, config)
@@ -461,7 +457,8 @@ def cmd_rds(args: argparse.Namespace) -> int:
 
     if (refusal := terms.terms_needed("receiver")) is not None:
         raise ScanError(str(refusal))
-    proc = subprocess.Popen(
+    # What rtl_sdr says is the only account of a dongle that gave nothing.
+    with Capture(
         [
             "rtl_sdr",
             "-d",
@@ -476,23 +473,13 @@ def cmd_rds(args: argparse.Namespace) -> int:
             "-n",
             str(int(args.seconds * rate)),
             "-",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    assert proc.stdout is not None and proc.stderr is not None
-    # What rtl_sdr says is the only account of a dongle that gave nothing. Read as it comes,
-    # so that a full pipe can't stall it.
-    said, its_stderr = bytearray(), proc.stderr
-    listener = threading.Thread(target=lambda: said.extend(its_stderr.read()), daemon=True)
-    listener.start()
-    demod, dec = WfmDemodulator(rate, freq - centre), RdsDecoder()
-    shown = None
-    fd, buf, got = proc.stdout.fileno(), bytearray(), 0
-    try:
+        ]
+    ) as cap:
+        demod, dec = WfmDemodulator(rate, freq - centre), RdsDecoder()
+        shown = None
+        buf, got = bytearray(), 0
         while True:
-            ready, _, _ = select.select([fd], [], [], 5)
-            data = os.read(fd, 1 << 20) if ready else b""
+            data = cap.read(5)
             if not data:
                 break
             buf += data
@@ -513,13 +500,8 @@ def cmd_rds(args: argparse.Namespace) -> int:
                     f"{f'  [{song}]' if song else ''}",
                     flush=True,
                 )
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
     if not got:
-        listener.join(2)
-        text = said.decode(errors="replace").strip()
+        text = cap.text
         if claimed(text):
             raise busy(rx, "Radio shows its RDS when you hear it")
         raise ScanError(f"rtl_sdr gave no samples: {text[-300:] or 'and no reason'}")
@@ -556,7 +538,6 @@ def cmd_events(args: argparse.Namespace) -> int:
     """What happened on the radio (radio/history.py), from what this machine's store keeps: as
     ``GET /api/manage/radio/events`` gives it, without what a running serve holds in memory
     only (private radio, unless you keep it). Digital services: never."""
-    from wavescribe.cli import DATA_DIR
     from wavescribe.radio.history import History
     from wavescribe.retention import stored
     from wavescribe.settings import Settings

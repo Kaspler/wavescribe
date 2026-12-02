@@ -130,7 +130,7 @@ def _set_node(call: Call) -> Any:
         },
         audio_max_gb=nullable(
             n(
-                "the most audio kept, in GB (more than 0; 0 is "
+                "the most audio kept, in GB as Finder counts them (more than 0; 0 is "
                 'refused: say "never" for audio_days)',
                 minimum=0,
             )
@@ -139,8 +139,8 @@ def _set_node(call: Call) -> Any:
     response=_view(
         'how long things are kept: text_days (days, or "keep"), audio_days (days, '
         'or "never"; null: this run records no speech audio, as audio_off says), '
-        "audio_max_gb, recording, and audio_off: why recording can't be switched "
-        "on here and how to have it (null: it can)"
+        "audio_max_gb (GB as Finder counts them), recording, and audio_off: why recording "
+        "can't be switched on here and how to have it (null: it can)"
     ),
     example={"text_days": 30, "audio_days": 2},
     refusals=("no_store", "audio_off"),

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from wavescribe.config import ANY_RECEIVER, ConfigError, hears, radio_policy
 from wavescribe.dsp import (
+    MODES,
     OFF_CENTRE_HZ,
     WFM_CHANNEL_HZ,
     check_tunable,
@@ -48,6 +49,7 @@ from wavescribe.radio.bandplan import (
 )
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.found import refused_at
+from wavescribe.radio.job import Job
 from wavescribe.radio.keeper import claiming, lift
 from wavescribe.radio.words import (
     given_names,
@@ -94,6 +96,26 @@ FM_STEP_HZ = 100_000  # FM channels apart, where a band plan doesn't say
 class RadioError(Refusal):
     """Something the page asked for can't be done; the message says why, and ``code`` (with
     the fields in ``extra``) what the page needs to ask or show (wavescribe/refusal.py)."""
+
+
+def require_listen(
+    freq_hz: float,
+    mode: str,
+    region: str | None,
+    acknowledge: object,
+    width_hz: float | None = None,
+    error: type[RadioError] = RadioError,
+) -> tuple[str, str | None]:
+    """Listening at ``freq_hz`` as the page and the API ask for it (``config.radio_policy``): its
+    kind of radio and band, or ``error`` with the sentence the page shows, ending "Confirm you
+    may listen to it where you are", and the refusal's code, ``acknowledge`` with the kind to
+    confirm or ``bad_mode``; ``privacy`` is the kind there either way."""
+    try:
+        return radio_policy(freq_hz, mode, region, acknowledge, "", width_hz, "Confirm")
+    except ConfigError as e:
+        band = lookup(freq_hz, region or AUTO, width_hz)
+        fields = {"privacy": band.privacy if band else "private", **e.extra}
+        raise error(sentence(str(e)), e.code, **fields) from e
 
 
 def _coded(e: Exception) -> RadioError:
@@ -173,15 +195,15 @@ def in_order(chosen: Iterable[str], looked: Iterable[str]) -> list[str]:
 
 
 @dataclass(eq=False)
-class ReceiverCheck:
+class ReceiverCheck(Job):
     """A check of one receiver's setup (radio/check.py) as the service runs it: the stations
-    it paused, and whether it has let the receiver go and started them again."""
+    it paused, and whether it has let the receiver go (``phase`` "done"; how the check went
+    is the check's own ``state``) and started them again."""
 
     check: Any  # radio.check.Check
     paused: list[str]  # what it paused, as ``busy`` named it then
-    released: bool = False
+    phase: str = "checking"
     restored: bool = False
-    thread: threading.Thread | None = None
     stopped: dict[str, Any] | None = None  # the same, by id (``stopped``)
     # The stations with these ids (``RadioService.stations_of``); none known: all private.
     stations_of: Callable[[Sequence[str]], list[Any]] = field(default=lambda ids: unknown(ids))
@@ -193,9 +215,28 @@ class ReceiverCheck:
         paused = told_paused(self.paused, self.stopped, self.stations_of, kinds)
         return {**self.check.view(kinds=kinds), "paused": paused, "restored": self.restored}
 
-    def wait(self, timeout: float) -> None:
-        if self.thread is not None:
-            self.thread.join(timeout)
+    def holds(self, device_id: str) -> bool:
+        return self.running and self.check.subject.id == device_id
+
+
+class ScanJob(Job):
+    """A scan with one receiver (``/radio/scan``; a look around with one: ``look_around``):
+    the receiver it holds while it runs, and what ``scan_status`` gives of it besides its
+    receiver and phase (``fields``; those starting with ``_`` are kept from the routes)."""
+
+    def __init__(
+        self, device: str, fields: dict[str, Any] | None = None, phase: str = "starting"
+    ) -> None:
+        self.device, self.phase = device, phase
+        self.fields: dict[str, Any] = {} if fields is None else fields
+
+    def holds(self, device_id: str) -> bool:
+        return self.running and self.device == device_id
+
+    def view(self) -> dict[str, Any]:
+        fields = dict(self.fields)  # at once: the scan's thread adds to it meanwhile
+        shown = {k: v for k, v in fields.items() if not k.startswith("_")}
+        return {"device": self.device, "phase": self.phase, **shown}
 
 
 def shared_sentence(ids: Sequence[str]) -> str | None:
@@ -229,7 +270,7 @@ class RadioService:
         self.app = app
         self.catalog = catalog or Catalog()
         self._lock = threading.Lock()
-        self._job: dict[str, Any] | None = None
+        self._job: ScanJob | None = None  # the scan that runs or ran last
         self._cancel: threading.Event | None = None
         self._held: tuple[float, dict[str, Any]] | None = None
         # keep_more's sentence per kind, counted at most every BACK_S (the page polls the view)
@@ -278,8 +319,7 @@ class RadioService:
             by_hand = live is not None and live.is_open(d.id)
             if by_hand:
                 busy.append(LIVE_HOLDER)
-            job = self._job
-            scanning = bool(job and job["device"] == d.id and job["phase"] not in ("done", "error"))
+            scanning = self.scanning(d.id)
             looking = self._look_holds(d.id)  # a look around sweeps with it
             checking = self.checking(d.id)  # its setup is being checked (radio/check.py)
             watching = any(s.id in running and s.sdr and s.sdr.watch for s in on)
@@ -1017,8 +1057,8 @@ class RadioService:
         if plan is not None:  # one pass over each run, never a watch; spurs are learnt alone
             watch_s, learn = 0.0, False
         with self._lock:
-            if self._job and self._job["phase"] not in ("done", "error"):
-                other = receiver_name(self._job["device"])
+            if self._job is not None and self._job.running:
+                other = receiver_name(self._job.device)
                 raise RadioError(
                     f"Receiver {other} is already scanning: one scan runs at a "
                     "time. Wait for it, or stop it.",
@@ -1031,46 +1071,46 @@ class RadioService:
                 paused = self._pause(d, rx, take_live=True) if rx["busy"] else None
                 cancel = threading.Event()
                 self._cancel = cancel
-                self._job = {
-                    # The receiver by its id, and its dongle by the serial's last digits only:
-                    # the job's words can be pasted anywhere (the full serial is in
-                    # ``receivers``).
-                    "device": d.id,
-                    "serial": masked_serial(d.serial),
-                    "band": band,
-                    "what": what,
-                    "start_mhz": start / 1e6,
-                    "stop_mhz": stop / 1e6,
-                    "gain_db": gain,
-                    "phase": "starting",
-                    "done": 0,
-                    "total": 1,
-                    "started": time.time(),
-                    "signals": [],
-                    "spectrum": None,
-                    "error": None,
-                    "watch_s": watch_s,
-                    "learn_spurs": learn,
-                    "paused": rx["busy"] if paused else [],
-                    # What it paused, by id (``_pause``), for whoever reads the scan after.
-                    "_paused": stopped(paused, rx["busy"]),
-                    "_swept": swept,  # the range its sweep covers (``scanner.scan``)
-                    # Where a look around looks, and the stretches it sweeps, lowest first.
-                    "look_around": None
-                    if plan is None
-                    else {
-                        "looked": list(plan.looked),
-                        "not_looked": list(plan.not_looked),
-                        "runs": [
-                            {
-                                "lo_mhz": r.lo_hz / 1e6,
-                                "hi_mhz": r.hi_hz / 1e6,
-                                "bands": [b.id for b in r.bands],
-                            }
-                            for r in plan.runs
-                        ],
+                # The receiver by its id, and its dongle by the serial's last digits only:
+                # the job's words can be pasted anywhere (the full serial is in ``receivers``).
+                self._job = job = ScanJob(
+                    d.id,
+                    {
+                        "serial": masked_serial(d.serial),
+                        "band": band,
+                        "what": what,
+                        "start_mhz": start / 1e6,
+                        "stop_mhz": stop / 1e6,
+                        "gain_db": gain,
+                        "done": 0,
+                        "total": 1,
+                        "started": time.time(),
+                        "signals": [],
+                        "spectrum": None,
+                        "error": None,
+                        "watch_s": watch_s,
+                        "learn_spurs": learn,
+                        "paused": rx["busy"] if paused else [],
+                        # What it paused, by id (``_pause``), for whoever reads the scan after.
+                        "_paused": stopped(paused, rx["busy"]),
+                        "_swept": swept,  # the range its sweep covers (``scanner.scan``)
+                        # Where a look around looks, and the stretches it sweeps, lowest first.
+                        "look_around": None
+                        if plan is None
+                        else {
+                            "looked": list(plan.looked),
+                            "not_looked": list(plan.not_looked),
+                            "runs": [
+                                {
+                                    "lo_mhz": r.lo_hz / 1e6,
+                                    "hi_mhz": r.hi_hz / 1e6,
+                                    "bands": [b.id for b in r.bands],
+                                }
+                                for r in plan.runs
+                            ],
+                        },
                     },
-                }
+                )
         lift(self.app, d.id)  # the person's use of it: a cover they moved it off may be asked again
         args = (
             d.serial,
@@ -1086,7 +1126,7 @@ class RadioService:
             paused,
             plan,
         )
-        threading.Thread(target=self._run, args=args, daemon=True, name="radio-scan").start()
+        job.start_thread(self._run, *args, name="radio-scan")
         return self.scan_status(kinds=kinds)  # type: ignore[return-value]
 
     def _refuse_busy(
@@ -1184,11 +1224,11 @@ class RadioService:
         assert job is not None
 
         def progress(p: scanner.Progress) -> None:
-            # The sweep's own "done" isn't the job's: that comes once what it found is kept.
-            phase = job["phase"] if p.phase == "done" else p.phase
-            job.update(phase=phase, done=p.done, total=p.total, note=p.note)
+            job.fields.update(done=p.done, total=p.total, note=p.note)
             if p.signals:
-                job["signals"] = [s.to_dict() for s in p.signals]
+                job.fields["signals"] = [s.to_dict() for s in p.signals]
+            if p.phase != "done":  # the sweep's own isn't the job's: once what it found is kept
+                job.phase = p.phase
 
         try:
             if plan is not None:
@@ -1199,12 +1239,12 @@ class RadioService:
                     serial, start, stop, gain_db=gain, ppm=ppm, on_progress=progress, cancel=cancel
                 )
                 self.catalog.save_spurs(serial, freqs, start, stop)
-                job.update(
-                    phase="done",
+                job.fields.update(
                     spurs=len(freqs),
                     spectrum=sw.downsampled(),
-                    seconds=round(time.time() - job["started"]),
+                    seconds=round(time.time() - job.fields["started"]),
                 )
+                job.phase = "done"  # once what it says is there
                 return
             sw, signals = scanner.scan(
                 serial,
@@ -1218,7 +1258,7 @@ class RadioService:
                 spurs=self.catalog.spurs(serial),
                 on_progress=progress,
                 cancel=cancel,
-                sweep_range=job.get("_swept"),
+                sweep_range=job.fields.get("_swept"),
             )
             self.catalog.record(
                 signals,
@@ -1226,24 +1266,24 @@ class RadioService:
                 start_hz=start,
                 stop_hz=stop,
                 sweep=sw,
-                device=job["device"],
-                what=job["what"],
+                device=job.device,
+                what=job.fields["what"],
                 region=region,
             )
             if self.app.store is not None:
                 self.app.store.achievements.scan_named(signals)
-            if job["band"] not in (None, "all"):  # a band's sweep: its finds are marks
+            if job.fields["band"] not in (None, "all"):  # a band's sweep: its finds are marks
                 self._marks_from([(sw, signals, start, stop)])
-            job.update(
-                phase="done",
+            job.fields.update(
                 signals=[s.to_dict() for s in signals],
                 spectrum=sw.downsampled(),
-                seconds=round(time.time() - job["started"]),
+                seconds=round(time.time() - job.fields["started"]),
             )
+            job.phase = "done"
         except scanner.Cancelled:
-            job.update(phase="error", error="cancelled")
+            job.fields["error"], job.phase = "cancelled", "error"
         except Exception as e:  # noqa: BLE001 - the scan runs in its own thread: whatever stops it is the job's error
-            job.update(phase="error", error=str(e))
+            job.fields["error"], job.phase = str(e), "error"
         finally:
             self._resume(paused)
 
@@ -1268,7 +1308,7 @@ class RadioService:
         def shown(p: scanner.Progress) -> None:  # each run's picture as soon as it is swept
             if p.spectrum is not None and p.run is not None:
                 spectra[order[p.run]] = p.spectrum
-                job["spectra"] = list(spectra)
+                job.fields["spectra"] = list(spectra)
             progress(p)
 
         swept = scanner.scan_runs(
@@ -1291,13 +1331,13 @@ class RadioService:
             start_hz=plan.runs[0].lo_hz,
             stop_hz=plan.runs[-1].hi_hz,
             now=now,
-            device=job["device"],
-            what=job["what"],
+            device=job.device,
+            what=job.fields["what"],
             ranges=[(r.start_hz, r.stop_hz) for r in plan.runs],
         )
         for k, (sw, found) in enumerate(parts):
             self.catalog.save_scan(
-                now, serial, sw, found, job["device"], job["what"], part=k, region=region
+                now, serial, sw, found, job.device, job.fields["what"], part=k, region=region
             )
         if self.app.store is not None:
             self.app.store.achievements.scan_named(signals)
@@ -1308,13 +1348,13 @@ class RadioService:
             ],
             t=now,
         )
-        job.update(
-            phase="done",
+        job.fields.update(
             signals=[s.to_dict() for s in signals],
             spectrum=None,
             spectra=[sw.downsampled() for sw, _ in parts],
-            seconds=round(time.time() - job["started"]),
+            seconds=round(time.time() - job.fields["started"]),
         )
+        job.phase = "done"
 
     def _marks_from(
         self,
@@ -1736,10 +1776,10 @@ class RadioService:
         """Receiver ``device_id`` is set aside: a look around sweeping with it hands its stretch
         on and lets it go (``Look.set_aside``), and a scan or a check of its setup with it is
         cancelled. What it ended: ``look``, ``scan``, ``check``."""
-        look, job, out = self._look_job, self._job, []
+        look, out = self._look_job, []
         if look is not None and look.set_aside(device_id):
             out.append("look")
-        if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
+        if self.scanning(device_id):
             self.cancel_scan()
             out.append("scan")
         if self.checking(device_id):
@@ -1790,14 +1830,25 @@ class RadioService:
         """The scan that runs or ran last. ``kinds`` as ``receivers`` takes it: what it paused
         (``paused``) names only stations of those kinds, and "a station", once, for any
         others."""
-        raw = self._job
-        if not raw:
+        scan = self._job
+        if scan is None:
             return None
-        raw = dict(raw)  # at once: the scan's thread adds to it meanwhile
-        job = {k: v for k, v in raw.items() if not k.startswith("_")}
+        job = scan.view()
         if job.get("paused"):
-            job["paused"] = told_paused(job["paused"], raw.get("_paused"), self.stations_of, kinds)
+            job["paused"] = told_paused(
+                job["paused"], scan.fields.get("_paused"), self.stations_of, kinds
+            )
         return job
+
+    def scanning(self, device_id: str) -> bool:
+        """Whether a scan holds receiver ``device_id`` now."""
+        job = self._job
+        return job is not None and job.holds(device_id)
+
+    def scan_running(self) -> bool:
+        """Whether a scan runs now, with whichever receiver."""
+        job = self._job
+        return job is not None and job.running
 
     def cancel_scan(self) -> None:
         if self._cancel is not None:
@@ -1805,15 +1856,9 @@ class RadioService:
 
     def wait_scan(self, timeout: float) -> None:
         """Wait up to ``timeout`` seconds for a scan to end, and its receiver to be let go."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            job = self._job
-            if job is None or job["phase"] in ("done", "error"):
-                break
-            time.sleep(0.05)
-        for t in threading.enumerate():
-            if t.name == "radio-scan":
-                t.join(max(0.0, deadline - time.monotonic()))
+        job = self._job
+        if job is not None:
+            job.wait(timeout)
 
     # -- checking a receiver's setup (radio/check.py) ------------------------------------------
 
@@ -1821,7 +1866,7 @@ class RadioService:
         """Whether a check holds the receiver now (until it lets it go, before what it paused
         starts again)."""
         run = self._checks.get(device_id)
-        return run is not None and not run.released
+        return run is not None and run.holds(device_id)
 
     def check_view(self, device_id: str, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
         """``GET …/receivers/<id>/check``: its last check (None before the first), and what a
@@ -1863,8 +1908,7 @@ class RadioService:
                 "it, then check the receiver.",
                 "looking",
             )
-        job = self._job
-        if job and job["device"] == d.id and job["phase"] not in ("done", "error"):
+        if self.scanning(d.id):
             raise RadioError(
                 f"Receiver {name} is scanning: wait for the scan, or stop it, then "
                 "check the receiver.",
@@ -1895,7 +1939,7 @@ class RadioService:
         d = self._device(device_id)
         with self._lock:
             run = self._checks.get(d.id)
-            if run is not None and not run.released:
+            if run is not None and run.running:
                 return {"check": run.view(kinds=kinds)}
             self._refuse_check(d)  # at once; again once claimed, which is what holds
             with claiming(self.app, d.id, CHECK_BY):
@@ -1910,10 +1954,7 @@ class RadioService:
                     stations_of=self.stations_of,
                 )
                 self._checks[d.id] = run  # before the claim ends: the keeper sees it held
-        run.thread = threading.Thread(
-            target=self._check, args=(run, paused), daemon=True, name="radio-check"
-        )
-        run.thread.start()
+        run.start_thread(self._check, run, paused, name="radio-check")
         return {"check": run.view(kinds=kinds)}
 
     def cancel_check(
@@ -1923,7 +1964,7 @@ class RadioService:
         as ``check_view`` takes it."""
         d = self._device(device_id)
         run = self._checks.get(d.id)
-        if run is not None and not run.released:
+        if run is not None and run.running:
             run.check.cancel.set()
         return {"check": run.view(kinds=kinds) if run is not None else None}
 
@@ -1931,7 +1972,7 @@ class RadioService:
         try:
             run.check.run()
         finally:
-            run.released = True  # first: the keeper starts nothing on a receiver still held
+            run.phase = "done"  # first: the keeper starts nothing on a receiver still held
             try:
                 self._resume(paused)
             finally:
@@ -2012,8 +2053,9 @@ class RadioService:
         (config.py builds it so), a channel its band's width or as wide as broadcast FM.
         Refused (``not_given``) when the caller may not be given that kind, by the sentence that
         names no frequency (``found.refused_at``): the kind is the station's, as it would be made,
-        not the frequency's. And (``acknowledge``) while it isn't confirmed for listening and
-        ``ack`` doesn't confirm it."""
+        not the frequency's. And as ``require_listen`` refuses: ``acknowledge`` while it isn't
+        confirmed for listening and ``ack`` doesn't confirm it, ``bad_mode`` for a mode it doesn't
+        know."""
         region, _ = self.region()
         channel_hz = (
             band.channel_hz
@@ -2025,20 +2067,7 @@ class RadioService:
         kind = made.privacy if made else "private"
         if not kind_given(kinds, kind):  # never a station the caller may not be given
             raise refused_at(None, kind)
-        try:
-            privacy, band_id = radio_policy(
-                freq, mode, region, ack, f"{mhz_text(freq / 1e6)} MHz", width
-            )
-        except ConfigError as e:
-            needs = "acknowledge" in str(e)
-            said = (
-                str(e).split(": ", 1)[-1].replace(" Set acknowledge = true to confirm", " Confirm")
-            )
-            raise RadioError(
-                sentence(said),
-                "acknowledge" if needs else "refused",
-                **{"privacy": kind, **getattr(e, "extra", {})},
-            ) from e
+        privacy, band_id = require_listen(freq, mode, region, ack, width)
         return privacy, band_id, channel_hz
 
     def tune(self, raw: dict[str, Any], *, kinds: Collection[str] | None = None) -> dict[str, Any]:
@@ -2083,6 +2112,8 @@ class RadioService:
         mhz = freq / 1e6
         band = lookup(freq, region)
         mode = raw.get("mode") or (band.mode if band and band.mode else "nfm")
+        if mode not in MODES:  # the same bad request for every caller, whatever it is given
+            raise RadioError(f"The mode is one of {', '.join(MODES)}.", "bad_mode")
         ack = bool(raw.get("acknowledge"))
         privacy, band_id, channel_hz = self._kind_made(freq, mode, band, ack, kinds)
         if d is not None:
@@ -2466,8 +2497,7 @@ class RadioService:
         return {"running": False, "waiting": x.reason, "waiting_why": why}
 
     def _refuse_while_scanning(self, d: Any) -> None:
-        job = self._job
-        if job and job["device"] == d.id and job["phase"] not in ("done", "error"):
+        if self.scanning(d.id):
             raise RadioError(
                 f"Receiver {receiver_name(d.id)} is scanning: wait for it, or stop the scan.",
                 "scanning",

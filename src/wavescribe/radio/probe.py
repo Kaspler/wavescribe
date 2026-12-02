@@ -43,7 +43,7 @@ from typing import Any
 
 import numpy as np
 
-from wavescribe.dsp.channel import NarrowbandDemodulator
+from wavescribe.dsp.channel import make_demod
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator
 from wavescribe.log import event
@@ -94,13 +94,10 @@ class Probe:
     def __init__(self, target: Target, rate: int, offset_hz: float) -> None:
         self.target = target
         self.rds: RdsDecoder | None = None
-        self.demod: WfmDemodulator | NarrowbandDemodulator
-        if target.fm:
-            self.demod = WfmDemodulator(rate, offset_hz)
+        self.demod = make_demod(rate, offset_hz, target.mode, channel_hz=target.channel_hz)
+        if isinstance(self.demod, WfmDemodulator):
             self.rds = RdsDecoder()
             self.demod.on_mpx = self.rds
-        else:
-            self.demod = NarrowbandDemodulator(rate, offset_hz, target.mode, target.channel_hz)
         self.audio = np.zeros(round(PROBE_S * AUDIO_RATE), np.float32)
         self.heard = 0  # samples of audio gathered
         self.fed = 0  # samples of IQ fed

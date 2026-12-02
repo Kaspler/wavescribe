@@ -1,36 +1,11 @@
 // Settings' shared helpers: the formatters, the languages to offer. Requests go through
-// lib/http.ts and server data is held with lib/poll.ts; Radio imports them, and its own timer,
-// from here until it moves onto them.
-import { useEffect, useRef } from "react";
+// lib/http.ts and server data is held with lib/poll.ts.
 import { docHash } from "../help/links";
 import { get } from "../lib/http";
 import { LANGS, langNameEn } from "../lib/lang";
 import { S, stationsChanged } from "../lib/live";
-import { usePoll } from "../lib/poll";
 import { P } from "../lib/prefs";
 import { emit } from "../lib/store";
-
-export { type Any, ApiError, del, get, post } from "../lib/http";
-
-/** Loads once and on demand (usePoll). */
-export const useLoad = <T>(fn: () => Promise<T>) => usePoll(fn, null);
-
-/** Runs `fn` every `ms` while the page is visible. */
-export function useEvery(ms: number, fn: () => unknown, on = true) {
-  const ref = useRef(fn);
-  ref.current = fn;
-  useEffect(() => {
-    if (!on) return;
-    // A failed poll (the server restarting, say) is retried on the next tick, not left unhandled.
-    const id = setInterval(() => {
-      if (!document.hidden)
-        Promise.resolve()
-          .then(ref.current)
-          .catch(() => {});
-    }, ms);
-    return () => clearInterval(id);
-  }, [ms, on]);
-}
 
 /** A shipped guide, by its file name and section ("RADIO.md#the-law-where-you-are"), as the
  * address that opens it in Help: read from this machine, with no internet. */

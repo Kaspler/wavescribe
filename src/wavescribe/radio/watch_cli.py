@@ -11,7 +11,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from wavescribe.home import holds
+from wavescribe.home import DATA_DIR, holds
 from wavescribe.radio import kinds
 from wavescribe.radio.bandplan import lookup, mhz_text
 from wavescribe.radio.watch import (
@@ -337,7 +337,6 @@ def cmd_watch(args: argparse.Namespace) -> int:
 
 def cmd_catches(args: argparse.Namespace) -> int:
     """What watches caught and kept, newest first, with the words heard in each."""
-    from wavescribe.cli import DATA_DIR
     from wavescribe.radio.catalog import Catalog
     from wavescribe.store import Store
 

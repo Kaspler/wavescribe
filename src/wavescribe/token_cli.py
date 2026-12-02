@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from wavescribe.agent import DEFAULT_URL
+from wavescribe.home import DATA_DIR
 from wavescribe.invocation import typed
 
-DATA_DIR = Path("data")
 SCOPES = ("read", "push", "control", "admin")
 ADMIN_SAYS = (
     "An admin token may do what the page does through the API, also what is yours "

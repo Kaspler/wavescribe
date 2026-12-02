@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from wavescribe.config import _BCP47, ConfigError
 from wavescribe.dsp import check_tunable, frequency_hz
+from wavescribe.home import DATA_DIR
 from wavescribe.languages import language_name
 from wavescribe.radio.bandplan import kind_given
 from wavescribe.radio.words import joined, receiver_name, sentence, them, told_names
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-STATION_SNAPSHOT = Path("data/catalog/radio-browser.json.gz")
+STATION_SNAPSHOT = DATA_DIR / "catalog" / "radio-browser.json.gz"
 
 
 class AdminError(ValueError):

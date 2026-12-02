@@ -17,7 +17,14 @@ from typing import TYPE_CHECKING, Any
 from wavescribe import __version__
 from wavescribe.clock import Clock  # standard library and the log: cheap at start
 from wavescribe.events import local_time  # standard library only: cheap at start
-from wavescribe.home import given_path, holds  # likewise
+from wavescribe.home import (  # likewise
+    DATA_DIR,
+    LOG_DIR,
+    READY_PATH,
+    SETTINGS_PATH,
+    given_path,
+    holds,
+)
 from wavescribe.invocation import typed  # likewise
 from wavescribe.units import GB, size_text
 
@@ -29,8 +36,6 @@ if TYPE_CHECKING:
     from wavescribe.registry import ModelEntry, ModelRegistry
     from wavescribe.store import Store
 
-DATA_DIR = Path("data")
-DEFAULT_SETTINGS = Path("config/ui.toml")  # settings.DEFAULT_SETTINGS_PATH, without its imports
 NC_HELP = "acknowledge that a restricted model is for non-commercial use only"
 
 
@@ -444,9 +449,7 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     from wavescribe.settings import Settings, apply_radio_policies, effective_config
     from wavescribe.sources.stream import StreamSource
 
-    setup_logging(
-        DATA_DIR / "logs", console_level=logging.INFO if args.verbose else logging.WARNING
-    )
+    setup_logging(LOG_DIR, console_level=logging.INFO if args.verbose else logging.WARNING)
     page = Settings().data
     # The stations file's stations and the ones added on the page, as serve has them.
     config, errors = effective_config(read_stations(args.config), page)
@@ -631,12 +634,10 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
     if args.parent_pid is not None:
         ended = f"process {args.parent_pid} (--parent-pid) ended"
         ready_file.watch_parent(args.parent_pid, lambda: stop_by_itself(ended))
-    setup_logging(
-        DATA_DIR / "logs", console_level=logging.INFO if args.verbose else logging.WARNING
-    )
+    setup_logging(LOG_DIR, console_level=logging.INFO if args.verbose else logging.WARNING)
     from wavescribe.service import LOG_NAME, watch_log
 
-    watch_log(DATA_DIR / "logs" / LOG_NAME)  # run as the service: keep its log bounded
+    watch_log(LOG_DIR / LOG_NAME)  # run as the service: keep its log bounded
     try:
         base = read_stations(args.config)  # none in a new home: the page adds them
     except ConfigError as e:
@@ -686,7 +687,7 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
             store.close()
         return USAGE
     app.keep_finds_pruned()  # private radio an earlier run wrote, when it is no longer kept
-    ready_path = args.ready_file or Path.cwd() / DATA_DIR / "serve.json"
+    ready_path = args.ready_file or Path.cwd() / READY_PATH
     for wrong in damaged.view():  # said on the page and in Health too
         print(f"# {wrong['said']}", file=sys.stderr)
     for sid, reason in app.unavailable.items():
@@ -852,9 +853,7 @@ def _announced_per_day(
     return out
 
 
-def _alert_config(
-    explicit: Path | None, settings: Path = DEFAULT_SETTINGS
-) -> tuple[Any, Path | None]:
+def _alert_config(explicit: Path | None, settings: Path = SETTINGS_PATH) -> tuple[Any, Path | None]:
     """The rules `wavescribe serve` runs: alerts.toml (or its example) with the page's changes
     from ``settings`` (config/ui.toml) laid over it (its own rules, file rules it switched off,
     its delivery settings). (None, None) when there is neither."""
@@ -1325,9 +1324,8 @@ def add_settings_arg(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--settings",
         type=given_path,
-        default=DEFAULT_SETTINGS,
-        help=f"where the page keeps its changes, as serve's --settings (default: "
-        f"{DEFAULT_SETTINGS})",
+        default=SETTINGS_PATH,
+        help=f"where the page keeps its changes, as serve's --settings (default: {SETTINGS_PATH})",
     )
 
 
@@ -1499,7 +1497,7 @@ def build_parser() -> argparse.ArgumentParser:
         "late or wrong: they are a help, never the only warning where safety is at stake.",
     )
     alerts.set_defaults(
-        func=cmd_alerts, alerts_command="list", limit=20, alerts=None, settings=DEFAULT_SETTINGS
+        func=cmd_alerts, alerts_command="list", limit=20, alerts=None, settings=SETTINGS_PATH
     )
     add_json_arg(alerts)
     add_names_arg(alerts)

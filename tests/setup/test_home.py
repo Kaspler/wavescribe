@@ -131,6 +131,20 @@ def test_relative_paths_in_the_environment_are_made_absolute_before_the_change(
     assert os.environ["HF_HOME"] == "~/hf" and os.environ["SSL_CERT_FILE"] == "/etc/cert.pem"
 
 
+def test_what_a_home_holds_is_named_once_and_found_in_the_home_entered(start: Path) -> None:
+    """The folders are named in one place, relative, so every command finds them in its home."""
+    from wavescribe import alerts, config, registry, service
+    from wavescribe.radio import catalog
+
+    held = start.parent / "h"
+    home.enter(held)
+    in_config = (config.DEFAULT_STATIONS_PATH, alerts.DEFAULT_ALERTS_PATH, home.SETTINGS_PATH)
+    in_data = (home.READY_PATH, registry.LEDGER_PATH, catalog.DEFAULT_DIR, service.LOG_DIR)
+    assert {p.parent for p in (*in_config, registry.LOCAL_MODELS_PATH)} == {home.CONFIG_DIR}
+    assert {p.parent for p in (*in_data, home.LOCK_PATH)} == {home.DATA_DIR}
+    assert home.READY_PATH.resolve() == (held / "data" / "serve.json").resolve()
+
+
 def test_a_home_that_is_a_file_is_refused(start: Path, capsys) -> None:
     (start / "afile").write_text("")
     assert main(["search", "x", "--home", "afile"]) == 2

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from wavescribe.config import ConfigError, SdrDevice, radio_policy
+from wavescribe.config import SdrDevice
 from wavescribe.dsp import (
     DEFAULT_CHANNEL_HZ,
     MAX_CHANNEL_HZ,
@@ -40,7 +40,7 @@ from wavescribe.dsp import (
     off_centre,
 )
 from wavescribe.dsp.activity import CLIPPING
-from wavescribe.dsp.channel import NarrowbandDemodulator
+from wavescribe.dsp.channel import NarrowbandDemodulator, make_demod
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator
 from wavescribe.log import event
@@ -53,7 +53,7 @@ from wavescribe.radio.bandplan import (
     privacy_of,
 )
 from wavescribe.radio.keeper import claiming, lift
-from wavescribe.radio.service import LIVE_HOLDER, RadioError, span_mhz
+from wavescribe.radio.service import LIVE_HOLDER, RadioError, require_listen, span_mhz
 from wavescribe.radio.watch import OVERLOAD_SHOWN_S, overload_report
 from wavescribe.radio.words import joined, receiver_name, sentence, them
 from wavescribe.ready import tool_missing
@@ -405,10 +405,14 @@ class LiveReceiver:
 
 def demodulator(cfg: SdrDevice, t: Tuning) -> WfmDemodulator | NarrowbandDemodulator:
     """The demodulator for ``t`` on a dongle set up as ``cfg``; ValueError if they don't fit."""
-    offset = t.freq_hz - cfg.center_hz
-    if t.mode == "wfm":
-        return WfmDemodulator(cfg.sample_rate, offset, t.deemphasis_us)
-    return NarrowbandDemodulator(cfg.sample_rate, offset, t.mode, t.channel_hz, t.squelch_db)
+    return make_demod(
+        cfg.sample_rate,
+        t.freq_hz - cfg.center_hz,
+        t.mode,
+        deemphasis_us=t.deemphasis_us,
+        channel_hz=t.channel_hz,
+        squelch_db=t.squelch_db,
+    )
 
 
 def band_channel_hz(band: Band | None, mode: str) -> float | None:
@@ -545,7 +549,7 @@ class LiveService:
         band = lookup(freq, region)
         mode = str(raw.get("mode") or (band.mode if band and band.mode else "nfm"))
         if mode not in MODES:
-            raise LiveError(f"The mode is one of {', '.join(MODES)}.")
+            raise LiveError(f"The mode is one of {', '.join(MODES)}.", "bad_mode")
         squelch = raw.get("squelch_db")
         try:
             squelch_db = float(squelch) if squelch not in (None, "") else None
@@ -834,19 +838,8 @@ class LiveService:
         band = lookup(freq, region, width_hz)
         privacy = band.privacy if band else "private"
         known = self._acks.setdefault(device_id, set())
-        try:
-            # Once per kind, kept for the kind (radio/confirmations.py).
-            radio_policy(freq, mode, region, ack, "here", width_hz)
-        except ConfigError as e:
-            raise LiveError(
-                sentence(
-                    str(e)
-                    .split(": ", 1)[-1]
-                    .replace(" Set acknowledge = true to confirm", " Confirm")
-                ),
-                "acknowledge",
-                **{"privacy": privacy, **getattr(e, "extra", {})},
-            ) from e
+        # Once per kind, kept for the kind (radio/confirmations.py).
+        require_listen(freq, mode, region, ack, width_hz, LiveError)
         if ack:
             self.app.confirm_listen(privacy, "page")
         known.add(privacy)
@@ -860,8 +853,7 @@ class LiveService:
             raise LiveError(
                 f"{aside_words(receiver_name(device_id))} Use it again first.", "set_aside"
             )
-        job = self.app.radio.scan_status()
-        if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
+        if self.app.radio.scanning(device_id):
             raise LiveError(
                 f"Receiver {receiver_name(device_id)} is scanning the band: wait for "
                 "it, or stop the scan.",

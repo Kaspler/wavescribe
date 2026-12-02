@@ -293,3 +293,46 @@ def test_a_serial_that_reads_as_an_index_is_opened_by_its_index() -> None:
     )
     # Written as a bare index (rtl_test's "1:"), the dongle at that place is the one meant.
     assert device_arg("1", lambda: others) == "1"
+
+
+def _program(path: Path, body: str) -> list[str]:
+    path.write_text(f"#!{sys.executable}\nimport os, signal, sys\n{body}\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return [str(path)]
+
+
+def test_a_receiver_program_is_read_then_killed_reaped_and_heard_to_its_last_word(
+    tmp_path: Path,
+) -> None:
+    said = "Found Rafael Micro R828D tuner\n\nusb_claim_interface error -6\n"
+    cmd = _program(
+        tmp_path / "rtl_fake",
+        f"sys.stderr.write({said!r}); sys.stderr.flush()\nos.write(1, b'IQ' * 8)\nsignal.pause()",
+    )
+    heard: list[str] = []
+    owned: list[object] = []
+    with sdr.Capture(cmd, heard.append, own=lambda p: owned.append(p) or p) as cap:
+        got = b""
+        while len(got) < 16:
+            data = cap.read(5)
+            assert data, "it wrote its samples"
+            got += data
+        assert got == b"IQ" * 8 and cap.read(0) is None  # nothing more yet: it still runs
+        wait_for(lambda: len(heard) == 2)
+        proc = cap.proc
+        assert owned == [proc] and proc.poll() is None
+    assert proc.returncode is not None and proc.stdout is not None and proc.stdout.closed
+    # Each line stripped, the empty one left out, to on_line and into what it said.
+    assert heard == ["Found Rafael Micro R828D tuner", "usb_claim_interface error -6"]
+    assert list(cap.said) == heard and sdr.claimed(cap.text)
+
+
+def test_a_receiver_program_that_ends_reads_as_ended_and_keeps_its_last_lines(
+    tmp_path: Path,
+) -> None:
+    cmd = _program(tmp_path / "rtl_fake", "for n in range(5): print(f'line {n}', file=sys.stderr)")
+    with sdr.Capture(cmd, keep=2) as cap:
+        assert cap.read(5) == b""  # ended, with nothing written
+    assert cap.proc.returncode == 0 and list(cap.said) == ["line 3", "line 4"]
+    with pytest.raises(OSError):
+        sdr.Capture([str(tmp_path / "not-there")])

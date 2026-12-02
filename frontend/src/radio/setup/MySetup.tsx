@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { Segmented } from "../../components/ui";
 import { type Any, get } from "../../lib/http";
-import { useEvery, useLoad } from "../../manage/api";
+import { usePoll } from "../../lib/poll";
 import { forgetBandPlan } from "../../manage/bandplan";
 import { REGION_WHY, RegionChoice, useRadio } from "../../manage/Radio";
 import { FirstReceiver } from "../../manage/Receivers";
@@ -40,18 +40,20 @@ function tunerWords(r: RxSetup): string {
 export default function MySetup() {
   // The radio view, polled, with the scan job learning takes.
   const { v, error, reload, job, setJob } = useRadio();
-  // Each receiver's tuning and state, and the USB receivers plugged in: the listing opens none, so
-  // asking now and then costs a running station nothing, and one plugged in shows by itself.
-  const { data: rv, reload: reloadRx } = useLoad(() => get<Any>("/receivers?scan=1"));
-  // The radio stations a change of region holds at their earlier kind of radio.
-  const { data: st, reload: reloadStations } = useLoad(() => get<Any>("/stations"));
   const [setup, setSetup] = useState<Setup | null>(null);
+  // Each receiver's tuning and state, and the USB receivers plugged in: the listing opens none, so
+  // asking now and then costs a running station nothing, and one plugged in shows by itself;
+  // often while no receiver is set up yet, so one plugged in shows within seconds.
+  const { data: rv, reload: reloadRx } = usePoll(
+    () => get<Any>("/receivers?scan=1"),
+    rxEvery(setup ? setup.receivers.length : null),
+  );
+  // The radio stations a change of region holds at their earlier kind of radio.
+  const { data: st, reload: reloadStations } = usePoll(() => get<Any>("/stations"), null);
   const cat = useCatalogue((v as Any)?.antenna_catalogue);
   useEffect(() => {
     if (v) setSetup(setupOf(v as Any, cat));
   }, [v, cat]);
-  // Often while no receiver is set up yet, so one plugged in shows within seconds.
-  useEvery(rxEvery(setup ? setup.receivers.length : null), reloadRx);
   const [rx, setRx] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   useEffect(() => {

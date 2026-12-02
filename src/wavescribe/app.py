@@ -31,6 +31,7 @@ from wavescribe.asr.recheck import wanted as recheck_wanted
 from wavescribe.clock import Clock, ZoneFollower
 from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
 from wavescribe.events import NODE_ID
+from wavescribe.home import DATA_DIR
 from wavescribe.httpclient import same_place
 from wavescribe.invocation import typed
 from wavescribe.languages import language_name
@@ -3213,7 +3214,7 @@ def _lang_name(tag: str) -> str:
 
 
 def _data_dir(store: Store | None) -> Path:
-    return store.path.parent if store is not None else Path("data")
+    return store.path.parent if store is not None else DATA_DIR
 
 
 __all__ = ["App", "ChangeError", "replace"]

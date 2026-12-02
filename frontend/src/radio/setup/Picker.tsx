@@ -4,6 +4,7 @@
 // "Keep …", Esc or closing put it back.
 import { useEffect, useRef, useState } from "react";
 import { get } from "../../lib/http";
+import { andWords } from "../../lib/words";
 import {
   ActButton,
   Button,
@@ -42,9 +43,6 @@ import "./setup.css";
 import { rxColours } from "../words";
 
 const rxName = (id: string) => (id.length === 1 ? id.toUpperCase() : id);
-const and = (xs: string[]) =>
-  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
 /** What a tile or the chosen card stands for: a kind (with a length where it has one), the white
  * sticks before saying which, or an antenna already saved. */
 interface Pick {
@@ -260,7 +258,9 @@ export function AntennaPicker({
     ...antennas.map((a) => ({
       key: `saved:${a.id}`,
       title: a.name || antennaWords(kindOf(a.kind), a.size_cm),
-      sub: a.receivers.length ? `On Receiver ${and(a.receivers.map(rxName))}` : "On no receiver",
+      sub: a.receivers.length
+        ? `On Receiver ${andWords(a.receivers.map(rxName))}`
+        : "On no receiver",
       picture: kindOf(a.kind)?.picture || a.kind,
       cm: a.size_cm,
       rows: a.reach || [],
@@ -523,8 +523,8 @@ export function AntennaPicker({
             )}
             {existing && others.length > 0 && (
               <p className="m-hint">
-                Receiver {and(others.map(rxName))} {others.length > 1 ? "have" : "has"} this one
-                too, through a splitter: a change here changes it there.
+                Receiver {andWords(others.map(rxName))} {others.length > 1 ? "have" : "has"} this
+                one too, through a splitter: a change here changes it there.
               </p>
             )}
           </div>
@@ -569,7 +569,7 @@ export function AntennaPicker({
                 const off = await forgetAntenna(existing.id);
                 toast(
                   off.length
-                    ? `Forgotten; Receiver ${and(off.map(rxName))} ${off.length > 1 ? "have" : "has"} no antenna now`
+                    ? `Forgotten; Receiver ${andWords(off.map(rxName))} ${off.length > 1 ? "have" : "has"} no antenna now`
                     : "Forgotten",
                 );
                 await onDone();

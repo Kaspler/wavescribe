@@ -321,9 +321,14 @@ Commented-out code is deleted.
 | Helper | The one place |
 | --- | --- |
 | Frequency text, to the hertz | `mhz_text(mhz)` in `src/wavescribe/radio/bandplan.py` |
+| What a home holds: its config and data folders, the logs, the page's settings, serve's ready file, the lock | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `SETTINGS_PATH`, `READY_PATH`, `LOCK_PATH` in `src/wavescribe/home.py` (relative: every command runs in its home) |
 | A file replaced whole: written beside it, flushed, owner-only unless said, then moved in place | `write_atomic(path, data, *, mode=0o600)` in `src/wavescribe/files.py` |
+| Whether a frequency may be listened to as the page or the API asks | `require_listen(freq_hz, mode, region, acknowledge)` in `src/wavescribe/radio/service.py`: refuses with code `bad_mode` or `acknowledge` |
 | Waiting longer after failures in a row | `Backoff(first, most)` in `src/wavescribe/retry.py`: `failed()` gives the wait and doubles it, `worked()` starts short again |
+| A channel's demodulator, by its mode | `make_demod(rate, offset_hz, mode, *, deemphasis_us, channel_hz, squelch_db)` in `src/wavescribe/dsp/channel.py` |
 | Sizes in bytes, and as a person reads them | `GB`, `MB` (decimal: disks and downloads, as Finder counts them), `GIB`, `MIB` (binary: memory) and `size_text(n)` in `src/wavescribe/units.py` |
+| Running a receiver program (`rtl_sdr`, `rtl_power`): started, its stderr read as it comes, killed and reaped at the end | `Capture(command, on_line)` in `src/wavescribe/sources/sdr.py`, used as `with … as cap`: `cap.read(timeout_s)`, `cap.said`, `cap.text` |
+| Work in the background holding receivers (a scan, a look around, a check) | `Job` in `src/wavescribe/radio/job.py`: `phase`, `running`, `holds(device_id)`, `start_thread`, `wait` |
 | Waiting in tests | `wait_for(cond, timeout=10.0)` in `tests/support/wait.py` |
 | The app harness in tests | `make_app`, `Running` in `tests/support/app.py` |
 | The v1 test client | `call`, `token`, `audited` in `tests/support/v1.py` |

@@ -18,10 +18,10 @@ import urllib.parse
 from pathlib import Path
 
 from wavescribe.files import write_atomic
+from wavescribe.home import DATA_DIR
 
 KEY_HEADER = "X-Wavescribe-Key"
 KEY_FILE = "control.key"
-DATA_DIR = Path("data")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 

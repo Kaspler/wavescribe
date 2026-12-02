@@ -26,6 +26,7 @@ from wavescribe.dsp import (
     off_centre,
     supported_rate,
 )
+from wavescribe.home import CONFIG_DIR
 from wavescribe.languages import translation_targets
 from wavescribe.refusal import Refusal
 
@@ -73,8 +74,8 @@ DEFAULT_SAMPLE_RATE = 2_400_000
 # The sample rates an RTL2832U takes (librtlsdr refuses any other, and rtl_sdr then exits).
 RTL_RATES = ((225_001, 300_000), (900_001, 3_200_000))
 
-DEFAULT_STATIONS_PATH = Path("config/stations.toml")
-EXAMPLE_STATIONS_PATH = Path("config/stations.example.toml")
+DEFAULT_STATIONS_PATH = CONFIG_DIR / "stations.toml"
+EXAMPLE_STATIONS_PATH = CONFIG_DIR / "stations.example.toml"
 
 
 class ConfigError(Refusal):
@@ -547,7 +548,7 @@ def _unheard(
     reach = device.sample_rate / 2 - margin_hz(mode)
     lo, hi = (device.center_hz - reach) / 1e6, (device.center_hz + reach) / 1e6
     window = (
-        f": {mhz} MHz is outside {lo:.2f} to {hi:.2f} MHz"
+        f": {mhz} MHz is outside {mhz_text(lo)} to {mhz_text(hi)} MHz"
         if may_tell_where(kinds, device.center_hz, AUTO)
         else ""
     )
@@ -587,11 +588,13 @@ def radio_policy(
     acknowledge: object,
     where: str,
     width_hz: float | None = None,
-    confirm: str = "",
+    confirm: str = "Set acknowledge = true to confirm",
 ) -> tuple[str, str | None]:
     """The privacy class and band of an SDR frequency, and an acknowledgement where the band
     plan wants one: the user confirms they may receive it where they are (docs/RADIO.md), as
-    ``confirm`` says to where it isn't the stations file. ``acknowledge`` is true (confirmed
+    ``confirm`` says ("Confirm" on the page; the stations file's way unless said). A refusal
+    starts with ``where``, unless it is empty, and has a code: ``bad_mode`` or ``acknowledge``
+    (``radio.service.require_listen`` answers the page with it). ``acknowledge`` is true (confirmed
     now) or the class confirmed before, so a station that moves to another class is asked
     again (``acknowledged``). ``width_hz`` is the channel's width, when it's known: the class
     is the strictest of the bands its edges reach (``bandplan.lookup``). Digital services can
@@ -601,8 +604,9 @@ def radio_policy(
     band = lookup(freq_hz, region or AUTO, width_hz)
     privacy = band.privacy if band else "private"
     what = band.name if band else "a frequency no band plan lists"
+    at = f"{where}: " if where else ""
     if mode not in MODES:
-        raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}", "bad_mode")
+        raise ConfigError(f"{at}'mode' must be one of {', '.join(MODES)}", "bad_mode")
     if POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy):
         # Listening asks first, once per kind (radio/confirmations.py): ``says`` is what the
         # person confirms, ``confirm`` the route that confirms it.
@@ -615,9 +619,8 @@ def radio_policy(
             extra = f" It was confirmed for {joined([kinds.name(k) for k in given])}."
         mhz = mhz_text(freq_hz / 1e6)
         raise ConfigError(
-            f"{where}: {mhz} MHz is {what} ({kinds.label(privacy)}). Laws on receiving it "
-            f"differ by country.{extra} {confirm or 'Set acknowledge = true'} to confirm you "
-            "may listen to it where you are (docs/RADIO.md)",
+            f"{at}{mhz} MHz is {what} ({kinds.label(privacy)}). Laws on receiving it differ "
+            f"by country.{extra} {confirm} you may listen to it where you are (docs/RADIO.md)",
             "acknowledge",
             privacy=privacy,
             kind=privacy,
@@ -681,6 +684,8 @@ def _check_acknowledge(value: object, where: str) -> None:
 def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
     """``sdr:SERIAL/MHZ[?gain=20&ppm=0&center=99.2&rate=2400000&deemphasis=50&mode=nfm
     &channel=12.5&squelch=-40&ack=1]`` for ``--source``."""
+    from wavescribe.radio.bandplan import mhz_text
+
     parts = urlsplit(spec)
     serial, _, mhz = parts.path.partition("/")
     if parts.scheme != "sdr" or not serial or not mhz:
@@ -735,12 +740,15 @@ def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
     )
     tuning_hz = _pick_frequency((freq,), device, mode)
     if tuning_hz is None:
-        raise ConfigError(f"{spec!r}: {freq} MHz is outside the band around {center} MHz")
+        raise ConfigError(
+            f"{spec!r}: {mhz_text(freq)} MHz is outside the band around {mhz_text(center)} MHz"
+        )
     width = WFM_CHANNEL_HZ if mode == "wfm" else channel
     radio_policy(tuning_hz, mode, region, q.get("ack") in ("1", "true", "yes"), spec, width)
     if not off_centre(tuning_hz, device.center_hz, mode, channel):
         raise ConfigError(
-            f"{spec!r}: {freq} MHz is at the centre of the band around {center} MHz, where every "
+            f"{spec!r}: {mhz_text(freq)} MHz is at the centre of the band around "
+            f"{mhz_text(center)} MHz, where every "
             "receiver hears a hum of its own, so the sound would never fall silent; leave out "
             "center= or give another"
         )

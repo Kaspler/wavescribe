@@ -137,7 +137,7 @@ can change with the page):
 | Route | Scope | What it does |
 |---|---|---|
 | `GET /api/v1/node`, `POST` | read, admin | this Wavescribe's name and the address other machines reach its page at |
-| `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days` (a number of days more than 0, or `"keep"`: no age limit), `audio_days` (a number of days more than 0, or `"never"`: speech audio is not recorded), `audio_max_gb` (more than 0); `0` days or a cap of `0` is refused, so that a number never means something else; one left out or `null` stays as it is; answers give them the same way (`audio_days` `null`: this run records no speech audio, as `audio_off` says); what is older goes at the next pruning and can't be brought back |
+| `POST /api/v1/retention` | admin | how long text and audio are kept: `text_days` (a number of days more than 0, or `"keep"`: no age limit), `audio_days` (a number of days more than 0, or `"never"`: speech audio is not recorded), `audio_max_gb` (in GB as Finder counts them, more than 0); `0` days or a cap of `0` is refused, so that a number never means something else; one left out or `null` stays as it is; answers give them the same way (`audio_days` `null`: this run records no speech audio, as `audio_off` says); what is older goes at the next pruning and can't be brought back |
 | `GET /api/v1/home-language`, `POST` | read, admin | the home's languages: `{"translate_to": ["de"]}`, or `[]` for the original words only |
 | `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
 | `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing ([The model plan](#the-model-plan)) |
@@ -405,9 +405,10 @@ station made of a frequency say that frequency.
 What a token aims at a kind of radio it isn't given is refused, 403 `not_given` with that
 `kind`, and the request is not carried out. A frequency goes by the band plan's kind there, and
 the refusal names the frequency the request gave. A station goes by the kind it would be made in
-(its `privacy_floor`, its channel's width from `mode` and `channel_khz`, or a remote station's
-stated `privacy`), and the refusal names that kind and no frequency: "It is for <kind>, and this
-token isn't given that kind of radio." So it is with:
+(the band plan's kind at each of its frequencies, its channel as wide as it is made, the strictest
+kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`), and the refusal
+names that kind and no frequency: "It is for <kind>, and this token isn't given that kind of
+radio." So it is with:
 
 - making a station of such a frequency, or giving one such a frequency, settings that make the
   station such a kind (a floor, a channel wider than its band's, as wide as broadcast FM, a remote

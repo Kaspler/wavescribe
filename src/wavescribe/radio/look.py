@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.log import event
 from wavescribe.radio import bandplan
 from wavescribe.radio import scan as scanner
+from wavescribe.radio.job import Job
 from wavescribe.radio.keeper import claiming
 from wavescribe.radio.words import joined, receiver_name, told_names
 
@@ -214,7 +215,7 @@ Tunes = tuple[tuple[int, int], ...]  # where a receiver's tuner can be set
 UNCOUNTED = ("left_out", "handed_on")
 
 
-class Look:
+class Look(Job):
     def __init__(
         self,
         service: RadioService,
@@ -277,7 +278,6 @@ class Look:
         self.cancelled = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
-        self._thread = threading.Thread(target=self._supervise, daemon=True, name="radio-look")
 
     # -- from the service and the keeper ------------------------------------------------------
 
@@ -285,11 +285,7 @@ class Look:
         """Begin with the receivers ``first`` (free just now), on the look's own thread."""
         for d in first:
             self._take(d)
-        self._thread.start()
-
-    @property
-    def running(self) -> bool:
-        return self.phase not in ("done", "error")
+        self.start_thread(self._supervise, name="radio-look")
 
     def holds(self, device_id: str) -> bool:
         with self._lock:
@@ -376,9 +372,6 @@ class Look:
                 if w.part is not None and w.part.stop is not None:
                     w.part.stop.set()
         self._wake.set()
-
-    def wait(self, timeout: float) -> None:
-        self._thread.join(timeout)
 
     def view(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
         """The look as ``GET /api/manage/radio/look`` gives it. ``kinds``: the kinds of radio

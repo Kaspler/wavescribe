@@ -41,7 +41,14 @@ except ImportError:  # no flock (Windows): commands run without the lock
     fcntl = None  # type: ignore[assignment]
 
 ENV = "WAVESCRIBE_HOME"
-LOCK_PATH = Path("data") / "wavescribe.lock"
+# What a home holds, relative to it: every command runs in its home (``enter``), so a
+# path made from these is the home's.
+CONFIG_DIR = Path("config")
+DATA_DIR = Path("data")
+LOG_DIR = DATA_DIR / "logs"
+SETTINGS_PATH = CONFIG_DIR / "ui.toml"  # the page's settings
+READY_PATH = DATA_DIR / "serve.json"  # serve's ready file, unless --ready-file says
+LOCK_PATH = DATA_DIR / "wavescribe.lock"
 EXAMPLES = "examples"  # the package's folder of examples, in an installed package
 # Paths in the environment that Wavescribe, or a library it runs, reads: Wavescribe's model
 # folder, the Hugging Face cache, certificate files, Python's temporary folder.
@@ -157,7 +164,7 @@ def packaged(name: str) -> Path | None:
 
 def example(name: str) -> Path | None:
     """The home's ``config/<name>``, else the copy that comes with Wavescribe, else None."""
-    own = Path("config") / name
+    own = CONFIG_DIR / name
     return own if own.exists() else packaged(name)
 
 

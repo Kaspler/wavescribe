@@ -67,7 +67,7 @@ from wavescribe.alerts.actions import (
 )
 from wavescribe.asr.checks import wrong_language
 from wavescribe.config import ConfigError
-from wavescribe.home import example, packaged
+from wavescribe.home import CONFIG_DIR, example, packaged
 from wavescribe.languages import same_language
 from wavescribe.log import event
 from wavescribe.outside.source import place_fields
@@ -76,11 +76,11 @@ from wavescribe.rules import SEVERITIES, STATION_KINDS, Hit, RuleSet
 
 log = logging.getLogger(__name__)
 
-DEFAULT_ALERTS_PATH = Path("config/alerts.toml")
+DEFAULT_ALERTS_PATH = CONFIG_DIR / "alerts.toml"
 # An alert held at low because the line was heard through hiss says so (rules.cap_weak)
 WEAK_REASON = "weak signal: capped at low"
-EXAMPLE_ALERTS_PATH = Path("config/alerts.example.toml")
-DEFAULT_KEYWORDS_DIR = Path("config/keywords")
+EXAMPLE_ALERTS_PATH = CONFIG_DIR / "alerts.example.toml"
+DEFAULT_KEYWORDS_DIR = CONFIG_DIR / "keywords"
 # A line said again on the same station (a programme broadcast again, re-segmented by the
 # speech model) that raised an alert which stayed low folds into that alert as a mention for this
 # long, instead of opening another: on held-out stations, 6 of 38 low alerts were such repeats,

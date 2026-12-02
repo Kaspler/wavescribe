@@ -95,7 +95,7 @@ def test_a_narrow_channel_its_receiver_cant_hear_is_listed_unavailable(tmp_path:
     # where to centre it is the station's own frequency's.
     there = parse_stations(stations(163.4817, rpt), P)
     unlisted = there.get("rpt")
-    assert "is outside 162.34 to 164.62 MHz" in unlisted.out_of_reach
+    assert "is outside 162.3417 to 164.6217 MHz" in unlisted.out_of_reach  # to the hertz
     assert out_of_reach_words(unlisted) == unlisted.out_of_reach
     assert out_of_reach_words(unlisted, kinds={"amateur"}) == (
         "Receiver A doesn't hear Repeater where it is tuned now. Centre it on 145.35 MHz "

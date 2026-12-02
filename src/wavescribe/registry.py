@@ -37,6 +37,7 @@ from typing import Any, BinaryIO
 
 from wavescribe import damaged, jsonsafe, modelfiles, partfiles
 from wavescribe.files import write_atomic
+from wavescribe.home import CONFIG_DIR, DATA_DIR
 from wavescribe.httpclient import trust_store
 from wavescribe.invocation import typed
 from wavescribe.refusal import Refusal
@@ -45,11 +46,11 @@ log = logging.getLogger(__name__)
 
 TIERS = ("default", "opt-in", "restricted", "byo")
 MODELS_DIR_ENV = "WAVESCRIBE_MODELS_DIR"
-LOCAL_MODELS_PATH = Path("config/models.local.toml")
+LOCAL_MODELS_PATH = CONFIG_DIR / "models.local.toml"
 # Models added from the page's online catalogue. Machine-written, and parsed like models.toml
 # (tiers kept, so opt-in and restricted models still need an acceptance), unlike the
 # bring-your-own file, whose entries are all tier byo.
-CATALOG_MODELS_PATH = Path("config/models.catalog.toml")
+CATALOG_MODELS_PATH = CONFIG_DIR / "models.catalog.toml"
 # What a model added from the catalogue downloads: weights, settings (JSON), tokenizer and
 # vocabulary files and chat templates; never code, nor weights in a format that runs code as it
 # loads. Some loaders run code a repo brings when its settings name it (mlx-audio passes
@@ -63,7 +64,7 @@ CODE_SETTINGS = (
     "preprocessor_config.json",
     "processor_config.json",
 )
-LEDGER_PATH = Path("data/licenses-accepted.json")
+LEDGER_PATH = DATA_DIR / "licenses-accepted.json"
 PART_SUFFIX = partfiles.SUFFIX  # a download that the next one continues (partfiles.py)
 # A download that nothing continues: the library's own, and a URL model's without a checksum.
 TEMP_SUFFIX = ".incomplete"
@@ -766,7 +767,7 @@ def _install(
     part.replace(target)
 
 
-CREDITS_PATH = Path("data/THIRD_PARTY_MODELS.md")
+CREDITS_PATH = DATA_DIR / "THIRD_PARTY_MODELS.md"
 
 
 def credits_markdown(registry: ModelRegistry) -> str:

@@ -2,6 +2,7 @@
 // is likely with it and the receiver it feeds), the kinds showing at once while there are none. A receiver
 // that isn't plugged in is Gone.tsx's.
 import { useState } from "react";
+import { andWords } from "../../lib/words";
 import { Button } from "../../components/ui";
 import { AntennaPicture } from "../antennas/Picture";
 import { lengthUnsaid, type Setup } from "./model";
@@ -27,8 +28,6 @@ export function YourAntennas({
   const [open, setOpen] = useState(openAtFirst && !setup.antennas.length);
   // an antenna whose length isn't said, opened at its length from its line
   const [at, setAt] = useState<string | null>(null);
-  const and = (xs: string[]) =>
-    xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
   return (
     <section className="su-ants" aria-labelledby="su-ants-h">
       <h3 className="su-h" id="su-ants-h">
@@ -50,7 +49,9 @@ export function YourAntennas({
                 <span className="su-ant-text">
                   <strong>{savedWords(a, setup.kinds)}</strong>
                   <span className="m-hint">
-                    {on.length ? `On Receiver ${and(on.map(rxName))}` : "Not on a receiver yet"}
+                    {on.length
+                      ? `On Receiver ${andWords(on.map(rxName))}`
+                      : "Not on a receiver yet"}
                   </span>
                   <Strip
                     rows={a.reach}

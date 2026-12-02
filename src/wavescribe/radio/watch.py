@@ -108,7 +108,7 @@ def plan_window(
         raise WatchError(
             f"{watch.label} is {span / 1e6:.2f} MHz wide, and a watch covers what one receiver "
             f"hears at once, about {usable_mhz(rate):g} MHz: watch a slice of it, "
-            f"e.g. {a:.3f}:{b:.3f} ({n} channels)."
+            f"e.g. {mhz_text(a)}:{mhz_text(b)} ({n} channels)."
             + (
                 f" Part of it is another kind of radio: {others}. A watch is kept as the "
                 "strictest kind of radio in it."

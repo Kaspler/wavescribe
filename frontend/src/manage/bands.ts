@@ -91,10 +91,6 @@ export function placeWords(
   return n != null ? `${name}, channel ${n}` : name;
 }
 
-/** "A", "A and B", "A, B and C". */
-export const and = (xs: string[]) =>
-  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "";
-
 /** The channels a watch listens on: how many, their numbers in a band that numbers them (else
  * null), and the first and last in MHz. */
 export interface Listening {

@@ -402,6 +402,13 @@ def test_sdr_source_override() -> None:
     assert parse_sdr_source("sdr:00001234/94.4?rate=960000").device.sample_rate == 960_000
 
 
+def test_a_tunings_frequencies_are_written_as_people_write_them() -> None:
+    """To the hertz, as everywhere else, never as a number prints: 97, not 97.0."""
+    with pytest.raises(ConfigError) as said:
+        parse_sdr_source("sdr:SNA1B/94.4?center=97")
+    assert "94.4 MHz is outside the band around 97 MHz" in str(said.value)
+
+
 def test_a_stations_class_goes_by_its_channel_width() -> None:
     def privacy(**more: object) -> str:
         raw = {

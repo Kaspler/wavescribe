@@ -190,3 +190,23 @@ def test_a_watch_s_kind_refusal_names_that_kind_and_no_frequency(
     assert status == 403 and data["code"] == "not_given" and data["kind"] == "private", data
     assert bandplan.mhz_text(at / 1e6) not in json.dumps(data), data
     assert not any(s.sdr is not None for s in node.app.config.stations)
+
+
+def test_a_wrong_mode_is_bad_mode_whatever_kinds_the_caller_is_given(
+    node: Running,  # noqa: F811
+) -> None:
+    """A mode there is none of is the same bad request for every caller: ``bad_mode`` from the
+    hand tuner, and from a station tuned before whether the caller is given the kind of radio
+    it would be made in (private radio here)."""
+    control, every = token(node, "control"), token(node, "control", all_kept=True)
+    for who in (control, every):
+        status, data, _ = call(node, "POST", "/radio/hand/x", who, body={"mhz": PMR, "mode": "ssb"})
+        assert status == 409 and data["code"] == "bad_mode", data
+        assert data["error"].startswith("The mode is one of wfm"), data
+    assert not node.app.live.is_open("x")
+    body = {"device": "x", "mhz": PMR, "mode": "ssb", "language": "fr-FR", "retune": True}
+    for kinds in (frozenset({"broadcast", "utility"}), None):
+        with pytest.raises(Refusal) as refused:
+            node.app.radio.tune(body, kinds=kinds)
+        assert refused.value.code == "bad_mode", refused.value
+    assert not any(s.sdr is not None for s in node.app.config.stations)

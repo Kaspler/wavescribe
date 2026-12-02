@@ -18,9 +18,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import os
 import re
-import select
 import shutil
 import subprocess
 import threading
@@ -56,6 +54,7 @@ from wavescribe.radio.bandplan import (
 from wavescribe.radio.ladder import WIDE_HZ
 from wavescribe.ready import tool_missing
 from wavescribe.sources.sdr import (
+    Capture,
     claimed,
     device_arg,
     is_set_aside,
@@ -463,7 +462,7 @@ def sweep(
         runs=runs,
     )
     rows, err = run(start_hz, stop_hz, 0, integrate_s)
-    text = "".join(err)
+    text = "\n".join(err)
     if not rows:
         if claimed(text):
             raise Busy()
@@ -635,33 +634,18 @@ def _run(
 ) -> tuple[list[Row], list[str]]:
     """Run one ``rtl_power`` and read its rows, with a deadline: the hops and its stderr."""
     _terms_guard()
-    proc = _started(
-        subprocess.Popen(
-            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
-    )
-    assert proc.stdout is not None and proc.stderr is not None
-    err: list[str] = []
-
-    def drain(pipe: Any = proc.stderr) -> None:
-        for raw in pipe:
-            err.append(line := raw.decode(errors="replace"))
-            note_tuner(serial, line)  # librtlsdr names the tuner as rtl_power opens the dongle
-
-    drainer = threading.Thread(target=drain, daemon=True)
-    drainer.start()
     rows: list[Row] = []
-    fd = proc.stdout.fileno()
     pending = b""
     heard = time.monotonic()
-    try:
+    # librtlsdr names the tuner as rtl_power opens the dongle.
+    with Capture(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
         while True:
             if cancel is not None and cancel.is_set():
                 raise Cancelled("scan cancelled")
-            ready, _, _ = select.select([fd], [], [], POLL_S)
-            if not ready:
+            data = cap.read(POLL_S)
+            if data is None:
                 if time.monotonic() - heard > stall_s:
-                    if _gone(serial, "".join(err)):  # pulled out as it swept
+                    if _gone(serial, cap.text):  # pulled out as it swept
                         raise Unplugged()
                     raise ScanError(
                         f"rtl_power stopped reporting (nothing for "
@@ -669,7 +653,6 @@ def _run(
                         "happening, unplug the dongle and plug it in again"
                     )
                 continue
-            data = os.read(fd, 1 << 16)
             if not data:
                 break
             heard = time.monotonic()
@@ -682,15 +665,10 @@ def _run(
         if (row := _row(pending)) is not None:
             rows.append(row)
         with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=5)  # it reported; if it doesn't let go of the dongle, it's killed
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        proc.wait()
-        drainer.join(timeout=2)
+            cap.proc.wait(timeout=5)  # it reported; if it doesn't let go of the dongle, it's killed
     if rows and on_progress is not None:
         on_progress(total, total)
-    return rows, err
+    return rows, list(cap.said)
 
 
 def _assemble(
@@ -970,7 +948,7 @@ def _centre(group: list[int], rate: int, margin: int) -> int:
     return c
 
 
-def name_fm(  # noqa: C901 - every cluster's naming steps in one loop, which can stop early
+def name_fm(
     serial: str,
     signals: list[Signal],
     *,
@@ -1018,29 +996,16 @@ def name_fm(  # noqa: C901 - every cluster's naming steps in one loop, which can
             str(int(seconds * rate)),
             "-",
         ]
-        out, errs = subprocess.PIPE, subprocess.PIPE
         _terms_guard()
-        proc = _started(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=errs))
-        assert proc.stdout is not None and proc.stderr is not None
-        err = bytearray()
-
-        def drain(p: subprocess.Popen[bytes] = proc, into: bytearray = err) -> None:
-            into.extend(p.stderr.read())  # type: ignore[union-attr]
-
-        drainer = threading.Thread(target=drain, daemon=True)
-        drainer.start()
         chunk = 2 * rate // 4  # 0.25 s of 8-bit IQ
         buf = bytearray()
-        fd = proc.stdout.fileno()
         got = 0
-        try:
+        # The tuner, as librtlsdr names it opening the dongle.
+        with Capture(cmd, lambda line: note_tuner(serial, line), own=_started) as cap:
             while True:
                 if cancel is not None and cancel.is_set():
                     raise Cancelled("scan cancelled")
-                ready, _, _ = select.select([fd], [], [], 5.0)
-                if not ready:
-                    break
-                data = os.read(fd, 1 << 20)
+                data = cap.read(5.0)
                 if not data:
                     break
                 buf += data
@@ -1054,14 +1019,7 @@ def name_fm(  # noqa: C901 - every cluster's naming steps in one loop, which can
                         on_iq(centre, iq)
                 if got >= 4 * rate and all(_settled(d.info) for d in decoders.values()):
                     break
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
-            drainer.join(timeout=2)
-        said = err.decode(errors="replace")
-        for line in said.splitlines():  # the tuner, as librtlsdr named it opening the dongle
-            note_tuner(serial, line)
+        said = cap.text
         if got == 0 and claimed(said):
             raise Busy()
         if got == 0 and _gone(serial, said):  # pulled out as it named: the rest can't be named

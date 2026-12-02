@@ -119,15 +119,17 @@ def test_finds_on_radio_that_stays_here_are_given_only_to_a_token_that_reads_all
 ) -> None:
     app = node.app
     monkeypatch.setattr(app.radio.catalog, "entries", lambda: [dict(BROADCAST), dict(PRIVATE)])
-    app.radio._job = {
-        "device": "a",
-        "phase": "sweep",
-        "done": 1,
-        "total": 2,
-        "started": 1.0,
-        "signals": [dict(BROADCAST), dict(PRIVATE)],
-        "error": None,
-    }
+    app.radio._job = service.ScanJob(
+        "a",
+        {
+            "done": 1,
+            "total": 2,
+            "started": 1.0,
+            "signals": [dict(BROADCAST), dict(PRIVATE)],
+            "error": None,
+        },
+        phase="sweep",
+    )
     marks = {
         "marks": [
             {"id": 1, "freq_hz": 92.4e6, "privacy": "broadcast"},
@@ -313,8 +315,6 @@ def test_scan_events_say_how_a_scan_moves_on_without_private_finds(
     monkeypatch.setattr(feed, "KEEPALIVE_S", 0.3)
     app = node.app
     job = {
-        "device": "a",
-        "phase": "sweep",
         "done": 1,
         "total": 3,
         "started": 1.0,
@@ -322,7 +322,7 @@ def test_scan_events_say_how_a_scan_moves_on_without_private_finds(
         "spectrum": [[1.0, 2.0]],
         "error": None,
     }
-    app.radio._job = job
+    app.radio._job = service.ScanJob("a", job, phase="sweep")
     # Scan events are a control token's, as /radio/scan is.
     status, data, _ = call(node, "GET", "/events?events=scan", token(node, "read"))
     assert status == 403 and data["needs"] == "control"

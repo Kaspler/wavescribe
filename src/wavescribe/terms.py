@@ -42,9 +42,9 @@ import re
 import time
 import tomllib
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.home import SETTINGS_PATH  # where the record is read when no settings are bound
 from wavescribe.log import event
 from wavescribe.refusal import Refusal
 
@@ -84,7 +84,6 @@ WHAT_CHANGED: dict[str, tuple[str, ...]] = {
         "law where you are allows it, and work use can need the broadcaster's permission.",
     ),
 }
-SETTINGS_FILE = Path("config/ui.toml")  # where the record is read when no settings are bound
 
 
 class TermsNeeded(Refusal):
@@ -133,7 +132,7 @@ def record(settings: Settings | None = None) -> dict[str, Any] | None:
         raw = (source.get("setup") or {}).get("terms")
     else:
         try:
-            raw = (tomllib.loads(SETTINGS_FILE.read_text("utf-8")).get("setup") or {}).get("terms")
+            raw = (tomllib.loads(SETTINGS_PATH.read_text("utf-8")).get("setup") or {}).get("terms")
         except (OSError, tomllib.TOMLDecodeError):
             raw = None
     if not isinstance(raw, dict) or not isinstance(raw.get("sha256"), str):

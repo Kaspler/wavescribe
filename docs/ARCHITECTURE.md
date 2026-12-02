@@ -335,7 +335,7 @@ text). Music is never stored.
 
 ## Decision log
 
-Each was decided with evidence; revisit one with evidence, and change its row in the same commit.
+Each rests on evidence: revisit one with evidence, and change its row in the same commit.
 
 | Decision | Why |
 |---|---|

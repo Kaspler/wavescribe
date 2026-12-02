@@ -1,7 +1,9 @@
 // Check my setup in words: the server's check (radio/check.py) gives each step a state, a finding
 // code and the numbers behind it; the page writes the sentences from them. One question per step,
 // a short answer beside it, and for a step that found something, what it means and what to try.
-// Pure: no imports at run time, so the node tests read it directly.
+// Pure: its one import at run time is lib/words.ts, itself pure, so the node tests read it
+// directly.
+import { andWords } from "../../lib/words";
 
 export type StepState = "waiting" | "running" | "ok" | "problem" | "skipped";
 export type Step = {
@@ -48,10 +50,7 @@ const ref = (n: Record<string, unknown>) =>
 const list = (n: Record<string, unknown>, k: string) =>
   Array.isArray(n[k]) ? (n[k] as string[]) : [];
 const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
-export function and(xs: string[]): string {
-  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-}
-const receivers = (ids: string[]) => and(ids.map((r) => `Receiver ${nm(r)}`));
+const receivers = (ids: string[]) => andWords(ids.map((r) => `Receiver ${nm(r)}`));
 
 /** The short answer beside a step's question. */
 export function answer(s: Step): string {
@@ -236,7 +235,7 @@ export function finding(s: Step, name: string): Finding | null {
     }
     case "spur_on_station":
       return {
-        title: `Its own interference sits on ${and(list(n, "stations"))}.`,
+        title: `Its own interference sits on ${andWords(list(n, "stations"))}.`,
         tries: [
           "Move those stations to another receiver.",
           "A short USB extension that keeps the receiver away from the Mac can help.",
@@ -330,7 +329,7 @@ export function beforeWords(
 ): string {
   const long = `about ${b.seconds} seconds`;
   return b.pauses.length
-    ? `A short check that it hears, from its USB cable to its antenna: ${long}. ${and(b.pauses.map(stationName))} ${b.pauses.length === 1 ? "stops" : "stop"} meanwhile and start${b.pauses.length === 1 ? "s" : ""} again after.`
+    ? `A short check that it hears, from its USB cable to its antenna: ${long}. ${andWords(b.pauses.map(stationName))} ${b.pauses.length === 1 ? "stops" : "stop"} meanwhile and start${b.pauses.length === 1 ? "s" : ""} again after.`
     : `A short check that it hears, from its USB cable to its antenna: ${long}. Nothing is playing on it, so nothing stops.`;
 }
 

@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { ActButton, Advanced, Button, ConfirmButton, Fold, act } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
 import { type Any, ApiError, get } from "../../lib/http";
-import { type Band, and, watchListensWords } from "../../manage/bands";
+import { andWords } from "../../lib/words";
+import { type Band, watchListensWords } from "../../manage/bands";
 import type { Receiver } from "../../manage/dial";
 import { ScanProgress } from "../../manage/Radio";
 import { watchOf } from "../../manage/Receivers";
@@ -126,7 +127,7 @@ function OwnSignals({
           {refused?.pause.length ? (
             <>
               <ActButton variant="primary" run={() => start(true)}>
-                Pause {and(refused.pause)} and learn
+                Pause {andWords(refused.pause)} and learn
               </ActButton>
               <Button variant="ghost" onClick={() => setRefused(null)}>
                 Cancel

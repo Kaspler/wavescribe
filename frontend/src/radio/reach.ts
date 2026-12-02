@@ -3,6 +3,7 @@
 // whys and the antenna's lines are the server's (GET /radio: each receiver's `reach` and `texts`);
 // the page picks whose light to show and draws it as My setup does (setup/light.ts), and works
 // none of it out. Pure functions, so they can be tested without a page.
+import { andWords } from "../lib/words";
 import { ALPHA, rowOf } from "./setup/light";
 import {
   type Antenna,
@@ -121,9 +122,6 @@ export interface AntennaLine {
 }
 
 const L = (ids: readonly string[]) => ids.map((x) => x.toUpperCase());
-const and = (xs: readonly string[]) =>
-  xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
 /** The line for receivers `rxs` (each with its antenna's id, or null for none chosen), from the
  * antennas known: for receiver `focus` and those on its antenna when one is chosen on the screen,
  * else for all of them; with what `light` is tuned for, and the catalogue's `note`. Null with no
@@ -153,7 +151,7 @@ export function antennaLine(
   groups.sort((x, y) => Number(!x.a) - Number(!y.a));
   const set = groups.filter((g) => g.a),
     unset = groups.filter((g) => !g.a).flatMap((g) => g.rx);
-  const label = (q: string) => `${q} Choose the antenna on ${and(L(unset))} in My setup`;
+  const label = (q: string) => `${q} Choose the antenna on ${andWords(L(unset))} in My setup`;
   if (!set.length) {
     const q = unset.length > 1 ? "Which ones?" : "Which one?";
     return {
@@ -172,7 +170,7 @@ export function antennaLine(
   const lit = light?.rows ? light : null;
   const litAntenna = lit ? known(rxs.find((r) => r.id === lit.ids[0]) ?? { antenna: null }) : null;
   const tuned = lit && !lengthUnsaid(litAntenna) ? lit.tuned : null;
-  const whose = lit && set.length > 1 ? `Lit: ${and(L(lit.ids))}'s antenna.` : "";
+  const whose = lit && set.length > 1 ? `Lit: ${andWords(L(lit.ids))}'s antenna.` : "";
   return {
     ask: false,
     lead: "Antenna on",
@@ -181,8 +179,8 @@ export function antennaLine(
     tail: "",
     link: unset.length
       ? {
-          text: `Which one is on ${and(L(unset))}?`,
-          label: label(`Which one is on ${and(L(unset))}?`),
+          text: `Which one is on ${andWords(L(unset))}?`,
+          label: label(`Which one is on ${andWords(L(unset))}?`),
         }
       : { text: "Change", label: "Change the antennas in My setup" },
     note: [whose, tuned ?? "", note ?? ""].filter(Boolean).join(" ") || null,

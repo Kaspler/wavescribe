@@ -14,7 +14,7 @@ from typing import Any
 
 
 def _data(args: argparse.Namespace) -> Path:
-    from wavescribe.cli import DATA_DIR
+    from wavescribe.home import DATA_DIR
 
     return Path(args.data) if args.data else DATA_DIR
 

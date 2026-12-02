@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 import numpy as np
 
-from wavescribe.config import EAR_ID, ConfigError, SdrDevice, radio_policy
+from wavescribe.config import EAR_ID, SdrDevice
 from wavescribe.dsp import MODES, OFF_CENTRE_HZ, check_tunable, frequency_hz, in_band, off_centre
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
@@ -73,7 +73,7 @@ from wavescribe.radio.live import (
     demodulator,
     window_mhz,
 )
-from wavescribe.radio.service import RadioError
+from wavescribe.radio.service import RadioError, require_listen
 from wavescribe.radio.words import (
     A_STATION,
     given_names,
@@ -1061,21 +1061,8 @@ class Ear:
         return None
 
     def _check_class(self, t: Tuning, region: str, privacy: str, ack: bool) -> None:
-        try:
-            # Once per kind, kept for the kind (radio/confirmations.py): taken back, it asks
-            # again.
-            radio_policy(
-                t.freq_hz, t.mode, region, ack, f"{mhz_text(t.freq_hz / 1e6)} MHz", t.width_hz
-            )
-        except ConfigError as e:
-            said = (
-                str(e).split(": ", 1)[-1].replace(" Set acknowledge = true to confirm", " Confirm")
-            )
-            raise RadioError(
-                sentence(said),
-                getattr(e, "code", None) or "refused",
-                **{"privacy": privacy, **getattr(e, "extra", {})},
-            ) from e
+        # Once per kind, kept for the kind (radio/confirmations.py): taken back, it asks again.
+        require_listen(t.freq_hz, t.mode, region, ack, t.width_hz)
         if ack:
             self.app.confirm_listen(privacy, "page")
         self._acks.add(privacy)
@@ -1491,8 +1478,7 @@ class Ear:
         if radio.look_status() is not None:
             radio.cancel_look()
             radio.wait_look(10.0)
-        job = radio.scan_status()
-        if job is not None and job["phase"] not in ("done", "error"):
+        if radio.scan_running():
             radio.cancel_scan()
             radio.wait_scan(10.0)
         event(log, "ear_stopped_look")

@@ -1254,6 +1254,7 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
         "retune",
         "bad_frequency",
         "out_of_band",
+        "bad_mode",
         "language",
         "not_given",
         "stopping",

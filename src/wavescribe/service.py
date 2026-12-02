@@ -48,13 +48,13 @@ from typing import Any, Protocol
 
 from wavescribe.files import write_atomic
 from wavescribe.home import ENV as HOME_ENV
+from wavescribe.home import LOG_DIR
 from wavescribe.invocation import typed
 from wavescribe.units import MB
 
 LABEL = "io.github.kaspler.wavescribe"
 LAUNCHCTL = "/bin/launchctl"
 CAFFEINATE = "/usr/bin/caffeinate"
-LOG_DIR = Path("data/logs")
 LOG_NAME = "service.log"
 LOG_ROTATE_BYTES = 10 * MB  # moved aside to service.log.1, at install and while it runs
 LOG_CHECK_S = 60.0  # how often a running serve looks at service.log's size

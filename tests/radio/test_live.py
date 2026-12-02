@@ -15,6 +15,7 @@ from tests.radio.test_sdr_source import FAKE, dominant_hz
 from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
+from wavescribe.dsp import channel
 from wavescribe.radio import live, service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.live import LiveReceiver, Scan, Tuning
@@ -255,7 +256,7 @@ def test_a_receiver_that_fails_says_so_until_tuned_again(node: Running, monkeypa
 
     node.call("POST", "/api/manage/live/x", {"mhz": 99.5})
     wait_for(lambda: node.call("GET", "/api/manage/live/x")[1]["spectrum"] is not None)
-    monkeypatch.setattr(live, "NarrowbandDemodulator", Broken)
+    monkeypatch.setattr(channel, "NarrowbandDemodulator", Broken)  # what make_demod makes
     status, st = node.call("POST", "/api/manage/live/x", {"mhz": 99.5, "mode": "nfm"})
     assert status == 200
 
@@ -307,7 +308,7 @@ def test_what_cant_be_demodulated_is_refused_when_tuning(node: Running, monkeypa
     def refuse(*args: object) -> None:
         raise ValueError("no such channel")
 
-    monkeypatch.setattr(live, "NarrowbandDemodulator", refuse)
+    monkeypatch.setattr(channel, "NarrowbandDemodulator", refuse)  # what make_demod makes
     status, err = node.call("POST", "/api/manage/live/x", {"mhz": 446.1, "acknowledge": True})
     assert status == 400 and "no such channel" in err["error"]
     assert not node.app.live.is_open("x")

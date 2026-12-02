@@ -12,7 +12,8 @@ import { waitsForTerms } from "../lib/waitsForTerms";
 import { ActButton, Button, toast, useTold } from "../components/ui";
 import { addedToast } from "../manage/added";
 import { type Any, ApiError, post } from "../lib/http";
-import { type Band, and, bandName } from "../manage/bands";
+import { andWords } from "../lib/words";
+import { type Band, bandName } from "../manage/bands";
 import { windowWords } from "../manage/catches";
 import { Refusal } from "../manage/Refusal";
 import { type Refused, refused } from "../manage/refusals";
@@ -229,9 +230,9 @@ export function WatchBand({
       {busy && (
         <p className="m-line">
           Receiver {rxName(device)} is{" "}
-          {and([
+          {andWords([
             ...(byHand ? ["tuned by hand"] : []),
-            ...(holders.length ? [`following ${and(holders)}`] : []),
+            ...(holders.length ? [`following ${andWords(holders)}`] : []),
           ])}
           .{byHand && " Watching with it ends listening by hand."}
           {holders.length > 0 &&
@@ -295,7 +296,7 @@ export function WatchBand({
         {asked ? (
           <>
             <ActButton variant="primary" icon="antenna" run={() => start(asked, true)}>
-              {asked.stops.length ? `Stop ${and(asked.stops)} and watch` : "Move it and watch"}
+              {asked.stops.length ? `Stop ${andWords(asked.stops)} and watch` : "Move it and watch"}
             </ActButton>
             <Button variant="ghost" onClick={() => setAsked(null)}>
               Keep it as it is
