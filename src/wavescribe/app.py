@@ -1537,7 +1537,7 @@ class App:
         return self._hold(monitor=device_id, on=on)
 
     def _let_go(self) -> None:
-        from wavescribe.admin import _monitors, monitor
+        from wavescribe.admin import monitor, watched
         from wavescribe.sources import sdr
 
         radio = getattr(self, "_radio", None)
@@ -1552,7 +1552,7 @@ class App:
                 tuned = live.tuned(device_id)
                 carried = live.close(device_id, resume=False) or {}
                 self._held["live"].append({"device": device_id, "tune": tuned, "carried": carried})
-        for device_id in list(_monitors):
+        for device_id in watched():  # one still opening closes itself once open
             monitor(self, device_id, False, force=True)
             self._hold(monitor=device_id)
         self.keeper.let_go()  # no dongle that can't run is tried while paused

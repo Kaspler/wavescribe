@@ -37,13 +37,15 @@ PIECES = 400
 
 class Writing(FakeLlm):
     """Writes its answer a piece at a time, as the model does, ``pause`` apart, and counts the
-    pieces it wrote; ``on_text`` raising ends it there, as it ends a real generation."""
+    pieces it wrote; ``on_text`` raising ends it there, as it ends a real generation. ``ended``
+    is set once an answer's writing has ended, however it ended: it writes no more."""
 
     def __init__(self, pause: float = 0.0) -> None:
         super().__init__(PLAN)
         self.pause = pause
         self.wrote = 0
         self.planned = 0  # pieces of the plan written
+        self.ended = threading.Event()
 
     def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
         self.prompts.append(messages)
@@ -53,12 +55,15 @@ class Writing(FakeLlm):
                 if on_text:
                     on_text(self.plan[i : i + 10])
             return self.plan
-        for i in range(PIECES):
-            time.sleep(self.pause)
-            self.wrote += 1
-            if on_text:
-                on_text(f"w{i} ")
-        return "done"
+        try:
+            for i in range(PIECES):
+                time.sleep(self.pause)
+                self.wrote += 1
+                if on_text:
+                    on_text(f"w{i} ")
+            return "done"
+        finally:
+            self.ended.set()
 
 
 def asker_of(store, llm, run_now: bool = False) -> tuple[Asker, list]:
@@ -155,10 +160,8 @@ def test_the_page_closing_stops_the_answer_and_frees_its_place(tmp_path: Path) -
                 got += s.recv(4096)
         # The page closed: the model stops within a few pieces, not after the 400.
         until(lambda: free_places(hub))
-        wrote = llm.wrote
-        assert wrote < 50
-        time.sleep(0.2)
-        assert llm.wrote == wrote  # and writes no more
+        until(llm.ended.is_set)  # and writes no more
+        assert llm.wrote < 50
     finally:
         hub.close()
         pipeline.stop()
@@ -224,9 +227,8 @@ def test_the_api_stops_the_answer_when_its_time_is_up(node, monkeypatch, caplog)
     assert (status, data["code"]) == (504, "timeout")
     assert data["error"].startswith("The answer took longer than ")
     until(lambda: free_places(hub))
-    wrote = llm.wrote
-    time.sleep(0.2)
-    assert wrote < PIECES and llm.wrote == wrote
+    until(llm.ended.is_set)  # it writes no more
+    assert llm.wrote < PIECES
     assert [f["why"] for f in logged(caplog, "ask_stopped")] == [TIME_UP]
 
 

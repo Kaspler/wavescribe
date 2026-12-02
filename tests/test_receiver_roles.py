@@ -141,3 +141,20 @@ def test_the_first_runs_receiver_step(tmp_path: Path) -> None:
         assert [d["serial"] for d in v["found"]] == ["NEW00009"]
     finally:
         r.close()
+
+
+def test_the_first_runs_receiver_step_says_which_role_each_default_is(tmp_path: Path) -> None:
+    """The first run's receivers say ``role_when_default`` too, as the Radio tab's do: with a
+    role chosen there, the step can still tell it from the default and send null for that."""
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B)), [])
+    try:
+        control = token(r, "control")
+        assert call(r, "POST", "/receivers/a/role", control, body={"role": "look"})[0] == 200
+        status, v, _ = call(r, "GET", "/setup/receivers", control)
+        assert status == 200, v
+        got = {
+            x["id"]: (x["role"], x["role_default"], x["role_when_default"]) for x in v["receivers"]
+        }
+        assert got == {"a": ("look", False, "stations"), "b": ("both", True, "both")}
+    finally:
+        r.close()

@@ -158,7 +158,7 @@ def heard(tmp_path: Path) -> Running:
     held: set[str] = set()
     real = r.app.running
     r.app.running = lambda: real() | held  # type: ignore[method-assign]
-    r.app.pipeline.add_station = lambda s, asr=None: held.add(s.id)  # type: ignore[method-assign]
+    r.app.pipeline.add_station = lambda s, asr=None, wait_s=None: held.add(s.id)  # type: ignore[method-assign]
     r.app.pipeline.remove_station = lambda sid, wait=0: held.discard(sid)  # type: ignore[method-assign]
     return r
 
@@ -386,7 +386,7 @@ def test_a_kept_find_takes_the_languages_said_to_be_on_the_air(tmp_path: Path) -
 def test_a_station_still_starting_says_so_and_a_waiting_one_says_why(tmp_path: Path) -> None:
     r = heard(tmp_path)
     try:
-        r.app.pipeline.add_station = lambda s, asr=None: None  # type: ignore[method-assign]
+        r.app.pipeline.add_station = lambda s, asr=None, wait_s=None: None  # type: ignore[method-assign]
         kept = r.call("POST", "/api/manage/radio/plan", {"finds": [TALK.id]})[1]
         [row] = kept["started"]
         assert row["state"] == "starting" and row["reason"] is None and kept["waiting"] == []

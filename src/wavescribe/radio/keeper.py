@@ -180,7 +180,9 @@ def moves_with(running: SdrTuning, wanted: SdrTuning) -> bool:
 class Keeper:
     def __init__(self, app: App, on: Iterable[str] = ()) -> None:
         self.app = app
-        self.on: set[str] = set(on)  # kept and switched on: started, and not stopped since
+        # Kept and switched on: started, and not stopped since. Changed and read under the app's
+        # lock (``App._lock``, the keeper's ``_lock``).
+        self.on: set[str] = set(on)
         self.bound: dict[str, str] = {}  # station id -> the receiver chosen to write it
         self.waiting: dict[str, str] = {}  # station id -> why it isn't written (writer.REASONS)
         self.since: dict[str, float] = {}  # receiver id -> when it came to where it is
@@ -753,7 +755,7 @@ class Keeper:
             for s in restart:
                 app.pipeline.remove_station(s.id)
         # Without the lock: what was stopped (here, or by a page change) lets go of its source.
-        app.pipeline.join_sources([*stop, *(s.id for s in [*restart, *start])], 10.0)
+        app.pipeline.join_sources([*stop, *(s.id for s in [*restart, *start])])
         with self._lock:
             started = self._start([*restart, *start])
         if stop or repoint or started:
@@ -800,7 +802,9 @@ class Keeper:
             ):
                 continue
             try:
-                app.pipeline.add_station(app._runtime(s))
+                # Under the lock: what was stopped was waited for outside it (``reconcile``), so
+                # a source still letting go now is refused at once, not waited for here.
+                app.pipeline.add_station(app._runtime(s), wait_s=0)
                 started.append(sid)
             except (StationStopping, ValueError) as e:
                 self.failed[sid] = str(e)
@@ -1139,7 +1143,7 @@ class Keeper:
             with self._claims_lock:
                 ending, self._ending = self._ending, set()
             if ending:  # stopped on the page: they let go of their receivers first
-                pipeline.join_sources(ending, 10.0)
+                pipeline.join_sources(ending)
             try:
                 self.reconcile()
             except Exception:

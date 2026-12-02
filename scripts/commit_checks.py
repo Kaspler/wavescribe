@@ -5,10 +5,11 @@
 1. **The built page is committed and fresh.** Once `frontend/` exists, the build output in
    `src/wavescribe/web/dist/` must be committed with it, built from exactly the sources being
    committed. The build records those sources in `dist/.sources` (`commit_checks.py stamp`).
-2. **Licences are recorded.** A new dependency (pyproject.toml, uv.lock, frontend/package.json,
-   frontend/package-lock.json) needs a docs/LICENSING.md entry, unless it is a transitive
-   package with a tier-A licence. A new or re-pinned model in models.toml needs LICENSING.md
-   updated in the same commit.
+   The page's lint tools in `frontend/lint/` are a package of their own, not a page source.
+2. **Licences are recorded.** A new dependency (pyproject.toml, uv.lock, and package.json and
+   package-lock.json in frontend/ and frontend/lint/) needs a docs/LICENSING.md entry, unless it
+   is a transitive package with a tier-A licence. A new or re-pinned model in models.toml needs
+   LICENSING.md updated in the same commit.
 3. **The package page matches the lock.** docs/PYTHON_PACKAGES.md lists every package in uv.lock
    with its locked version, and nothing else (`scripts/licence_table.py` writes it).
 4. **The feature list names every command.** Each top-level `wavescribe` command must be named
@@ -18,13 +19,21 @@
 5. **The formatter stays on.** No Python file switches ruff's formatter off for a line
    (`fmt: skip`). An aligned table of numbers may sit between `fmt: off` and `fmt: on`, with its
    reason on the `fmt: off` line.
+6. **The lists of older faults only shrink.** An upward import goes on
+   scripts/check_layers_allowed.txt only with its own reason on its line (`a -> b  # why`, or
+   `# moved with <its old line>` for a module that moved). The type errors listed in
+   .basedpyright/baseline.json may not grow in number, so a file that moves takes its entries
+   with it; a type error that must stay is marked where it is, with `# pyright: ignore[<rule>]`
+   and its reason. A file or a code goes on ruff's per-file ignores in pyproject.toml only with
+   its own reason on its line (`# moved with <its old path>` for a file that moved); a finding
+   that must stay is marked where it is, with `# noqa: <code>` and its reason.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
 installed hook runs it after these when it exists and is executable.
 
 Usage:
   commit_checks.py install        Install the pre-commit hook.
-  commit_checks.py check          Checks 1-5 on the staged commit (the pre-commit hook).
+  commit_checks.py check          Checks 1-6 on the staged commit (the pre-commit hook).
   commit_checks.py check --base REV
                                   The same on what is checked out, with check 2 on everything
                                   that changed since commit REV (CI: a pull request or a push).
@@ -44,6 +53,8 @@ from email.parser import HeaderParser
 from pathlib import Path
 
 FRONTEND = "frontend"
+LINT = f"{FRONTEND}/lint"  # the page's lint tools: never in the build, so no page source
+NPM_PACKAGES = (FRONTEND, LINT)
 BUILT = "src/wavescribe/web/dist"
 SOURCES = f"{BUILT}/.sources"
 LICENSING = "docs/LICENSING.md"
@@ -195,10 +206,14 @@ def parse_sources(text: str | None) -> dict[str, str] | None:
     return found
 
 
+def page_source(path: str) -> bool:
+    return not path.startswith(f"{LINT}/")
+
+
 def stamp(repo: Repo) -> Path:
     """Record the page sources on disk (tracked or not, unless ignored) next to the build."""
     out = repo.git("ls-files", "-co", "--exclude-standard", "-z", "--", FRONTEND)
-    paths = sorted(p for p in out.split("\0") if p and (repo.root / p).is_file())
+    paths = sorted(p for p in out.split("\0") if p and page_source(p) and (repo.root / p).is_file())
     lines = [f"{blob} {path}" for path, blob in zip(paths, repo.hash_objects(paths), strict=True)]
     target = repo.root / SOURCES
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -214,7 +229,7 @@ def check_page(repo: Repo) -> list[str]:
         return []
     problems = []
     recorded = parse_sources(repo.read(SOURCES))
-    current = repo.blobs(FRONTEND)
+    current = {p: blob for p, blob in repo.blobs(FRONTEND).items() if page_source(p)}
     if recorded is None:
         problems.append(
             f"{SOURCES} is not in the commit: the page in {FRONTEND}/ was never "
@@ -386,18 +401,22 @@ def check_licences(repo: Repo) -> list[str]:
             license_ = python_license(repo.root, name)
             if not spdx_ok(license_):
                 risky.append(f"{name} (uv.lock, transitive; licence: {license_ or 'unknown'})")
-    package_json = f"{FRONTEND}/package.json"
-    if package_json in changed and (text := repo.read(package_json)):
-        missing += [
-            f"{n} ({package_json})" for n in sorted(npm_direct(text)) if not mentioned(n, licensing)
-        ]
-    lock = f"{FRONTEND}/package-lock.json"
-    if lock in changed:
-        now = npm_locked(repo.read(lock))
-        before = npm_locked(repo.read_head(lock))
-        for name in sorted(set(now) - set(before)):
-            if not spdx_ok(now[name]) and not mentioned(name, licensing):
-                risky.append(f"{name} ({lock}, transitive; licence: {now[name] or 'unknown'})")
+    for folder in NPM_PACKAGES:
+        package_json = f"{folder}/package.json"
+        if package_json in changed and (text := repo.read(package_json)):
+            missing += [
+                f"{n} ({package_json})"
+                for n in sorted(npm_direct(text))
+                if not mentioned(n, licensing)
+            ]
+        lock = f"{folder}/package-lock.json"
+        if lock in changed:
+            now = npm_locked(repo.read(lock))
+            before = npm_locked(repo.read_head(lock))
+            for name in sorted(set(now) - set(before)):
+                if not spdx_ok(now[name]) and not mentioned(name, licensing):
+                    licence = now[name] or "unknown"
+                    risky.append(f"{name} ({lock}, transitive; licence: {licence})")
 
     problems = []
     if missing:
@@ -573,6 +592,113 @@ def check_features(repo: Repo) -> list[str]:
     ]
 
 
+# ---- the lists of older faults ----
+
+LAYER_LIST = "scripts/check_layers_allowed.txt"
+TYPE_BASELINE = ".basedpyright/baseline.json"
+PYPROJECT = "pyproject.toml"
+RUFF_IGNORES = "[tool.ruff.lint.per-file-ignores]"
+RUFF_IGNORE_LINE = re.compile(r'^\s*"([^"]+)"\s*=.*?\](?:\s*#\s*(.*\S))?\s*$')
+
+
+def listed_imports(text: str) -> dict[str, str]:
+    """Each upward import the layer check's list allows → the reason beside it ("" for none)."""
+    found = {}
+    for line in text.splitlines():
+        if line and not line.startswith("#"):
+            key, _, reason = line.partition(" #")
+            found[key.strip()] = reason.strip()
+    return found
+
+
+def baseline_errors(text: str) -> int:
+    """How many older errors the type checker's baseline lists."""
+    try:
+        files = json.loads(text).get("files", {})
+    except (ValueError, AttributeError):
+        return 0  # not a baseline: the type checker itself says so
+    return sum(len(errors) for errors in files.values() if isinstance(errors, list))
+
+
+def ruff_ignores(text: str) -> dict[str, tuple[list[str], str]] | None:
+    """Each file in pyproject.toml's ruff ignores → its codes and the reason after ` # ` on its
+    line ("" for none); None when there is no such table."""
+    try:
+        lint = tomllib.loads(text).get("tool", {}).get("ruff", {}).get("lint", {})
+    except tomllib.TOMLDecodeError:
+        return None  # not readable: ruff itself says so
+    table = lint.get("per-file-ignores")
+    if not isinstance(table, dict):
+        return None
+    reasons, inside = {}, False
+    for line in text.splitlines():
+        if line.startswith("["):
+            inside = line.strip() == RUFF_IGNORES
+        elif inside and (found := RUFF_IGNORE_LINE.match(line)):
+            reasons[found.group(1)] = found.group(2) or ""
+    return {path: (list(codes), reasons.get(path, "")) for path, codes in table.items()}
+
+
+def check_layer_list(before: str, after: str) -> list[str]:
+    was = listed_imports(before)
+    added = sorted(k for k, why in listed_imports(after).items() if k not in was and not why)
+    if not added:
+        return []
+    return [
+        f"{LAYER_LIST} adds upward imports with no reason of their own: {shown(added)}. "
+        "Make each point down a layer instead, or, if one must stay, give its line its own "
+        "reason after ` # ` (`a -> b  # why`; for a module that moved, "
+        "`# moved with <its old line>`)."
+    ]
+
+
+def check_type_baseline(before: str, after: str) -> list[str]:
+    was, now = baseline_errors(before), baseline_errors(after)
+    if now <= was:
+        return []
+    return [
+        f"{TYPE_BASELINE} grew from {was} to {now} type errors. It only shrinks: fix the new "
+        "error instead (`uv run basedpyright` names it), or, if it must stay, end its line with "
+        "`# pyright: ignore[<rule>]` and the reason, and leave the baseline as it was."
+    ]
+
+
+def check_ruff_ignores(before: str, after: str) -> list[str]:
+    was, now = ruff_ignores(before), ruff_ignores(after)
+    if was is None or now is None:
+        return []  # the table begins or ends here
+    old = {(path, code) for path, (codes, _) in was.items() for code in codes}
+    added = sorted(
+        f"{path} ({code})"
+        for path, (codes, why) in now.items()
+        for code in codes
+        if (path, code) not in old and not why
+    )
+    if not added:
+        return []
+    return [
+        f"{PYPROJECT}'s ruff ignores take findings with no reason of their own: {shown(added)}. "
+        "Fix each instead, or, if one must stay, mark it where it is with `# noqa: <code>` and "
+        "its reason; a file that moved carries `# moved with <its old path>` on its line."
+    ]
+
+
+def check_lists(repo: Repo) -> list[str]:
+    """Nothing goes on the layer list or the ruff ignores without its own reason, and the type
+    baseline doesn't grow (basedpyright checks which errors it lists). A list that begins or
+    ends here is left be."""
+    problems = []
+    for path, check in (
+        (LAYER_LIST, check_layer_list),
+        (TYPE_BASELINE, check_type_baseline),
+        (PYPROJECT, check_ruff_ignores),
+    ):
+        before, after = repo.read_head(path), repo.read(path)
+        if before is not None and after is not None:
+            problems += check(before, after)
+    return problems
+
+
 def install(repo: Repo) -> list[str]:
     hooks = repo.root / repo.git("rev-parse", "--git-path", "hooks").strip()
     hooks.mkdir(parents=True, exist_ok=True)
@@ -598,6 +724,7 @@ def run_checks(repo: Repo) -> list[str]:
         + check_package_page(repo)
         + check_features(repo)
         + check_formatting(repo)
+        + check_lists(repo)
     )
 
 

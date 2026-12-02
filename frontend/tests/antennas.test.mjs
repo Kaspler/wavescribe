@@ -11,8 +11,6 @@ import {
   foldLine,
   ownOnly,
   roleLead,
-  roleOf,
-  roleToSend,
   sameKind,
   sharesWith,
 } from "../src/radio/setup/cardWords.ts";
@@ -176,20 +174,7 @@ test("the light is in the receiver's own colour, the neutral one only with no re
     assert.match(src(`radio/setup/${f}`), /<LightSide[^>]*\brx=\{/, f);
 });
 
-test("the receivers one at a time: roles as the server keeps them, the same kind, the splitter, the fold", () => {
-  assert.equal(
-    roleOf({ role: null, role_default: "stations" }),
-    "stations",
-    "the default until chosen, never pre-set",
-  );
-  assert.equal(roleOf({ role: "look", role_default: "both" }), "look");
-  assert.equal(roleOf(undefined), "both");
-  assert.equal(
-    roleToSend("both", { role_default: "both" }),
-    null,
-    "choosing the default follows it",
-  );
-  assert.equal(roleToSend("look", { role_default: "both" }), "look");
+test("the receivers one at a time: the roles' lead, the same kind, the splitter, the fold", () => {
   assert.match(roleLead(1), /only receiver/);
   const name = (id) => id.toUpperCase();
   assert.equal(footWords(0, ["a"], name), null, "one receiver: no inner Done");

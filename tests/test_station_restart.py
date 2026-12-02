@@ -6,44 +6,17 @@ in every set that says what is on."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.support.app import BASE
+from tests.support.fakes.pipeline import LINGER_CAP_S, PROMPT_S, LingeringSource
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
-from tests.test_pipeline import ListSource
 from tests.test_radio_keeper import radio_app
-from tests.test_segmenter import silence
-from wavescribe.audio import AudioChunk
 from wavescribe.config import Station
-
-# An answer that comes later than this waited for the old source.
-PROMPT_S = 2.0
-# The most a source lingers when a test forgets to let it go: no test hangs on it.
-LINGER_CAP_S = 30.0
-
-
-class LingeringSource(ListSource):
-    """Plays a moment of silence and stays connected; told to close, it lets go only once the
-    test says (``let_go``), like a stream whose decoder is slow to exit."""
-
-    def __init__(self, station: Station, let_go: threading.Event) -> None:
-        super().__init__(station.id, silence(0.5))
-        self.stream = station.stream
-        self.closed = threading.Event()
-        self._let_go = let_go
-
-    def __iter__(self) -> Iterator[AudioChunk]:
-        yield from super().__iter__()
-        self.closed.wait(LINGER_CAP_S)
-        self._let_go.wait(LINGER_CAP_S)
-
-    def close(self) -> None:
-        self.closed.set()
 
 
 @pytest.fixture

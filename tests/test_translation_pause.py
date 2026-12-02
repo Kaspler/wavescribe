@@ -5,11 +5,13 @@ needs."""
 
 import logging
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from tests.support.fakes.clock import FakeClock
 from tests.test_pipeline import (
     ENTRY,
     PLAN,
@@ -206,12 +208,29 @@ def logged(caplog, name: str) -> list[dict]:
     return [r.fields for r in caplog.records if r.getMessage() == name]
 
 
+def clocked() -> FakeClock:
+    """The pipeline's time, moved only by the test: no bound is waited out until the test moves
+    past it, however long this thread is held up, so what hasn't happened yet can't happen."""
+    return FakeClock(now=time.time())
+
+
+def moved(clock: FakeClock, seconds: float = 0.1) -> bool:
+    """A little more time, for a ``wait_for`` that lets time pass until something happens."""
+    clock.advance(seconds)
+    return True
+
+
+def finished(results: list[Result], *texts: str) -> bool:
+    return set(texts) <= {r.transcript.text for r in results}
+
+
 def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
     caplog.set_level(logging.INFO, logger="wavescribe.pipeline")
     a, b = station("a", priority=1), station("b", priority=9)
     results: list[Result] = []
     written: list[Result] = []
     mt = SlowTranslator()
+    clock = clocked()
     pipeline = started(
         fake_pipeline(
             [a, b],
@@ -220,6 +239,7 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
             held,
             translator_factory=lambda _e, _p: mt,
             on_transcript=written.append,
+            clock=clock,
         ),
         a,
         b,
@@ -229,17 +249,20 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
     for text in ("b 1", "b 2"):
         pipeline.ingest(line(b, text))
     pipeline.ingest(line(a, "a 2"))
+    clock.advance(0.5)  # all queued, then past the bound
 
     # Past the bound, the less important station gives way; the other keeps its turn. Its two
-    # lines waiting are counted just after it pauses (from the run loop): it waits for both.
+    # lines waiting are left untranslated just after it pauses (from the run loop), each one
+    # counted just before it is finished: it waits for both counted, and both finished.
     assert wait_for(
         lambda: (
             paused(pipeline, "b")
             and pipeline.status()["stations"]["b"]["translation_paused"]["lines"] == 2
         )
     )
+    assert wait_for(lambda: finished(results, "b 1", "b 2"))
     status = pipeline.status()
-    assert not paused(pipeline, "a")
+    assert not paused(pipeline, "a")  # the next waits for the clock to pass the settling time
     view = status["stations"]["b"]["translation_paused"]
     assert view["lines"] == 2 and view["message"].startswith("Translation paused: catching up.")
     assert status["load"] == {"state": "behind", "reason": paused_reason(["b"])}
@@ -254,7 +277,8 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
     assert pipeline.status()["stations"]["b"]["translation_paused"]["lines"] == 3
 
     mt.release()  # the translator catches up
-    assert wait_for(lambda: not paused(pipeline, "b"))
+    assert wait_for(lambda: finished(results, "a 1", "a 2"))  # nothing waits now
+    assert wait_for(lambda: moved(clock) and not paused(pipeline, "b"))
     pipeline.ingest(line(b, "b 4"))
     assert wait_for(lambda: any(r.transcript.text == "b 4" for r in results))
     status = pipeline.status()
@@ -268,6 +292,8 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
     assert status["load"] == {"state": "ok", "reason": None}
     [stop] = logged(caplog, "translation_paused")
     assert stop["station"] == "b" and stop["lines"] == 2
+    # Logged just after it resumes, by the run loop, which the stop doesn't wait for.
+    assert wait_for(lambda: logged(caplog, "translation_resumed"))
     [go] = logged(caplog, "translation_resumed")
     assert go["station"] == "b" and go["lines"] == 3
 
@@ -311,9 +337,16 @@ def test_several_stations_give_way_one_by_one_and_come_back_in_order(quick, capl
     s1, s2, s3 = (station(f"s{i}") for i in (1, 2, 3))  # equal priorities, started in order
     plan = Plan(vad=PLAN.vad, asr={s.id: (ENTRY, Path()) for s in (s1, s2, s3)}, mt=PLAN.mt)
     mt = SlowTranslator()
+    results: list[Result] = []
+    clock = clocked()
     pipeline = started(
         fake_pipeline(
-            [s1, s2, s3], plan, lambda _r: None, held, translator_factory=lambda _e, _p: mt
+            [s1, s2, s3],
+            plan,
+            results.append,
+            held,
+            translator_factory=lambda _e, _p: mt,
+            clock=clock,
         ),
         s1,
         s2,
@@ -323,12 +356,21 @@ def test_several_stations_give_way_one_by_one_and_come_back_in_order(quick, capl
     assert wait_for(lambda: mt.started == ["busy"])
     for s in (s1, s2, s3):
         pipeline.ingest(line(s, f"{s.id} 1"))
+    clock.advance(0.5)  # past the bound
     assert wait_for(lambda: paused(pipeline, "s3"))
+    # The next gives way only once the clock has passed the settling time.
     assert not paused(pipeline, "s2") and not paused(pipeline, "s1")
+    clock.advance(0.7)
     assert wait_for(lambda: paused(pipeline, "s2"))  # still behind after the first
     assert not paused(pipeline, "s1")
     mt.release()
-    assert wait_for(lambda: not paused(pipeline, "s2") and not paused(pipeline, "s3"))
+    assert wait_for(lambda: finished(results, "busy", "s1 1"))  # nothing waits now
+    # Caught up, they come back as the clock passes their hold and the settling time.
+    assert wait_for(
+        lambda: moved(clock) and not paused(pipeline, "s2") and not paused(pipeline, "s3")
+    )
+    # Each logged just after it resumes, by the run loop, which the stop doesn't wait for.
+    assert wait_for(lambda: len(logged(caplog, "translation_resumed")) == 2)
     pipeline.stop()
     assert [e["station"] for e in logged(caplog, "translation_paused")] == ["s3", "s2"]
     assert [e["station"] for e in logged(caplog, "translation_resumed")] == ["s2", "s3"]
@@ -340,6 +382,7 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
     a, b = station("a", priority=1), station("b", priority=9)
     store = Store(tmp_path / "w.db")
     mt = SlowTranslator()
+    clock = clocked()
     first = started(
         fake_pipeline(
             [a, b],
@@ -348,6 +391,7 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
             held,
             translator_factory=lambda _e, _p: mt,
             on_transcript=store.add_transcript,
+            clock=clock,
         ),
         a,
         b,
@@ -355,9 +399,12 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
     first.ingest(line(a, "a 1"))
     assert wait_for(lambda: mt.started == ["a 1"])
     first.ingest(line(b, "b 1"))
+    clock.advance(0.5)  # past the bound
     assert wait_for(lambda: paused(first, "b"))
+    # Its line waiting is marked just after it pauses, by the run loop: kept before the stop.
+    assert wait_for(lambda: any("untranslated:en:busy" in u["flags"] for u in store.recent("b")))
     mt.release()  # so the stop needn't wait for it
-    assert paused(first, "b")  # stopped while paused
+    assert paused(first, "b")  # stopped while paused: its time hasn't moved to resume it
     first.stop()
     store.close()
 
@@ -390,10 +437,10 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
 def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     from tests.test_alerts import EN, UK, make, settle
 
-    quick.setattr(pauses, "SETTLE_S", 2.0)  # still paused when the alert has gone out
     alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK}, wait=0.5)
     a, b = station("a", priority=9), station("b", priority=1)
     mt = SlowTranslator()
+    clock = clocked()
     pipeline = started(
         fake_pipeline(
             [a, b],
@@ -402,6 +449,7 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
             held,
             translator_factory=lambda _e, _p: mt,
             on_transcript=alerter.on_transcript,
+            clock=clock,
         ),
         a,
         b,
@@ -409,6 +457,7 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     pipeline.ingest(line(b, "b 1"))
     assert wait_for(lambda: mt.started == ["b 1"])
     pipeline.ingest(line(a, "a 1"))
+    clock.advance(0.5)  # past the bound
     assert wait_for(lambda: paused(pipeline, "a"))
     said = line(a, "Corte de água em Vila Nova amanhã.")
     pipeline.ingest(said)
@@ -421,7 +470,7 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     got: list[dict] = []
     pipeline.request_translation("Olá", "pt-PT", ["en"], lambda t, _m: got.append(t))
     assert wait_for(lambda: got == [{"en": "en:Olá"}])
-    assert paused(pipeline, "a")
+    assert paused(pipeline, "a")  # still: its time hasn't moved to resume it
     pipeline.stop()
 
 

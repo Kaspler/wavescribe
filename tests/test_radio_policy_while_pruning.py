@@ -39,7 +39,7 @@ def test_changing_what_is_kept_while_the_store_prunes_never_breaks_a_prune(
                 store.prune_catches()
                 store.prune_marks()
                 store.prune_outbox()
-            except Exception as e:  # what the store's own prune thread would only log
+            except Exception as e:  # noqa: BLE001 - what the store's own prune thread would only log
                 failed.append(e)
 
     switch = sys.getswitchinterval()

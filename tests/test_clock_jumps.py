@@ -88,8 +88,8 @@ def test_a_clock_set_back_ends_the_incident_so_the_next_mention_is_announced(
     first = alerter._open["water"]
     clock.now -= 30  # a small correction: still the same incident, folded in
     alerter.on_transcript(result("b", "Sem água em Lisboa desde manhã.", 1030.0))
-    time.sleep(0.2)
-    assert alerter._open["water"] is first and first.mentions == 2
+    assert wait_for(lambda: first.mentions == 2)
+    assert alerter._open["water"] is first
     # Set back an hour: before, every mention for an hour and a quarter folded in unseen.
     clock.now -= 3600
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1060.0))

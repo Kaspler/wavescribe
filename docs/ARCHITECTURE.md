@@ -1965,9 +1965,10 @@ Each class has a `Policy` (`needs_ack`, `text_days`, `audio`, `export`, `online`
 With no region chosen (`AUTO`), the page and `radio bands` list the bands of the locale's
 region, but `lookup()` takes the band of any region with the strictest class: a locale says how
 a Mac is set up, not where it is. The defaults are cautious; the user changes all but
-`needs_ack`, in `[radio.policy.<class>]` of the stations file and on the page (`config/ui.toml`, laid over the file). `apply_policies()`
-puts them into effect at startup and on every reload, and `confirmations.clamp()` then holds each
-kind to what the person confirmed. Each puts a new table in place of the one before, whole, never
+`needs_ack`, in `[radio.policy.<class>]` of the stations file and on the page (`config/ui.toml`, laid over the file).
+`confirmations.put_in_effect()` puts them into effect at startup and on every reload, each kind
+held to what the person confirmed in the same step, so no reader sees a policy beyond what was
+confirmed. Each change puts a new table in place of the one before, whole, never
 emptying and refilling it: every module reads the table in effect (`bandplan.POLICIES`) when it
 uses it, so it sees a change at once, and one reading it on another thread keeps the table it
 took, from before the change or after it.
@@ -2010,7 +2011,7 @@ meant for the public is held. The policies are enforced where text goes:
 | The page, for other machines (`--lan`) | stations without `export` don't exist for them: `WebHub.exports()` (`bandplan.Exports`) decides for every read path, from the row's stored class and the stations configured now (a deleted station's rows stay here), and leaves them out of the state, history, search, live events, live and archived audio and Ask, and their alerts arrive redacted. Receivers tuned by hand and spectrum monitors never reach another machine |
 | `Alerter` | where the kind's text isn't kept (`quotable`: `text_days` 0), the quote and the spoken text are replaced by a fixed phrase |
 | The assistant, off this Mac (`outside/`) | anything but a program on this Mac running the model here (another computer, the user's own included; an online service; a model the program runs elsewhere) gets only broadcast and the classes whose `online` the user turned on and confirmed for `send_out` (`confirmations.effective` clamps `online` as it does `export`, and `bandplan.online_exports` asks for the confirmation again; `manage.set_online` refuses `unconfirmed` without it; withdrawing `send_out` bumps the assistant's epoch). `bandplan.online_exports` is applied where Ask and digests choose lines and checked again at each call (`Assistant._hold`); a rule job about another station stays on the built-in model; every kind but broadcast, private and digital included, is off until switched on and confirmed (nothing hard-forbidden; `manage.online_warning` is the plain words beside each switch) |
-| The log (`wavescribe.jsonl`) | a watch's lines, the hand tuner's `live_open` and Hear it's `ear_on` carry the frequency (`mhz`, a watch's `active`) only for a class whose text is kept (`bandplan.logged_where`); for the others they say the class and how many, not where |
+| The log (`wavescribe.jsonl`) | every line that places something (a frequency, a receiver's centre, a range swept or looked at) carries it only for a class whose text is kept, through `bandplan.logged_where` (a class it doesn't know counts as private): `logged_centre` takes the class at a receiver's centre, `logged_range` a range's strictest class (`strictest_over`). For the other classes the line keeps the rest (a watch's counts, for one) and leaves where out |
 
 **Catalogue** (`radio/catalog.py`). `data/radio/heard.json`, keyed by frequency: band, class,
 level, first and last heard, how often, RDS for broadcast only, a name the user gave. Spurs and

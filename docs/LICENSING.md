@@ -195,6 +195,7 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 | pytest, ruff, coverage | Test runner; linter and formatter; which code the tests run | MIT / MIT / Apache-2.0 | Development only |
 | pytest-timeout | pytest plugin: a time limit per test | MIT | Development only: a test that hangs fails with every thread's stack |
 | pytest-xdist (+ execnet) | pytest plugin: runs the tests in several processes | MIT | Development only: CI runs the tests in parallel |
+| basedpyright (+ nodejs-wheel-binaries, which bundles Node.js) | Type checker for Python, built on Pyright | MIT; Node.js: MIT | Development only: CI checks the types, against the older errors listed in `.basedpyright/baseline.json` |
 
 ### Transitive Python dependencies
 
@@ -251,11 +252,12 @@ Meshtastic® is a registered trademark of Meshtastic LLC.
 |---|---|---|---|
 | uv | Python installer and project manager | Apache-2.0 OR MIT | Installed by the user; installs Python and the Python packages |
 | Homebrew | macOS package manager | BSD-2-Clause | Installed by the user; installs ffmpeg, librtlsdr, uv and Node.js |
-| Xcode command-line tools (clang, make, strip, otool, codesign) | Apple's compilers and developer tools | Xcode and Apple SDKs Agreement; clang: Apache-2.0 WITH LLVM-exception | Compile FFmpeg and libopus, and check and sign the Mac app build; not shipped |
+| Xcode command-line tools (clang, swift, make, strip, otool, codesign) | Apple's compilers and developer tools | Xcode and Apple SDKs Agreement; clang: Apache-2.0 WITH LLVM-exception; Swift: Apache-2.0 WITH Swift-exception | Compile FFmpeg, libopus and the Mac app's shell, and check and sign the Mac app build; CI builds and tests the shell; not shipped |
 | zstd | Compression tool | BSD-3-Clause OR GPL-2.0-only | Unpacks the full Python archive for its licence texts in the Mac app build; not shipped |
 | pkgconf (or pkg-config) | Finds installed libraries for a build | pkgconf: ISC; pkg-config: GPL-2.0-or-later | Run by FFmpeg's `configure` in the Mac app build to find libopus; not shipped |
 | Node.js, npm | JavaScript runtime and package manager | Node.js: MIT; npm: Artistic-2.0 | Build the page only; running Wavescribe doesn't need them |
 | GitHub Actions: `actions/checkout`, `actions/setup-node`, `astral-sh/setup-uv` | CI steps | MIT | Run the checks on GitHub |
+| ShellCheck (shellcheck-py, run by `uvx`) | Shell script linter | ShellCheck: GPL-3.0-or-later; shellcheck-py: MIT | Run as a separate program in CI over the repository's shell scripts; not shipped |
 
 ## Page dependencies (npm)
 
@@ -269,14 +271,25 @@ what the bundle contains ships; the build tools run on the developer's machine.
 | lucide-react | Icon set | ISC (some icons derived from Feather: MIT) | Bundled in the built page: only the icons used | Yes, with both notices in `licenses.txt` |
 | vite | Build tool | MIT | Builds the page, and writes its module-preload helper into the bundle | The helper, with Vite's notice in `licenses.txt` |
 | @vitejs/plugin-react | Vite's React plugin | MIT | Build tool | No |
-| typescript | Compiler | Apache-2.0 | Type-checks the page | No |
+| typescript | Compiler | Apache-2.0 | Type-checks the page (version 7); version 6 parses the page for the lint tools | No |
 | prettier | Formatter | MIT | Lays out the page's sources; development only | No |
 | @types/react, @types/react-dom | Type definitions | MIT | Type-checking | No |
 | lightningcss (+ its platform binary) | CSS minifier | MPL-2.0 | Vite's CSS minifier, run unmodified as a build tool | No |
 | the rest of Vite's toolchain (rolldown, postcss, tinyglobby, tslib, …) | Build tools | MIT, ISC, BSD-3-Clause, Apache-2.0, 0BSD | Build tools | No |
 
-`scripts/commit_checks.py` checks every new package in `frontend/package-lock.json`: tier-A
-licences pass, anything else needs a row here first.
+The page's lint tools are a package of their own in `frontend/lint/`, because typescript-eslint
+parses with TypeScript 6 while the page compiles with TypeScript 7. The build never uses them.
+
+| Package | What it is | Licence | How Wavescribe uses it | Ships |
+|---|---|---|---|---|
+| eslint, @eslint/js | Linter, and its core rules | MIT | Lints the page's sources; development only | No |
+| typescript-eslint | ESLint's TypeScript parser and rules | MIT | Lints the page's sources; development only | No |
+| eslint-plugin-react-hooks (+ the Babel parser it uses) | React's rules of hooks | MIT | Lints the page's sources; development only | No |
+| minimatch, @isaacs/nonrecursive-glob-match | File pattern matching inside ESLint | BlueOak-1.0.0 (permissive) | Inside the lint tools; development only | No |
+| caniuse-lite | Browser support data, read by Babel's browserslist | CC-BY-4.0 | Data inside the lint tools; development only | No |
+
+`scripts/commit_checks.py` checks every new package in `frontend/package-lock.json` and
+`frontend/lint/package-lock.json`: tier-A licences pass, anything else needs a row here first.
 
 ### Fonts
 

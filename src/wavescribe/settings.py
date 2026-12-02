@@ -233,7 +233,7 @@ def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
     """Put the user's rules for each class of radio into effect: the stations file's
     [radio.policy], then the page's. A page entry that doesn't check out is logged and skipped."""
     from wavescribe.radio import confirmations
-    from wavescribe.radio.bandplan import apply_policies, check_policies
+    from wavescribe.radio.bandplan import check_policies
 
     page = (data.get("radio") or {}).get("policy") or {}
     try:
@@ -250,9 +250,8 @@ def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
         draft = copy.deepcopy(dict(data))
         confirmations.migrate(draft, earlier_acknowledgements(base), base.radio_policies)
         radio = draft.get("radio") or {}
-    confirmations.load(base.radio_confirmed, radio)
-    apply_policies(dict(base.radio_policies), page)
-    confirmations.clamp()  # in effect as far as the person confirmed
+    # In one step, so that no reader sees a policy beyond what the person confirmed.
+    confirmations.put_in_effect(base.radio_confirmed, radio, dict(base.radio_policies), page)
 
 
 def home_languages(

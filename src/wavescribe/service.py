@@ -58,9 +58,18 @@ LOG_ROTATE_BYTES = 10 * 1024**2  # moved aside to service.log.1, at install and 
 LOG_CHECK_S = 60.0  # how often a running serve looks at service.log's size
 THROTTLE_S = 30
 EXIT_TIMEOUT_S = 30  # serve closes its workers, receivers and the store on SIGTERM
-# Copied into the agent's environment when set at install, so it finds the same models and
-# reads the same locale (the band plan's default region comes from it).
-KEPT_ENV = ("LANG", "LC_ALL", "LC_CTYPE", "HF_HOME", "HF_HUB_CACHE", "WAVESCRIBE_MODELS_DIR")
+# Copied into the agent's environment when set at install, so it finds the same models, keeps
+# what a download through Xet keeps in the same folder, and reads the same locale (the band
+# plan's default region comes from it).
+KEPT_ENV = (
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HF_XET_CACHE",
+    "WAVESCRIBE_MODELS_DIR",
+)
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 BREW_PATH = ("/opt/homebrew/bin", "/usr/local/bin")
 

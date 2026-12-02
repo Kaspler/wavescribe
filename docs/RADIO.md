@@ -1881,8 +1881,8 @@ uv run wavescribe radio role b default    # back to the default
 The command asks the Wavescribe running in this home
 ([COMMANDS.md](COMMANDS.md#wavescribe-radio-role)); a program uses
 `POST /api/v1/receivers/<id>/role` with `{"role": "look"}`, `"stations"`, `"both"`, or null
-for the default. Each receiver in the lists gives `role`, `role_default` and `colour_order`, the
-order the page colours receivers in.
+for the default. Each receiver in the lists gives `role`, `role_default`, `role_when_default`
+(the role its default is) and `colour_order`, the order the page colours receivers in.
 
 ### Setting a receiver aside
 

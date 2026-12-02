@@ -75,6 +75,18 @@ def test_page_built_from_unstaged_sources_is_caught(repo):
     assert "frontend/src/new.tsx" in cc.check_page(repo)[0]
 
 
+def test_the_page_lint_package_is_no_page_source_and_needs_no_rebuild(repo):
+    stage(repo, {"frontend/package.json": "{}", "frontend/src/main.tsx": "a"})
+    write(repo.root, "frontend/lint/eslint.config.js", "export default [];")
+    cc.stamp(repo)
+    git(repo.root, "add", "-A")
+    assert cc.check_page(repo) == []
+    assert "frontend/lint" not in (repo.root / cc.SOURCES).read_text()
+
+    stage(repo, {"frontend/lint/eslint.config.js": "export default [{}];"})
+    assert cc.check_page(repo) == []
+
+
 def test_new_python_dependency_needs_an_entry(repo):
     stage(repo, {"pyproject.toml": '[project]\ndependencies = ["numpy", "left_pad>=1"]\n'})
     problems = cc.check_licences(repo)
@@ -123,6 +135,20 @@ def test_npm_dependencies(repo):
     assert "react" not in problems[0]
     assert "odd (frontend/package-lock.json" in problems[1]
     assert "dual" not in problems[1]
+
+
+def test_the_page_lint_package_needs_licence_entries_like_the_page(repo):
+    lock = {"packages": {"": {}, "node_modules/odd": {"license": "CC-BY-4.0"}}}
+    stage(
+        repo,
+        {
+            "frontend/lint/package.json": json.dumps({"devDependencies": {"eslint": "10"}}),
+            "frontend/lint/package-lock.json": json.dumps(lock),
+        },
+    )
+    problems = cc.check_licences(repo)
+    assert "eslint (frontend/lint/package.json)" in problems[0]
+    assert "odd (frontend/lint/package-lock.json, transitive; licence: CC-BY-4.0)" in problems[1]
 
 
 def test_models_need_licensing_updated_in_the_same_commit(repo):
@@ -286,6 +312,89 @@ def test_the_formatter_is_never_skipped_and_switched_off_only_with_a_reason(repo
     problems = cc.check_formatting(repo)
     assert len(problems) == 1 and "src/c.py:1" in problems[0] and "reason" in problems[0]
     assert cc.run_checks(repo) == problems
+
+
+def baseline(*files):
+    """A type checker's baseline listing one error per (path, code) pair given."""
+    listed = {}
+    for path, code in files:
+        listed.setdefault(path, []).append({"code": code, "range": {"startColumn": 1}})
+    return json.dumps({"files": listed}, indent=4)
+
+
+def test_the_lists_of_older_faults_only_shrink(repo):
+    layers = "# older ones\napp -> web.server\nstore -> pipeline\n"
+    types = baseline(("./src/a.py", "reportX"), ("./src/a.py", "reportY"))
+    stage(repo, {cc.LAYER_LIST: layers, cc.TYPE_BASELINE: types})
+    assert cc.check_lists(repo) == []  # each list begins here
+    git(repo.root, "commit", "-qm", "lists")
+
+    stage(repo, {cc.LAYER_LIST: "app -> web.server\n", cc.TYPE_BASELINE: baseline()})
+    assert cc.check_lists(repo) == []  # shorter
+
+    moved_types = baseline(("./src/b.py", "reportX"), ("./src/b.py", "reportY"))
+    moved = "app -> web.server\nstore -> flow  # moved with store -> pipeline\n"
+    stage(repo, {cc.LAYER_LIST: moved, cc.TYPE_BASELINE: moved_types})
+    assert cc.check_lists(repo) == []  # a file that moved takes its entries along
+
+    with_reason = layers + "radio -> app  # a reason of its own\n"
+    stage(repo, {cc.LAYER_LIST: with_reason, cc.TYPE_BASELINE: types})
+    assert cc.check_lists(repo) == []
+
+    stage(repo, {cc.LAYER_LIST: layers + "radio -> app\n", cc.TYPE_BASELINE: types})
+    problems = cc.check_lists(repo)
+    assert problems == [problems[0]] and "no reason of their own: radio -> app." in problems[0]
+    assert "a -> b  # why" in problems[0] and "# moved with" in problems[0]
+
+    swapped = "app -> web.server\nradio -> app\n"  # one fixed, another added in its place
+    stage(repo, {cc.LAYER_LIST: swapped, cc.TYPE_BASELINE: types})
+    problems = cc.check_lists(repo)
+    assert problems == [problems[0]] and "no reason of their own: radio -> app." in problems[0]
+
+    stage(repo, {cc.LAYER_LIST: "app -> web.server\nstore -> flow\n", cc.TYPE_BASELINE: types})
+    assert "store -> flow" in cc.check_lists(repo)[0]  # a move without its old line
+
+    grown = baseline(*[("./src/a.py", c) for c in ("reportX", "reportY", "reportZ")])
+    stage(repo, {cc.LAYER_LIST: layers, cc.TYPE_BASELINE: grown})
+    problems = cc.check_lists(repo)
+    assert len(problems) == 1 and cc.TYPE_BASELINE in problems[0]
+    assert "grew from 2 to 3 type errors" in problems[0] and "pyright: ignore" in problems[0]
+    assert cc.run_checks(repo) == problems
+
+
+def ruff_ignores(*lines):
+    """The fixture's pyproject.toml with ruff's per-file ignores given line by line."""
+    project = '[project]\nname = "x"\ndependencies = ["numpy>=2"]\n'
+    table = "".join(f"{line}\n" for line in lines)
+    return f"{project}\n[tool.ruff.lint.per-file-ignores]\n{table}\n[tool.other]\nx = 1\n"
+
+
+def test_ruff_ignores_take_no_file_or_code_without_a_reason_of_its_own(repo):
+    stage(repo, {"pyproject.toml": ruff_ignores('"src/a.py" = ["BLE001", "C901"]')})
+    assert cc.check_lists(repo) == []  # the table begins here
+    git(repo.root, "commit", "-qm", "ignores")
+
+    stage(repo, {"pyproject.toml": ruff_ignores('"src/a.py" = ["C901"]')})
+    assert cc.check_lists(repo) == []  # one fixed
+
+    stage(repo, {"pyproject.toml": ruff_ignores('"src/a.py" = ["BLE001", "C901", "PT011"]')})
+    problems = cc.check_lists(repo)
+    assert problems == [problems[0]] and "src/a.py (PT011)." in problems[0]
+    assert "# noqa: <code>" in problems[0] and "# moved with" in problems[0]
+
+    swapped = ruff_ignores('"src/a.py" = ["C901"]', '"src/b.py" = ["BLE001"]')
+    stage(repo, {"pyproject.toml": swapped})  # one fixed, another file added in its place
+    problems = cc.check_lists(repo)
+    assert problems == [problems[0]] and "src/b.py (BLE001)." in problems[0]
+
+    moved = ruff_ignores('"src/c.py" = ["BLE001", "C901"]  # moved with src/a.py [1]')
+    stage(repo, {"pyproject.toml": moved})
+    assert cc.check_lists(repo) == []
+    assert cc.ruff_ignores(moved)["src/c.py"][1] == "moved with src/a.py [1]"
+
+    stage(repo, {"pyproject.toml": ruff_ignores('"src/c.py" = ["BLE001", "C901"]')})
+    assert "src/c.py (BLE001), src/c.py (C901)" in cc.check_lists(repo)[0]
+    assert cc.run_checks(repo) == cc.check_lists(repo)
 
 
 def test_spdx_expressions():

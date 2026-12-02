@@ -12,12 +12,13 @@ cover their own areas.
 ```sh
 brew install ffmpeg uv node
 uv python install 3.12                      # newer Pythons lack wheels for some ML dependencies
-uv sync                                     # includes the dev tools (pytest, ruff)
+uv sync                                     # includes the dev tools (pytest, ruff, basedpyright)
 npm ci --prefix frontend                    # only to change the page
 python3 scripts/commit_checks.py install    # the commit checks, as git hooks
-uv run pytest -m "not models"               # runs without downloaded models
+uv run pytest -m "not models and not slow"  # runs without downloaded models
 uv run wavescribe models fetch              # about 8 GB; then `uv run pytest` runs everything
 uv run ruff check . && uv run ruff format --check .
+uv run basedpyright
 ```
 
 After a clone, `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip
@@ -162,7 +163,10 @@ Some older code differs: follow these anyway, and leave what you touch closer to
 - Imports sit at the top. One inside a function is only for an optional heavy dependency (a
   model library) or a module some platforms lack, never to get around a cycle.
 - Layers point down: domain types and helpers; store, sources and models; pipeline and radio;
-  `app`; web, agent and CLI on top.
+  `app`; web, agent and CLI on top. The import check holds it, for the page's imports too
+  (`python3 scripts/check_layers.py`); the older upward imports it lists in
+  `scripts/check_layers_allowed.txt` come off the list, and a new one goes on only with its own
+  reason (Commit checks, below).
 - A function takes what it needs, not the whole `App`; nothing reads another object's `_private`
   field. A request is parsed at the edge: domain code takes typed values, not the request's dict.
 - No mutable state at module level: it belongs to an object that is passed in. A table other
@@ -206,6 +210,12 @@ wording looked at.
 - New tests call `/api/v1`, not `/api/manage`.
 - Fakes over mocks: a stand-in for the outside thing (the `rtl_sdr` process, a translator), not
   `unittest.mock`.
+- A test that passes only in real time (it sleeps, or races a thread) is marked `slow`: the
+  everyday run leaves it out (`-m "not models and not slow"`), and a nightly run on GitHub runs
+  only those. A marker pyproject.toml doesn't register is refused, and a test still running
+  after three minutes stops with every thread's stack.
+- `-n auto --dist loadfile` runs the tests in parallel, one process per CPU with each test file
+  kept in one, as CI does.
 
 ### Comments
 
@@ -216,9 +226,18 @@ Commented-out code is deleted.
 ### Formatting and checks
 
 - Python: `uv run ruff format .` and `uv run ruff check .`. No `# fmt: skip`; `# fmt: off` …
-  `# fmt: on` only around an aligned table of numbers, with its reason beside it.
+  `# fmt: on` only around an aligned table of numbers, with its reason beside it. Ruff also
+  refuses a blind `except Exception`, loose pytest style and a function past a complexity of 20;
+  what it found when those rules began is listed file by file in pyproject.toml, and a file
+  that moves takes its line with it, with `# moved with <its old path>` beside it. A new one
+  that must stay carries `# noqa` with its reason beside it.
+- Types: `uv run basedpyright`. The errors it found when it began are listed in
+  `.basedpyright/baseline.json`: a new one fails, and one that is fixed leaves the list as it
+  runs, so commit the shorter list with the fix.
 - The page: Prettier (`npm --prefix frontend run format`) and `npm --prefix frontend run
-  typecheck`.
+  typecheck`. ESLint, with React's hook rules and typescript-eslint, is a package of its own:
+  `npm ci --prefix frontend/lint`, then `npm --prefix frontend/lint run lint`. CI reports what
+  it finds without failing yet.
 - The commit checks below run on every commit.
 
 ### The page
@@ -283,15 +302,39 @@ Commented-out code is deleted.
   and stage the page;
 - a `wavescribe` command isn't named in docs/FEATURES.md, written as `wavescribe <name>`: every
   command has its line in that list. It is a tripwire for commands only; what the page
-  can do has no such check, so add its line by hand.
+  can do has no such check, so add its line by hand;
+- a Python file skips ruff's formatter (`# fmt: skip`), or switches it off (`# fmt: off`)
+  without a reason beside it;
+- a list of older faults takes a new one: an upward import goes on
+  `scripts/check_layers_allowed.txt` only with its own reason after ` # ` (`a -> b  # why`, or
+  `# moved with <its old line>` for a module that moved), and the type errors in
+  `.basedpyright/baseline.json` may not grow in number. A type error that must stay is marked
+  where it is, with `# pyright: ignore[<rule>]` and its reason, and stays off the list. A file
+  or a code goes on ruff's per-file ignores in pyproject.toml only with its own reason on its
+  line (`# moved with <its old path>` for a file that moved); a finding that must stay is
+  marked where it is, with `# noqa: <code>` and its reason.
 
 Checks of your own can go in `.git/hooks/pre-commit.local`: the hook runs it afterwards when it
 exists and is executable. Do what a blocked commit says and commit again; don't bypass the hook.
 
-Every pull request runs the same checks on GitHub: ruff, the tests that need no models, the
-page's own tests, a fresh build of the page compared with the committed one, the commands in
-docs/FEATURES.md, and the licence check over every commit it brings
-(`commit_checks.py check --base <rev>`).
+Every pull request runs the same checks on GitHub:
+
+- ruff, and the licence check over every commit it brings (`commit_checks.py check --base
+  <rev>`);
+- the import check;
+- ShellCheck over every shell script;
+- basedpyright, which fails on a type error `.basedpyright/baseline.json` doesn't list, and on
+  a baseline that still lists one that is fixed;
+- the tests that need no models and aren't slow, in parallel, each stopped after three minutes,
+  with the 50 slowest listed (`TEST_WORKERS: 0` in `.github/workflows/ci.yml` runs them in one
+  process);
+- the same tests on Linux, which may fail for now without failing the checks;
+- the page's own tests, ESLint (reported, failing nothing yet), and a fresh build of the page
+  compared with the committed one;
+- the commands in docs/FEATURES.md;
+- a build of the Mac app's shell, as the app build makes it, and `swift test` on it.
+
+Each night the slow tests run on their own (`.github/workflows/nightly.yml`).
 
 ## License
 

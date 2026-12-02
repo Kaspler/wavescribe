@@ -314,7 +314,7 @@ def hand_tuned(tmp_path: Path) -> Running:
     held: set[str] = set()
     real = r.app.running
     r.app.running = lambda: real() | held  # type: ignore[method-assign]
-    r.app.pipeline.add_station = lambda s, asr=None: held.add(s.id)  # type: ignore[method-assign]
+    r.app.pipeline.add_station = lambda s, asr=None, wait_s=None: held.add(s.id)  # type: ignore[method-assign]
     r.app.pipeline.remove_station = lambda sid, wait=0: held.discard(sid)  # type: ignore[method-assign]
     return r
 

@@ -57,6 +57,86 @@ jobs:
           uv run pytest -m "not models and not slow" -rs --durations=50
           -n "$TEST_WORKERS" --dist loadfile
 
+  types:
+    # On macOS, where every package installs, so that each import has its types.
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # The older errors are listed in .basedpyright/baseline.json; a new one fails.
+      - name: No new type errors
+        run: uv run basedpyright
+      # An error that is fixed leaves the list as basedpyright runs, so a list that changed here
+      # still names errors that are gone.
+      - name: The baseline names no fixed error
+        run: |
+          git diff --exit-code .basedpyright/baseline.json || {
+            echo "::error file=.basedpyright/baseline.json::It lists errors that are fixed. Run uv run basedpyright and commit the shorter baseline it writes."
+            exit 1
+          }
+
+  tests-linux:
+    # Wavescribe runs on macOS today; this run shows what stands in the way on Linux, so it may
+    # fail for now without failing the checks. No MLX here: the tests that need no model only.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      - run: uv sync --locked
+      - run: >-
+          uv run pytest -m "not models and not slow" -rs --durations=50
+          -n auto --dist loadfile
+
+  checks:
+    # Checks of the sources themselves, quick and on any machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Python and the page; the older imports that point up are listed in
+      # scripts/check_layers_allowed.txt, and the list only shrinks.
+      - name: Imports point down the layers
+        run: python3 scripts/check_layers.py
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # Every tracked file whose first line is a shell's #!; the files they source are checked
+      # through them. SC2043 and SC2054 are meant where they stand: a loop over one package in
+      # build-python.sh, and configure options with commas in build-ffmpeg.sh.
+      - name: The shell scripts pass ShellCheck
+        run: >-
+          git ls-files -z
+          | LC_ALL=C xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k|z)?sh( |$)/ {print FILENAME} {nextfile}'
+          | xargs uvx --from shellcheck-py==0.11.0.1 shellcheck
+          --external-sources --source-path=SCRIPTDIR --severity=warning --exclude=SC2043,SC2054
+
+  shell:
+    # The Mac app's shell (macos/Shell), built as macos/scripts/build-app.sh builds it.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Mac app's shell builds
+        run: swift build -c release --arch arm64 --package-path macos/Shell
+      - name: The Mac app's shell passes its tests
+        if: hashFiles('macos/Shell/Tests/**') != ''
+        run: swift test --package-path macos/Shell
+
   page:
     # The built page is committed with its sources, so running Wavescribe never needs Node.
     # This job checks that the two still belong together. It runs on macOS because the
@@ -75,6 +155,13 @@ jobs:
       - run: npm ci --prefix frontend
       - name: The page's sources are laid out by Prettier
         run: npm --prefix frontend run format:check
+      # React's rules of hooks and typescript-eslint's rules: what they find is shown, and
+      # doesn't fail the job yet.
+      - name: ESLint on the page (report only)
+        continue-on-error: true
+        run: |
+          npm ci --prefix frontend/lint
+          npm --prefix frontend/lint run lint
       # Node's own test runner on the TypeScript sources: no test packages to install.
       - name: The page's own tests
         run: npm --prefix frontend test

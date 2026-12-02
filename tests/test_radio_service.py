@@ -202,7 +202,9 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
         lambda sid, wait=0: (calls.append(("stop", sid)), held.discard(sid)),
     )
     monkeypatch.setattr(
-        radio.app.pipeline, "add_station", lambda s: (calls.append(("start", s.id)), held.add(s.id))
+        radio.app.pipeline,
+        "add_station",
+        lambda s, asr=None, wait_s=None: (calls.append(("start", s.id)), held.add(s.id)),
     )
 
     status, out = radio.call(

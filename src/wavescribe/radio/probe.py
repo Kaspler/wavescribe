@@ -165,7 +165,7 @@ class Learnt:
 Identify = Callable[["Target", np.ndarray, Callable[[dict[str, float]], None]], bool]
 
 
-def _where(privacy: str, freq_hz: int) -> dict[str, object]:
+def _where(privacy: str, freq_hz: int) -> dict[str, Any]:
     """Where a probe listens, for the log: nothing on a kind whose frequency the log never
     says (private radio by default), since probes run there once listening is confirmed."""
     return logged_where(privacy, freq_mhz=freq_hz / 1e6)

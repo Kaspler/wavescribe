@@ -46,7 +46,14 @@ Repository = "https://github.com/Kaspler/wavescribe"
 Issues = "https://github.com/Kaspler/wavescribe/issues"
 
 [dependency-groups]
-dev = ["coverage>=7.6", "pytest>=8", "pytest-timeout>=2.4", "pytest-xdist>=3.8", "ruff>=0.15"]
+dev = [
+    "basedpyright==1.40.2", # exact: another version finds other errors than its baseline lists
+    "coverage>=7.6",
+    "pytest>=8",
+    "pytest-timeout>=2.4",
+    "pytest-xdist>=3.8",
+    "ruff>=0.15",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -90,7 +97,93 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# BLE: no blind `except Exception`; PT: pytest's style; C90: no function past the complexity
+# ceiling below.
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "BLE", "PT", "C90"]
+# `assert a and b` is how these tests are written, and pytest shows each side when it fails.
+ignore = ["PT018"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
+
+# What the rules above found when they were added, file by file. Fix one and take its code off
+# its line; a file that moves takes its line with it, with `# moved with <its old path>` beside
+# it. A new finding that must stay is marked where it is, `# noqa: <code>` with its reason.
+[tool.ruff.lint.per-file-ignores]
+"macos/scripts/check-image.py" = ["C901"]
+"scripts/capacity.py" = ["BLE001"]
+"scripts/soak.py" = ["BLE001"]
+"src/wavescribe/admin.py" = ["BLE001", "C901"]
+"src/wavescribe/agent/client.py" = ["C901"]
+"src/wavescribe/alerts/__init__.py" = ["BLE001", "C901"]
+"src/wavescribe/app.py" = ["BLE001", "C901"]
+"src/wavescribe/catalog/models.py" = ["BLE001"]
+"src/wavescribe/cli.py" = ["C901"]
+"src/wavescribe/config.py" = ["C901"]
+"src/wavescribe/digest/__init__.py" = ["C901"]
+"src/wavescribe/digest/schedule.py" = ["BLE001"]
+"src/wavescribe/doctor.py" = ["BLE001", "C901"]
+"src/wavescribe/dsp/activity.py" = ["C901"]
+"src/wavescribe/dsp/rds.py" = ["C901"]
+"src/wavescribe/mlxmem.py" = ["BLE001"]
+"src/wavescribe/modelfetch.py" = ["BLE001"]
+"src/wavescribe/outputs.py" = ["BLE001", "C901"]
+"src/wavescribe/outside/assistant.py" = ["BLE001"]
+"src/wavescribe/outside/client.py" = ["BLE001"]
+"src/wavescribe/outside/programs.py" = ["BLE001"]
+"src/wavescribe/pipeline.py" = ["BLE001", "C901"]
+"src/wavescribe/radio/check.py" = ["C901"]
+"src/wavescribe/radio/cli.py" = ["BLE001"]
+"src/wavescribe/radio/marking.py" = ["BLE001"]
+"src/wavescribe/radio/plan.py" = ["C901"]
+"src/wavescribe/radio/probe.py" = ["BLE001"]
+"src/wavescribe/radio/scan.py" = ["C901"]
+"src/wavescribe/radio/service.py" = ["BLE001"]
+"src/wavescribe/rules/text.py" = ["BLE001"]
+"src/wavescribe/settings.py" = ["C901"]
+"src/wavescribe/setup.py" = ["BLE001"]
+"src/wavescribe/sources/sdr.py" = ["BLE001", "C901"]
+"src/wavescribe/sources/watch.py" = ["BLE001"]
+"src/wavescribe/trials.py" = ["BLE001"]
+"src/wavescribe/web/feed.py" = ["C901"]
+"src/wavescribe/web/server.py" = ["BLE001", "C901"]
+"tests/story_fixture.py" = ["C901"]
+"tests/test_api_v1.py" = ["PT011"]
+"tests/test_bandplan.py" = ["PT006", "PT011"]
+"tests/test_catalog_stations.py" = ["PT011"]
+"tests/test_channel.py" = ["PT011"]
+"tests/test_digest_give_way.py" = ["BLE001"]
+"tests/test_dongle_recovery.py" = ["BLE001"]
+"tests/test_download_words.py" = ["BLE001"]
+"tests/test_llm_rules.py" = ["PT011"]
+"tests/test_llm_turns.py" = ["BLE001"]
+"tests/test_model_not_loaded.py" = ["PT017"]
+"tests/test_never_days.py" = ["PT011"]
+"tests/test_no_outside_call.py" = ["PT011"]
+"tests/test_outside.py" = ["BLE001"]
+"tests/test_pipeline.py" = ["BLE001", "PT011"]
+"tests/test_ports.py" = ["PT011"]
+"tests/test_radio_privacy.py" = ["PT011"]
+"tests/test_radio_probe.py" = ["PT011"]
+"tests/test_radio_stills.py" = ["PT011"]
+"tests/test_radio_tuners.py" = ["PT011"]
+"tests/test_ready.py" = ["PT017"]
+"tests/test_recheck.py" = ["BLE001"]
+"tests/test_retention_words.py" = ["PT011"]
+"tests/test_sdr_source.py" = ["PT011"]
+"tests/test_station_switches.py" = ["PT012"]
+"tests/test_store.py" = ["PT012"]
+
+# `uv run basedpyright` checks the types. The errors it found when it began are listed in
+# .basedpyright/baseline.json: a new error fails, and one that is fixed leaves the list the next
+# time it runs, so commit the shorter list with the fix.
+[tool.basedpyright]
+include = ["src", "scripts"]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+pythonPlatform = "Darwin"
+typeCheckingMode = "basic"
 
 # `uv run coverage run -m pytest -m "not models"`, then `uv run coverage report`. Code that
 # tests run in a child process (the command line, the stand-in receivers) isn't counted.

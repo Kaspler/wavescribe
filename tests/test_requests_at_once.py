@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Two requests at once through /api/v1 start one station-catalogue refresh, and keep one
-spectrum monitor on a receiver, which one request to stop lets go; a set-aside switches off a
-monitor still opening as it does one open."""
+spectrum monitor on a receiver, which one request to stop lets go; a set-aside or a pause
+switches off a monitor still opening as it does one open."""
 
 from __future__ import annotations
 
@@ -156,4 +156,46 @@ def test_a_set_aside_switches_off_a_monitor_still_opening(
         assert "b" not in admin.watched()
     finally:
         opened.set()
+        r.close()
+
+
+def test_a_pause_switches_off_a_monitor_still_opening_until_resume(
+    sky: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r = radio_app(tmp_path, NO_STATIONS, [])
+    opening, opened = slow_to_open(monkeypatch)
+    try:
+        ctl, watching = token(r, "control"), token(r, "control")
+        answers: dict[str, tuple[int, Any]] = {}
+
+        def ask(what: str, path: str, body: dict[str, Any] | None = None) -> None:
+            status, out, _ = call(r, "POST", path, ctl, body)
+            answers[what] = (status, out)
+
+        on = {"on": True}
+        monitor = threading.Thread(target=ask, args=("monitor", "/receivers/b/monitor", on))
+        monitor.start()
+        assert opening.wait(10)
+        pause = threading.Thread(target=ask, args=("pause", "/pause"))
+        pause.start()
+        wait_for(lambda: "b" not in admin.watched())  # switched off before it finished opening
+        opened.set()
+        monitor.join(10)
+        pause.join(15)
+        assert answers["monitor"][0] == 200
+        status, out = answers["pause"]
+        assert status == 200 and out["paused"] is True, out
+        # Once open, it closed itself: nothing keeps the receiver on while paused.
+        wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
+        assert "b" not in admin.watched()
+
+        # Resume starts it again, as it does a monitor that was open.
+        status, out, _ = call(r, "POST", "/resume", ctl)
+        assert status == 200 and out["paused"] is False, out
+        wait_for(lambda: receiver_is(r, watching, "b", running=True, monitoring=True))
+    finally:
+        opened.set()
+        admin.monitor(r.app, "b", False, force=True)  # monitors outlive an app: none is left
         r.close()

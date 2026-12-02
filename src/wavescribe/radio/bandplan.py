@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from wavescribe.config import Station
@@ -288,14 +288,14 @@ def logged_text(station: object, text: str, limit: int = 120) -> str:
     return text[:limit] if loggable(station) else UNQUOTED
 
 
-def logged_where(privacy: str, **fields: object) -> dict[str, object]:
+def logged_where(privacy: str, **fields: Any) -> dict[str, Any]:
     """Fields for the log that say where something is heard (a frequency): none for a class
     that keeps no text, private radio by default, since the log outlives what the class keeps
     and a frequency of it is no less telling than its words."""
     return fields if POLICIES.get(privacy, POLICIES["private"]).text_days != 0 else {}
 
 
-def logged_centre(hz: float, region: str) -> dict[str, object]:
+def logged_centre(hz: float, region: str) -> dict[str, Any]:
     """``logged_where`` for a receiver's centre (``center_mhz``): a receiver sitting in a band
     says where as much as what it hears there does."""
     return logged_where(privacy_of(hz, region), center_mhz=hz / 1e6)
@@ -303,7 +303,7 @@ def logged_centre(hz: float, region: str) -> dict[str, object]:
 
 def logged_range(
     lo_hz: float, hi_hz: float, region: str, names: tuple[str, str] = ("lo_mhz", "hi_mhz")
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """``logged_where`` for a range swept or looked at, by the strictest kind of radio in it
     (``strictest_over``): its edges say where it reaches."""
     kind = strictest_over(lo_hz, hi_hz, region)[0]

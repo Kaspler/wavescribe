@@ -95,7 +95,7 @@ def moving(r, center_mhz: float) -> tuple[threading.Thread, threading.Event, thr
     waiting, go = threading.Event(), threading.Event()
     join = r.app.pipeline.join_sources
 
-    def held(ids, timeout):
+    def held(ids, timeout=None):
         if threading.current_thread().name == "mover":
             waiting.set()
             go.wait(10)

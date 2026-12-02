@@ -24,6 +24,7 @@ checks.
 | anyio | 4.16.0 | MIT | running; only where `sys_platform != 'emscripten'` | yes |
 | babel | 2.18.0 | BSD-3-Clause | running | yes |
 | backports-strenum | 1.3.1 | MIT | running | yes |
+| basedpyright | 1.40.2 | MIT License | development | no |
 | certifi | 2026.10.23 | MPL-2.0 | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
 | cffi | 2.1.1 | MIT-0 | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | charset-normalizer | 3.5.2 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
@@ -62,6 +63,7 @@ checks.
 | mlx-metal | 0.32.4 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | msgpack | 1.2.4 | Apache-2.0 | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | narwhals | 2.28.0 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | no |
+| nodejs-wheel-binaries | 24.19.0 | MIT License | development | no |
 | numba | 0.68.1 | BSD | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | numpy | 2.5.4 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | running | yes |
 | onnxruntime | 1.31.1 | MIT License | running | yes |

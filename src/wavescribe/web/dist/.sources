@@ -94,7 +94,7 @@ f483ac32347e7d90898839c218e2c9c8e7a08869 frontend/src/main.tsx
 525b7c12aae57cf43a1f7a127e60a30b0a4c519d frontend/src/manage/AlertRules.tsx
 e63e4fcf11413dbdaace9d59c850b6a849f8a607 frontend/src/manage/AlertSound.tsx
 f4026bc1aef7d4ccc42009dd7fba64b52c70a764 frontend/src/manage/AskedAgain.tsx
-cce7d9d9c8d99d70647755bbf18a536ff78abca8 frontend/src/manage/Confirm.tsx
+aa443f1835ebcd37c660cd7ef89518c2607d6b70 frontend/src/manage/Confirm.tsx
 950608b02f5d10bd7c67f551c33680147bf94408 frontend/src/manage/FeedApi.tsx
 5d9e90cc54a7151d74dd0d6cffe2075afc0f1109 frontend/src/manage/ForgetHeard.tsx
 ed61c1eefafbf0d909b6ff90a97763eaeb0f3f10 frontend/src/manage/Internet.tsx
@@ -120,7 +120,7 @@ aa25f3624adad06f48a43cbdc7f497f02ce2ccbf frontend/src/manage/WhereModels.tsx
 04a6201e4382aa011edb50e49282a98d9b1862a5 frontend/src/manage/chatHook.ts
 e3f75a93d7c5a4dd57c290168676d2dd3dab2cd8 frontend/src/manage/checks.ts
 5ac2287655fade2482d645522b704ec64539b7d9 frontend/src/manage/confirm.css
-d51acf669eb64f37faa82e4bafbf470f402f374e frontend/src/manage/confirmWords.ts
+7ff07d16ef346a386b845b0e8ed584250eaa2a68 frontend/src/manage/confirmWords.ts
 179e61cc89d01b185d58d08ffe75922648f7559c frontend/src/manage/connections.ts
 9df4e1611432257375ad8b4463f5f06694798b51 frontend/src/manage/coverage.ts
 92eb295f70ebb79dde315fc1b86f00ea419f1a81 frontend/src/manage/damaged.ts
@@ -264,7 +264,7 @@ b77324eb09cca6782de79a76d1a1467b8f63843d frontend/src/radio/setup/Strip.tsx
 78d1a793df470f4e530172488ed320d4d67195f6 frontend/src/radio/setup/achievements.ts
 cf17683240d29220761baf5382f2655211c6c492 frontend/src/radio/setup/api.ts
 dc8d097ccdcd424ec7a7dc6cd58f9bfc7aab36db frontend/src/radio/setup/at.ts
-3b593d7520a52a34a3b1e13239c665a135573840 frontend/src/radio/setup/cardWords.ts
+40048494548cead403d5cb00516d7a9b509a6ff8 frontend/src/radio/setup/cardWords.ts
 a49e7cfccd59523f7665e259906e2b18c047befc frontend/src/radio/setup/checkWords.ts
 4827fe0074e30d00c0ba927a9a74e185cf1a513d frontend/src/radio/setup/light.ts
 1a8e9e324553bcc5a5566a5a54608ea7ab51ec2e frontend/src/radio/setup/model.ts
@@ -372,7 +372,7 @@ deb5155beefad6ddb5dd3333b4fd1e87464dd0bf frontend/src/terms/terms.css
 6e63f2c0ce281b6ef48cd1bb76d119b660fcebd1 frontend/tests/added.test.mjs
 acb48c24744f5dd460c3b437b39638343aa50e34 frontend/tests/alertText.test.mjs
 44adfc2d524170197ea10251eb7e65925862daf8 frontend/tests/alerts.test.mjs
-26c8e15aaf73f1a66df1867b9ded9b37173b5806 frontend/tests/antennas.test.mjs
+8bb67674eee1835096663d4838df31460a7f2a60 frontend/tests/antennas.test.mjs
 d564bddc81bad0120ac516a7b77c8db496356d29 frontend/tests/askWaiting.test.mjs
 e4fc21d6738b312595b5d123e52455b305c7eb02 frontend/tests/asks.test.mjs
 84e0401cf6fea3749da39a537869ea6f29c3a330 frontend/tests/audioRetries.test.mjs
@@ -388,7 +388,7 @@ e17a2e3b36ac726c8dc6e3711253b27f961c11d0 frontend/tests/caught.test.mjs
 db5ad1e778294f4bf13108b3183f472c9a315d21 frontend/tests/chatHook.test.mjs
 28bd6b9bb937a51d2c5056f441affd05e2d0a28e frontend/tests/checks.test.mjs
 e8194387c73b59171ac494e076c2dabb25d80362 frontend/tests/colNote.test.mjs
-7a9142c9d116eb3629147ef02c44dc63ea86cdde frontend/tests/confirmations.test.mjs
+76a1581c05ebaceaeb525f94119331934f48b31f frontend/tests/confirmations.test.mjs
 8346c11841128b3487f45d281c339fd2e8c701d0 frontend/tests/connections.test.mjs
 c4e2a7f2627759f4888a5e99497255b4a8446ef0 frontend/tests/contextMenus.test.mjs
 1bcc3c771f6d3f83686fa209e4eb54dc4e271522 frontend/tests/coverage.test.mjs
@@ -471,8 +471,9 @@ d012a19f6238a962c7b43e7da309cceeca0c85ee frontend/tests/radioLook.test.mjs
 209651ce2efba409b676fa1cee43ad387df80b4e frontend/tests/radioParity.test.mjs
 a27202e06b0e39b29333893d889887f89d10f372 frontend/tests/radioPlan.test.mjs
 308441b33c272da2232dd85868649091da030e81 frontend/tests/radioPointHear.test.mjs
-44bf1c7df2d15ada3abecd2e3b39409c359cfa0d frontend/tests/radioPoll.test.mjs
+093aecac24eb459b81b3ad4176ca6f5eb39b9fd1 frontend/tests/radioPoll.test.mjs
 d8952c73edea441c9ee582739094cb1b0ba31b28 frontend/tests/radioReach.test.mjs
+dd9c5e08bbfd06ba6825058ce95525f03fbf64b7 frontend/tests/radioRoles.test.mjs
 d3bc75a1c5a3a9e9997d6c461283362d43cd546c frontend/tests/radioRxMenu.test.mjs
 b9ec4f1201e5c2e75e213611dc74746ace679857 frontend/tests/radioScale.test.mjs
 55b9390cf16229b09e60904aa7da1999f2583202 frontend/tests/radioScan.test.mjs

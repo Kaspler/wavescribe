@@ -563,7 +563,7 @@ def radio_policy(
     again (``acknowledged``). ``width_hz`` is the channel's width, when it's known: the class
     is the strictest of the bands its edges reach (``bandplan.lookup``). Digital services can
     be tuned too, but only analogue demodulators exist: no digital decoder."""
-    from wavescribe.radio.bandplan import AUTO, POLICIES, lookup
+    from wavescribe.radio.bandplan import AUTO, POLICIES, lookup, mhz_text
 
     band = lookup(freq_hz, region or AUTO, width_hz)
     privacy = band.privacy if band else "private"
@@ -580,7 +580,7 @@ def radio_policy(
         extra = ""
         if given := _classes(acknowledge):
             extra = f" It was confirmed for {joined([kinds.name(k) for k in given])}."
-        mhz = f"{freq_hz / 1e6:.5f}".rstrip("0").rstrip(".")
+        mhz = mhz_text(freq_hz / 1e6)
         raise ConfigError(
             f"{where}: {mhz} MHz is {what} ({kinds.label(privacy)}). Laws on receiving it "
             f"differ by country.{extra} {confirm or 'Set acknowledge = true'} to confirm you "

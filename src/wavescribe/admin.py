@@ -1252,8 +1252,8 @@ def monitor(app: App, device_id: str, on: bool, *, force: bool = False) -> None:
 
 
 def watched() -> list[str]:
-    """The receivers with a spectrum monitor open or still opening: what a set-aside switches
-    off, so that one still opening doesn't keep its receiver on once it is open."""
+    """The receivers with a spectrum monitor open or still opening: what a pause or a set-aside
+    switches off, so that one still opening doesn't keep its receiver on once it is open."""
     with _monitors_lock:
         return [*_monitors, *(d for d in _opening if d not in _monitors)]
 

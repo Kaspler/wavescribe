@@ -161,10 +161,12 @@ const and = (xs: string[]) =>
 const count = (n: number, one: string, many: string) =>
   `${n === 1 ? "1" : n} ${n === 1 ? one : many}`;
 
-/** What taking a confirmation back stopped (the answer's `stopped`), in one sentence. */
+/** What taking a confirmation back stopped (the answer's `stopped`), in one sentence. For leaving
+ * this Mac, `said` is the answer's `taking_back`: what the server says taking it back does. */
 export function stoppedWords(
   act: Act,
   stopped: Record<string, unknown> | null | undefined,
+  said?: unknown,
 ): string {
   const s = stopped || {};
   if (act === "listen") {
@@ -224,5 +226,9 @@ export function stoppedWords(
         : "";
     return `Its sound is no longer kept.${gone.length ? ` Within a minute this removes ${and(gone)}.` : ""}${none}${alerts}${text}`;
   }
-  return "Nothing of it leaves this Mac now, its alerts included.";
+  // Whether its alerts stop leaving too depends on the kind (amateur radio's still leave, without
+  // the words), so the server's sentence is said; without one, only what holds for every kind.
+  return typeof said === "string" && said.trim()
+    ? said.trim()
+    : "What is heard on it no longer leaves this Mac.";
 }

@@ -790,8 +790,9 @@ def receivers_view(app: App) -> dict[str, Any]:
     """The first run's receiver step (``GET /api/manage/setup/receivers``): per receiver set up,
     in the order the page colours them (``colour_order``), whether it is plugged in and free,
     what holds it, its antenna and the antenna's place, and what it is for (``role``, with
-    ``role_default``; set with ``POST /api/manage/receivers/<id>/role``); and the dongles
-    plugged in but not set up (``found``)."""
+    ``role_default`` and ``role_when_default``; set with
+    ``POST /api/manage/receivers/<id>/role``); and the dongles plugged in but not set up
+    (``found``)."""
     from wavescribe import admin
     from wavescribe.radio import roles as receiver_roles
     from wavescribe.sources import sdr
@@ -825,6 +826,7 @@ def receivers_view(app: App) -> dict[str, Any]:
                 else {"id": a.id, "name": a.name, "kind": a.kind, "place": a.place},
                 "role": r["role"],
                 "role_default": r["role_default"],
+                "role_when_default": r["role_when_default"],
                 "stations": [s["name"] for s in r["stations"]],
             }
         )

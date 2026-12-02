@@ -22,16 +22,19 @@ export const ROLE_ORDER: Role[] = ["stations", "look", "both"];
 const isRole = (r: unknown): r is Role => r === "look" || r === "stations" || r === "both";
 
 /** The role a receiver has now: the one chosen, else the server's default (never pre-set here). */
-export function roleOf(d: { role?: unknown; role_default?: unknown } | null | undefined): Role {
-  return isRole(d?.role) ? d.role : isRole(d?.role_default) ? d.role_default : "both";
+export function roleOf(
+  d: { role?: unknown; role_when_default?: unknown } | null | undefined,
+): Role {
+  return isRole(d?.role) ? d.role : isRole(d?.role_when_default) ? d.role_when_default : "both";
 }
 
-/** What to send when a role is chosen: choosing the default keeps following it (null). */
+/** What to send when a role is chosen: choosing the role the default is keeps following the
+ * default (null), which changes with the receiver's stations. */
 export function roleToSend(
   chosen: Role,
-  d: { role_default?: unknown } | null | undefined,
+  d: { role_when_default?: unknown } | null | undefined,
 ): Role | null {
-  return chosen === d?.role_default ? null : chosen;
+  return chosen === d?.role_when_default ? null : chosen;
 }
 
 /** Above the three roles, once Change is pressed. */

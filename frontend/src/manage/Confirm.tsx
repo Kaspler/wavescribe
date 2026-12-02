@@ -112,7 +112,7 @@ export function ConfirmTick({
         await then?.();
       } else {
         const r = await del(confirmPath(ask.kind, ask.act));
-        setSaid(stoppedWords(ask.act, r?.stopped));
+        setSaid(stoppedWords(ask.act, r?.stopped, r?.taking_back));
       }
       await onChanged?.();
     } catch (e) {
@@ -197,7 +197,7 @@ export function ConfirmedLine({
     setBusy(true);
     try {
       const r = await del(confirmPath(kind, act));
-      await onChanged(stoppedWords(act, r?.stopped));
+      await onChanged(stoppedWords(act, r?.stopped, r?.taking_back));
     } catch (e) {
       toast((e as Error).message, true);
     } finally {

@@ -633,7 +633,7 @@ receivers set to look, and nothing is stopped or retuned.
 
 | Option | What it does |
 |---|---|
-| `--json` | the server's answer, as one line of JSON: `id`, `role`, `role_default`, `colour_order` |
+| `--json` | the server's answer, as one line of JSON: `id`, `role`, `role_default`, `role_when_default` (the role its default is), `colour_order` |
 
 ### `wavescribe radio found`
 

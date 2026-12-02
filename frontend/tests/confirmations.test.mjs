@@ -106,13 +106,21 @@ test("what taking one back stopped, in words", () => {
     /\b0\b/,
   );
   assert.equal(stoppedWords("keep_more", {}), "Its sound is no longer kept.");
-  assert.equal(
-    stoppedWords("send_out", { leaving: true }),
-    "Nothing of it leaves this Mac now, its alerts included.",
-  );
   assert.equal(backLabel(3), "Back to 3 days");
   assert.equal(backLabel(null), "Back to the default");
   assert.equal(daysWords(0), "never");
+});
+
+test("taking back leaving this Mac says what the answer says, whose alerts may still leave", () => {
+  // the DELETE's `taking_back`: the server knows a kind whose alerts leave without the words
+  const said = "Heard on it stops leaving. Its alerts still leave, without the words.";
+  assert.equal(stoppedWords("send_out", { leaving: true }, said), said);
+  // without it, only what holds for every kind: nothing about its alerts either way
+  const plain = stoppedWords("send_out", { leaving: true });
+  assert.match(plain, /leaves this Mac/);
+  assert.doesNotMatch(plain, /alert/i);
+  assert.equal(stoppedWords("send_out", {}, " "), plain);
+  assert.equal(stoppedWords("send_out", {}, null), plain);
 });
 
 test("the journey offers a kind's tick only for a goal chosen, and never private radio", () => {

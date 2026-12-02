@@ -415,6 +415,23 @@ def test_the_service_runs_in_the_home_it_was_installed_with(
     assert not (no_real_launchd / "Library").exists()
 
 
+def test_the_service_keeps_the_model_and_download_caches_it_was_installed_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    # Set as a packaged app sets them: the models in its home, Xet's chunks in its caches.
+    hub, xet = tmp_path / "home" / "models" / "hf", tmp_path / "caches" / "xet"
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    monkeypatch.setenv("HF_XET_CACHE", str(xet))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "s.toml").write_text(
+        '[[station]]\nid = "uno"\nlanguage = "es"\nstream = "https://radio.test/uno"\n'
+    )
+    argv = ["service", "install", "--port", "8792", "--dry-run", "--config", "s.toml"]
+    assert main([*argv, "--home", str(tmp_path / "radio home")]) == 0
+    env = plistlib.loads(capsys.readouterr().out.encode())["EnvironmentVariables"]
+    assert (env["HF_HUB_CACHE"], env["HF_XET_CACHE"]) == (str(hub), str(xet))
+
+
 def test_install_refuses_a_home_another_serve_is_running_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:

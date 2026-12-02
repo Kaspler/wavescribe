@@ -173,7 +173,10 @@ def test_listening_far_away_pauses_stations_only_when_asked(node: Running) -> No
     node.app.running = lambda: real() | held  # type: ignore[method-assign]
     removed, added = [], []
     node.app.pipeline.remove_station = lambda sid, wait=0: (removed.append(sid), held.discard(sid))
-    node.app.pipeline.add_station = lambda s, asr=None: (added.append(s.id), held.add(s.id))
+    node.app.pipeline.add_station = lambda s, asr=None, wait_s=None: (
+        added.append(s.id),
+        held.add(s.id),
+    )
 
     # In the band its station uses: they share the dongle.
     status, near = node.call("POST", "/api/manage/live/x", {"mhz": 446.1, "acknowledge": True})

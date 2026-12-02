@@ -790,15 +790,18 @@ def test_a_station_waiting_to_restart_stops_at_once(monkeypatch) -> None:
 
 
 class SlowToClose(HeldSource):
-    """Like a stream whose ffmpeg takes a moment to exit once it is told to."""
+    """Like a stream whose ffmpeg takes a moment to exit once it is told to: ``let_go`` is set
+    once it has."""
 
     def __init__(self, station_id: str, linger_s: float) -> None:
         super().__init__(station_id, silence(1))
         self.linger_s = linger_s
+        self.let_go = threading.Event()
 
     def __iter__(self) -> Iterator[AudioChunk]:
         yield from super().__iter__()
         time.sleep(self.linger_s)
+        self.let_go.set()
 
 
 def test_a_station_started_again_while_it_stops_runs_once_the_stop_is_done() -> None:
@@ -812,8 +815,8 @@ def test_a_station_started_again_while_it_stops_runs_once_the_stop_is_done() -> 
     pipeline.start()
     assert wait_for(lambda: len(opened) == 1 and "a" in pipeline.status()["stations"])
     pipeline.remove_station("a")  # as the page's Stop does: it doesn't wait
-    pipeline.add_station(station("a"))  # Start, at once
-    time.sleep(0.6)  # the first source has let go by now
+    pipeline.add_station(station("a"))  # Start, at once: it waits for the stop to be done
+    assert opened[0].let_go.is_set()  # the first source let go before the second opened
     a = pipeline.status()["stations"].get("a")
     pipeline.stop()
     assert len(opened) == 2 and a is not None and not a["stopping"]
