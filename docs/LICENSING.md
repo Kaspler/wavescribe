@@ -192,7 +192,7 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 | py3langid (with its bundled langid.py model) | Text language identification | BSD-3-Clause | Imported: the ASR checks and alert translations |
 | snowballstemmer | Stemmers | BSD-3-Clause | Imported: per-language stemming for keyword rules |
 | hatchling | Python build backend | MIT | Builds the package; not used at runtime |
-| pytest, ruff | Test runner; linter and formatter | MIT / MIT | Development only |
+| pytest, ruff, coverage | Test runner; linter and formatter; which code the tests run | MIT / MIT / Apache-2.0 | Development only |
 
 ### Transitive Python dependencies
 

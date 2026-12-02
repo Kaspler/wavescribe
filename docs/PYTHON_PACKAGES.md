@@ -30,6 +30,7 @@ checks.
 | click | 8.5.1 | BSD-3-Clause | running | no |
 | cloudpickle | 3.1.2 | BSD-3-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | colorama | 0.4.6 | not read: not installed on macOS | running; only where `sys_platform == 'win32'` | no |
+| coverage | 7.17.3 | Apache-2.0 | development | yes |
 | ctranslate2 | 4.8.5 | MIT | running | yes |
 | dacite | 1.9.2 | MIT | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |
 | decorator | 5.3.1 | BSD-2-Clause | running; only where `platform_machine == 'arm64' and sys_platform == 'darwin'` | yes |

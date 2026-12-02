@@ -46,7 +46,7 @@ Repository = "https://github.com/Kaspler/wavescribe"
 Issues = "https://github.com/Kaspler/wavescribe/issues"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.15"]
+dev = ["coverage>=7.6", "pytest>=8", "ruff>=0.15"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -91,6 +91,15 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+# `uv run coverage run -m pytest -m "not models"`, then `uv run coverage report`. Code that
+# tests run in a child process (the command line, the stand-in receivers) isn't counted.
+[tool.coverage.run]
+branch = true
+source = ["wavescribe"]
+
+[tool.coverage.report]
+skip_empty = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
