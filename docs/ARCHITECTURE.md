@@ -76,8 +76,8 @@ parts), each area's folder (`radio/`, `manage/`, `reading/`, `journey/`…), the
 - **The older upward imports** are listed in `scripts/check_layers_allowed.txt`, and the list
   only shrinks: an upward import not on it fails, and so does a line whose import is gone, until
   `python3 scripts/check_layers.py --write` drops it, so it can't come back unnoticed.
-- **A line added to the list** carries its reason after ` # ` (or `# moved with <its old line>`
-  for a module that moved); the commit checks refuse one without.
+- **A line added to the list** carries its reason after ` # `; the commit checks refuse one
+  without. A module the commit renames takes its lines with it under its new name.
 
 CI runs it before the tests. The fix for a new upward import is to move what both modules need
 down a layer, or to pass it in from above; a module placed in the wrong layer is moved in

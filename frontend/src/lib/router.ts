@@ -47,7 +47,7 @@ export const MAX_COLS = 4;
 
 /** Where each screen is described for people: a section of a guide that ships, as
  * "FILE.md#anchor" (the whole guide without an anchor). A new kind of screen needs its line here,
- * since the type asks for every kind, and tests/test_docs_routes.py holds that each names a
+ * since the type asks for every kind, and tests/web/test_docs_routes.py holds that each names a
  * section that exists. Settings' pages are each their own (SETTINGS_DESCRIBED). */
 export const DESCRIBED: Record<Exclude<Route["kind"], Area>, string> = {
   live: "GETTING_STARTED.md#5-read-along-listen-translate",

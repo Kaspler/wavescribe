@@ -79,7 +79,7 @@ cd7636961a4e43efed1a72ea83dedcd0ff41dd39 frontend/src/lib/pick.ts
 54bede07d989eb412164f319b925522bc01c08d6 frontend/src/lib/recheck.ts
 0c83457af9b68c4118840b25b7089a31eb13f488 frontend/src/lib/retention.ts
 bd2e4d542b255903b9e6bec4d6219da24dc39809 frontend/src/lib/retry.ts
-d6b3838ea3291e67adb6ca48245fc4077dce08a9 frontend/src/lib/router.ts
+000c05de9ee4188b412baf1b88f167f56d2dfc1e frontend/src/lib/router.ts
 a9ae70f3b2f658def50af1f44826a46bf151f411 frontend/src/lib/startRefusal.ts
 601fd5d1b15b27bd5ffdf32c446be6163bb01408 frontend/src/lib/station.ts
 70802b9e93f7f80707ea1231b030b063432bc00e frontend/src/lib/stopSound.ts

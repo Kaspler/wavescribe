@@ -154,7 +154,7 @@ match the registry's:
   CI runs the same licence check over everything a push or pull request brings
   (`check --base <rev>`), so a commit made without the hook is caught there.
 - **Third-party telemetry off.** Importing Wavescribe sets two switches before any library
-  loads, so every process has them (`src/wavescribe/__init__.py`; `tests/test_no_telemetry.py`
+  loads, so every process has them (`src/wavescribe/__init__.py`; `tests/setup/test_no_telemetry.py`
   holds it):
   - **huggingface-hub** (and transformers, which uses it) can send usage telemetry;
     `HF_HUB_DISABLE_TELEMETRY=1` switches it off.
@@ -178,7 +178,7 @@ commit checks hold it to the lock. The tables here are the reviewed ones.
 | CPython 3.12 (python-build-standalone) | The Python interpreter | Python-2.0, with the licences of the libraries it includes (OpenSSL: Apache-2.0; SQLite: public domain) | Runs Wavescribe; installed by uv. The Mac app build (`macos/scripts/build-python.sh`) downloads the release pinned in `macos/pins.sh` and keeps its licence texts |
 | SQLite (+ FTS5, Python's `sqlite3`) | Embedded database | Public domain (SPDX `blessing`) | Imported, as part of Python: the store. The trigram tokenizer needs SQLite ≥ 3.34 (`remove_diacritics` ≥ 3.45) |
 | numpy | Arrays and maths | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Imported |
-| scipy | Scientific computing | BSD-3-Clause; the macOS wheel also contains the GCC runtime libraries (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later), which only `scipy.odr` loads | Imported: `scipy.signal` (the SDR demodulators' filters and resampling) and `scipy.ndimage`. `scipy.odr` is never loaded (`tests/test_in_process_licences.py`) |
+| scipy | Scientific computing | BSD-3-Clause; the macOS wheel also contains the GCC runtime libraries (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later), which only `scipy.odr` loads | Imported: `scipy.signal` (the SDR demodulators' filters and resampling) and `scipy.ndimage`. `scipy.odr` is never loaded (`tests/setup/test_in_process_licences.py`) |
 | onnxruntime | ONNX model runtime | MIT | Imported: runs Silero VAD on the CPU, with its telemetry switched off ([Hygiene](#hygiene)) |
 | ai-edge-litert (LiteRT) | TensorFlow Lite runtime | Apache-2.0 | Imported: runs YAMNet for the speech/music gate on the CPU |
 | parakeet-mlx | Parakeet speech recognition on MLX | Apache-2.0 | Imported: runs Parakeet. Pulls in librosa, typer and dacite |
@@ -204,7 +204,7 @@ Every other package in `uv.lock` has a tier-A licence. These are the ones to kno
 | Package | Pulled in by | Licence | How Wavescribe uses it |
 |---|---|---|---|
 | librosa | parakeet-mlx | ISC | Imported by parakeet-mlx for its mel filterbank |
-| soundfile (bundles libsndfile) | librosa, transformers | BSD-3-Clause; the bundled libsndfile is LGPL-2.1-or-later | Loaded in-process only when a Whisper model is used (the re-check of flagged lines, or Whisper as the speech model): `transformers` imports it with Whisper's processor. Never loaded on the other paths (`tests/test_in_process_licences.py`). Installed from PyPI by the user's own `uv sync`, unmodified; not distributed with Wavescribe |
+| soundfile (bundles libsndfile) | librosa, transformers | BSD-3-Clause; the bundled libsndfile is LGPL-2.1-or-later | Loaded in-process only when a Whisper model is used (the re-check of flagged lines, or Whisper as the speech model): `transformers` imports it with Whisper's processor. Never loaded on the other paths (`tests/setup/test_in_process_licences.py`). Installed from PyPI by the user's own `uv sync`, unmodified; not distributed with Wavescribe |
 | soxr (python-soxr, bundles libsoxr) | librosa, transformers | LGPL-2.1-or-later | As soundfile: loaded in-process only when a Whisper model is used, never on the other paths (the same test); installed from PyPI by the user's own `uv sync`, unmodified; not distributed with Wavescribe |
 | numba, llvmlite | librosa | numba: BSD-2-Clause; llvmlite: BSD-2-Clause AND Apache-2.0 WITH LLVM-exception | Imported by librosa |
 | scikit-learn (bundles libomp), joblib, pooch | librosa | BSD-3-Clause; libomp: Apache-2.0 WITH LLVM-exception | Installed with librosa |
@@ -215,7 +215,7 @@ Every other package in `uv.lock` has a tier-A licence. These are the ones to kno
 | ml-dtypes | ai-edge-litert | Apache-2.0 (bundles Eigen headers, MPL-2.0) | Imported by ai-edge-litert, unmodified |
 | backports.strenum | ai-edge-litert | MIT | Imported by ai-edge-litert |
 | miniaudio, zstandard | mlx-audio | MIT / BSD-3-Clause | Installed with mlx-audio |
-| sounddevice | mlx-audio | MIT; bundles PortAudio (MIT), and Windows DLLs built with Steinberg's ASIO SDK, whose licence the package doesn't state | Installed, never loaded (`tests/test_in_process_licences.py`); macOS can't load the Windows DLLs |
+| sounddevice | mlx-audio | MIT; bundles PortAudio (MIT), and Windows DLLs built with Steinberg's ASIO SDK, whose licence the package doesn't state | Installed, never loaded (`tests/setup/test_in_process_licences.py`); macOS can't load the Windows DLLs |
 | colorama | tqdm, typer, pytest (Windows only) | BSD-3-Clause | Not installed on macOS |
 | httpx2-jsfetch | httpx2 (Python in a browser only) | BSD-3-Clause | Not installed on macOS |
 

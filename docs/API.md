@@ -713,8 +713,9 @@ each step the one it needs.
 
 Nothing in these steps accepts the terms, accepts a model's licence or confirms a kind of radio
 by itself. The audit line names the country chosen (`act=region`), the terms accepted with an
-admin token (`act=terms`) and each confirmation (`act=confirm`). `tests/test_headless_first_run.py` walks these steps both ways, on a
-`wavescribe serve` with no model too.
+admin token (`act=terms`) and each confirmation (`act=confirm`).
+`tests/web/test_headless_first_run.py` walks these steps both ways, on a `wavescribe serve` with no
+model too.
 
 ## The terms of use
 

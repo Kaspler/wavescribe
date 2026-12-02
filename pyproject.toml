@@ -78,28 +78,28 @@ ignore = ["PT018"]
 max-complexity = 20
 
 # What the rules above found when they were added, file by file. Fix one and take its code off
-# its line; a file that moves takes its line with it, with `# moved with <its old path>` beside
-# it. A new finding that must stay is marked where it is, `# noqa: <code>` with its reason.
+# its line; a file that moves takes its line with it under its new path. A new finding that must
+# stay is marked where it is, `# noqa: <code>` with its reason.
 [tool.ruff.lint.per-file-ignores]
-"tests/test_api_v1.py" = ["PT011"]
-"tests/test_bandplan.py" = ["PT006", "PT011"]
-"tests/test_catalog_stations.py" = ["PT011"]
-"tests/test_channel.py" = ["PT011"]
-"tests/test_llm_rules.py" = ["PT011"]
-"tests/test_model_not_loaded.py" = ["PT017"]
-"tests/test_never_days.py" = ["PT011"]
-"tests/test_no_outside_call.py" = ["PT011"]
-"tests/test_pipeline.py" = ["PT011"]
-"tests/test_ports.py" = ["PT011"]
-"tests/test_radio_privacy.py" = ["PT011"]
-"tests/test_radio_probe.py" = ["PT011"]
-"tests/test_radio_stills.py" = ["PT011"]
-"tests/test_radio_tuners.py" = ["PT011"]
-"tests/test_ready.py" = ["PT017"]
-"tests/test_retention_words.py" = ["PT011"]
-"tests/test_sdr_source.py" = ["PT011"]
-"tests/test_station_switches.py" = ["PT012"]
-"tests/test_store.py" = ["PT012"]
+"tests/web/test_api_v1.py" = ["PT011"]
+"tests/radio/test_bandplan.py" = ["PT006", "PT011"]
+"tests/setup/test_catalog_stations.py" = ["PT011"]
+"tests/radio/test_channel.py" = ["PT011"]
+"tests/alerts/test_llm_rules.py" = ["PT011"]
+"tests/setup/test_model_not_loaded.py" = ["PT017"]
+"tests/alerts/test_never_days.py" = ["PT011"]
+"tests/setup/test_no_outside_call.py" = ["PT011"]
+"tests/pipeline/test_pipeline.py" = ["PT011"]
+"tests/core/test_ports.py" = ["PT011"]
+"tests/radio/test_radio_privacy.py" = ["PT011"]
+"tests/radio/test_radio_probe.py" = ["PT011"]
+"tests/radio/test_radio_stills.py" = ["PT011"]
+"tests/radio/test_radio_tuners.py" = ["PT011"]
+"tests/setup/test_ready.py" = ["PT017"]
+"tests/alerts/test_retention_words.py" = ["PT011"]
+"tests/radio/test_sdr_source.py" = ["PT011"]
+"tests/pipeline/test_station_switches.py" = ["PT012"]
+"tests/pipeline/test_store.py" = ["PT012"]
 
 # `uv run basedpyright` checks the types. The errors it found when it began are listed in
 # .basedpyright/baseline.json: a new error fails, and one that is fixed leaves the list the next

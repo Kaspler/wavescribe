@@ -237,7 +237,7 @@ the station 300 kHz off centre, a 1 kHz tone at 50 kHz deviation): SINAD 59 dB w
 below the carrier; a neighbour 20 dB stronger at ±200 or +400 kHz doesn't leak in (SINAD > 85 dB
 without noise); output identical however the IQ is chunked; ~6% of one M1 Max core per station.
 Portuguese TTS speech, FM-modulated with pre-emphasis and fed through a fake `rtl_sdr`, comes out
-of Parakeet and Qwen3.5 intact (`tests/test_sdr_source.py`).
+of Parakeet and Qwen3.5 intact (`tests/radio/test_sdr_source.py`).
 
 **2026-11-09, two stations for 30 minutes** (Antena 1 + TSF internet streams on the M1 Max:
 Parakeet-TDT-0.6B-v3 on MLX, MADLAD-400 3B int8 on 4 CPU threads, beam 2):
@@ -330,8 +330,8 @@ samples; the CSV stays in `data/soak/`).
   before it) gave nothing high or critical, and 6 medium (about 4
   silent notifications a day, each a common word next to a broad local place name, or a foreign
   story mentioned twice). Synthetic emergency bulletins (a blackout, a declared calamity,
-  boil-water notices) still escalate (`tests/test_replay.py`). Keywords won't reach zero on talk
-  radio. This run had neither the LLM check on keyword hits (`verify`) nor LLM rules.
+  boil-water notices) still escalate (`tests/pipeline/test_replay.py`). Keywords won't reach zero
+  on talk radio. This run had neither the LLM check on keyword hits (`verify`) nor LLM rules.
 - **Running unattended:** the Mac must not sleep with the lid closed (`sudo pmset -a disablesleep 1`,
   or keep the lid open), and the audio cap should grow to ~4 GB if a week of replayable speech
   is wanted.

@@ -10,8 +10,8 @@ tooling only: it runs each night (.github/workflows/nightly.yml), or by hand:
 The page flow: the terms and the first run to Ready, Settings (the models, a word rule made and
 tried, the alert rules), the Radio tab (the receivers, a look around, a station made from a
 find) and the feed. The story flow: the reading view, search and a question, on the story
-tests/test_story_fixture.py tells. Each fixture serves on a free port of its own from a folder
-in --out, with the stand-ins for the dongles and the Mac; frontend/flows/flows.mjs drives the
+tests/tooling/test_story_fixture.py tells. Each fixture serves on a free port of its own from a
+folder in --out, with the stand-ins for the dongles and the Mac; frontend/flows/flows.mjs drives the
 browser and keeps it silent. Each step's notes and screenshot, and both serves' logs, go into
 --out (default: a new temporary folder, named at the end). It exits with 1 when a step doesn't
 reach its end, the page logs an error, a request fails or is refused, or the page tried to play.

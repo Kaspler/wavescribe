@@ -36,8 +36,8 @@ def _keys_in_the_test_home(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _terms_of_use_out_of_the_way(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The terms of use's gate off here (tests/test_terms.py switches it on), and accepted by a
-    child process in its own home (WAVESCRIBE_ACCEPT_TERMS), so other tests run as before."""
+    """The terms of use's gate off here (tests/setup/test_terms.py switches it on), and accepted by
+    a child process in its own home (WAVESCRIBE_ACCEPT_TERMS), so other tests run as before."""
     from wavescribe import terms
 
     monkeypatch.setattr(terms, "ENFORCED", False)

@@ -22,13 +22,12 @@
    (`fmt: skip`). An aligned table of numbers may sit between `fmt: off` and `fmt: on`, with its
    reason on the `fmt: off` line.
 6. **The lists of older faults only shrink.** An upward import goes on
-   scripts/check_layers_allowed.txt only with its own reason on its line (`a -> b  # why`, or
-   `# moved with <its old line>` for a module that moved). The type errors listed in
-   .basedpyright/baseline.json may not grow in number, so a file that moves takes its entries
-   with it; a type error that must stay is marked where it is, with `# pyright: ignore[<rule>]`
-   and its reason. A file or a code goes on ruff's per-file ignores in pyproject.toml only with
-   its own reason on its line (`# moved with <its old path>` for a file that moved); a finding
-   that must stay is marked where it is, with `# noqa: <code>` and its reason.
+   scripts/check_layers_allowed.txt only with its own reason on its line (`a -> b  # why`).
+   The type errors listed in .basedpyright/baseline.json may not grow in number. A file or a
+   code goes on ruff's per-file ignores in pyproject.toml only with its own reason on its line.
+   A file the commit renames takes its entries with it under its new name, with nothing beside
+   them. A fault that must stay is marked where it is instead: `# pyright: ignore[<rule>]` or
+   `# noqa: <code>`, with its reason.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
 installed hook runs it after these when it exists and is executable.
@@ -166,6 +165,14 @@ class Repo:
         except subprocess.CalledProcessError:
             return False
         return True
+
+    def renamed(self) -> dict[str, str]:
+        """Each file the commit renames: its new path → its old one."""
+        out = self.git(
+            "diff", "--cached", "-M", "--name-status", "-z", "--diff-filter=R", self.base()
+        )
+        fields = [f for f in out.split("\0") if f]
+        return {fields[i + 2]: fields[i + 1] for i in range(0, len(fields) - 2, 3)}
 
     def changed(self) -> set[str]:
         out = self.git("diff", "--cached", "--name-only", "-z", self.base())
@@ -643,20 +650,41 @@ def ruff_ignores(text: str) -> dict[str, tuple[list[str], str]] | None:
     return {path: (list(codes), reasons.get(path, "")) for path, codes in table.items()}
 
 
-def check_layer_list(before: str, after: str) -> list[str]:
+def module_of(path: str) -> str | None:
+    """The layer list's name for a file of the package (``web.server``); None outside it."""
+    prefix = "src/wavescribe/"
+    if not (path.startswith(prefix) and path.endswith(".py")):
+        return None
+    parts = path.removeprefix(prefix).removesuffix(".py").split("/")
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts) or None
+
+
+def check_layer_list(before: str, after: str, renamed: dict[str, str]) -> list[str]:
     was = listed_imports(before)
-    added = sorted(k for k, why in listed_imports(after).items() if k not in was and not why)
+    modules = {
+        new: old
+        for new_path, old_path in renamed.items()
+        if (new := module_of(new_path)) and (old := module_of(old_path))
+    }
+
+    def known(line: str) -> bool:
+        importer, _, imported = (part.strip() for part in line.partition("->"))
+        old = f"{modules.get(importer, importer)} -> {modules.get(imported, imported)}"
+        return line in was or old in was
+
+    added = sorted(k for k, why in listed_imports(after).items() if not known(k) and not why)
     if not added:
         return []
     return [
         f"{LAYER_LIST} adds upward imports with no reason of their own: {shown(added)}. "
         "Make each point down a layer instead, or, if one must stay, give its line its own "
-        "reason after ` # ` (`a -> b  # why`; for a module that moved, "
-        "`# moved with <its old line>`)."
+        "reason after ` # ` (`a -> b  # why`). A module the commit renames takes its lines "
+        "with it under its new name."
     ]
 
 
-def check_type_baseline(before: str, after: str) -> list[str]:
+def check_type_baseline(before: str, after: str, renamed: dict[str, str]) -> list[str]:
+    del renamed  # counted, not matched by path: a file that moves takes its entries along
     was, now = baseline_errors(before), baseline_errors(after)
     if now <= was:
         return []
@@ -667,7 +695,7 @@ def check_type_baseline(before: str, after: str) -> list[str]:
     ]
 
 
-def check_ruff_ignores(before: str, after: str) -> list[str]:
+def check_ruff_ignores(before: str, after: str, renamed: dict[str, str]) -> list[str]:
     was, now = ruff_ignores(before), ruff_ignores(after)
     if was is None or now is None:
         return []  # the table begins or ends here
@@ -676,22 +704,22 @@ def check_ruff_ignores(before: str, after: str) -> list[str]:
         f"{path} ({code})"
         for path, (codes, why) in now.items()
         for code in codes
-        if (path, code) not in old and not why
+        if (path, code) not in old and (renamed.get(path), code) not in old and not why
     )
     if not added:
         return []
     return [
         f"{PYPROJECT}'s ruff ignores take findings with no reason of their own: {shown(added)}. "
         "Fix each instead, or, if one must stay, mark it where it is with `# noqa: <code>` and "
-        "its reason; a file that moved carries `# moved with <its old path>` on its line."
+        "its reason. A file the commit renames takes its line with it under its new path."
     ]
 
 
 def check_lists(repo: Repo) -> list[str]:
     """Nothing goes on the layer list or the ruff ignores without its own reason, and the type
-    baseline doesn't grow (basedpyright checks which errors it lists). A list that begins or
-    ends here is left be."""
-    problems = []
+    baseline doesn't grow (basedpyright checks which errors it lists). A file the commit renames
+    keeps its entries under its new name. A list that begins or ends here is left be."""
+    problems, renamed = [], repo.renamed()
     for path, check in (
         (LAYER_LIST, check_layer_list),
         (TYPE_BASELINE, check_type_baseline),
@@ -699,7 +727,7 @@ def check_lists(repo: Repo) -> list[str]:
     ):
         before, after = repo.read_head(path), repo.read(path)
         if before is not None and after is not None:
-            problems += check(before, after)
+            problems += check(before, after, renamed)
     return problems
 
 

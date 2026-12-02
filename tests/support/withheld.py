@@ -210,7 +210,7 @@ def world(
     stopped and let go after. ``granted``: then every kind is given the ordinary way (sent out,
     each kind confirmed), so every token has every kind, ``every`` is a plain control token and
     there is no barred one."""
-    from tests.test_radio_keeper import radio_app
+    from tests.radio.test_radio_keeper import radio_app
 
     (tmp_path / "bin").mkdir()
     for name in ("rtl_sdr", "rtl_power"):

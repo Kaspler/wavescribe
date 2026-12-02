@@ -24,8 +24,8 @@ uv run basedpyright
 After a clone, `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip
 the two commits that only re-laid out the code.
 
-Before a release, `WAVESCRIBE_NET=1 uv run pytest tests/test_stream_net.py` plays a real http,
-https and HLS station of the world example list for 10 seconds each through the real ffmpeg
+Before a release, `WAVESCRIBE_NET=1 uv run pytest tests/pipeline/test_stream_net.py` plays a real
+http, https and HLS station of the world example list for 10 seconds each through the real ffmpeg
 (it needs the network, so it is skipped otherwise).
 
 No radio hardware is needed: internet streams go through the same `AudioSource` interface as
@@ -138,10 +138,10 @@ need no window (`Sources/ShellLogic`).
   `service.py` (`wavescribe service`, the background service on macOS); in `scripts/`,
   `bakeoff.py` (speech models compared on recorded clips)
 - **The commands:** `cli.py` builds every command; [docs/COMMANDS.md](docs/COMMANDS.md) lists
-  them with their options, and `tests/test_docs_commands.py` fails when a command or an option
-  is missing from it. A message that tells someone what to run builds the command with
+  them with their options, and `tests/tooling/test_docs_commands.py` fails when a command or an
+  option is missing from it. A message that tells someone what to run builds the command with
   `invocation.typed()`: `uv run wavescribe …` in a Wavescribe folder, `wavescribe …` where it
-  is installed as a package; `tests/test_invocation.py` fails on a hint that spells it out
+  is installed as a package; `tests/tooling/test_invocation.py` fails on a hint that spells it out
 
 ## Conventions
 
@@ -237,8 +237,8 @@ Commented-out code is deleted.
   `# fmt: on` only around an aligned table of numbers, with its reason beside it. Ruff also
   refuses a blind `except Exception`, loose pytest style and a function past a complexity of 20;
   what it found when those rules began is listed file by file in pyproject.toml, and a file
-  that moves takes its line with it, with `# moved with <its old path>` beside it. A new one
-  that must stay carries `# noqa` with its reason beside it.
+  that moves takes its line with it under its new path. A new one that must stay carries
+  `# noqa` with its reason beside it.
 - Types: `uv run basedpyright`. The errors it found when it began are listed in
   `.basedpyright/baseline.json`: a new one fails, and one that is fixed leaves the list as it
   runs, so commit the shorter list with the fix.
@@ -294,9 +294,12 @@ Commented-out code is deleted.
 
 - `src/wavescribe/`: the program ([Code map](#code-map)), with `models.toml`, the model
   registry.
-- `tests/`: the tests, one file per area; `tests/support/` holds the harness, the v1 client and
-  the fakes, and the stand-in programs (`fake_rtl_sdr.py`, `fake_rtl_power.py`, with
-  `fake_world.py`) and the page and story fixtures sit beside the tests.
+- `tests/`: the tests, in a folder per area: `radio/`, `web/` (the API, the feed, the agent
+  tools), `pipeline/` (sources, speech, translation, the store), `setup/` (models, downloads, the
+  home, the terms), `alerts/` (rules, digests, outputs), `core/` (the app, settings, files) and
+  `tooling/` (the commands, the docs checks, the scripts). `tests/support/` holds the harness, the
+  v1 client and the fakes; the stand-in programs (`fake_rtl_sdr.py`, `fake_rtl_power.py`, with
+  `fake_world.py`) and the page and story fixtures sit at the top of `tests/`.
 - `frontend/`: the page's sources. The build goes to `src/wavescribe/web/dist/`, which is
   committed.
 - `macos/`: the Mac app's shell and its build scripts ([macos/README.md](macos/README.md)).
@@ -325,7 +328,7 @@ Commented-out code is deleted.
 | The app harness in tests | `make_app`, `Running` in `tests/support/app.py` |
 | The v1 test client | `call`, `token`, `audited` in `tests/support/v1.py` |
 | Stand-ins and fakes in tests | `tests/support/fakes/`; the stand-in programs run by path from `FAKES_DIR` |
-| A test request from another machine | `Running.call(…, elsewhere=True)`, or `ElsewhereConnection(server)` for any client, in `tests/support/elsewhere.py`; through a proxy, an `X-Forwarded-For` header (`PROXIED` in `tests/test_api_v1.py`) |
+| A test request from another machine | `Running.call(…, elsewhere=True)`, or `ElsewhereConnection(server)` for any client, in `tests/support/elsewhere.py`; through a proxy, an `X-Forwarded-For` header (`PROXIED` in `tests/web/test_api_v1.py`) |
 
 ## Commit checks
 
@@ -345,13 +348,13 @@ Commented-out code is deleted.
 - a Python file skips ruff's formatter (`# fmt: skip`), or switches it off (`# fmt: off`)
   without a reason beside it;
 - a list of older faults takes a new one: an upward import goes on
-  `scripts/check_layers_allowed.txt` only with its own reason after ` # ` (`a -> b  # why`, or
-  `# moved with <its old line>` for a module that moved), and the type errors in
-  `.basedpyright/baseline.json` may not grow in number. A type error that must stay is marked
-  where it is, with `# pyright: ignore[<rule>]` and its reason, and stays off the list. A file
-  or a code goes on ruff's per-file ignores in pyproject.toml only with its own reason on its
-  line (`# moved with <its old path>` for a file that moved); a finding that must stay is
-  marked where it is, with `# noqa: <code>` and its reason.
+  `scripts/check_layers_allowed.txt` only with its own reason after ` # ` (`a -> b  # why`),
+  and the type errors in `.basedpyright/baseline.json` may not grow in number. A type error
+  that must stay is marked where it is, with `# pyright: ignore[<rule>]` and its reason, and
+  stays off the list. A file or a code goes on ruff's per-file ignores in pyproject.toml only
+  with its own reason on its line; a finding that must stay is marked where it is, with
+  `# noqa: <code>` and its reason. A file the commit renames takes its entries with it under
+  its new name, with nothing beside them.
 
 Checks of your own can go in `.git/hooks/pre-commit.local`: the hook runs it afterwards when it
 exists and is executable. Do what a blocked commit says and commit again; don't bypass the hook.

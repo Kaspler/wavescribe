@@ -15,7 +15,7 @@ and no recordings. The only dependency is numpy.
     uv run python scripts/make_alert_sounds.py [folder]
 
 writes them into the folder given, by default the package's own (src/wavescribe/alerts/sounds),
-and prints the SHA-256 of each. tests/test_alert_sounds.py checks that the files there are
+and prints the SHA-256 of each. tests/alerts/test_alert_sounds.py checks that the files there are
 what this makes, sample by sample.
 """
 

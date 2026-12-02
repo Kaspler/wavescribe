@@ -1,7 +1,7 @@
 // The server's table of what may be done with each kind of radio (kind_rules, radio/offers.py),
 // its kinds' names and warnings, the confirmations' sentences and the default policies, as the
 // server gives them by default (fixtures/kindTable.json, written from the server's own functions
-// and held the same by tests/test_page_kind_table.py), and the same once some kinds' listening is
+// and held the same by tests/web/test_page_kind_table.py), and the same once some kinds' listening is
 // confirmed. For the tests only.
 import { readFileSync } from "node:fs";
 

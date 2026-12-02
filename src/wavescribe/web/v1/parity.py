@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the page can do that ``/api/v1`` can do too: every ``/api/manage`` route is either
 covered by a v1 route (its ``covers``) or listed here with the reason it isn't. A test holds
-this (tests/test_api_v1.py), so a route added for the page without a v1 counterpart, or a
+this (tests/web/test_api_v1.py), so a route added for the page without a v1 counterpart, or a
 listing here that no longer matches a route, fails until one or the other is said.
 
 ``PAGE``: serves only the page's own screens. ``MISSING``: no v1 route does it yet; the API
