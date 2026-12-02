@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, wait_for
+from tests.support.app import Running
+from tests.support.wait import wait_for
 from tests.test_radio_claims import power  # noqa: F401
 from tests.test_radio_dropouts import plug  # noqa: F401
 from tests.test_radio_keeper import SKY, A, B, radio_app, sky, stations  # noqa: F401

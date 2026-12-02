@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import registry, wait_for
+from tests.support.app import registry
+from tests.support.wait import wait_for
 from wavescribe import downloads, modelfetch
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 

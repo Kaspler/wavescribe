@@ -15,8 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
 from wavescribe import cli, service
 from wavescribe.app import App
 from wavescribe.cli import build_parser

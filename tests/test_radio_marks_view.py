@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from tests.fake_world import World
-from tests.test_app import Running, wait_for
+from tests.support.app import Running
+from tests.support.wait import wait_for
 from tests.test_radio_keeper import SKY, A, B, radio_app, sky, stations  # noqa: F401
 from tests.test_radio_receiver import LANDED, RATE, Dongle
 from wavescribe.dsp.wfm import iq_from_u8
@@ -144,7 +145,7 @@ def test_a_station_that_leaves_is_a_ghost_and_forgetting_it_hides_it_until_it_is
 def test_each_mark_climbs_its_ladder_and_ignoring_one_only_stops_new(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
 
     monkeypatch.setattr(receiver, "LOOK_S", 1.0)
     r = radio_app(tmp_path, stations(), ["valley"])

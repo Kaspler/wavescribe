@@ -1000,7 +1000,7 @@ def v1(node, method: str, path: str, token: str | None = None, body=None):
 def test_v1_reads_with_read_sets_with_control_and_keys_and_classes_with_admin(
     fake: Fake, tmp_path: Path, caplog
 ) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     caplog.set_level(logging.INFO)
     node = Running(make_app(tmp_path))
@@ -1383,7 +1383,7 @@ def test_the_command_works_through_the_running_wavescribe_by_each_method(
     import argparse
     import io
 
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.outside.cli import add_parser
 
     node = Running(make_app(tmp_path))
@@ -1433,7 +1433,7 @@ def test_jobs_online_shows_each_kind_and_turns_one_on_with_its_warning_first(
     digital radio says the fact."""
     import argparse
 
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.invocation import typed
     from wavescribe.outside.cli import add_parser
     from wavescribe.outside.manage import online_warning
@@ -1630,7 +1630,7 @@ def test_the_metadata_address_and_a_number_with_a_dot_after_it_are_refused() -> 
 def test_a_token_without_admin_reads_where_in_words_never_the_address_or_the_key(
     tmp_path: Path,
 ) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:
@@ -1742,7 +1742,7 @@ def test_a_kind_goes_online_only_once_the_person_confirmed_it_may_leave_this_mac
 def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
     fake: Fake, tmp_path: Path
 ) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:

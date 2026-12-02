@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_models_plan import MAC_16, models
 from wavescribe import setup
 from wavescribe.catalog import models as cat

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import wait_for
+from tests.support.wait import wait_for
 from tests.test_radio_claims import power  # noqa: F401
 from tests.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
 from wavescribe.radio import walk as W

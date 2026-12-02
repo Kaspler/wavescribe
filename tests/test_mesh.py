@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Alerts to one node of a LoRa mesh: a direct message through the meshtastic program, with the
 node's acknowledgement, paced by a floor and a daily cap, riding the outputs' outbox. Against
-a stand-in for the program (tests/fake_meshtastic.py), never a real one or a radio."""
+a stand-in for the program (tests/support/fakes/meshtastic.py), never a real one or a radio."""
 
 import datetime as dt
 import json
@@ -12,13 +12,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fakes import FAKES_DIR
 from tests.test_outputs import ALERT, NODE, STATIONS, wait_for
 from wavescribe import mesh
 from wavescribe.events import alert_event, as_mesh_line
 from wavescribe.outputs import OutputConfig, OutputError, Outputs
 from wavescribe.store import Store
 
-FAKE = Path(__file__).with_name("fake_meshtastic.py")
+FAKE = FAKES_DIR / "meshtastic.py"
 POCKET = "!1a2b3c4d"
 
 
@@ -334,7 +335,7 @@ def test_a_mesh_output_has_stated_defaults_and_a_webhook_none_of_its_fields() ->
 def test_the_page_saves_a_mesh_output_and_an_edit_keeps_what_it_has_no_field_for(
     tmp_path: Path,
 ) -> None:
-    from tests.test_app import make_app
+    from tests.support.app import make_app
     from wavescribe.app import ChangeError
 
     hook = {"id": "pocket", "name": "pocket", "url": "http://hub.test/in", "timeout_s": 3}

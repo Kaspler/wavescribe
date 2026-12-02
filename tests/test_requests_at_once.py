@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_radio_keeper import A, B, radio_app, sky  # noqa: F401
 from wavescribe.catalog import stations as directory
 from wavescribe.sources import sdr

@@ -262,6 +262,11 @@ Commented-out code is deleted.
 | Helper | The one place |
 | --- | --- |
 | Frequency text, to the hertz | `mhz_text(mhz)` in `src/wavescribe/radio/bandplan.py` |
+| Waiting in tests | `wait_for(cond, timeout=10.0)` in `tests/support/wait.py` |
+| The app harness in tests | `make_app`, `Running` in `tests/support/app.py` |
+| The v1 test client | `call`, `token`, `audited` in `tests/support/v1.py` |
+| Stand-ins and fakes in tests | `tests/support/fakes/`; the stand-in programs run by path from `FAKES_DIR` |
+| A test request from another machine | `Running.call(…, elsewhere=True)`, or `ElsewhereConnection(server)` for any client, in `tests/support/elsewhere.py`; through a proxy, an `X-Forwarded-For` header (`PROXIED` in `tests/test_api_v1.py`) |
 
 ## Commit checks
 

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import call, token
+from tests.support.v1 import call, token
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_digest_web import LOCAL
 from wavescribe import modelload

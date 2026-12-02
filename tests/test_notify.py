@@ -278,7 +278,7 @@ def test_only_this_machine_with_the_header_may_claim(tmp_path: Path) -> None:
 
 
 def test_who_shows_notifications_is_in_hello_and_the_status_event(tmp_path: Path) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:
@@ -298,7 +298,7 @@ def test_who_shows_notifications_is_in_hello_and_the_status_event(tmp_path: Path
 
 
 def test_a_test_notification_goes_to_the_program_too(tmp_path: Path) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:
@@ -374,7 +374,7 @@ def test_the_page_gets_the_alert_sounds_on_this_machine_only(tmp_path: Path, mon
 
 
 def test_a_status_stream_hears_at_once_who_shows_them(tmp_path: Path) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:
@@ -504,7 +504,7 @@ def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Pa
 def test_a_stream_here_says_turned_off_and_closing_it_brings_wavescribe_back(
     tmp_path: Path,
 ) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     try:
@@ -578,7 +578,7 @@ def test_alerts_test_is_shown_the_way_the_wavescribe_running_here_shows_alerts(
     real alert is (by the app while it holds them, by nobody while they are turned off), and
     posts it itself only when none answers."""
     from tests.helpers import free_port
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.cli import main
 
     mine = FakeActions()  # what the command would post with itself
@@ -618,7 +618,7 @@ def test_alerts_test_says_when_a_notification_could_only_be_written_to_the_log(
     route and ``wavescribe alerts test`` say it was only written to the log, through a running
     Wavescribe and without one."""
     from tests.helpers import free_port
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.alerts.actions import LOGGED_ONLY, LogOnlyActions
     from wavescribe.cli import main
 

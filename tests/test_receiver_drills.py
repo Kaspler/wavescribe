@@ -20,8 +20,9 @@ from pathlib import Path
 import pytest
 
 from tests import test_radio_look
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_radio_check import FakeProbe, run, stopped_at
 from tests.test_radio_holders import OWN_PID, device, listing_of
 from tests.test_radio_look import LOOK, done

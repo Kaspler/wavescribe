@@ -17,7 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, alert_on, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
+from tests.test_app import alert_on
 from tests.test_feed import feed_server, finish, transcribed
 from tests.test_pipeline import station
 from tests.test_store import result

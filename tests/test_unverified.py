@@ -469,7 +469,7 @@ def test_a_held_match_is_announced_when_it_is_checked_or_given_up(tmp_path: Path
 
 
 def test_the_page_is_told_the_key_and_the_counts(tmp_path: Path) -> None:
-    from tests.test_app import make_app
+    from tests.support.app import make_app
 
     app = make_app(tmp_path)
     try:

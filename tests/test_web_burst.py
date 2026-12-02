@@ -9,7 +9,7 @@ import socket
 import threading
 from pathlib import Path
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.web.server import WebServer
 
 BURST = 64

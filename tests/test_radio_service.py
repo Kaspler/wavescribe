@@ -6,7 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe.radio import service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.scan import Signal, Sweep

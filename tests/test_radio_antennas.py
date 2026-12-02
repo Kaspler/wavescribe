@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import service

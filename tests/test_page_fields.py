@@ -489,7 +489,7 @@ def test_every_view_of_a_receiver_gives_what_it_takes_in_as_lo_and_hi(tmp_path: 
 
 
 def test_the_state_says_which_languages_the_topic_rules_have_word_lists_in(tmp_path: Path) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     r = Running(make_app(tmp_path))  # one rule on the topic "water"; a word list for pt only
 

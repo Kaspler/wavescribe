@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
 from wavescribe.radio import found, ladder, service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.marks import Found, Marks

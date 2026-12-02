@@ -9,10 +9,12 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-import tests.test_app as app_tests
-from tests.test_app import ENTRY, Running, make_app, wait_for
+import tests.support.app as harness
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_digest import stocked
 from tests.test_digest_web import Serving, post
+from tests.test_pipeline import ENTRY
 from wavescribe.registry import ModelRegistry
 
 STATION = {"stream": "http://example.test/uno", "language": "es-ES"}
@@ -169,7 +171,7 @@ high = ["notify", "log"]
 def test_notifications_in_the_original_words_are_a_choice_over_the_files(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setattr(app_tests, "ALERTS", NOTIFY_FR)
+    monkeypatch.setattr(harness, "ALERTS", NOTIFY_FR)
     r = Running(make_app(tmp_path))
     try:
         assert r.call("GET", "/api/manage/rules")[1]["delivery"]["notify_language"] == "fr"
@@ -199,7 +201,7 @@ every_minutes = 60
 def test_a_schedule_in_no_language_waits_for_one_and_says_so(tmp_path: Path, monkeypatch) -> None:
     # Neither the notifications nor the home have a language: it doesn't run in one picked,
     # and Wavescribe still starts.
-    monkeypatch.setattr(app_tests, "ALERTS", SCHEDULE)
+    monkeypatch.setattr(harness, "ALERTS", SCHEDULE)
     r = Running(make_app(tmp_path, stations={}))
     try:
         view = r.call("GET", "/api/manage/digest/schedule")[1]

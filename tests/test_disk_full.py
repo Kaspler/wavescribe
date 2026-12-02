@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_store import result
 from wavescribe.store import CANT_KEEP, AudioArchive, Store
 from wavescribe.web import server

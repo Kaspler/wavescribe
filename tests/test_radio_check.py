@@ -11,7 +11,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe.radio import check, service
 from wavescribe.radio import scan as scanner
 from wavescribe.radio.antennas import Antenna

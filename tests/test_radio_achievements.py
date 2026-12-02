@@ -358,7 +358,8 @@ RECEIVERS = {
 def test_a_running_app_counts_its_broadcast_receiver_and_never_its_private_one(
     tmp_path: Path,
 ) -> None:
-    from tests.test_app import Running, make_app, wait_for
+    from tests.support.app import Running, make_app
+    from tests.support.wait import wait_for
 
     app = make_app(tmp_path, stations=RECEIVERS, start=["fm", "pmr"])
     assert app.config.get("pmr").privacy == "private"
@@ -380,7 +381,8 @@ def test_a_running_app_counts_its_broadcast_receiver_and_never_its_private_one(
 def test_the_radio_tab_notes_a_name_read_off_the_air(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read_by: str
 ) -> None:
-    from tests.test_app import Running, make_app, wait_for
+    from tests.support.app import Running, make_app
+    from tests.support.wait import wait_for
     from wavescribe.radio import service
     from wavescribe.radio.catalog import Catalog
     from wavescribe.radio.scan import Sweep

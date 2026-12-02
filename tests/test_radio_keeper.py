@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import ALERTS, Running, SpeakingTranscriber, registry, wait_for
+from tests.support.app import ALERTS, Running, registry
+from tests.support.fakes.pipeline import SpeakingTranscriber
+from tests.support.wait import wait_for
 from tests.test_pipeline import FakeTranslator
 from tests.test_rules import pack
 from tests.test_segmenter import EnergyVad

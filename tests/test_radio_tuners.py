@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import check_tunable
 from wavescribe.radio import service

@@ -5,7 +5,8 @@ import sys
 import time
 from pathlib import Path
 
-from tests.test_app import make_app, registry, wait_for
+from tests.support.app import make_app, registry
+from tests.support.wait import wait_for
 from wavescribe import downloads
 
 
@@ -181,7 +182,7 @@ def test_nothing_to_stop_is_said_plainly(tmp_path: Path) -> None:
 
 
 def test_the_page_stops_a_download_only_from_this_machine(tmp_path: Path, monkeypatch) -> None:
-    from tests.test_app import Running
+    from tests.support.app import Running
 
     node = Running(make_app(tmp_path))
     try:
@@ -290,7 +291,7 @@ def test_a_running_download_says_its_speed_and_the_time_left_once_measured(
 def test_the_models_view_says_what_is_left_to_download_and_the_room_for_it(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from tests.test_app import Running
+    from tests.support.app import Running
     from wavescribe import modelfetch
 
     monkeypatch.setattr(modelfetch, "free_bytes", lambda _path: 50_000_000)

@@ -50,7 +50,7 @@ def main() -> int:
         sys.stderr.write(said)
         return code
     serials = [s for s in os.environ.get("FAKE_RTL_SERIALS", "").split(",") if s]
-    if plugs := os.environ.get("FAKE_RTL_PLUG"):  # as tests/fake_mac.py's USB registry
+    if plugs := os.environ.get("FAKE_RTL_PLUG"):  # as tests/support/fakes/mac.py's USB registry
         serials = [s for s in serials if _plug(plugs, s) != "missing"]
     if not serials:
         print("No supported devices found.", file=sys.stderr)

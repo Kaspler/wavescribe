@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_api_v1 import call, token
+from tests.support.v1 import call, token
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_ask import FakeLlm, llm_server, post_question, stocked_store
 from tests.test_pipeline import ENTRY, FakeTranslator, fake_pipeline, station

@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running, wait_for
+from tests.support.app import Running
+from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_radio_dropouts import plug  # noqa: F401
 from tests.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
 from wavescribe.radio import ear as ears

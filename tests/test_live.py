@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_sdr_source import FAKE, dominant_hz
 from wavescribe.config import SdrDevice
 from wavescribe.radio import live, service

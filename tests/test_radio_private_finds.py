@@ -17,20 +17,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_app import (
-    ALERTS,
-    BASE,
-    EnergyVad,
-    FakeTranscriber,
-    FakeTranslator,
-    NowSource,
-    Running,
-    make_app,
-    pack,
-    registry,
-    silence,
-    wait_for,
-)
+from tests.support.app import ALERTS, BASE, Running, make_app, registry
+from tests.support.fakes.pipeline import NowSource
+from tests.support.wait import wait_for
+from tests.test_pipeline import FakeTranscriber, FakeTranslator
+from tests.test_rules import pack
+from tests.test_segmenter import EnergyVad, silence
 from wavescribe.app import App
 from wavescribe.config import parse_stations
 from wavescribe.log import JsonFormatter

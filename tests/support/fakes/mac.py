@@ -3,7 +3,7 @@
 (tests/page_fixture.py): what an alert would have shown, said or played is written as one JSON
 line to the file ``FAKE_MAC_LOG`` names, and nothing reaches the screen or the speakers.
 
-    fake_mac.py <osascript | say | afplay | ioreg> <the program's own arguments>
+    mac.py <osascript | say | afplay | ioreg> <the program's own arguments>
 
 ``ioreg`` lists the stand-in dongles (``FAKE_RTL_SERIALS``) that are plugged in now
 (``FAKE_RTL_PLUG``: not ``missing``) as macOS's USB registry does, and one that is ``busy`` as

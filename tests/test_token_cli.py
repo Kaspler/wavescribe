@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe import token_cli
 from wavescribe.cli import main
 from wavescribe.control import KEY_HEADER, load_key

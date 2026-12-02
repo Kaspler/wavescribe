@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, wait_for
+from tests.support.app import Running
+from tests.support.wait import wait_for
 from tests.test_radio_claims import power  # noqa: F401
 from tests.test_radio_dropouts import plug, unplug, usb  # noqa: F401
 from tests.test_radio_ear import listen, now, play, riding, sound

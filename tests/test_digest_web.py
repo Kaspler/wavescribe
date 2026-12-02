@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from tests.test_ask import llm_server
 from tests.test_digest import MIN, NOW, FakeLlm, add, stocked
 from tests.test_pipeline import station

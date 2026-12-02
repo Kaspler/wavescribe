@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
-import tests.test_app
+import tests.support.app
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_alerts import FakeActions
-from tests.test_app import Running, make_app, wait_for
 from tests.test_digest import MIN, NOW, STATIONS, FakeLlm, add, digester, stocked
 from wavescribe.alerts import Voice
 from wavescribe.config import ConfigError
@@ -364,8 +365,8 @@ def test_the_page_sets_the_schedule_in_place_of_the_files_at_once(
     tmp_path: Path, monkeypatch, schedulers
 ) -> None:
     started, stopped = schedulers
-    alerts = tests.test_app.ALERTS + '\n[digest]\nevery_minutes = 30\nstations = ["a"]\n'
-    monkeypatch.setattr(tests.test_app, "ALERTS", alerts)
+    alerts = tests.support.app.ALERTS + '\n[digest]\nevery_minutes = 30\nstations = ["a"]\n'
+    monkeypatch.setattr(tests.support.app, "ALERTS", alerts)
     node = Running(make_app(tmp_path))
     app = node.app
     try:

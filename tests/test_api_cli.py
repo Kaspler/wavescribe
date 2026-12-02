@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.cli import main
 
 
@@ -123,7 +123,7 @@ def test_a_stream_is_written_line_by_line_until_it_ends(node: Running) -> None:
     import io
     import threading
 
-    from tests.test_app import wait_for
+    from tests.support.wait import wait_for
     from wavescribe.api_cli import send
 
     made = node.app.create_token("cli", ["read"])

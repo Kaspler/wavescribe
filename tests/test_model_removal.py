@@ -16,7 +16,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_app import NowSource, Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.fakes.pipeline import NowSource
+from tests.support.wait import wait_for
 from tests.test_segmenter import silence, tone
 from wavescribe import downloads, home
 from wavescribe.audio import SAMPLE_RATE, AudioChunk

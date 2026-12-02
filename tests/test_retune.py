@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_live import fake_rtl  # noqa: F401  (a fixture: rtl_sdr is a stand-in)
 from wavescribe.config import parse_stations
 from wavescribe.radio import service

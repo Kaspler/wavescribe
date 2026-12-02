@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import make_app
+from tests.support.app import make_app
 from tests.test_pipeline import ENTRY
 from tests.test_ready import serve_env
 from tests.test_ready import wait_for as ready

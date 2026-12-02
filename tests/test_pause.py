@@ -24,7 +24,8 @@ import numpy as np
 import pytest
 
 from tests.helpers import free_port
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe import __version__
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.sources import SourceHealth

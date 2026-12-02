@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.radio import plan as rp
 from wavescribe.radio import service
 from wavescribe.radio.catalog import Catalog
@@ -334,7 +334,7 @@ def test_a_receiver_that_heard_nothing_in_the_look_is_never_offered_its_finds(
 
 
 def test_none_chosen_plans_nothing_and_the_receivers_left_free_are_named(tmp_path: Path) -> None:
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
 
     r = heard(tmp_path)
     try:
@@ -534,7 +534,7 @@ def test_the_command_shows_the_plan_and_follows_it_through_the_running_serve(
 def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_own_call(
     tmp_path: Path,
 ) -> None:
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
 
     r = heard(tmp_path)
     try:
@@ -613,7 +613,7 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
     """Digital radio's finds are in the heard list (its frequency and time), but nothing decodes
     it: the plan reads the page's own rule (radio/offers.py ``add``), so a DAB block is never a
     station to add, whatever is confirmed."""
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
     from wavescribe.radio.offers import DIGITAL_FACT
 
     dab = rp.finds_of(
@@ -662,7 +662,7 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
     offered, and adding it says the fact; a private find is counted with what it waits for until
     listening is confirmed, then listed but never ticked for the person; a kind no band plan has
     is private; utility, once confirmed, is proposed like any other."""
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
     from tests.test_running_commands import held, run
     from wavescribe.radio import confirmations
     from wavescribe.radio.offers import DIGITAL_FACT

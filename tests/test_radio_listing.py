@@ -2,8 +2,8 @@
 """A listing of the USB dongles that fails says why, in the radio and receivers views and once in
 the log, instead of passing for "no receiver is plugged in"; and how many dongles macOS itself
 sees, from the reading of the USB registry those views already make. rtl_test is the stand-in
-(tests/fake_rtl_test.py) on a PATH of its own; ioreg and ps are answered by a function, never
-run."""
+(tests/support/fakes/rtl_test.py) on a PATH of its own; ioreg and ps are answered by a function,
+never run."""
 
 import logging
 import os
@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
+from tests.support.fakes import FAKES_DIR
 from tests.test_radio_holders import IOREG, OWN_PID, fake_run
 from wavescribe.radio import holders, service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.holders import held_elsewhere as read_registry  # before any stand-in
 from wavescribe.sources import sdr
 
-TESTS = Path(__file__).parent
 DYLD = "dyld[4242]: Library not loaded: @rpath/librtlsdr.0.dylib"
 LIBUSB = (
     "libusb: error [darwin_init] could not create the USB notification port: LIBUSB_ERROR_ACCESS"
@@ -34,7 +34,7 @@ def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     exe = bin_dir / "rtl_test"
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{TESTS / "fake_rtl_test.py"}" "$@"\n')
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES_DIR / "rtl_test.py"}" "$@"\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", os.pathsep.join([str(bin_dir), "/usr/bin", "/bin"]))
     monkeypatch.setenv("FAKE_RTL_SERIALS", "")

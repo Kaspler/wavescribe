@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import wait_for
+from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_pipeline import ListSource
 from tests.test_radio_keeper import A, radio_app, sky, stations  # noqa: F401
 from tests.test_segmenter import silence, tone

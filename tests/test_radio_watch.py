@@ -234,7 +234,7 @@ def test_a_region_the_page_chooses_checks_a_file_watch_on_its_strictest_channel(
 def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
     tmp_path: Path,
 ) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.radio import service
     from wavescribe.radio.catalog import Catalog
 

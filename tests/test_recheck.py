@@ -377,7 +377,7 @@ def test_the_feed_streams_a_line_that_finished_after_a_later_one(tmp_path: Path)
     import http.client
     import json
 
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     r = Running(make_app(tmp_path))
     try:

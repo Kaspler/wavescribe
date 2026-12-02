@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.catalog import models as cat
 from wavescribe.registry import ModelEntry, ModelRegistry
 

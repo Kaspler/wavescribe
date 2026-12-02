@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 
 from tests.helpers import free_port, requires_ffmpeg
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_stream_source import DEAD_HOST
 from wavescribe import trials
 from wavescribe.audio import SAMPLE_RATE

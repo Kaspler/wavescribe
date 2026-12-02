@@ -21,7 +21,8 @@ from typing import Any, ClassVar
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe import guide_videos as gv
 from wavescribe import partfiles, terms
 from wavescribe.registry import ModelError, _OnlySchemes, fetch_pinned

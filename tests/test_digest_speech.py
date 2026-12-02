@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 
-import tests.test_app
+import tests.support.app
+from tests.support.app import make_app
+from tests.support.wait import wait_for
 from tests.test_agent import url_of
 from tests.test_alerts import FakeActions
-from tests.test_app import make_app, wait_for
 from tests.test_digest import MIN, NOW, FakeLlm, digester, kept, stocked
 from tests.test_digest_web import FROM_LAN, Serving, call, post
 from wavescribe.alerts import Alert, Voice
@@ -509,8 +510,8 @@ def test_the_command_reads_aloud_or_says_why_not(tmp_path: Path, capsys) -> None
 
 
 def test_the_app_schedules_digests_from_alerts_toml(tmp_path: Path, monkeypatch) -> None:
-    alerts = tests.test_app.ALERTS + '\n[digest]\nevery_minutes = 30\nstations = ["a"]\n'
-    monkeypatch.setattr(tests.test_app, "ALERTS", alerts)
+    alerts = tests.support.app.ALERTS + '\n[digest]\nevery_minutes = 30\nstations = ["a"]\n'
+    monkeypatch.setattr(tests.support.app, "ALERTS", alerts)
     app = make_app(tmp_path)
     try:
         assert app.digests is not None

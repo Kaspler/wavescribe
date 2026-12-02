@@ -2,7 +2,7 @@
 """The commands that drive the serve running in this home from the Terminal: ``pause``,
 ``resume``, ``stations list``, ``stations add``, ``alerts rules``, ``alerts mute`` and
 ``unmute``, and ``models recheck``. Each runs with ``main`` in this process;
-the serve it talks to is a real one in a process of its own, or the app of tests/test_app.py
+the serve it talks to is a real one in a process of its own, or the app of tests/support/app.py
 whose home's lock names its page."""
 
 from __future__ import annotations
@@ -20,8 +20,9 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_agent import PAUSE_KEYS, TOOL_STATION_KEYS, Lines, wavescribe
-from tests.test_app import Running, make_app, wait_for
 from tests.test_pause import STATIONS, EndlessSource
 from tests.test_ready import start_serve
 from tests.test_ready import wait_for as ready_file

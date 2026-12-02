@@ -13,13 +13,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.v1 import audited, call, token
+from tests.support.wait import wait_for
 from wavescribe.app import UNCONFIRMED
 from wavescribe.web.v1 import ROUTES, parity
 from wavescribe.web.v1.schema import validate, walk
 from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter
 
-ELSEWHERE = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
+PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
 
 
 @pytest.fixture
@@ -37,31 +39,6 @@ def heard(tmp_path: Path):
     wait_for(lambda: len(r.app.store.alerts()) >= 1)
     yield r
     r.close()
-
-
-def call(
-    node: Running,
-    method: str,
-    path: str,
-    token: str | None = None,
-    body=None,
-    headers: dict[str, str] | None = None,
-    raw: bytes | None = None,
-):
-    """A request to /api/v1 without the page's header: (status, JSON, headers)."""
-    conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    h = dict(headers or {})
-    if token:
-        h["Authorization"] = f"Bearer {token}"
-    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    conn.request(method, f"/api/v1{path}", data, h)
-    resp = conn.getresponse()
-    out = resp.read()
-    return resp.status, json.loads(out) if out else None, dict(resp.getheaders())
-
-
-def token(node: Running, *scopes: str, **flags: bool) -> str:
-    return node.app.create_token("test", list(scopes), **flags)["token"]
 
 
 # -- tokens -----------------------------------------------------------------------------------
@@ -91,11 +68,11 @@ def test_a_control_token_works_on_this_machine_only_unless_made_for_elsewhere(
 ) -> None:
     kept, remote, read = token(node, "control"), token(node, "control", remote=True), token(node)
     assert call(node, "GET", "/stations", kept)[0] == 200
-    status, data, _ = call(node, "GET", "/stations", kept, headers=ELSEWHERE)
+    status, data, _ = call(node, "GET", "/stations", kept, headers=PROXIED)
     assert status == 403 and data["code"] == "remote_off"
     assert "token make --scope control --remote`" in data["error"]  # what to do instead
-    assert call(node, "GET", "/stations", remote, headers=ELSEWHERE)[0] == 200
-    assert call(node, "GET", "/stations", read, headers=ELSEWHERE)[0] == 200
+    assert call(node, "GET", "/stations", remote, headers=PROXIED)[0] == 200
+    assert call(node, "GET", "/stations", read, headers=PROXIED)[0] == 200
     # Nor does the feed take it from elsewhere, and making it doesn't close the feed to the LAN.
     assert node.app.token_id(kept, "read", here=False) is None
     assert node.app.token_id(remote, "read", here=False) is not None
@@ -146,7 +123,7 @@ def test_a_route_needing_more_than_the_token_has_says_which_scope(node: Running)
     status, data, _ = call(node, "POST", "/stations/a/stop", token(node, "read"))
     assert status == 403 and data == {**data, "code": "scope", "needs": "control"}
     assert "token make --scope control`" in data["error"]  # the one to make instead
-    status, data, _ = call(node, "POST", "/stations/a/stop", token(node), headers=ELSEWHERE)
+    status, data, _ = call(node, "POST", "/stations/a/stop", token(node), headers=PROXIED)
     assert "token make --scope control --remote`" in data["error"]  # from elsewhere, one for it
     assert call(node, "GET", "/health", token(node, "read"))[0] == 403
 
@@ -186,14 +163,6 @@ def test_the_limiter_refills_at_its_rate() -> None:
     assert lim.take("t", burst=3, rate=1.0, now=1.0) == 0
 
 
-def audited(caplog: pytest.LogCaptureFixture, *needles: str) -> list[str]:
-    """The API's audit lines caught so far that hold every one of ``needles``. A line is
-    written once its answer is on its way (web/v1/table.py), so a test waits for the lines it
-    expects while they are still caught, never for any line."""
-    lines = (r.getMessage() for r in caplog.records if r.name == "wavescribe.api.audit")
-    return [m for m in lines if all(n in m for n in needles)]
-
-
 def test_the_audit_line_names_the_route_and_token_never_what_was_sent(
     node: Running, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -202,7 +171,7 @@ def test_the_audit_line_names_the_route_and_token_never_what_was_sent(
     started, listed = "POST /api/v1/stations/{id}/start ", "GET /api/v1/stations "
     with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
         call(node, "POST", "/stations/a/start", control, body={"listen_only": "secret words"})
-        call(node, "GET", "/stations?colour=hidden", control, headers=ELSEWHERE)
+        call(node, "GET", "/stations?colour=hidden", control, headers=PROXIED)
         wait_for(lambda: audited(caplog, started) and audited(caplog, listed))
     [start], [read] = audited(caplog, started), audited(caplog, listed)
     assert "400" in start and tid in start and "control" in start and "loopback" in start
@@ -385,7 +354,7 @@ def test_a_token_reads_what_may_leave_unless_it_reads_all_kept_here(
     assert stations_heard(token(heard, "admin")) == {"b"}  # a scope reads no more
     everything = token(heard, all_kept=True)
     assert stations_heard(everything) == {"a", "b"}
-    assert stations_heard(everything, ELSEWHERE) == {"b"}  # never from elsewhere
+    assert stations_heard(everything, PROXIED) == {"b"}  # never from elsewhere
     assert {s["id"] for s in call(heard, "GET", "/stations", token(heard))[1]["stations"]} == {"b"}
     assert call(heard, "GET", "/status", token(heard))[1]["stations"] == 1
     found = call(heard, "GET", "/search?q=%C3%A1gua", token(heard))[1]["results"]
@@ -426,7 +395,7 @@ def test_asking_answers_whole_with_its_sources_and_a_limit(
     status, data, headers = call(node, "POST", "/ask", read, body={"question": "c"})
     assert status == 429 and data["code"] == "slow_down" and "Retry-After" in headers
     status, data, _ = call(
-        node, "POST", "/ask", token(node), body={"question": "c"}, headers=ELSEWHERE
+        node, "POST", "/ask", token(node), body={"question": "c"}, headers=PROXIED
     )
     assert status == 403 and data["code"] == "remote_ask_off"
 
@@ -493,7 +462,7 @@ def test_a_licence_is_accepted_only_by_its_own_call_and_named_in_the_audit_line(
 ) -> None:
     import dataclasses
 
-    from tests.test_app import registry
+    from tests.support.app import registry
     from tests.test_pipeline import ENTRY
     from wavescribe.registry import Licenses, ModelRegistry
 
@@ -582,10 +551,10 @@ def test_digests_pass_the_questions_gate_and_reading_aloud_is_a_control_from_her
     assert call(node, "POST", "/digest/abcdefgh/cancel", read)[1]["code"] == "not_found"
     status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60, "speak": True})
     assert (status, data["needs"]) == (403, "control")
-    status, data, _ = call(node, "POST", "/digest/speech/stop", control, headers=ELSEWHERE)
+    status, data, _ = call(node, "POST", "/digest/speech/stop", control, headers=PROXIED)
     assert (status, data["code"]) == (403, "here_only")
     assert call(node, "POST", "/digest/speech/stop", control)[1] == {"stopped": False}
-    status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60}, headers=ELSEWHERE)
+    status, data, _ = call(node, "POST", "/digest", read, {"minutes": 60}, headers=PROXIED)
     assert (status, data["code"]) == (403, "remote_ask_off")
 
 

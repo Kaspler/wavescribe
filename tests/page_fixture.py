@@ -29,7 +29,7 @@ directory, and an empty file to plug it back (``--plug c=missing`` does it from 
 Alerts are off unless ``--alerts`` is given: then serve runs with the example alert rules
 (``alerts.toml`` in the fixture's directory, kept when the directory is), so Settings → Alerts
 has something to show. The stations are listen only, so only a test alert sends one. Stand-ins
-for osascript, say and afplay are first on the PATH either way (tests/fake_mac.py): what an
+for osascript, say and afplay are first on the PATH either way (tests/support/fakes/mac.py): what an
 alert would show, say or play goes into ``actions.log``, never to the screen or the speakers.
 So is one for ioreg: the USB registry lists the made-up dongles as they are plugged in now.
 """
@@ -53,6 +53,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
+FAKES = TESTS / "support" / "fakes"  # a script: tests.support.fakes is not importable here
 SERIALS = ("SIM00001", "SIM00002", "SIM00003")
 STARTED = ("valley", "harbour")
 # What librtlsdr says of each dongle's tuner as it opens it ("Found <words> tuner").
@@ -222,20 +223,18 @@ def prepare(
     bin_dir = directory / "bin"
     bin_dir.mkdir(exist_ok=True)
     for tool, script in (
-        ("rtl_sdr", "fake_rtl_sdr.py"),
-        ("rtl_test", "fake_rtl_test.py"),
-        ("rtl_power", "fake_rtl_power.py"),
+        ("rtl_sdr", TESTS / "fake_rtl_sdr.py"),
+        ("rtl_test", FAKES / "rtl_test.py"),
+        ("rtl_power", TESTS / "fake_rtl_power.py"),
     ):
         exe = bin_dir / tool
-        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{TESTS / script}" "$@"\n')
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     # Nothing on the screen or the speakers, and the made-up dongles in the USB registry, never
     # this Mac's (system._which looks in /usr/sbin too: these come first on the PATH).
     for tool in ("osascript", "say", "afplay", "ioreg"):
         exe = bin_dir / tool
-        exe.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{TESTS / "fake_mac.py"}" {tool} "$@"\n'
-        )
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES / "mac.py"}" {tool} "$@"\n')
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     # The directory is serve's home: a WAVESCRIBE_HOME in the shell would take it elsewhere.
     env = {

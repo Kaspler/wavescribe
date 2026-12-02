@@ -14,155 +14,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.support.app import BASE, Running, make_app, registry
+from tests.support.wait import wait_for
 from tests.test_outputs import Recorder
-from tests.test_pipeline import ENTRY, FakeTranscriber, FakeTranslator, ListSource
-from tests.test_rules import pack
-from tests.test_segmenter import EnergyVad, silence, tone
+from tests.test_pipeline import FakeTranscriber
+from tests.test_segmenter import tone
 from wavescribe.app import App, ChangeError
 from wavescribe.config import parse_stations
-from wavescribe.radio.catalog import Catalog
-from wavescribe.radio.service import RadioService
-from wavescribe.registry import ModelRegistry
 from wavescribe.settings import Settings, effective_config
 from wavescribe.store import Store
-from wavescribe.web.server import WebServer
-
-BASE = {
-    "defaults": {"language": "pt-PT", "translate_to": ["en"]},
-    "station": [
-        {"id": "a", "name": "Rádio A", "stream": "http://example.test/a"},
-        {"id": "b", "name": "Rádio B", "stream": "http://example.test/b"},
-    ],
-}
-ALERTS = """
-[delivery]
-notify_language = "en"
-translation_wait_s = 1
-[actions]
-high = ["log"]
-medium = ["log"]
-low = ["log"]
-[[rule]]
-id = "water"
-topics = ["water"]
-severity = "high"
-"""
-
-
-class NowSource(ListSource):
-    """Like ListSource, with real timestamps (feeds catch up on the last hour)."""
-
-    def __iter__(self):
-        from wavescribe.audio import SAMPLE_RATE, AudioChunk
-
-        t0, step = time.time(), SAMPLE_RATE // 2
-        for i in range(0, len(self._audio), step):
-            yield AudioChunk(
-                self._audio[i : i + step], t_end=t0 + i / SAMPLE_RATE, discontinuity=i == 0
-            )
-
-
-class SpeakingTranscriber(FakeTranscriber):
-    def transcribe(self, samples, language):
-        from wavescribe.asr import Transcript
-
-        return Transcript("Corte de água amanhã", language, self.model_id)
-
-
-def registry(tmp_path: Path) -> ModelRegistry:
-    reg = ModelRegistry(
-        [ENTRY], {"vad": ["m"], "asr": ["m"], "translate": ["m"]}, models_dir=tmp_path / "models"
-    )
-    (tmp_path / "models" / "m").mkdir(parents=True)
-    (tmp_path / "models" / "m" / "x").write_bytes(b"")
-    return reg
-
-
-def make_app(
-    tmp_path: Path,
-    name: str = "node",
-    *,
-    transcriber=SpeakingTranscriber,
-    audio=None,
-    transport=None,
-    start=None,
-    stations=None,
-    page=None,
-    models=None,
-) -> App:
-    """``page``: what config/ui.toml holds before the app starts. ``models``: the registry,
-    made from the app's folder (by default one model, "m", for every job). ``stations``: the
-    stations file's tables, {} for a home with none (by default BASE)."""
-    root = tmp_path / name
-    root.mkdir()
-    (root / "alerts.toml").write_text(ALERTS)
-    audio = audio if audio is not None else np.concatenate([silence(0.5), tone(2), silence(1)])
-    settings = Settings(root / "ui.toml")
-    settings.update(lambda d: d.update(page or {}))
-    settings.update(lambda d: d.setdefault("node", {}).update(name=name))
-    app = App(
-        parse_stations(BASE if stations is None else stations, root / "stations.toml"),
-        settings,
-        (models or registry)(root),
-        store=Store(root / "w.db"),
-        alerts_path=root / "alerts.toml",
-        keywords_dir=pack(root),
-        start=start if start is not None else [],
-        pipeline_kwargs={
-            "source_factory": lambda st: NowSource(st.id, audio),
-            "vad_factory": lambda _p: EnergyVad(),
-            "transcriber_factory": lambda _e, _p: transcriber(),
-            "translator_factory": lambda _e, _p: FakeTranslator(),
-        },
-        outputs_transport=transport,
-    )
-    # Its radio's heard catalogue in the test's folder, never the checkout's data/radio.
-    app._radio = RadioService(app, Catalog(root / "radio"))
-    return app
-
-
-class Running:
-    def __init__(self, app: App) -> None:
-        self.app = app
-        self.server = WebServer(("127.0.0.1", 0), app.hub)
-        app.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.runner = threading.Thread(target=app.run, daemon=True)
-        self.runner.start()
-        wait_for(lambda: app.pipeline.ready)
-
-    @property
-    def url(self) -> str:
-        host, port = self.server.server_address
-        return f"http://{host}:{port}"
-
-    def call(self, method: str, path: str, body=None, headers=None):
-        conn = http.client.HTTPConnection(*self.server.server_address, timeout=15)
-        h = {"X-Wavescribe": "1", **(headers or {})}
-        data = json.dumps(body) if body is not None else None
-        if data:
-            h["Content-Type"] = "application/json"
-        conn.request(method, path, data, h)
-        resp = conn.getresponse()
-        raw = resp.read()
-        try:
-            return resp.status, json.loads(raw)
-        except json.JSONDecodeError:
-            return resp.status, raw
-
-    def close(self) -> None:
-        self.app.pipeline.stop()
-        self.server.shutdown()
-        self.app.store.close()
-
-
-def wait_for(cond, timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if cond():
-            return
-        time.sleep(0.05)
-    raise AssertionError("timed out")
 
 
 @pytest.fixture
@@ -724,21 +584,20 @@ def test_csv_cells_cant_be_formulas(node: Running) -> None:
     assert rows[0]["duration"] == "1.0" and rows[0]["station"] == "a"  # numbers stay numbers
 
 
-def test_feed_tokens_guard_other_machines(node: Running, monkeypatch) -> None:
-    from wavescribe.web.server import Handler
-
+def test_feed_tokens_guard_other_machines(node: Running) -> None:
     status, tok = node.call("POST", "/api/manage/tokens", {"label": "central", "scopes": ["read"]})
     assert status == 200 and tok["token"].startswith("wst_")
     assert "hash" not in json.dumps(node.call("GET", "/api/manage/outputs")[1])
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-    assert node.call("GET", "/feed/v1/node")[0] == 401
-    assert node.call("GET", "/feed/v1/node", headers={"Authorization": "Bearer nope"})[0] == 401
-    status, n = node.call("GET", f"/feed/v1/node?token={tok['token']}")
+    assert node.call("GET", "/feed/v1/node", elsewhere=True)[0] == 401
+    nope = {"Authorization": "Bearer nope"}
+    assert node.call("GET", "/feed/v1/node", headers=nope, elsewhere=True)[0] == 401
+    status, n = node.call("GET", f"/feed/v1/node?token={tok['token']}", elsewhere=True)
     assert status == 200 and n["name"] == "node"
     push = {"type": "utterance", "station": {"id": "x"}, "text": "hi"}
-    assert node.call("POST", f"/feed/v1/ingest?token={tok['token']}", push)[0] == 401  # read only
-    assert node.call("GET", "/healthz")[0] == 200
-    assert node.call("GET", "/api/manage/stations")[0] == 403
+    ingest = f"/feed/v1/ingest?token={tok['token']}"
+    assert node.call("POST", ingest, push, elsewhere=True)[0] == 401  # read only
+    assert node.call("GET", "/healthz", elsewhere=True)[0] == 200
+    assert node.call("GET", "/api/manage/stations", elsewhere=True)[0] == 403
 
 
 def test_a_stream_ticket_stands_in_for_a_token_once(node: Running, monkeypatch, caplog) -> None:
@@ -795,24 +654,26 @@ def test_web_pages_on_this_machine_cant_push_or_rebind(node: Running) -> None:
         assert node.call("GET", "/api/manage/stations", headers={"Host": host})[0] == 200
 
 
-def test_web_pages_on_a_viewers_machine_cant_rebind_either(node: Running, monkeypatch) -> None:
+def test_web_pages_on_a_viewers_machine_cant_rebind_either(node: Running) -> None:
     import socket
 
-    from wavescribe.web.server import Handler
+    def state(host: str):
+        return node.call("GET", "/api/state", headers={"Host": host}, elsewhere=True)
 
-    monkeypatch.setattr(Handler, "_is_local", lambda self: False)  # as if from the LAN
-    status, why = node.call("GET", "/api/state", headers={"Host": "evil.example:8765"})
+    status, why = state("evil.example:8765")
     assert status == 421 and b"public URL" in why
-    assert node.call("POST", "/api/ask", {"question": "?"}, {"Host": "evil.example"})[0] == 421
-    assert node.call("GET", "/feed/v1/utterances", headers={"Host": "evil.example"})[0] == 421
+    ask = node.call("POST", "/api/ask", {"question": "?"}, {"Host": "evil.example"}, elsewhere=True)
+    assert ask[0] == 421
+    evil = {"Host": "evil.example"}
+    assert node.call("GET", "/feed/v1/utterances", headers=evil, elsewhere=True)[0] == 421
     typed = ("192.168.1.20:8765", "[fd00::20]:8765", "kitchen-mac.local:8765", "localhost:8765")
     for host in (*typed, socket.gethostname()):
-        assert node.call("GET", "/api/state", headers={"Host": host})[0] == 200
+        assert state(host)[0] == 200
     # A name of its own (a proxy, a VPN) is the public URL the owner sets.
-    assert node.call("GET", "/api/state", headers={"Host": "radio.example.org"})[0] == 421
+    assert state("radio.example.org")[0] == 421
     node.app.set_node(None, "https://Radio.example.org/")
-    assert node.call("GET", "/api/state", headers={"Host": "radio.example.org"})[0] == 200
-    assert node.call("GET", "/api/state", headers={"Host": "evil.example"})[0] == 421
+    assert state("radio.example.org")[0] == 200
+    assert state("evil.example")[0] == 421
 
 
 def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch) -> None:

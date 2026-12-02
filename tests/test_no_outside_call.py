@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.test_app import Running, make_app
+from tests.support.app import Running, make_app
 from wavescribe.outside.client import Client, Unreachable
 
 # What the page and the first start read before anything is chosen (GET, no query). Not the

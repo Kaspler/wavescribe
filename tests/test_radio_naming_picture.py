@@ -20,7 +20,8 @@ import numpy as np
 import pytest
 
 from tests.fake_world import World
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe.dsp.activity import ActivityDetector
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import receiver, service

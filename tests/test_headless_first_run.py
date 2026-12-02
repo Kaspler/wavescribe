@@ -27,8 +27,9 @@ from typing import Any
 
 import pytest
 
+from tests.support.app import Running, make_app
+from tests.support.fakes import FAKES_DIR
 from tests.test_agent import Mcp
-from tests.test_app import Running, make_app
 from tests.test_radio_look import power_on_path
 from tests.test_ready import start_serve
 from tests.test_ready import wait_for as ready_file
@@ -113,9 +114,9 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Home]:
 
 
 FAKES = {
-    "rtl_test": "fake_rtl_test.py",
-    "rtl_sdr": "fake_rtl_sdr.py",
-    "rtl_power": "fake_rtl_power.py",
+    "rtl_test": FAKES_DIR / "rtl_test.py",
+    "rtl_sdr": Path(__file__).with_name("fake_rtl_sdr.py"),
+    "rtl_power": Path(__file__).with_name("fake_rtl_power.py"),
 }
 
 
@@ -128,9 +129,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Home]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool, fake in FAKES.items():
-        (bin_dir / tool).write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).with_name(fake)}" "$@"\n'
-        )
+        (bin_dir / tool).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
     (bin_dir / "ioreg").write_text("#!/bin/sh\nexit 1\n")
     for exe in bin_dir.iterdir():
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)

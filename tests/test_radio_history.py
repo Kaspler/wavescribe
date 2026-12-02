@@ -14,7 +14,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.test_app import Running, wait_for
+from tests.support.app import Running
+from tests.support.wait import wait_for
 from tests.test_radio_keeper import SKY, A, radio_app, sky, stations  # noqa: F401
 from wavescribe.radio import bandplan
 from wavescribe.radio.history import EVENTS_MAX, KEPT_DAYS, History, OnAir, on_air

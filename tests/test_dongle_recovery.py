@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_app import wait_for
+from tests.support.wait import wait_for
 from tests.test_live import Heard
 from tests.test_retune import running, stations
 from tests.test_sdr_source import FAKE, dominant_hz

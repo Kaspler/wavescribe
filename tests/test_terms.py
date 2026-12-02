@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_pause import EndlessSource
 from wavescribe import cli, guides, outputs, terms
 from wavescribe.agent import terms_cli
@@ -395,7 +396,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
     the settings stay open. What an older acceptance covers carries on, as before."""
     from types import SimpleNamespace
 
-    from tests.test_api_v1 import call, token
+    from tests.support.v1 import call, token
     from wavescribe.catalog import models as model_hub
     from wavescribe.catalog import stations as directory
     from wavescribe.radio import views

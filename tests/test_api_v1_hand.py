@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_api_v1 import call, token
-from tests.test_app import Running
+from tests.support.app import Running
+from tests.support.v1 import call, token
 from tests.test_live import fake_rtl, node  # noqa: F401 (fixtures)
 from wavescribe.radio import confirmations
 from wavescribe.web.v1 import ROUTES

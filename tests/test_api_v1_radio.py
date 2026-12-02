@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_api_v1 import audited, call, token
-from tests.test_app import Running, make_app, wait_for
+from tests.support.app import Running, make_app
+from tests.support.v1 import audited, call, token
+from tests.support.wait import wait_for
 from tests.test_radio_antennas import file_with
 from tests.test_radio_keeper import sky  # noqa: F401 (a fixture)
 from wavescribe.radio import service

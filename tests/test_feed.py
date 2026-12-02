@@ -218,7 +218,7 @@ PAGE_READS = [
 
 
 def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatch) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.web.server import Handler
 
     node = Running(make_app(tmp_path))
@@ -265,7 +265,7 @@ def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatc
 
 
 def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, monkeypatch) -> None:
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
     from wavescribe.web.server import REMOTE_ASK_OFF, Handler
 
     node = Running(make_app(tmp_path))
@@ -299,7 +299,7 @@ def test_revoking_a_token_ends_its_streams_and_voids_its_tickets(
 ) -> None:
     import numpy as np
 
-    from tests.test_app import Running, make_app
+    from tests.support.app import Running, make_app
 
     node = Running(make_app(tmp_path))
     app, hub = node.app, node.app.hub
