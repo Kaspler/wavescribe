@@ -223,8 +223,9 @@ def _regexes(value: Any, rid: str) -> tuple[re.Pattern[str], ...]:
     return tuple(compiled)
 
 
-def _number(raw: Mapping[str, Any], key: str, default: float, rid: str, low: float,
-            high: float) -> float:  # fmt: skip
+def _number(
+    raw: Mapping[str, Any], key: str, default: float, rid: str, low: float, high: float
+) -> float:
     value = raw.get(key, default)
     if not isinstance(value, int | float) or isinstance(value, bool):
         raise ValueError(f"rule {rid}: {key} must be a number, e.g. {default:g}")
@@ -295,9 +296,18 @@ def parse_rule(
         )
     near = _strings(raw.get("near"), f"rule {rid}: near")
     return KeywordRule(
-        rid, topics, severity, near, min_mentions, terms, stations, verify, origin, regex,
+        rid,
+        topics,
+        severity,
+        near,
+        min_mentions,
+        terms,
+        stations,
+        verify,
+        origin,
+        regex,
         unverified,
-    )  # fmt: skip
+    )
 
 
 @dataclass
@@ -436,6 +446,11 @@ class RuleSet:
         ms = (time.thread_time() - t0) * 1000
         if ms > SLOW_REGEX_MS and (rule_id, pattern.pattern) not in self._slow:
             self._slow.add((rule_id, pattern.pattern))
-            log.warning("rule %s: regex %r took %.0f ms on one utterance; it runs on every "
-                        "utterance, so make it simpler", rule_id, pattern.pattern, ms)  # fmt: skip
+            log.warning(
+                "rule %s: regex %r took %.0f ms on one utterance; it runs on every "
+                "utterance, so make it simpler",
+                rule_id,
+                pattern.pattern,
+                ms,
+            )
         return found

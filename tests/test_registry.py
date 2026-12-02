@@ -68,9 +68,18 @@ def test_a_model_without_a_name_or_summary_still_loads(tmp_path: Path) -> None:
     reg = ModelRegistry.load(tmp_path / "models", local=local, ledger=tmp_path / "a.json")
     assert (reg.get("mine").name, reg.get("mine").summary) == ("", "")  # the page shows its id
     assert (reg.get("named").name, reg.get("named").summary) == ("My model", "Writes down French")
-    raw = {"id": "x", "capability": "asr", "backend": "b", "source": "hf:org/x", "revision": "abc",
-           "upstream": "u", "license": "MIT", "license_url": "u", "tier": "default",
-           "languages": ["*"]}  # fmt: skip
+    raw = {
+        "id": "x",
+        "capability": "asr",
+        "backend": "b",
+        "source": "hf:org/x",
+        "revision": "abc",
+        "upstream": "u",
+        "license": "MIT",
+        "license_url": "u",
+        "tier": "default",
+        "languages": ["*"],
+    }
     assert (_parse_entry(raw).name, _parse_entry(raw).summary) == ("", "")
 
 
@@ -92,10 +101,17 @@ def test_packaged_asr_chain_falls_back_to_whisper_for_languages_parakeet_lacks()
 )
 def test_registry_rules_are_enforced(override: dict, message: str) -> None:
     raw = {
-        "id": "x", "capability": "asr", "backend": "b", "source": "hf:org/x", "revision": "abc",
-        "upstream": "u", "license": "MIT", "license_url": "u", "tier": "default",
+        "id": "x",
+        "capability": "asr",
+        "backend": "b",
+        "source": "hf:org/x",
+        "revision": "abc",
+        "upstream": "u",
+        "license": "MIT",
+        "license_url": "u",
+        "tier": "default",
         "languages": ["*"],
-    }  # fmt: skip
+    }
     raw.update(override)
     raw = {k: v for k, v in raw.items() if v is not None}
     with pytest.raises(ModelError, match=message):
@@ -103,8 +119,19 @@ def test_registry_rules_are_enforced(override: dict, message: str) -> None:
 
 
 def gated(mid: str, tier: str, license: str = "Gemma") -> ModelEntry:
-    return ModelEntry(mid, "asr", "fake", "url:https://x/m.bin", "u", license, "https://lic",
-                      tier, False, ("*",), "")  # fmt: skip
+    return ModelEntry(
+        mid,
+        "asr",
+        "fake",
+        "url:https://x/m.bin",
+        "u",
+        license,
+        "https://lic",
+        tier,
+        False,
+        ("*",),
+        "",
+    )
 
 
 def installed(tmp_path: Path, *ids: str) -> None:
@@ -267,8 +294,15 @@ def test_a_model_from_the_catalogue_downloads_no_code_files(tmp_path: Path, monk
     reg.fetch(ours)
     patterns, everything = asked
     assert everything is None  # a pinned model of the registry's own takes its whole revision
-    taken = ["config.json", "tokenizer_config.json", "model-00001-of-00002.safetensors",
-             "weights.npz", "merges.txt", "tokenizer.model", "chat_template.jinja"]  # fmt: skip
+    taken = [
+        "config.json",
+        "tokenizer_config.json",
+        "model-00001-of-00002.safetensors",
+        "weights.npz",
+        "merges.txt",
+        "tokenizer.model",
+        "chat_template.jinja",
+    ]
     left = ["tokenization_x.py", "modeling.py", "pytorch_model.bin", "model.pt", "x.pkl"]
     assert all(any(fnmatch(n, p) for p in patterns) for n in taken)
     assert not any(fnmatch(n, p) for n in left for p in patterns)

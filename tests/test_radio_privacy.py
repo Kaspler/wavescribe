@@ -27,8 +27,12 @@ DEVICE = {"id": "a", "serial": "WS000001", "center_mhz": 445.9, "gain_db": 30}
 
 
 def stations(*extra: dict, region: str = "cept") -> dict:
-    return {"defaults": {"language": "es-ES"}, "radio": {"region": region}, "device": [DEVICE],
-            "station": list(extra)}  # fmt: skip
+    return {
+        "defaults": {"language": "es-ES"},
+        "radio": {"region": region},
+        "device": [DEVICE],
+        "station": list(extra),
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -58,14 +62,17 @@ def test_the_user_decides_what_is_kept() -> None:
     assert POLICIES == DEFAULT_POLICIES
 
 
-@pytest.mark.parametrize("bad", [
-    {"broadcast": {"text_days": 1}},  # broadcast is kept like any station
-    {"private": {"needs_ack": False}},  # the confirmation can't be switched off
-    {"private": {"text_days": -1}},
-    {"private": {"text_days": "forever"}},
-    {"utility": {"audio": "yes"}},
-    {"pager": {"audio": True}},
-])  # fmt: skip
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"broadcast": {"text_days": 1}},  # broadcast is kept like any station
+        {"private": {"needs_ack": False}},  # the confirmation can't be switched off
+        {"private": {"text_days": -1}},
+        {"private": {"text_days": "forever"}},
+        {"utility": {"audio": "yes"}},
+        {"pager": {"audio": True}},
+    ],
+)
 def test_policy_changes_are_checked(bad: dict) -> None:
     with pytest.raises(ValueError):
         check_policies(bad, "test")
@@ -100,8 +107,9 @@ def test_a_shorter_retention_removes_what_is_older(tmp_path: Path) -> None:
 def test_private_and_utility_radio_need_an_acknowledgement() -> None:
     with pytest.raises(ConfigError, match="acknowledge = true"):
         parse_stations(stations({"id": "p", "mhz": 446.00625, "device": "a"}), P)
-    cfg = parse_stations(stations({"id": "p", "mhz": 446.00625, "device": "a",
-                                   "acknowledge": True}), P)  # fmt: skip
+    cfg = parse_stations(
+        stations({"id": "p", "mhz": 446.00625, "device": "a", "acknowledge": True}), P
+    )
     p = cfg.get("p")
     assert (p.privacy, p.band, p.sdr.mode) == ("private", "pmr446", "nfm")
     assert cfg.radio_region == "cept"
@@ -209,11 +217,20 @@ def test_short_retention_outlives_the_run_and_the_station(tmp_path: Path) -> Non
 def test_outputs_send_nothing_from_radio_that_stays_here() -> None:
     rec = Recorder()
     st = {"a": station("a"), "p": replace(station("p"), privacy="utility")}
-    cfg = {"id": "x", "url": "http://h/in", "batch_s": 0.05, "events": ["utterance", "alert"],
-           "min_severity": "low"}  # fmt: skip
-    outs = Outputs([OutputConfig.from_dict(cfg)],
-                   stations=lambda: st, node=lambda: {"name": "n", "url": "u"}, transport=rec,
-                   sleep=lambda s: None)  # fmt: skip
+    cfg = {
+        "id": "x",
+        "url": "http://h/in",
+        "batch_s": 0.05,
+        "events": ["utterance", "alert"],
+        "min_severity": "low",
+    }
+    outs = Outputs(
+        [OutputConfig.from_dict(cfg)],
+        stations=lambda: st,
+        node=lambda: {"name": "n", "url": "u"},
+        transport=rec,
+        sleep=lambda s: None,
+    )
     outs.on_utterance({**UTTERANCE, "station": "p"})
     outs.on_alert({**ALERT, "stations": ["p"]}, "high", "Corte de água", {"en": "Water cut"})
     wait_for(lambda: len(rec.requests) == 1)

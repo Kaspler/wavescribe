@@ -34,8 +34,11 @@ class RoleError(Refusal):
 
 def _stored(app: App) -> dict[str, str]:
     receivers = (app.settings.get("radio") or {}).get("receiver") or {}
-    return {rid: t["role"] for rid, t in receivers.items()
-            if isinstance(t, dict) and t.get("role") in ROLES}  # fmt: skip
+    return {
+        rid: t["role"]
+        for rid, t in receivers.items()
+        if isinstance(t, dict) and t.get("role") in ROLES
+    }
 
 
 def colour_order(app: App) -> list[str]:
@@ -64,8 +67,9 @@ def set_role(app: App, device_id: str, role: object) -> dict[str, Any]:
     if all(d.id != device_id for d in app.config.devices):
         raise RoleError(f"There is no receiver {device_id!r}.", "unknown_receiver")
     if role is not None and role not in ROLES:
-        raise RoleError(f"A receiver's role is one of {', '.join(ROLES)}, or null for the "
-                        "default.", "bad_role")  # fmt: skip
+        raise RoleError(
+            f"A receiver's role is one of {', '.join(ROLES)}, or null for the default.", "bad_role"
+        )
 
     def mutate(d: dict[str, Any]) -> None:
         receivers = d.setdefault("radio", {}).setdefault("receiver", {})

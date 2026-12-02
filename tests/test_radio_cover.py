@@ -60,8 +60,7 @@ def test_broadcast_sets_get_the_fewest_windows(seed: int) -> None:
         assert c is not None and all(covers(rx("a", c / MHZ), k) for k in g)
 
 
-FM_SET = [fm("a", 95.0), fm("b", 88.1), fm("c", 91.5), fm("d", 88.9), fm("e", 92.0),
-          fm("f", 89.9)]  # fmt: skip
+FM_SET = [fm("a", 95.0), fm("b", 88.1), fm("c", 91.5), fm("d", 88.9), fm("e", 92.0), fm("f", 89.9)]
 FREE = [rx("x", 200.0), rx("y", 300.0), rx("z", 400.0)]
 
 

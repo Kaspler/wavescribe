@@ -75,8 +75,13 @@ class PruneClock:
             due = self._at[0] + (since - self._at[1])
             if wall > due + STEP_S:
                 if self.ahead_s == 0.0:
-                    event(log, "clock_set_forward", level=logging.WARNING,
-                          ahead_s=round(wall - due), said=FORWARD_SAID)  # fmt: skip
+                    event(
+                        log,
+                        "clock_set_forward",
+                        level=logging.WARNING,
+                        ahead_s=round(wall - due),
+                        said=FORWARD_SAID,
+                    )
                 self.ahead_s = wall - due
                 return due
             if self.ahead_s:
@@ -119,8 +124,7 @@ class ZoneFollower:
         after = _zone()
         if after == before:
             return False
-        event(log, "zone_changed", before=before[0], after=after[0],
-              utc_offset_s=-time.timezone)  # fmt: skip
+        event(log, "zone_changed", before=before[0], after=after[0], utc_offset_s=-time.timezone)
         return True
 
 

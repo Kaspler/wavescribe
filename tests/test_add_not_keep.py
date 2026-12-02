@@ -28,23 +28,34 @@ def _said(path: Path) -> list[tuple[int, str]]:
         id(n.body[0].value)
         for n in ast.walk(tree)
         if isinstance(n, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
-        and n.body and isinstance(n.body[0], ast.Expr)
+        and n.body
+        and isinstance(n.body[0], ast.Expr)
         and isinstance(n.body[0].value, ast.Constant)
-    }  # fmt: skip
-    return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant)
-            and isinstance(n.value, str) and id(n) not in docs]  # fmt: skip
+    }
+    return [
+        (n.lineno, n.value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs
+    ]
 
 
 def test_the_server_never_says_keep_for_making_a_station() -> None:
-    found = [f"{p.relative_to(SRC)}:{line}: {s[:80]!r}"
-             for p in sorted(SRC.rglob("*.py")) for line, s in _said(p)
-             if KEEP_AS_STATION.search(s)]  # fmt: skip
+    found = [
+        f"{p.relative_to(SRC)}:{line}: {s[:80]!r}"
+        for p in sorted(SRC.rglob("*.py"))
+        for line, s in _said(p)
+        if KEEP_AS_STATION.search(s)
+    ]
     assert found == []
 
 
 def test_the_plan_adds_finds_and_never_follows_them() -> None:
-    found = [f"{name}:{line}: {s[:80]!r}" for name in PLAN for line, s in _said(SRC / name)
-             if FOLLOW.search(s)]  # fmt: skip
+    found = [
+        f"{name}:{line}: {s[:80]!r}"
+        for name in PLAN
+        for line, s in _said(SRC / name)
+        if FOLLOW.search(s)
+    ]
     assert found == []
 
 
@@ -54,7 +65,8 @@ def test_radio_plan_takes_add_and_still_the_earlier_keep_unlisted() -> None:
     assert parser.parse_args(["radio", "plan", "--keep", "3"]).add == "3"
     sub = next(a for a in parser._actions if a.dest == "command")
     radio = sub.choices["radio"]  # type: ignore[attr-defined]
-    plan = next(a for a in radio._actions if getattr(a, "choices", None)
-                and "plan" in a.choices).choices["plan"]  # fmt: skip
+    plan = next(
+        a for a in radio._actions if getattr(a, "choices", None) and "plan" in a.choices
+    ).choices["plan"]
     usage = plan.format_help()
     assert "--add IDS" in usage and "--keep" not in usage

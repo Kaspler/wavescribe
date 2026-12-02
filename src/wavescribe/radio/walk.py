@@ -73,8 +73,9 @@ def plan(stretches: Sequence[tuple[int, int, int, Sequence[int]]], span: int) ->
     for k, lo, hi, found in stretches:
         cs = windows(lo, hi, span)
         counted = [sum(c - span / 2 <= f <= c + span / 2 for f in found) for c in cs]
-        out += [Window(c, k, n) for c, n in zip(cs, counted, strict=True)
-                if len(cs) <= ALL_UP_TO or n]  # fmt: skip
+        out += [
+            Window(c, k, n) for c, n in zip(cs, counted, strict=True) if len(cs) <= ALL_UP_TO or n
+        ]
     return sorted(out, key=lambda w: w.center_hz)
 
 
@@ -119,9 +120,13 @@ class Walker:
         if self.at is None:
             return None
         span = span_hz(self.dev.config.sample_rate)
-        return {"receiver": self.device.id, "center_mhz": self.at.center_hz / 1e6,
-                "span_mhz": round(span / 1e6, 3), "since": self.since,
-                "finds": list(self.finds)}  # fmt: skip
+        return {
+            "receiver": self.device.id,
+            "center_mhz": self.at.center_hz / 1e6,
+            "span_mhz": round(span / 1e6, 3),
+            "since": self.since,
+            "finds": list(self.finds),
+        }
 
 
 class Walk:
@@ -129,10 +134,14 @@ class Walk:
     free whose tuner reaches it. ``finds(walker)`` reads what is found in a walker's window now,
     each as ``{"mhz", "rung", "waits"}``; ``stop`` ends it between ticks."""
 
-    def __init__(self, ws: Sequence[Window], walkers: Sequence[Walker],
-                 finds: Callable[[Walker], list[dict[str, Any]]],
-                 stop: threading.Event,
-                 places: Sequence[tuple[int, int]] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        ws: Sequence[Window],
+        walkers: Sequence[Walker],
+        finds: Callable[[Walker], list[dict[str, Any]]],
+        stop: threading.Event,
+        places: Sequence[tuple[int, int]] | None = None,
+    ) -> None:
         # Places to check again (``RadioService.check_places``): (frequency, width) -> what the
         # visit of its window answered, None until then.
         self.places: dict[tuple[int, int], dict[str, Any] | None] = dict.fromkeys(places or ())
@@ -147,8 +156,10 @@ class Walk:
         self.skipped = 0  # windows no walker's tuner reaches
 
     def run(self) -> None:
-        threads = [threading.Thread(target=self._walk, args=(w,), daemon=True,
-                                    name=f"walk-{w.device.id}") for w in self.walkers]  # fmt: skip
+        threads = [
+            threading.Thread(target=self._walk, args=(w,), daemon=True, name=f"walk-{w.device.id}")
+            for w in self.walkers
+        ]
         for t in threads:
             t.start()
         for t in threads:
@@ -164,12 +175,19 @@ class Walk:
             left = len(self._todo)
         spent = time.time() - self.started
         left_s = round(max(0.0, self.expected_s - spent), 1) if left or at else 0.0
-        out = {"windows_done": done, "windows_total": self.total, "expected_s": self.expected_s,
-               "left_s": left_s, "at": at}  # fmt: skip
+        out = {
+            "windows_done": done,
+            "windows_total": self.total,
+            "expected_s": self.expected_s,
+            "left_s": left_s,
+            "at": at,
+        }
         if self.places:  # each place: seen there on this visit or not, and how far its ladder is
             with self._lock:
-                out["places"] = [a or {"mhz": f / 1e6, "seen": None, "rung": None, "waits": None}
-                                 for (f, _), a in self.places.items()]  # fmt: skip
+                out["places"] = [
+                    a or {"mhz": f / 1e6, "seen": None, "rung": None, "waits": None}
+                    for (f, _), a in self.places.items()
+                ]
         return out
 
     def _next(self, w: Walker) -> Window | None:
@@ -214,13 +232,20 @@ class Walk:
             with self._lock:
                 w.finds = finds
             if now - looked >= FIRST_LOOK_S + DWELL_S and not any(
-                    f.get("waits") in WAITS_ON_PROBE for f in finds):  # fmt: skip
+                f.get("waits") in WAITS_ON_PROBE for f in finds
+            ):
                 break
         self._answer(w, win, landed_wall)
         with self._lock:
             w.done += 1
-        event(log, "walk_window", receiver=w.device.id, center_mhz=win.center_hz / 1e6,
-              seconds=round(time.monotonic() - landed, 1), finds=len(w.finds))  # fmt: skip
+        event(
+            log,
+            "walk_window",
+            receiver=w.device.id,
+            center_mhz=win.center_hz / 1e6,
+            seconds=round(time.monotonic() - landed, 1),
+            finds=len(w.finds),
+        )
 
     def _answer(self, w: Walker, win: Window, since: float) -> None:
         """Each place in the window: seen there since the walker got there (a find within its
@@ -234,14 +259,18 @@ class Walk:
                 if not win.center_hz - half <= f <= win.center_hz + half:
                     continue
                 near = max(width / 2, NEAR_HZ)
-                there = [x for x in finds if abs(x["mhz"] * 1e6 - f) <= near
-                         and (x.get("last_seen") or 0) >= since]  # fmt: skip
+                there = [
+                    x
+                    for x in finds
+                    if abs(x["mhz"] * 1e6 - f) <= near and (x.get("last_seen") or 0) >= since
+                ]
                 best = max(there, key=lambda x: x.get("rung") or 0, default=None)
                 self.places[(f, width)] = {
-                    "mhz": f / 1e6, "seen": best is not None,
+                    "mhz": f / 1e6,
+                    "seen": best is not None,
                     "rung": best["rung"] if best else None,
                     "waits": best["waits"] if best else None,
-                }  # fmt: skip
+                }
 
     @staticmethod
     def _settled(w: Walker, win: Window) -> bool:

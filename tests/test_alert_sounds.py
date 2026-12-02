@@ -97,5 +97,10 @@ def test_sounds_by_setting_and_severity() -> None:
     assert sound.for_severity("none", "critical") is None
     # A notification event names Wavescribe's sounds or "system", never a system sound's own
     assert [sound.on_the_wire(s) for s in ("wood-high", "Ping", "system", None, "")] == [
-        "wood-high", "system", "system", None, None]  # fmt: skip
+        "wood-high",
+        "system",
+        "system",
+        None,
+        None,
+    ]
     assert sound.wav("Ping") is None and sound.wav("../valve-high") is None

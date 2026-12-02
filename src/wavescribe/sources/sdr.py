@@ -162,8 +162,15 @@ def note_trouble(serial: str, trouble: str, device: str | None = None) -> None:
         _still(serial, device)
         return
     before = was.trouble if was is not None else known[0] if known else None
-    event(log, "receiver_trouble", level=logging.INFO, **_named(serial, device),
-          trouble=trouble, was=before, seen="usb")  # fmt: skip
+    event(
+        log,
+        "receiver_trouble",
+        level=logging.INFO,
+        **_named(serial, device),
+        trouble=trouble,
+        was=before,
+        seen="usb",
+    )
 
 
 def _named(serial: str, device: str | None) -> dict[str, str]:
@@ -181,8 +188,12 @@ def _still(serial: str, device: str | None) -> None:
         if spell is None or now - spell.told < STILL_S:
             return
         spell.told = now
-        said = {"trouble": spell.trouble, "tries": spell.tries, "looks": spell.looks,
-                "since": round(spell.since, 3)}  # fmt: skip
+        said = {
+            "trouble": spell.trouble,
+            "tries": spell.tries,
+            "looks": spell.looks,
+            "since": round(spell.since, 3),
+        }
     event(log, "receiver_still", **_named(serial, device), **said)
 
 
@@ -281,9 +292,18 @@ class RtlSdrDevice:
     def command(self) -> list[str]:
         c = self.config
         return [
-            self._command, "-d", device_arg(c.serial), "-f", str(c.center_hz),
-            "-s", str(c.sample_rate), "-g", f"{c.gain_db:g}", *ppm_args(c.ppm), "-",
-        ]  # fmt: skip
+            self._command,
+            "-d",
+            device_arg(c.serial),
+            "-f",
+            str(c.center_hz),
+            "-s",
+            str(c.sample_rate),
+            "-g",
+            f"{c.gain_db:g}",
+            *ppm_args(c.ppm),
+            "-",
+        ]
 
     def attach(self, channel: SdrChannelSource) -> None:
         with self._lock:
@@ -386,8 +406,13 @@ class RtlSdrDevice:
                 break
             if self.heard_at is None and self._command_line:
                 self.unopened = "\n".join(self.said) or "it said nothing"
-                event(log, "source_unopened", device=self.config.id,
-                      serial=self.config.serial, said=self.unopened)  # fmt: skip
+                event(
+                    log,
+                    "source_unopened",
+                    device=self.config.id,
+                    serial=self.config.serial,
+                    said=self.unopened,
+                )
                 for ch in self._snapshot():  # their iterators end: their stations stop
                     ch.close()
                 break
@@ -447,8 +472,15 @@ class RtlSdrDevice:
         # accepted (what an older version covered carries on; terms.py).
         refusal = terms.terms_needed("receiver", carrying_on=True)
         if refusal is not None:
-            event(log, "source_error", level=logging.ERROR, device=self.config.id,
-                  serial=self.config.serial, error=str(refusal), code="terms")  # fmt: skip
+            event(
+                log,
+                "source_error",
+                level=logging.ERROR,
+                device=self.config.id,
+                serial=self.config.serial,
+                error=str(refusal),
+                code="terms",
+            )
             return False
         with self._lock:
             command = self.command()
@@ -463,8 +495,14 @@ class RtlSdrDevice:
                 )
             )
         except OSError as e:
-            event(log, "source_error", level=logging.ERROR, device=self.config.id,
-                  serial=self.config.serial, error=str(e))  # fmt: skip
+            event(
+                log,
+                "source_error",
+                level=logging.ERROR,
+                device=self.config.id,
+                serial=self.config.serial,
+                error=str(e),
+            )
             return False
         with self._lock:
             self._proc = proc
@@ -512,10 +550,17 @@ class RtlSdrDevice:
                     self.clipped = clipped
                     clipped_max = max(clipped_max, clipped)
                     if not got:  # said once samples come: a try that gives none isn't
-                        event(log, "source_connect", device=self.config.id, serial=serial,
-                              center_mhz=self.config.center_hz / 1e6,
-                              gain_db=self.config.gain_db, ppm=self.config.ppm, pid=proc.pid,
-                              after_ms=round((time.monotonic() - started) * 1000))  # fmt: skip
+                        event(
+                            log,
+                            "source_connect",
+                            device=self.config.id,
+                            serial=serial,
+                            center_mhz=self.config.center_hz / 1e6,
+                            gain_db=self.config.gain_db,
+                            ppm=self.config.ppm,
+                            pid=proc.pid,
+                            after_ms=round((time.monotonic() - started) * 1000),
+                        )
                     self.connected, got = True, True
                     if self.trouble is not None or not self._cleared:
                         self._set_trouble(None)
@@ -528,8 +573,10 @@ class RtlSdrDevice:
                         try:
                             ch._feed(iq, now, first)
                         except Exception:  # one broken channel must not silence the others
-                            log.exception("receiver %s: a channel failed; it is detached",
-                                          receiver_name(self.config.id))  # fmt: skip
+                            log.exception(
+                                "receiver %s: a channel failed; it is detached",
+                                receiver_name(self.config.id),
+                            )
                             self.unwatch(ch)
                             self.detach(ch)  # type: ignore[arg-type]
                             with contextlib.suppress(Exception):
@@ -564,8 +611,7 @@ class RtlSdrDevice:
                 self._set_trouble(STALLED)
             elif reason == "eof" and not got:
                 said = "\n".join(self.said)
-                self._set_trouble(BUSY if claimed(said) else UNPLUGGED if missing(said)
-                                  else FAILED)  # fmt: skip
+                self._set_trouble(BUSY if claimed(said) else UNPLUGGED if missing(said) else FAILED)
             event(
                 log,
                 "source_disconnect",
@@ -611,13 +657,18 @@ class RtlSdrDevice:
         self.trouble_since = None if trouble is None else self._clock()
         if trouble is None:
             tries = {"tries": spell.tries, "looks": spell.looks} if spell else {}
-            event(log, "receiver_back", device=self.config.id, serial=serial, was=was,
-                  **tries)  # fmt: skip
+            event(log, "receiver_back", device=self.config.id, serial=serial, was=was, **tries)
         else:
             why = {"seen": seen} if seen else {"said": " / ".join(self.said) or None}
-            event(log, "receiver_trouble",
-                  level=logging.DEBUG if again else self._trouble_level,
-                  device=self.config.id, serial=serial, trouble=trouble, **why)  # fmt: skip
+            event(
+                log,
+                "receiver_trouble",
+                level=logging.DEBUG if again else self._trouble_level,
+                device=self.config.id,
+                serial=serial,
+                trouble=trouble,
+                **why,
+            )
         for callback in list(_listeners):
             try:
                 callback(self)
@@ -728,8 +779,9 @@ def list_dongles(command: str = "rtl_test", timeout: float | None = None) -> lis
     with _listing:
         late = killed = None
         try:
-            done = subprocess.run([command, "-d", "no-such-dongle"], capture_output=True,
-                                  text=True, timeout=timeout)  # fmt: skip
+            done = subprocess.run(
+                [command, "-d", "no-such-dongle"], capture_output=True, text=True, timeout=timeout
+            )
             text = done.stderr + done.stdout
             killed = -done.returncode if done.returncode < 0 else None  # by a signal: crashed
         except subprocess.TimeoutExpired as e:
@@ -759,8 +811,11 @@ class ListingFailure:
 
 _NONE_FOUND = re.compile(r"No supported devices found")
 _MISSING = re.compile(r"dyld|Library not loaded|image not found", re.I)
-_NO_USB = re.compile(r"libusb\S*:? .*(?:error|denied|access)|LIBUSB_ERROR_|usb_open error|"
-                     r"device permissions", re.I)  # fmt: skip
+_NO_USB = re.compile(
+    r"libusb\S*:? .*(?:error|denied|access)|LIBUSB_ERROR_|usb_open error|"
+    r"device permissions",
+    re.I,
+)
 _NOT_SAID = re.compile(r"^(?:Found \d+ device\(s\)|No matching devices found)")
 
 
@@ -782,8 +837,9 @@ def listing_failure(
     if dongles or (_NONE_FOUND.search(text) and not no_usb and killed is None):
         return None
     if late is not None:
-        return ListingFailure(f"the receiver listing took longer than {late:g} seconds",
-                              _line(text))  # fmt: skip
+        return ListingFailure(
+            f"the receiver listing took longer than {late:g} seconds", _line(text)
+        )
     if missing := _line(text, _MISSING):
         fix = "reinstall Wavescribe" if in_app else "the rtl-sdr library isn't installed properly"
         return ListingFailure(f"a part of the radio tools is missing; {fix}", missing)
@@ -793,8 +849,9 @@ def listing_failure(
         except ValueError:
             name = f"signal {killed}"
         said = _line(text)
-        return ListingFailure("the radio tool stopped unexpectedly",
-                              f"{name}: {said}"[:200] if said else name)  # fmt: skip
+        return ListingFailure(
+            "the radio tool stopped unexpectedly", f"{name}: {said}"[:200] if said else name
+        )
     if no_usb:
         return ListingFailure("macOS didn't let it reach USB", no_usb)
     return ListingFailure("the listing tool failed", _line(text))
@@ -819,8 +876,13 @@ def _noted(failure: ListingFailure | None) -> None:
     global _failure
     before, _failure = _failure, failure
     if failure is not None and (before is None or before.error != failure.error):
-        event(log, "sdr_listing_failed", level=logging.WARNING, reason=failure.error,
-              detail=failure.detail)  # fmt: skip
+        event(
+            log,
+            "sdr_listing_failed",
+            level=logging.WARNING,
+            reason=failure.error,
+            detail=failure.detail,
+        )
     elif failure is None and before is not None:
         event(log, "sdr_listing_ok")
 
@@ -893,8 +955,14 @@ def device_arg(
     if len(found) == 1:
         return found[0]
     if len(found) > 1:
-        event(log, "sdr_serial_shared", level=logging.WARNING, serial=serial, dongles=len(found),
-              fix="give each dongle its own serial: rtl_eeprom -s 00001234")  # fmt: skip
+        event(
+            log,
+            "sdr_serial_shared",
+            level=logging.WARNING,
+            serial=serial,
+            dongles=len(found),
+            fix="give each dongle its own serial: rtl_eeprom -s 00001234",
+        )
         # The first of them, as the rtl tools take the first with a serial: passed as it is,
         # the serial would be read as an index, maybe a third dongle's, another receiver's.
         return found[0]
@@ -916,8 +984,15 @@ def parse_dongles(text: str) -> list[dict[str, str]]:
     out = []
     for m in re.finditer(r"^\s*(\d+):\s+(.+?),\s+(.+?),\s+SN:\s*(\S+)\s*$", text, re.M):
         vendor, product = m.group(2), m.group(3)
-        out.append({"index": m.group(1), "vendor": vendor, "product": product,
-                    "serial": m.group(4), "name": display_name(vendor, product)})  # fmt: skip
+        out.append(
+            {
+                "index": m.group(1),
+                "vendor": vendor,
+                "product": product,
+                "serial": m.group(4),
+                "name": display_name(vendor, product),
+            }
+        )
     return out
 
 
@@ -975,8 +1050,12 @@ def shared_device(config: SdrDevice, **kwargs: object) -> RtlSdrDevice:
 
 def _setup(c: SdrDevice) -> dict[str, str]:
     """A dongle's settings in words, for a message (its serial is in none)."""
-    return {"centre": f"{c.center_hz / 1e6:g} MHz", "gain": f"{c.gain_db:g} dB gain",
-            "rate": f"{c.sample_rate / 1e6:g} MS/s", "ppm": f"{c.ppm} ppm"}  # fmt: skip
+    return {
+        "centre": f"{c.center_hz / 1e6:g} MHz",
+        "gain": f"{c.gain_db:g} dB gain",
+        "rate": f"{c.sample_rate / 1e6:g} MS/s",
+        "ppm": f"{c.ppm} ppm",
+    }
 
 
 class SdrChannelSource:
@@ -1161,16 +1240,30 @@ def note_tuner(serial: str, text: str, device: str | None = None) -> None:
     names, name = tuner_said(text)
     if names:
         _tuners[serial] = name
-        event(log, "sdr_tuner", device=device, serial=serial, tuner=name,
-              listed=name is not None, said=text.strip())  # fmt: skip
+        event(
+            log,
+            "sdr_tuner",
+            device=device,
+            serial=serial,
+            tuner=name,
+            listed=name is not None,
+            said=text.strip(),
+        )
 
 
 def missing(text: str) -> bool:
     """Whether an rtl tool's stderr says the dongle isn't there: none on USB, none with its
     serial, or a run that ended as one does when the dongle is pulled out."""
     t = text.lower()
-    return any(w in t for w in ("no matching devices", "no supported devices",
-                                "cb transfer status: 5", "lost device"))  # fmt: skip
+    return any(
+        w in t
+        for w in (
+            "no matching devices",
+            "no supported devices",
+            "cb transfer status: 5",
+            "lost device",
+        )
+    )
 
 
 def _drain_stderr(
@@ -1194,6 +1287,7 @@ def _drain_stderr(
                 level = trouble if any(w in text.lower() for w in noisy) else logging.INFO
                 if text in before:
                     level = logging.DEBUG
-                event(log, "rtl_sdr", level=level, device=config.id, serial=config.serial,
-                      stderr=text)  # fmt: skip
+                event(
+                    log, "rtl_sdr", level=level, device=config.id, serial=config.serial, stderr=text
+                )
                 note_tuner(config.serial, text, config.id)

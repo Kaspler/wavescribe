@@ -47,8 +47,9 @@ E4000_MHZ = ((52, 1100), (1250, 2200))  # where an E4000 tunes (radio/bandplan.p
 WORLD_KHZ = {"wfm": 150.0, "nfm": 11.0, "am": 8.0, "line": 0.5}  # how wide each kind shows
 
 
-def world_signals(text_or_path: str, t: float = 0.0,
-                  serial: str | None = None) -> list[tuple[float, float, float]]:  # fmt: skip
+def world_signals(
+    text_or_path: str, t: float = 0.0, serial: str | None = None
+) -> list[tuple[float, float, float]]:
     """A world's transmitters as bumps (Hz, width in Hz, dB over the floor), at world time
     ``t`` (a "wall" clock's own time), as dongle ``serial`` hears them over its own noise."""
     import json

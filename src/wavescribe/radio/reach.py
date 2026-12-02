@@ -74,8 +74,9 @@ MAX_MULTIPLE = 3.5
 ANTI_RESONANCE_SIN2 = 0.1
 
 
-def dipole_impedance(total_m: float, f_mhz: float,
-                     radius_m: float = ELEMENT_RADIUS_M) -> tuple[complex, float]:  # fmt: skip
+def dipole_impedance(
+    total_m: float, f_mhz: float, radius_m: float = ELEMENT_RADIUS_M
+) -> tuple[complex, float]:
     """The feed-point impedance of a thin centre-fed dipole ``total_m`` long at ``f_mhz``, by
     the induced-EMF method with a sinusoidal current: the closed form in sine and cosine
     integrals for its resistance and reactance at the current maximum (as in C. A. Balanis,
@@ -87,9 +88,17 @@ def dipole_impedance(total_m: float, f_mhz: float,
     si1, ci1 = sici(kl)
     si2, ci2 = sici(2 * kl)
     _, cia = sici(2 * k * radius_m * radius_m / total_m)
-    r = _ETA0 / (2 * math.pi) * (
-        _EULER + math.log(kl) - ci1 + 0.5 * math.sin(kl) * (si2 - 2 * si1)
-        + 0.5 * math.cos(kl) * (_EULER + math.log(kl / 2) + ci2 - 2 * ci1))  # fmt: skip
+    r = (
+        _ETA0
+        / (2 * math.pi)
+        * (
+            _EULER
+            + math.log(kl)
+            - ci1
+            + 0.5 * math.sin(kl) * (si2 - 2 * si1)
+            + 0.5 * math.cos(kl) * (_EULER + math.log(kl / 2) + ci2 - 2 * ci1)
+        )
+    )
     x = (
         _ETA0
         / (4 * math.pi)
@@ -295,36 +304,43 @@ def samples(lo: float, hi: float, n: int = 7) -> list[float]:
 # -- the words -----------------------------------------------------------------------------------
 
 STRONG_LINE = "Strong stations such as FM come in on almost any antenna."
-HEIGHT_LINE = ("Height and a clear view toward the transmitters matter about as much as walls, "
-               "and more than the antenna's type.")  # fmt: skip
-NOTE_LINE = ("An estimate from the antenna's kind, length and place, not a measurement: what is "
-             "on the air near you, the walls and the height decide the rest. A look around "
-             "shows what it really hears.")  # fmt: skip
+HEIGHT_LINE = (
+    "Height and a clear view toward the transmitters matter about as much as walls, "
+    "and more than the antenna's type."
+)
+NOTE_LINE = (
+    "An estimate from the antenna's kind, length and place, not a measurement: what is "
+    "on the air near you, the walls and the height decide the rest. A look around "
+    "shows what it really hears."
+)
 PLACE_LINES = {
     "indoors": "Inside a brick or concrete home, signals are much weaker than outside (roughly "
-               "7\u201315 dB less); energy-saving windows with a metal coating can block nearly "
-               "all of them (20\u201340 dB).",
+    "7\u201315 dB less); energy-saving windows with a metal coating can block nearly "
+    "all of them (20\u201340 dB).",
     "window": "By a window on the side facing the transmitters, signals are a little weaker "
-              "than outside (a few dB); glass with a metal coating can block nearly all of "
-              "them (20\u201340 dB).",
+    "than outside (a few dB); glass with a metal coating can block nearly all of "
+    "them (20\u201340 dB).",
     "outdoors": "Outside, no walls are in the way; buildings and hills around still block what "
-                "is behind them.",
+    "is behind them.",
     "roof": "On the roof, higher and in the open: that helps more than a better antenna.",
     None: "Where it stands isn't said. Inside a brick or concrete home, signals are much "
-          "weaker than outside (roughly 7\u201315 dB less).",
-}  # fmt: skip
-COATED_LINE = ("Windows with a metal coating block nearly all of the signal (20\u201340 dB): "
-               "an open window or outside does far better.")  # fmt: skip
+    "weaker than outside (roughly 7\u201315 dB less).",
+}
+COATED_LINE = (
+    "Windows with a metal coating block nearly all of the signal (20\u201340 dB): "
+    "an open window or outside does far better."
+)
 UNTUNED = "Outside what this receiver tunes."
 NO_LENGTH = "Its length decides which bands it suits: give its length to see them."
 GENERIC_BAND = "What is on the air near you decides the rest."
 SOME_LENGTHS = "Some lengths suit this band and some don't: give its length to see."
 # What it suits while its length isn't said: what comes in at any length, then what the length
 # would settle; or, with nothing sure at any length, only the second.
-ANY_LENGTH = ("{what} {are} likely on {said} of any usual length. Give its length to see which "
-              "other bands it suits.")  # fmt: skip
-NONE_AT_ANY_LENGTH = ("Which bands it suits depends on its length: give its length to see "
-                      "them.")  # fmt: skip
+ANY_LENGTH = (
+    "{what} {are} likely on {said} of any usual length. Give its length to see which "
+    "other bands it suits."
+)
+NONE_AT_ANY_LENGTH = "Which bands it suits depends on its length: give its length to see them."
 
 
 @dataclass(frozen=True)
@@ -342,12 +358,16 @@ class Words:
 
 def _place_why(place: str | None, coated: bool) -> str:
     if coated and place in ("indoors", "window"):
-        return ("Metal-coated windows take 20\u201340 dB, and this band has little to spare: an "
-                "open window or outside helps.")  # fmt: skip
+        return (
+            "Metal-coated windows take 20\u201340 dB, and this band has little to spare: an "
+            "open window or outside helps."
+        )
     if place == "window":
         return "A window costs a few dB, and this band has little to spare: outside helps."
-    return ("Walls take roughly 7\u201315 dB, and this band has little to spare: by a window or "
-            "outside helps.")  # fmt: skip
+    return (
+        "Walls take roughly 7\u201315 dB, and this band has little to spare: by a window or "
+        "outside helps."
+    )
 
 
 def _antenna_why(p: Point, cls: str, words: Words) -> str:
@@ -367,9 +387,17 @@ def _antenna_why(p: Point, cls: str, words: Words) -> str:
     return f"{words.lead}; this band is outside it."
 
 
-def band_reach(shape: Shape, lo: float, hi: float, cls: str, band_why: str | None,
-               place: str | None, coated: bool, tunes: Sequence[Range],
-               words: Words) -> dict[str, Any]:  # fmt: skip
+def band_reach(
+    shape: Shape,
+    lo: float,
+    hi: float,
+    cls: str,
+    band_why: str | None,
+    place: str | None,
+    coated: bool,
+    tunes: Sequence[Range],
+    words: Words,
+) -> dict[str, Any]:
     """How likely a band from ``lo`` to ``hi`` MHz is: ``level``, ``why`` (one line), ``score``
     (the margin in dB, or None) and ``fit`` (how the antenna fits it; None outside the tuner),
     at the best point of the band the tuner reaches."""
@@ -404,8 +432,14 @@ def band_reach(shape: Shape, lo: float, hi: float, cls: str, band_why: str | Non
     return {"level": lvl, "why": why, "score": score, "fit": p.fit}
 
 
-def _any_length(shape: Shape, tried: Sequence[float], cls: str, band_why: str | None,
-                place: str | None, coated: bool) -> dict[str, Any]:  # fmt: skip
+def _any_length(
+    shape: Shape,
+    tried: Sequence[float],
+    cls: str,
+    band_why: str | None,
+    place: str | None,
+    coated: bool,
+) -> dict[str, Any]:
     """A band with an element whose length isn't said, judged at every usual length of its kind
     (``Shape.lengths``): likely when even the worst length leaves it likely, possible when some
     lengths do or leave it possible, unlikely when none does. ``score`` is the worst length's,
@@ -460,8 +494,11 @@ def tuning(shape: Shape) -> tuple[tuple[float, float, str], ...]:
     if shape.element is None:
         out: list[tuple[float, float, str]] = []
         for fit, ranges in ((TUNED, shape.tuned), (NEAR, () if shape.filtered else shape.near)):
-            out += [(max(lo, SCALE[0]), min(hi, SCALE[1]), fit) for lo, hi in ranges
-                    if hi > SCALE[0] and lo < SCALE[1]]  # fmt: skip
+            out += [
+                (max(lo, SCALE[0]), min(hi, SCALE[1]), fit)
+                for lo, hi in ranges
+                if hi > SCALE[0] and lo < SCALE[1]
+            ]
         return tuple(sorted(out))
     if shape.length_cm is None:
         return ()
@@ -478,8 +515,9 @@ def tuning(shape: Shape) -> tuple[tuple[float, float, str], ...]:
     return tuple(out)
 
 
-def cut(segments: Iterable[tuple[float, float, str]],
-        tunes: Sequence[Range]) -> list[dict[str, Any]]:  # fmt: skip
+def cut(
+    segments: Iterable[tuple[float, float, str]], tunes: Sequence[Range]
+) -> list[dict[str, Any]]:
     """``segments`` within what a tuner tunes, as ``{lo, hi, fit}``, lowest first."""
     out = []
     for lo, hi, fit in segments:

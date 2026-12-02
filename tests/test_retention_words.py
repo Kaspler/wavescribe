@@ -49,10 +49,14 @@ def test_never_and_keep_are_the_words_and_0_days_is_refused_with_a_plain_sentenc
         with pytest.raises(ValueError) as text:
             given("text_days", zero)
         assert (str(audio.value), str(text.value)) == (AUDIO_ZERO, TEXT_ZERO)
-    assert AUDIO_ZERO == ("Days kept must be more than 0, so nothing was changed. To record no "
-                          'speech audio, say "never".')  # fmt: skip
-    assert TEXT_ZERO == ("Days kept must be more than 0, so nothing was changed. To keep text "
-                         'with no age limit, say "keep".')  # fmt: skip
+    assert AUDIO_ZERO == (
+        "Days kept must be more than 0, so nothing was changed. To record no "
+        'speech audio, say "never".'
+    )
+    assert TEXT_ZERO == (
+        "Days kept must be more than 0, so nothing was changed. To keep text "
+        'with no age limit, say "keep".'
+    )
     # Each word belongs to one field only: text "never" is --no-store, audio "keep" isn't one.
     with pytest.raises(ValueError, match=r'^Text days are a number or "keep", so nothing'):
         given("text_days", "never")
@@ -89,8 +93,10 @@ def test_an_earlier_0_in_the_pages_settings_is_written_as_its_word_and_keeps_its
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "ui.toml"
-    path.write_text("[retention]\naudio_days = 0\naudio_max_gb = 2\ntext_days = 0\n\n"
-                    "[radio.policy.utility]\ntext_days = 3\n")  # fmt: skip
+    path.write_text(
+        "[retention]\naudio_days = 0\naudio_max_gb = 2\ntext_days = 0\n\n"
+        "[radio.policy.utility]\ntext_days = 3\n"
+    )
     settings = Settings(path)
 
     def kept(r: dict) -> tuple[bool, float | None, int]:
@@ -148,8 +154,9 @@ def test_serves_options_take_never_and_keep_and_refuse_0(
     ns = build_parser().parse_args(["serve", "--audio-days", "never", "--text-days", "keep"])
     assert (ns.audio_days, ns.text_days) == ("never", "keep")
     # The background service writes them back as typed, and serve takes them again.
-    ns = build_parser().parse_args(["service", "install", "--audio-days", "never",
-                                    "--text-days", "keep"])  # fmt: skip
+    ns = build_parser().parse_args(
+        ["service", "install", "--audio-days", "never", "--text-days", "keep"]
+    )
     helped = " ".join(ns.serve_parser.format_help().split())
     assert 'or "never": speech audio is not recorded' in helped
     assert 'or "keep": no age limit' in helped
@@ -160,10 +167,12 @@ def test_serves_options_take_never_and_keep_and_refuse_0(
     # What the store does with them: no archive, and text with no age limit.
     monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
     (tmp_path / "data").mkdir()
-    for days, gb, text, off in (("never", 2.0, "keep", "--audio-days never"),
-                                (0.0, 2.0, 0.0, "--audio-days never"),  # as a program says it
-                                (7.0, 0.0, 30.0, "--audio-max-gb 0"),
-                                (7.0, 2.0, 30.0, None)):  # fmt: skip
+    for days, gb, text, off in (
+        ("never", 2.0, "keep", "--audio-days never"),
+        (0.0, 2.0, 0.0, "--audio-days never"),  # as a program says it
+        (7.0, 0.0, 30.0, "--audio-max-gb 0"),
+        (7.0, 2.0, 30.0, None),
+    ):
         ns = argparse.Namespace(no_store=False, audio_days=days, audio_max_gb=gb, text_days=text)
         store = cli.open_store(ns)
         assert store is not None and store.audio_off == off
@@ -178,8 +187,11 @@ def test_the_page_and_the_api_refuse_0_and_round_trip_never_and_keep(
     store = node.app.store
     store.archive = AudioArchive(tmp_path / "audio", max_age_days=7)  # as serve records
     before = node.app.settings.get("retention")
-    for body, sentence in (({"audio_days": 0}, AUDIO_ZERO), ({"text_days": 0}, TEXT_ZERO),
-                           ({"text_days": 30, "audio_days": 0}, AUDIO_ZERO)):  # fmt: skip
+    for body, sentence in (
+        ({"audio_days": 0}, AUDIO_ZERO),
+        ({"text_days": 0}, TEXT_ZERO),
+        ({"text_days": 30, "audio_days": 0}, AUDIO_ZERO),
+    ):
         status, err = node.call("POST", "/api/manage/retention", body)
         assert (status, err["error"]) == (400, sentence), err
         status, err, _ = call(node, "POST", "/retention", token(node, "admin"), body)
@@ -187,8 +199,13 @@ def test_the_page_and_the_api_refuse_0_and_round_trip_never_and_keep(
     assert node.app.settings.get("retention") == before  # nothing was changed
     assert store.archive.enabled and store.max_text_age_s is None
 
-    status, got, _ = call(node, "POST", "/retention", token(node, "admin"),
-                          {"audio_days": "never", "text_days": "keep"})  # fmt: skip
+    status, got, _ = call(
+        node,
+        "POST",
+        "/retention",
+        token(node, "admin"),
+        {"audio_days": "never", "text_days": "keep"},
+    )
     assert status == 200 and (got["audio_days"], got["text_days"]) == ("never", "keep")
     assert got["recording"] is False and not store.archive.enabled
     assert node.app.settings.get("retention") == {"audio_days": "never", "text_days": "keep"}
@@ -210,9 +227,11 @@ def test_recording_off_at_start_is_said_as_never(
     API say which option and how to have it, and only a number of days asks for it."""
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
     node.app.store.audio_off = "--audio-days never"  # as cli.open_store marks it
-    said = ("Recording was switched off when Wavescribe started (--audio-days never), so it "
-            "can't be switched on here: start Wavescribe again without --audio-days "
-            "never.")  # fmt: skip
+    said = (
+        "Recording was switched off when Wavescribe started (--audio-days never), so it "
+        "can't be switched on here: start Wavescribe again without --audio-days "
+        "never."
+    )
     shown = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert shown["audio_off"] == said and shown["audio_days"] is None
     assert shown["recording"] is False
@@ -224,9 +243,20 @@ def test_recording_off_at_start_is_said_as_never(
 
 def test_the_view_spells_what_the_store_holds() -> None:
     assert view({"recording": True, "audio_days": 7, "audio_max_gb": 2, "text_days": 365}) == {
-        "recording": True, "audio_days": 7, "audio_max_gb": 2, "text_days": 365}  # fmt: skip
+        "recording": True,
+        "audio_days": 7,
+        "audio_max_gb": 2,
+        "text_days": 365,
+    }
     assert view({"recording": False, "audio_days": 7, "audio_max_gb": 2, "text_days": 0}) == {
-        "recording": False, "audio_days": "never", "audio_max_gb": 2,
-        "text_days": "keep"}  # fmt: skip
-    assert view({"recording": False, "audio_days": None, "audio_max_gb": None,
-                 "text_days": 30})["audio_days"] is None  # fmt: skip
+        "recording": False,
+        "audio_days": "never",
+        "audio_max_gb": 2,
+        "text_days": "keep",
+    }
+    assert (
+        view({"recording": False, "audio_days": None, "audio_max_gb": None, "text_days": 30})[
+            "audio_days"
+        ]
+        is None
+    )

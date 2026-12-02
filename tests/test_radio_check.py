@@ -36,8 +36,9 @@ def heard_world(snr: float = 25.0, above_own: float = 15.0) -> World:
     return world
 
 
-def sweep_of(lo: int, hi: int, bin_hz: float, floor: float,
-             stations: list[tuple[float, float]]) -> scanner.Sweep:  # fmt: skip
+def sweep_of(
+    lo: int, hi: int, bin_hz: float, floor: float, stations: list[tuple[float, float]]
+) -> scanner.Sweep:
     freqs = np.arange(lo, hi, bin_hz, dtype=float)
     rng = np.random.default_rng(7)
     db = floor + rng.normal(0, 0.3, len(freqs))
@@ -48,11 +49,20 @@ def sweep_of(lo: int, hi: int, bin_hz: float, floor: float,
 
 
 class FakeProbe(check.Probe):
-    def __init__(self, world: World | None = None, *, usb: Any = "plugged in",
-                 seen: int | None = 1, held: dict[str, Any] | None = None, tool: bool = True,
-                 tuner: tuple[bool, str | None] = (True, "R828D"), fail: Exception | None = None,
-                 listing: dict[str, str] | None = None, names: int = 0,
-                 gate: threading.Event | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        world: World | None = None,
+        *,
+        usb: Any = "plugged in",
+        seen: int | None = 1,
+        held: dict[str, Any] | None = None,
+        tool: bool = True,
+        tuner: tuple[bool, str | None] = (True, "R828D"),
+        fail: Exception | None = None,
+        listing: dict[str, str] | None = None,
+        names: int = 0,
+        gate: threading.Event | None = None,
+    ) -> None:
         self.world = world or heard_world()
         self._usb = {SERIAL: None} if usb == "plugged in" else usb
         self._seen, self._held, self._tool, self._tuner = seen, held, tool, tuner
@@ -100,8 +110,10 @@ class FakeProbe(check.Probe):
 
 
 def run(probe: FakeProbe | None = None, **subject: Any) -> dict[str, dict[str, Any]]:
-    c = Check(Subject(**{"id": "a", "serial": SERIAL, "gain_db": 30.0, "region": "cept",
-                         **subject}), probe or FakeProbe())  # fmt: skip
+    c = Check(
+        Subject(**{"id": "a", "serial": SERIAL, "gain_db": 30.0, "region": "cept", **subject}),
+        probe or FakeProbe(),
+    )
     c.run()
     assert c.state == "done", c.error
     return {s["id"]: s for s in c.steps}
@@ -129,9 +141,13 @@ def test_a_receiver_that_hears_passes_every_step() -> None:
     ]
     hears = steps["hears"]["numbers"]
     assert hears["stations"] == 10 and hears["gain_db"] == 29.7  # the tuner's nearest gain
-    assert hears["reference"] == {"gain_db": 40.2, "floor_db": pytest.approx(OWN + 15, abs=0.5),
-                                  "own_db": OWN, "above_own_db": pytest.approx(15, abs=0.5),
-                                  "tuner": "R828D"}  # fmt: skip
+    assert hears["reference"] == {
+        "gain_db": 40.2,
+        "floor_db": pytest.approx(OWN + 15, abs=0.5),
+        "own_db": OWN,
+        "above_own_db": pytest.approx(15, abs=0.5),
+        "tuner": "R828D",
+    }
     assert steps["tuner"]["numbers"]["ranges_mhz"] == [[24.0, 1766.0]]
     over = steps["overload"]["numbers"]
     assert over["lower_gain_db"] == 16.6 and over["snr_gain_db"] == pytest.approx(0, abs=1)
@@ -171,8 +187,9 @@ def test_the_tool_missing() -> None:
 
 def test_a_crashing_tool_carries_the_listing_sentence() -> None:
     crash = {"error": "the radio tool stopped unexpectedly", "detail": "SIGSEGV (signal 11)"}
-    probe = FakeProbe(fail=scanner.ScanError("rtl_power found nothing to report: no output"),
-                      listing=crash)  # fmt: skip
+    probe = FakeProbe(
+        fail=scanner.ScanError("rtl_power found nothing to report: no output"), listing=crash
+    )
     numbers = stopped_at(run(probe), "open", "tool_failed")
     assert numbers["listing"] == crash and "no output" in numbers["detail"]
     summary, fix = check.say({"state": PROBLEM, "finding": "tool_failed", "numbers": numbers})
@@ -217,14 +234,16 @@ def test_only_its_own_noise_is_not_connected() -> None:
 
 
 def test_hearing_at_the_reference_gain_says_the_gain_is_too_low() -> None:
-    numbers = stopped_at(run(FakeProbe(deaf(10, 0, at_ref=10)), gain_db=3.7), "hears",
-                         "gain_too_low")  # fmt: skip
+    numbers = stopped_at(
+        run(FakeProbe(deaf(10, 0, at_ref=10)), gain_db=3.7), "hears", "gain_too_low"
+    )
     assert numbers["hears_at_ref_gain"] is True and numbers["basis"] == "measured"
 
 
 def test_hearing_at_the_reference_gain_but_not_higher_is_an_overload() -> None:
-    numbers = stopped_at(run(FakeProbe(deaf(10, 0, at_ref=10)), gain_db=49.6), "hears",
-                         "gain_too_high")  # fmt: skip
+    numbers = stopped_at(
+        run(FakeProbe(deaf(10, 0, at_ref=10)), gain_db=49.6), "hears", "gain_too_high"
+    )
     assert numbers["basis"] == "measured" and numbers["gain_db"] == 49.6
 
 
@@ -247,9 +266,17 @@ def test_an_fm_antenna_indoors_then_outdoors() -> None:
 
 
 def test_another_receiver_hearing_through_the_same_antenna_points_at_the_cable() -> None:
-    numbers = stopped_at(run(FakeProbe(deaf(0.5)), antenna=Antenna("x", "fm"), sharing=("b",),
-                             others=("b",), heard_by={"b": True}), "hears",
-                         "cable_or_splitter")  # fmt: skip
+    numbers = stopped_at(
+        run(
+            FakeProbe(deaf(0.5)),
+            antenna=Antenna("x", "fm"),
+            sharing=("b",),
+            others=("b",),
+            heard_by={"b": True},
+        ),
+        "hears",
+        "cable_or_splitter",
+    )
     assert numbers["same_antenna_heard"] == ["b"]
 
 
@@ -260,8 +287,13 @@ def test_two_names_read_are_enough_where_stations_are_few() -> None:
 
 def test_with_no_reference_the_setup_says_the_cause() -> None:
     cause = check.deaf_cause
-    common = {"above_own_db": None, "hears_at_ref": False, "gain_db": 30, "ref_gain_db": 40.2,
-              "same_antenna_heard": ()}  # fmt: skip
+    common = {
+        "above_own_db": None,
+        "hears_at_ref": False,
+        "gain_db": 30,
+        "ref_gain_db": 40.2,
+        "same_antenna_heard": (),
+    }
     assert cause(**common, antenna=None, fit=None) == ("not_connected", "setup")
     assert cause(**common, antenna=Antenna("x", "glass-adsb"), fit="none") == (
         "wrong_antenna",
@@ -295,8 +327,9 @@ def test_more_stations_with_less_gain_is_an_overload() -> None:
     def world(gain: float) -> tuple[float, list[tuple[float, float]]]:
         # At full gain the products bury the weaker stations; the strongest stand as clear.
         weak = 4.0 if gain >= 29 else 12.0
-        return OWN + 20 + (gain - 40.2), [(f, 12.0 if k < 6 else weak)
-                                          for k, f in enumerate(STATIONS)]  # fmt: skip
+        return OWN + 20 + (gain - 40.2), [
+            (f, 12.0 if k < 6 else weak) for k, f in enumerate(STATIONS)
+        ]
 
     numbers = stopped_at(run(FakeProbe(world)), "overload", "overloaded")
     assert numbers["snr_gain_db"] == pytest.approx(0, abs=1)
@@ -320,9 +353,15 @@ def test_a_low_gain_can_not_be_lowered_to_test() -> None:
 
 
 def test_a_learnt_line_on_a_kept_station() -> None:
-    numbers = stopped_at(run(kept=(("Talk station", 95_000_000), ("Airport", 120_500_000)),
-                             spurs=(95_010_000, 300_000_000), spurs_learnt=2),
-                         "interference", "spur_on_station")  # fmt: skip
+    numbers = stopped_at(
+        run(
+            kept=(("Talk station", 95_000_000), ("Airport", 120_500_000)),
+            spurs=(95_010_000, 300_000_000),
+            spurs_learnt=2,
+        ),
+        "interference",
+        "spur_on_station",
+    )
     assert numbers["stations"] == ["Talk station"] and numbers["spurs_mhz"] == [95.01]
 
 
@@ -345,18 +384,48 @@ def test_what_one_antenna_means_for_the_others() -> None:
     assert only["finding"] == "only_one" and only["numbers"]["split_loss_db"] == 5.8
     assert run(antenna=fm, others=("b",))["shared"]["finding"] == "own_each"
     assert run(others=("b",))["shared"]["finding"] == "unsaid"
-    numbers = stopped_at(run(antenna=fm, sharing=("b",), others=("b",), heard_by={"b": False}),
-                         "shared", "others_deaf_on_shared")  # fmt: skip
+    numbers = stopped_at(
+        run(antenna=fm, sharing=("b",), others=("b",), heard_by={"b": False}),
+        "shared",
+        "others_deaf_on_shared",
+    )
     assert numbers["others_deaf"] == ["b"]
 
 
 def test_every_finding_has_words() -> None:
-    codes = ["seen", "unknown", "index", "not_seen", "tool_missing", "held_elsewhere",
-             "not_found", "tool_failed", "known", "unlisted", "no_fm", "hears", "gain_too_low",
-             "gain_too_high", "cable_or_splitter", "not_connected", "drowned_by_noise",
-             "wrong_antenna", "indoors", "weak_antenna", "gain_already_low", "not_overloaded",
-             "overloaded", "clean", "spur_on_station", "alone", "unsaid", "own_each",
-             "shared", "only_one", "others_deaf_on_shared"]  # fmt: skip
+    codes = [
+        "seen",
+        "unknown",
+        "index",
+        "not_seen",
+        "tool_missing",
+        "held_elsewhere",
+        "not_found",
+        "tool_failed",
+        "known",
+        "unlisted",
+        "no_fm",
+        "hears",
+        "gain_too_low",
+        "gain_too_high",
+        "cable_or_splitter",
+        "not_connected",
+        "drowned_by_noise",
+        "wrong_antenna",
+        "indoors",
+        "weak_antenna",
+        "gain_already_low",
+        "not_overloaded",
+        "overloaded",
+        "clean",
+        "spur_on_station",
+        "alone",
+        "unsaid",
+        "own_each",
+        "shared",
+        "only_one",
+        "others_deaf_on_shared",
+    ]
     numbers = {"gain_db": 30.0, "lower_gain_db": 16.6, "ranges_mhz": [[24, 1766]]}
     for code in codes:
         summary, _ = check.say({"state": OK, "finding": code, "numbers": numbers})
@@ -420,8 +489,9 @@ def test_the_route_holds_the_receiver_while_it_checks_and_gives_it_back(
     assert status == 400 and err["code"] == "checking"
 
     gate.set()
-    wait_for(lambda: radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["check"]
-             ["restored"])  # fmt: skip
+    wait_for(
+        lambda: radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["check"]["restored"]
+    )
     done = radio.call("GET", "/api/manage/radio/receivers/x/check")[1]["check"]
     assert done["state"] == "done" and [s["state"] for s in done["steps"]] == [OK] * 7
     assert resumed == [None] and radio.app.keeper.held_by("x") is None

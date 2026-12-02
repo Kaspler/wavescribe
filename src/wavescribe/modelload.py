@@ -91,13 +91,17 @@ def cause(exc: BaseException, path: Path | None = None) -> str:
 def sentence(name: str, why: str) -> str:
     """What to tell the person about a model that couldn't be loaded, and what to do."""
     if why == MEMORY:
-        return (f"there wasn't enough free memory to load {name}: stop a station or close other "
-                "programs, then try again")  # fmt: skip
+        return (
+            f"there wasn't enough free memory to load {name}: stop a station or close other "
+            "programs, then try again"
+        )
     if why == GONE:
         return f"{name} is no longer on this Mac: download it again under Settings → Languages"
     if why == FILES:
-        return (f"{name}'s files on this Mac are missing or damaged: remove it under Settings → "
-                "Languages and download it again")  # fmt: skip
+        return (
+            f"{name}'s files on this Mac are missing or damaged: remove it under Settings → "
+            "Languages and download it again"
+        )
     return f"{name} couldn't be loaded; Settings → Health says what went wrong"
 
 
@@ -105,9 +109,11 @@ def stuck(name: str, quiet_s: float) -> str:
     """What to tell the person about a language model stuck inside a call: it can't be
     interrupted from here, so only a restart frees it (``Pipeline.stuck``)."""
     minutes = max(1, int(quiet_s // 60))
-    return (f"{name} hasn't answered for {minutes} minute{'' if minutes == 1 else 's'}, so "
-            "translations, questions and summaries wait for it. Listening and keyword alerts go "
-            "on. Restart Wavescribe to get it going again.")  # fmt: skip
+    return (
+        f"{name} hasn't answered for {minutes} minute{'' if minutes == 1 else 's'}, so "
+        "translations, questions and summaries wait for it. Listening and keyword alerts go "
+        "on. Restart Wavescribe to get it going again."
+    )
 
 
 def trouble(name: str, exc: BaseException, path: Path | None = None) -> str:
@@ -194,8 +200,9 @@ class Backoff:
         free = self._free() if why == MEMORY else None
         with self._lock:
             tries = self._failed[model_id].tries + 1 if model_id in self._failed else 1
-            self._failed[model_id] = _Failed(why, sentence(name, why), now, tries,
-                                             _files(path), free, now)  # fmt: skip
+            self._failed[model_id] = _Failed(
+                why, sentence(name, why), now, tries, _files(path), free, now
+            )
         return sentence(name, why)
 
     def worked(self, model_id: str) -> None:
@@ -245,6 +252,10 @@ class Backoff:
         out: dict[str, dict[str, object]] = {}
         for model_id, f in failed.items():
             left = f.at + RETRY_S[min(f.tries, len(RETRY_S)) - 1] - self._clock()
-            out[model_id] = {"says": f.says, "cause": f.cause, "tries": f.tries,
-                             "next_in_s": max(0, round(left))}  # fmt: skip
+            out[model_id] = {
+                "says": f.says,
+                "cause": f.cause,
+                "tries": f.tries,
+                "next_in_s": max(0, round(left)),
+            }
         return out

@@ -46,8 +46,9 @@ class Redirected(OSError):
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
-                         newurl: str) -> None:  # fmt: skip
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
         with contextlib.suppress(Exception):
             fp.close()
         raise Redirected(code, headers.get("Location") or newurl)

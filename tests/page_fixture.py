@@ -56,8 +56,11 @@ ROOT = TESTS.parent
 SERIALS = ("SIM00001", "SIM00002", "SIM00003")
 STARTED = ("valley", "harbour")
 # What librtlsdr says of each dongle's tuner as it opens it ("Found <words> tuner").
-TUNERS = (f"{SERIALS[0]}=Rafael Micro R828D", f"{SERIALS[1]}=Rafael Micro R828D",
-          f"{SERIALS[2]}=Elonics E4000")  # fmt: skip
+TUNERS = (
+    f"{SERIALS[0]}=Rafael Micro R828D",
+    f"{SERIALS[1]}=Rafael Micro R828D",
+    f"{SERIALS[2]}=Elonics E4000",
+)
 
 STATIONS = f"""\
 [defaults]
@@ -132,8 +135,7 @@ chargers_near = false
 antenna = "window-whip"
 """
 # Its station talks now and then, as a two-metre channel does.
-ONE_TRANSMITTER = {"kind": "nfm", "mhz": ONE_STATION_MHZ, "period_s": 25, "on_s": 6,
-                   "level": 0.05}  # fmt: skip
+ONE_TRANSMITTER = {"kind": "nfm", "mhz": ONE_STATION_MHZ, "period_s": 25, "on_s": 6, "level": 0.05}
 
 # The page's settings to start from: one antenna that A and B share, none on C.
 PAGE = """\
@@ -165,13 +167,12 @@ WORLD: dict[str, object] = {
         {"kind": "wfm", "mhz": 97.5, "ps": "RIVER", "level": 0.1},
         {"kind": "wfm", "mhz": 98.3, "tone_hz": 400, "level": 0.05},
         {"kind": "nfm", "mhz": 446.03125, "period_s": 20, "on_s": 4, "level": 0.05},
-        {"kind": "nfm", "mhz": 446.08125, "period_s": 33, "on_s": 6, "start_s": 7,
-         "level": 0.02},
+        {"kind": "nfm", "mhz": 446.08125, "period_s": 33, "on_s": 6, "start_s": 7, "level": 0.02},
         {"kind": "am", "mhz": 120.5, "tone_hz": 800, "period_s": 15, "on_s": 3, "level": 0.05},
         {"kind": "line", "mhz": 433.92, "level": 0.02},
         {"kind": "block", "mhz": 211.648, "width_khz": 1536, "level": 0.03},
     ],
-}  # fmt: skip
+}
 # On the air from the fixture's start for LEAVES_AFTER_S, in A's window (the world's clock is
 # the wall's, so the end is a time of day, written when the fixture starts).
 LEAVING = {"kind": "wfm", "mhz": 91.7, "tone_hz": 300, "level": 0.1}
@@ -185,9 +186,15 @@ class Fixture:
     process: subprocess.Popen[bytes]
 
 
-def prepare(directory: Path, *, pace: bool = True, plug: dict[str, str] | None = None,
-            alerts: bool = False, terms: bool = True,
-            one: bool = False) -> dict[str, str]:  # fmt: skip
+def prepare(
+    directory: Path,
+    *,
+    pace: bool = True,
+    plug: dict[str, str] | None = None,
+    alerts: bool = False,
+    terms: bool = True,
+    one: bool = False,
+) -> dict[str, str]:
     """Writes the stations file, the world and the stand-ins into ``directory``, and the
     example alert rules when ``alerts``; returns the environment to run serve in. ``plug``
     gives what a receiver's dongle does from the start (receiver id -> ``missing``, ``busy`` or
@@ -214,8 +221,11 @@ def prepare(directory: Path, *, pace: bool = True, plug: dict[str, str] | None =
     (directory / "world.json").write_text(json.dumps(world, indent=1))
     bin_dir = directory / "bin"
     bin_dir.mkdir(exist_ok=True)
-    for tool, script in (("rtl_sdr", "fake_rtl_sdr.py"), ("rtl_test", "fake_rtl_test.py"),
-                         ("rtl_power", "fake_rtl_power.py")):  # fmt: skip
+    for tool, script in (
+        ("rtl_sdr", "fake_rtl_sdr.py"),
+        ("rtl_test", "fake_rtl_test.py"),
+        ("rtl_power", "fake_rtl_power.py"),
+    ):
         exe = bin_dir / tool
         exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{TESTS / script}" "$@"\n')
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
@@ -272,12 +282,27 @@ def running(
         env = prepare(where, pace=pace, plug=plug, alerts=alerts, terms=terms, one=one)
         log = (where / "serve.log").open("wb")
         process = subprocess.Popen(
-            [sys.executable, "-m", "wavescribe", "serve", "--config", "stations.toml",
-             "--settings", "ui.toml", "--port", str(port),
-             *(["--alerts", "alerts.toml"] if alerts else ["--no-alerts"]),
-             "--parent-pid", str(os.getpid()), *start],  # it stops when this script does
-            cwd=where, env=env, stdout=log, stderr=subprocess.STDOUT,
-        )  # fmt: skip
+            [
+                sys.executable,
+                "-m",
+                "wavescribe",
+                "serve",
+                "--config",
+                "stations.toml",
+                "--settings",
+                "ui.toml",
+                "--port",
+                str(port),
+                *(["--alerts", "alerts.toml"] if alerts else ["--no-alerts"]),
+                "--parent-pid",
+                str(os.getpid()),
+                *start,
+            ],  # it stops when this script does
+            cwd=where,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
         url = f"http://127.0.0.1:{port}/"
         try:
             _wait_for(url + "api/state", process, timeout, where / "serve.log")
@@ -311,16 +336,26 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--port", type=int, default=8771)
     p.add_argument("--dir", type=Path, help="keep everything here (default: a temporary one)")
-    p.add_argument("--no-pace", action="store_true",
-                   help="let the stand-in rtl_sdr run as fast as it is read")  # fmt: skip
-    p.add_argument("--plug", action="append", default=[], metavar="RECEIVER=WHAT",
-                   help="a receiver's dongle from the start: a=missing, b=busy or c=stall "
-                        "(again for another)")  # fmt: skip
-    p.add_argument("--alerts", action="store_true",
-                   help="the example alert rules, so Settings → Alerts has them")  # fmt: skip
-    p.add_argument("--one", action="store_true",
-                   help="one receiver, saved on two metres with a station there, and one "
-                        "antenna")  # fmt: skip
+    p.add_argument(
+        "--no-pace", action="store_true", help="let the stand-in rtl_sdr run as fast as it is read"
+    )
+    p.add_argument(
+        "--plug",
+        action="append",
+        default=[],
+        metavar="RECEIVER=WHAT",
+        help="a receiver's dongle from the start: a=missing, b=busy or c=stall (again for another)",
+    )
+    p.add_argument(
+        "--alerts",
+        action="store_true",
+        help="the example alert rules, so Settings → Alerts has them",
+    )
+    p.add_argument(
+        "--one",
+        action="store_true",
+        help="one receiver, saved on two metres with a station there, and one antenna",
+    )
     p.add_argument(
         "--terms-unaccepted",
         action="store_true",
@@ -329,12 +364,23 @@ def main() -> int:
     args = p.parse_args()
     plug = dict(x.split("=", 1) for x in args.plug)
     ids = "a" if args.one else "abc"
-    if any(k not in ids or len(k) != 1 or v not in ("missing", "busy", "stall", "")
-           for k, v in plug.items()):  # fmt: skip
-        p.error(f"--plug takes {' or '.join(ids)}, then missing, busy or stall: e.g. "
-                f"--plug {ids[-1]}=missing")  # fmt: skip
-    with running(args.port, args.dir, pace=not args.no_pace, plug=plug, alerts=args.alerts,
-                 terms=not args.terms_unaccepted, one=args.one) as f:  # fmt: skip
+    if any(
+        k not in ids or len(k) != 1 or v not in ("missing", "busy", "stall", "")
+        for k, v in plug.items()
+    ):
+        p.error(
+            f"--plug takes {' or '.join(ids)}, then missing, busy or stall: e.g. "
+            f"--plug {ids[-1]}=missing"
+        )
+    with running(
+        args.port,
+        args.dir,
+        pace=not args.no_pace,
+        plug=plug,
+        alerts=args.alerts,
+        terms=not args.terms_unaccepted,
+        one=args.one,
+    ) as f:
         print(f"{f.url}  (files in {f.directory}; Ctrl-C stops it)", flush=True)
         with suppress(KeyboardInterrupt):
             f.process.wait()

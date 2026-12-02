@@ -39,9 +39,14 @@ def page_table(monkeypatch: pytest.MonkeyPatch) -> str:
     }
     # as the radio view gives them: a kind's days a number, "keep" or "never"
     policies = {k: bandplan.policy_view(v) for k, v in bandplan.DEFAULT_POLICIES.items()}
-    out = {"defaults": defaults, "private_listen": private_listen,
-           "private_kept_more": private_kept_more, "kind_names": kinds.view(), "says": says,
-           "policies": policies}  # fmt: skip
+    out = {
+        "defaults": defaults,
+        "private_listen": private_listen,
+        "private_kept_more": private_kept_more,
+        "kind_names": kinds.view(),
+        "says": says,
+        "policies": policies,
+    }
     return json.dumps(out, indent=1, ensure_ascii=False) + "\n"
 
 

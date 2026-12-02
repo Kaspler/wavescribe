@@ -99,9 +99,17 @@ def test_the_days_listed_are_those_a_station_has_text_on_in_the_readers_time_zon
         assert ids(server, f"station=a&at={first['first']}&limit=1") == [morning]
         assert ids(server, f"station=a&at={first['last']}&limit=1") == [evening]
         # Without tz, this machine's own time zone.
-        local = sorted({datetime.fromtimestamp(t).date().isoformat() for t in (
-            utc("2026-03-02T10:00"), utc("2026-03-02T18:00"), utc("2026-03-29T22:30"),
-            utc("2026-04-07T12:00"))})  # fmt: skip
+        local = sorted(
+            {
+                datetime.fromtimestamp(t).date().isoformat()
+                for t in (
+                    utc("2026-03-02T10:00"),
+                    utc("2026-03-02T18:00"),
+                    utc("2026-03-29T22:30"),
+                    utc("2026-04-07T12:00"),
+                )
+            }
+        )
         assert days(server, "station=a") == local
         assert days(server, "station=b&tz=UTC") == ["2026-03-10"]
         assert days(server, "station=gone&tz=UTC") == []

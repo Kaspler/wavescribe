@@ -17,8 +17,7 @@ from wavescribe.radio.scan import Signal
 from wavescribe.radio.writer import Kept, Receiver
 
 TALK = rp.Find("98000000", 98_000_000, name="Valley Talk", kind="talk", snr_db=30, level_db=-30)
-MUSIC = rp.Find("98600000", 98_600_000, name="Harbour FM", kind="music", snr_db=35,
-                level_db=-25)  # fmt: skip
+MUSIC = rp.Find("98600000", 98_600_000, name="Harbour FM", kind="music", snr_db=35, level_db=-25)
 NEWS = rp.Find("104000000", 104_000_000, name="Hill News", kind="talk", snr_db=22, level_db=-35)
 FAINT = rp.Find("106500000", 106_500_000, name="Far Radio", snr_db=6, level_db=-60)
 FINDS = [TALK, MUSIC, NEWS, FAINT]
@@ -34,11 +33,23 @@ def test_a_programme_type_says_talk_or_music_only_where_the_regions_table_agrees
 
 def test_the_same_programme_on_another_frequency_points_at_the_stronger_one() -> None:
     entries = [
-        {"freq_hz": 98_000_000, "mode": "wfm", "privacy": "broadcast", "band": "fm",
-         "snr_db": 30, "rds": {"pi": "C201", "ps": "VALLEY", "pty": 1}},
-        {"freq_hz": 101_200_000, "mode": "wfm", "privacy": "broadcast", "band": "fm",
-         "snr_db": 12, "rds": {"pi": "C201", "ps": "VALLEY", "pty": 1}},
-    ]  # fmt: skip
+        {
+            "freq_hz": 98_000_000,
+            "mode": "wfm",
+            "privacy": "broadcast",
+            "band": "fm",
+            "snr_db": 30,
+            "rds": {"pi": "C201", "ps": "VALLEY", "pty": 1},
+        },
+        {
+            "freq_hz": 101_200_000,
+            "mode": "wfm",
+            "privacy": "broadcast",
+            "band": "fm",
+            "snr_db": 12,
+            "rds": {"pi": "C201", "ps": "VALLEY", "pty": 1},
+        },
+    ]
     strong, weak = rp.finds_of(entries, "cept")
     assert strong.same_as is None and weak.same_as == strong.id
     assert strong.kind == "talk" and strong.group == "broadcast" and strong.name == "VALLEY"
@@ -59,8 +70,9 @@ def test_one_receiver_follows_talk_first_and_what_shares_its_window() -> None:
     by_id = {f.id: f for f in FINDS}
     said = rp.window_words(w, by_id, frozenset())
     assert said.startswith("Receiver A moves to ") and "Valley Talk and Harbour FM" in said
-    assert rp.choose_words([TALK, MUSIC]) == ("Instead of Valley Talk and Harbour FM: too far "
-                                              "apart on the dial for one receiver.")  # fmt: skip
+    assert rp.choose_words([TALK, MUSIC]) == (
+        "Instead of Valley Talk and Harbour FM: too far apart on the dial for one receiver."
+    )
     words, fix = rp.not_words(FAINT, rp.WEAK, by_id, 1, {})
     assert words == "Too weak to write reliably: heard 6 dB over the noise." and fix
 
@@ -114,19 +126,35 @@ WAITING = (
 def heard(tmp_path: Path) -> Running:
     """Two free receivers, and a heard list with three FM stations, a faint one and a find of
     walkie-talkie radio. Stations started are held as running, with nothing opened."""
-    raw = {"radio": {"region": "cept"},
-           "device": [{"id": "a", "serial": "SN0001", "center_mhz": 90.0, "gain_db": 30},
-                      {"id": "b", "serial": "SN0002", "center_mhz": 110.0, "gain_db": 30}],
-           "station": [{"id": "s", "name": "Stream", "language": "fr-FR",
-                        "stream": "http://example.test/s"}]}  # fmt: skip
+    raw = {
+        "radio": {"region": "cept"},
+        "device": [
+            {"id": "a", "serial": "SN0001", "center_mhz": 90.0, "gain_db": 30},
+            {"id": "b", "serial": "SN0002", "center_mhz": 110.0, "gain_db": 30},
+        ],
+        "station": [
+            {"id": "s", "name": "Stream", "language": "fr-FR", "stream": "http://example.test/s"}
+        ],
+    }
     r = Running(make_app(tmp_path, stations=raw))
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
-    fm = [Signal(f.freq_hz, f.level_db, f.snr_db, 150_000, "fm", mode="wfm", privacy="broadcast",
-                 rds={"ps": f.name, "pty": 1 if f.kind == "talk" else 10 if f.kind else 0})
-          for f in FINDS]  # fmt: skip
+    fm = [
+        Signal(
+            f.freq_hz,
+            f.level_db,
+            f.snr_db,
+            150_000,
+            "fm",
+            mode="wfm",
+            privacy="broadcast",
+            rds={"ps": f.name, "pty": 1 if f.kind == "talk" else 10 if f.kind else 0},
+        )
+        for f in FINDS
+    ]
     walkie = Signal(446_031_250, -40, 25, 8_000, "pmr446", mode="nfm", privacy="private")
-    r.app.radio.catalog.record([*fm, walkie], serial="SN0001", start_hz=87.5e6, stop_hz=447e6,
-                               region="cept")  # fmt: skip
+    r.app.radio.catalog.record(
+        [*fm, walkie], serial="SN0001", start_hz=87.5e6, stop_hz=447e6, region="cept"
+    )
     held: set[str] = set()
     real = r.app.running
     r.app.running = lambda: real() | held  # type: ignore[method-assign]
@@ -143,7 +171,8 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
         assert v["from"] == "heard" and v["look"] is None
         assert v["found"]["words"].startswith(  # where the list comes from, said here
             "No look around has run since Wavescribe started, so this is everything heard so "
-            "far. Found 4. Radio stations: 4")  # fmt: skip
+            "far. Found 4. Radio stations: 4"
+        )
         assert [f["id"] for f in v["found"]["finds"]] == [f.id for f in FINDS]  # no walkie-talkie
         shorts = {f["id"]: f["short"] for f in v["found"]["finds"]}
         assert shorts[TALK.id] == "Valley Talk"  # the name it sends, as its ladder says it
@@ -161,12 +190,16 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
         assert v["capacity"]["mac"]["measured"] is False and v["capacity"]["mac"]["words"] is None
         assert v["capacity"]["receivers"]["short_by"] == 0 and v["words"] == p["words"]
 
-        status, kept = r.call("POST", "/api/manage/radio/plan",
-                              {"finds": p["now"], "plan": p["id"]})  # fmt: skip
+        status, kept = r.call(
+            "POST", "/api/manage/radio/plan", {"finds": p["now"], "plan": p["id"]}
+        )
         assert status == 200, kept
         assert sorted(m["receiver"] for m in kept["moved"]) == ["a", "b"]
-        assert sorted(s["name"] for s in kept["started"]) == ["Harbour FM", "Hill News",
-                                                              "Valley Talk"]  # fmt: skip
+        assert sorted(s["name"] for s in kept["started"]) == [
+            "Harbour FM",
+            "Hill News",
+            "Valley Talk",
+        ]
         assert kept["refused"] == [] and kept["words"].startswith("Added and running: ")
         made = r.app.config.get(kept["started"][0]["station"])
         assert made.language == "auto" and made.sdr is not None
@@ -174,7 +207,10 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
         again = r.call("GET", "/api/manage/radio/plan")[1]
         assert again["plan"]["now"] == []
         assert {f["id"] for f in again["found"]["finds"] if f["kept"]} == {
-            TALK.id, NEWS.id, MUSIC.id}  # fmt: skip
+            TALK.id,
+            NEWS.id,
+            MUSIC.id,
+        }
     finally:
         r.close()
 
@@ -189,9 +225,11 @@ def test_following_refuses_what_asks_first_and_a_plan_the_receivers_changed_unde
         assert [x["code"] for x in kept["refused"]] == ["acknowledge"]
         assert kept["refused"][0]["error"].endswith(
             ": confirm first that you may listen to walkie-talkies, business radio and "
-            "unlisted frequencies where you are.")  # fmt: skip
-        status, data = r.call("POST", "/api/manage/radio/plan",
-                              {"finds": [TALK.id], "plan": "not-this-one"})  # fmt: skip
+            "unlisted frequencies where you are."
+        )
+        status, data = r.call(
+            "POST", "/api/manage/radio/plan", {"finds": [TALK.id], "plan": "not-this-one"}
+        )
         assert status == 409 and data["code"] == "changed" and data["plan"]["now"] == [TALK.id]
         status, data = r.call("POST", "/api/manage/radio/plan", {"finds": ["1"]})
         assert status == 400 and data["code"] == "unknown_find"
@@ -208,8 +246,14 @@ def test_nothing_found_is_one_line_with_the_way_forward(tmp_path: Path) -> None:
         assert status == 200 and v["from"] == "heard"
         line = "Nothing found yet: a look around finds what's on the air near you."
         assert v["words"] == v["plan"]["words"] == v["found"]["words"] == line
-        look = {"started": 0.0, "phase": "done", "looked": ["broadcast"], "not_looked": [],
-                "heard_nothing": [], "runs": []}  # fmt: skip
+        look = {
+            "started": 0.0,
+            "phase": "done",
+            "looked": ["broadcast"],
+            "not_looked": [],
+            "heard_nothing": [],
+            "runs": [],
+        }
         r.app.radio.look_status = lambda: look  # type: ignore[method-assign]
         v = r.call("GET", "/api/manage/radio/plan")[1]
         assert v["words"] == v["found"]["words"] == "Nothing found in the last look around."
@@ -229,11 +273,18 @@ def test_a_receiver_that_heard_nothing_in_the_look_is_never_offered_its_finds(
         c = replace(raw[1], id="c", serial="SN0003", center_hz=120_000_000)
         r.app.config = replace(r.app.config, devices=(*raw, c))
         fm = {"lo_mhz": 87.5, "hi_mhz": 108.0, "bands": ["fm"], "state": "done"}
-        look = {"started": 0.0, "phase": "done", "looked": ["broadcast"], "not_looked": [],
-                "heard_nothing": ["b", "c"],
-                "runs": [{**fm, "receiver": "b", "heard_nothing": True},
-                         {**fm, "receiver": "c", "heard_nothing": True},
-                         {**fm, "receiver": "a", "heard_nothing": False}]}  # fmt: skip
+        look = {
+            "started": 0.0,
+            "phase": "done",
+            "looked": ["broadcast"],
+            "not_looked": [],
+            "heard_nothing": ["b", "c"],
+            "runs": [
+                {**fm, "receiver": "b", "heard_nothing": True},
+                {**fm, "receiver": "c", "heard_nothing": True},
+                {**fm, "receiver": "a", "heard_nothing": False},
+            ],
+        }
         r.app.radio.look_status = lambda: look  # type: ignore[method-assign]
         free = r.app.radio.free_for_look
         r.app.radio.free_for_look = lambda *a, **k: [  # type: ignore[method-assign]
@@ -257,7 +308,8 @@ def test_a_receiver_that_heard_nothing_in_the_look_is_never_offered_its_finds(
         assert (rx["free"], rx["used"], rx["left_free"], rx["left_free_words"]) == (3, 1, 0, None)
         assert rx["short_by"] == 1 and rx["words"] == (
             "One more receiver would also reach Hill News. B and C heard nothing here in the "
-            "look around: check their antennas.")  # fmt: skip
+            "look around: check their antennas."
+        )
         # Asked for by hand, NEWS is still not given to B or C.
         status, v = r.call("GET", f"/api/manage/radio/plan?finds={NEWS.id}")
         assert [w["receiver"] for w in v["plan"]["windows"]] == ["a"]
@@ -291,8 +343,10 @@ def test_none_chosen_plans_nothing_and_the_receivers_left_free_are_named(tmp_pat
             assert v["plan"]["now"] == [] and v["plan"]["windows"] == [], finds
             rx = v["capacity"]["receivers"]
             assert rx["left_free"] == 2 and rx["left_free_words"] == "A and B free"
-            assert rx["left_free_receivers"] == [{"receiver": "a", "name": "A"},
-                                                 {"receiver": "b", "name": "B"}]  # fmt: skip
+            assert rx["left_free_receivers"] == [
+                {"receiver": "a", "name": "A"},
+                {"receiver": "b", "name": "B"},
+            ]
         v = r.call("GET", f"/api/manage/radio/plan?finds={NEWS.id}")[1]
         [w] = v["plan"]["windows"]
         rx = v["capacity"]["receivers"]
@@ -344,8 +398,11 @@ def test_a_station_still_starting_says_so_and_a_waiting_one_says_why(tmp_path: P
     own = "Plays without text until its speech model is downloaded: it can't tell languages."
     row = rp._kept_row("1", {"id": "s", "running": True, "reason": own}, "Valley Talk")
     assert row["state"] == "running" and row["station_reason"] == own and own in row["words"]
-    row = rp._kept_row("1", {"id": "s", "running": False, "waiting": "busy",
-                               "waiting_why": "receiver B is busy"}, "Valley Talk")  # fmt: skip
+    row = rp._kept_row(
+        "1",
+        {"id": "s", "running": False, "waiting": "busy", "waiting_why": "receiver B is busy"},
+        "Valley Talk",
+    )
     assert (row["state"], row["reason"]) == ("waiting", "busy")
     assert row["words"] == "Valley Talk added, waiting: receiver B is busy"
     row = rp._kept_row("1", {"id": "s", "running": False, "start_error": "No room."}, "X")
@@ -356,9 +413,11 @@ def test_a_finds_short_words_name_only_what_may_be_named(tmp_path: Path) -> None
     r = heard(tmp_path)
     try:
         r.app.radio.catalog.note(446_031_250, name="Our channel")
-        rows = [{"freq_hz": TALK.freq_hz, "mode": "wfm", "privacy": "broadcast"},
-                {"freq_hz": 446_031_250, "mode": "nfm", "privacy": "private"},
-                {"freq_hz": 120_000_000, "mode": "am", "privacy": "utility"}]  # fmt: skip
+        rows = [
+            {"freq_hz": TALK.freq_hz, "mode": "wfm", "privacy": "broadcast"},
+            {"freq_hz": 446_031_250, "mode": "nfm", "privacy": "private"},
+            {"freq_hz": 120_000_000, "mode": "am", "privacy": "utility"},
+        ]
         # Named by its RDS; a kind not confirmed is counted, never named, even by your name;
         # nothing heard: nothing to say.
         assert r.app.marks.shorts(rows) == ["Valley Talk", None, None]
@@ -392,11 +451,15 @@ def test_a_measured_capacity_is_read_for_the_same_kind_of_mac_only() -> None:
     assert reg.capacity_for("Another Chip", 32.0) is None
     from wavescribe.registry import ModelError
 
-    for wrong in ({"write_max": 6, "write_at_least": 6}, {}, {"write_at_least": 6,
-                  "translate_max": 3, "translate_at_least": 3}):  # fmt: skip
+    for wrong in (
+        {"write_max": 6, "write_at_least": 6},
+        {},
+        {"write_at_least": 6, "translate_max": 3, "translate_at_least": 3},
+    ):
         with pytest.raises(ModelError):
-            ModelRegistry([], {}, measured_capacity=[MeasuredCapacity("Example Chip", 32, (),
-                                                                      **wrong)])  # fmt: skip
+            ModelRegistry(
+                [], {}, measured_capacity=[MeasuredCapacity("Example Chip", 32, (), **wrong)]
+            )
 
 
 def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing(
@@ -404,9 +467,15 @@ def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing
 ) -> None:
     r = heard(tmp_path)
     try:
-        base = {"write_max": None, "translate_max": None, "write_at_least": None,
-                "translate_at_least": None, "measured": True, "models": [],
-                "how": "test"}  # fmt: skip
+        base = {
+            "write_max": None,
+            "translate_max": None,
+            "write_at_least": None,
+            "translate_at_least": None,
+            "measured": True,
+            "models": [],
+            "how": "test",
+        }
         monkeypatch.setattr(r.app, "capacity", lambda: {**base, "write_max": 2})
         v = r.call("GET", "/api/manage/radio/plan")[1]
         assert len(v["plan"]["now"]) == 2 and v["capacity"]["mac"]["room"] == 2
@@ -425,7 +494,8 @@ def test_a_measured_limit_caps_the_plan_and_one_not_measured_higher_caps_nothing
         assert "mac_limit" not in [n["reason"] for n in v["plan"]["not"]]
         assert v["capacity"]["mac"]["words"].startswith(
             "This Mac writes at least 2 stations at once and translates at least 1 of them, as "
-            "measured on this kind of Mac; ")  # fmt: skip
+            "measured on this kind of Mac; "
+        )
     finally:
         r.close()
 
@@ -443,15 +513,17 @@ def test_the_command_shows_the_plan_and_follows_it_through_the_running_serve(
             code, out, _ = run(capsys, h, "radio", "plan")
             assert code == 0 and out.startswith(
                 "No look around has run since Wavescribe started, so this is everything heard "
-                "so far. Found 4. Radio stations: 4 (2 talk and 1 mostly")  # fmt: skip
+                "so far. Found 4. Radio stations: 4 (2 talk and 1 mostly"
+            )
             assert out.splitlines()[0].endswith(WAITING)  # what isn't listed, and where to act
             assert (
                 f"To confirm listening from here: `{typed('radio confirm private listen')}`" in out
             )
             assert "Not with this setup:\n  106.5 MHz Far Radio: Too weak to write reliably" in out
             assert f"--add {TALK.id},{NEWS.id},{MUSIC.id}`" in out
-            code, out, _ = run(capsys, h, "radio", "plan", "--add", TALK.id,
-                               "--language", f"{TALK.id}=fr-FR")  # fmt: skip
+            code, out, _ = run(
+                capsys, h, "radio", "plan", "--add", TALK.id, "--language", f"{TALK.id}=fr-FR"
+            )
             assert code == 0 and out.startswith("Added and running: Valley Talk.")
             [made] = [s for s in r.app.config.stations if s.name == "Valley Talk"]
             assert made.language == "fr-FR"
@@ -476,14 +548,16 @@ def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_o
         body = {"finds": ["446031250"], "acknowledge": ["private"]}
         status, out, _ = call(r, "POST", "/radio/plan", control, body=body)
         assert status == 200 and [x["code"] for x in out["refused"]] == ["acknowledge"], out
-        assert out["refused"][0]["confirm"] == ("POST /api/v1/radio/confirmations/private/"
-                                                "listen (an admin token)")  # fmt: skip
+        assert out["refused"][0]["confirm"] == (
+            "POST /api/v1/radio/confirmations/private/listen (an admin token)"
+        )
         assert "I confirm I may listen to walkie-talkies" in out["refused"][0]["says"]
         assert call(r, "POST", "/radio/confirmations/private/listen", control)[0] == 403
         status, _, _ = call(r, "POST", "/radio/confirmations/private/listen", token(r, "admin"))
         assert status == 200
-        status, kept, _ = call(r, "POST", "/radio/plan", control,
-                               body={"finds": [NEWS.id, "446031250"]})  # fmt: skip
+        status, kept, _ = call(
+            r, "POST", "/radio/plan", control, body={"finds": [NEWS.id, "446031250"]}
+        )
         assert status == 200 and kept["refused"] == [], kept
         assert "Hill News" in [s["name"] for s in kept["started"] + kept["waiting"]]
     finally:
@@ -519,8 +593,9 @@ def test_a_kind_that_asks_first_is_listed_once_confirmed_never_proposed_and_kept
         assert status == 200 and [x["code"] for x in kept["refused"]] == ["acknowledge"]
         assert kept["refused"][0]["kind"] == "private" and kept["refused"][0]["act"] == "listen"
         # The person's own tick as they follow it confirms listening to the kind.
-        status, kept = r.call("POST", "/api/manage/radio/plan",
-                              {"finds": [walkie], "acknowledge": ["private"]})  # fmt: skip
+        status, kept = r.call(
+            "POST", "/api/manage/radio/plan", {"finds": [walkie], "acknowledge": ["private"]}
+        )
         assert status == 200 and kept["refused"] == [], kept
         assert len(kept["started"]) + len(kept["waiting"]) == 1
         assert confirmations.CONFIRMED["private"]["listen"].by == "page"
@@ -541,15 +616,17 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
     from tests.test_api_v1 import call, token
     from wavescribe.radio.offers import DIGITAL_FACT
 
-    dab = rp.finds_of([{"freq_hz": 225_648_000, "privacy": "digital", "snr_db": 30,
-                        "level_db": -20}], "cept")[0]  # fmt: skip
+    dab = rp.finds_of(
+        [{"freq_hz": 225_648_000, "privacy": "digital", "snr_db": 30, "level_db": -20}], "cept"
+    )[0]
     assert not rp.addable("digital") and not rp.may_add("digital") and not rp.proposable(dab)
     assert rp.ruled_out("digital") == DIGITAL_FACT and rp.may_listen("digital")  # still named
     r = heard(tmp_path)
     try:
         block = Signal(225_648_000, -20, 30, 1_536_000, "dab", mode=None, privacy="digital")
-        r.app.radio.catalog.record([block], serial="SN0002", start_hz=174e6, stop_hz=240e6,
-                                   region="cept")  # fmt: skip
+        r.app.radio.catalog.record(
+            [block], serial="SN0002", start_hz=174e6, stop_hz=240e6, region="cept"
+        )
         assert "225648000" in {str(e["freq_hz"]) for e in r.app.radio.catalog.entries()}
         status, v = r.call("GET", "/api/manage/radio/plan")
         assert status == 200, v
@@ -568,8 +645,9 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
         [no] = kept["refused"]
         assert (no["code"], no["kind"]) == ("fact", "digital")
         assert no["error"].endswith(f": {DIGITAL_FACT}") and "confirm" not in no
-        status, out, _ = call(r, "POST", "/radio/plan", token(r, "control"),
-                              body={"finds": ["225648000"]})  # fmt: skip
+        status, out, _ = call(
+            r, "POST", "/radio/plan", token(r, "control"), body={"finds": ["225648000"]}
+        )
         assert status == 200 and [x["code"] for x in out["refused"]] == ["fact"], out
         assert [s.id for s in r.app.config.stations] == ["s"]  # nothing was kept
     finally:
@@ -595,11 +673,23 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
         e = {"freq_hz": hz, "privacy": privacy, "snr_db": 30, "level_db": -20, "mode": "nfm"}
         return rp.finds_of([e], "cept")[0]
 
-    ticked = {k: rp.proposable(find(k, hz)) for k, hz in (
-        ("digital", 225_648_000), ("private", 446_031_250), ("mystery", 301_000_000),
-        ("utility", 118_100_000), ("broadcast", 98_000_000))}  # fmt: skip
-    assert ticked == {"digital": False, "private": False, "mystery": False, "utility": False,
-                      "broadcast": True}  # fmt: skip
+    ticked = {
+        k: rp.proposable(find(k, hz))
+        for k, hz in (
+            ("digital", 225_648_000),
+            ("private", 446_031_250),
+            ("mystery", 301_000_000),
+            ("utility", 118_100_000),
+            ("broadcast", 98_000_000),
+        )
+    }
+    assert ticked == {
+        "digital": False,
+        "private": False,
+        "mystery": False,
+        "utility": False,
+        "broadcast": True,
+    }
     monkeypatch.setitem(
         confirmations.CONFIRMED, "utility", {"listen": confirmations.Given(None, "page")}
     )
@@ -608,18 +698,29 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
 
     r = heard(tmp_path)
     r.app.radio.catalog.record(
-        [Signal(225_648_000, -20, 30, 1_536_000, "dab", privacy="digital"),
-         Signal(301_000_000, -40, 25, 12_500, None, mode="nfm", privacy="mystery")],
-        serial="SN0002", start_hz=174e6, stop_hz=302e6, region="cept")  # fmt: skip
+        [
+            Signal(225_648_000, -20, 30, 1_536_000, "dab", privacy="digital"),
+            Signal(301_000_000, -40, 25, 12_500, None, mode="nfm", privacy="mystery"),
+        ],
+        serial="SN0002",
+        start_hz=174e6,
+        stop_hz=302e6,
+        region="cept",
+    )
     control, admin = token(r, "control"), token(r, "admin")
     h = tmp_path / "h"
 
     def offered() -> list[tuple[set[str], list[tuple[str, str, int]], set[str]]]:
         page = r.call("GET", "/api/manage/radio/plan")[1]
         v1 = call(r, "GET", "/radio/plan", control)[1]
-        return [({f["id"] for f in v["found"]["finds"]},
-                 [(a["class"], a["after"], a["count"]) for a in v["found"]["asks_first"]],
-                 set(v["plan"]["now"])) for v in (page, v1)]  # fmt: skip
+        return [
+            (
+                {f["id"] for f in v["found"]["finds"]},
+                [(a["class"], a["after"], a["count"]) for a in v["found"]["asks_first"]],
+                set(v["plan"]["now"]),
+            )
+            for v in (page, v1)
+        ]
 
     def refused(out: dict) -> dict[str, str]:
         return {x["find"]: x["code"] for x in out["refused"]}

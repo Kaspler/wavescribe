@@ -42,8 +42,11 @@ def test_a_look_walks_its_receiver_over_what_it_swept_then_lets_it_go(
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     try:
-        status, got = r.call("POST", LOOK, {"groups": ["walkie-talkies"], "rds": False,
-                                            "walk": True, "receivers": ["b"]})  # fmt: skip
+        status, got = r.call(
+            "POST",
+            LOOK,
+            {"groups": ["walkie-talkies"], "rds": False, "walk": True, "receivers": ["b"]},
+        )
         assert status == 200, got
         seen: list[dict] = []
 
@@ -84,8 +87,11 @@ def test_stopping_the_look_stops_the_walk_and_lets_its_receiver_go(
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     try:
-        r.call("POST", LOOK, {"groups": ["walkie-talkies"], "rds": False, "walk": True,
-                              "receivers": ["b"]})  # fmt: skip
+        r.call(
+            "POST",
+            LOOK,
+            {"groups": ["walkie-talkies"], "rds": False, "walk": True, "receivers": ["b"]},
+        )
         wait_for(lambda: r.call("GET", LOOK)[1]["look"]["phase"] == "walking", 30)
         r.call("DELETE", LOOK)
         wait_for(lambda: r.call("GET", LOOK)[1]["look"]["phase"] == "error", 15)
@@ -118,8 +124,9 @@ def test_places_are_checked_again_with_no_sweep_and_each_answered(tmp_path: Path
         look = r.call("GET", LOOK)[1]["look"]
         assert look["walk"]["windows_done"] == 1
         # Nothing on the air there in the stand-in sky: answered, not seen.
-        assert look["walk"]["places"] == [{"mhz": 145.5, "seen": False, "rung": None,
-                                           "waits": None}]  # fmt: skip
+        assert look["walk"]["places"] == [
+            {"mhz": 145.5, "seen": False, "rung": None, "waits": None}
+        ]
         wait_for(lambda: sdr.find_device("SIM00002") is None)
     finally:
         r.close()

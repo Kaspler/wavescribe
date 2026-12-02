@@ -36,8 +36,12 @@ class NotAnLlm:
 
 
 def rule(unverified: str | None = None, severity: str = "high") -> KeywordRule:
-    raw = {"id": "bridge", "severity": severity, "verify": True,
-           "terms": {"es": ["puente cerrado"]}}  # fmt: skip
+    raw = {
+        "id": "bridge",
+        "severity": severity,
+        "verify": True,
+        "terms": {"es": ["puente cerrado"]},
+    }
     parsed = parse_rule(raw if unverified is None else {**raw, "unverified": unverified})
     assert isinstance(parsed, KeywordRule)
     return parsed
@@ -67,9 +71,13 @@ class Verifier:
                 on_hits(r, hits)
 
         self.checker = LlmRuleChecker(
-            lambda: [], self.submit, raised, timer=False, clock=lambda: self.now,
+            lambda: [],
+            self.submit,
+            raised,
+            timer=False,
+            clock=lambda: self.now,
             has_llm=lambda: self.how != "no model",
-        )  # fmt: skip
+        )
         self.how = how
 
     @property
@@ -131,8 +139,11 @@ def test_a_match_whose_check_did_not_answer_is_raised_as_its_rule_says(
     status = v.checker.status()
     assert status["unchecked"] == 1
     assert status["verify"] == {
-        "confirmed": 0, "rejected": 0, "held": 0, "not_run": not_run(**{WAYS[how]: 1}),
-    }  # fmt: skip
+        "confirmed": 0,
+        "rejected": 0,
+        "held": 0,
+        "not_run": not_run(**{WAYS[how]: 1}),
+    }
 
 
 @pytest.mark.parametrize("unverified", [None, "lower", "announce", "hold"])
@@ -181,9 +192,11 @@ def test_hold_keeps_a_match_until_its_check_answers(how: str, answer: str) -> No
     else:
         assert v.raised == [] and hit.checked is None
     assert v.counts() == {
-        "confirmed": int(answer == "yes"), "rejected": int(answer == "no"), "held": 0,
+        "confirmed": int(answer == "yes"),
+        "rejected": int(answer == "no"),
+        "held": 0,
         "not_run": not_run(**{WAYS[how]: 1}),
-    }  # fmt: skip
+    }
     v.now += 3600
     v.checker.tick()  # settled: nothing more is asked or raised
     assert v.asked == 2 and len(v.raised) == int(answer == "yes")
@@ -202,12 +215,16 @@ def test_hold_asks_again_twice_as_long_apart_and_gives_up_after_ten_minutes() ->
     v.checker.tick()
     # Even a held match can't be swallowed: it is raised as "lower" would have raised it.
     assert v.raised == [hit] and (hit.severity, hit.checked) == ("medium", False)
-    assert hit.reason == ("not checked by the LLM: its queue is full, held for 10 min; "
-                          "raised as medium, not high")  # fmt: skip
+    assert hit.reason == (
+        "not checked by the LLM: its queue is full, held for 10 min; raised as medium, not high"
+    )
     assert v.checker.status()["unchecked"] == 1
     assert v.counts() == {
-        "confirmed": 0, "rejected": 0, "held": 0, "not_run": not_run(queue_full=5),
-    }  # fmt: skip
+        "confirmed": 0,
+        "rejected": 0,
+        "held": 0,
+        "not_run": not_run(queue_full=5),
+    }
     v.how = "yes"
     v.now += 3600
     v.checker.tick()
@@ -238,8 +255,11 @@ def test_an_answer_that_comes_after_the_timeout() -> None:
     job(FakeLlm(YES))  # a held match takes the verdict whenever it comes
     assert held.raised == [hit] and (hit.severity, hit.checked) == ("high", True)
     assert held.counts() == {
-        "confirmed": 1, "rejected": 0, "held": 0, "not_run": not_run(timeout=1),
-    }  # fmt: skip
+        "confirmed": 1,
+        "rejected": 0,
+        "held": 0,
+        "not_run": not_run(timeout=1),
+    }
 
     raised = Verifier("timeout")
     hit = raised.verify(rule("lower"))
@@ -259,8 +279,10 @@ def test_at_most_so_many_matches_are_held_and_the_oldest_makes_room() -> None:
         v.now += 1
     assert v.raised == hits[:2] and v.counts()["held"] == 2
     assert [(h.severity, h.checked) for h in hits[:2]] == [("high", False)] * 2
-    assert hits[0].reason == ("not checked by the LLM: no LLM is loaded, and too many matches "
-                              "were waiting; raised as high, not critical")  # fmt: skip
+    assert hits[0].reason == (
+        "not checked by the LLM: no LLM is loaded, and too many matches "
+        "were waiting; raised as high, not critical"
+    )
     assert v.checker.status()["unchecked"] == 2
 
 
@@ -279,15 +301,19 @@ def test_stopping_raises_what_is_held() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"unverified": "drop"},
-         r"^rule bridge: unverified must be one of \('lower', 'announce', 'hold'\)$"),
+        (
+            {"unverified": "drop"},
+            r"^rule bridge: unverified must be one of \('lower', 'announce', 'hold'\)$",
+        ),
         ({"unverified": True}, "rule bridge: unverified must be one of"),
-        ({"unverified": "hold", "verify": False},
-         "^rule bridge: unverified needs verify = true: it says what becomes of a match the "
-         "model couldn't check$"),
+        (
+            {"unverified": "hold", "verify": False},
+            "^rule bridge: unverified needs verify = true: it says what becomes of a match the "
+            "model couldn't check$",
+        ),
         ({"unverified": "lower", "verify": None}, "rule bridge: verify must be true or false"),
     ],
-)  # fmt: skip
+)
 def test_an_unverified_the_rule_cannot_take_is_refused_by_name(change: dict, message: str) -> None:
     raw = {"id": "bridge", "terms": {"es": ["puente cerrado"]}, "verify": True, **change}
     with pytest.raises(ValueError, match=message):
@@ -341,8 +367,7 @@ def test_an_alert_says_that_its_match_was_not_checked(tmp_path: Path, caplog) ->
         ("notify", "MEDIUM, not checked · bridge · Rádio A", "El puente cerrado desde ayer.")
     ]
     assert (alert.severity, alert.checked) == ("medium", False)
-    assert alert.reason == ("not checked by the LLM: its queue is full; raised as medium, "
-                            "not high")  # fmt: skip
+    assert alert.reason == ("not checked by the LLM: its queue is full; raised as medium, not high")
     assert seen[-1]["checked"] is False and seen[-1]["severity"] == "medium"
     kept = store.alert(alert.id)
     assert kept is not None and (kept["checked"], kept["severity"]) == (False, "medium")

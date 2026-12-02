@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import threading
@@ -107,8 +108,7 @@ def test_a_look_shares_its_runs_between_the_free_receivers(
     assert [round(s["mhz"], 1) for s in job["signals"]] == [98.0, 98.6, 99.2, 145.5, 435.0]
     # Each run swept once, by one receiver: its first pass is its range.
     plan = runs(scope(default_groups("cept"), "cept").bands, "cept")
-    firsts = sorted((lo, hi) for _, lo, hi in starts(tmp_path)
-                    if any(lo == r.lo_hz for r in plan))  # fmt: skip
+    firsts = sorted((lo, hi) for _, lo, hi in starts(tmp_path) if any(lo == r.lo_hz for r in plan))
     assert len(firsts) == len(plan) == 4
     assert {d for d, *_ in starts(tmp_path)} == {"SN0042", "SN0043"}
     # What it found is heard, and marked; with FM heard, the estimate counts what was heard.
@@ -147,7 +147,8 @@ def test_every_stretch_a_look_makes_counts_its_naming() -> None:
     look.rds = False
     assert L.Look._part(look, 4, run).naming_s == 0.0
     src = Path(L.__file__).read_text()
-    assert "naming_s=p.naming_s, naming_most=p.naming_most" in src  # handed on: the same guess
+    handed_on = r"naming_s=p\.naming_s,\s*naming_most=p\.naming_most"
+    assert re.search(handed_on, src)  # handed on: the same guess
     assert src.count("Part(k, r, scanner") == 0 and src.count("self._part(k, r)") == 1
 
 
@@ -212,11 +213,27 @@ def test_a_name_from_private_radio_reaches_no_achievement_and_from_fm_it_does(
     finds a station naming itself: A name off the air is reached."""
     real = S.scan_runs
     also = {
-        446_006_250: S.Signal(446_006_250, -30.0, 18.0, 9e3, band="pmr446", mode="nfm",
-                              privacy="private", rds={"ps": "NAME"}),
-        98_600_000: S.Signal(98_600_000, -30.0, 20.0, 150e3, band="fm", mode="wfm",
-                             privacy="broadcast", rds={"ps": "NAME"}),
-    }  # fmt: skip
+        446_006_250: S.Signal(
+            446_006_250,
+            -30.0,
+            18.0,
+            9e3,
+            band="pmr446",
+            mode="nfm",
+            privacy="private",
+            rds={"ps": "NAME"},
+        ),
+        98_600_000: S.Signal(
+            98_600_000,
+            -30.0,
+            20.0,
+            150e3,
+            band="fm",
+            mode="wfm",
+            privacy="broadcast",
+            rds={"ps": "NAME"},
+        ),
+    }
 
     def named(serial, runs, *a, **k):
         out = real(serial, runs, *a, **k)
@@ -323,24 +340,30 @@ FM_ON_AIR = [89.1, 92.4, 97.5, 101.2, 104.8]
 LOCAL_MHZ = 95.0
 
 
-def on_air(monkeypatch: pytest.MonkeyPatch, *no_antenna: str, fm: list[float] = FM_ON_AIR,
-           local: bool = True) -> None:  # fmt: skip
+def on_air(
+    monkeypatch: pytest.MonkeyPatch,
+    *no_antenna: str,
+    fm: list[float] = FM_ON_AIR,
+    local: bool = True,
+) -> None:
     """The stand-in rtl_power's world: FM stations ``fm`` (and the strong ``local`` one), heard
     over a raised floor by the dongles ``no_antenna`` (by serial), as with no antenna."""
     strong = [{"kind": "wfm", "mhz": LOCAL_MHZ, "level": 1000}] if local else []
-    world = {"transmitters": [*({"kind": "wfm", "mhz": m} for m in fm), *strong],
-             "receivers": {serial: {"noise": 100} for serial in no_antenna}}  # fmt: skip
+    world = {
+        "transmitters": [*({"kind": "wfm", "mhz": m} for m in fm), *strong],
+        "receivers": {serial: {"noise": 100} for serial in no_antenna},
+    }
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(world))
 
 
-DEAF = ("Receiver X heard nothing on FM radio, where stations are always on: check its "
-        "antenna.")  # fmt: skip
+DEAF = "Receiver X heard nothing on FM radio, where stations are always on: check its antenna."
 
 
 def fm_runs(job: dict) -> list[tuple[str, str, bool]]:
     """The look's runs of FM, in order: receiver, state, and whether it heard nothing."""
-    return [(p["receiver"], p["state"], p["heard_nothing"]) for p in job["runs"]
-            if p["bands"] == ["fm"]]  # fmt: skip
+    return [
+        (p["receiver"], p["state"], p["heard_nothing"]) for p in job["runs"] if p["bands"] == ["fm"]
+    ]
 
 
 def kept_by(r: Running, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
@@ -362,18 +385,21 @@ def test_hearing_fm_takes_three_stations_or_two_names() -> None:
     (two PIs); a receiver's own lines never count."""
 
     def fm(mhz: float, **kw: object) -> S.Signal:
-        return S.Signal(int(mhz * 1e6), -30.0, 20.0, 150e3, band="fm", mode="wfm",
-                        privacy="broadcast", **kw)  # fmt: skip
+        return S.Signal(
+            int(mhz * 1e6), -30.0, 20.0, 150e3, band="fm", mode="wfm", privacy="broadcast", **kw
+        )
 
     assert not L.hears([fm(95.0), fm(98.0)])
     assert L.hears([fm(95.0), fm(98.0), fm(101.0)])
     assert not L.hears([fm(95.0, rds={"pi": "1234", "ps": "NAME"}), fm(98.0)])
-    assert L.hears([fm(95.0, rds={"pi": "1234", "ps": "NAME"}),
-                    fm(98.0, rds={"pi": "5678", "ps": "OTHER"})])  # fmt: skip
+    assert L.hears(
+        [fm(95.0, rds={"pi": "1234", "ps": "NAME"}), fm(98.0, rds={"pi": "5678", "ps": "OTHER"})]
+    )
     same = {"pi": "1234", "ps": "NAME"}  # the same station, twice
     assert not L.hears([fm(95.0, rds=same), fm(98.0, rds=same)])
-    assert not L.hears([fm(95.0, rds={"pi": "1234", "ps": "   "}),
-                        fm(98.0, rds={"pi": "5678", "ps": None})])  # fmt: skip
+    assert not L.hears(
+        [fm(95.0, rds={"pi": "1234", "ps": "   "}), fm(98.0, rds={"pi": "5678", "ps": None})]
+    )
     assert not L.hears([fm(95.0), fm(96.0, spur=True), fm(97.0, spur=True)])
 
 
@@ -419,12 +445,17 @@ def test_fm_goes_round_the_receivers_until_one_hears(
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
     job = done(two)
     assert job["phase"] == "done" and (job["runs_done"], job["runs_total"]) == (1, 1)
-    assert fm_runs(job) == [("x", "handed_on", True), ("y", "handed_on", True),
-                            ("z", "done", False)]  # fmt: skip
+    assert fm_runs(job) == [
+        ("x", "handed_on", True),
+        ("y", "handed_on", True),
+        ("z", "done", False),
+    ]
     assert job["heard_nothing"] == ["x", "y"]
     assert job["found"]["broadcast"] == len(FM_ON_AIR) + 1
-    said = ("Receivers X and Y heard nothing on FM radio, where stations are always on: check "
-            "their antennas. Receiver Z looked there instead.")  # fmt: skip
+    said = (
+        "Receivers X and Y heard nothing on FM radio, where stations are always on: check "
+        "their antennas. Receiver Z looked there instead."
+    )
     assert job["note"] == said
 
 
@@ -458,8 +489,9 @@ def test_fm_found_by_the_first_receiver_and_not_the_second_is_kept_under_the_fir
     assert [bool(sp) for sp in job["spectra"]] == [False, True]
     assert job["heard_nothing"] == ["y"]
     assert job["found"] == {"broadcast": 1}
-    assert job["note"] == ("Receiver Y heard nothing on FM radio, where stations are always "
-                           "on: check its antenna.")  # fmt: skip
+    assert job["note"] == (
+        "Receiver Y heard nothing on FM radio, where stations are always on: check its antenna."
+    )
     assert [d for d, band in kept if band == "fm"] == ["x"]
 
 
@@ -479,8 +511,15 @@ def test_a_name_read_by_a_receiver_with_no_antenna_is_not_hearing(
             return out
         [(sw, found)] = out
         rds = {"pi": "AB12", "ps": "LOCAL"}
-        return [(sw, [replace(s, rds=rds) if abs(s.freq_hz - LOCAL_MHZ * 1e6) < 1e5 else s
-                      for s in found])]  # fmt: skip
+        return [
+            (
+                sw,
+                [
+                    replace(s, rds=rds) if abs(s.freq_hz - LOCAL_MHZ * 1e6) < 1e5 else s
+                    for s in found
+                ],
+            )
+        ]
 
     monkeypatch.setattr(S, "scan_runs", named)
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
@@ -529,8 +568,9 @@ def test_fm_heard_by_no_receiver_says_so(two: Running, monkeypatch: pytest.Monke
     assert fm_runs(job) == [("x", "handed_on", True), ("y", "done", True)]
     assert job["heard_nothing"] == ["x", "y"] and job["signals"] == []
     assert job["found"] == {"broadcast": 0}
-    assert job["note"] == ("No receiver heard anything on FM radio, where stations are always "
-                           "on: check the antennas.")  # fmt: skip
+    assert job["note"] == (
+        "No receiver heard anything on FM radio, where stations are always on: check the antennas."
+    )
     assert two.call("DELETE", "/api/manage/receivers/y")[0] == 200
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
     job = done(two)
@@ -610,8 +650,7 @@ def test_with_no_receiver_free_a_look_is_refused(two: Running) -> None:
     status, err = two.call("POST", LOOK, {})
     assert status == 400 and err["code"] == "no_receiver"
     # The groups it takes are chosen as /look_around chooses them, and refused alike.
-    two.call("POST", "/api/manage/receivers",
-             {"id": "x", "serial": "SN0042", "center_mhz": 445.85})  # fmt: skip
+    two.call("POST", "/api/manage/receivers", {"id": "x", "serial": "SN0042", "center_mhz": 445.85})
     status, err = two.call("POST", LOOK, {"groups": ["weather"]})
     assert status == 400 and err["code"] == "not_offered"
 
@@ -644,8 +683,9 @@ def test_a_kept_station_always_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         [gave] = job["gave_up"]
         assert gave["receiver"] == view(r, "valley")["written_by"]
         assert sorted(gave["for"]) == ["hill", "valley"]
-        assert job["note"].startswith(f"Receiver {gave['receiver'].upper()} stopped looking "
-                                      "around to write")  # fmt: skip
+        assert job["note"].startswith(
+            f"Receiver {gave['receiver'].upper()} stopped looking around to write"
+        )
         assert r.app.keeper.covering_of(gave["receiver"]) is not None
         other = ({"b", "c"} - {gave["receiver"]}).pop()
         job = done(r, 60)
@@ -653,8 +693,10 @@ def test_a_kept_station_always_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert (job["runs_done"], job["runs_total"]) == (3, 3)
         by = [p["receiver"] for p in job["runs"]]
         assert set(by) <= {"b", "c"} and by.count(other) >= 2  # the given-up run too
-        assert job["note"] == (f"Receiver {gave['receiver'].upper()} stopped looking around to "
-                               "write Valley and Hill: your stations come first.")  # fmt: skip
+        assert job["note"] == (
+            f"Receiver {gave['receiver'].upper()} stopped looking around to "
+            "write Valley and Hill: your stations come first."
+        )
         wait_for(lambda: heard(r, "valley") == "VALLEY" and heard(r, "hill") == "HILL", 20)
         print(f"covered {took:.1f} s after the unplug")
     finally:
@@ -690,8 +732,9 @@ def test_a_receiver_with_nothing_left_in_its_reach_is_let_go_at_once(
     monkeypatch.setattr(two.app.keeper, "wake", lambda *a, **k: (wakes.append(1), wake(*a, **k)))
 
     def looking() -> set[str]:
-        return {x["id"] for x in two.call("GET", "/api/manage/radio")[1]["receivers"]
-                if x["looking"]}  # fmt: skip
+        return {
+            x["id"] for x in two.call("GET", "/api/manage/radio")[1]["receivers"] if x["looking"]
+        }
 
     def held() -> dict[str, dict]:
         """At a moment nothing changes: the receivers the look lists, which are those the radio
@@ -744,8 +787,9 @@ def test_a_look_stops_waiting_once_nothing_was_swept_for_long(
 
     monkeypatch.setattr(S, "scan_runs", held_after_one)
     free = two.app.radio.free_for_look
-    monkeypatch.setattr(two.app.radio, "free_for_look",
-                        lambda **k: [d for d in free(**k) if d.id != "y"])  # fmt: skip
+    monkeypatch.setattr(
+        two.app.radio, "free_for_look", lambda **k: [d for d in free(**k) if d.id != "y"]
+    )
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
     wait_for(lambda: two.call("GET", LOOK)[1]["look"]["phase"] == "waiting", 30)
     t0 = time.monotonic()
@@ -806,16 +850,25 @@ def test_with_one_receiver_free_a_look_sweeps_in_the_order_chosen(
     the groups come in the order chosen otherwise, since one receiver takes as long in any
     order. With more than one, an order that would make the whole look longer isn't taken."""
     free = two.app.radio.free_for_look
-    monkeypatch.setattr(two.app.radio, "free_for_look",
-                        lambda **k: [d for d in free(**k) if d.id != "y"])  # fmt: skip
+    monkeypatch.setattr(
+        two.app.radio, "free_for_look", lambda **k: [d for d in free(**k) if d.id != "y"]
+    )
 
     def groups_swept() -> list[str]:
-        out = ["broadcast" if lo < 108e6 else "aircraft" if lo < 138e6 else "amateur"
-               for _d, lo, _hi in starts(tmp_path)]  # fmt: skip
+        out = [
+            "broadcast" if lo < 108e6 else "aircraft" if lo < 138e6 else "amateur"
+            for _d, lo, _hi in starts(tmp_path)
+        ]
         return list(dict.fromkeys(out))
 
-    assert two.call("POST", "/api/manage/radio/look_around",
-                    {"groups": ["amateur", "aircraft", "broadcast"]})[0] == 200  # fmt: skip
+    assert (
+        two.call(
+            "POST",
+            "/api/manage/radio/look_around",
+            {"groups": ["amateur", "aircraft", "broadcast"]},
+        )[0]
+        == 200
+    )
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
     job = done(two)
     assert job["phase"] == "done" and {p["receiver"] for p in job["runs"]} == {"x"}, job

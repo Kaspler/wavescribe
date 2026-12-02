@@ -77,8 +77,14 @@ def make(tmp_path, translations=None, *, fail=frozenset(), store=None, wait=2.0,
     raw = {**CONFIG, "delivery": {**CONFIG["delivery"], "translation_wait_s": wait, **delivery}}
     config = parse_alerts(raw, None, pack(tmp_path))
     actions, clock, seen = FakeActions(fail), Clock(), []
-    alerter = Alerter(config, store=store, actions=actions, clock=clock, on_alert=seen.append,
-                      station_names={"a": "Rádio A"})  # fmt: skip
+    alerter = Alerter(
+        config,
+        store=store,
+        actions=actions,
+        clock=clock,
+        on_alert=seen.append,
+        station_names={"a": "Rádio A"},
+    )
     requests = []
 
     def translate(text, source, targets, callback):
@@ -156,8 +162,11 @@ def test_delivery_does_not_wait_forever_for_a_translation(tmp_path: Path) -> Non
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
     settle(alerter)
     assert time.time() - t0 < 2
-    assert actions.calls[0] == ("notify", "CRITICAL · water · Rádio A",
-                                "Corte de água em Vila Nova amanhã.")  # fmt: skip
+    assert actions.calls[0] == (
+        "notify",
+        "CRITICAL · water · Rádio A",
+        "Corte de água em Vila Nova amanhã.",
+    )
     assert actions.calls[1] == ("speak", "Lesya", "Увага. Радіо.")
 
 
@@ -250,8 +259,13 @@ def test_an_alert_that_gets_more_serious_is_announced_again(tmp_path: Path) -> N
 
 
 def held(tmp_path: Path, n: int = 3) -> tuple[Alerter, FakeActions, Clock]:
-    rule = {"id": "water", "topics": ["water"], "near": ["local"], "severity": "high",
-            "min_mentions": n}  # fmt: skip
+    rule = {
+        "id": "water",
+        "topics": ["water"],
+        "near": ["local"],
+        "severity": "high",
+        "min_mentions": n,
+    }
     config = parse_alerts({**CONFIG, "rule": [rule]}, None, pack(tmp_path))
     actions, clock = FakeActions(), Clock()
     return Alerter(config, actions=actions, clock=clock), actions, clock
@@ -301,8 +315,9 @@ def test_failed_actions_are_recorded_and_never_marked_delivered(tmp_path: Path) 
 
 def test_low_alerts_are_only_logged(tmp_path: Path) -> None:
     alerter, actions, *_ = make(tmp_path, {"en": EN})
-    heard_as_english = dataclasses.replace(result("a", "Nuclear sabotagem.", 1000.0),
-                                           flags=("lang:en",))  # fmt: skip
+    heard_as_english = dataclasses.replace(
+        result("a", "Nuclear sabotagem.", 1000.0), flags=("lang:en",)
+    )
     alerter.on_transcript(heard_as_english)
     [alert] = settle(alerter)
     assert alert.severity == "low" and alert.status == "logged" and actions.calls == []
@@ -343,8 +358,9 @@ def test_alerts_are_translated_into_their_stations_alert_languages(tmp_path: Pat
 def test_low_alerts_wait_for_their_alert_languages_until_they_rise(tmp_path: Path) -> None:
     alerter, actions, clock, requests, _ = make(tmp_path, {"en": EN, "es": ES, "uk": UK})
     quote = "Sabotagem e corte de água em Lisboa."
-    alerter.on_transcript(wanting(dataclasses.replace(result("a", quote, 1000.0),
-                                                      flags=("lang:en",)), "es"))  # fmt: skip
+    alerter.on_transcript(
+        wanting(dataclasses.replace(result("a", quote, 1000.0), flags=("lang:en",)), "es")
+    )
     settle(alerter, 2)
     assert requests == [] and actions.calls == []  # low: only logged, nothing translated
     clock.now += 60
@@ -392,7 +408,11 @@ def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
     settle(alerter)
     [a] = store.alerts()
     assert (a["rule"], a["severity"], a["status"], a["segment_id"]) == (
-        "water", "critical", "delivered", r.segment_id)  # fmt: skip
+        "water",
+        "critical",
+        "delivered",
+        r.segment_id,
+    )
     assert a["summaries"] == {"en": EN, "uk": UK} and a["summaries_model"] == "fake-mt"
     assert a["actions"]["speak:uk"] == "ok"
     [u] = store.recent("a")
@@ -407,21 +427,36 @@ def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
 
 def test_cap_document_with_a_time_no_calendar_holds() -> None:
     alert = {
-        "id": 8, "rule": "water", "severity": "low", "first_at": float("nan"), "last_at": 1e300,
-        "stations": ["a"], "language": "pt-PT", "quote": "Corte de água.", "terms": [],
+        "id": 8,
+        "rule": "water",
+        "severity": "low",
+        "first_at": float("nan"),
+        "last_at": 1e300,
+        "stations": ["a"],
+        "language": "pt-PT",
+        "quote": "Corte de água.",
+        "terms": [],
         "mentions": 1,
-    }  # fmt: skip
+    }
     root = ET.fromstring(to_cap(alert))
     assert root.find(f"{{{NS}}}sent").text == "1970-01-01T00:00:00+00:00"
 
 
 def test_cap_document(tmp_path: Path) -> None:
     alert = {
-        "id": 7, "rule": "water", "severity": "critical", "first_at": 1_790_000_000.4,
-        "last_at": 1_790_000_060.0, "stations": ["a"], "language": "pt-PT",
-        "quote": "Corte de água em Vila Nova.", "terms": ["corte de água"], "mentions": 2,
-        "summaries": {"en": EN}, "summaries_model": "fake-mt",
-    }  # fmt: skip
+        "id": 7,
+        "rule": "water",
+        "severity": "critical",
+        "first_at": 1_790_000_000.4,
+        "last_at": 1_790_000_060.0,
+        "stations": ["a"],
+        "language": "pt-PT",
+        "quote": "Corte de água em Vila Nova.",
+        "terms": ["corte de água"],
+        "mentions": 2,
+        "summaries": {"en": EN},
+        "summaries_model": "fake-mt",
+    }
     root = ET.fromstring(to_cap(alert, station_names={"a": "Rádio A"}))
     q = lambda el, tag: el.find(f"{{{NS}}}{tag}").text  # noqa: E731
     assert root.tag == f"{{{NS}}}alert" and q(root, "status") == "Actual"
@@ -432,12 +467,16 @@ def test_cap_document(tmp_path: Path) -> None:
     assert q(root, "scope") == "Restricted" and head[head.index("scope") + 1] == "restriction"
     assert q(root, "restriction") == (
         "Made by machine from radio speech recognition, for the system it was sent to. "
-        "Not an official warning.")  # fmt: skip
+        "Not an official warning."
+    )
     assert q(root, "note").endswith("verify before acting. Not an official warning.")
     src, en = root.findall(f"{{{NS}}}info")
     assert (q(src, "language"), q(src, "description")) == ("pt-PT", alert["quote"])
     assert (q(src, "severity"), q(src, "certainty"), q(src, "urgency")) == (
-        "Extreme", "Unknown", "Unknown")  # fmt: skip
+        "Extreme",
+        "Unknown",
+        "Unknown",
+    )
     assert q(en, "language") == "en" and q(en, "description") == EN
     senders = {q(el, "senderName") for el in (src, en)}
     assert senders == {"Wavescribe (machine transcription): Rádio A"}
@@ -507,8 +546,9 @@ def test_escalation_as_a_delivery_finishes_is_announced_once(tmp_path: Path) -> 
     alerter.drain()
     assert tries == ["medium", "critical"] and pushed == ["new", "escalated"]
     assert [c[1] for c in actions.calls if c[0] == "notify"] == [
-        "MEDIUM · water · a", "CRITICAL · water · a",
-    ]  # fmt: skip
+        "MEDIUM · water · a",
+        "CRITICAL · water · a",
+    ]
     alerter.close()
 
 
@@ -539,35 +579,51 @@ VOICE = {"voice": "Lesya", "fallback": "Увага. Радіо."}
     ("change", "message"),
     [
         ({"delivry": {}}, r"^alerts\.toml: unknown top-level keys \['delivry'\]$"),
-        ({"delivery": {"notfy_language": "en", "cooldown_minuts": 5}},
-         r"^alerts\.toml \[delivery\]: unknown keys \['cooldown_minuts', 'notfy_language'\]; "
-         r"it takes \['cooldown_minutes', 'notify_language', 'notify_sound', 'remind_minutes', "
-         r"'sound', 'translation_wait_s'\]$"),
-        ({"speak": {"uk": {**VOICE, "intros": "Увага."}}},
-         r"^alerts\.toml \[speak\.uk\]: unknown keys \['intros'\]; it takes \['earlier', "
-         r"'fallback', 'intro', 'summary', 'voice'\]$"),
+        (
+            {"delivery": {"notfy_language": "en", "cooldown_minuts": 5}},
+            r"^alerts\.toml \[delivery\]: unknown keys \['cooldown_minuts', 'notfy_language'\]; "
+            r"it takes \['cooldown_minutes', 'notify_language', 'notify_sound', 'remind_minutes', "
+            r"'sound', 'translation_wait_s'\]$",
+        ),
+        (
+            {"speak": {"uk": {**VOICE, "intros": "Увага."}}},
+            r"^alerts\.toml \[speak\.uk\]: unknown keys \['intros'\]; it takes \['earlier', "
+            r"'fallback', 'intro', 'summary', 'voice'\]$",
+        ),
         ({"actions": {"hihg": ["notify"]}}, r"^alerts\.toml \[actions\]: unknown severity 'hihg'$"),
-        ({"rule": [{"id": "water", "topics": ["water"], "min_mention": 3, "severty": "high"}]},
-         r"^alerts\.toml: rule water: unknown keys \['min_mention', 'severty'\]; a keyword rule "
-         r"takes \['id', 'kind', 'min_mentions', 'near', 'regex', 'severity', 'stations', "
-         r"'terms', 'topics', 'unverified', 'verify'\]$"),
+        (
+            {"rule": [{"id": "water", "topics": ["water"], "min_mention": 3, "severty": "high"}]},
+            r"^alerts\.toml: rule water: unknown keys \['min_mention', 'severty'\]; a keyword rule "
+            r"takes \['id', 'kind', 'min_mentions', 'near', 'regex', 'severity', 'stations', "
+            r"'terms', 'topics', 'unverified', 'verify'\]$",
+        ),
         # A key of another kind of rule would be ignored just the same.
-        ({"rule": [{"id": "leave", "kind": "llm", "prompt": "told to leave", "verify": True}]},
-         r"rule leave: unknown keys \['verify'\]; an llm rule takes \['id', 'kind', "
-         r"'min_mentions', 'prompt', 'severity', 'stations'\]$"),
-        ({"rule": [{"id": "quiet", "kind": "silence", "after_minuts": 5}]},
-         r"rule quiet: unknown keys \['after_minuts'\]; a silence rule takes \['after_minutes', "
-         r"'id', 'kind', 'level_db', 'severity', 'stations'\]$"),
-        ({"rule": [{"id": "jam", "kind": "traffic", "min_mentions": 2}]},
-         r"rule jam: unknown keys \['min_mentions'\]; a traffic rule takes \['id', 'kind', "
-         r"'severity', 'stations'\]$"),
+        (
+            {"rule": [{"id": "leave", "kind": "llm", "prompt": "told to leave", "verify": True}]},
+            r"rule leave: unknown keys \['verify'\]; an llm rule takes \['id', 'kind', "
+            r"'min_mentions', 'prompt', 'severity', 'stations'\]$",
+        ),
+        (
+            {"rule": [{"id": "quiet", "kind": "silence", "after_minuts": 5}]},
+            r"rule quiet: unknown keys \['after_minuts'\]; a silence rule takes \['after_minutes', "
+            r"'id', 'kind', 'level_db', 'severity', 'stations'\]$",
+        ),
+        (
+            {"rule": [{"id": "jam", "kind": "traffic", "min_mentions": 2}]},
+            r"rule jam: unknown keys \['min_mentions'\]; a traffic rule takes \['id', 'kind', "
+            r"'severity', 'stations'\]$",
+        ),
         # A misspelt kind was skipped, and the station it watched went silent unnoticed.
-        ({"rule": [{"id": "quiet", "kind": "silense"}]},
-         r"^alerts\.toml: rule quiet: kind is keyword, llm, silence or traffic, not 'silense'$"),
-        ({"rule": [{"id": "origin", "topics": ["water"], "origin": "file", "enabled": True}]},
-         r"rule origin: unknown keys \['enabled', 'origin'\]"),  # the page's, not the file's
+        (
+            {"rule": [{"id": "quiet", "kind": "silense"}]},
+            r"^alerts\.toml: rule quiet: kind is keyword, llm, silence or traffic, not 'silense'$",
+        ),
+        (
+            {"rule": [{"id": "origin", "topics": ["water"], "origin": "file", "enabled": True}]},
+            r"rule origin: unknown keys \['enabled', 'origin'\]",
+        ),  # the page's, not the file's
     ],
-)  # fmt: skip
+)
 def test_a_key_the_alerts_file_does_not_take_is_refused_by_name(
     tmp_path: Path, change, message
 ) -> None:
@@ -615,11 +671,17 @@ def test_every_key_the_alerts_file_takes_loads(tmp_path: Path) -> None:
         "delivery": {"notify_language": "uk", "translation_wait_s": 3, "cooldown_minutes": 20},
         "actions": {"high": ["notify", "log"]},
         "speak": {"en": {"voice": "Daniel", "intro": "Attention:", "fallback": "Attention."}},
-        "rule": [{"id": "bridge", "severity": "high", "terms": {"es": ["puente cerrado"]},
-                  "kind": "keyword"}],
+        "rule": [
+            {
+                "id": "bridge",
+                "severity": "high",
+                "terms": {"es": ["puente cerrado"]},
+                "kind": "keyword",
+            }
+        ],
         "disabled_rules": ["jam"],
         "digest": {"every_minutes": 60, "off": True},
-    }  # fmt: skip
+    }
     merged, rules, disabled = merge_page(raw, page)
     config = parse_alerts(merged, path, words, rules, disabled)
     assert config.notify_language == "uk" and set(config.voices) == {"uk", "en"}
@@ -633,8 +695,10 @@ def test_a_misspelt_digest_key_is_refused_when_the_file_is_read(tmp_path: Path) 
 
     path = tmp_path / "alerts.toml"
     path.write_text("[digest]\nevery_minuts = 30\nspeak = true\n", encoding="utf-8")
-    message = (r"alerts\.toml \[digest\]: unknown keys \['every_minuts'\]; it takes "
-               r"\['every_minutes', 'language', 'quiet_hours', 'speak', 'stations'\]$")  # fmt: skip
+    message = (
+        r"alerts\.toml \[digest\]: unknown keys \['every_minuts'\]; it takes "
+        r"\['every_minutes', 'language', 'quiet_hours', 'speak', 'stations'\]$"
+    )
     with pytest.raises(ConfigError, match=message):
         read_alerts(path)
 
@@ -680,7 +744,7 @@ def test_actions_written_as_one_string_are_refused(tmp_path: Path) -> None:
         ({"notify_sound": ""}, None, None, None),
         ({"notify_sound": "Ping", "sound": "wood"}, "wood-critical", "wood-high", None),
     ],
-)  # fmt: skip
+)
 def test_the_sound_comes_from_the_setting_and_the_severity(
     tmp_path: Path, delivery, critical, high, medium
 ) -> None:
@@ -735,7 +799,8 @@ def test_a_digest_is_shown_without_a_sound_and_an_alert_with_its_own(tmp_path: P
     speech = Speech(FakeActions(shown_by="server"))
     alert = Notice("alert", 7, "high", "water")
     assert speech.notify("HIGH · water", "Corte de água", sound="wood-high", notice=alert) == (
-        "server")  # fmt: skip
+        "server"
+    )
     speech.show("Digest", "Três pontos")
     assert speech.actions.sounds == ["wood-high", None]
     assert speech.actions.notices == [alert, DIGEST]
@@ -880,7 +945,10 @@ def test_an_alert_the_store_refused_is_stored_with_a_later_write(tmp_path: Path)
     settle(alerter)
     [kept] = store.alerts()
     assert (kept["rule"], kept["status"], kept["quote"]) == (
-        "water", "delivered", "Corte de água em Lisboa.")  # fmt: skip
+        "water",
+        "delivered",
+        "Corte de água em Lisboa.",
+    )
 
 
 def test_a_delivery_that_cannot_run_does_not_leave_the_alert_pending(tmp_path: Path) -> None:
@@ -933,8 +1001,13 @@ def quiet(tmp_path: Path, *, fail=frozenset(), remind=None, severity="high"):
     return alerter, actions, clock, seen, pushed, tries
 
 
-def mention_every(alerter: Alerter, clock: Clock, seconds: float, for_s: float,
-                  text: str = "Corte de água em Lisboa.") -> None:  # fmt: skip
+def mention_every(
+    alerter: Alerter,
+    clock: Clock,
+    seconds: float,
+    for_s: float,
+    text: str = "Corte de água em Lisboa.",
+) -> None:
     t = 0.0
     while t <= for_s:
         alerter.on_transcript(result("a", text, 1000.0 + t))

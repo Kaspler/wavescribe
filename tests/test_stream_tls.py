@@ -49,8 +49,12 @@ def tone(path: Path, seconds: float = 4.0, rate: int = 16_000) -> None:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(rate)
-        w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / rate)))
-                               for i in range(int(seconds * rate))))  # fmt: skip
+        w.writeframes(
+            b"".join(
+                struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / rate)))
+                for i in range(int(seconds * rate))
+            )
+        )
 
 
 @pytest.fixture(scope="module")
@@ -59,13 +63,33 @@ def web(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
     each with the tone and redirects to the other."""
     d = tmp_path_factory.mktemp("web")
     tone(d / "tone.wav")
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                    "-keyout", str(d / "key.pem"), "-out", str(d / "cert.pem"),
-                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"],
-                   check=True, capture_output=True)  # fmt: skip
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-keyout",
+            str(d / "key.pem"),
+            "-out",
+            str(d / "cert.pem"),
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
     plain, secure = free_port(), free_port()
-    to = {"/to-http": f"http://127.0.0.1:{plain}/tone.wav",
-          "/to-https": f"https://127.0.0.1:{secure}/tone.wav"}  # fmt: skip
+    to = {
+        "/to-http": f"http://127.0.0.1:{plain}/tone.wav",
+        "/to-https": f"https://127.0.0.1:{secure}/tone.wav",
+    }
 
     class Handler(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args: object) -> None:
@@ -109,8 +133,14 @@ def play(
     """Seconds of audio the stream gave (up to ``seconds``) through StreamSource and the real
     ffmpeg, as a station gets it, and why it stopped if it didn't give them. ``allowed``: the
     station's invalid certificate is allowed; ``health`` gets its health's certificate."""
-    src = StreamSource("t", url, stall_timeout=10.0, max_reconnects=0, ffmpeg=ffmpeg,
-                       accept_invalid_certificate=allowed)  # fmt: skip
+    src = StreamSource(
+        "t",
+        url,
+        stall_timeout=10.0,
+        max_reconnects=0,
+        ffmpeg=ffmpeg,
+        accept_invalid_certificate=allowed,
+    )
     got, deadline = 0.0, time.monotonic() + timeout
     try:
         for chunk in src:
@@ -133,8 +163,10 @@ def checking(tmp_path_factory: pytest.TempPathFactory) -> str:
     if checks_certificates():
         return "ffmpeg"
     exe, real = tmp_path_factory.mktemp("ffmpeg") / "ffmpeg", shutil.which("ffmpeg")
-    exe.write_text(f'#!/bin/sh\ncase " $* " in *" -tls_verify "*|*" http://"*) exec {real} "$@";;'
-                   f'\nesac\nexec {real} -tls_verify 1 "$@"\n')  # fmt: skip
+    exe.write_text(
+        f'#!/bin/sh\ncase " $* " in *" -tls_verify "*|*" http://"*) exec {real} "$@";;'
+        f'\nesac\nexec {real} -tls_verify 1 "$@"\n'
+    )
     exe.chmod(0o755)
     return str(exe)
 
@@ -154,8 +186,10 @@ def test_http_redirecting_to_https_opens_as_https_does(web: dict[str, str]) -> N
 
 def test_https_redirecting_to_http_plays(web: dict[str, str]) -> None:
     if checks_certificates():
-        pytest.skip("this ffmpeg checks certificates, and the test's own can't be trusted "
-                    "without changing the system's")  # fmt: skip
+        pytest.skip(
+            "this ffmpeg checks certificates, and the test's own can't be trusted "
+            "without changing the system's"
+        )
     got, error = play(f"{web['https']}/to-http")
     assert got >= 1.0, error
 
@@ -223,13 +257,20 @@ def test_the_station_checks_open_plain_http(web: dict[str, str]) -> None:
 
 
 def test_tls_verify_default_reads_both_wordings() -> None:
-    assert tls_verify_default(  # ffmpeg 9
-        "  -tls_verify        <boolean>    ED......... Verify the peer certificate (default true)"
-    ) is True  # fmt: skip
-    assert tls_verify_default(  # ffmpeg 7.1
-        "  -tls_verify        <int>        ED......... Verify the peer certificate (from 0 to 1)"
-        " (default 0)"
-    ) is False  # fmt: skip
+    assert (
+        tls_verify_default(  # ffmpeg 9
+            "  -tls_verify        <boolean>    ED......... "
+            "Verify the peer certificate (default true)"
+        )
+        is True
+    )
+    assert (
+        tls_verify_default(  # ffmpeg 7.1
+            "  -tls_verify        <int>        ED......... "
+            "Verify the peer certificate (from 0 to 1) (default 0)"
+        )
+        is False
+    )
     assert tls_verify_default("Unknown protocol 'tls'.") is None
 
 

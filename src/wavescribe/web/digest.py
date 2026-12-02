@@ -73,8 +73,10 @@ PAST_LIMIT = 20  # summaries in a page of the list unless limit says
 RETRY_AFTER_S = 60
 
 NO_STORE = "a digest needs the store (this run was started with --no-store)"
-NO_LLM = ("summaries need the translation model, and none is running: download it under "
-          "Settings → Languages on the Wavescribe machine")  # fmt: skip
+NO_LLM = (
+    "summaries need the translation model, and none is running: download it under "
+    "Settings → Languages on the Wavescribe machine"
+)
 NOT_SET_UP = "digests aren't set up in this run"
 # Why digests are off, as a code beside the sentence in /api/state (digest_code), so the page
 # needn't read the words; "remote_off" for another machine without --allow-remote-ask, and
@@ -83,10 +85,13 @@ CODES = {NO_STORE: "no_store", NO_LLM: "no_llm", NOT_SET_UP: "not_set_up"}
 NO_SPEECH = "reading aloud isn't set up in this run"
 NOT_KEPT = "no digest with this id is kept here: make it again"
 NO_PAST = "no summary with this number is kept here; the list of summaries shows those that are"
-NOT_MADE = ("no digest with this id is being made: it may have finished already, or the id is "
-            "mistyped")  # fmt: skip
-FINISHED = ("the digest was made already, so there is nothing to cancel: the request that asked "
-            "for it has its answer")  # fmt: skip
+NOT_MADE = (
+    "no digest with this id is being made: it may have finished already, or the id is mistyped"
+)
+FINISHED = (
+    "the digest was made already, so there is nothing to cancel: the request that asked "
+    "for it has its answer"
+)
 # Which of the three a 404 ``not_found`` is (its ``missing`` field), for a program to tell apart:
 # a summary kept, by its number; a digest just made, kept a while to be read aloud; one being made.
 MISSING_SUMMARY, MISSING_KEPT, MISSING_MAKING = "summary", "kept", "making"
@@ -214,12 +219,15 @@ def past_one(h: Handler, digest_id: int) -> None:
     exports = h._exports()
     found = store.digest(digest_id, exports=exports) if store is not None else None
     if found is None:
-        h._json({"error": NO_PAST, "code": "not_found", "missing": MISSING_SUMMARY},
-                HTTPStatus.NOT_FOUND)  # fmt: skip
+        h._json(
+            {"error": NO_PAST, "code": "not_found", "missing": MISSING_SUMMARY},
+            HTTPStatus.NOT_FOUND,
+        )
         return
     if exports is not None:
-        found["alerts"] = [s for a in found.get("alerts") or []
-                           if (s := exports.alert(a)) is not None]  # fmt: skip
+        found["alerts"] = [
+            s for a in found.get("alerts") or [] if (s := exports.alert(a)) is not None
+        ]
     h._json(found)
 
 
@@ -237,8 +245,10 @@ def cancel(h: Handler, request_id: str) -> None:
             HTTPStatus.CONFLICT,
         )
     else:
-        h._json({"error": NOT_MADE, "code": "not_found", "id": request_id,
-                 "missing": MISSING_MAKING}, HTTPStatus.NOT_FOUND)  # fmt: skip
+        h._json(
+            {"error": NOT_MADE, "code": "not_found", "id": request_id, "missing": MISSING_MAKING},
+            HTTPStatus.NOT_FOUND,
+        )
 
 
 def speak(h: Handler) -> None:
@@ -260,8 +270,10 @@ def speak(h: Handler) -> None:
         return
     digest = hub.digester.kept(request_id) if hub.digester is not None else None
     if digest is None:
-        h._json({"error": NOT_KEPT, "code": "not_found", "id": request_id,
-                 "missing": MISSING_KEPT}, HTTPStatus.NOT_FOUND)  # fmt: skip
+        h._json(
+            {"error": NOT_KEPT, "code": "not_found", "id": request_id, "missing": MISSING_KEPT},
+            HTTPStatus.NOT_FOUND,
+        )
         return
     if hub.speaker is None:
         h._json({"error": NO_SPEECH, "code": "no_speech", "id": request_id}, HTTPStatus.CONFLICT)

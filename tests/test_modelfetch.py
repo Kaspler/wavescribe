@@ -49,8 +49,21 @@ CONTINUES = (
 
 def model(mid: str, capability: str, source: str, size_gb: float | None) -> ModelEntry:
     revision = REVISION if source.startswith("hf:") else None
-    return ModelEntry(mid, capability, "fake", source, "u", "MIT", "https://licence.example",
-                      "default", False, ("*",), "", revision=revision, size_gb=size_gb)  # fmt: skip
+    return ModelEntry(
+        mid,
+        capability,
+        "fake",
+        source,
+        "u",
+        "MIT",
+        "https://licence.example",
+        "default",
+        False,
+        ("*",),
+        "",
+        revision=revision,
+        size_gb=size_gb,
+    )
 
 
 SMALL = model("small", "vad", "url:https://models.example/small.bin", 0.002)
@@ -144,8 +157,14 @@ class FakeHub:
     def folder(self, repo: str) -> Path:
         return self.cache / ("models--" + repo.replace("/", "--"))
 
-    def __call__(self, repo: str, *, revision: str | None = None, allow_patterns=None,
-                 local_files_only: bool = False) -> str:  # fmt: skip
+    def __call__(
+        self,
+        repo: str,
+        *,
+        revision: str | None = None,
+        allow_patterns=None,
+        local_files_only: bool = False,
+    ) -> str:
         snapshot = self.folder(repo) / "snapshots" / str(revision)
         if local_files_only:
             if all((snapshot / name).exists() for name in self.FILES):
@@ -186,11 +205,22 @@ class FakeHub:
     def metadata(self, url: str) -> object:
         repo, name = url.removeprefix("https://huggingface.co/").split("/resolve/")
         name = name.split("/", 1)[1]
-        return types.SimpleNamespace(etag=sha(self.FILES[name]), size=len(self.FILES[name]),
-                                     location=f"https://cdn.example/{repo}/{name}")  # fmt: skip
+        return types.SimpleNamespace(
+            etag=sha(self.FILES[name]),
+            size=len(self.FILES[name]),
+            location=f"https://cdn.example/{repo}/{name}",
+        )
 
-    def http_get(self, url: str, out, *, resume_size: int = 0, headers=None,
-                 expected_size=None, displayed_filename=None) -> None:  # fmt: skip
+    def http_get(
+        self,
+        url: str,
+        out,
+        *,
+        resume_size: int = 0,
+        headers=None,
+        expected_size=None,
+        displayed_filename=None,
+    ) -> None:
         key = url.removeprefix("https://cdn.example/")
         name = key.rsplit("/", 1)[1]
         assert "authorization" not in headers  # the token stays off another host
@@ -214,9 +244,11 @@ class Setup:
         self.hub = FakeHub(tmp_path / "hub")
         self.free = 500e9
         self.registry = ModelRegistry(
-            [SMALL, BIG, LLM], {"vad": ["small"], "asr": ["big"], "translate": ["llm"]},
-            models_dir=tmp_path / "models", licenses=Licenses(tmp_path / "accepted.json"),
-        )  # fmt: skip
+            [SMALL, BIG, LLM],
+            {"vad": ["small"], "asr": ["big"], "translate": ["llm"]},
+            models_dir=tmp_path / "models",
+            licenses=Licenses(tmp_path / "accepted.json"),
+        )
 
 
 @pytest.fixture
@@ -231,8 +263,11 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
     monkeypatch.setattr(huggingface_hub.HfApi, "list_repo_tree", s.hub.tree)
     monkeypatch.setattr(huggingface_hub, "get_hf_file_metadata", s.hub.metadata)
     monkeypatch.setattr(huggingface_hub.file_download, "http_get", s.hub.http_get)
-    monkeypatch.setattr(huggingface_hub.utils, "build_hf_headers",
-                        lambda: {"authorization": "Bearer hf_x", "user-agent": "x"})  # fmt: skip
+    monkeypatch.setattr(
+        huggingface_hub.utils,
+        "build_hf_headers",
+        lambda: {"authorization": "Bearer hf_x", "user-agent": "x"},
+    )
     monkeypatch.setattr(ModelRegistry, "load", classmethod(lambda cls, *a, **k: s.registry))
     monkeypatch.setattr(modelfetch, "free_bytes", lambda _path: int(s.free))
     yield s
@@ -342,9 +377,10 @@ def test_what_is_installed_needs_no_room_and_no_network(
 
 def cert_error() -> ssl.SSLCertVerificationError:
     return ssl.SSLCertVerificationError(
-        1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local "
+        1,
+        "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local "
         "issuer certificate (_ssl.c:1000)",
-    )  # fmt: skip
+    )
 
 
 def test_a_certificate_that_isnt_trusted_is_one_sentence(
@@ -451,12 +487,18 @@ def test_a_full_disk_is_one_sentence(setup: Setup, capsys: pytest.CaptureFixture
     ("status", "expect"),
     [
         (503, f"is busy or having trouble. {KEPT} Wait a few minutes, then {AGAIN}."),
-        (404, "doesn't offer it now. Nothing on this Mac is broken; the files that finished are "
-              "kept. Trying again gets the same answer until models.example offers small again."),
-        (401, "wants you to log in for it. Nothing on this Mac is broken; the files that "
-              f"finished are kept. Log in there (`hf auth login`), then {AGAIN}."),
+        (
+            404,
+            "doesn't offer it now. Nothing on this Mac is broken; the files that finished are "
+            "kept. Trying again gets the same answer until models.example offers small again.",
+        ),
+        (
+            401,
+            "wants you to log in for it. Nothing on this Mac is broken; the files that "
+            f"finished are kept. Log in there (`hf auth login`), then {AGAIN}.",
+        ),
     ],
-)  # fmt: skip
+)
 def test_an_error_answer_says_whether_trying_again_helps(status: int, expect: str) -> None:
     error = urllib.error.HTTPError("https://models.example/small.bin", status, "x", None, None)
     assert modelfetch.explain(SMALL, error) == (f"Couldn't download small: models.example {expect}")
@@ -600,8 +642,10 @@ def test_a_continued_file_that_isnt_the_model_starts_again(
     assert main(["models", "fetch", "big"]) == 1
     sentence = one_sentence(capsys.readouterr().err)
     assert sentence.startswith("Couldn't download big: what cdn.example sent isn't the model, ")
-    assert sentence.endswith("Nothing was installed. Open a web page in a browser to check the "
-                             "connection, then run the same command again.")  # fmt: skip
+    assert sentence.endswith(
+        "Nothing was installed. Open a web page in a browser to check the "
+        "connection, then run the same command again."
+    )
     assert "sha256" not in sentence and "checksum" not in sentence  # in the log, not here
     assert not part.exists()  # so the next download starts from the beginning
     assert main(["models", "fetch", "big"]) == 0
@@ -733,8 +777,14 @@ def test_a_download_stops_at_once_not_when_its_file_ends(
     sig: signal.Signals, code: int, tmp_path: Path
 ) -> None:
     env = {**os.environ, "HF_HUB_CACHE": str(tmp_path / "hub")}
-    p = subprocess.Popen([sys.executable, "-c", CHILD], cwd=tmp_path, env=env, text=True,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # fmt: skip
+    p = subprocess.Popen(
+        [sys.executable, "-c", CHILD],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
     try:
         assert p.stdout is not None
         while "  from hf:" not in p.stdout.readline():

@@ -124,14 +124,16 @@ class Scan:
         # Copied first (in C, at once): the dongle's thread adds to them meanwhile.
         hits, levels = list(self.hits.items()), list(self.levels.items())
         return {
-            "freqs_mhz": [f / 1e6 for f in self.freqs], "mode": self.mode,
-            "threshold_db": self.threshold_db, "hold_s": self.hold_s,
+            "freqs_mhz": [f / 1e6 for f in self.freqs],
+            "mode": self.mode,
+            "threshold_db": self.threshold_db,
+            "hold_s": self.hold_s,
             "holding_mhz": self.holding / 1e6 if self.holding else None,
             "locked_out_mhz": [f / 1e6 for f in sorted(self.locked_out)],
             "hits": {f"{f / 1e6:.5f}": n for f, n in hits},
             "levels": {f"{f / 1e6:.5f}": round(v, 1) for f, v in levels},
             "seconds": round(time.time() - self.started),
-        }  # fmt: skip
+        }
 
 
 VOICE_MODES = ("nfm", "am")  # what a scan by hand stops on
@@ -158,16 +160,23 @@ class ScanAsk:
             raise LiveError(sentence(f"the channels to scan, in MHz: {e}"), "bad_frequency") from e
         mode = str(raw.get("mode") or "nfm")
         if mode not in modes:
-            said = ("A scan stops on voice channels: choose NFM or AM." if modes == VOICE_MODES
-                    else f"The mode is one of {', '.join(modes)}.")  # fmt: skip
+            said = (
+                "A scan stops on voice channels: choose NFM or AM."
+                if modes == VOICE_MODES
+                else f"The mode is one of {', '.join(modes)}."
+            )
             raise LiveError(said, "bad_mode")
         try:
             channel = None if mode == "wfm" else _channel_hz(raw)
         except LiveError as e:
             raise LiveError(str(e), "bad_channel") from e
-        return cls(tuple(freqs), mode, channel,
-                   threshold_db=float(raw.get("threshold_db") or SCAN_THRESHOLD_DB),
-                   hold_s=float(raw.get("hold_s") or SCAN_HOLD_S))  # fmt: skip
+        return cls(
+            tuple(freqs),
+            mode,
+            channel,
+            threshold_db=float(raw.get("threshold_db") or SCAN_THRESHOLD_DB),
+            hold_s=float(raw.get("hold_s") or SCAN_HOLD_S),
+        )
 
     def tuning(self, freq_hz: int) -> Tuning:
         """How a channel of the scan is heard."""
@@ -176,12 +185,22 @@ class ScanAsk:
     def inside(self, cfg: SdrDevice) -> list[int]:
         """The channels a receiver tuned as ``cfg`` hears: in its window, and off its centre, or
         the scan would stop there for good."""
-        return [f for f in self.freqs
-                if in_band(f, cfg.center_hz, cfg.sample_rate, self.mode)
-                and off_centre(f, cfg.center_hz, self.mode, self.channel_hz)]  # fmt: skip
+        return [
+            f
+            for f in self.freqs
+            if in_band(f, cfg.center_hz, cfg.sample_rate, self.mode)
+            and off_centre(f, cfg.center_hz, self.mode, self.channel_hz)
+        ]
 
-    def start(self, device_id: str, cfg: SdrDevice, *, check: Callable[[int], None],
-              spurs: Iterable[int], then: str = "") -> Scan:  # fmt: skip
+    def start(
+        self,
+        device_id: str,
+        cfg: SdrDevice,
+        *,
+        check: Callable[[int], None],
+        spurs: Iterable[int],
+        then: str = "",
+    ) -> Scan:
         """The scan on receiver ``device_id`` tuned as ``cfg``, over the channels it hears
         (``inside``; the others are counted in ``skipped``): each one's privacy class goes
         through ``check`` (which remembers a class once it is confirmed), and one on a spur of
@@ -190,12 +209,21 @@ class ScanAsk:
         inside = self.inside(cfg)
         if not inside:
             name = receiver_name(device_id)
-            raise LiveError(f"None of those channels is in what receiver {name} hears now "
-                            f"({window_mhz(cfg)} MHz){then}.", "band")  # fmt: skip
+            raise LiveError(
+                f"None of those channels is in what receiver {name} hears now "
+                f"({window_mhz(cfg)} MHz){then}.",
+                "band",
+            )
         for f in inside:
             check(f)
-        scan = Scan(inside, self.mode, self.channel_hz, threshold_db=self.threshold_db,
-                    hold_s=self.hold_s, skipped=len(self.freqs) - len(inside))  # fmt: skip
+        scan = Scan(
+            inside,
+            self.mode,
+            self.channel_hz,
+            threshold_db=self.threshold_db,
+            hold_s=self.hold_s,
+            skipped=len(self.freqs) - len(inside),
+        )
         spurs = set(spurs)
         scan.locked_out = {f for f in inside if any(abs(f - s) <= scan.width_hz / 2 for s in spurs)}
         return scan
@@ -317,15 +345,17 @@ class LiveReceiver:
             if now - scan.quiet_since < scan.hold_s:
                 return
             scan.holding, scan.quiet_since = None, None
-        busy = {f: v for f, v in levels.items()
-                if v >= scan.threshold_db and f not in scan.locked_out}  # fmt: skip
+        busy = {
+            f: v for f, v in levels.items() if v >= scan.threshold_db and f not in scan.locked_out
+        }
         if not busy:
             return
         f = max(busy, key=lambda k: busy[k])
         scan.holding, scan.quiet_since = f, None
         scan.hits[f] = scan.hits.get(f, 0) + 1
-        self.tuning = dataclasses.replace(self.tuning, freq_hz=f, mode=scan.mode,
-                                          channel_hz=scan.channel_hz)  # fmt: skip
+        self.tuning = dataclasses.replace(
+            self.tuning, freq_hz=f, mode=scan.mode, channel_hz=scan.channel_hz
+        )
 
     # Called from the page's threads.
 
@@ -358,7 +388,7 @@ class LiveReceiver:
             "stop_hz": round(start + (lo + usable) * bin_hz),
             "noise_db": round(float(10 * np.log10(np.median(power) + 1e-20)), 1),
             "db": [round(float(x), 1) for x in db],
-        }  # fmt: skip
+        }
 
     def close(self) -> None:
         self.closed = True
@@ -394,8 +424,10 @@ def _channel_hz(raw: dict[str, Any]) -> float | None:
     except (TypeError, ValueError):
         hz = -1.0
     if not MIN_CHANNEL_HZ <= hz <= MAX_CHANNEL_HZ:
-        raise LiveError(f"A channel is {MIN_CHANNEL_HZ / 1e3:g} to {MAX_CHANNEL_HZ / 1e3:g} kHz "
-                        "wide, e.g. 12.5 or 25.")  # fmt: skip
+        raise LiveError(
+            f"A channel is {MIN_CHANNEL_HZ / 1e3:g} to {MAX_CHANNEL_HZ / 1e3:g} kHz "
+            "wide, e.g. 12.5 or 25."
+        )
     return hz
 
 
@@ -448,10 +480,15 @@ class LiveService:
         """How the receiver is tuned, as ``tune`` takes it: to tune it so again on resume."""
         rx = self._rx[device_id]
         t = rx.tuning
-        return {"mhz": t.freq_hz / 1e6, "mode": t.mode, "squelch_db": t.squelch_db,
-                "channel_khz": t.channel_hz / 1e3 if t.channel_hz else None,
-                "gain_db": rx.device.config.gain_db, "from": self._views.get(device_id),
-                "acknowledge": True}  # fmt: skip
+        return {
+            "mhz": t.freq_hz / 1e6,
+            "mode": t.mode,
+            "squelch_db": t.squelch_db,
+            "channel_khz": t.channel_hz / 1e3 if t.channel_hz else None,
+            "gain_db": rx.device.config.gain_db,
+            "from": self._views.get(device_id),
+            "acknowledge": True,
+        }
 
     def carry(self, device_id: str, paused: dict[str, Any]) -> None:
         """What the receiver had stopped when it was tuned by hand, to start again when
@@ -530,8 +567,16 @@ class LiveService:
         self._start_reaper()
         return self.state(d.id)
 
-    def _tune(self, d: SdrDevice, tuning: Tuning, gain: Any, pause: bool, view: str | None, *,
-              claimed: bool) -> bool:  # fmt: skip
+    def _tune(
+        self,
+        d: SdrDevice,
+        tuning: Tuning,
+        gain: Any,
+        pause: bool,
+        view: str | None,
+        *,
+        claimed: bool,
+    ) -> bool:
         """Tune the dongle's receiver so, under the lock. False, with nothing done, when that
         moves the dongle and the receiver isn't claimed yet."""
         self._refuse_while_scanning(d.id)
@@ -600,17 +645,22 @@ class LiveService:
         for device_id in list(self._rx):
             self.close(device_id, resume=resume)
 
-    def state(self, device_id: str, *, lo_mhz: Any = None, hi_mhz: Any = None,
-              watch: bool = False) -> dict[str, Any]:  # fmt: skip
+    def state(
+        self, device_id: str, *, lo_mhz: Any = None, hi_mhz: Any = None, watch: bool = False
+    ) -> dict[str, Any]:
         d = self._config(device_id)
         rx = self._rx.get(d.id)
         cfg = rx.device.config if rx else self._current_config(d)
         out: dict[str, Any] = {
-            "id": d.id, "device": d.id, "open": rx is not None, "center_mhz": cfg.center_hz / 1e6,
-            "span_mhz": span_mhz(cfg), "gain_db": cfg.gain_db,
-            "holders": self._holders(d.id), "paused": self._names(
-                (self._paused.get(d.id) or {}).get("stations", [])),
-        }  # fmt: skip
+            "id": d.id,
+            "device": d.id,
+            "open": rx is not None,
+            "center_mhz": cfg.center_hz / 1e6,
+            "span_mhz": span_mhz(cfg),
+            "gain_db": cfg.gain_db,
+            "holders": self._holders(d.id),
+            "paused": self._names((self._paused.get(d.id) or {}).get("stations", [])),
+        }
         if rx is None:
             return out
         if watch:
@@ -621,22 +671,28 @@ class LiveService:
         band = lookup(t.freq_hz, region, t.width_hz)  # its class, as wide as it's heard
         lo = float(lo_mhz) * 1e6 if lo_mhz not in (None, "") else None
         hi = float(hi_mhz) * 1e6 if hi_mhz not in (None, "") else None
-        out.update({
-            "mhz": t.freq_hz / 1e6, "mode": t.mode, "squelch_db": t.squelch_db,
-            "channel_khz": t.width_hz / 1e3,
-            "signal_db": _r(h.signal_db) if h.connected else None,
-            "squelch_open": h.squelch_open if t.mode != "wfm" else None,
-            "connected": h.connected, "reconnects": h.reconnects, "clipped": h.clipped,
-            "overload": self._overload(rx),
-            "error": rx.error,
-            "rds": h.rds if t.mode == "wfm" else None,
-            "band": band.to_dict() if band else None,
-            "privacy": band.privacy if band else "private",
-            "scan": rx.scan.to_dict() if rx.scan else None,
-            "audio": rx.station_id,
-            "listeners": self.app.hub.tap(rx.station_id).listeners,
-            "spectrum": rx.spectrum(lo, hi) if watch else None,
-        })  # fmt: skip
+        out.update(
+            {
+                "mhz": t.freq_hz / 1e6,
+                "mode": t.mode,
+                "squelch_db": t.squelch_db,
+                "channel_khz": t.width_hz / 1e3,
+                "signal_db": _r(h.signal_db) if h.connected else None,
+                "squelch_open": h.squelch_open if t.mode != "wfm" else None,
+                "connected": h.connected,
+                "reconnects": h.reconnects,
+                "clipped": h.clipped,
+                "overload": self._overload(rx),
+                "error": rx.error,
+                "rds": h.rds if t.mode == "wfm" else None,
+                "band": band.to_dict() if band else None,
+                "privacy": band.privacy if band else "private",
+                "scan": rx.scan.to_dict() if rx.scan else None,
+                "audio": rx.station_id,
+                "listeners": self.app.hub.tap(rx.station_id).listeners,
+                "spectrum": rx.spectrum(lo, hi) if watch else None,
+            }
+        )
         return out
 
     @staticmethod
@@ -659,10 +715,12 @@ class LiveService:
         ask = ScanAsk.of(raw)
         ack = bool(raw.get("acknowledge"))
         rx.scan = ask.start(  # once per privacy class: the answer is remembered
-            d.id, rx.device.config, then=": tune near them first",
+            d.id,
+            rx.device.config,
+            then=": tune near them first",
             check=lambda f: self._check_ack(d.id, f, ask.mode, region, ack),
             spurs=self.app.radio.catalog.spurs(d.serial),
-        )  # fmt: skip
+        )
         event(log, "live_scan", device=d.id, channels=len(rx.scan.freqs), skipped=rx.scan.skipped)
         return self.state(d.id)
 
@@ -676,8 +734,7 @@ class LiveService:
         """Skip (or stop skipping) a channel in the running scan: a spur, a busy data link."""
         rx = self._rx.get(device_id)
         if rx is None or rx.scan is None:
-            raise LiveError(f"No scan is running on receiver {receiver_name(device_id)}.",
-                            "closed")  # fmt: skip
+            raise LiveError(f"No scan is running on receiver {receiver_name(device_id)}.", "closed")
         rx.scan.lock_out(float(mhz) * 1e6, on)
         return self.state(device_id)
 
@@ -690,12 +747,14 @@ class LiveService:
             raise LiveError(f"Nothing is tuned on receiver {receiver_name(device_id)}.", "closed")
         t = rx.tuning
         tune: dict[str, Any] = {
-            "device": device_id, "mhz": t.freq_hz / 1e6, "mode": t.mode,
+            "device": device_id,
+            "mhz": t.freq_hz / 1e6,
+            "mode": t.mode,
             "acknowledge": True,  # given when this frequency was tuned here
             "retune": bool(raw.get("retune")),
             # languages: those language "auto" may be, as /radio/tune takes them
             **{k: raw[k] for k in ("name", "language", "languages") if raw.get(k)},
-        }  # fmt: skip
+        }
         if isinstance(raw.get("translate_to"), list):  # none included: the home's otherwise
             tune["translate_to"] = raw["translate_to"]
         if t.squelch_db is not None:
@@ -733,8 +792,15 @@ class LiveService:
         rx = next((r for r in self.app.radio.receivers() if r["id"] == device_id), None)
         return [h for h in (rx["busy"] if rx else []) if h != "the live receiver"]
 
-    def _check_ack(self, device_id: str, freq: int, mode: str, region: str, ack: bool,
-                   width_hz: float | None = None) -> None:  # fmt: skip
+    def _check_ack(
+        self,
+        device_id: str,
+        freq: int,
+        mode: str,
+        region: str,
+        ack: bool,
+        width_hz: float | None = None,
+    ) -> None:
         band = lookup(freq, region, width_hz)
         privacy = band.privacy if band else "private"
         known = self._acks.setdefault(device_id, set())
@@ -742,9 +808,15 @@ class LiveService:
             # Once per kind, kept for the kind (radio/confirmations.py).
             radio_policy(freq, mode, region, ack, "here", width_hz)
         except ConfigError as e:
-            raise LiveError(sentence(str(e).split(": ", 1)[-1].replace(
-                " Set acknowledge = true to confirm", " Confirm")), "acknowledge",
-                **{"privacy": privacy, **getattr(e, "extra", {})}) from e  # fmt: skip
+            raise LiveError(
+                sentence(
+                    str(e)
+                    .split(": ", 1)[-1]
+                    .replace(" Set acknowledge = true to confirm", " Confirm")
+                ),
+                "acknowledge",
+                **{"privacy": privacy, **getattr(e, "extra", {})},
+            ) from e
         if ack:
             self.app.confirm_listen(privacy, "page")
         known.add(privacy)
@@ -755,15 +827,22 @@ class LiveService:
         from wavescribe.sources.sdr import aside_words
 
         if self.app.keeper.held_by(device_id) == SET_ASIDE:
-            raise LiveError(f"{aside_words(receiver_name(device_id))} Use it again first.",
-                            "set_aside")  # fmt: skip
+            raise LiveError(
+                f"{aside_words(receiver_name(device_id))} Use it again first.", "set_aside"
+            )
         job = self.app.radio.scan_status()
         if job and job["device"] == device_id and job["phase"] not in ("done", "error"):
-            raise LiveError(f"Receiver {receiver_name(device_id)} is scanning the band: wait for "
-                            "it, or stop the scan.", "scanning")  # fmt: skip
+            raise LiveError(
+                f"Receiver {receiver_name(device_id)} is scanning the band: wait for "
+                "it, or stop the scan.",
+                "scanning",
+            )
         if self.app.radio.holding(device_id) is not None:
-            raise LiveError(f"Receiver {receiver_name(device_id)} is looking around: wait for "
-                            "the look, or stop it.", "looking")  # fmt: skip
+            raise LiveError(
+                f"Receiver {receiver_name(device_id)} is looking around: wait for "
+                "the look, or stop it.",
+                "looking",
+            )
 
     def _on_audio(self, sid: str):
         tap = self.app.hub.tap(sid)
@@ -782,9 +861,16 @@ class LiveService:
         device.attach(rx)  # type: ignore[arg-type]
         self._rx[d.id] = rx
         privacy = privacy_of(tuning.freq_hz, self.app.radio.region()[0], tuning.width_hz)
-        event(log, "live_open", device=d.id, mode=tuning.mode, center_mhz=cfg.center_hz / 1e6,
-              gain_db=cfg.gain_db, privacy=privacy,
-              **logged_where(privacy, mhz=tuning.freq_hz / 1e6))  # fmt: skip
+        event(
+            log,
+            "live_open",
+            device=d.id,
+            mode=tuning.mode,
+            center_mhz=cfg.center_hz / 1e6,
+            gain_db=cfg.gain_db,
+            privacy=privacy,
+            **logged_where(privacy, mhz=tuning.freq_hz / 1e6),
+        )
 
     def _move(self, d: SdrDevice, cfg: SdrDevice, tuning: Tuning, pause: bool) -> None:
         """Reopen the dongle with another centre or gain; it needs it to itself. The caller
@@ -797,8 +883,10 @@ class LiveService:
             raise LiveError(
                 f"Receiver {receiver_name(d.id)} is running {joined(holders)}. That frequency or "
                 f"gain needs the receiver to itself: pause {them(holders)} while you listen, or "
-                "use another receiver.", "busy", holders=holders,
-            )  # fmt: skip
+                "use another receiver.",
+                "busy",
+                holders=holders,
+            )
         old = self._rx.pop(d.id, None)
         if old is not None:  # first, or pausing the stations waits for it to let go
             old.close()

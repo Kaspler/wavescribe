@@ -78,12 +78,31 @@ HEADER = (
     "# them. Safe to edit while Wavescribe is stopped; delete it to undo every page change.\n"
 )
 OVERRIDE_KEYS = {
-    "name", "language", "translate_to", "alert_languages", "priority", "asr_model", "disabled",
-    "device", "fm_mhz", "stream", "stream_hls", "deemphasis_us",
-    "mhz", "mode", "channel_khz", "squelch_db", "acknowledge", "transcribe", "translate",
-    "mt_model", "privacy_floor", "languages",  # languages: only with language "auto"
-    "pin", "accept_invalid_certificate",
-}  # fmt: skip
+    "name",
+    "language",
+    "translate_to",
+    "alert_languages",
+    "priority",
+    "asr_model",
+    "disabled",
+    "device",
+    "fm_mhz",
+    "stream",
+    "stream_hls",
+    "deemphasis_us",
+    "mhz",
+    "mode",
+    "channel_khz",
+    "squelch_db",
+    "acknowledge",
+    "transcribe",
+    "translate",
+    "mt_model",
+    "privacy_floor",
+    "languages",  # languages: only with language "auto"
+    "pin",
+    "accept_invalid_certificate",
+}
 DEVICE_OVERRIDE_KEYS = {"center_mhz", "gain_db", "sample_rate", "ppm"}
 
 
@@ -110,10 +129,15 @@ class Settings:
                         f"{path} can't be read ({at}{words}). Starting Wavescribe sets it aside "
                         "as a dated copy and starts with fresh settings."
                     ) from e
-                damaged.set_aside(path, e, "Wavescribe started with fresh settings: what was "
-                                  "set on the page is gone, and every confirmation and the "
-                                  "terms of use are asked again", name="the settings file",
-                                  asks_again=("setup", "terms", "confirmations"))  # fmt: skip
+                damaged.set_aside(
+                    path,
+                    e,
+                    "Wavescribe started with fresh settings: what was "
+                    "set on the page is gone, and every confirmation and the "
+                    "terms of use are asked again",
+                    name="the settings file",
+                    asks_again=("setup", "terms", "confirmations"),
+                )
 
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
@@ -296,8 +320,9 @@ def effective_config(
             errors[f"device:{device_id}"] = str(e)
 
     # Where the stations are placed: each receiver where its dongle is now (a loan's centre).
-    placing = {k: replace(d, center_hz=lent[k]) if k in (lent or {}) else d
-               for k, d in devices.items()}  # fmt: skip
+    placing = {
+        k: replace(d, center_hz=lent[k]) if k in (lent or {}) else d for k, d in devices.items()
+    }
     overrides = data.get("overrides", {})
     # A station that names no languages of its own translates into the home's, None included,
     # once there is a choice: the page's takes the place of the file's [defaults].
@@ -331,10 +356,12 @@ def effective_config(
             stations.append(station)
             seen.add(station.id)
     classes = data.get("remote_privacy", {})
-    stations = [_remote_class(s, classes[s.id]) if s.remote and s.id in classes else s
-                for s in stations]  # fmt: skip
-    config = replace(base, stations=tuple(stations), devices=tuple(devices.values()),
-                     radio_region=region)  # fmt: skip
+    stations = [
+        _remote_class(s, classes[s.id]) if s.remote and s.id in classes else s for s in stations
+    ]
+    config = replace(
+        base, stations=tuple(stations), devices=tuple(devices.values()), radio_region=region
+    )
     return config, errors
 
 
@@ -371,8 +398,9 @@ def _build(
             # off until it is, as one a region moved; confirming it, not switching it on,
             # starts it again.
             try:
-                unconfirmed = build_station({**merged, "acknowledge": True}, f"station {sid!r}",
-                                            devices, region, prefer)  # fmt: skip
+                unconfirmed = build_station(
+                    {**merged, "acknowledge": True}, f"station {sid!r}", devices, region, prefer
+                )
             except ConfigError:
                 return None
             return replace(unconfirmed, disabled=True, unconfirmed=str(e))

@@ -51,8 +51,10 @@ def test_listen_counts_every_kind_of_rule_as_serve_does(project: Path, capsys) -
     from wavescribe.cli import open_alerter
 
     with (project / "config" / "alerts.toml").open("a", encoding="utf-8") as f:
-        f.write('[[rule]]\nid = "leave"\nkind = "llm"\nprompt = "people are told to leave"\n'
-                '[[rule]]\nid = "quiet"\nkind = "silence"\nafter_minutes = 5\n')  # fmt: skip
+        f.write(
+            '[[rule]]\nid = "leave"\nkind = "llm"\nprompt = "people are told to leave"\n'
+            '[[rule]]\nid = "quiet"\nkind = "silence"\nafter_minutes = 5\n'
+        )
     args = argparse.Namespace(no_alerts=False, alerts=None)
     alerter = open_alerter(args, {}, None)
     assert alerter is not None
@@ -106,11 +108,13 @@ def test_alerts_check_refuses_a_key_the_file_does_not_take(project: Path, capsys
     for text, said in (
         (rule + "min_mention = 3\n", "rule water: unknown keys ['min_mention']; a keyword rule"),
         (rule + '[delivery]\nnotfy_language = "en"\n', "[delivery]: unknown keys ['notfy_"),
-        (rule + '[speak.en]\nvoice = "Daniel"\nfallback = "Attention."\nintros = "Hear:"\n',
-         "[speak.en]: unknown keys ['intros']"),
+        (
+            rule + '[speak.en]\nvoice = "Daniel"\nfallback = "Attention."\nintros = "Hear:"\n',
+            "[speak.en]: unknown keys ['intros']",
+        ),
         (rule + "[digest]\nevery_minuts = 30\n", "[digest]: unknown keys ['every_minuts']"),
         (rule + '[[rule]]\nid = "quiet"\nkind = "silense"\n', "rule quiet: kind is keyword, llm"),
-    ):  # fmt: skip
+    ):
         alerts.write_text(text, encoding="utf-8")
         assert main(["alerts", "check", "--language", "pt", "Corte de água amanhã"]) == 1
         out = capsys.readouterr()

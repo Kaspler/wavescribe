@@ -62,8 +62,10 @@ def test_a_real_serve_is_found_in_its_home_and_driven_from_the_terminal(
         assert err.startswith("wavescribe: no language to read them in has been chosen ")
         code, out, _ = run(capsys, h, "stations", "add", "--list", "world", "--json")
         assert code == 2 and lines(out)[0]["code"] == "no_language"
-        assert run(capsys, h, "stations", "add", "--list", "world", "--translate", "none",
-                   "fr")[0] == 2  # none goes alone  # fmt: skip
+        assert (
+            run(capsys, h, "stations", "add", "--list", "world", "--translate", "none", "fr")[0]
+            == 2
+        )  # none goes alone
         code, out, err = run(capsys, h, "stations", "add", "--list", "world", "--translate", "fr")
         n = len(world)
         assert code == 0 and err == "", err
@@ -75,23 +77,50 @@ def test_a_real_serve_is_found_in_its_home_and_driven_from_the_terminal(
         assert {s["language"] for s in listed} == {s["language"] for s in world}
         assert {tuple(s["translate_to"]) for s in listed} == {("fr",), ()}  # () in French
 
-        code, out, _ = run(capsys, h, "stations", "add", "--list", "world",
-                           "--translate", "none")  # once more  # fmt: skip
+        code, out, _ = run(
+            capsys, h, "stations", "add", "--list", "world", "--translate", "none"
+        )  # once more
         assert code == 0 and out.startswith(f"Added 0 of the {n} stations of the world list.")
         assert f"Skipped {n} already here: " in out
 
-        code, out, _ = run(capsys, h, "stations", "add", "--url", "http://example.test/a.m3u8",
-                           "--name", "Test Radio", "--language", "es", "--no-start",
-                           "--translate", "en", "de", "--json")  # fmt: skip
+        code, out, _ = run(
+            capsys,
+            h,
+            "stations",
+            "add",
+            "--url",
+            "http://example.test/a.m3u8",
+            "--name",
+            "Test Radio",
+            "--language",
+            "es",
+            "--no-start",
+            "--translate",
+            "en",
+            "de",
+            "--json",
+        )
         [added] = lines(out)
         assert code == 0 and set(added) == TOOL_STATION_KEYS
         assert (added["id"], added["language"], added["running"]) == ("test-radio", "es", False)
         assert added["translate_to"] == ["en", "de"]
-        code, out, err = run(capsys, h, "stations", "add", "--url", "http://example.test/b",
-                             "--name", "test radio", "--language", "es")  # fmt: skip
+        code, out, err = run(
+            capsys,
+            h,
+            "stations",
+            "add",
+            "--url",
+            "http://example.test/b",
+            "--name",
+            "test radio",
+            "--language",
+            "es",
+        )
         assert code == 1 and out == ""  # the server's words, as they are
-        assert err == ("wavescribe: there is already a station called 'test radio': give this "
-                       "one another name\n")  # fmt: skip
+        assert err == (
+            "wavescribe: there is already a station called 'test radio': give this "
+            "one another name\n"
+        )
         text = run(capsys, h, "stations")[1].splitlines()
         assert text[0].split() == ["ID", "NAME", "LANGUAGE", "STATE"] and len(text) == n + 2
         assert text[-1].split() == ["test-radio", "Test", "Radio", "es", "off"]
@@ -113,8 +142,10 @@ def test_a_real_serve_is_found_in_its_home_and_driven_from_the_terminal(
     for argv in (["pause"], ["resume"], ["stations"], ["stations", "add", "--list", "world"]):
         code, out, err = run(capsys, h, *argv)
         assert (code, out) == (1, "")
-        assert err == (f"wavescribe: Wavescribe isn't running in this home ({h.resolve()}): "
-                       "start it with `uv run wavescribe serve`, or open the app\n")  # fmt: skip
+        assert err == (
+            f"wavescribe: Wavescribe isn't running in this home ({h.resolve()}): "
+            "start it with `uv run wavescribe serve`, or open the app\n"
+        )
 
 
 # -- against an app in this process -------------------------------------------------------
@@ -193,14 +224,39 @@ def test_a_station_added_by_its_address_starts_unless_told_not_to(
     node: Running, tmp_path: Path, capsys
 ) -> None:
     h = tmp_path / "h"
-    code, out, _ = run(capsys, h, "stations", "add", "--url", "http://example.test/n",
-                       "--name", "Radio N", "--language", "es", "--mode", "transcribe")  # fmt: skip
+    code, out, _ = run(
+        capsys,
+        h,
+        "stations",
+        "add",
+        "--url",
+        "http://example.test/n",
+        "--name",
+        "Radio N",
+        "--language",
+        "es",
+        "--mode",
+        "transcribe",
+    )
     assert (code, out) == (0, "Added Radio N as radio-n (es), running.\n")
     assert "radio-n" in node.app.pipeline.status()["stations"]
     station = node.app.config.get("radio-n")
     assert station.stream == "http://example.test/n" and not station.translate
-    run(capsys, h, "stations", "add", "--url", "http://example.test/m", "--name", "Radio M",
-        "--language", "es", "--mode", "listen", "--no-start")  # fmt: skip
+    run(
+        capsys,
+        h,
+        "stations",
+        "add",
+        "--url",
+        "http://example.test/m",
+        "--name",
+        "Radio M",
+        "--language",
+        "es",
+        "--mode",
+        "listen",
+        "--no-start",
+    )
     assert "radio-m" not in node.app.pipeline.status()["stations"]
     assert not node.app.config.get("radio-m").transcribe
 
@@ -223,8 +279,10 @@ def test_start_with_a_list_starts_its_stations_also_those_already_here(
     node.app.stop_station("a")
     code, out, err = run(capsys, h, "stations", "add", "--list", "mine", "--start")
     assert (code, err) == (0, "")
-    assert out == ("Added 0 of the 3 stations of the mine list.\n"
-                   "Skipped 3 already here: a, x, y.\nStarted 3 stations: a, x, y.\n")  # fmt: skip
+    assert out == (
+        "Added 0 of the 3 stations of the mine list.\n"
+        "Skipped 3 already here: a, x, y.\nStarted 3 stations: a, x, y.\n"
+    )
     assert set(node.app.pipeline.status()["stations"]) == {"a", "b", "x", "y"}
 
 
@@ -283,9 +341,11 @@ def test_a_home_held_without_a_page_or_by_a_serve_that_doesnt_answer(
     gone = f"http://127.0.0.1:{free_port()}/"  # nothing listens there
     with held(h, monkeypatch, url=gone):
         code, _, err = run(capsys, h, "stations")
-        assert code == 1 and err == (f"wavescribe: Wavescribe runs in this home at "
-                                     f"{gone.rstrip('/')} but doesn't answer: try again in a "
-                                     "moment\n")  # fmt: skip
+        assert code == 1 and err == (
+            f"wavescribe: Wavescribe runs in this home at "
+            f"{gone.rstrip('/')} but doesn't answer: try again in a "
+            "moment\n"
+        )
 
 
 # -- follow, digest and mcp find the serve of this home ---------------------------------------
@@ -301,13 +361,32 @@ def test_mcp_without_url_reaches_the_serve_running_in_its_home(tmp_path: Path) -
         port = urllib.parse.urlsplit(url).port
         assert port != 8765
         token = tmp_path / "agent.token"  # made on this machine, as the guide says
-        made = subprocess.run([sys.executable, "-m", "wavescribe", "token", "make", "--home",
-                               str(h), "--url", url, "--out", str(token)], cwd=tmp_path,
-                              capture_output=True, timeout=60)  # fmt: skip
+        made = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "wavescribe",
+                "token",
+                "make",
+                "--home",
+                str(h),
+                "--url",
+                url,
+                "--out",
+                str(token),
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            timeout=60,
+        )
         assert made.returncode == 0, made.stderr
         mcp = wavescribe("mcp", "--home", str(h), "--token-file", str(token), cwd=tmp_path)
-        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                "params": {"name": "get_status", "arguments": {}}}  # fmt: skip
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "get_status", "arguments": {}},
+        }
         mcp.stdin.write(json.dumps(call).encode() + b"\n")
         mcp.stdin.flush()
         result = json.loads(Lines(mcp.stdout).read(20))["result"]

@@ -141,8 +141,14 @@ def tools(root: Path) -> dict[str, str]:
     return out
 
 
-def outputs(*, ioreg: str | None = None, say: str = SAY, lsof: str | None = None,
-            ps: str | None = None, sleep_disabled: bool = False) -> dict:  # fmt: skip
+def outputs(
+    *,
+    ioreg: str | None = None,
+    say: str = SAY,
+    lsof: str | None = None,
+    ps: str | None = None,
+    sleep_disabled: bool = False,
+) -> dict:
     return {
         ("ffmpeg",): "ffmpeg version 7.1.1 Copyright (c) 2000-2025 the FFmpeg developers\n",
         ("ioreg",): IOREG.replace("{first}", "00001234") if ioreg is None else ioreg,
@@ -156,11 +162,27 @@ def outputs(*, ioreg: str | None = None, say: str = SAY, lsof: str | None = None
 
 def registry(root: Path, installed=("vad", "gate", "asr", "mt"), log: str | None = None):
     def entry(mid: str, capability: str, languages=("*",), size: float = 1.0) -> ModelEntry:
-        return ModelEntry(mid, capability, "fake", f"local:{root / 'models' / mid}", "u", "MIT",
-                          "u", "default", False, languages, "", size_gb=size)  # fmt: skip
+        return ModelEntry(
+            mid,
+            capability,
+            "fake",
+            f"local:{root / 'models' / mid}",
+            "u",
+            "MIT",
+            "u",
+            "default",
+            False,
+            languages,
+            "",
+            size_gb=size,
+        )
 
-    entries = [entry("vad", "vad", size=0.002), entry("gate", "gate", size=0.004),
-               entry("asr", "asr", ("es", "en")), entry("mt", "translate", size=5.0)]  # fmt: skip
+    entries = [
+        entry("vad", "vad", size=0.002),
+        entry("gate", "gate", size=0.004),
+        entry("asr", "asr", ("es", "en")),
+        entry("mt", "translate", size=5.0),
+    ]
     for e in entries:
         if e.id in installed:
             Path(e.location).mkdir(parents=True, exist_ok=True)
@@ -195,8 +217,16 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def run(root: Path, *serve: str, host=None, reg=None, launchd=None, probe=None, choice=None,
-        free_gb: float = 500.0) -> dict[str, list[doctor.Check]]:  # fmt: skip
+def run(
+    root: Path,
+    *serve: str,
+    host=None,
+    reg=None,
+    launchd=None,
+    probe=None,
+    choice=None,
+    free_gb: float = 500.0,
+) -> dict[str, list[doctor.Check]]:
     checks = Doctor(
         service.check_serve_args(list(serve)),
         host=host or FakeHost(tools(root), outputs()),
@@ -219,8 +249,10 @@ def status(found: dict[str, list[doctor.Check]], name: str) -> str:
 
 
 def test_an_ffmpeg_that_doesnt_check_certificates_is_said(folder: Path) -> None:
-    help_71 = ("  -tls_verify        <int>        ED......... Verify the peer certificate "
-               "(from 0 to 1) (default 0)\n")  # fmt: skip
+    help_71 = (
+        "  -tls_verify        <int>        ED......... Verify the peer certificate "
+        "(from 0 to 1) (default 0)\n"
+    )
     help_9 = (
         "  -tls_verify        <boolean>    ED......... Verify the peer certificate (default true)\n"
     )
@@ -298,13 +330,28 @@ def test_missing_tools_models_and_receiver_each_say_what_to_do(folder: Path) -> 
 
 
 def test_an_opt_in_model_gets_the_command_that_accepts_its_licence(folder: Path) -> None:
-    entry = ModelEntry("asr-x", "asr", "fake", f"local:{folder / 'x'}", "u", "Some-Terms",
-                       "https://terms", "opt-in", False, ("es",), "")  # fmt: skip
+    entry = ModelEntry(
+        "asr-x",
+        "asr",
+        "fake",
+        f"local:{folder / 'x'}",
+        "u",
+        "Some-Terms",
+        "https://terms",
+        "opt-in",
+        False,
+        ("es",),
+        "",
+    )
 
     def load() -> ModelRegistry:
         base = registry(folder)()
-        return ModelRegistry([*base.entries(), entry], {**base.chains(), "asr": ["asr-x"]},
-                             folder / "models", Licenses(folder / "accepted.json"))  # fmt: skip
+        return ModelRegistry(
+            [*base.entries(), entry],
+            {**base.chains(), "asr": ["asr-x"]},
+            folder / "models",
+            Licenses(folder / "accepted.json"),
+        )
 
     found = run(folder, reg=load)
     assert status(found, "speech es-ES") == FAIL
@@ -449,27 +496,51 @@ OTHER_THAN = "port 8793 is already in use on 127.0.0.1 by another program"
 @pytest.mark.parametrize(
     ("lsof", "ps", "service_pid", "said"),
     [
-        ("p777\nf4\nn127.0.0.1:8793\n", f"4000 {SERVE_8793}", None,
-         "Wavescribe is already running at http://localhost:8793/ (pid 777); use its page, stop "
-         "it first, or start this one with another --port"),
-        ("p777\nf4\nn*:8793\n", "1 /ws/.venv/bin/python -m wavescribe serve --lan", 777,
-         "Wavescribe is already running at http://localhost:8793/ as the background service "
-         "(pid 777); use its page, stop it first ({uninstall}), or start this one with another "
-         "--port"),
-        ("p777\nf4\nn[::1]:8793\n", f"4000 {SERVE_8793}", 4000,
-         "Wavescribe is already running at http://localhost:8793/ as the background service"),
-        ("p777\nf4\nn192.168.1.20:8793\n", "1 uv run wavescribe serve --host 192.168.1.20",
-         None, "Wavescribe is already running at http://192.168.1.20:8793/ (pid 777)"),
-        ("p777\nf4\nn127.0.0.1:8793\n", "1 /usr/bin/python3 serve.py", None,
-         f"{OTHER_THAN}, python3 serve.py (pid 777); choose another with --port, or stop that "
-         "program"),
+        (
+            "p777\nf4\nn127.0.0.1:8793\n",
+            f"4000 {SERVE_8793}",
+            None,
+            "Wavescribe is already running at http://localhost:8793/ (pid 777); use its page, stop "
+            "it first, or start this one with another --port",
+        ),
+        (
+            "p777\nf4\nn*:8793\n",
+            "1 /ws/.venv/bin/python -m wavescribe serve --lan",
+            777,
+            "Wavescribe is already running at http://localhost:8793/ as the background service "
+            "(pid 777); use its page, stop it first ({uninstall}), or start this one with another "
+            "--port",
+        ),
+        (
+            "p777\nf4\nn[::1]:8793\n",
+            f"4000 {SERVE_8793}",
+            4000,
+            "Wavescribe is already running at http://localhost:8793/ as the background service",
+        ),
+        (
+            "p777\nf4\nn192.168.1.20:8793\n",
+            "1 uv run wavescribe serve --host 192.168.1.20",
+            None,
+            "Wavescribe is already running at http://192.168.1.20:8793/ (pid 777)",
+        ),
+        (
+            "p777\nf4\nn127.0.0.1:8793\n",
+            "1 /usr/bin/python3 serve.py",
+            None,
+            f"{OTHER_THAN}, python3 serve.py (pid 777); choose another with --port, or stop that "
+            "program",
+        ),
         # A folder named wavescribe doesn't make what runs in it Wavescribe.
-        ("p777\n", "1 /Users/x/wavescribe/.venv/bin/python -m http.server 8793", None,
-         f"{OTHER_THAN}, python -m http.server 8793 (pid 777)"),
+        (
+            "p777\n",
+            "1 /Users/x/wavescribe/.venv/bin/python -m http.server 8793",
+            None,
+            f"{OTHER_THAN}, python -m http.server 8793 (pid 777)",
+        ),
         # lsof can't see it (another user's, or no lsof): only that the port is taken.
         (None, None, None, "port 8793 is already in use on 127.0.0.1; choose another with --port"),
     ],
-)  # fmt: skip
+)
 def test_a_taken_port_says_whether_wavescribe_holds_it_and_where_its_page_is(
     folder: Path, lsof, ps, service_pid, said
 ) -> None:
@@ -489,8 +560,9 @@ def test_serve_says_wavescribe_is_already_running_on_its_port(
         busy.bind(("127.0.0.1", 0))  # an ephemeral port: nothing real is touched
         busy.listen()
         port = busy.getsockname()[1]
-        holder = doctor.PortHolder(4000, 3999, f"/ws/.venv/bin/wavescribe serve --port {port}",
-                                   f"127.0.0.1:{port}")  # fmt: skip
+        holder = doctor.PortHolder(
+            4000, 3999, f"/ws/.venv/bin/wavescribe serve --port {port}", f"127.0.0.1:{port}"
+        )
         monkeypatch.setattr(doctor, "port_holder", lambda *_a, **_k: holder)
         assert main(["serve", "--port", str(port), "--no-store", "--no-alerts"]) == 4
         assert capsys.readouterr().err == (
@@ -576,9 +648,11 @@ def test_the_real_host_never_runs_receiver_tools() -> None:
 
 
 def test_the_report_and_its_verdict() -> None:
-    checks = [doctor.Check("tools", "ffmpeg", FAIL, "not found", "brew install ffmpeg"),
-              doctor.Check("disk", "space", WARN, "low", "free some"),
-              doctor.Check("disk", "data folder", OK, "writable")]  # fmt: skip
+    checks = [
+        doctor.Check("tools", "ffmpeg", FAIL, "not found", "brew install ffmpeg"),
+        doctor.Check("disk", "space", WARN, "low", "free some"),
+        doctor.Check("disk", "data folder", OK, "writable"),
+    ]
     lines = doctor.render(checks)
     assert "Tools" in lines and "Disk" in lines
     assert any("FAIL" in line and "not found" in line for line in lines)
@@ -622,10 +696,16 @@ def test_the_command_checks_the_installed_services_options_and_speaks_json(
 
 
 def setup_doctor(root: Path) -> Doctor:
-    d = Doctor(service.check_serve_args([]), host=FakeHost(tools(root), outputs()),
-               registry=registry(root), launchd=FakeLaunchd(), home=root / "home",
-               port_probe=lambda _h, _p: None, workdir=root,
-               disk_usage=lambda _p: SimpleNamespace(free=500 * GB, total=1000 * GB))  # fmt: skip
+    d = Doctor(
+        service.check_serve_args([]),
+        host=FakeHost(tools(root), outputs()),
+        registry=registry(root),
+        launchd=FakeLaunchd(),
+        home=root / "home",
+        port_probe=lambda _h, _p: None,
+        workdir=root,
+        disk_usage=lambda _p: SimpleNamespace(free=500 * GB, total=1000 * GB),
+    )
     d.run()
     return d
 
@@ -655,8 +735,10 @@ def test_with_no_serve_the_receiver_is_checked_here(folder: Path) -> None:
 def test_with_serve_running_it_does_the_check(folder: Path) -> None:
     from wavescribe.agent.client import Refused
 
-    steps = [{"id": s, "state": "ok", "finding": f, "numbers": {}}
-             for s, f in (("usb", "seen"), ("open", "opened"))]  # fmt: skip
+    steps = [
+        {"id": s, "state": "ok", "finding": f, "numbers": {}}
+        for s, f in (("usb", "seen"), ("open", "opened"))
+    ]
 
     class Serve:
         def __init__(self) -> None:

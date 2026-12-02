@@ -58,8 +58,14 @@ def history(
     return dec, seen
 
 
-def mpx(bits: list[int], seconds: float, phase: float = 1.1, freq_error_hz: float = 0.8,
-        rds_level: float = 0.04, seed: int = 0) -> np.ndarray:  # fmt: skip
+def mpx(
+    bits: list[int],
+    seconds: float,
+    phase: float = 1.1,
+    freq_error_hz: float = 0.8,
+    rds_level: float = 0.04,
+    seed: int = 0,
+) -> np.ndarray:
     """A station's multiplex at 240 kHz: 1 kHz audio, a pilot and the RDS bits."""
     n = int(seconds * MPX_RATE)
     t = np.arange(n) / MPX_RATE
@@ -75,8 +81,12 @@ def mpx(bits: list[int], seconds: float, phase: float = 1.1, freq_error_hz: floa
     shaped = lfilter(firwin(301, 2400, fs=MPX_RATE), 1.0, sym)
     sub = np.cos(2 * np.pi * (57_000 + freq_error_hz) * t + phase)
     rng = np.random.default_rng(seed)
-    return (0.4 * np.sin(2 * np.pi * 1000 * t) + 0.09 * np.cos(2 * np.pi * 19_000 * t)
-            + rds_level * shaped * sub + 0.002 * rng.normal(size=n)).astype(np.float32)  # fmt: skip
+    return (
+        0.4 * np.sin(2 * np.pi * 1000 * t)
+        + 0.09 * np.cos(2 * np.pi * 19_000 * t)
+        + rds_level * shaped * sub
+        + 0.002 * rng.normal(size=n)
+    ).astype(np.float32)
 
 
 def test_checkwords_round_trip() -> None:
@@ -116,8 +126,10 @@ def test_through_fm_modulation_and_the_wfm_demodulator() -> None:
     m_up = np.repeat(m, up)  # the demodulator's channel filter smooths the steps
     phase = 2 * np.pi * (300e3 * np.arange(len(m_up)) / fs + 75e3 * np.cumsum(m_up) / fs)
     rng = np.random.default_rng(2)
-    iq = (0.1 * np.exp(1j * phase) + 0.005 * (rng.normal(size=len(m_up))
-          + 1j * rng.normal(size=len(m_up)))).astype(np.complex64)  # fmt: skip
+    iq = (
+        0.1 * np.exp(1j * phase)
+        + 0.005 * (rng.normal(size=len(m_up)) + 1j * rng.normal(size=len(m_up)))
+    ).astype(np.complex64)
     demod, dec = WfmDemodulator(fs, 300e3), RdsDecoder()
     demod.on_mpx = dec
     for i in range(0, len(iq), 614_400):
@@ -369,8 +381,15 @@ def test_a_clock_that_jumps_more_than_the_time_between_is_not_taken() -> None:
     later = clock_group(PI, 2026, 11, 29, 12, 5, offset_half_hours=2)
     dec = fed(bits_of([*name_groups(PI, "CLOCK"), first, *name_groups(PI, "CLOCK"), later]))
     assert dec.info.ct is None  # five minutes apart in 0.4 s
-    dec = fed(bits_of([first] + minute_of_groups() + [later] + minute_of_groups() * 5
-                      + [clock_group(PI, 2026, 11, 29, 12, 11, offset_half_hours=2)]))  # fmt: skip
+    dec = fed(
+        bits_of(
+            [first]
+            + minute_of_groups()
+            + [later]
+            + minute_of_groups() * 5
+            + [clock_group(PI, 2026, 11, 29, 12, 11, offset_half_hours=2)]
+        )
+    )
     assert dec.info.to_dict()["ct"] == "2026-11-29T12:11Z"
     other_offset = clock_group(PI, 2026, 11, 29, 12, 1, offset_half_hours=0)
     dec = fed(bits_of([first, *minute_of_groups(), other_offset]))
@@ -398,7 +417,10 @@ ARTIST = (4, TEXT.index("The Example"), len("The Example Band") - 1)
 def test_rt_plus_tags_name_parts_of_the_radiotext() -> None:
     assert len(RT_PLUS_TYPES) == 64
     assert (RT_PLUS_TYPES[1], RT_PLUS_TYPES[4], RT_PLUS_TYPES[33]) == (
-        "item.title", "item.artist", "programme.now")  # fmt: skip
+        "item.title",
+        "item.artist",
+        "programme.now",
+    )
     sent = text_groups(PI, TEXT + "\r") * 2 + [announce_group(PI, 11)] * 2
     sent += [rt_plus_group(PI, 11, TITLE, ARTIST)] * 2
     dec = fed(bits_of(name_groups(PI, "MUSIC") + sent))

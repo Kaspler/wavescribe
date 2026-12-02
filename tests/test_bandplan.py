@@ -149,9 +149,20 @@ def test_unlisted_frequencies_count_as_private() -> None:
         region_bands("mars")
 
 
-@pytest.mark.parametrize("country,region", [("PT", "cept"), ("de", "cept"), ("US", "2"),
-                                            ("BR", "2"), ("JP", "jp"), ("AU", "3"), ("ZA", "1"),
-                                            ("MN", "1"), (None, "1")])  # fmt: skip
+@pytest.mark.parametrize(
+    "country,region",
+    [
+        ("PT", "cept"),
+        ("de", "cept"),
+        ("US", "2"),
+        ("BR", "2"),
+        ("JP", "jp"),
+        ("AU", "3"),
+        ("ZA", "1"),
+        ("MN", "1"),
+        (None, "1"),
+    ],
+)
 def test_region_from_the_country(country: str | None, region: str) -> None:
     assert region_for_country(country) == region
 
@@ -213,8 +224,14 @@ def test_a_band_named_as_another_region_names_it_finds_this_regions(monkeypatch)
     from wavescribe.radio.bandplan import region_band, region_text
     from wavescribe.radio.scan import ScanError, band_range
 
-    pairs = (("airband", "airband-25"), ("fm", "fm-americas"), ("mw", "mw-americas"),
-             ("2m", "2m-wide"), ("70cm", "70cm-wide"), ("marine", "marine"))  # fmt: skip
+    pairs = (
+        ("airband", "airband-25"),
+        ("fm", "fm-americas"),
+        ("mw", "mw-americas"),
+        ("2m", "2m-wide"),
+        ("70cm", "70cm-wide"),
+        ("marine", "marine"),
+    )
     for asked, there in pairs:
         assert region_band(asked, "2").id == there, asked
         assert region_band(there, "2").id == there

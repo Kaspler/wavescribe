@@ -44,13 +44,22 @@ def usb_registry() -> str:
             plug = Path(folder, serial).read_text().strip()
         if plug == "missing":
             continue
-        props = ['"idProduct" = 10296', '"idVendor" = 3034', '"USB Product Name" = "Blog V4"',
-                 f'"USB Serial Number" = "{serial}"']  # fmt: skip
+        props = [
+            '"idProduct" = 10296',
+            '"idVendor" = 3034',
+            '"USB Product Name" = "Blog V4"',
+            f'"USB Serial Number" = "{serial}"',
+        ]
         if plug == "busy":  # a made-up program: its pid is no process here
             props.append('"UsbExclusiveOwner" = "pid 99999, sdrpp"')
-        lines += [f"+-o Blog V4@0{n + 1}100000  <class IOUSBHostDevice, id 0x10000{n:04x}, "
-                  "registered, matched, active, busy 0 (1 ms), retain 20>", "  | {",
-                  *(f"  |   {p}" for p in props), "  | }", "  | "]  # fmt: skip
+        lines += [
+            f"+-o Blog V4@0{n + 1}100000  <class IOUSBHostDevice, id 0x10000{n:04x}, "
+            "registered, matched, active, busy 0 (1 ms), retain 20>",
+            "  | {",
+            *(f"  |   {p}" for p in props),
+            "  | }",
+            "  | ",
+        ]
     return "\n".join(lines) + "\n"
 
 

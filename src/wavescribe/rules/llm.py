@@ -196,8 +196,11 @@ class LlmRuleChecker:
     def tick(self) -> None:
         now = self._clock()
         with self._lock:
-            due = [sid for sid, p in self._pending.items()
-                   if p.results and now - p.since >= self.interval_s]  # fmt: skip
+            due = [
+                sid
+                for sid, p in self._pending.items()
+                if p.results and now - p.since >= self.interval_s
+            ]
         for sid in due:
             self.flush(sid)
         self._tick_held(now)
@@ -292,21 +295,43 @@ class LlmRuleChecker:
                 same.exact_words = bool(same.spans)
                 continue
             reason = str(m.get("reason") or "")[:200] or None
-            hit = Hit(rule.id, rule.severity, [], [], spans, kind="llm", reason=reason,
-                      exact_words=bool(spans), place=place)  # fmt: skip
+            hit = Hit(
+                rule.id,
+                rule.severity,
+                [],
+                [],
+                spans,
+                kind="llm",
+                reason=reason,
+                exact_words=bool(spans),
+                place=place,
+            )
             hits.append(cap_weak(hit, results[line - 1].flags))  # heard through hiss: low
-        event(log, "llm_rules", station=results[0].station.id, lines=len(results),
-              rules=len(rules), matches=sum(len(h) for h in found.values()),
-              ms=self.last_ms)  # fmt: skip
+        event(
+            log,
+            "llm_rules",
+            station=results[0].station.id,
+            lines=len(results),
+            rules=len(rules),
+            matches=sum(len(h) for h in found.values()),
+            ms=self.last_ms,
+        )
         for line, hits in sorted(found.items()):
             self.matches += len(hits)
             said = results[line - 1]
             for h in hits:
-                event(log, "rule_hit", station=said.station.id, rule=h.rule_id,
-                      severity=h.severity, kind="llm", capped=h.capped,
-                      exact_words=h.exact_words,
-                      reason=h.reason if loggable(said.station) else None,
-                      text=logged_text(said.station, said.transcript.text))  # fmt: skip
+                event(
+                    log,
+                    "rule_hit",
+                    station=said.station.id,
+                    rule=h.rule_id,
+                    severity=h.severity,
+                    kind="llm",
+                    capped=h.capped,
+                    exact_words=h.exact_words,
+                    reason=h.reason if loggable(said.station) else None,
+                    text=logged_text(said.station, said.transcript.text),
+                )
             self._on_hits(results[line - 1], hits)
 
     # -- verifying keyword hits -------------------------------------------------------------
@@ -352,8 +377,14 @@ class LlmRuleChecker:
         def no_model(why: str) -> None:
             self._unanswered(v, n, "no_model", why)
 
-        if not self._submit(run, "verify", VERIFY_PRIORITY, station=v.result.station.id,
-                            about=(v.rule.id,), no_model=no_model):  # fmt: skip
+        if not self._submit(
+            run,
+            "verify",
+            VERIFY_PRIORITY,
+            station=v.result.station.id,
+            about=(v.rule.id,),
+            no_model=no_model,
+        ):
             if self._has_llm():
                 self._unanswered(v, n, "queue_full", "its queue is full")
             else:
@@ -385,8 +416,14 @@ class LlmRuleChecker:
         if not isinstance(real, bool):
             self._unanswered(v, n, "failed", "its answer couldn't be read")
             return
-        event(log, "rule_verified", station=result.station.id, rule=rule.id, real=real,
-              reason=str(verdict.get("reason", ""))[:120])  # fmt: skip
+        event(
+            log,
+            "rule_verified",
+            station=result.station.id,
+            rule=rule.id,
+            real=real,
+            reason=str(verdict.get("reason", ""))[:120],
+        )
         with self._verify_lock:
             if v.done:  # raised without the verdict meanwhile: too late to change it
                 return
@@ -435,8 +472,15 @@ class LlmRuleChecker:
             else:
                 self._settle(v)
         if hold and evicted is not v:
-            event(log, "rule_held", level=logging.WARNING, station=v.result.station.id,
-                  rule=v.rule.id, why=words, tries=n)  # fmt: skip
+            event(
+                log,
+                "rule_held",
+                level=logging.WARNING,
+                station=v.result.station.id,
+                rule=v.rule.id,
+                why=words,
+                tries=n,
+            )
         if evicted is not None:
             self._raise_unchecked(evicted, f"{evicted.why}, and too many matches were waiting")
         if not hold:
@@ -475,9 +519,17 @@ class LlmRuleChecker:
             hit.reason += f"; raised as {hit.severity}, not {own}"
         with self._verify_lock:
             self.unchecked += 1
-        event(log, "rule_unchecked", level=logging.WARNING, station=v.result.station.id,
-              rule=v.rule.id, why=words, unverified=v.rule.unverified, severity=hit.severity,
-              tries=v.tries)  # fmt: skip
+        event(
+            log,
+            "rule_unchecked",
+            level=logging.WARNING,
+            station=v.result.station.id,
+            rule=v.rule.id,
+            why=words,
+            unverified=v.rule.unverified,
+            severity=hit.severity,
+            tries=v.tries,
+        )
         self._on_hits(v.result, [hit])
 
     def status(self) -> dict[str, Any]:
@@ -493,10 +545,17 @@ class LlmRuleChecker:
         # the page to word it against the rules that are on (keyword hits to confirm too).
         missing = not self._has_llm()
         error = self.error or (NO_LLM if missing and self._rules() else None)
-        return {"checks": self.checks, "matches": self.matches, "error": error,
-                "code": "no_llm" if missing else None,
-                "last_ms": self.last_ms, "waiting": waiting, "unchecked": self.unchecked,
-                "verify": verify, "interval_s": self.interval_s}  # fmt: skip
+        return {
+            "checks": self.checks,
+            "matches": self.matches,
+            "error": error,
+            "code": "no_llm" if missing else None,
+            "last_ms": self.last_ms,
+            "waiting": waiting,
+            "unchecked": self.unchecked,
+            "verify": verify,
+            "interval_s": self.interval_s,
+        }
 
 
 def quote_spans(text: str, words: Any) -> list[tuple[int, int]]:

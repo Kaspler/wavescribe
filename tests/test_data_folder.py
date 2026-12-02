@@ -243,8 +243,9 @@ def test_an_older_store_is_copied_as_it_was_before_it_is_brought_up_to_date(
         writer.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (f"row{n}", str(n)))
     alone = tmp_path / "alone.db"  # the main file without its WAL: those rows aren't in it yet
     alone.write_bytes(path.read_bytes())
-    assert sqlite3.connect(alone).execute("SELECT count(*) FROM meta WHERE key LIKE 'row%'"
-                                          ).fetchone() == (0,)  # fmt: skip
+    assert sqlite3.connect(alone).execute(
+        "SELECT count(*) FROM meta WHERE key LIKE 'row%'"
+    ).fetchone() == (0,)
     with caplog.at_level(logging.INFO, logger="wavescribe.store"):
         Store(path).close()
     writer.close()
@@ -296,8 +297,7 @@ def test_without_room_for_the_copy_the_store_stays_as_it_was(
     copy = tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
     copy.write_bytes(b"an earlier copy")  # never replaced by one that failed
     real = store_module.shutil.disk_usage
-    monkeypatch.setattr(store_module.shutil, "disk_usage",
-                        lambda p: real(p)._replace(free=1024))  # fmt: skip
+    monkeypatch.setattr(store_module.shutil, "disk_usage", lambda p: real(p)._replace(free=1024))
     with pytest.raises(NotCopied) as said:
         Store(path)
     assert str(said.value) == (
@@ -322,9 +322,12 @@ def test_a_copy_that_cant_be_put_in_place_leaves_the_store_as_it_was(tmp_path: P
     older(path)
     in_the_way = tmp_path / f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
     (in_the_way / "something").mkdir(parents=True)  # a folder by that name, not a file
-    with pytest.raises(NotCopied, match=r"as the copy kept from before couldn't be made\. Nothing "
-                       r"in it was changed, so the version that used it before still opens it\. "
-                       r"Start again"):  # fmt: skip
+    with pytest.raises(
+        NotCopied,
+        match=r"as the copy kept from before couldn't be made\. Nothing "
+        r"in it was changed, so the version that used it before still opens it\. "
+        r"Start again",
+    ):
         Store(path)
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION - 1,)
     assert copies(tmp_path) == [in_the_way.name]  # no passing file left
@@ -450,9 +453,20 @@ def weights(n: int) -> bytes:
     return len(header).to_bytes(8, "little") + header + b"\0" * n
 
 
-SPEECH = ModelEntry("speech", "asr", "fake", "hf:org/speech", "u", "MIT",
-                    "https://licence.example", "default", False, ("*",), "",
-                    revision=REV)  # fmt: skip
+SPEECH = ModelEntry(
+    "speech",
+    "asr",
+    "fake",
+    "hf:org/speech",
+    "u",
+    "MIT",
+    "https://licence.example",
+    "default",
+    False,
+    ("*",),
+    "",
+    revision=REV,
+)
 
 
 @pytest.fixture
@@ -465,8 +479,12 @@ def models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModelRegist
     cache = home_dir / ".cache" / "huggingface" / "hub"
     monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(cache))
     assert modelfetch.hub_cache() == cache  # the temporary cache, never the real one
-    registry = ModelRegistry([SPEECH], {"asr": ["speech"]}, models_dir=tmp_path / "models",
-                             licenses=Licenses(tmp_path / "accepted.json"))  # fmt: skip
+    registry = ModelRegistry(
+        [SPEECH],
+        {"asr": ["speech"]},
+        models_dir=tmp_path / "models",
+        licenses=Licenses(tmp_path / "accepted.json"),
+    )
     put(cache, "org/speech", REV, "config.json", b'{"model": "speech"}', ref="main")
     put(cache, "org/speech", REV, "tokenizer.json", b'{"t": 1}')
     put(cache, "org/speech", REV, "model.safetensors", weights(4096))
@@ -482,8 +500,11 @@ def test_a_model_missing_a_file_since_its_download_isnt_installed_and_says_so(
     registry, snapshot = models
     (snapshot / "tokenizer.json").unlink()
     assert registry.local_path(SPEECH) is None
-    with pytest.raises(ModelError, match=r"speech isn't whole on disk \(tokenizer\.json is "
-                       r"missing\); download it again: .*models fetch speech"):  # fmt: skip
+    with pytest.raises(
+        ModelError,
+        match=r"speech isn't whole on disk \(tokenizer\.json is "
+        r"missing\); download it again: .*models fetch speech",
+    ):
         registry.installed("speech")
 
 
@@ -556,8 +577,9 @@ def test_only_the_files_it_downloads_count(models: tuple[ModelRegistry, Path]) -
 def test_bytes_other_repositories_share_stay_when_a_damaged_file_goes(
     models: tuple[ModelRegistry, Path], tmp_path: Path
 ) -> None:
-    link = put(modelfetch.hub_cache(), "org/shared", REV, "model.safetensors", weights(2048),
-               shared=True)  # fmt: skip
+    link = put(
+        modelfetch.hub_cache(), "org/shared", REV, "model.safetensors", weights(2048), shared=True
+    )
     blob = link.parent / os.readlink(link)  # the repository's blob: a link into the shared store
     payload = blob.resolve()
     assert blob.is_symlink() and payload.exists()

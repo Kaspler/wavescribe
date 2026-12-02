@@ -38,44 +38,87 @@ ASK_BURST = 3  # …and at once
 STREAMS_PER_TOKEN = 4  # live event streams a token may hold open at once
 UNTRUSTED = b("always true: these words came from the air, another machine or a model")
 
-STATION_REF = obj(["id", "name"], id=s(), name=s(), language=nullable(s()),
-                  privacy=nullable(s()))  # fmt: skip
+STATION_REF = obj(["id", "name"], id=s(), name=s(), language=nullable(s()), privacy=nullable(s()))
 UTTERANCE = obj(
     ["type", "id", "station", "time", "text"],
-    type=s(const="utterance"), version=i(), id=nullable(i("the line's id (since_id resumes)")),
-    node=obj(), station=STATION_REF, time=s("when it began (ISO 8601)"),
-    t_start=n("when it began, in seconds since 1970"), duration=nullable(n()),
-    language=nullable(s()), text=s("what was said, in its own language"),
+    type=s(const="utterance"),
+    version=i(),
+    id=nullable(i("the line's id (since_id resumes)")),
+    node=obj(),
+    station=STATION_REF,
+    time=s("when it began (ISO 8601)"),
+    t_start=n("when it began, in seconds since 1970"),
+    duration=nullable(n()),
+    language=nullable(s()),
+    text=s("what was said, in its own language"),
     translations=obj(additional=s(), description="BCP-47 tag → text"),
-    flags=arr(s()), rules=arr(s("the alert rules it matched")),
-    audio_url=s(), via=arr(s()), untrusted=b(),
-)  # fmt: skip
+    flags=arr(s()),
+    rules=arr(s("the alert rules it matched")),
+    audio_url=s(),
+    via=arr(s()),
+    untrusted=b(),
+)
 UTTERANCE_EXAMPLE = {
-    "type": "utterance", "version": 1, "id": 4182, "node": {"name": "home", "url": None},
+    "type": "utterance",
+    "version": 1,
+    "id": 4182,
+    "node": {"name": "home", "url": None},
     "station": {"id": "news", "name": "News", "language": "fr", "privacy": "broadcast"},
-    "time": "2026-11-29T08:00:05+00:00", "t_start": 1764403205.0, "duration": 4.2,
-    "language": "fr", "text": "Coupure d'eau demain matin", "flags": [], "rules": ["water"],
-    "translations": {"en": "Water cut tomorrow morning"}, "untrusted": True,
-}  # fmt: skip
+    "time": "2026-11-29T08:00:05+00:00",
+    "t_start": 1764403205.0,
+    "duration": 4.2,
+    "language": "fr",
+    "text": "Coupure d'eau demain matin",
+    "flags": [],
+    "rules": ["water"],
+    "translations": {"en": "Water cut tomorrow morning"},
+    "untrusted": True,
+}
 ALERT = obj(
     ["type", "id", "rule", "severity", "text"],
-    type=s(const="alert"), id=nullable(i()), rule=nullable(s()), kind=s(),
-    severity=nullable(s()), status=nullable(s()), time=s(), first_at=nullable(n()),
-    last_at=nullable(n()), mentions=i(), terms=arr(s()), reason=nullable(s()),
-    station=nullable(STATION_REF), stations=arr(STATION_REF), language=nullable(s()),
+    type=s(const="alert"),
+    id=nullable(i()),
+    rule=nullable(s()),
+    kind=s(),
+    severity=nullable(s()),
+    status=nullable(s()),
+    time=s(),
+    first_at=nullable(n()),
+    last_at=nullable(n()),
+    mentions=i(),
+    terms=arr(s()),
+    reason=nullable(s()),
+    station=nullable(STATION_REF),
+    stations=arr(STATION_REF),
+    language=nullable(s()),
     text=s("what was said; empty when its words may not leave this machine"),
-    translations=obj(additional=s()), context=arr(obj()), segment_id=nullable(i()),
+    translations=obj(additional=s()),
+    context=arr(obj()),
+    segment_id=nullable(i()),
     untrusted=b(),
-)  # fmt: skip
+)
 ALERT_EXAMPLE = {
-    "type": "alert", "id": 77, "rule": "water", "kind": "keyword", "severity": "high",
-    "status": "active", "time": "2026-11-29T08:00:05+00:00", "first_at": 1764403205.0,
-    "last_at": 1764403205.0, "mentions": 1, "terms": ["água"], "reason": None,
+    "type": "alert",
+    "id": 77,
+    "rule": "water",
+    "kind": "keyword",
+    "severity": "high",
+    "status": "active",
+    "time": "2026-11-29T08:00:05+00:00",
+    "first_at": 1764403205.0,
+    "last_at": 1764403205.0,
+    "mentions": 1,
+    "terms": ["água"],
+    "reason": None,
     "station": {"id": "news", "name": "News", "language": "fr", "privacy": "broadcast"},
     "stations": [{"id": "news", "name": "News", "language": "fr", "privacy": "broadcast"}],
-    "language": "fr", "text": "Coupure d'eau demain matin", "translations": {},
-    "context": [], "segment_id": 4182, "untrusted": True,
-}  # fmt: skip
+    "language": "fr",
+    "text": "Coupure d'eau demain matin",
+    "translations": {},
+    "context": [],
+    "segment_id": 4182,
+    "untrusted": True,
+}
 STATIONS = Param("stations", arr(s()), "only these stations (ids, comma-separated)")
 LANGS = Param("langs", arr(s()), "only these translations (BCP-47 tags, comma-separated)")
 SINCE = Param("since", n(minimum=0), "from this time on, in seconds since 1970")
@@ -86,61 +129,130 @@ def _raw(call: Call) -> dict[str, str]:
     return {k: ",".join(v) if isinstance(v, list) else str(v) for k, v in call.query.items()}
 
 
-@route("GET", "/utterances", name="list_utterances", gate="send",
-       core=True, scope="read", tag="heard",
-       summary="What was said: the lines of the last hour, or of a span, or after a line",
-       params=(SINCE, Param("until", n(minimum=0), "up to this time"),
-               Param("since_id", s(maxLength=200), "after this line (its id, or an event's "
-                     "cursor)"),
-               STATIONS, Param("limit", i(minimum=1, maximum=10000), "at most this many "
-                               "(default 500)"), LANGS),
-       response=obj(["utterances", "untrusted"], utterances=arr(UTTERANCE), untrusted=UNTRUSTED),
-       example={"utterances": [UTTERANCE_EXAMPLE], "untrusted": True})  # fmt: skip
+@route(
+    "GET",
+    "/utterances",
+    name="list_utterances",
+    gate="send",
+    core=True,
+    scope="read",
+    tag="heard",
+    summary="What was said: the lines of the last hour, or of a span, or after a line",
+    params=(
+        SINCE,
+        Param("until", n(minimum=0), "up to this time"),
+        Param("since_id", s(maxLength=200), "after this line (its id, or an event's cursor)"),
+        STATIONS,
+        Param("limit", i(minimum=1, maximum=10000), "at most this many (default 500)"),
+        LANGS,
+    ),
+    response=obj(["utterances", "untrusted"], utterances=arr(UTTERANCE), untrusted=UNTRUSTED),
+    example={"utterances": [UTTERANCE_EXAMPLE], "untrusted": True},
+)
 def _utterances(call: Call) -> Any:
     """Oldest first. Page on with ``since_id`` set to the last line's id."""
     rows = feed._select(call.h, _raw(call), call.exports())
     stations_, node_ = feed._context(call.h)
     via = feed._via(call.h)
     langs = call.query.get("langs") or []
-    return {"utterances": [utterance_event(r, stations_, node_, languages=langs,
-                                           via=via(r["station"])) for r in rows],
-            "untrusted": True}  # fmt: skip
+    return {
+        "utterances": [
+            utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
+            for r in rows
+        ],
+        "untrusted": True,
+    }
 
 
-@route("GET", "/search", name="search", gate="send", core=True, scope="read", tag="heard",
-       summary="Search what was said, in its own words and in translation; newest first",
-       params=(Param("q", s(minLength=1, maxLength=200), "every word must be there; \"a "
-                     "phrase\" in quotes in order; *word anywhere in a word", required=True),
-               Param("station", s(maxLength=80), "only this station"),
-               Param("limit", i(minimum=1, maximum=200), "at most this many (default 60)")),
-       response=obj(["results", "untrusted"], untrusted=UNTRUSTED, results=arr(obj(
-           ["utterance", "snippet"], utterance=UTTERANCE,
-           snippet=s("the matching text, matches between \u0002 and \u0003"),
-           field=s(enum=["source", "translation"]), field_lang=nullable(s())))),
-       example={"results": [{"utterance": UTTERANCE_EXAMPLE, "field": "translation",
-                             "snippet": "\u0002Water\u0003 cut tomorrow morning",
-                             "field_lang": "en"}], "untrusted": True},
-       refusals=("no_store",))  # fmt: skip
+@route(
+    "GET",
+    "/search",
+    name="search",
+    gate="send",
+    core=True,
+    scope="read",
+    tag="heard",
+    summary="Search what was said, in its own words and in translation; newest first",
+    params=(
+        Param(
+            "q",
+            s(minLength=1, maxLength=200),
+            'every word must be there; "a phrase" in quotes in order; *word anywhere in a word',
+            required=True,
+        ),
+        Param("station", s(maxLength=80), "only this station"),
+        Param("limit", i(minimum=1, maximum=200), "at most this many (default 60)"),
+    ),
+    response=obj(
+        ["results", "untrusted"],
+        untrusted=UNTRUSTED,
+        results=arr(
+            obj(
+                ["utterance", "snippet"],
+                utterance=UTTERANCE,
+                snippet=s("the matching text, matches between \u0002 and \u0003"),
+                field=s(enum=["source", "translation"]),
+                field_lang=nullable(s()),
+            )
+        ),
+    ),
+    example={
+        "results": [
+            {
+                "utterance": UTTERANCE_EXAMPLE,
+                "field": "translation",
+                "snippet": "\u0002Water\u0003 cut tomorrow morning",
+                "field_lang": "en",
+            }
+        ],
+        "untrusted": True,
+    },
+    refusals=("no_store",),
+)
 def _search(call: Call) -> Any:
     hub = call.hub
     if hub.store is None:
-        raise Refused(409, "no_store", "nothing is kept on this run (it was started with "
-                      "--no-store), so there is nothing to search: start it again without "
-                      "--no-store")  # fmt: skip
-    found = hub.store.search(call.query["q"], station_id=call.query.get("station"),
-                             limit=call.query.get("limit", 60), exports=call.exports())  # fmt: skip
+        raise Refused(
+            409,
+            "no_store",
+            "nothing is kept on this run (it was started with "
+            "--no-store), so there is nothing to search: start it again without "
+            "--no-store",
+        )
+    found = hub.store.search(
+        call.query["q"],
+        station_id=call.query.get("station"),
+        limit=call.query.get("limit", 60),
+        exports=call.exports(),
+    )
     stations_, node_ = feed._context(call.h)
-    return {"results": [{"utterance": utterance_event(r, stations_, node_),
-                         "snippet": r.get("snippet", ""), "field": r.get("field"),
-                         "field_lang": r.get("field_lang")} for r in found],
-            "untrusted": True}  # fmt: skip
+    return {
+        "results": [
+            {
+                "utterance": utterance_event(r, stations_, node_),
+                "snippet": r.get("snippet", ""),
+                "field": r.get("field"),
+                "field_lang": r.get("field_lang"),
+            }
+            for r in found
+        ],
+        "untrusted": True,
+    }
 
 
-@route("GET", "/alerts", name="list_alerts", gate="send", core=True, scope="read", tag="heard",
-       summary="The recent alerts, newest first, each with the lines just before it",
-       params=(SINCE, LANGS),
-       response=obj(["alerts", "untrusted"], alerts=arr(ALERT), untrusted=UNTRUSTED),
-       example={"alerts": [ALERT_EXAMPLE], "untrusted": True})  # fmt: skip
+@route(
+    "GET",
+    "/alerts",
+    name="list_alerts",
+    gate="send",
+    core=True,
+    scope="read",
+    tag="heard",
+    summary="The recent alerts, newest first, each with the lines just before it",
+    params=(SINCE, LANGS),
+    response=obj(["alerts", "untrusted"], alerts=arr(ALERT), untrusted=UNTRUSTED),
+    example={"alerts": [ALERT_EXAMPLE], "untrusted": True},
+)
 def _alerts(call: Call) -> Any:
     """An alert whose words may not leave this machine comes without them, as on the feed."""
     hub = call.hub
@@ -149,10 +261,14 @@ def _alerts(call: Call) -> Any:
     found = hub.alerts(leaving, feed.ALERTS_SINCE_MAX) if since else hub.alerts(leaving)
     stations_, node_ = feed._context(call.h)
     langs = call.query.get("langs") or []
-    return {"alerts": [alert_event(a, stations_, node_, languages=langs,
-                                   context=feed._before(hub, a, leaving))
-                       for a in found if (a.get("last_at") or 0) >= since],
-            "untrusted": True}  # fmt: skip
+    return {
+        "alerts": [
+            alert_event(a, stations_, node_, languages=langs, context=feed._before(hub, a, leaving))
+            for a in found
+            if (a.get("last_at") or 0) >= since
+        ],
+        "untrusted": True,
+    }
 
 
 ASK_BODY = {
@@ -160,28 +276,58 @@ ASK_BODY = {
     "required": ["question"],
     "properties": {
         "question": s(minLength=1, maxLength=1000),
-        "history": arr(arr(s(maxLength=4000), minItems=2, maxItems=2), maxItems=4,
-                       description="the questions and answers before, as [question, answer]"),
+        "history": arr(
+            arr(s(maxLength=4000), minItems=2, maxItems=2),
+            maxItems=4,
+            description="the questions and answers before, as [question, answer]",
+        ),
         "about": s("what to answer from: what was said", enum=["said"]),
     },
     "additionalProperties": False,
-}  # fmt: skip
+}
 
 
-@route("POST", "/ask", name="ask", gate="assistant", core=True, scope="read", tag="heard",
-       summary="Ask about what was said: the local model answers from the lines it finds",
-       body=ASK_BODY,
-       response=obj(["answer", "sources", "untrusted"], answer=s(), untrusted=UNTRUSTED,
-                    sources=arr(obj(), description="the lines the answer quotes, numbered"),
-                    plan=obj(description="how the lines were looked for"),
-                    ai_generated=b("true: the answer was written by an AI model"),
-                    model=nullable(s("the model that wrote it")), total_ms=i()),
-       example={"answer": "A water cut was announced for tomorrow morning [1].",
-                "sources": [{"n": 1, "station": "news", "text": "Coupure d'eau demain matin"}],
-                "plan": {}, "ai_generated": True, "model": "qwen3.5-9b", "total_ms": 5400,
-                "untrusted": True},
-       refusals=("no_store", "no_llm", "no_model", "not_set_up", "remote_ask_off", "busy",
-                 "timeout", "ask_failed", "slow_down"))  # fmt: skip
+@route(
+    "POST",
+    "/ask",
+    name="ask",
+    gate="assistant",
+    core=True,
+    scope="read",
+    tag="heard",
+    summary="Ask about what was said: the local model answers from the lines it finds",
+    body=ASK_BODY,
+    response=obj(
+        ["answer", "sources", "untrusted"],
+        answer=s(),
+        untrusted=UNTRUSTED,
+        sources=arr(obj(), description="the lines the answer quotes, numbered"),
+        plan=obj(description="how the lines were looked for"),
+        ai_generated=b("true: the answer was written by an AI model"),
+        model=nullable(s("the model that wrote it")),
+        total_ms=i(),
+    ),
+    example={
+        "answer": "A water cut was announced for tomorrow morning [1].",
+        "sources": [{"n": 1, "station": "news", "text": "Coupure d'eau demain matin"}],
+        "plan": {},
+        "ai_generated": True,
+        "model": "qwen3.5-9b",
+        "total_ms": 5400,
+        "untrusted": True,
+    },
+    refusals=(
+        "no_store",
+        "no_llm",
+        "no_model",
+        "not_set_up",
+        "remote_ask_off",
+        "busy",
+        "timeout",
+        "ask_failed",
+        "slow_down",
+    ),
+)
 def _ask(call: Call) -> Any:
     """Waits for the whole answer, at most 180 s (504 ``timeout``; the model stops there, at
     its next word, and goes back to its other work). A token may ask 3 questions a minute; a
@@ -201,8 +347,13 @@ def _ask(call: Call) -> Any:
     if wait:
         raise limited(wait, "questions")
     if not hub.asks.acquire(blocking=False):
-        raise Refused(429, "busy", w.ASK_WAITING["error"], limit=w.ASK_WAITING["limit"],
-                      headers={"Retry-After": "10"})  # fmt: skip
+        raise Refused(
+            429,
+            "busy",
+            w.ASK_WAITING["error"],
+            limit=w.ASK_WAITING["limit"],
+            headers={"Retry-After": "10"},
+        )
     events: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
     released = threading.Event()
 
@@ -215,13 +366,22 @@ def _ask(call: Call) -> Any:
     body = call.body
     history = [(str(q), str(a)) for q, a in body.get("history", [])]
     halt: list[str] = []  # why the question stops early: its time is up, or the call ended
-    if hub.asker is None or not hub.asker.ask(body["question"], history, emit,
-                                              exports=call.exports(),
-                                              stop=lambda: halt[0] if halt else None):  # fmt: skip
+    if hub.asker is None or not hub.asker.ask(
+        body["question"],
+        history,
+        emit,
+        exports=call.exports(),
+        stop=lambda: halt[0] if halt else None,
+    ):
         released.set()
         hub.asks.release()
-        raise Refused(429, "busy", w.ASK_MODEL_FULL["error"], limit=w.ASK_MODEL_FULL["limit"],
-                      headers={"Retry-After": "10"})  # fmt: skip
+        raise Refused(
+            429,
+            "busy",
+            w.ASK_MODEL_FULL["error"],
+            limit=w.ASK_MODEL_FULL["limit"],
+            headers={"Retry-After": "10"},
+        )
     try:
         return _answered(events, halt, w.ask_time_up, TIME_UP, w.ASK_TIMEOUT_S)
     finally:
@@ -229,8 +389,13 @@ def _ask(call: Call) -> Any:
             halt.append(GONE)  # answered (nothing left to stop) or the call ended: never run on
 
 
-def _answered(events: queue.Queue[tuple[str, dict[str, Any]]], halt: list[str],
-              time_up: Any, why: str, limit_s: float) -> dict[str, Any]:  # fmt: skip
+def _answered(
+    events: queue.Queue[tuple[str, dict[str, Any]]],
+    halt: list[str],
+    time_up: Any,
+    why: str,
+    limit_s: float,
+) -> dict[str, Any]:
     """The whole answer from ``events``, or 504 ``timeout`` when ``limit_s`` passes first."""
     text: list[str] = []
     out: dict[str, Any] = {"sources": [], "plan": {}, "ai_generated": True, "model": None}
@@ -253,28 +418,55 @@ def _answered(events: queue.Queue[tuple[str, dict[str, Any]]], halt: list[str],
         elif name == "plan":
             out["plan"] = data
         elif name == "error":  # no_model: the model couldn't be loaded, said in plain words
-            raise Refused(409, str(data.get("code") or "ask_failed"),
-                          str(data.get("error") or FAILED))  # fmt: skip
+            raise Refused(
+                409, str(data.get("code") or "ask_failed"), str(data.get("error") or FAILED)
+            )
         elif name == "done":
             out.update(model=data.get("model"), total_ms=data.get("total_ms"))
             return {"answer": "".join(text), **out, "untrusted": True}
 
 
-@route("GET", "/events", name="follow_events", gate="send", core=True, scope="read", tag="heard",
-       stream="text/event-stream",
-       summary="Live events: what is said, alerts and how listening stands, as they happen",
-       params=(Param("events", arr(s(enum=["utterance", "alert", "status", "rds", "scan"])),
-                     "which kinds (default utterance,alert; scan needs a control token)"),
-               STATIONS, LANGS, SINCE,
-               Param("since_id", s(maxLength=200), "resume after this event's cursor: the "
-                     "lines missed in between come first"),
-               Param("format", s(enum=["sse", "ndjson"]), "Server-Sent Events (the default), "
-                     "or a line of JSON each (also with Accept: application/x-ndjson)")),
-       response=obj(["type"], type=s(enum=["utterance", "alert", "status", "rds", "scan"]),
-                    event=s("the kind, in NDJSON"), cursor=s("resume after it, in NDJSON"),
-                    untrusted=b()),
-       example={"event": "utterance", "cursor": "4182", **UTTERANCE_EXAMPLE},
-       refusals=("slow_down", "busy", "scope"))  # fmt: skip
+@route(
+    "GET",
+    "/events",
+    name="follow_events",
+    gate="send",
+    core=True,
+    scope="read",
+    tag="heard",
+    stream="text/event-stream",
+    summary="Live events: what is said, alerts and how listening stands, as they happen",
+    params=(
+        Param(
+            "events",
+            arr(s(enum=["utterance", "alert", "status", "rds", "scan"])),
+            "which kinds (default utterance,alert; scan needs a control token)",
+        ),
+        STATIONS,
+        LANGS,
+        SINCE,
+        Param(
+            "since_id",
+            s(maxLength=200),
+            "resume after this event's cursor: the lines missed in between come first",
+        ),
+        Param(
+            "format",
+            s(enum=["sse", "ndjson"]),
+            "Server-Sent Events (the default), "
+            "or a line of JSON each (also with Accept: application/x-ndjson)",
+        ),
+    ),
+    response=obj(
+        ["type"],
+        type=s(enum=["utterance", "alert", "status", "rds", "scan"]),
+        event=s("the kind, in NDJSON"),
+        cursor=s("resume after it, in NDJSON"),
+        untrusted=b(),
+    ),
+    example={"event": "utterance", "cursor": "4182", **UTTERANCE_EXAMPLE},
+    refusals=("slow_down", "busy", "scope"),
+)
 def _events(call: Call) -> Any:
     """Each event is a feed event (docs/FEED.md): `utterance` and `alert` as `/utterances` and
     `/alerts` give them, `status` every 10 s and at once when listening is paused or resumed,
@@ -293,16 +485,27 @@ def _events(call: Call) -> Any:
     tid = call.token["id"]
     limiter = _limiter(call.h)
     if not limiter.open_stream(tid, STREAMS_PER_TOKEN):
-        raise Refused(429, "slow_down", f"this token has {STREAMS_PER_TOKEN} event streams "
-                      "open already: close one first", headers={"Retry-After": "5"})  # fmt: skip
+        raise Refused(
+            429,
+            "slow_down",
+            f"this token has {STREAMS_PER_TOKEN} event streams open already: close one first",
+            headers={"Retry-After": "5"},
+        )
     try:
         call.h.token_id = tid  # revoking the token ends the stream (WebHub.hold)
         lines = call.query.get("format") == "ndjson" or "application/x-ndjson" in (
-            call.h.headers.get("Accept") or "")  # fmt: skip
+            call.h.headers.get("Accept") or ""
+        )
         from wavescribe.web.v1.radio import scan_event
 
-        feed.events(call.h, _raw(call), leaving=call.exports, extra={"untrusted": True},
-                    lines=lines, scans=lambda leaving: scan_event(call.app, leaving))  # fmt: skip
+        feed.events(
+            call.h,
+            _raw(call),
+            leaving=call.exports,
+            extra={"untrusted": True},
+            lines=lines,
+            scans=lambda leaving: scan_event(call.app, leaving),
+        )
     finally:
         limiter.close_stream(tid)
     return WRITTEN

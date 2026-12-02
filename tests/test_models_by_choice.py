@@ -18,10 +18,19 @@ from wavescribe.registry import ModelEntry, ModelRegistry
 MACHINE = cat.Machine("Apple M1 Max", 64.0, 32, 8, 2, "27.0.1", 400, 51.8)
 SIZES = {"vad-x": 0.0023, "gate-x": 0.004, "speech-x": 2.34, "writer-x": 5.54, "words-x": 2.75}
 BACKENDS = {"writer-x": "mlx-lm", "words-x": "ctranslate2-madlad"}
-CAPS = {"vad-x": "vad", "gate-x": "gate", "speech-x": "asr", "writer-x": "translate",
-        "words-x": "translate"}  # fmt: skip
-CHAINS = {"vad": ["vad-x"], "gate": ["gate-x"], "asr": ["speech-x"],
-          "translate": ["writer-x", "words-x"]}  # fmt: skip
+CAPS = {
+    "vad-x": "vad",
+    "gate-x": "gate",
+    "speech-x": "asr",
+    "writer-x": "translate",
+    "words-x": "translate",
+}
+CHAINS = {
+    "vad": ["vad-x"],
+    "gate": ["gate-x"],
+    "asr": ["speech-x"],
+    "translate": ["writer-x", "words-x"],
+}
 STREAM = {"stream": "http://example.test/uno", "language": "es-ES"}
 
 
@@ -31,10 +40,23 @@ def models(*installed: str):
 
     def make(root: Path) -> ModelRegistry:
         entries = [
-            ModelEntry(i, CAPS[i], BACKENDS.get(i, "fake"), f"url:{i}", "u", "MIT", "u",
-                       "default", False, ("*",), "", size_gb=SIZES[i], name=i.title())
+            ModelEntry(
+                i,
+                CAPS[i],
+                BACKENDS.get(i, "fake"),
+                f"url:{i}",
+                "u",
+                "MIT",
+                "u",
+                "default",
+                False,
+                ("*",),
+                "",
+                size_gb=SIZES[i],
+                name=i.title(),
+            )
             for i in SIZES
-        ]  # fmt: skip
+        ]
         reg = ModelRegistry(entries, CHAINS, models_dir=root / "models")
         for i in installed:
             (root / "models" / i).mkdir(parents=True)
@@ -101,8 +123,7 @@ def test_no_translator_is_offered_until_a_language_is_chosen_to_translate_into(
         assert r.call("DELETE", "/api/manage/stations/tres")[0] == 200
         assert offered(r) == ({"es-ES": ["speech-x"]}, optional, "writer-x")
         # Translated, into its own language only: nothing to translate.
-        r.call("POST", "/api/manage/stations", {"name": "Cuatro", **STREAM,
-                                                "translate_to": ["es"]})  # fmt: skip
+        r.call("POST", "/api/manage/stations", {"name": "Cuatro", **STREAM, "translate_to": ["es"]})
         assert offered(r)[0] == {"es-ES": ["speech-x"]}
 
         # The home's languages: Dos follows them, and summaries are written in them.
@@ -159,8 +180,9 @@ def test_rules_in_words_say_they_need_the_model_while_none_can_read_them(
         # No rule in words: nothing to say on Health (the code is there for the page).
         view = app.rules_view()["llm"]
         assert (view["code"], view["error"]) == ("no_llm", None)
-        app.save_rule({"id": "evac", "kind": "llm", "prompt": "people are told to leave",
-                       "severity": "high"})  # fmt: skip
+        app.save_rule(
+            {"id": "evac", "kind": "llm", "prompt": "people are told to leave", "severity": "high"}
+        )
         view = app.rules_view()["llm"]
         assert (view["code"], view["error"]) == ("no_llm", NO_LLM)
         assert app.status_view()["llm_rules"]["code"] == "no_llm"
@@ -214,18 +236,39 @@ def test_a_translator_named_for_the_run_and_missing_still_stops_it(tmp_path: Pat
 
 # Like the real registry, no model says "*": one that knows two languages, a Whisper that knows
 # three, and one that knows English only (as an English-only Whisper does).
-DETECT = {"words-only": ("asr", "fake", ("es", "pt")),
-          "whisper-many": ("asr", "mlx-audio", ("en", "es", "pt")),
-          "whisper-en": ("asr", "mlx-audio", ("en",)),
-          "vad-x": ("vad", "fake", ("*",)), "gate-x": ("gate", "fake", ("*",))}  # fmt: skip
+DETECT = {
+    "words-only": ("asr", "fake", ("es", "pt")),
+    "whisper-many": ("asr", "mlx-audio", ("en", "es", "pt")),
+    "whisper-en": ("asr", "mlx-audio", ("en",)),
+    "vad-x": ("vad", "fake", ("*",)),
+    "gate-x": ("gate", "fake", ("*",)),
+}
 
 
 def detecting_models(root: Path) -> ModelRegistry:
-    entries = [ModelEntry(i, cap, backend, f"url:{i}", "u", "MIT", "u", "default", False, langs,
-                          "", size_gb=1.0, name=i.title())
-               for i, (cap, backend, langs) in DETECT.items()]  # fmt: skip
-    chains = {"vad": ["vad-x"], "gate": ["gate-x"],
-              "asr": ["words-only", "whisper-en", "whisper-many"]}  # fmt: skip
+    entries = [
+        ModelEntry(
+            i,
+            cap,
+            backend,
+            f"url:{i}",
+            "u",
+            "MIT",
+            "u",
+            "default",
+            False,
+            langs,
+            "",
+            size_gb=1.0,
+            name=i.title(),
+        )
+        for i, (cap, backend, langs) in DETECT.items()
+    ]
+    chains = {
+        "vad": ["vad-x"],
+        "gate": ["gate-x"],
+        "asr": ["words-only", "whisper-en", "whisper-many"],
+    }
     for i in ("vad-x", "gate-x"):  # the speech detector and the music filter are here
         (root / "models" / i).mkdir(parents=True)
         (root / "models" / i / i).write_bytes(b"")

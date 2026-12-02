@@ -45,12 +45,23 @@ GB = 2**30
 
 # Memory bandwidth in GB/s, from Apple's tech specs. Unknown chips get None.
 BANDWIDTH_GBS: dict[str, float] = {
-    "M1": 68, "M1 Pro": 200, "M1 Max": 400, "M1 Ultra": 800,
-    "M2": 100, "M2 Pro": 200, "M2 Max": 400, "M2 Ultra": 800,
-    "M3": 100, "M3 Pro": 150, "M3 Max": 400, "M3 Ultra": 819,
-    "M4": 120, "M4 Pro": 273, "M4 Max": 546,
+    "M1": 68,
+    "M1 Pro": 200,
+    "M1 Max": 400,
+    "M1 Ultra": 800,
+    "M2": 100,
+    "M2 Pro": 200,
+    "M2 Max": 400,
+    "M2 Ultra": 800,
+    "M3": 100,
+    "M3 Pro": 150,
+    "M3 Max": 400,
+    "M3 Ultra": 819,
+    "M4": 120,
+    "M4 Pro": 273,
+    "M4 Max": 546,
     "M5": 153,
-}  # fmt: skip
+}
 # The binned Max chips (14 CPU cores instead of 16) have a narrower memory bus.
 BINNED_BANDWIDTH_GBS: dict[tuple[str, int], float] = {("M3 Max", 14): 300, ("M4 Max", 14): 410}
 
@@ -645,8 +656,9 @@ def model_at(repo: str, sha: str, capability: str, *, timeout: float = 15) -> Ca
         raise ValueError(f"no catalogue for {capability!r}; try one of {', '.join(PIPELINE_TAGS)}")
     deadline = time.monotonic() + timeout
     # At a revision the API answers with the card, tags, config and files of that commit.
-    raw = _get_json(f"{_endpoint()}/api/models/{_quote(repo)}/revision/{sha}?blobs=true",
-                    _left(deadline))  # fmt: skip
+    raw = _get_json(
+        f"{_endpoint()}/api/models/{_quote(repo)}/revision/{sha}?blobs=true", _left(deadline)
+    )
     if not isinstance(raw, dict) or raw.get("sha", sha) != sha:
         raise CatalogError(f"Hugging Face didn't answer with {repo} at {sha[:12]}")
     raw = {**raw, "id": raw.get("id") or repo, "sha": sha}

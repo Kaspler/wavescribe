@@ -65,8 +65,9 @@ class EndlessSource:
 @pytest.fixture
 def node(tmp_path: Path):
     EndlessSource.opened, EndlessSource.closed = [], []
-    app = make_app(tmp_path, stations=STATIONS, start=["a", "b"],
-                   page={"run": {"stations": ["a", "b"]}})  # fmt: skip
+    app = make_app(
+        tmp_path, stations=STATIONS, start=["a", "b"], page={"run": {"stations": ["a", "b"]}}
+    )
     app.pipeline._source_factory = lambda st: EndlessSource(st.id)
     r = Running(app)
     wait_for(lambda: set(app.pipeline.status()["stations"]) == {"a", "b"})
@@ -91,7 +92,9 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     since = body["since"]
     assert body["resumes"] == ["a", "b"]  # what resume starts again, in the order held
     assert node.call("POST", "/api/pause") == (
-        200, {"paused": True, "since": since, "resumes": ["a", "b"]})  # fmt: skip
+        200,
+        {"paused": True, "since": since, "resumes": ["a", "b"]},
+    )
 
     state = node.call("GET", "/api/state")[1]
     assert state["paused"] is True and state["paused_since"] == since
@@ -106,11 +109,15 @@ def test_pause_stops_every_station_keeps_what_is_saved_and_resume_starts_them_ag
     assert node.call("GET", "/api/state")[1]["status"]["resumes"] == ["a", "c"]  # c in, b out
 
     assert node.call("POST", "/api/resume", "x") == (
-        200, {"paused": False, "since": None, "resumes": []})  # fmt: skip
+        200,
+        {"paused": False, "since": None, "resumes": []},
+    )
     wait_for(lambda: set(app.pipeline.status()["stations"]) == {"a", "c"})
     assert not app.pipeline.keep_models
     assert node.call("POST", "/api/resume") == (
-        200, {"paused": False, "since": None, "resumes": []})  # fmt: skip
+        200,
+        {"paused": False, "since": None, "resumes": []},
+    )
     state = node.call("GET", "/api/state")[1]
     assert state["paused"] is False and state["paused_since"] is None
     assert state["status"]["resumes"] == []
@@ -166,14 +173,32 @@ def test_hello_from_this_machine_and_from_another(
     status, here = get(node, "/api/hello")
     port = node.server.server_address[1]
     assert status == 200 and list(here) == [
-        "app", "version", "pid", "host", "port", "url", "home", "started",
-        "paused", "stations", "listening", "ready", "state", "problem", "downloads", "mac_app",
+        "app",
+        "version",
+        "pid",
+        "host",
+        "port",
+        "url",
+        "home",
+        "started",
+        "paused",
+        "stations",
+        "listening",
+        "ready",
+        "state",
+        "problem",
+        "downloads",
+        "mac_app",
         "notifier",
-    ]  # fmt: skip
+    ]
     assert here["notifier"] == "server"  # no program here took the notifications over
     assert here["downloads"] == {
-        "running": 0, "done_bytes": 0, "total_bytes": 0, "percent": None, "failed": []
-    }  # fmt: skip
+        "running": 0,
+        "done_bytes": 0,
+        "total_bytes": 0,
+        "percent": None,
+        "failed": [],
+    }
     assert here["app"] == "wavescribe" and here["version"] == __version__
     assert here["pid"] == os.getpid() and here["home"] == str(home.current().path)
     assert here["port"] == port and here["url"] == f"http://127.0.0.1:{port}/"
@@ -226,8 +251,11 @@ def test_state_is_loading_then_problem_from_what_the_health_tab_shows(node: Runn
     assert hub.condition_now(status={**base, "ready": False}) == ("loading", None)
     assert hub.condition_now(status={**base, "paused": True, "ready": False}) == ("paused", None)
     down = {"connected": False, "reconnects": 2, "error": "HTTP 503"}
-    stations = {"a": down, "b": {"connected": False, "reconnects": 0, "error": None},
-                "c": {"connected": False, "reconnects": 4}}  # fmt: skip
+    stations = {
+        "a": down,
+        "b": {"connected": False, "reconnects": 0, "error": None},
+        "c": {"connected": False, "reconnects": 4},
+    }
     assert hub.condition_now(status={**base, "stations": stations}) == (
         "problem",
         "Radio A: down: HTTP 503 (and 1 more)",
@@ -287,15 +315,20 @@ def test_kept_radio_stations_waiting_are_a_problem_only_while_nothing_runs(
     from wavescribe.radio.bandplan import Exports
 
     hub = node.app.hub
-    why = {"a": "Receiver A isn't plugged in.", "b": "Receiver A isn't plugged in.",
-           "c": "Receiver B is in use by another program."}  # fmt: skip
+    why = {
+        "a": "Receiver A isn't plugged in.",
+        "b": "Receiver A isn't plugged in.",
+        "c": "Receiver B is in use by another program.",
+    }
     monkeypatch.setattr(node.app, "waiting_why", lambda: dict(why))
     base = {"ready": True, "paused": False, "stations": {}}
     several = ("problem", "Receiver A isn't plugged in (and 1 more).")
     assert hub.condition_now(status=base) == several
     assert hub.condition_now(status={**base, "stations": {"x": {"pushed": True}}}) == several
     assert hub.condition_now(status={**base, "stations": {"x": {"connected": True}}}) == (
-        "listening", None)  # fmt: skip
+        "listening",
+        None,
+    )
     del why["c"]
     assert hub.condition_now(status=base) == ("problem", "Receiver A isn't plugged in.")
     # Another machine: only what it may see, waiting or running.
@@ -322,11 +355,13 @@ def test_kept_radio_stations_waiting_are_a_problem_only_while_nothing_runs(
         ({"connected": False, "stopping": True, "error": "x"}, None),
         ({"connected": False, "reconnects": 1}, "reconnecting"),
         ({"connected": False, "reconnects": 1, "error": "no dongle"}, "down: no dongle"),
-        ({"connected": False, "reconnects": 3, "remote": "http://x", "error": "refused"},
-         "reconnecting: refused"),
+        (
+            {"connected": False, "reconnects": 3, "remote": "http://x", "error": "refused"},
+            "reconnecting: refused",
+        ),
         ({"connected": False, "pushed": True, "reconnects": 0}, None),
     ],
-)  # fmt: skip
+)
 def test_trouble_is_the_health_tabs_rule(st: dict[str, Any], said: str | None) -> None:
     assert trouble(st) == said
 
@@ -347,10 +382,12 @@ def rtl_sdr_children(pid: int) -> list[str]:
 
 
 def post(url: str, path: str, body: Any = None) -> Any:
-    req = urllib.request.Request(url + path.lstrip("/"), method="POST",
-                                 data=json.dumps(body or {}).encode(),
-                                 headers={"X-Wavescribe": "1",
-                                          "Content-Type": "application/json"})  # fmt: skip
+    req = urllib.request.Request(
+        url + path.lstrip("/"),
+        method="POST",
+        data=json.dumps(body or {}).encode(),
+        headers={"X-Wavescribe": "1", "Content-Type": "application/json"},
+    )
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 

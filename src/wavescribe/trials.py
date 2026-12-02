@@ -136,15 +136,24 @@ class Trials:
                 self._stop(gone, REPLACED)
             trial_id = f"{PREFIX}{secrets.token_hex(4)}"
             source = StreamSource(trial_id, url, max_reconnects=0, ffmpeg=self.ffmpeg)
-            trial = Trial(trial_id, url, named or plain_name(url), source, TrialTap(trial_id),
-                          round(time.time(), 3), time.monotonic())  # fmt: skip
+            trial = Trial(
+                trial_id,
+                url,
+                named or plain_name(url),
+                source,
+                TrialTap(trial_id),
+                round(time.time(), 3),
+                time.monotonic(),
+            )
             self._trials[trial_id] = trial
-            trial.thread = threading.Thread(target=self._run, args=(trial,), daemon=True,
-                                            name=f"trial-{trial_id}")  # fmt: skip
+            trial.thread = threading.Thread(
+                target=self._run, args=(trial,), daemon=True, name=f"trial-{trial_id}"
+            )
             trial.thread.start()
             if self._watcher is None or not self._watcher.is_alive():
-                self._watcher = threading.Thread(target=self._watch, daemon=True,
-                                                 name="trial-listeners")  # fmt: skip
+                self._watcher = threading.Thread(
+                    target=self._watch, daemon=True, name="trial-listeners"
+                )
                 self._watcher.start()
             view = self._view(trial)
         if gone is not None:
@@ -211,10 +220,18 @@ class Trials:
 
     def _view(self, t: Trial) -> dict[str, Any]:
         return {
-            "id": t.id, "url": t.url, "name": t.name, "from": FROM, "written": False,
-            "audio_url": f"/audio/{t.id}.pcm", "state": t.state, "stopped": t.stopped,
-            "error": t.error, "started": t.started, "listeners": t.tap.listeners,
-        }  # fmt: skip
+            "id": t.id,
+            "url": t.url,
+            "name": t.name,
+            "from": FROM,
+            "written": False,
+            "audio_url": f"/audio/{t.id}.pcm",
+            "state": t.state,
+            "stopped": t.stopped,
+            "error": t.error,
+            "started": t.started,
+            "listeners": t.tap.listeners,
+        }
 
     def _run(self, trial: Trial) -> None:
         """The trial's thread: ffmpeg's audio to the page's player, until the address ends or
@@ -242,8 +259,14 @@ class Trials:
         if played:
             event(log, "trial_off", trial=trial.id, why=ENDED, error=error)
         else:  # the one line a failure logs (ffmpeg's own words are at debug level)
-            event(log, "trial_failed", level=logging.WARNING, trial=trial.id, url=trial.url,
-                  error=error)  # fmt: skip
+            event(
+                log,
+                "trial_failed",
+                level=logging.WARNING,
+                trial=trial.id,
+                url=trial.url,
+                error=error,
+            )
         self._publish()
 
     def _why(self, trial: Trial) -> str | None:

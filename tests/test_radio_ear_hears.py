@@ -246,8 +246,11 @@ def test_the_ear_says_what_it_hears_and_offers_the_nearest_station_over_noise(
         # The nearest broadcast mark on the air in A's window, once there are marks.
         wait_for(lambda: now(r)["nearest_mark"] is not None, 20)
         _, got = r.call("GET", "/api/manage/radio/marks?lo=90.8&hi=93.2")
-        on_air = [m for m in got["marks"] if m["state"] in ("here", "active")
-                  and m["privacy"] in ("broadcast", "amateur")]  # fmt: skip
+        on_air = [
+            m
+            for m in got["marks"]
+            if m["state"] in ("here", "active") and m["privacy"] in ("broadcast", "amateur")
+        ]
         nearest = min(on_air, key=lambda m: abs(m["freq_hz"] - EMPTY * 1e6))
         assert now(r)["nearest_mark"] == {"freq_hz": nearest["freq_hz"], "name": nearest["name"]}
 
@@ -279,8 +282,12 @@ def test_a_private_or_digital_mark_is_never_offered_nor_the_frequency_itself(
         settled(r)
 
         def mark(mhz: float, privacy: str, state: str = "here") -> dict:
-            return {"freq_hz": round(mhz * 1e6), "privacy": privacy, "state": state,
-                    "name": f"{privacy} {mhz}"}  # fmt: skip
+            return {
+                "freq_hz": round(mhz * 1e6),
+                "privacy": privacy,
+                "state": state,
+                "name": f"{privacy} {mhz}",
+            }
 
         offered: list[dict] = []
         monkeypatch.setattr(r.app.marks, "view", lambda lo, hi, receiver=None: {"marks": offered})

@@ -122,8 +122,14 @@ def test_the_page_state_of_internet_stations_loads_no_radio_numerics() -> None:
         "print(sorted(m for m in sys.modules if m.split('.')[0] == 'scipy'))\n"
     )
     root = Path(__file__).resolve().parent.parent
-    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True,
-                         timeout=120, check=True)  # fmt: skip
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
     assert out.stdout.strip().splitlines()[-1] == "[]"
 
 

@@ -52,22 +52,49 @@ def test_the_marks_say_what_the_running_receivers_saw_and_who_covers_it(
         wait_for(lambda: at(marks(r), 92.4) and at(marks(r), 92.9) and marks(r)["looks"], 20)
         got = marks(r)
         valley = at(got, 92.4)
-        assert {k: valley[k] for k in ("freq_hz", "kind", "privacy", "band", "state",
-                                       "held_by", "name", "steady", "rung", "new",
-                                       "appeared")} == {
-            "freq_hz": 92_400_000, "kind": "wide", "privacy": "broadcast", "band": "fm",
-            "state": "here", "held_by": ["a"], "name": None, "steady": False, "rung": 1,
+        assert {
+            k: valley[k]
+            for k in (
+                "freq_hz",
+                "kind",
+                "privacy",
+                "band",
+                "state",
+                "held_by",
+                "name",
+                "steady",
+                "rung",
+                "new",
+                "appeared",
+            )
+        } == {
+            "freq_hz": 92_400_000,
+            "kind": "wide",
+            "privacy": "broadcast",
+            "band": "fm",
+            "state": "here",
+            "held_by": ["a"],
+            "name": None,
+            "steady": False,
+            "rung": 1,
             "new": True,  # never found here before
             "appeared": False,  # on the air when its window landed
-        }  # fmt: skip
+        }
         assert valley["first_seen"] <= valley["last_seen"] <= time.time()
         assert isinstance(valley["id"], int) and valley["width_hz"] > 100_000
         [look] = got["looks"]
         assert look["receiver"] == "a" and look["settled"] and not look["deaf"]
         assert (look["lo_hz"], look["hi_hz"]) == (92_000_000 - 1_140_000, 92_000_000 + 1_140_000)
         assert got["steady_ignored"] == 0
-        nothing = {"marks": [], "steady_ignored": 0, "wide_ignored": 0, "looks": [], "let_go": 0,
-                   "ghost_looks": 3, "news": []}  # fmt: skip
+        nothing = {
+            "marks": [],
+            "steady_ignored": 0,
+            "wide_ignored": 0,
+            "looks": [],
+            "let_go": 0,
+            "ghost_looks": 3,
+            "news": [],
+        }
         assert marks(r, "?lo=98&hi=99") == nothing
         # B runs too, elsewhere (looked at): it covers none of A's.
         assert r.app.views.look(r.app.config.devices[1])["viewing"]
@@ -130,10 +157,15 @@ def test_each_mark_climbs_its_ladder_and_ignoring_one_only_stops_new(
         assert hill["rung"] == lad["rung"] >= 2 and not lad["swept"] and not lad["ignored"]
         assert [x["name"] for x in lad["rungs"]] == ["Where", "Shape", "Sound", "What it is"]
         assert lad["rungs"][1]["says"] == "Wide and steady, like a broadcast station"
-        assert lad["status"]["words"] in ("Seen; not heard yet", "Heard; still learning what "
-                                          "it is", "Looks like")  # fmt: skip
-        assert r.call("POST", f"{URL}/{hill['id']}/ignore") == (200, {"id": hill["id"],
-                                                                      "ignored": True})  # fmt: skip
+        assert lad["status"]["words"] in (
+            "Seen; not heard yet",
+            "Heard; still learning what it is",
+            "Looks like",
+        )
+        assert r.call("POST", f"{URL}/{hill['id']}/ignore") == (
+            200,
+            {"id": hill["id"], "ignored": True},
+        )
         again = at(marks(r), 92.9)  # still on the dial, never new
         assert again["ignored"] and again["ladder"]["ignored"] and again["new"] is False
         assert r.call("POST", f"{URL}/999999/ignore")[0] == 404
@@ -194,8 +226,9 @@ def test_what_is_kept_across_a_restart_follows_each_class(
     assert kept == [92_400_000, 145_500_000]  # private never written; amateur for 7 days
     assert all(not m.new and m.state == "seen" for m in after.marks.values())
     # Kept no more under what the user set since: let go when read back.
-    monkeypatch.setitem(bandplan.POLICIES, "amateur",
-                        dataclasses.replace(bandplan.POLICIES["amateur"], text_days=0))  # fmt: skip
+    monkeypatch.setitem(
+        bandplan.POLICIES, "amateur", dataclasses.replace(bandplan.POLICIES["amateur"], text_days=0)
+    )
     assert [m.freq_hz for m in marking.restored(store, "cept", now).marks.values()] == [92_400_000]
     store.close()
 

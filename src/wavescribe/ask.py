@@ -102,8 +102,10 @@ class Stopped(Exception):
 
 UNANSWERED = "The question couldn't be answered."
 # Anything else that went wrong: the same words here and on another machine; the log says what.
-FAILED = (f"{UNANSWERED} Something unexpected went wrong, and the log on the Wavescribe machine "
-          "says what. Ask again.")  # fmt: skip
+FAILED = (
+    f"{UNANSWERED} Something unexpected went wrong, and the log on the Wavescribe machine "
+    "says what. Ask again."
+)
 
 
 def unanswered(why: str) -> str:
@@ -162,9 +164,15 @@ class Asker:
         # What a prompt may hold when the model runs online (Assistant.gate); None: all.
         self._gate = gate
 
-    def ask(self, question: str, history: list[tuple[str, str]], emit: Emit, *,
-            exports: Exports | None = None,
-            stop: Callable[[], str | None] | None = None) -> bool:  # fmt: skip
+    def ask(
+        self,
+        question: str,
+        history: list[tuple[str, str]],
+        emit: Emit,
+        *,
+        exports: Exports | None = None,
+        stop: Callable[[], str | None] | None = None,
+    ) -> bool:
         """Queue a question. ``emit(event, data)`` is then called from the LLM's thread with
         "plan", "sources", "text" (pieces of the answer as they're written), and finally "done"
         or "error". False if the LLM can't take it (none loaded, or its queue is full).
@@ -187,12 +195,23 @@ class Asker:
 
     # -- on the LLM's thread --------------------------------------------------------------------
 
-    def _run(self, llm: Any, question: str, history: list[tuple[str, str]], emit: Emit,
-             exports: Exports | None = None,
-             stop: Callable[[], str | None] | None = None) -> None:  # fmt: skip
+    def _run(
+        self,
+        llm: Any,
+        question: str,
+        history: list[tuple[str, str]],
+        emit: Emit,
+        exports: Exports | None = None,
+        stop: Callable[[], str | None] | None = None,
+    ) -> None:
         if not hasattr(llm, "complete"):
-            emit("error", {"error": f"Asking needs a language model that answers; this run "
-                           f"translates with {llm.model_id}, which only translates."})  # fmt: skip
+            emit(
+                "error",
+                {
+                    "error": f"Asking needs a language model that answers; this run "
+                    f"translates with {llm.model_id}, which only translates."
+                },
+            )
             return
         given = self._gate() if self._gate is not None else None
         gate = exports_of(given)
@@ -220,12 +239,19 @@ class Asker:
         try:
             going_on()  # gone, or out of time, while it waited its turn: never started
             if only is not None and not only:
-                emit("error", {"error": "Nothing here can be asked about from another machine."
-                               if gate is None else "The assistant runs online, and none of "
-                               "these stations' kinds of radio is sent online."})  # fmt: skip
+                emit(
+                    "error",
+                    {
+                        "error": "Nothing here can be asked about from another machine."
+                        if gate is None
+                        else "The assistant runs online, and none of "
+                        "these stations' kinds of radio is sent online."
+                    },
+                )
                 return
-            plan = self.plan(llm, question, history, only,
-                             on_text=going_on if stop is not None else None)  # fmt: skip
+            plan = self.plan(
+                llm, question, history, only, on_text=going_on if stop is not None else None
+            )
             if only is not None:
                 kept = [s for s in plan.stations if s in only]
                 plan = replace(plan, stations=kept or sorted(only))
@@ -257,13 +283,27 @@ class Asker:
             )
             where = str(stats.pop("where", getattr(llm, "where", "built_in")))
             place = str(stats.pop("place", getattr(llm, "place", "built_in")))
-            emit("done", {"model": llm.model_id, "ai_generated": True, **timings, **stats,
-                          "where": where,
-                          "online": where == "online", **place_fields(place),
-                          "left_out": left_out})  # fmt: skip
+            emit(
+                "done",
+                {
+                    "model": llm.model_id,
+                    "ai_generated": True,
+                    **timings,
+                    **stats,
+                    "where": where,
+                    "online": where == "online",
+                    **place_fields(place),
+                    "left_out": left_out,
+                },
+            )
         except Stopped as e:  # the model goes back to its other work
-            event(log, "ask_stopped", why=e.why, ms=round((time.perf_counter() - t0) * 1000),
-                  answer_chars=sum(map(len, written)))  # fmt: skip
+            event(
+                log,
+                "ask_stopped",
+                why=e.why,
+                ms=round((time.perf_counter() - t0) * 1000),
+                answer_chars=sum(map(len, written)),
+            )
             emit("error", {"error": STOPPED[e.why], "code": "stopped"})
         except CantAnswer as e:  # no model could take it: said as a model not loaded is
             log.warning("ask: no model answered: %s", e)
@@ -274,18 +314,27 @@ class Asker:
             log.exception("ask failed")  # what went wrong, for the log only (it may name folders)
             emit("error", {"error": FAILED, "code": "ask_failed"})
 
-    def plan(self, llm: Llm, question: str, history: list[tuple[str, str]],
-             only: set[str] | None = None, *,
-             on_text: Callable[[str], None] | None = None) -> SearchPlan:  # fmt: skip
+    def plan(
+        self,
+        llm: Llm,
+        question: str,
+        history: list[tuple[str, str]],
+        only: set[str] | None = None,
+        *,
+        on_text: Callable[[str], None] | None = None,
+    ) -> SearchPlan:
         now = self._clock()
         messages = self.plan_messages(question, history, now, only)
         reply = llm.complete(messages, max_tokens=PLAN_TOKENS, on_text=on_text)
         return self.parse_plan(reply, now)
 
     def plan_messages(
-        self, question: str, history: list[tuple[str, str]], now: float,
+        self,
+        question: str,
+        history: list[tuple[str, str]],
+        now: float,
         only: set[str] | None = None,
-    ) -> list[dict[str, str]]:  # fmt: skip
+    ) -> list[dict[str, str]]:
         span = self.store.span()
         covered = f" Transcripts cover {_local(span[0])} to {_local(span[1])}." if span else ""
         heard = self.store.last_heard()
@@ -469,9 +518,15 @@ def _time_anchors(now: float) -> str:
     hour" became one minute)."""
     ago = ", ".join(
         f"{label} ago {_local(now - s)}"
-        for label, s in (("15 min", 900), ("30 min", 1800), ("1 h", 3600), ("3 h", 10800),
-                         ("6 h", 21600), ("12 h", 43200))
-    )  # fmt: skip
+        for label, s in (
+            ("15 min", 900),
+            ("30 min", 1800),
+            ("1 h", 3600),
+            ("3 h", 10800),
+            ("6 h", 21600),
+            ("12 h", 43200),
+        )
+    )
     today = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
     yesterday = datetime.fromtimestamp(today.timestamp() - 43200).replace(hour=0, minute=0)
     return (

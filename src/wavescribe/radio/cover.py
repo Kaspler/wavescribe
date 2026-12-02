@@ -189,8 +189,11 @@ def cover(
     free = [r for r in receivers if r.free and r.id not in writing and r.id not in already]
     groups = _groups(rest, free[0] if free else None)
     placed = groups[: len(free)]
-    competition = Competition([[k.id for k in g] for g in groups], len(free)) if (
-        len(groups) > len(free) and free) else None  # fmt: skip
+    competition = (
+        Competition([[k.id for k in g] for g in groups], len(free))
+        if (len(groups) > len(free) and free)
+        else None
+    )
     for g in groups[len(placed) :]:
         for k in g:
             unplaced[k.id] = COMPETE if free else BUSY
@@ -200,8 +203,9 @@ def cover(
     for rid, ids in already.items():
         r = next(r for r in receivers if r.id == rid)
         group = [by_id[i] for i in ids]
-        placements.append(_said(_placement(r, r.center_hz, group, others, False), group,
-                                receivers, antennas))  # fmt: skip
+        placements.append(
+            _said(_placement(r, r.center_hz, group, others, False), group, receivers, antennas)
+        )
     pool = list(free)
     for g in placed:
         order = pool
@@ -209,8 +213,7 @@ def cover(
             order = sorted(pool, key=lambda x: _FIT_ORDER[_fit(antennas.get(x.id), g)])
         # The first that can hold it: a receiver unlike the first may have a narrower window,
         # or a tuner kept away from where it heard nothing (radio/plan.py ``Setup.deaf``).
-        r, c = next(((x, w) for x in order if (w := window_for(g, x)) is not None),
-                    (None, None))  # fmt: skip
+        r, c = next(((x, w) for x in order if (w := window_for(g, x)) is not None), (None, None))
         if r is None or c is None:
             for k in g:
                 unplaced[k.id] = COMPETE
@@ -234,8 +237,12 @@ def _fit(ranges: AntennaRanges | None, group: Sequence[Kept]) -> str:
     return "suits" if within(suits) else "weak" if within([*suits, *weak]) else "unsuited"
 
 
-def _said(p: Placement, group: Sequence[Kept], receivers: Sequence[Receiver],
-          antennas: Mapping[str, AntennaRanges | None] | None) -> Placement:  # fmt: skip
+def _said(
+    p: Placement,
+    group: Sequence[Kept],
+    receivers: Sequence[Receiver],
+    antennas: Mapping[str, AntennaRanges | None] | None,
+) -> Placement:
     """``p`` with why its receiver's antenna makes it worse than it might be, if it does."""
     if antennas is None:
         return p
@@ -243,8 +250,14 @@ def _said(p: Placement, group: Sequence[Kept], receivers: Sequence[Receiver],
     if fit == "none":
         return replace(p, reason=NO_ANTENNA)
     if fit == "unsuited":
-        better = next((r.id for r in receivers if r.id != p.receiver
-                       and _fit(antennas.get(r.id), group) == "suits"), None)  # fmt: skip
+        better = next(
+            (
+                r.id
+                for r in receivers
+                if r.id != p.receiver and _fit(antennas.get(r.id), group) == "suits"
+            ),
+            None,
+        )
         return replace(p, reason=ANTENNA_UNSUITED, better=better)
     return p
 
@@ -273,12 +286,18 @@ def _groups(items: list[Kept], r: Receiver | None) -> list[list[Kept]]:
     return sorted(groups, key=lambda g: min(order[k.id] for k in g))
 
 
-def _placement(r: Receiver, c: int, group: Sequence[Kept],
-               others: Sequence[tuple[int, float]], moves: bool) -> Placement:  # fmt: skip
+def _placement(
+    r: Receiver, c: int, group: Sequence[Kept], others: Sequence[tuple[int, float]], moves: bool
+) -> Placement:
     levels = [db for f, db in others if abs(f - c) <= r.sample_rate / 2]
     levels += [k.strength_db for k in group if k.strength_db is not None]
     loudest = max(levels, default=None)
-    outshone = [k.id for k in group if k.strength_db is not None and loudest is not None
-                and loudest - k.strength_db >= SPREAD_DB]  # fmt: skip
+    outshone = [
+        k.id
+        for k in group
+        if k.strength_db is not None
+        and loudest is not None
+        and loudest - k.strength_db >= SPREAD_DB
+    ]
     weak = [k.id for k in group if k.snr_db is not None and k.snr_db < WEAK_DB]
     return Placement(r.id, c, [k.id for k in group], moves, outshone, weak)

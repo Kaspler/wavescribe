@@ -38,8 +38,16 @@ def test_example_config_loads() -> None:
         assert s.fm_mhz == () and s.sdr is None  # a frequency only once you give yours
     assert [s.priority for s in cfg.stations].count(1) == 1
     # The file the doctor, the home hint and the API guide point to for a station's fields.
-    for field in ("deemphasis_us", "priority", "stream_hls", "accept_invalid_certificate",
-                  "fm_mhz", "[[device]]", "[[antenna]]", "[radio.confirmed]"):  # fmt: skip
+    for field in (
+        "deemphasis_us",
+        "priority",
+        "stream_hls",
+        "accept_invalid_certificate",
+        "fm_mhz",
+        "[[device]]",
+        "[[antenna]]",
+        "[radio.confirmed]",
+    ):
         assert field in text, field
 
 
@@ -179,8 +187,9 @@ def test_the_hint_for_no_stations_names_the_page_and_the_example_to_copy(
     hint = no_stations_hint()
     assert hint.startswith("there are no stations yet: add one on the page (")
     assert "serve --open), or copy " in hint
-    assert hint.endswith(f"copy {packaged('stations.example.toml')} to config/stations.toml and "
-                         "edit it")  # fmt: skip
+    assert hint.endswith(
+        f"copy {packaged('stations.example.toml')} to config/stations.toml and edit it"
+    )
 
 
 @pytest.mark.parametrize("path", sorted(Path("config").glob("stations*.example.toml")), ids=str)
@@ -234,32 +243,94 @@ def test_station_on_a_device_gets_the_frequency_it_can_hear() -> None:
     [
         ({"station": [{"id": "s", "device": "a"}]}, "give the frequency it is on"),
         ({"station": [{"id": "s", "fm_mhz": 94.4, "device": "b"}]}, "unknown device 'b'"),
-        ({"device": [{"id": "a", "serial": "has space", "center_mhz": 94.0, "gain_db": 20}]},
-         "no spaces"),
+        (
+            {"device": [{"id": "a", "serial": "has space", "center_mhz": 94.0, "gain_db": 20}]},
+            "no spaces",
+        ),
         ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0}]}, "gain_db"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "sample_rate": 2_048_000}]}, "multiple of 240000"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "sample_rate": 720_000}]}, "isn't one the receiver takes"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20},
-                     {"id": "b", "serial": "00001234", "center_mhz": 103.5, "gain_db": 20}]},
-         "already used"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94_000_000, "gain_db": 20}]},
-         "94000000 looks like Hz; frequencies are in MHz: 94"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 5.0, "gain_db": 20}]},
-         "tunes 24 to 1766 MHz"),
-        ({"station": [{"id": "s", "mhz": 446_006_250, "device": "a"}]},
-         "looks like Hz; frequencies are in MHz: 446.00625"),
-        ({"station": [{"id": "s", "mhz": 145_500, "device": "a"}]},
-         "looks like kHz; frequencies are in MHz: 145.5"),
+        (
+            {
+                "device": [
+                    {
+                        "id": "a",
+                        "serial": "00001234",
+                        "center_mhz": 94.0,
+                        "gain_db": 20,
+                        "sample_rate": 2_048_000,
+                    }
+                ]
+            },
+            "multiple of 240000",
+        ),
+        (
+            {
+                "device": [
+                    {
+                        "id": "a",
+                        "serial": "00001234",
+                        "center_mhz": 94.0,
+                        "gain_db": 20,
+                        "sample_rate": 720_000,
+                    }
+                ]
+            },
+            "isn't one the receiver takes",
+        ),
+        (
+            {
+                "device": [
+                    {"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20},
+                    {"id": "b", "serial": "00001234", "center_mhz": 103.5, "gain_db": 20},
+                ]
+            },
+            "already used",
+        ),
+        (
+            {
+                "device": [
+                    {"id": "a", "serial": "00001234", "center_mhz": 94_000_000, "gain_db": 20}
+                ]
+            },
+            "94000000 looks like Hz; frequencies are in MHz: 94",
+        ),
+        (
+            {"device": [{"id": "a", "serial": "00001234", "center_mhz": 5.0, "gain_db": 20}]},
+            "tunes 24 to 1766 MHz",
+        ),
+        (
+            {"station": [{"id": "s", "mhz": 446_006_250, "device": "a"}]},
+            "looks like Hz; frequencies are in MHz: 446.00625",
+        ),
+        (
+            {"station": [{"id": "s", "mhz": 145_500, "device": "a"}]},
+            "looks like kHz; frequencies are in MHz: 145.5",
+        ),
         ({"station": [{"id": "s", "mhz": float("inf"), "device": "a"}]}, "give a frequency in MHz"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "ppm": 1.5}]}, "must be a whole number"),
-        ({"device": [{"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20,
-                      "ppm": 5200}]}, "from -500 to 500"),
+        (
+            {
+                "device": [
+                    {"id": "a", "serial": "00001234", "center_mhz": 94.0, "gain_db": 20, "ppm": 1.5}
+                ]
+            },
+            "must be a whole number",
+        ),
+        (
+            {
+                "device": [
+                    {
+                        "id": "a",
+                        "serial": "00001234",
+                        "center_mhz": 94.0,
+                        "gain_db": 20,
+                        "ppm": 5200,
+                    }
+                ]
+            },
+            "from -500 to 500",
+        ),
         ({"station": [{"id": "s", "fm_mhz": -94.4, "device": "a"}]}, "give a frequency in MHz"),
     ],
-)  # fmt: skip
+)
 def test_invalid_sdr_configs(change: dict, message: str) -> None:
     with pytest.raises(ConfigError, match=message):
         parse_stations({**SDR_RAW, **change}, P)
@@ -355,7 +426,18 @@ def test_an_invalid_certificate_is_allowed_per_station_and_off_by_default() -> N
     with pytest.raises(ConfigError, match="'accept_invalid_certificate' must be true or false"):
         parse_stations({"station": [{**station, "accept_invalid_certificate": "yes"}]}, P)
     with pytest.raises(ConfigError, match="is for a station heard from its internet address"):
-        parse_stations({"station": [{"id": "c", "language": "es", "fm_mhz": [99.0],
-                                     "accept_invalid_certificate": True}]}, P)  # fmt: skip
+        parse_stations(
+            {
+                "station": [
+                    {
+                        "id": "c",
+                        "language": "es",
+                        "fm_mhz": [99.0],
+                        "accept_invalid_certificate": True,
+                    }
+                ]
+            },
+            P,
+        )
     with pytest.raises(ConfigError, match="unknown keys"):  # never one for every station
         parse_stations({"defaults": {"accept_invalid_certificate": True}, "station": [station]}, P)

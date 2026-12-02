@@ -38,8 +38,12 @@ def _size(gb: float | None) -> str:
     return f"{gb:.1f} GB" if gb >= 0.1 else f"{max(1, round(gb * 1024))} MB"
 
 
-_CAPABILITY = {"vad": "speech detection", "gate": "music filter", "asr": "speech to text",
-               "translate": "translation"}  # fmt: skip
+_CAPABILITY = {
+    "vad": "speech detection",
+    "gate": "music filter",
+    "asr": "speech to text",
+    "translate": "translation",
+}
 
 
 def _licence_note(registry: ModelRegistry, e: ModelEntry) -> str:
@@ -62,8 +66,13 @@ def cmd_models_plan(args: argparse.Namespace) -> int:
     from wavescribe.settings import Settings
 
     try:
-        plan = models_plan(ModelRegistry.load(), args.want, args.languages, args.into,
-                           recheck=wanted(Settings().data))  # fmt: skip
+        plan = models_plan(
+            ModelRegistry.load(),
+            args.want,
+            args.languages,
+            args.into,
+            recheck=wanted(Settings().data),
+        )
     except AdminError as e:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 2
@@ -73,11 +82,15 @@ def cmd_models_plan(args: argparse.Namespace) -> int:
         print(to_json(plan))
         return 0
     m = plan["machine"]
-    print(f"This Mac: {m['memory_gb']:g} GB; Wavescribe may use {m['budget_gb']:g} GB for models, "
-          f"and the recommended ones need about {plan['memory_gb']:g} GB together.")  # fmt: skip
+    print(
+        f"This Mac: {m['memory_gb']:g} GB; Wavescribe may use {m['budget_gb']:g} GB for models, "
+        f"and the recommended ones need about {plan['memory_gb']:g} GB together."
+    )
     for ms in plan["memory_measured"]:
-        print(f"Measured by us loaded together: {' and '.join(ms['models'])}, "
-              f"{ms['peak_gb']:g} GB at the peak; the rest is estimated.")  # fmt: skip
+        print(
+            f"Measured by us loaded together: {' and '.join(ms['models'])}, "
+            f"{ms['peak_gb']:g} GB at the peak; the rest is estimated."
+        )
     jobs = plan["jobs"]
     listed = [(f"Speech, {s['language']}", s) for s in jobs["speech"]]
     titles = {"translation": "Translation", "assistant": "Summaries and answers"}
@@ -99,8 +112,10 @@ def cmd_models_plan(args: argparse.Namespace) -> int:
         if job["no_stronger"]:
             print(f"  {job['no_stronger']}")
     left = f", {plan['disk_free_gb']:g} GB free" if plan["download"] else ""
-    print(f"\nTo download: {', '.join(plan['download']) or 'nothing'} "
-          f"({plan['download_gb']:g} GB{left}). `models fetch` downloads them.")  # fmt: skip
+    print(
+        f"\nTo download: {', '.join(plan['download']) or 'nothing'} "
+        f"({plan['download_gb']:g} GB{left}). `models fetch` downloads them."
+    )
     return 0
 
 
@@ -121,24 +136,31 @@ def cmd_models_list(args: argparse.Namespace) -> int:
         return 0
     rows = [("ID", "FOR", "LANGUAGES", "SIZE", "LICENCE", "INSTALLED", "NOTE")]
     for e in registry.entries():
-        rows.append((
-            e.id,
-            _CAPABILITY.get(e.capability, e.capability),
-            "any" if "*" in e.languages else str(len(e.languages)),
-            _size(e.size_gb),
-            e.license,
-            "yes" if registry.local_path(e) is not None
-            else "not whole" if e.id in registry.damaged else "-",
-            _licence_note(registry, e),  # only for licences that need your agreement
-        ))  # fmt: skip
+        rows.append(
+            (
+                e.id,
+                _CAPABILITY.get(e.capability, e.capability),
+                "any" if "*" in e.languages else str(len(e.languages)),
+                _size(e.size_gb),
+                e.license,
+                "yes"
+                if registry.local_path(e) is not None
+                else "not whole"
+                if e.id in registry.damaged
+                else "-",
+                _licence_note(registry, e),  # only for licences that need your agreement
+            )
+        )
     if not any(r[-1] for r in rows[1:]):
         rows = [r[:-1] for r in rows]  # every licence is open: no column of blanks
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip())
     for mid, wrong in registry.damaged.items():
-        print(f"{mid} isn't whole on disk ({wrong}); download it again: "
-              f"{typed('models fetch ' + mid)}")  # fmt: skip
+        print(
+            f"{mid} isn't whole on disk ({wrong}); download it again: "
+            f"{typed('models fetch ' + mid)}"
+        )
     return 0
 
 
@@ -213,8 +235,11 @@ _Removing = tuple[str, int, int, str]
 def _not_installed(missing: list[str]) -> _NoRemoval:
     one = len(missing) == 1
     are, them = ("isn't", "it") if one else ("aren't", "them")
-    return _NoRemoval(1, f"{', '.join(missing)} {are} installed (nothing of {them} is on this "
-                         "disk), so nothing was removed")  # fmt: skip
+    return _NoRemoval(
+        1,
+        f"{', '.join(missing)} {are} installed (nothing of {them} is on this "
+        "disk), so nothing was removed",
+    )
 
 
 def _removals_here(args: argparse.Namespace) -> tuple[list[_Removing], Callable[[str], int]]:
@@ -241,8 +266,10 @@ def _removals_here(args: argparse.Namespace) -> tuple[list[_Removing], Callable[
         write_credits(registry, only_if_there=True)
         return freed
 
-    rows = [(r.id, r.size, r.shared, ", ".join(modelremove.where(p) for p in r.places))
-            for r in removals]  # fmt: skip
+    rows = [
+        (r.id, r.size, r.shared, ", ".join(modelremove.where(p) for p in r.places))
+        for r in removals
+    ]
     return rows, remove
 
 
@@ -260,8 +287,11 @@ def _removals_on_page(
     if not isinstance(url, str) or not url:  # `listen`, or a serve still starting
         command = holder.get("command") if isinstance(holder.get("command"), str) else "serve"
         pid = f" (pid {holder['pid']})" if isinstance(holder.get("pid"), int) else ""
-        raise _NoRemoval(1, f"`{typed(command)}` is running in this home{pid} and may be using "
-                            "these models: stop it first, then remove them")  # fmt: skip
+        raise _NoRemoval(
+            1,
+            f"`{typed(command)}` is running in this home{pid} and may be using "
+            "these models: stop it first, then remove them",
+        )
     client = Client(url)
 
     def ask(method: str, path: str) -> Any:
@@ -290,8 +320,9 @@ def _removals_on_page(
 
     def remove(model_id: str) -> int:
         try:
-            return int(ask("POST", f"/models/{urllib.parse.quote(model_id, safe='')}/remove")
-                       ["freed"])  # fmt: skip
+            return int(
+                ask("POST", f"/models/{urllib.parse.quote(model_id, safe='')}/remove")["freed"]
+            )
         except Refused as e:  # in use since it was asked: a station started meanwhile
             raise _NoRemoval(1, e.message) from None
 
@@ -318,8 +349,10 @@ def cmd_models_remove(args: argparse.Namespace) -> int:
     for model_id, size, shared, places in removals:
         print(f"{model_id:<{width}}  {size_text(size):>10}  {places}")
         if shared >= 1e6:
-            print(f"{'':<{width}}  {'':>10}  (another {size_text(shared)} stays: another entry "
-                  "in the Hugging Face cache has the same files)")  # fmt: skip
+            print(
+                f"{'':<{width}}  {'':>10}  (another {size_text(shared)} stays: another entry "
+                "in the Hugging Face cache has the same files)"
+            )
     total = size_text(sum(r[1] for r in removals))
     if not args.yes:
         what = removals[0][0] if len(removals) == 1 else f"these {len(removals)} models"
@@ -342,8 +375,10 @@ def cmd_models_remove(args: argparse.Namespace) -> int:
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
     again = typed(f"models fetch {names[0]}" if len(names) == 1 else "models fetch <id>")
     one = "it" if len(names) == 1 else "one"
-    print(f"Removed {listed}: {size_text(freed)} freed. To download {one} again: {again}, "
-          "or under Settings → Languages.")  # fmt: skip
+    print(
+        f"Removed {listed}: {size_text(freed)} freed. To download {one} again: {again}, "
+        "or under Settings → Languages."
+    )
     return 0
 
 
@@ -571,8 +606,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
             print(f"wavescribe: {e}", file=sys.stderr)
             return USAGE
         # A person's file: never touched. What it holds waits until it is corrected.
-        damaged.by_hand(path, e.__cause__ or e, "Wavescribe started without the stations and "
-                        "receivers it lists", name="the stations file")  # fmt: skip
+        damaged.by_hand(
+            path,
+            e.__cause__ or e,
+            "Wavescribe started without the stations and receivers it lists",
+            name="the stations file",
+        )
         base = StationsConfig(stations=(), path=path)
     settings = Settings(args.settings, set_aside=True)
     host = "0.0.0.0" if args.lan else args.host
@@ -586,12 +625,20 @@ def cmd_serve(args: argparse.Namespace) -> int:
     store = open_store(args)
     try:
         app = App(
-            base, settings, ModelRegistry.load(),
-            translate=not args.no_translate, asr_model=args.asr, mt_model=args.translator,
-            use_gate=not args.no_gate, store=store, alerts_path=args.alerts,
+            base,
+            settings,
+            ModelRegistry.load(),
+            translate=not args.no_translate,
+            asr_model=args.asr,
+            mt_model=args.translator,
+            use_gate=not args.no_gate,
+            store=store,
+            alerts_path=args.alerts,
             alerts_enabled=not args.no_alerts and resolve_alerts_path(args.alerts) is not None,
-            host=host, port=port, start=args.stations or None,
-        )  # fmt: skip
+            host=host,
+            port=port,
+            start=args.stations or None,
+        )
         for sid in args.stations:
             app.config.get(sid)  # fail early on a typo
     except ConfigError as e:  # alerts.toml, or a station named here that isn't one
@@ -616,36 +663,56 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         note_page(url)  # in the home's lock file, for whoever finds the home taken
         try:
-            ready_file.write(ready_path, ready_file.fields(
-                host=host, port=app.port, started=app.started_at, home=Path.cwd()))  # fmt: skip
+            ready_file.write(
+                ready_path,
+                ready_file.fields(
+                    host=host, port=app.port, started=app.started_at, home=Path.cwd()
+                ),
+            )
         except OSError as e:
             from wavescribe.home import FolderUnusable
 
             if args.ready_file is None:  # the data folder's own: say what is wrong with it
                 raise FolderUnusable(ready_path.parent, e) from e
-            raise RuntimeError(f"can't write the ready file {ready_path}: {e.strerror or e}"
-                               ) from e  # fmt: skip
+            raise RuntimeError(f"can't write the ready file {ready_path}: {e.strerror or e}") from e
         print(f"Wavescribe is running at {url}  (Ctrl-C to stop)", file=sys.stderr)
         if host not in ("127.0.0.1", "::1", "localhost"):
             for lan in lan_urls(app.port):
                 print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
-        print(access_line(host, behind_proxy=args.behind_proxy, public_read=args.public_read,
-                          remote_ask=args.allow_remote_ask), file=sys.stderr)  # fmt: skip
+        print(
+            access_line(
+                host,
+                behind_proxy=args.behind_proxy,
+                public_read=args.public_read,
+                remote_ask=args.allow_remote_ask,
+            ),
+            file=sys.stderr,
+        )
         from wavescribe import terms
 
         if terms.ENFORCED and not terms.state(app.settings)["accepted"]:
-            print(f"Nothing receives, downloads or sends until the terms of use are accepted, "
-                  f"on the page or in the Terminal: {terms.needed_words(terms.record())}",
-                  file=sys.stderr)  # fmt: skip
+            print(
+                f"Nothing receives, downloads or sends until the terms of use are accepted, "
+                f"on the page or in the Terminal: {terms.needed_words(terms.record())}",
+                file=sys.stderr,
+            )
         if args.open:
             webbrowser.open(url)
 
     from wavescribe.control import load_key
 
     try:
-        serve(app, host=host, port=port, on_ready=ready, behind_proxy=args.behind_proxy,
-              public_read=args.public_read, remote_ask=args.allow_remote_ask,
-              control_key=load_key(DATA_DIR, create=True), auto=auto)  # fmt: skip
+        serve(
+            app,
+            host=host,
+            port=port,
+            on_ready=ready,
+            behind_proxy=args.behind_proxy,
+            public_read=args.public_read,
+            remote_ask=args.allow_remote_ask,
+            control_key=load_key(DATA_DIR, create=True),
+            auto=auto,
+        )
     except PortInUseError as e:  # taken while the stations loaded
         return _port_taken(port, host) if auto is None else _no_port(e)
     finally:
@@ -670,21 +737,27 @@ def open_alerter(
 
     config, path = _alert_config(args.alerts)
     if config is None:
-        print("# alerts: off (no config/alerts.toml and no rules made on the page)",
-              file=sys.stderr)  # fmt: skip
+        print(
+            "# alerts: off (no config/alerts.toml and no rules made on the page)", file=sys.stderr
+        )
         return None
     lists = ", ".join(sorted(config.rules.packs)) or "none"
     # Only serve runs the LLM that reads the text for LLM rules.
     unchecked = "; LLM rules are checked under serve only" if config.rules.llm_rules else ""
-    print(f"# alerts: {rule_counts(config.rules)} ({path or 'the page'}, with the page's "
-          f"changes){unchecked}; topic word lists: {lists}", file=sys.stderr)  # fmt: skip
+    print(
+        f"# alerts: {rule_counts(config.rules)} ({path or 'the page'}, with the page's "
+        f"changes){unchecked}; topic word lists: {lists}",
+        file=sys.stderr,
+    )
     return Alerter(config, store=store, station_names=station_names, on_alert=on_alert)
 
 
 def rule_counts(rules: Any) -> str:
     """How many rules there are of each kind, as serve and listen say when they start."""
-    return (f"{len(rules.rules)} keyword, {len(rules.llm_rules)} LLM and "
-            f"{len(rules.station_rules)} station rules")  # fmt: skip
+    return (
+        f"{len(rules.rules)} keyword, {len(rules.llm_rules)} LLM and "
+        f"{len(rules.station_rules)} station rules"
+    )
 
 
 def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
@@ -693,8 +766,10 @@ def _alerts_replay(args: argparse.Namespace, db: Path) -> int:
 
     config, path = _alert_config(args.alerts, args.settings)
     if config is None:
-        print("wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
-              file=sys.stderr)  # fmt: skip
+        print(
+            "wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
+            file=sys.stderr,
+        )
         return 1
     logging.getLogger("wavescribe.alerts").setLevel(logging.ERROR)  # no "alert" log lines
     store = Store(db)
@@ -785,8 +860,10 @@ def cmd_alerts(args: argparse.Namespace) -> int:
     if args.alerts_command == "check":
         config, _ = _alert_config(args.alerts, args.settings)
         if config is None:
-            print("wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
-                  file=sys.stderr)  # fmt: skip
+            print(
+                "wavescribe: no alert rules (config/alerts.toml, or rules made on the page)",
+                file=sys.stderr,
+            )
             return 1
         text = " ".join(args.text)
         hits = config.rules.evaluate(text, args.language)
@@ -802,9 +879,11 @@ def cmd_alerts(args: argparse.Namespace) -> int:
                 from wavescribe.languages import language_name, primary_subtag
 
                 code = primary_subtag(args.language)
-                print(f"(rules that use topics have no word list in {language_name(code)}, "
-                      f"config/keywords/{code}.toml; rules with their own words still apply)",
-                      file=sys.stderr)  # fmt: skip
+                print(
+                    f"(rules that use topics have no word list in {language_name(code)}, "
+                    f"config/keywords/{code}.toml; rules with their own words still apply)",
+                    file=sys.stderr,
+                )
         return 0 if hits else 1
 
     if args.alerts_command == "test":
@@ -820,15 +899,21 @@ def cmd_alerts(args: argparse.Namespace) -> int:
         if shown is None and not getattr(actions, "shows", True):  # nothing here shows them
             from wavescribe.alerts.actions import LOGGED_ONLY
 
-            actions.notify("Wavescribe test", "Alerts can reach this screen.",
-                           notice=Notice("test"))  # fmt: skip
+            actions.notify(
+                "Wavescribe test", "Alerts can reach this screen.", notice=Notice("test")
+            )
             print(f"no notification on screen: {LOGGED_ONLY}")
         elif shown is None:  # no Wavescribe here: this command posts it itself
             # As a high alert sounds; a choice of none sends it silent
-            sound = (config.sound_for("high") if config
-                     else sounds.for_severity(sounds.DEFAULT, "high"))  # fmt: skip
-            actions.notify("Wavescribe test", "Alerts can reach this screen.", sound=sound,
-                           notice=Notice("test"))  # fmt: skip
+            sound = (
+                config.sound_for("high") if config else sounds.for_severity(sounds.DEFAULT, "high")
+            )
+            actions.notify(
+                "Wavescribe test",
+                "Alerts can reach this screen.",
+                sound=sound,
+                notice=Notice("test"),
+            )
             quiet = " (without a sound: the alert sound is none)" if sound is None else ""
             print(f"notification sent{quiet} (check the top right of the screen)")
         elif shown.get("shown_by") == "nobody":
@@ -837,8 +922,10 @@ def cmd_alerts(args: argparse.Namespace) -> int:
             print(f"no notification on screen: {shown.get('why') or 'it was only logged'}")
         else:
             by = " by the Mac app" if shown.get("shown_by") == "app" else ""
-            print(f"notification sent through the Wavescribe running here{by} "
-                  "(check the top right of the screen)")  # fmt: skip
+            print(
+                f"notification sent through the Wavescribe running here{by} "
+                "(check the top right of the screen)"
+            )
         for lang, voice in config.voices.items() if config else []:
             if args.language and lang != args.language:
                 continue
@@ -960,8 +1047,11 @@ def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, A
     return stations, sender
 
 
-def print_events(rows: Iterable[dict[str, Any]], event: Callable[..., dict[str, Any]],
-                 context: tuple[dict[str, Any], dict]) -> None:  # fmt: skip
+def print_events(
+    rows: Iterable[dict[str, Any]],
+    event: Callable[..., dict[str, Any]],
+    context: tuple[dict[str, Any], dict],
+) -> None:
     """Stored utterances or alerts as the feed sends them, one JSON object a line, with the
     stations and node of ``event_context``."""
     from wavescribe.events import to_json
@@ -974,8 +1064,9 @@ def cmd_search(args: argparse.Namespace) -> int:
     from wavescribe.store import HIT_END, HIT_START, Store
 
     if not " ".join(args.query).strip(' "\u201c\u201d\u201e\u00ab\u00bb*'):
-        print(f"wavescribe: give words to search for, e.g. {typed('search flood')}",
-              file=sys.stderr)  # fmt: skip
+        print(
+            f"wavescribe: give words to search for, e.g. {typed('search flood')}", file=sys.stderr
+        )
         return 2
     path = DATA_DIR / "wavescribe.db"
     if not path.exists():
@@ -1195,18 +1286,22 @@ def add_names_arg(p: argparse.ArgumentParser, default: Any = None) -> None:
     """--config for the commands that print stored lines with ``--json``: the stations file
     whose names, languages and classes they carry."""
     p.add_argument(
-        "--config", type=given_path, default=default,
+        "--config",
+        type=given_path,
+        default=default,
         help="stations TOML that --json names stations from, as serve's --config (default: the "
         "one serve reads; a station not in it goes by the name it was stored with)",
-    )  # fmt: skip
+    )
 
 
 def add_settings_arg(p: argparse.ArgumentParser) -> None:
     p.add_argument(
-        "--settings", type=given_path, default=DEFAULT_SETTINGS,
+        "--settings",
+        type=given_path,
+        default=DEFAULT_SETTINGS,
         help=f"where the page keeps its changes, as serve's --settings (default: "
         f"{DEFAULT_SETTINGS})",
-    )  # fmt: skip
+    )
 
 
 def at_least_one(text: str) -> int:
@@ -1240,8 +1335,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = models_sub.add_parser(
         "plan", help="which models suit this Mac for what you want, with the choice and why"
     )
-    p.add_argument("--want", required=True, choices=("read", "translate", "assist"),
-                   help="written down; also translated; also summaries and answers")  # fmt: skip
+    p.add_argument(
+        "--want",
+        required=True,
+        choices=("read", "translate", "assist"),
+        help="written down; also translated; also summaries and answers",
+    )
     p.add_argument(
         "--languages",
         required=True,
@@ -1269,9 +1368,10 @@ def build_parser() -> argparse.ArgumentParser:
     from wavescribe.agent import home_cli
 
     p = models_sub.add_parser(
-        "recheck", help="whether Whisper listens again to lines heard in another language; "
+        "recheck",
+        help="whether Whisper listens again to lines heard in another language; "
         "on or off switches it, in the Wavescribe running in this home",
-    )  # fmt: skip
+    )
     p.add_argument("state", nargs="?", choices=["on", "off"], help="switch it (default: say)")
     add_json_arg(p)
     p.set_defaults(func=home_cli.cmd_models_recheck)
@@ -1317,34 +1417,44 @@ def build_parser() -> argparse.ArgumentParser:
     from wavescribe.web.ports import port_spec
 
     p.add_argument(
-        "--port", type=port_spec, default=8765, metavar="PORT",
+        "--port",
+        type=port_spec,
+        default=8765,
+        metavar="PORT",
         help="port for the page (default 8765); auto: the first free one of 8765 to 8784, "
         "auto:N of N to N+19, else one the system picks",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--behind-proxy", action="store_true",
+        "--behind-proxy",
+        action="store_true",
         help="a reverse proxy or tunnel forwards to this server: treat every request as another "
         "machine's (read-only, feed tokens required)",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--public-read", action="store_true",
+        "--public-read",
+        action="store_true",
         help="through a proxy, let anyone read the page (what was said, alerts, audio) without a "
         "feed token",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--allow-remote-ask", action="store_true",
+        "--allow-remote-ask",
+        action="store_true",
         help="let other machines ask the local model questions (it is busy meanwhile)",
-    )  # fmt: skip
+    )
     p.add_argument("--open", action="store_true", help="open the page in the default browser")
     p.add_argument(
-        "--ready-file", type=given_path, metavar="PATH",
+        "--ready-file",
+        type=given_path,
+        metavar="PATH",
         help="where to write the page's address once it listens, removed when serve stops "
         "(default: data/serve.json)",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--parent-pid", type=process_id, metavar="PID",
+        "--parent-pid",
+        type=process_id,
+        metavar="PID",
         help="stop, with exit code 0, when this process ends",
-    )  # fmt: skip
+    )
     add_settings_arg(p)
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--asr", metavar="MODEL", help="ASR model id (default: first in the chain)")
@@ -1361,8 +1471,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Recent alerts, CAP export, rule and voice checks. Alerts can be missed, "
         "late or wrong: they are a help, never the only warning where safety is at stake.",
     )
-    alerts.set_defaults(func=cmd_alerts, alerts_command="list", limit=20, alerts=None,
-                        settings=DEFAULT_SETTINGS)  # fmt: skip
+    alerts.set_defaults(
+        func=cmd_alerts, alerts_command="list", limit=20, alerts=None, settings=DEFAULT_SETTINGS
+    )
     add_json_arg(alerts)
     add_names_arg(alerts)
     alerts_sub = alerts.add_subparsers(dest="alerts_command", metavar="ACTION")
@@ -1394,12 +1505,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_json_arg(p)
     p.set_defaults(func=home_cli.cmd_alerts_rules)
     p = alerts_sub.add_parser(
-        "mute", help="mute a rule for a while: its alerts are kept, marked muted, and nothing "
+        "mute",
+        help="mute a rule for a while: its alerts are kept, marked muted, and nothing "
         "of them is announced or sent",
-    )  # fmt: skip
+    )
     p.add_argument("rule", help="the rule's id, as `alerts rules` shows it")
-    p.add_argument("--for", dest="for_", required=True, choices=list(home_cli.MUTE_FOR),
-                   help="an hour, until 07:00 the next morning, or until unmuted")  # fmt: skip
+    p.add_argument(
+        "--for",
+        dest="for_",
+        required=True,
+        choices=list(home_cli.MUTE_FOR),
+        help="an hour, until 07:00 the next morning, or until unmuted",
+    )
     add_json_arg(p)
     p.set_defaults(func=home_cli.cmd_alerts_mute)
     p = alerts_sub.add_parser("unmute", help="switch a muted rule back on")
@@ -1431,10 +1548,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("search", help="search everything heard so far, in any language")
     p.add_argument(
-        "query", nargs="+",
+        "query",
+        nargs="+",
         help="words to find, at the start of a word (*word: anywhere in one); words in double "
         """quotes are a phrase, quoted again for the shell: '"boil water"'""",
-    )  # fmt: skip
+    )
     p.add_argument("--station", help="only this station (its id)")
     p.add_argument("--limit", type=at_least_one, default=30, help="at most this many (30)")
     add_json_arg(p)
@@ -1447,14 +1565,20 @@ def build_parser() -> argparse.ArgumentParser:
         "recent", help="the last lines written down, with their translations, newest last"
     )
     p.add_argument(
-        "--station", dest="stations", nargs="+", action="extend", metavar="ID",
+        "--station",
+        dest="stations",
+        nargs="+",
+        action="extend",
+        metavar="ID",
         help="only these stations (their ids)",
-    )  # fmt: skip
+    )
     p.add_argument("--limit", type=at_least_one, default=20, help="at most this many (20)")
     p.add_argument(
-        "--since", type=since, metavar="TIME",
+        "--since",
+        type=since,
+        metavar="TIME",
         help="only lines heard since this time: a time of day like 21:30, or seconds since 1970",
-    )  # fmt: skip
+    )
     add_json_arg(p)
     add_names_arg(p)
     p.set_defaults(func=cmd_recent)
@@ -1492,16 +1616,23 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-HOME_HELP = ("the folder that keeps Wavescribe's settings (config/) and data (data/), made when "
-             "missing (default: $WAVESCRIBE_HOME, else the current folder)")  # fmt: skip
+HOME_HELP = (
+    "the folder that keeps Wavescribe's settings (config/) and data (data/), made when "
+    "missing (default: $WAVESCRIBE_HOME, else the current folder)"
+)
 
 
 def add_home_arg(parser: argparse.ArgumentParser, *, top: bool = True) -> None:
     """``--home`` on the program and on every command under it, so it goes before or after
     the command's name. Under the top it has no default, so it doesn't undo one given before."""
     if "--home" not in parser._option_string_actions:
-        parser.add_argument("--home", type=given_path, metavar="DIR", help=HOME_HELP,
-                            default=None if top else argparse.SUPPRESS)  # fmt: skip
+        parser.add_argument(
+            "--home",
+            type=given_path,
+            metavar="DIR",
+            help=HOME_HELP,
+            default=None if top else argparse.SUPPRESS,
+        )
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             for child in action.choices.values():
@@ -1594,8 +1725,10 @@ def main(argv: list[str] | None = None) -> int:
         from wavescribe.ready import alive
 
         if not alive(parent):  # ended already: nothing to follow, so nothing to start
-            print(f"wavescribe: process {parent} (--parent-pid) has ended; not starting",
-                  file=sys.stderr)  # fmt: skip
+            print(
+                f"wavescribe: process {parent} (--parent-pid) has ended; not starting",
+                file=sys.stderr,
+            )
             return 0
     try:
         home.enter(args.home)  # before anything reads or writes a file, or starts a thread

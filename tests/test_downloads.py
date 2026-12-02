@@ -59,8 +59,21 @@ def test_a_part_file_the_download_continues_counts_as_done_on_the_page(
 ) -> None:
     from wavescribe.registry import ModelEntry, ModelRegistry
 
-    e = ModelEntry("big", "asr", "fake", "url:https://models.example/big.bin", "u", "MIT", "u",
-                   "default", False, ("*",), "", sha256="0" * 64, size_gb=0.001)  # fmt: skip
+    e = ModelEntry(
+        "big",
+        "asr",
+        "fake",
+        "url:https://models.example/big.bin",
+        "u",
+        "MIT",
+        "u",
+        "default",
+        False,
+        ("*",),
+        "",
+        sha256="0" * 64,
+        size_gb=0.001,
+    )
     folder = tmp_path / "models" / "big"
     folder.mkdir(parents=True)
     (folder / f"big.bin.{'0' * 16}.part").write_bytes(b"x" * 400_000)  # a stopped download's
@@ -196,9 +209,23 @@ def _big(root: Path):
     """A registry with one model of 100 MB from a URL, not downloaded yet."""
     from wavescribe.registry import ModelEntry, ModelRegistry
 
-    big = ModelEntry("big", "asr", "fake", "url:https://models.example/big.bin", "u", "MIT", "u",
-                     "default", False, ("*",), "", sha256="0" * 64, size_gb=0.1,
-                     name="Big model", summary="Writes down speech in any language")  # fmt: skip
+    big = ModelEntry(
+        "big",
+        "asr",
+        "fake",
+        "url:https://models.example/big.bin",
+        "u",
+        "MIT",
+        "u",
+        "default",
+        False,
+        ("*",),
+        "",
+        sha256="0" * 64,
+        size_gb=0.1,
+        name="Big model",
+        summary="Writes down speech in any language",
+    )
     return ModelRegistry([big], {"asr": ["big"]}, models_dir=root / "models")
 
 

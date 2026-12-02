@@ -135,8 +135,9 @@ def parse_proc_net(text: str) -> Counter[int]:
 
 def _netstat() -> Counter[int] | None:
     try:
-        out = subprocess.run(["netstat", "-an", "-p", "tcp"], capture_output=True, text=True,
-                             timeout=10, check=True).stdout  # fmt: skip
+        out = subprocess.run(
+            ["netstat", "-an", "-p", "tcp"], capture_output=True, text=True, timeout=10, check=True
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     return parse_netstat(out)
@@ -144,8 +145,12 @@ def _netstat() -> Counter[int] | None:
 
 def _lsof() -> Counter[int] | None:
     try:
-        out = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Ftn"],
-                             capture_output=True, text=True, timeout=10).stdout  # fmt: skip
+        out = subprocess.run(
+            ["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Ftn"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     return parse_lsof(out)

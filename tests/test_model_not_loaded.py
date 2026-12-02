@@ -55,8 +55,10 @@ def broken():
     plan = dataclasses.replace(PLAN, asr={"a": a}, mt=(LLM, Path()))
     from tests.test_pipeline import station
 
-    pipeline = started(fake_pipeline([station("a")], plan, lambda r: None, held,
-                                     translator_factory=load), station("a"))  # fmt: skip
+    pipeline = started(
+        fake_pipeline([station("a")], plan, lambda r: None, held, translator_factory=load),
+        station("a"),
+    )
     pipeline.tried = tried  # type: ignore[attr-defined]
     try:
         yield pipeline
@@ -106,8 +108,7 @@ def test_questions_the_model_couldnt_take_never_use_up_the_places_to_ask(tmp_pat
 def test_a_summary_ends_at_once_saying_why(tmp_path: Path, broken) -> None:
     store = Store(tmp_path / "w.db")
     talk(store, "a", NOW - 50 * 60, NOW)
-    d = Digester(store, lambda: STATIONS, home=lambda: "en", clock=lambda: NOW,
-                 **model_of(broken))  # fmt: skip
+    d = Digester(store, lambda: STATIONS, home=lambda: "en", clock=lambda: NOW, **model_of(broken))
     began = time.monotonic()
     with pytest.raises(NoModel) as e:
         d.run(d.request({"minutes": 60, "language": "en"}))
@@ -118,9 +119,16 @@ def test_a_summary_ends_at_once_saying_why(tmp_path: Path, broken) -> None:
 
 def test_a_rule_in_words_that_couldnt_be_checked_is_a_possibly_missed_alert(broken) -> None:
     rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
-    checker = LlmRuleChecker(lambda: rules, broken.request_llm, lambda r, hits: None,
-                             interval_s=30, max_chars=200, clock=lambda: 0.0,
-                             timer=False, has_llm=lambda: True)  # fmt: skip
+    checker = LlmRuleChecker(
+        lambda: rules,
+        broken.request_llm,
+        lambda r, hits: None,
+        interval_s=30,
+        max_chars=200,
+        clock=lambda: 0.0,
+        timer=False,
+        has_llm=lambda: True,
+    )
     checker.on_transcript(result("a", "Os moradores devem sair da zona.", 100.0))
     checker.flush("a")
     until(lambda: checker.status()["error"])
@@ -132,12 +140,18 @@ def test_a_rule_in_words_that_couldnt_be_checked_is_a_possibly_missed_alert(brok
 
 def test_a_keyword_hits_check_is_unanswered_at_once_with_why(broken) -> None:
     handed: list = []
-    checker = LlmRuleChecker(lambda: [], broken.request_llm, lambda r, hits: handed.extend(hits),
-                             timer=False, has_llm=lambda: True)  # fmt: skip
+    checker = LlmRuleChecker(
+        lambda: [],
+        broken.request_llm,
+        lambda r, hits: handed.extend(hits),
+        timer=False,
+        has_llm=lambda: True,
+    )
     checker.verify_timeout_s = 60.0  # it must not be the timeout that answers
     hit = Hit("bridge", "high", ["puente cerrado"], [], [], again=True)
-    checker.verify(result("a", "El puente cerrado desde ayer.", 1.0, "es-ES"), hit,
-                   keyword_rule("announce"))  # fmt: skip
+    checker.verify(
+        result("a", "El puente cerrado desde ayer.", 1.0, "es-ES"), hit, keyword_rule("announce")
+    )
     until(lambda: handed)
     assert checker.status()["verify"]["not_run"]["no_model"] == 1
     assert checker.status()["verify"]["not_run"]["timeout"] == 0
@@ -145,8 +159,11 @@ def test_a_keyword_hits_check_is_unanswered_at_once_with_why(broken) -> None:
 
 
 def test_suggested_words_say_why_for_every_language(broken) -> None:
-    out = suggest.suggest(lambda run, **how: broken.request_llm(run, "suggest", 0.4, **how),
-                          ["bridge closed"], ["de", "fr"])  # fmt: skip
+    out = suggest.suggest(
+        lambda run, **how: broken.request_llm(run, "suggest", 0.4, **how),
+        ["bridge closed"],
+        ["de", "fr"],
+    )
     assert out["count"] == 0
     assert [e["why"] for e in out["languages"].values()] == ["no_model", "no_model"]
     assert all(SAYS in e["message"] for e in out["languages"].values())
@@ -199,8 +216,9 @@ def test_the_page_and_the_api_answer_no_model_with_the_plain_words(node, monkeyp
     monkeypatch.setattr(hub, "ask_unavailable", lambda: None)
     monkeypatch.setattr(page_digest, "unavailable", lambda hub: None)
     monkeypatch.setattr(hub, "asker", Asker(store, list(node.app.config.stations), tell))
-    monkeypatch.setattr(hub, "digester", Digester(store, lambda: node.app.config.stations, tell,
-                                                  home=lambda: "en"))  # fmt: skip
+    monkeypatch.setattr(
+        hub, "digester", Digester(store, lambda: node.app.config.stations, tell, home=lambda: "en")
+    )
     talk(store, "a", time.time() - 50 * 60, time.time())
     control = token(node, "control")
     for path, body in (("/ask", {"question": "water?"}), ("/digest", {"minutes": 60})):

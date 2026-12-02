@@ -23,11 +23,31 @@ import urllib.request
 from pathlib import Path
 
 FIELDS = [
-    "t", "elapsed_h", "footprint_mb", "rss_mb", "threads", "fds", "db_mb", "wal_mb", "audio_mb",
-    "ready", "asr_busy", "mt_busy", "asr_queue", "mt_queue", "dropped_asr", "dropped_mt",
-    "dropped_filter", "music_skipped_s", "stations_connected", "reconnects", "max_data_age_s",
-    "alerts", "translation_behind_max_s", "translation_paused",
-]  # fmt: skip
+    "t",
+    "elapsed_h",
+    "footprint_mb",
+    "rss_mb",
+    "threads",
+    "fds",
+    "db_mb",
+    "wal_mb",
+    "audio_mb",
+    "ready",
+    "asr_busy",
+    "mt_busy",
+    "asr_queue",
+    "mt_queue",
+    "dropped_asr",
+    "dropped_mt",
+    "dropped_filter",
+    "music_skipped_s",
+    "stations_connected",
+    "reconnects",
+    "max_data_age_s",
+    "alerts",
+    "translation_behind_max_s",
+    "translation_paused",
+]
 
 
 def _mb(path: Path) -> float:
@@ -43,8 +63,12 @@ def _footprint_mb(pid: int) -> float | None:
     """phys_footprint, what Activity Monitor calls Memory (macOS); None elsewhere. Read in
     bytes: the formatted figure is rounded to the gigabyte from 10 GB up."""
     try:
-        out = subprocess.run(["footprint", "-f", "bytes", "--noCategories", str(pid)],
-                             capture_output=True, text=True, timeout=60).stdout  # fmt: skip
+        out = subprocess.run(
+            ["footprint", "-f", "bytes", "--noCategories", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"phys_footprint:\s*(\d+)\s*B\b", out)
@@ -87,10 +111,15 @@ def sample(pid: int, url: str, data: Path, t0: float) -> dict:
         behind = [b for b in behind if b is not None]
         dropped = s.get("dropped", {})
         row.update(
-            ready=s.get("ready"), asr_busy=s.get("asr_busy"), mt_busy=s.get("mt_busy"),
-            asr_queue=s.get("asr_queue"), mt_queue=s.get("mt_queue"),
-            dropped_asr=dropped.get("asr"), dropped_mt=dropped.get("mt"),
-            dropped_filter=dropped.get("filter"), music_skipped_s=s.get("music_skipped_s"),
+            ready=s.get("ready"),
+            asr_busy=s.get("asr_busy"),
+            mt_busy=s.get("mt_busy"),
+            asr_queue=s.get("asr_queue"),
+            mt_queue=s.get("mt_queue"),
+            dropped_asr=dropped.get("asr"),
+            dropped_mt=dropped.get("mt"),
+            dropped_filter=dropped.get("filter"),
+            music_skipped_s=s.get("music_skipped_s"),
             stations_connected=sum(1 for st in stations if st.get("connected")),
             reconnects=sum(st.get("reconnects", 0) for st in stations),
             max_data_age_s=max(ages) if ages else None,
@@ -98,7 +127,7 @@ def sample(pid: int, url: str, data: Path, t0: float) -> dict:
             translation_behind_max_s=max(behind) if behind else None,
             # Stations whose translation gave way at this moment (translate/pauses.py).
             translation_paused=sum(1 for st in stations if st.get("translation_paused")),
-        )  # fmt: skip
+        )
     except Exception as e:  # the server being unreachable is itself a result
         row["ready"] = f"unreachable: {e}"[:80]
     return row
@@ -126,8 +155,10 @@ def main() -> int:
             try:
                 os.kill(args.pid, 0)
             except ProcessLookupError:
-                print(f"server {args.pid} exited after {(time.time() - t0) / 3600:.2f} h",
-                      file=sys.stderr)  # fmt: skip
+                print(
+                    f"server {args.pid} exited after {(time.time() - t0) / 3600:.2f} h",
+                    file=sys.stderr,
+                )
                 return 1
             writer.writerow(sample(args.pid, args.url, args.data, t0))
             f.flush()
@@ -143,8 +174,10 @@ def main() -> int:
         try:
             os.kill(args.pid, 0)
         except ProcessLookupError:
-            print(f"stopped server {args.pid} after {(time.time() - t0) / 3600:.2f} h",
-                  file=sys.stderr)  # fmt: skip
+            print(
+                f"stopped server {args.pid} after {(time.time() - t0) / 3600:.2f} h",
+                file=sys.stderr,
+            )
             return 0
     print(f"server {args.pid} still running 60 s after SIGTERM", file=sys.stderr)
     return 2

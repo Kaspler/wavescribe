@@ -130,8 +130,9 @@ def parse_devices(text: str) -> list[tuple[str, str, bool, list[Holder]]]:
     for node in _tree(text):
         if node.cls != "IOUSBHostDevice":
             continue
-        serial = _unquote(node.props.get("USB Serial Number")
-                          or node.props.get("kUSBSerialNumberString") or "")  # fmt: skip
+        serial = _unquote(
+            node.props.get("USB Serial Number") or node.props.get("kUSBSerialNumberString") or ""
+        )
         place = node.name.rpartition("@")[2] if "@" in node.name else node.name
         rtl, held = places.setdefault((serial, place), (_is_rtl(node), []))
         held += [h for h in _holders_under(node) if h not in held]
@@ -253,14 +254,18 @@ def _held_by(run: Run, holders: list[Holder], own_pid: int) -> dict[str, Any] | 
         other = "wavescribe" in parent.lower()
         who = "another Wavescribe" if other else h.program
         return {
-            "pid": h.pid, "program": h.program, "other_wavescribe": other,
+            "pid": h.pid,
+            "program": h.program,
+            "other_wavescribe": other,
             # The Wavescribe that started the rtl tool holding it, and whether it is serve.
             "wavescribe_pid": ppid if other else None,
             "serve": bool(other and SERVE.search(parent)),
-            "reason": (f"another Wavescribe is using it ({h.program}, pid {h.pid})" if other
-                       else f"{who} (pid {h.pid}) is using it; stop it to use this "
-                       "receiver here"),
-        }  # fmt: skip
+            "reason": (
+                f"another Wavescribe is using it ({h.program}, pid {h.pid})"
+                if other
+                else f"{who} (pid {h.pid}) is using it; stop it to use this receiver here"
+            ),
+        }
     return None
 
 

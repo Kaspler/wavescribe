@@ -57,8 +57,9 @@ class NowSource(ListSource):
 
         t0, step = time.time(), SAMPLE_RATE // 2
         for i in range(0, len(self._audio), step):
-            yield AudioChunk(self._audio[i : i + step], t_end=t0 + i / SAMPLE_RATE,
-                             discontinuity=i == 0)  # fmt: skip
+            yield AudioChunk(
+                self._audio[i : i + step], t_end=t0 + i / SAMPLE_RATE, discontinuity=i == 0
+            )
 
 
 class SpeakingTranscriber(FakeTranscriber):
@@ -69,16 +70,26 @@ class SpeakingTranscriber(FakeTranscriber):
 
 
 def registry(tmp_path: Path) -> ModelRegistry:
-    reg = ModelRegistry([ENTRY], {"vad": ["m"], "asr": ["m"], "translate": ["m"]},
-                        models_dir=tmp_path / "models")  # fmt: skip
+    reg = ModelRegistry(
+        [ENTRY], {"vad": ["m"], "asr": ["m"], "translate": ["m"]}, models_dir=tmp_path / "models"
+    )
     (tmp_path / "models" / "m").mkdir(parents=True)
     (tmp_path / "models" / "m" / "x").write_bytes(b"")
     return reg
 
 
-def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscriber,
-             audio=None, transport=None, start=None, stations=None,
-             page=None, models=None) -> App:  # fmt: skip
+def make_app(
+    tmp_path: Path,
+    name: str = "node",
+    *,
+    transcriber=SpeakingTranscriber,
+    audio=None,
+    transport=None,
+    start=None,
+    stations=None,
+    page=None,
+    models=None,
+) -> App:
     """``page``: what config/ui.toml holds before the app starts. ``models``: the registry,
     made from the app's folder (by default one model, "m", for every job). ``stations``: the
     stations file's tables, {} for a home with none (by default BASE)."""
@@ -90,10 +101,13 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
     settings.update(lambda d: d.update(page or {}))
     settings.update(lambda d: d.setdefault("node", {}).update(name=name))
     app = App(
-        parse_stations(BASE if stations is None else stations, root / "stations.toml"), settings,
+        parse_stations(BASE if stations is None else stations, root / "stations.toml"),
+        settings,
         (models or registry)(root),
-        store=Store(root / "w.db"), alerts_path=root / "alerts.toml",
-        keywords_dir=pack(root), start=start if start is not None else [],
+        store=Store(root / "w.db"),
+        alerts_path=root / "alerts.toml",
+        keywords_dir=pack(root),
+        start=start if start is not None else [],
         pipeline_kwargs={
             "source_factory": lambda st: NowSource(st.id, audio),
             "vad_factory": lambda _p: EnergyVad(),
@@ -101,7 +115,7 @@ def make_app(tmp_path: Path, name: str = "node", *, transcriber=SpeakingTranscri
             "translator_factory": lambda _e, _p: FakeTranslator(),
         },
         outputs_transport=transport,
-    )  # fmt: skip
+    )
     # Its radio's heard catalogue in the test's folder, never the checkout's data/radio.
     app._radio = RadioService(app, Catalog(root / "radio"))
     return app
@@ -174,12 +188,22 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
         assert set(models["optional"]) == {"translation"}
         status, listed = r.call("GET", "/api/manage/stations")
         assert listed["stations"] == [] and listed["defaults"] == {
-            "language": None, "translate_to": [], "translate_state": "unset"}  # fmt: skip
+            "language": None,
+            "translate_to": [],
+            "translate_state": "unset",
+        }
 
-        status, added = r.call("POST", "/api/manage/stations", {
-            "name": "Radio Uno", "stream": "http://example.test/uno", "language": "es-ES",
-            "translate_to": ["en"], "start": True,
-        })  # fmt: skip
+        status, added = r.call(
+            "POST",
+            "/api/manage/stations",
+            {
+                "name": "Radio Uno",
+                "stream": "http://example.test/uno",
+                "language": "es-ES",
+                "translate_to": ["en"],
+                "start": True,
+            },
+        )
         assert status == 200 and added["origin"] == "page"
         wait_for(lambda: r.app.store.recent("radio-uno"))
         status, models = r.call("GET", "/api/manage/models")
@@ -190,8 +214,17 @@ def test_a_home_with_no_stations_runs_and_its_first_comes_from_the_page(tmp_path
 
 
 def test_a_station_from_the_page_starts_on_an_empty_stations_file(tmp_path: Path) -> None:
-    page = {"station": [{"id": "dos", "name": "Radio Dos", "language": "de-DE",
-                         "translate_to": ["fr"], "stream": "http://example.test/dos"}]}  # fmt: skip
+    page = {
+        "station": [
+            {
+                "id": "dos",
+                "name": "Radio Dos",
+                "language": "de-DE",
+                "translate_to": ["fr"],
+                "stream": "http://example.test/dos",
+            }
+        ]
+    }
     r = Running(make_app(tmp_path, stations={}, page=page, start=["dos"]))
     try:
         wait_for(lambda: r.app.store.recent("dos"))  # it ran: what it said is kept
@@ -203,10 +236,17 @@ def test_a_station_from_the_page_starts_on_an_empty_stations_file(tmp_path: Path
 
 
 def test_stations_added_and_changed_from_the_page_persist(node: Running, tmp_path: Path) -> None:
-    status, added = node.call("POST", "/api/manage/stations", {
-        "name": "Rádio Nova", "stream": "http://example.test/nova", "language": "es-ES",
-        "translate_to": ["en", "uk"], "start": True,
-    })  # fmt: skip
+    status, added = node.call(
+        "POST",
+        "/api/manage/stations",
+        {
+            "name": "Rádio Nova",
+            "stream": "http://example.test/nova",
+            "language": "es-ES",
+            "translate_to": ["en", "uk"],
+            "start": True,
+        },
+    )
     assert status == 200 and added["id"] == "radio-nova" and added["origin"] == "page"
     wait_for(lambda: node.app.store.recent("radio-nova"))
     [utt] = node.app.store.recent("radio-nova")
@@ -269,8 +309,16 @@ def test_only_stations_that_differ_from_the_file_are_marked_changed_here(tmp_pat
         assert marked() == {"a": [], "b": ["translate_to"]}
         assert app.settings.get("overrides") == {"b": {"translate_to": ["en", "fr"]}}
         # A station's form sends every field; only those that differ from the file are kept.
-        view = app.update_station("a", {"name": "Rádio A", "language": "pt-PT", "priority": 2,
-                                        "translate_to": ["en"], "asr_model": None})  # fmt: skip
+        view = app.update_station(
+            "a",
+            {
+                "name": "Rádio A",
+                "language": "pt-PT",
+                "priority": 2,
+                "translate_to": ["en"],
+                "asr_model": None,
+            },
+        )
         assert view["overridden"] == ["priority"]
         assert app.settings.get("overrides")["a"] == {"priority": 2}
         # Refused changes are still refused, not dropped as "the same as the file".
@@ -298,9 +346,11 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
     assert node.call("GET", "/api/manage/status")[1]["store"]["retention"]["audio_off"] is None
     node.app.store.audio_off = "--audio-days never"  # as cli.open_store marks it
     monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
-    by_hand = ("Recording was switched off when Wavescribe started (--audio-days never), so it "
-               "can't be switched on here: start Wavescribe again without --audio-days "
-               "never.")  # fmt: skip
+    by_hand = (
+        "Recording was switched off when Wavescribe started (--audio-days never), so it "
+        "can't be switched on here: start Wavescribe again without --audio-days "
+        "never."
+    )
     view = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert view["audio_off"] == by_hand and view["recording"] is False
     status, err = node.call("POST", "/api/manage/retention", {"audio_days": 3})
@@ -309,12 +359,16 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
     assert node.app.retention_view()["audio_off"] == (
         "Recording was switched off when Wavescribe started (--audio-days never), so it can't "
         "be switched on here: set up the background service again without --audio-days never "
-        f"(`{typed('service install')}` in Terminal, with the options you want).")  # fmt: skip
+        f"(`{typed('service install')}` in Terminal, with the options you want)."
+    )
     # Which option it was, as serve's start marks it.
     monkeypatch.setattr(cli, "DATA_DIR", tmp_path / "data")
     (tmp_path / "data").mkdir()
-    for days, gb, said in (("never", 2.0, "--audio-days never"), (7.0, 0.0, "--audio-max-gb 0"),
-                           (7.0, 2.0, None)):  # fmt: skip
+    for days, gb, said in (
+        ("never", 2.0, "--audio-days never"),
+        (7.0, 0.0, "--audio-max-gb 0"),
+        (7.0, 2.0, None),
+    ):
         ns = argparse.Namespace(no_store=False, audio_days=days, audio_max_gb=gb, text_days="keep")
         store = cli.open_store(ns)
         assert store is not None and store.audio_off == said
@@ -333,11 +387,13 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
     view = node.call("GET", "/api/manage/status")[1]
     assert "store" not in view and view["store_off"] == (
         "Nothing is kept on this run (it was started with --no-store), so there's no history, "
-        "search, replay or Ask: start Wavescribe again without --no-store.")  # fmt: skip
+        "search, replay or Ask: start Wavescribe again without --no-store."
+    )
     rules = node.call("GET", "/api/manage/rules")[1]
     assert rules["enabled"] is False and rules["alerts_off"] == (
         "Alerts are off for this run (it was started with --no-alerts): start Wavescribe again "
-        "without --no-alerts to have them.")  # fmt: skip
+        "without --no-alerts to have them."
+    )
     status, err = node.call("POST", "/api/manage/retention", {"text_days": 3})
     assert (status, err.get("code")) == (400, "no_store")
     assert err["error"].endswith("can't be set: start Wavescribe again without --no-store.")
@@ -366,8 +422,15 @@ def test_status_says_wavescribe_s_own_memory(node: Running, monkeypatch) -> None
     status, view = node.call("GET", "/api/manage/status")
     assert status == 200
     memory = view["memory"]
-    assert set(memory) == {"footprint_gb", "peak_footprint_gb", "mlx_active_gb", "mlx_cache_gb",
-                           "mlx_peak_gb", "budget_gb", "over_budget"}  # fmt: skip
+    assert set(memory) == {
+        "footprint_gb",
+        "peak_footprint_gb",
+        "mlx_active_gb",
+        "mlx_cache_gb",
+        "mlx_peak_gb",
+        "budget_gb",
+        "over_budget",
+    }
     assert memory["mlx_active_gb"] is memory["mlx_cache_gb"] is memory["mlx_peak_gb"] is None
     assert "mlx.core" not in sys.modules  # reporting never imports MLX
     assert isinstance(memory["peak_footprint_gb"], float)  # elsewhere, the peak resident size
@@ -376,13 +439,21 @@ def test_status_says_wavescribe_s_own_memory(node: Running, monkeypatch) -> None
 
 
 def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) -> None:
-    stations = {**BASE, "station": [
-        *BASE["station"],
-        {"id": "c", "name": "Radio C", "stream": "http://example.test/c", "language": "fr-FR"},
-        {"id": "d", "name": "Radio D", "stream": "http://example.test/d", "language": "de",
-         "transcribe": False},  # listened to only: no text to match
-        {"id": "e", "name": "Radio E", "stream": "http://example.test/e", "language": "es"},
-    ]}  # fmt: skip
+    stations = {
+        **BASE,
+        "station": [
+            *BASE["station"],
+            {"id": "c", "name": "Radio C", "stream": "http://example.test/c", "language": "fr-FR"},
+            {
+                "id": "d",
+                "name": "Radio D",
+                "stream": "http://example.test/d",
+                "language": "de",
+                "transcribe": False,
+            },  # listened to only: no text to match
+            {"id": "e", "name": "Radio E", "stream": "http://example.test/e", "language": "es"},
+        ],
+    }
     r = Running(make_app(tmp_path, stations=stations))
     r.app.running = lambda: {"a", "c", "d"}  # a test source ends at once: say they run
     try:
@@ -404,15 +475,20 @@ def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) 
 def test_rules_from_the_page(node: Running) -> None:
     rule = {"id": "bridge", "severity": "high", "terms": {"pt": ["ponte fechada"]}}
     status, view = node.call("POST", "/api/manage/rules", rule)
-    assert status == 200 and any(r["id"] == "bridge" and r["origin"] == "page"
-                                 for r in view["rules"])  # fmt: skip
+    assert status == 200 and any(
+        r["id"] == "bridge" and r["origin"] == "page" for r in view["rules"]
+    )
     sentence = {"text": "A ponte fechada desde ontem", "language": "pt-PT"}
     status, tried = node.call("POST", "/api/manage/rules/try", sentence)
     assert [h["rule"] for h in tried["hits"]] == ["bridge"]
     status, view = node.call("POST", "/api/manage/rules/water/enable", {"on": False})
     assert next(r for r in view["rules"] if r["id"] == "water")["enabled"] is False
-    assert node.call("POST", "/api/manage/rules/try",
-                     {"text": "Corte de água", "language": "pt"})[1]["hits"] == []  # fmt: skip
+    assert (
+        node.call("POST", "/api/manage/rules/try", {"text": "Corte de água", "language": "pt"})[1][
+            "hits"
+        ]
+        == []
+    )
     llm = {"id": "evac", "kind": "llm", "prompt": "people are told to leave", "severity": "high"}
     status, view = node.call("POST", "/api/manage/rules", llm)
     assert status == 200 and [r.id for r in node.app.alerter.config.rules.llm_rules] == ["evac"]
@@ -497,9 +573,11 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
     ]
     for body, said in (
         ({"delivery": {"cooldown_minuts": 5}}, "[delivery]: unknown keys ['cooldown_minuts']"),
-        ({"speak": {"en": {"voice": "Daniel", "fallback": "Attention.", "intros": "Hear:"}}},
-         "[speak.en]: unknown keys ['intros']"),
-    ):  # fmt: skip
+        (
+            {"speak": {"en": {"voice": "Daniel", "fallback": "Attention.", "intros": "Hear:"}}},
+            "[speak.en]: unknown keys ['intros']",
+        ),
+    ):
         status, err = node.call("POST", "/api/manage/alerts/settings", body)
         assert status == 400 and said in err["error"], err
     assert "delivery" not in kept() and "speak" not in kept()
@@ -531,10 +609,16 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
     rec = Recorder()
     r = Running(make_app(tmp_path, transport=rec))
     try:
-        status, out = r.call("POST", "/api/manage/outputs", {
-            "id": "home", "url": "http://automation.test/hook", "min_severity": "low",
-            "secret": "s3cret",
-        })  # fmt: skip
+        status, out = r.call(
+            "POST",
+            "/api/manage/outputs",
+            {
+                "id": "home",
+                "url": "http://automation.test/hook",
+                "min_severity": "low",
+                "secret": "s3cret",
+            },
+        )
         assert status == 200 and out["secret"] is True  # never sent back
         saved = r.app.settings.get("output")[0]
         assert saved["secret"] == "s3cret"
@@ -587,17 +671,22 @@ def test_malformed_bodies_get_a_400_not_a_traceback(node: Running) -> None:
     status, tok = node.call("POST", "/api/manage/tokens", {"label": "c", "scopes": ["push"]})
     deep = "[" * 100_000 + "]" * 100_000
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("POST", f"/feed/v1/ingest?token={tok['token']}", deep,
-                 {"Content-Type": "application/json"})  # fmt: skip
+    conn.request(
+        "POST", f"/feed/v1/ingest?token={tok['token']}", deep, {"Content-Type": "application/json"}
+    )
     resp = conn.getresponse()
     assert resp.status == 400 and b"nested" in resp.read()
     conn.close()
 
 
 def test_feed_parameters_that_arent_numbers_get_a_400(node: Running) -> None:
-    for path in ("/feed/v1/alerts?since=yesterday", "/feed/v1/events?since=yesterday",
-                 "/feed/v1/utterances?since=1e", "/feed/v1/utterances?limit=many",
-                 "/feed/v1/utterances?since_id=" + "9" * 30):  # fmt: skip
+    for path in (
+        "/feed/v1/alerts?since=yesterday",
+        "/feed/v1/events?since=yesterday",
+        "/feed/v1/utterances?since=1e",
+        "/feed/v1/utterances?limit=many",
+        "/feed/v1/utterances?since_id=" + "9" * 30,
+    ):
         status, answer = node.call("GET", path)
         assert status == 400 and "error" in answer, path
     assert "since" in node.call("GET", "/feed/v1/alerts?since=yesterday")[1]["error"]
@@ -624,8 +713,13 @@ def test_csv_cells_cant_be_formulas(node: Running) -> None:
     status, body = node.call("GET", "/feed/v1/utterances?format=csv")
     rows = list(csv.DictReader(io.StringIO(body.decode())))
     assert status == 200 and [r["text"] for r in rows] == [
-        "'=HYPERLINK(\"http://evil.example\")", "'+1+1", "'-2", "'@SUM(A1)", "'\tx", "Olá = bom",
-    ]  # fmt: skip
+        '\'=HYPERLINK("http://evil.example")',
+        "'+1+1",
+        "'-2",
+        "'@SUM(A1)",
+        "'\tx",
+        "Olá = bom",
+    ]
     assert [r["text_en"] for r in rows] == [r["text"] for r in rows]
     assert rows[0]["duration"] == "1.0" and rows[0]["station"] == "a"  # numbers stay numbers
 
@@ -694,8 +788,9 @@ def test_web_pages_on_this_machine_cant_push_or_rebind(node: Running) -> None:
     assert node.call("POST", "/feed/v1/ingest", push, bearer) == counts
     # DNS rebinding: a website's own name resolving to 127.0.0.1 is refused.
     assert node.call("GET", "/api/manage/stations", headers={"Host": "evil.example:80"})[0] == 421
-    assert node.call("POST", "/api/manage/stations/a/stop",
-                     headers={"Host": "evil.example"})[0] == 421  # fmt: skip
+    assert (
+        node.call("POST", "/api/manage/stations/a/stop", headers={"Host": "evil.example"})[0] == 421
+    )
     for host in ("localhost:8765", "127.0.0.1", "[::1]:8765", "wavescribe.localhost"):
         assert node.call("GET", "/api/manage/stations", headers={"Host": host})[0] == 200
 
@@ -787,18 +882,30 @@ def test_lan_viewers_dont_see_radio_that_stays_here(tmp_path: Path, monkeypatch)
             app.hub.unsubscribe(q)
         assert 'station="a"' not in node.call("GET", "/metrics")[1].decode()
         assert "a" not in app.hub.for_lan("status", app.hub.status()).get("lag", {})
-        followed = {"stations": {"b": {"connected": False, "remote": "http://u:pw@vpn:8765",
-                                       "error": "[Errno 8] nodename nor servname"}}}  # fmt: skip
+        followed = {
+            "stations": {
+                "b": {
+                    "connected": False,
+                    "remote": "http://u:pw@vpn:8765",
+                    "error": "[Errno 8] nodename nor servname",
+                }
+            }
+        }
         assert app.hub.for_lan("status", followed)["stations"] == {"b": {"connected": False}}
-        failed = {"stations": ["b"], "actions": {"notify": "ok", "speak:en": "failed: /Users/x/y",
-                                                 "shown_by": "app"}}  # fmt: skip
+        failed = {
+            "stations": ["b"],
+            "actions": {"notify": "ok", "speak:en": "failed: /Users/x/y", "shown_by": "app"},
+        }
         assert app.hub.for_lan("alert", failed)["actions"] == {"notify": "ok", "speak:en": "failed"}
         # The stored alerts too: the page's first load and /api/alerts (feed events have none).
         app.store._db.execute("UPDATE alerts SET actions = ?", (json.dumps(failed["actions"]),))
-        for alerts in (node.call("GET", "/api/state")[1]["alerts"],
-                       node.call("GET", "/api/alerts")[1]):  # fmt: skip
-            assert alerts and all(a["actions"] == {"notify": "ok", "speak:en": "failed"}
-                                  for a in alerts)  # fmt: skip
+        for alerts in (
+            node.call("GET", "/api/state")[1]["alerts"],
+            node.call("GET", "/api/alerts")[1],
+        ):
+            assert alerts and all(
+                a["actions"] == {"notify": "ok", "speak:en": "failed"} for a in alerts
+            )
 
         monkeypatch.setattr(Handler, "_is_local", lambda self: True)
         assert len(node.call("GET", "/api/state")[1]["stations"]) == 2
@@ -848,8 +955,10 @@ def test_stored_text_is_translated_later_from_the_page(node: Running) -> None:
     assert node.call("POST", path, {"limit": "all"})[1]["code"] == "bad_limit"
     assert node.call("POST", path, {"since": "yesterday"})[1]["field"] == "since"
     assert node.call("POST", "/api/manage/stations/zz/translate-later", {})[0] == 404
-    assert node.call("DELETE", f"/api/manage/translate-later/{request['id']}")[1]["request"][
-        "state"] == "done"  # fmt: skip
+    assert (
+        node.call("DELETE", f"/api/manage/translate-later/{request['id']}")[1]["request"]["state"]
+        == "done"
+    )
     assert node.call("DELETE", "/api/manage/translate-later/feedfeed")[0] == 404
 
 
@@ -1050,10 +1159,18 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
     try:
         wait_for(lambda: node.app.store.recent("a"))
         # Pull: a remote station on the central server follows the node's station "a".
-        status, far = central.call("POST", "/api/manage/stations", {
-            "id": "node-a", "name": "A at the node", "remote": node.url,
-            "remote_station": "a", "translate_to": ["en", "uk"], "start": True,
-        })  # fmt: skip
+        status, far = central.call(
+            "POST",
+            "/api/manage/stations",
+            {
+                "id": "node-a",
+                "name": "A at the node",
+                "remote": node.url,
+                "remote_station": "a",
+                "translate_to": ["en", "uk"],
+                "start": True,
+            },
+        )
         assert status == 200 and far["kind"] == "remote"
         wait_for(lambda: central.app.store.recent("node-a"))
         assert central.app.config.get("node-a").privacy == "broadcast"  # as the node said
@@ -1071,10 +1188,16 @@ def test_a_central_server_follows_one_node_and_takes_pushes_from_another(tmp_pat
 
         # Push: the node pushes everything to the central server's ingest with a push token.
         _, tok = central.call("POST", "/api/manage/tokens", {"label": "n", "scopes": ["push"]})
-        status, _ = node.call("POST", "/api/manage/outputs", {
-            "id": "central", "url": f"{central.url}/feed/v1/ingest",
-            "events": ["utterance"], "headers": {"Authorization": f"Bearer {tok['token']}"},
-        })  # fmt: skip
+        status, _ = node.call(
+            "POST",
+            "/api/manage/outputs",
+            {
+                "id": "central",
+                "url": f"{central.url}/feed/v1/ingest",
+                "events": ["utterance"],
+                "headers": {"Authorization": f"Bearer {tok['token']}"},
+            },
+        )
         assert status == 200
         node.call("POST", "/api/manage/stations/b/start")
         wait_for(lambda: "node-b" in {s.id for s in central.app.config.stations})
@@ -1107,8 +1230,9 @@ def test_a_follower_started_again_is_told_what_was_stored_just_before(
     monkeypatch.setattr(remote, "RemoteFollower", Follower)
     app = make_app(tmp_path, "central")
     try:
-        app.add_station({"id": "far", "name": "Far", "remote": "http://n.test:8766",
-                         "remote_station": "tsf"})  # fmt: skip
+        app.add_station(
+            {"id": "far", "name": "Far", "remote": "http://n.test:8766", "remote_station": "tsf"}
+        )
         now = time.time()
         for text, t in (("antes", now - 3600), ("Bom dia", now - 300), ("Boa tarde", now - 60)):
             app.store.add_transcript(result("far", text, t))
@@ -1139,15 +1263,23 @@ def test_a_followed_stations_token_never_goes_to_an_address_it_wasnt_given_for(
     app = make_app(tmp_path, "central")
     stored = lambda: next(s for s in app.settings.get("station") if s["id"] == "far")  # noqa: E731
     try:
-        app.add_station({"id": "far", "name": "Far", "remote": "https://n.test:8766",
-                         "remote_station": "tsf", "remote_token": "wst_s3cret"})  # fmt: skip
+        app.add_station(
+            {
+                "id": "far",
+                "name": "Far",
+                "remote": "https://n.test:8766",
+                "remote_station": "tsf",
+                "remote_token": "wst_s3cret",
+            }
+        )
         # The same Wavescribe, written differently: its token stays.
         app.update_station("far", {"remote": "https://N.test:8766/", "remote_station": "a"})
         assert stored()["remote_token"] == "wst_s3cret"
         assert app.config.get("far").remote_token == "wst_s3cret"
         for moved in ("https://elsewhere.test:8766", "http://n.test:8766", "https://n.test:9"):
-            app.update_station("far", {"remote": "https://n.test:8766",
-                                       "remote_token": "wst_s3cret"})  # fmt: skip
+            app.update_station(
+                "far", {"remote": "https://n.test:8766", "remote_token": "wst_s3cret"}
+            )
             view = app.update_station("far", {"remote": moved})
             assert "remote_token" not in stored() and not view["remote_token"]
             assert app.config.get("far").remote_token is None
@@ -1162,10 +1294,15 @@ def test_a_followed_stations_token_never_goes_to_an_address_it_wasnt_given_for(
 
 def heard(station: str, text: str = "Olá", **more) -> dict:
     """An utterance event as another machine pushes it."""
-    return {"type": "utterance", "station": {"id": station, "name": station.upper(),
-                                             "language": "pt-PT"},
-            "t_start": time.time(), "duration": 2.0, "language": "pt-PT", "text": text,
-            **more}  # fmt: skip
+    return {
+        "type": "utterance",
+        "station": {"id": station, "name": station.upper(), "language": "pt-PT"},
+        "t_start": time.time(),
+        "duration": 2.0,
+        "language": "pt-PT",
+        "text": text,
+        **more,
+    }
 
 
 def push(app: App, events: list[dict], node: str = "north") -> dict:
@@ -1197,8 +1334,10 @@ def test_a_push_only_writes_into_stations_that_pushing_made(central: App) -> Non
 
 def test_long_names_give_pushed_stations_ids_of_their_own(central: App, monkeypatch) -> None:
     long = "n" * 38  # "<node>-ab" and "<node>-ac" cut at 40 characters were the same id
-    assert push(central, [heard("ab"), heard("ac", "other")], long) == {"accepted": 2,
-                                                                       "rejected": 0}  # fmt: skip
+    assert push(central, [heard("ab"), heard("ac", "other")], long) == {
+        "accepted": 2,
+        "rejected": 0,
+    }
     ids = {s.remote_station: s.id for s in central.config.stations if s.remote == "push"}
     assert ids["ab"] != ids["ac"] and all(len(i) <= 40 for i in ids.values())
     assert all(i.startswith("n" * 16 + "-a") for i in ids.values())  # the node part went first
@@ -1245,8 +1384,9 @@ def test_pushed_values_are_checked_before_anything_is_kept(central: App) -> None
     assert [u["text"] for u in central.store.recent("north-tsf")] == ["Bom dia"]
     # A sender whose own description is malformed still gets an answer, not a crash.
     assert central.ingest({"type": "batch", "node": "north", "events": [heard("tsf")]}) == {
-        "accepted": 1, "rejected": 0,
-    }  # fmt: skip
+        "accepted": 1,
+        "rejected": 0,
+    }
     assert central.config.get("remote-tsf").remote == "push"
 
 
@@ -1258,14 +1398,24 @@ def classed(sid: str, cls: str | None, text: str = "Olá") -> dict:
 
 def test_pushed_text_is_handled_by_the_class_its_sender_gave_it(central: App) -> None:
     of = classed
-    batch = [of("fm", "broadcast"), of("2m", "amateur"), of("pmr", "private"),
-             of("script", None), of("sea", "maritime")]  # fmt: skip
+    batch = [
+        of("fm", "broadcast"),
+        of("2m", "amateur"),
+        of("pmr", "private"),
+        of("script", None),
+        of("sea", "maritime"),
+    ]
     assert push(central, batch) == {"accepted": 5, "rejected": 0}
     classes = {s.id: s.privacy for s in central.config.stations if s.remote}
     # A sender that states no class is taken to send what may be passed on; a class this
     # version doesn't know is handled as private.
-    assert classes == {"north-fm": "broadcast", "north-2m": "amateur", "north-pmr": "private",
-                       "north-script": "broadcast", "north-sea": "private"}  # fmt: skip
+    assert classes == {
+        "north-fm": "broadcast",
+        "north-2m": "amateur",
+        "north-pmr": "private",
+        "north-script": "broadcast",
+        "north-sea": "private",
+    }
     # Only broadcast is shown to other machines and sent on, as for radio heard here.
     pushed = {s.id for s in central.config.stations if s.remote}
     assert central.hub.exports().stations & pushed == {"north-fm", "north-script"}
@@ -1311,8 +1461,13 @@ def test_a_sender_that_starts_stating_a_stricter_class_tightens_its_station(
 
 
 def test_a_remote_station_set_stricter_in_the_stations_file_stays_so(tmp_path: Path) -> None:
-    pushed = {"id": "north-tsf", "name": "TSF", "remote": "push", "remote_station": "tsf",
-              "privacy": "utility"}  # fmt: skip
+    pushed = {
+        "id": "north-tsf",
+        "name": "TSF",
+        "remote": "push",
+        "remote_station": "tsf",
+        "privacy": "utility",
+    }
     app = make_app(tmp_path, "central", stations={**BASE, "station": [*BASE["station"], pushed]})
     try:
         saves: list = []
@@ -1348,9 +1503,17 @@ def test_a_reception_confirmation_holds_for_its_class_only(tmp_path: Path) -> No
 
     page = {
         "device": [{"id": "v", "serial": "00004321", "center_mhz": 156.25, "gain_db": 20}],
-        "station": [{"id": "ch16", "name": "Ch 16", "device": "v", "mhz": [156.8],
-                     "mode": "nfm", "acknowledge": True}],  # as saved on the station before
-    }  # fmt: skip
+        "station": [
+            {
+                "id": "ch16",
+                "name": "Ch 16",
+                "device": "v",
+                "mhz": [156.8],
+                "mode": "nfm",
+                "acknowledge": True,
+            }
+        ],  # as saved on the station before
+    }
     app = make_app(tmp_path, page=page)
     try:
         assert app.config.get("ch16").privacy == "utility"
@@ -1379,8 +1542,12 @@ def test_a_stored_time_that_is_not_a_number_doesnt_stop_the_page(node: Running) 
         raise AssertionError(f"{constant} is not JSON")
 
     node.app.store.add_transcript(result("a", "Olá", float("inf")))
-    for path in ("/api/state", "/api/history?station=a", "/feed/v1/utterances?since_id=0",
-                 "/feed/v1/utterances?since_id=0&format=ndjson"):  # fmt: skip
+    for path in (
+        "/api/state",
+        "/api/history?station=a",
+        "/feed/v1/utterances?since_id=0",
+        "/feed/v1/utterances?since_id=0&format=ndjson",
+    ):
         conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
         conn.request("GET", path)
         resp = conn.getresponse()
@@ -1511,8 +1678,13 @@ def test_a_station_a_stricter_region_switched_off_says_why(tmp_path: Path) -> No
     models = registry(tmp_path)
 
     def view() -> dict:
-        app = App(parse_stations(raw, tmp_path / "stations.toml"), settings, models,
-                  alerts_enabled=False, start=[])  # fmt: skip
+        app = App(
+            parse_stations(raw, tmp_path / "stations.toml"),
+            settings,
+            models,
+            alerts_enabled=False,
+            start=[],
+        )
         try:
             [station] = app.stations_view()
         finally:
@@ -1527,8 +1699,13 @@ def test_a_station_a_stricter_region_switched_off_says_why(tmp_path: Path) -> No
 
 def test_a_new_output_with_a_name_in_use_is_refused_and_the_old_one_kept(tmp_path: Path) -> None:
     app = make_app(tmp_path)
-    first = app.save_output({"name": "Home hub", "url": "http://hub.test/in",
-                             "headers": {"Authorization": "Bearer abc"}})  # fmt: skip
+    first = app.save_output(
+        {
+            "name": "Home hub",
+            "url": "http://hub.test/in",
+            "headers": {"Authorization": "Bearer abc"},
+        }
+    )
     assert first["id"] == "home-hub"
     with pytest.raises(ChangeError, match="already an output called 'Home hub'"):
         app.save_output({"name": "Home hub", "url": "http://other.test/in"})
@@ -1536,8 +1713,14 @@ def test_a_new_output_with_a_name_in_use_is_refused_and_the_old_one_kept(tmp_pat
     assert len(kept) == 1 and kept[0]["url"] == "http://hub.test/in"
     assert kept[0]["headers"] == {"Authorization": "Bearer abc"}
     # Editing it, by its id, still works, and a masked header keeps its value.
-    app.save_output({"id": "home-hub", "name": "Home hub", "url": "http://hub.test/v2",
-                     "headers": {"Authorization": "•••"}})  # fmt: skip
+    app.save_output(
+        {
+            "id": "home-hub",
+            "name": "Home hub",
+            "url": "http://hub.test/v2",
+            "headers": {"Authorization": "•••"},
+        }
+    )
     assert app.settings.get("output")[0]["headers"] == {"Authorization": "Bearer abc"}
     assert app.settings.get("output")[0]["url"] == "http://hub.test/v2"
 
@@ -1547,20 +1730,40 @@ def test_an_outputs_secret_and_headers_stay_with_the_server_they_were_given_for(
 ) -> None:
     app = make_app(tmp_path)
     saved = lambda: app.settings.get("output")[0]  # noqa: E731
-    app.save_output({"name": "Hub", "url": "https://hub.test/in", "secret": "s3cr3t",
-                     "headers": {"Authorization": "Bearer abc", "X-Room": "kitchen"}})  # fmt: skip
+    app.save_output(
+        {
+            "name": "Hub",
+            "url": "https://hub.test/in",
+            "secret": "s3cr3t",
+            "headers": {"Authorization": "Bearer abc", "X-Room": "kitchen"},
+        }
+    )
     # The same server, another path or the host written in capitals: kept.
-    app.save_output({"id": "hub", "name": "Hub", "url": "https://HUB.test:443/v2", "secret": "•••",
-                     "headers": {"Authorization": "•••", "X-Room": "•••"}})  # fmt: skip
+    app.save_output(
+        {
+            "id": "hub",
+            "name": "Hub",
+            "url": "https://HUB.test:443/v2",
+            "secret": "•••",
+            "headers": {"Authorization": "•••", "X-Room": "•••"},
+        }
+    )
     assert saved()["secret"] == "s3cr3t"
     assert saved()["headers"] == {"Authorization": "Bearer abc", "X-Room": "kitchen"}
     # Another server: what was masked isn't sent there; a value given anew is.
-    view = app.save_output({"id": "hub", "name": "Hub", "url": "https://elsewhere.test/in",
-                            "headers": {"Authorization": "•••", "X-Room": "hall"}})  # fmt: skip
+    view = app.save_output(
+        {
+            "id": "hub",
+            "name": "Hub",
+            "url": "https://elsewhere.test/in",
+            "headers": {"Authorization": "•••", "X-Room": "hall"},
+        }
+    )
     assert "secret" not in saved() and saved()["headers"] == {"X-Room": "hall"}
     assert view["secret"] is False and view["headers"] == {"X-Room": "•••"}
-    app.save_output({"id": "hub", "name": "Hub", "url": "https://elsewhere.test/in",
-                     "secret": "n3w"})  # fmt: skip
+    app.save_output(
+        {"id": "hub", "name": "Hub", "url": "https://elsewhere.test/in", "secret": "n3w"}
+    )
     assert saved()["secret"] == "n3w"
     app.save_output({"id": "hub", "name": "Hub", "url": "http://elsewhere.test/in"})
     assert "secret" not in saved()  # plain http instead of https is another place too
@@ -1570,13 +1773,29 @@ def test_an_alert_its_webhook_has_not_got_outlives_an_edit_and_the_app(tmp_path:
     def away(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
         raise OSError("connection refused")
 
-    hub = {"id": "hub", "name": "Hub", "url": "http://hub.test/in", "alert_max_age_hours": 2,
-           "timeout_s": 3}  # fmt: skip
+    hub = {
+        "id": "hub",
+        "name": "Hub",
+        "url": "http://hub.test/in",
+        "alert_max_age_hours": 2,
+        "timeout_s": 3,
+    }
     app = make_app(tmp_path, transport=away, page={"output": [hub]})
     now = time.time()
-    app.outputs.on_alert({"id": 1, "rule": "water", "stations": ["a"], "first_at": now,
-                          "last_at": now, "language": "pt-PT", "quote": "Corte de água"},
-                         "high", "Corte de água", {})  # fmt: skip
+    app.outputs.on_alert(
+        {
+            "id": 1,
+            "rule": "water",
+            "stations": ["a"],
+            "first_at": now,
+            "last_at": now,
+            "language": "pt-PT",
+            "quote": "Corte de água",
+        },
+        "high",
+        "Corte de água",
+        {},
+    )
     wait_for(lambda: app.store.outbox())
     assert app.outputs_view()["outputs"][0]["status"]["alerts_waiting"] == 1
     # The page's form has no field for the age limit or the timeout: an edit keeps them.
@@ -1594,8 +1813,17 @@ def test_a_test_push_is_answered_and_leaves_no_station_behind(central: App, batc
     from tests.test_outputs import Recorder, outputs
 
     rec = Recorder()
-    outs = outputs([{"id": "central", "url": "http://central.test/feed/v1/ingest",
-                     "events": ["utterance"], "batch_s": batch_s}], rec)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "central",
+                "url": "http://central.test/feed/v1/ingest",
+                "events": ["utterance"],
+                "batch_s": batch_s,
+            }
+        ],
+        rec,
+    )
     assert outs.test(outs.configs()[0])["ok"]
     sample = rec.json()
     before = {s.id for s in central.config.stations}
@@ -1613,10 +1841,16 @@ def test_two_machines_that_push_to_each_other_never_echo(tmp_path: Path) -> None
     try:
         for here, there in ((a, b), (b, a)):  # each pushes every utterance to the other
             _, tok = there.call("POST", "/api/manage/tokens", {"label": "x", "scopes": ["push"]})
-            status, _ = here.call("POST", "/api/manage/outputs", {
-                "name": "other", "url": f"{there.url}/feed/v1/ingest", "events": ["utterance"],
-                "headers": {"Authorization": f"Bearer {tok['token']}"},
-            })  # fmt: skip
+            status, _ = here.call(
+                "POST",
+                "/api/manage/outputs",
+                {
+                    "name": "other",
+                    "url": f"{there.url}/feed/v1/ingest",
+                    "events": ["utterance"],
+                    "headers": {"Authorization": f"Bearer {tok['token']}"},
+                },
+            )
             assert status == 200
         a.call("POST", "/api/manage/stations/a/start")
         wait_for(lambda: b.app.store.recent("a-a"))  # a's line, pushed to b
@@ -1641,8 +1875,9 @@ def test_a_line_that_passed_through_here_or_too_many_machines_is_refused(central
     assert push(central, [heard("tsf", via=far[:3])]) == {"accepted": 1, "rejected": 0}
     # What it passes on says where the line has been: the sender's chain, then the sender.
     north = {"name": "north", "id": "0000000000aa"}
-    central.ingest({"type": "batch", "node": north,
-                    "events": [heard("tsf", via=far[:3], node=north)]})  # fmt: skip
+    central.ingest(
+        {"type": "batch", "node": north, "events": [heard("tsf", via=far[:3], node=north)]}
+    )
     assert central.via("north-tsf") == [*far[:3], "0000000000aa"]
     assert central.via("a") == []  # its own stations: the event's node says it
 
@@ -1681,8 +1916,9 @@ def test_a_spectrum_left_from_before_a_pause_in_asking_is_not_handed_out(monkeyp
 
     dev = SimpleNamespace(spectrum=None, spectrum_wanted_until=0.0)
     monkeypatch.setattr(sdr, "find_device", lambda serial: dev)
-    app = SimpleNamespace(config=SimpleNamespace(
-        devices=[SdrDevice("a", "SIMA0001", 94_000_000, 20.0, 2_400_000)]))  # fmt: skip
+    app = SimpleNamespace(
+        config=SimpleNamespace(devices=[SdrDevice("a", "SIMA0001", 94_000_000, 20.0, 2_400_000)])
+    )
     assert admin.spectrum(app, "a") is None and dev.spectrum_wanted_until > time.time()
     dev.spectrum = {"t": time.time() - 60, "db": [0.0]}
     assert admin.spectrum(app, "a") is None

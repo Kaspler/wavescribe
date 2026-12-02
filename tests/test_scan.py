@@ -31,8 +31,9 @@ def fake_power(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return str(exe)
 
 
-def spectrum(start: float, stop: float, step: float, sigs: list[tuple[float, float, float]],
-             seed: int = 0) -> S.Sweep:  # fmt: skip
+def spectrum(
+    start: float, stop: float, step: float, sigs: list[tuple[float, float, float]], seed: int = 0
+) -> S.Sweep:
     f = np.arange(start, stop, step)
     db = -40 + np.random.default_rng(seed).normal(0, 0.5, len(f))
     for c, w, level in sigs:
@@ -57,8 +58,9 @@ class FakeClock:
 
 
 def test_fm_stations_are_found_snapped_and_classified() -> None:
-    sw = spectrum(87.4e6, 108.1e6, 10_000, [(89.8e6, 150e3, 25), (94.31e6, 150e3, 12),
-                                            (94.8e6, 150e3, 20)])  # fmt: skip
+    sw = spectrum(
+        87.4e6, 108.1e6, 10_000, [(89.8e6, 150e3, 25), (94.31e6, 150e3, 12), (94.8e6, 150e3, 20)]
+    )
     found = S.find_signals(sw, "cept")
     assert [s.freq_hz for s in found] == [89_800_000, 94_300_000, 94_800_000]
     assert all(s.band == "fm" and s.mode == "wfm" and s.privacy == "broadcast" for s in found)
@@ -219,8 +221,14 @@ def test_a_sweep_through_the_fake_rtl_power(
 ) -> None:
     monkeypatch.setenv("FAKE_POWER_SIGNALS", "89.1:150:25,105.5:150:18")
     seen: list[tuple[int, int]] = []
-    sw = S.sweep("000001", 87.4e6, 108.1e6, bin_hz=10_000, command=fake_power,
-                 on_progress=lambda d, t: seen.append((d, t)))  # fmt: skip
+    sw = S.sweep(
+        "000001",
+        87.4e6,
+        108.1e6,
+        bin_hz=10_000,
+        command=fake_power,
+        on_progress=lambda d, t: seen.append((d, t)),
+    )
     assert sw.freqs[0] >= 87.4e6 and sw.freqs[-1] <= 108.1e6 and seen[-1][0] == seen[-1][1]
     assert [s.freq_hz for s in S.find_signals(sw, "cept")] == [89_100_000, 105_500_000]
 
@@ -399,8 +407,13 @@ def test_a_range_partly_outside_the_tuner_scans_the_part_it_reaches(
 
 
 def test_watching_counts_how_often_each_channel_was_busy(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = iter([[(446.00625e6, 8e3, 20)], [(446.00625e6, 8e3, 20), (446.10625e6, 8e3, 20)],
-                  [(446.00625e6, 8e3, 20)]])  # fmt: skip
+    calls = iter(
+        [
+            [(446.00625e6, 8e3, 20)],
+            [(446.00625e6, 8e3, 20), (446.10625e6, 8e3, 20)],
+            [(446.00625e6, 8e3, 20)],
+        ]
+    )
     clock = FakeClock()
 
     def sweep(*_args: object, **_kw: object) -> S.Sweep:
@@ -411,8 +424,10 @@ def test_watching_counts_how_often_each_channel_was_busy(monkeypatch: pytest.Mon
     # Only the scanner's clock: patching time.monotonic itself would reach other tests' threads.
     monkeypatch.setattr(S, "time", clock)
     _, found = S.scan("000001", 445.99e6, 446.21e6, "cept", rds=False, watch_s=25)
-    assert [(s.freq_hz, s.seen, s.passes) for s in found] == [(446_006_250, 3, 3),
-                                                              (446_106_250, 1, 3)]  # fmt: skip
+    assert [(s.freq_hz, s.seen, s.passes) for s in found] == [
+        (446_006_250, 3, 3),
+        (446_106_250, 1, 3),
+    ]
 
 
 def test_learning_spurs_keeps_lines_seen_twice(monkeypatch: pytest.MonkeyPatch) -> None:

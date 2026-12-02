@@ -45,26 +45,48 @@ SPEC = {
     "writer-x": ("translate", "mlx-lm", ("*",), 5.54, "es→en: 1.3 s per utterance"),
     "words-x": ("translate", "ctranslate2-madlad", ("*",), 1.0, "es→en: 2.9 s per utterance"),
 }
-CHAINS = {"vad": ["vad-x"], "gate": ["gate-x"], "asr": ["speech-new", "speech-x", "whisper-x"],
-          "translate": ["writer-x", "words-x"]}  # fmt: skip
+CHAINS = {
+    "vad": ["vad-x"],
+    "gate": ["gate-x"],
+    "asr": ["speech-new", "speech-x", "whisper-x"],
+    "translate": ["writer-x", "words-x"],
+}
 
 
-def models(*installed: str, chains: dict[str, list[str]] | None = None,
-           changed: dict[str, dict[str, Any]] | None = None,
-           extra: dict[str, tuple] | None = None,
-           measured: tuple[MeasuredSet, ...] = ()):  # fmt: skip
+def models(
+    *installed: str,
+    chains: dict[str, list[str]] | None = None,
+    changed: dict[str, dict[str, Any]] | None = None,
+    extra: dict[str, tuple] | None = None,
+    measured: tuple[MeasuredSet, ...] = (),
+):
     """A registry with ``installed`` on disk, ``extra`` entries (in no chain) and ``changed``
     fields of some entries; nothing is ever downloaded."""
 
     def make(root: Path) -> ModelRegistry:
         entries = []
         for i, (cap, backend, langs, size, tested) in {**SPEC, **(extra or {})}.items():
-            e = ModelEntry(i, cap, backend, f"url:{i}", "u", "MIT", "u", "default", False, langs,
-                           "", size_gb=size, tested=tested, name=i.title(),
-                           summary=f"{i} works")  # fmt: skip
+            e = ModelEntry(
+                i,
+                cap,
+                backend,
+                f"url:{i}",
+                "u",
+                "MIT",
+                "u",
+                "default",
+                False,
+                langs,
+                "",
+                size_gb=size,
+                tested=tested,
+                name=i.title(),
+                summary=f"{i} works",
+            )
             entries.append(dataclasses.replace(e, **(changed or {}).get(i, {})))
-        reg = ModelRegistry(entries, chains or CHAINS, models_dir=root / "models",
-                            measured_memory=measured)  # fmt: skip
+        reg = ModelRegistry(
+            entries, chains or CHAINS, models_dir=root / "models", measured_memory=measured
+        )
         for i in installed:
             (root / "models" / i).mkdir(parents=True)
             (root / "models" / i / i).write_bytes(b"")
@@ -106,8 +128,10 @@ def chosen(p: dict[str, Any]) -> dict[str, str | None]:
 def fits_together(p: dict[str, Any]) -> None:
     """What a plan recommends fits this Mac together, and nothing that doesn't fit is hidden."""
     assert p["memory_gb"] <= p["machine"]["budget_gb"]
-    jobs = [*p["jobs"]["speech"], *(j for j in (p["jobs"]["translation"],
-                                                p["jobs"]["assistant"]) if j)]  # fmt: skip
+    jobs = [
+        *p["jobs"]["speech"],
+        *(j for j in (p["jobs"]["translation"], p["jobs"]["assistant"]) if j),
+    ]
     for j in jobs:
         for o in j["options"]:
             if o["role"] == "recommended":
@@ -125,14 +149,35 @@ def test_each_job_recommends_one_and_offers_the_others_with_why_and_cost(
     # First in the chain, but never measured: after those that were, in their order.
     assert es["recommended"] == "speech-x" and es["cannot"] is None
     assert ids(es) == ["speech-x", "whisper-x", "speech-new"]
-    assert roles(es) == {"speech-x": "recommended", "whisper-x": "alternative",
-                         "speech-new": "alternative"}  # fmt: skip
+    assert roles(es) == {
+        "speech-x": "recommended",
+        "whisper-x": "alternative",
+        "speech-new": "alternative",
+    }
     first = option(es, "speech-x")
-    assert set(first) == {"id", "name", "summary", "role", "fits", "fits_beside", "size_gb",
-                          "download_gb", "memory_gb", "memory_measured", "installed", "measured",
-                          "tested",
-                          "evidence", "why", "doesnt_fit", "unsafe", "fit", "tier", "license",
-                          "accepted"}  # fmt: skip
+    assert set(first) == {
+        "id",
+        "name",
+        "summary",
+        "role",
+        "fits",
+        "fits_beside",
+        "size_gb",
+        "download_gb",
+        "memory_gb",
+        "memory_measured",
+        "installed",
+        "measured",
+        "tested",
+        "evidence",
+        "why",
+        "doesnt_fit",
+        "unsafe",
+        "fit",
+        "tier",
+        "license",
+        "accepted",
+    }
     assert first["why"] == "Recommended for Spanish on this Mac: the one we tested first for this."
     assert first["evidence"] == "Tested by us: Bake-off, es: 20x real time."
     assert (first["size_gb"], first["download_gb"], first["memory_gb"]) == (1.0, 1.0, 1.2)
@@ -143,7 +188,8 @@ def test_each_job_recommends_one_and_offers_the_others_with_why_and_cost(
         "Speech-X, it listens again to lines Speech-X heard as another language, so both stay "
         "loaded: they need about 3.0 GB. With “Listen again to lines heard as another "
         "language” off in Settings → Languages (or "
-        f"{typed('models recheck off')}), it isn't loaded beside Speech-X.")  # fmt: skip
+        f"{typed('models recheck off')}), it isn't loaded beside Speech-X."
+    )
     new = option(es, "speech-new")
     assert new["why"] == "About the size of Speech-X. speech-new works."
     assert new["evidence"] == "Not tested by us; its makers list 2 languages."
@@ -165,19 +211,51 @@ def test_each_job_recommends_one_and_offers_the_others_with_why_and_cost(
     [
         # One Whisper for every language: the two models don't fit together in 2 GB, and the
         # translator doesn't fit beside it.
-        (MAC_8, {"es": "whisper-x", "uk": "whisper-x", "auto": "whisper-x",
-                 "translation": None, "assistant": None}),
+        (
+            MAC_8,
+            {
+                "es": "whisper-x",
+                "uk": "whisper-x",
+                "auto": "whisper-x",
+                "translation": None,
+                "assistant": None,
+            },
+        ),
         # The writer translates and writes; beside it, one Whisper for every language.
-        (MAC_16, {"es": "whisper-x", "uk": "whisper-x", "auto": "whisper-x",
-                  "translation": "writer-x", "assistant": "writer-x"}),
+        (
+            MAC_16,
+            {
+                "es": "whisper-x",
+                "uk": "whisper-x",
+                "auto": "whisper-x",
+                "translation": "writer-x",
+                "assistant": "writer-x",
+            },
+        ),
         # Room for each language's first choice beside the writer.
-        (MAC_32, {"es": "speech-x", "uk": "speech-x", "auto": "whisper-x",
-                  "translation": "writer-x", "assistant": "writer-x"}),
-        (MAC_64, {"es": "speech-x", "uk": "speech-x", "auto": "whisper-x",
-                  "translation": "writer-x", "assistant": "writer-x"}),
+        (
+            MAC_32,
+            {
+                "es": "speech-x",
+                "uk": "speech-x",
+                "auto": "whisper-x",
+                "translation": "writer-x",
+                "assistant": "writer-x",
+            },
+        ),
+        (
+            MAC_64,
+            {
+                "es": "speech-x",
+                "uk": "speech-x",
+                "auto": "whisper-x",
+                "translation": "writer-x",
+                "assistant": "writer-x",
+            },
+        ),
     ],
     ids=["8 GB", "16 GB", "32 GB", "64 GB"],
-)  # fmt: skip
+)
 def test_what_each_mac_is_recommended_fits_it_together(
     tmp_path: Path, monkeypatch, machine: cat.Machine, expected: dict[str, str | None]
 ) -> None:
@@ -193,11 +271,14 @@ def test_what_each_mac_is_recommended_fits_it_together(
     if machine is MAC_8:
         writer = option(translation, "writer-x")
         assert (writer["role"], writer["fits"]) == ("doesnt_fit", False)
-        assert writer["doesnt_fit"] == ("Doesn't fit this Mac: it needs about 7.4 GB, and "
-                                        "Wavescribe may use 2.0 GB of its 8 GB.")  # fmt: skip
+        assert writer["doesnt_fit"] == (
+            "Doesn't fit this Mac: it needs about 7.4 GB, and "
+            "Wavescribe may use 2.0 GB of its 8 GB."
+        )
         assert translation["cannot"] == (
             "No room beside Whisper-X: with the translation model they need about 3.1 GB of the "
-            "2.0 GB Wavescribe may use on this Mac.")  # fmt: skip
+            "2.0 GB Wavescribe may use on this Mac."
+        )
         words = option(translation, "words-x")
         assert words["role"] == "alternative" and words["fits"] and not words["fits_beside"]
         assert words["doesnt_fit"].startswith("Fits this Mac, but not beside Whisper-X:")
@@ -205,11 +286,14 @@ def test_what_each_mac_is_recommended_fits_it_together(
         es = p["jobs"]["speech"][0]
         assert option(es, "whisper-x")["why"] == (
             "Recommended for Spanish on this Mac: Speech-X would come first, but doesn't fit "
-            "beside Writer-X and Whisper-X; this one does.")  # fmt: skip
+            "beside Writer-X and Whisper-X; this one does."
+        )
         assert option(translation, "writer-x")["why"].endswith(" It fits, but tightly.")
     assert p["jobs"]["assistant"]["same_as"] == ("translation" if expected["assistant"] else None)
     assert (p["machine"]["memory_gb"], p["machine"]["budget_gb"]) == (
-        machine.memory_gb, round(machine.budget_gb, 1))  # fmt: skip
+        machine.memory_gb,
+        round(machine.budget_gb, 1),
+    )
 
 
 def test_a_stronger_model_is_offered_where_this_mac_has_room_never_recommended(
@@ -217,14 +301,21 @@ def test_a_stronger_model_is_offered_where_this_mac_has_room_never_recommended(
 ) -> None:
     big = models(
         extra={"speech-big": ("asr", "fake", ("es", "pt", "uk"), 6.0, "")},
-        changed={"speech-big": {"stronger_than": ("speech-x",),
-                                "stronger_why": "its makers say it writes more words right"}},
-    )  # fmt: skip
+        changed={
+            "speech-big": {
+                "stronger_than": ("speech-x",),
+                "stronger_why": "its makers say it writes more words right",
+            }
+        },
+    )
     # Room for it: offered next to the recommended one, which stays the one we measured.
     p = plan(tmp_path, monkeypatch, MAC_64, big, want="translate", languages="es", into="en")
     [es] = p["jobs"]["speech"]
-    assert (es["recommended"], es["stronger"], es["no_stronger"]) == ("speech-x", "speech-big",
-                                                                      None)  # fmt: skip
+    assert (es["recommended"], es["stronger"], es["no_stronger"]) == (
+        "speech-x",
+        "speech-big",
+        None,
+    )
     assert [o["role"] for o in es["options"]][:2] == ["recommended", "stronger"]
     stronger = option(es, "speech-big")
     assert stronger["why"] == "For a Mac with room: its makers say it writes more words right."
@@ -233,24 +324,26 @@ def test_a_stronger_model_is_offered_where_this_mac_has_room_never_recommended(
     assert "speech-big" not in p["download"]
 
     # Beside the translator on 16 GB there isn't room for it: said, with the numbers.
-    p = plan(tmp_path / "16", monkeypatch, MAC_16, big, want="translate", languages="es",
-             into="en")  # fmt: skip
+    p = plan(tmp_path / "16", monkeypatch, MAC_16, big, want="translate", languages="es", into="en")
     [es] = p["jobs"]["speech"]
     assert es["stronger"] is None and es["recommended"] == "speech-x"
     assert es["no_stronger"] == (
         "Speech-Big could do this better, but this Mac hasn't the room for it beside the other "
-        "models: together they need about 14.6 GB of the 10.0 GB Wavescribe may use.")  # fmt: skip
+        "models: together they need about 14.6 GB of the 10.0 GB Wavescribe may use."
+    )
     assert option(es, "speech-big")["role"] == "alternative"
     # Alone on 16 GB it would only just fit; on 8 GB it doesn't fit at all.
     alone = plan(tmp_path / "alone", monkeypatch, MAC_16, big, languages="es")
     assert alone["jobs"]["speech"][0]["no_stronger"] == (
         "Speech-Big could do this better, but it would only just fit: it needs about 7.2 GB of "
-        "the 10.0 GB Wavescribe may use.")  # fmt: skip
+        "the 10.0 GB Wavescribe may use."
+    )
     p = plan(tmp_path / "8", monkeypatch, MAC_8, big, languages="es")
     [es] = p["jobs"]["speech"]
     assert es["no_stronger"] == (
         "Speech-Big could do this better, but this Mac hasn't the room for it: it needs about "
-        "7.2 GB of the 2.0 GB Wavescribe may use.")  # fmt: skip
+        "7.2 GB of the 2.0 GB Wavescribe may use."
+    )
     assert option(es, "speech-big")["role"] == "doesnt_fit"
     assert [o["role"] for o in es["options"]][-1] == "doesnt_fit"
 
@@ -269,9 +362,15 @@ def test_models_measured_loaded_together_count_by_their_measurement(
     p = plan(tmp_path / "less", monkeypatch, MAC_16, models(measured=(pair,)), **query)
     assert chosen(p) == {"es": "speech-x", "auto": "whisper-x", "translation": "writer-x"}
     assert p["memory_gb"] == 7.8  # 6.0 measured, 1.8 estimated
-    assert p["memory_measured"] == [{"models": ("speech-x", "writer-x"), "peak_gb": 6.0,
-                                     "steady_gb": 5.1, "measured": "a test run",
-                                     "chip": ""}]  # fmt: skip
+    assert p["memory_measured"] == [
+        {
+            "models": ("speech-x", "writer-x"),
+            "peak_gb": 6.0,
+            "steady_gb": 5.1,
+            "measured": "a test run",
+            "chip": "",
+        }
+    ]
     es = p["jobs"]["speech"][0]
     assert option(es, "speech-x")["memory_measured"] == (
         "Measured by us loaded with Writer-X: 6 GB together at the peak, 5.1 GB steady."
@@ -287,7 +386,8 @@ def test_models_measured_loaded_together_count_by_their_measurement(
     assert chosen(p) == {"es": "whisper-x", "auto": "whisper-x", "translation": "writer-x"}
     assert option(p["jobs"]["speech"][0], "speech-x")["doesnt_fit"] == (
         "Fits this Mac, but not beside Writer-X and Whisper-X: together they need about 11.3 GB "
-        "of the 10.0 GB Wavescribe may use.")  # fmt: skip
+        "of the 10.0 GB Wavescribe may use."
+    )
     # A measurement naming a model the registry doesn't have is refused at load.
     with pytest.raises(ModelError, match="unknown model 'nope'"):
         models(measured=(MeasuredSet(("nope",), 1.0),))(tmp_path / "bad")
@@ -297,13 +397,16 @@ def test_a_whisper_beside_the_speech_model_it_rechecks_counts_both_and_says_the_
     tmp_path: Path, monkeypatch
 ) -> None:
     pair = MeasuredSet(("speech-x", "writer-x"), 6.0, 5.1, "a test run")
-    trio = MeasuredSet(("speech-x", "whisper-x", "writer-x"), 10.1, 8.5, "a test run",
-                       "Apple M9 Max")  # fmt: skip
+    trio = MeasuredSet(
+        ("speech-x", "whisper-x", "writer-x"), 10.1, 8.5, "a test run", "Apple M9 Max"
+    )
     query = {"want": "translate", "languages": "es", "into": "en"}
     make = models(measured=(pair, trio))
-    said = ("Downloaded beside Speech-X, it listens again to lines Speech-X heard as another "
-            "language, so both stay loaded: with Writer-X they need 10.1 GB at the peak, "
-            "measured on an Apple M9 Max")  # fmt: skip
+    said = (
+        "Downloaded beside Speech-X, it listens again to lines Speech-X heard as another "
+        "language, so both stay loaded: with Writer-X they need 10.1 GB at the peak, "
+        "measured on an Apple M9 Max"
+    )
     # 16 GB: the three are over the budget, said before the person downloads it.
     p = plan(tmp_path, monkeypatch, MAC_16, make, **query)
     [es] = p["jobs"]["speech"]
@@ -312,17 +415,20 @@ def test_a_whisper_beside_the_speech_model_it_rechecks_counts_both_and_says_the_
     assert not whisper["fits_beside"] and whisper["doesnt_fit"] == whisper["why"] == (
         f"{said}, more than the 10.0 GB Wavescribe may use on this Mac. Switch “Listen again "
         f"to lines heard as another language” off in Settings → Languages (or "
-        f"{typed('models recheck off')}) first.")  # fmt: skip
+        f"{typed('models recheck off')}) first."
+    )
     # Its memory line still says what it needs in Speech-X's place (no measured pair here).
     assert whisper["memory_measured"] is None
     # With room, it fits, and the same breath says how to have Speech-X alone.
     p = plan(tmp_path / "64", monkeypatch, MAC_64, make, **query)
     whisper = option(p["jobs"]["speech"][0], "whisper-x")
     assert whisper["fits_beside"] and whisper["doesnt_fit"] is None
-    assert whisper["why"].endswith(f"{said}. With “Listen again to lines heard as another "
-                                   "language” off in Settings → Languages (or "
-                                   f"{typed('models recheck off')}), it isn't loaded beside "
-                                   "Speech-X.")  # fmt: skip
+    assert whisper["why"].endswith(
+        f"{said}. With “Listen again to lines heard as another "
+        "language” off in Settings → Languages (or "
+        f"{typed('models recheck off')}), it isn't loaded beside "
+        "Speech-X."
+    )
     # Without a translator nothing was measured together: an estimate, no Mac named.
     p = plan(tmp_path / "read", monkeypatch, MAC_64, make, want="read", languages="es")
     why = option(p["jobs"]["speech"][0], "whisper-x")["why"]
@@ -355,10 +461,12 @@ def test_a_translator_that_invented_facts_says_so_whatever_the_language(
     p = plan(tmp_path, monkeypatch, MAC_16, unsafe, want="translate", languages="es", into="de")
     translation = p["jobs"]["translation"]
     assert option(translation, "words-x")["unsafe"] == (
-        "Unsafe: in our tests it invented facts in translation.")  # fmt: skip
+        "Unsafe: in our tests it invented facts in translation."
+    )
     assert option(translation, "writer-x")["unsafe"] is None
     assert option(translation, "words-x")["why"].startswith(
-        "Smaller than Writer-X (1 GB against 5.54 GB).")  # fmt: skip
+        "Smaller than Writer-X (1 GB against 5.54 GB)."
+    )
 
 
 def test_the_total_counts_only_what_isnt_installed(tmp_path: Path, monkeypatch) -> None:
@@ -371,19 +479,28 @@ def test_the_total_counts_only_what_isnt_installed(tmp_path: Path, monkeypatch) 
 
     # A model already downloaded that does the job and fits is the one recommended: it runs.
     have = models("vad-x", "whisper-x", "words-x")
-    p = plan(tmp_path / "have", monkeypatch, MAC_16, have, want="translate", languages="es",
-             into="en")  # fmt: skip
+    p = plan(
+        tmp_path / "have", monkeypatch, MAC_16, have, want="translate", languages="es", into="en"
+    )
     assert chosen(p) == {"es": "whisper-x", "translation": "words-x"}
     assert option(p["jobs"]["speech"][0], "whisper-x")["why"] == (
-        "Recommended for Spanish on this Mac: it is already downloaded.")  # fmt: skip
+        "Recommended for Spanish on this Mac: it is already downloaded."
+    )
     assert option(p["jobs"]["speech"][0], "whisper-x")["download_gb"] == 0.0
     assert p["download"] == ["gate-x"] and p["download_gb"] == 0.0
     assert [a["installed"] for a in p["always"]] == [True, False]
 
     # A size the registry doesn't give is left out of the sum, and named.
     unsized = models("vad-x", "gate-x", changed={"writer-x": {"size_gb": None}})
-    p = plan(tmp_path / "unsized", monkeypatch, MAC_16, unsized, want="translate",
-             languages="es", into="en")  # fmt: skip
+    p = plan(
+        tmp_path / "unsized",
+        monkeypatch,
+        MAC_16,
+        unsized,
+        want="translate",
+        languages="es",
+        into="en",
+    )
     assert p["download"] == ["writer-x", "speech-x"]
     assert (p["download_gb"], p["unknown_sizes"]) == (1.0, ["writer-x"])
 
@@ -400,19 +517,34 @@ def test_the_assistant_is_the_translator_when_the_model_that_writes_is_its_first
 
     # One that only translates is first: the assistant is a job of its own, counted once.
     words_first = {**CHAINS, "translate": ["words-x", "writer-x"]}
-    p = plan(tmp_path / "words", monkeypatch, MAC_16, models(chains=words_first),
-             want="assist", languages="es", into="en")  # fmt: skip
+    p = plan(
+        tmp_path / "words",
+        monkeypatch,
+        MAC_16,
+        models(chains=words_first),
+        want="assist",
+        languages="es",
+        into="en",
+    )
     assistant = p["jobs"]["assistant"]
     assert ids(assistant) == ["writer-x"] and assistant["cannot"] is None
     assert assistant["same_as"] is None
     assert option(assistant, "writer-x")["why"].startswith(
-        "Recommended for summaries and answers on this Mac")  # fmt: skip
+        "Recommended for summaries and answers on this Mac"
+    )
     assert p["download"] == ["vad-x", "gate-x", "words-x", "writer-x", "speech-x"]
     fits_together(p)
 
     # The translator installed translates; the writer still has to come, for the assistant.
-    p = plan(tmp_path / "half", monkeypatch, MAC_16, models("words-x"), want="assist",
-             languages="es", into="en")  # fmt: skip
+    p = plan(
+        tmp_path / "half",
+        monkeypatch,
+        MAC_16,
+        models("words-x"),
+        want="assist",
+        languages="es",
+        into="en",
+    )
     assert chosen(p) == {"es": "speech-x", "translation": "words-x", "assistant": "writer-x"}
     assert p["download"] == ["vad-x", "gate-x", "writer-x", "speech-x"]
 
@@ -424,17 +556,24 @@ def test_an_8_gb_mac_writes_down_and_says_why_it_cant_translate(
     jobs = p["jobs"]
     es, kl = jobs["speech"]
     assert es["recommended"] == "speech-x" and es["cannot"] is None
-    assert kl == {"language": "kl", "recommended": None, "options": [],
-                  "cannot": "No speech model here knows Kalaallisut.", "stronger": None,
-                  "no_stronger": None}  # fmt: skip
+    assert kl == {
+        "language": "kl",
+        "recommended": None,
+        "options": [],
+        "cannot": "No speech model here knows Kalaallisut.",
+        "stronger": None,
+        "no_stronger": None,
+    }
     assert jobs["translation"]["recommended"] is None
     assert jobs["translation"]["cannot"] == (
         "No room beside Speech-X: with the translation model they need about 2.5 GB of the 2.0 "
-        "GB Wavescribe may use on this Mac.")  # fmt: skip
+        "GB Wavescribe may use on this Mac."
+    )
     assert jobs["assistant"]["recommended"] is None
     assert jobs["assistant"]["cannot"] == (
         "This Mac has 8 GB; the model that writes summaries and answers needs about 7.4 GB of "
-        "the 2.0 GB Wavescribe may use.")  # fmt: skip
+        "the 2.0 GB Wavescribe may use."
+    )
     assert roles(jobs["assistant"]) == {"writer-x": "doesnt_fit"}
     assert p["download"] == ["vad-x", "gate-x", "speech-x"]
     fits_together(p)
@@ -445,26 +584,35 @@ def test_a_job_says_why_it_cant_run_in_plain_words(tmp_path: Path, monkeypatch) 
     big = models(changed={"whisper-x": {"size_gb": 3.0}, "words-x": {"size_gb": 4.0}})
     p = plan(tmp_path, monkeypatch, MAC_8, big, want="translate", languages="auto", into="en")
     [auto] = p["jobs"]["speech"]
-    assert auto["cannot"] == ("This Mac has 8 GB; the speech model that tells languages apart "
-                              "needs about 3.6 GB of the 2.0 GB Wavescribe may use.")  # fmt: skip
+    assert auto["cannot"] == (
+        "This Mac has 8 GB; the speech model that tells languages apart "
+        "needs about 3.6 GB of the 2.0 GB Wavescribe may use."
+    )
     assert roles(auto) == {"whisper-x": "doesnt_fit"}
     assert p["jobs"]["translation"]["cannot"] == (
         "This Mac has 8 GB; the translation model needs about 5.2 GB of the 2.0 GB Wavescribe "
-        "may use.")  # fmt: skip
+        "may use."
+    )
     assert p["download"] == ["vad-x", "gate-x"]
     # None knows the language: the translators listed theirs, and the model that writes
     # isn't there at all.
-    listed = models(changed={"writer-x": {"backend": "fake", "languages": ("es", "en")},
-                             "words-x": {"languages": ("es", "en")}})  # fmt: skip
-    p = plan(tmp_path / "listed", monkeypatch, MAC_64, listed, want="assist", languages="es",
-             into="uk")  # fmt: skip
+    listed = models(
+        changed={
+            "writer-x": {"backend": "fake", "languages": ("es", "en")},
+            "words-x": {"languages": ("es", "en")},
+        }
+    )
+    p = plan(
+        tmp_path / "listed", monkeypatch, MAC_64, listed, want="assist", languages="es", into="uk"
+    )
     translation = p["jobs"]["translation"]
     assert (translation["recommended"], translation["options"]) == (None, [])
     assert translation["cannot"] == "No translation model here knows Ukrainian."
     assert p["jobs"]["assistant"]["cannot"] == "No model here writes summaries and answers."
     # No speech model tells languages apart.
-    one = models(chains={**CHAINS, "asr": ["speech-x"]},
-                 changed={"whisper-x": {"capability": "vad"}})  # fmt: skip
+    one = models(
+        chains={**CHAINS, "asr": ["speech-x"]}, changed={"whisper-x": {"capability": "vad"}}
+    )
     p = plan(tmp_path / "none", monkeypatch, MAC_64, one, languages="auto")
     assert p["jobs"]["speech"][0]["cannot"] == "No speech model here tells languages apart."
 
@@ -487,8 +635,7 @@ def test_free_space_is_that_of_the_disk_the_models_go_to(tmp_path: Path, monkeyp
 
     def usage(path: Path):
         asked.append(Path(path))
-        return SimpleNamespace(total=500_000_000_000, used=289_600_000_000,
-                               free=210_400_000_000)  # fmt: skip
+        return SimpleNamespace(total=500_000_000_000, used=289_600_000_000, free=210_400_000_000)
 
     monkeypatch.setattr(shutil, "disk_usage", usage)
     p = plan(tmp_path, monkeypatch, MAC_16, languages="es")
@@ -498,8 +645,9 @@ def test_free_space_is_that_of_the_disk_the_models_go_to(tmp_path: Path, monkeyp
 
 
 def real(root: Path) -> ModelRegistry:
-    return ModelRegistry.load(root / "models", local=None, catalog=None,
-                              ledger=root / "licenses.json")  # fmt: skip
+    return ModelRegistry.load(
+        root / "models", local=None, catalog=None, ledger=root / "licenses.json"
+    )
 
 
 def test_the_real_registry_on_16_and_64_gb(tmp_path: Path, monkeypatch) -> None:
@@ -509,12 +657,15 @@ def test_the_real_registry_on_16_and_64_gb(tmp_path: Path, monkeypatch) -> None:
     # Measured at the peak: Parakeet, Whisper turbo and the 9B model together 10.1 GB, more than
     # a 16 GB Mac's 10.0; Whisper turbo and the 9B model 8.4 GB. Detecting the language needs
     # Whisper turbo, so it writes Portuguese too: two models, not three.
-    assert chosen(p) == {"pt-PT": "whisper-large-v3-turbo", "auto": "whisper-large-v3-turbo",
-                         "translation": "qwen3.5-9b", "assistant": "qwen3.5-9b"}  # fmt: skip
+    assert chosen(p) == {
+        "pt-PT": "whisper-large-v3-turbo",
+        "auto": "whisper-large-v3-turbo",
+        "translation": "qwen3.5-9b",
+        "assistant": "qwen3.5-9b",
+    }
     assert p["download"] == ["silero-vad-v6", "yamnet", "qwen3.5-9b", "whisper-large-v3-turbo"]
     assert p["memory_gb"] == 8.4
-    assert [x["models"] for x in p["memory_measured"]] == [("whisper-large-v3-turbo",
-                                                            "qwen3.5-9b")]  # fmt: skip
+    assert [x["models"] for x in p["memory_measured"]] == [("whisper-large-v3-turbo", "qwen3.5-9b")]
     pt, auto = p["jobs"]["speech"]
     assert option(pt, "parakeet-tdt-0.6b-v3")["why"] == (
         "Fits this Mac, but not beside Qwen3.5 9B and Whisper large-v3 turbo: together they need "
@@ -530,7 +681,8 @@ def test_the_real_registry_on_16_and_64_gb(tmp_path: Path, monkeypatch) -> None:
     fits_together(p)
     translation = p["jobs"]["translation"]
     assert option(translation, "madlad400-3b-ct2")["unsafe"] == (
-        "Unsafe: in our tests it invented facts in translation.")  # fmt: skip
+        "Unsafe: in our tests it invented facts in translation."
+    )
     assert translation["no_stronger"] == "Nothing listed does this better than Qwen3.5 9B."
     assert auto["no_stronger"] == (
         "Whisper large-v3 could do this better, but this Mac hasn't the room for it beside the "
@@ -549,8 +701,12 @@ def test_the_real_registry_on_16_and_64_gb(tmp_path: Path, monkeypatch) -> None:
     fits_together(p)
 
     p = plan(tmp_path / "64", monkeypatch, MAC_64, real, **query)
-    assert chosen(p) == {"pt-PT": "parakeet-tdt-0.6b-v3", "auto": "whisper-large-v3-turbo",
-                         "translation": "qwen3.5-9b", "assistant": "qwen3.5-9b"}  # fmt: skip
+    assert chosen(p) == {
+        "pt-PT": "parakeet-tdt-0.6b-v3",
+        "auto": "whisper-large-v3-turbo",
+        "translation": "qwen3.5-9b",
+        "assistant": "qwen3.5-9b",
+    }
     pt, auto = p["jobs"]["speech"]
     assert auto["stronger"] == "whisper-large-v3"
     assert option(auto, "whisper-large-v3")["why"].startswith(
@@ -571,10 +727,23 @@ def test_the_page_asks_for_it_and_bad_input_is_a_400(tmp_path: Path, monkeypatch
     try:
         status, p = r.call("GET", "/api/manage/models/plan?want=assist&languages=es,auto&into=en")
         assert status == 200, p
-        assert set(p) == {"jobs", "always", "download", "download_gb", "unknown_sizes",
-                          "disk_free_gb", "memory_gb", "memory_measured", "machine"}  # fmt: skip
-        assert chosen(p) == {"es": "whisper-x", "auto": "whisper-x", "translation": None,
-                             "assistant": None}  # fmt: skip
+        assert set(p) == {
+            "jobs",
+            "always",
+            "download",
+            "download_gb",
+            "unknown_sizes",
+            "disk_free_gb",
+            "memory_gb",
+            "memory_measured",
+            "machine",
+        }
+        assert chosen(p) == {
+            "es": "whisper-x",
+            "auto": "whisper-x",
+            "translation": None,
+            "assistant": None,
+        }
         assert p["jobs"]["assistant"]["cannot"].startswith("This Mac has 8 GB;")
         assert p["machine"]["memory_gb"] == 8.0 and p["machine"]["budget_gb"] == 2.0
         assert p["download"] == ["gate-x", "whisper-x"]

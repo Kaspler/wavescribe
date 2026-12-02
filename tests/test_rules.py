@@ -165,7 +165,11 @@ def test_tracked_examples_load_and_match(tmp_path: Path) -> None:
     assert config.languages_for("low", "pt-PT") == []
     [silent] = config.rules.station_rules
     assert (silent.id, silent.kind, silent.after_s, silent.level_db) == (
-        "station-silent", "silence", 300, -50)  # fmt: skip
+        "station-silent",
+        "silence",
+        300,
+        -50,
+    )
 
 
 @pytest.mark.parametrize(
@@ -357,25 +361,44 @@ def test_repeats_that_cannot_backtrack_are_allowed(tmp_path: Path, pattern: str)
 def test_a_rule_matches_only_the_languages_it_has_words_for(tmp_path: Path) -> None:
     """Settings -> Alerts says which languages each rule can match: a keyword rule only those it
     has words for (its own and its topics' in the packs); a pattern or a rule in words any."""
-    raw = {"rule": [
-        *RULES["rule"],
-        {"id": "bridge", "topics": ["water"], "terms": {"fr-FR": ["pont fermé"]},
-         "severity": "low"},
-        {"id": "nowhere", "topics": ["fire"], "severity": "low"},  # no pack lists it
-        {"id": "code", "regex": ["\\bP-?\\d{3}\\b"], "severity": "low"},
-        {"id": "words", "kind": "llm", "prompt": "A road is closed.", "severity": "low"},
-    ]}  # fmt: skip
+    raw = {
+        "rule": [
+            *RULES["rule"],
+            {
+                "id": "bridge",
+                "topics": ["water"],
+                "terms": {"fr-FR": ["pont fermé"]},
+                "severity": "low",
+            },
+            {"id": "nowhere", "topics": ["fire"], "severity": "low"},  # no pack lists it
+            {"id": "code", "regex": ["\\bP-?\\d{3}\\b"], "severity": "low"},
+            {"id": "words", "kind": "llm", "prompt": "A road is closed.", "severity": "low"},
+        ]
+    }
     rules = RuleSet.load(raw, pack(tmp_path))
     said = {r.id: rules.languages(r) for r in [*rules.rules, *rules.llm_rules]}
-    assert said == {"water": ["pt"], "conflict": ["pt"], "bridge": ["fr", "pt"], "nowhere": [],
-                    "code": None, "words": None}  # fmt: skip
+    assert said == {
+        "water": ["pt"],
+        "conflict": ["pt"],
+        "bridge": ["fr", "pt"],
+        "nowhere": [],
+        "code": None,
+        "words": None,
+    }
 
 
 def test_station_languages_no_keyword_rule_covers(tmp_path: Path) -> None:
-    raw = {"rule": [
-        *RULES["rule"],
-        {"id": "only-c", "terms": {"en": ["road closed"]}, "stations": ["c"], "severity": "low"},
-    ]}  # fmt: skip
+    raw = {
+        "rule": [
+            *RULES["rule"],
+            {
+                "id": "only-c",
+                "terms": {"en": ["road closed"]},
+                "stations": ["c"],
+                "severity": "low",
+            },
+        ]
+    }
     packs = pack(tmp_path)
     rules = RuleSet.load(raw, packs)
     heard = [("a", "pt-PT"), ("b", "fr-FR"), ("c", "en-GB"), ("d", "en"), ("e", "fr")]

@@ -59,8 +59,13 @@ GOOD = {
 
 @pytest.mark.parametrize("source", sorted(GARBLED))
 def test_the_models_fixed_reply_is_no_translation(source: str) -> None:
-    for reply in (UNTRANSLATABLE, UNTRANSLATABLE.upper(), f" {UNTRANSLATABLE}.\n",
-                  "[untranslatable]", f"{UNTRANSLATABLE} The words make no sentence."):  # fmt: skip
+    for reply in (
+        UNTRANSLATABLE,
+        UNTRANSLATABLE.upper(),
+        f" {UNTRANSLATABLE}.\n",
+        "[untranslatable]",
+        f"{UNTRANSLATABLE} The words make no sentence.",
+    ):
         checked = check_reply(reply, GARBLED[source])
         assert (checked.text, checked.why) == (None, DECLINED)
     # The word itself, said on air, is translated as any other.
@@ -84,19 +89,32 @@ def test_a_translation_is_kept_as_it_came(source: str) -> None:
 def test_a_note_in_brackets_is_cut_out_and_the_translation_kept() -> None:
     source = "O presidente da junta falou do orçamento da Flurbe para a ponte."
     for reply, kept in (
-        ("The council chair spoke about the Flurbe (a term that may be a misrecognition) budget "
-         "for the bridge.", "The council chair spoke about the Flurbe budget for the bridge."),
-        ("The council chair spoke about the budget for the bridge (the name is unclear).",
-         "The council chair spoke about the budget for the bridge."),
-        ("[Note: one word could not be made out] The council chair spoke about the budget.",
-         "The council chair spoke about the budget."),
-        ("The council chair spoke with [missing name] about the budget.",
-         "The council chair spoke with about the budget."),
-        ("Le président a parlé du budget du pont [mot manquant].",
-         "Le président a parlé du budget du pont."),
-        ("Der Vorsitzende sprach über den Haushalt der Flurbe (unverständlich) für die Brücke.",
-         "Der Vorsitzende sprach über den Haushalt der Flurbe für die Brücke."),
-    ):  # fmt: skip
+        (
+            "The council chair spoke about the Flurbe (a term that may be a misrecognition) budget "
+            "for the bridge.",
+            "The council chair spoke about the Flurbe budget for the bridge.",
+        ),
+        (
+            "The council chair spoke about the budget for the bridge (the name is unclear).",
+            "The council chair spoke about the budget for the bridge.",
+        ),
+        (
+            "[Note: one word could not be made out] The council chair spoke about the budget.",
+            "The council chair spoke about the budget.",
+        ),
+        (
+            "The council chair spoke with [missing name] about the budget.",
+            "The council chair spoke with about the budget.",
+        ),
+        (
+            "Le président a parlé du budget du pont [mot manquant].",
+            "Le président a parlé du budget du pont.",
+        ),
+        (
+            "Der Vorsitzende sprach über den Haushalt der Flurbe (unverständlich) für die Brücke.",
+            "Der Vorsitzende sprach über den Haushalt der Flurbe für die Brücke.",
+        ),
+    ):
         checked = check_reply(reply, source)
         assert (checked.text, checked.why, checked.notes) == (kept, None, 1)
 
@@ -140,11 +158,14 @@ def test_a_reply_of_several_lines_keeps_the_one_that_translates() -> None:
     for reply, notes in (
         (f"Here is the translation:\n\n{good}", 1),
         (f"Hier folgt der Satz auf Englisch:\n{good}", 1),  # a heading in any language
-        (f'Based on the transcript:\n\n"{good}"\n\n*(Note: one name may be a transcription '
-         'error for another (a guess).)*', 2),
+        (
+            f'Based on the transcript:\n\n"{good}"\n\n*(Note: one name may be a transcription '
+            "error for another (a guess).)*",
+            2,
+        ),
         (f"{good}\n\n(the last word is unclear)", 1),
         (f"{good}\n\nNota do tradutor: há um erro de reconhecimento no nome.", 1),
-    ):  # fmt: skip
+    ):
         checked = check_reply(reply, source)
         assert (checked.text, checked.why, checked.notes) == (good, None, notes)
     # Two lines that could both be the translation: nobody can say which.
@@ -219,16 +240,21 @@ class ScriptedLlm:
 @pytest.mark.parametrize("source", sorted(GARBLED))
 def test_garbled_lines_get_a_translation_or_none_and_never_a_remark(source: str) -> None:
     lines = [f"{GARBLED[source]} {i}" for i in range(4)]
-    llm = ScriptedLlm({
-        lines[0]: REMARKS["en"],
-        lines[1]: UNTRANSLATABLE,
-        lines[2]: GOOD[source],
-        lines[3]: f"{GOOD[source]} (some words may be misrecognised)",
-    })  # fmt: skip
+    llm = ScriptedLlm(
+        {
+            lines[0]: REMARKS["en"],
+            lines[1]: UNTRANSLATABLE,
+            lines[2]: GOOD[source],
+            lines[3]: f"{GOOD[source]} (some words may be misrecognised)",
+        }
+    )
     kept = [check_reply(llm.translate(line, source, "en"), line) for line in lines]
     assert [(k.text, k.why) for k in kept] == [
-        (None, REMARK), (None, DECLINED), (GOOD[source], None), (GOOD[source], None),
-    ]  # fmt: skip
+        (None, REMARK),
+        (None, DECLINED),
+        (GOOD[source], None),
+        (GOOD[source], None),
+    ]
     assert all(UNTRANSLATABLE in asked[0]["content"] for asked in llm.asked)
 
 
@@ -246,9 +272,10 @@ class RemarksOnLong(FakeTranslator):
 def test_a_line_whose_translation_was_a_remark_keeps_its_words_and_says_why() -> None:
     audio = np.concatenate([silence(0.5), tone(2), silence(1), tone(3), silence(1)])
     results, status = run_with(
-        audio, [station("a", translate_to=("en", "fr"))],
+        audio,
+        [station("a", translate_to=("en", "fr"))],
         translator_factory=lambda _e, _p: RemarksOnLong(),
-    )  # fmt: skip
+    )
     assert [r.transcript.text for r in results] == ["2s", "3s"]
     assert [r.translations for r in results] == [{"en": "en:2s"}, {}]
     assert [r.flags for r in results] == [
@@ -262,11 +289,13 @@ def test_a_line_whose_translation_was_a_remark_keeps_its_words_and_says_why() ->
 
 def test_an_alerts_translation_that_was_a_remark_is_left_out() -> None:
     pipeline = Pipeline(
-        [], PLAN, lambda r: None,
+        [],
+        PLAN,
+        lambda r: None,
         vad_factory=lambda _path: EnergyVad(),
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=lambda _e, _p: RemarksOnLong(),
-    )  # fmt: skip
+    )
     runner = threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True)
     runner.start()
     got: list = []

@@ -29,9 +29,12 @@ DEVICES = (
 @pytest.fixture
 def node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
-    raw = {"defaults": {"language": "es-ES", "translate_to": ["en"]},
-           "radio": {"region": "cept"}, "device": list(DEVICES),
-           "station": [{"id": "s", "name": "S", "stream": "http://example.test/s"}]}  # fmt: skip
+    raw = {
+        "defaults": {"language": "es-ES", "translate_to": ["en"]},
+        "radio": {"region": "cept"},
+        "device": list(DEVICES),
+        "station": [{"id": "s", "name": "S", "stream": "http://example.test/s"}],
+    }
     r = Running(make_app(tmp_path, stations=raw))
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     yield r
@@ -114,8 +117,10 @@ def test_the_e4000s_gap_refuses_with_the_tuners_words() -> None:
     e4000 = TUNERS["E4000"]
     with pytest.raises(ValueError) as e:
         check_tunable(1_175_000_000, e4000)
-    assert str(e.value) == ("the receiver's E4000 tuner doesn't tune 1100 to 1250 MHz: it tunes "
-                            "52 to 1100 and 1250 to 2200 MHz")  # fmt: skip
+    assert str(e.value) == (
+        "the receiver's E4000 tuner doesn't tune 1100 to 1250 MHz: it tunes "
+        "52 to 1100 and 1250 to 2200 MHz"
+    )
     check_tunable(1_100_000_000, e4000)
     check_tunable(2_000_000_000, e4000)  # above what an R820T reaches, within the E4000's
     with pytest.raises(ValueError, match="tunes 52 to 1100 and 1250 to 2200 MHz, no lower"):
@@ -137,8 +142,9 @@ def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
     assert err["error"] == f"The receiver's E4000 tuner {words}."
     status, err = node.call("POST", "/api/manage/live/c", {"mhz": 1175, "acknowledge": True})
     assert status == 400 and words in err["error"]
-    status, err = node.call("POST", "/api/manage/radio/scan",
-                            {"device": "c", "start_mhz": 1150, "stop_mhz": 1160})  # fmt: skip
+    status, err = node.call(
+        "POST", "/api/manage/radio/scan", {"device": "c", "start_mhz": 1150, "stop_mhz": 1160}
+    )
     assert status == 400 and words in err["error"]
     status, err = node.call("POST", "/api/manage/receivers/c/move", {"center_mhz": 1175})
     assert status == 400 and err["error"] == f"Receiver C's E4000 tuner {words}."

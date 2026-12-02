@@ -37,8 +37,10 @@ def heard(store: Store, kind: str, text: str, ago_s: float) -> int:
     assert store.archive is not None
     (store.archive.root / f"{segment}.ogg").write_bytes(b"OggS")
     with store._tx() as db:
-        db.execute("UPDATE segments SET audio_path = ?, audio_bytes = 4 WHERE id = ?",
-                   (f"{segment}.ogg", segment))  # fmt: skip
+        db.execute(
+            "UPDATE segments SET audio_path = ?, audio_bytes = 4 WHERE id = ?",
+            (f"{segment}.ogg", segment),
+        )
     return segment
 
 
@@ -71,28 +73,38 @@ def test_each_take_back_says_what_it_stops_or_removes_and_nothing_more() -> None
     )
     assert say("utility", "listen", stations=2, watches=1) == (
         "Its 2 stations and watch stay listed, switched off. Hear it and the hand tuner stop "
-        "playing it until you confirm again. Nothing is removed.")  # fmt: skip
-    assert say("utility", "listen") == ("Hear it and the hand tuner stop playing it until you "
-                                        "confirm again. Nothing is removed.")  # fmt: skip
+        "playing it until you confirm again. Nothing is removed."
+    )
+    assert say("utility", "listen") == (
+        "Hear it and the hand tuner stop playing it until you confirm again. Nothing is removed."
+    )
     assert say("utility", "send_out") == (
         "What is heard on it stops leaving this Mac, its alerts included, and the assistant's "
         "model online stops reading it. Nothing is removed here, and what has already left "
-        "can't be called back.")  # fmt: skip
+        "can't be called back."
+    )
     assert say("digital", "send_out").startswith("The frequency and time of its finds stop")
     assert say("utility", "keep_more", removes={}) == (
-        "Removes nothing: none of it is kept beyond the default now.")  # fmt: skip
-    assert say("utility", "keep_more", removes={"lines": 3, "sound": 1, "catches": 2,
-                                                "finds": 1, "alerts": 1}) == (
+        "Removes nothing: none of it is kept beyond the default now."
+    )
+    assert say(
+        "utility",
+        "keep_more",
+        removes={"lines": 3, "sound": 1, "catches": 2, "finds": 1, "alerts": 1},
+    ) == (
         "Removes within a minute: 3 lines heard on it, older than 3 days, with their "
         "translations and sound; the sound kept of 1 more line; 2 transmissions caught on the "
         "air; the frequency and time of 1 find; the words of 1 alert (that it was raised "
-        f"stays). {INSTEAD}")  # fmt: skip
+        f"stays). {INSTEAD}"
+    )
     assert say("private", "keep_more", removes={"lines": 2, "alerts": 2}).startswith(
         "Removes within a minute: all 2 lines heard on it, with their translations and sound; "
-        "the words of 2 alerts (that each was raised stays).")  # fmt: skip
+        "the words of 2 alerts (that each was raised stays)."
+    )
     assert say("amateur", "keep_more", removes={"sound": 4}) == (
         "Removes within a minute: the sound kept of 4 lines. To stop keeping its sound from now "
-        "on without removing it, turn Audio kept off under What's kept instead.")  # fmt: skip
+        "on without removing it, turn Audio kept off under What's kept instead."
+    )
     # Given in the stations file: where to take it out, not a button that can't work.
     confirmations.CONFIRMED["utility"] = {"listen": confirmations.Given(None, "stations file")}
     assert say("utility", "listen", stations=3) == confirmations.IN_FILE
@@ -105,8 +117,11 @@ def test_what_taking_back_keep_more_reaches_follows_the_kind(monkeypatch) -> Non
     (its keep_more is its sound alone), nor of days that were never longer."""
     now = 1_000_000.0
     for kind, days in (("utility", 10), ("private", 3), ("amateur", 30)):
-        monkeypatch.setitem(confirmations.CHOSEN, kind, dataclasses.replace(
-            bandplan.DEFAULT_POLICIES[kind], text_days=days, audio=True))  # fmt: skip
+        monkeypatch.setitem(
+            confirmations.CHOSEN,
+            kind,
+            dataclasses.replace(bandplan.DEFAULT_POLICIES[kind], text_days=days, audio=True),
+        )
     assert confirmations.back_before("utility", now) == now - 3 * DAY
     assert confirmations.back_before("private", now) == math.inf
     assert confirmations.back_before("amateur", now) == -math.inf
@@ -124,15 +139,19 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
     store = node.app.store
     path = f"/api/manage/radio/confirmations/{kind}/keep_more"
     assert node.call("POST", path, {})[0] == 200
-    assert node.call("POST", f"/api/manage/radio/policy/{kind}",
-                     {"text_days": 10, "audio": True})[0] == 200  # fmt: skip
+    assert (
+        node.call("POST", f"/api/manage/radio/policy/{kind}", {"text_days": 10, "audio": True})[0]
+        == 200
+    )
     old = heard(store, kind, "cq cq de teste", 5 * DAY)
     new = heard(store, kind, "o tempo para amanhã", 60)
     both = {f"{old}.ogg", f"{new}.ogg"}
 
     # Turning it down under What's kept: what is already here stays until its time.
-    assert node.call("POST", f"/api/manage/radio/policy/{kind}",
-                     {"text_days": 7, "audio": False})[0] == 200  # fmt: skip
+    assert (
+        node.call("POST", f"/api/manage/radio/policy/{kind}", {"text_days": 7, "audio": False})[0]
+        == 200
+    )
     store.prune_soon()
     store.prune_due()
     assert files(store) == both
@@ -162,8 +181,10 @@ def test_taking_back_keep_more_removes_its_sound_from_disk_turning_it_down_does_
         wait_for(lambda: [u["id"] for u in store.recent("ham")] == [new], 20)
         assert got["stopped"]["text_days"] == 3
     else:  # back to keeping nothing: every line goes, with its sound
-        assert said == ("Removes within a minute: all 2 lines heard on it, with their "
-                        f"translations and sound. {INSTEAD}")  # fmt: skip
+        assert said == (
+            "Removes within a minute: all 2 lines heard on it, with their "
+            f"translations and sound. {INSTEAD}"
+        )
         assert got["count"] == 2
         wait_for(lambda: store.recent("ham") == [], 20)
     assert store.audio_file(new) is None
@@ -205,15 +226,18 @@ def test_the_count_beside_keep_more_is_the_take_backs_and_zero_only_when_nothing
     def beside() -> tuple[str, int]:
         node.app.radio._back.clear()  # counted again now, not from the last BACK_S
         kinds = node.call("GET", "/api/manage/radio/confirmations")[1]["kinds"]
-        return kinds["utility"]["taking_back"]["keep_more"], kinds["utility"][
-            "taking_back_count"]["keep_more"]  # fmt: skip
+        return kinds["utility"]["taking_back"]["keep_more"], kinds["utility"]["taking_back_count"][
+            "keep_more"
+        ]
 
     assert beside() == ("Removes nothing: none of it is kept beyond the default now.", 0)
     seen = time.time() - 5 * DAY  # a find older than the default 3 days, nothing heard there
     with store._tx() as db:
-        db.execute("INSERT INTO marks (freq_hz, kind, width_hz, privacy, first_seen, last_seen, "
-                   "first_snr_db) VALUES (150000000, 'narrow', 12500, 'utility', ?, ?, 12)",
-                   (seen, seen))  # fmt: skip
+        db.execute(
+            "INSERT INTO marks (freq_hz, kind, width_hz, privacy, first_seen, last_seen, "
+            "first_snr_db) VALUES (150000000, 'narrow', 12500, 'utility', ?, ?, 12)",
+            (seen, seen),
+        )
     said, counted = beside()
     assert said == f"Removes within a minute: the frequency and time of 1 find. {INSTEAD}"
     assert counted == 1
@@ -248,21 +272,25 @@ def test_the_command_line_asks_once_before_taking_back_keep_more(
     host, port = node.server.server_address[:2]
     h = tmp_path / "h"
     assert node.call("POST", "/api/manage/radio/confirmations/private/keep_more", {})[0] == 200
-    assert node.call("POST", "/api/manage/radio/policy/private",
-                     {"text_days": 3, "audio": True})[0] == 200  # fmt: skip
+    assert (
+        node.call("POST", "/api/manage/radio/policy/private", {"text_days": 3, "audio": True})[0]
+        == 200
+    )
     seg = heard(store, "private", "estou a chegar", 60)
     node.app.radio._back.clear()  # counted again now, not from the last BACK_S
     with held(h, monkeypatch, url=f"http://{host}:{port}/"):
         monkeypatch.setattr("sys.stdin", io.StringIO("n\n"))
         code, out, err = run(capsys, h, "radio", "confirm", "private", "keep-more", "--withdraw")
         assert code == 1 and "Taken back" not in out
-        assert ("Removes within a minute: 1 line heard on it, with their translations and "
-                "sound.") in err  # fmt: skip
+        assert (
+            "Removes within a minute: 1 line heard on it, with their translations and sound."
+        ) in err
         assert "Take it back? [y/N]" in err and "Nothing was taken back." in err
         assert confirmations.confirmed("private", "keep_more")
         assert store.audio_file(seg) is not None
-        code, out, err = run(capsys, h, "radio", "confirm", "private", "keep-more", "--withdraw",
-                             "--yes")  # fmt: skip
+        code, out, err = run(
+            capsys, h, "radio", "confirm", "private", "keep-more", "--withdraw", "--yes"
+        )
         assert code == 0 and "Take it back?" not in err, err
         assert "\nRemoves within a minute: 1 line heard on it" in out, out
         assert not confirmations.confirmed("private", "keep_more")

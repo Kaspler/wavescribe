@@ -24,8 +24,10 @@ def config(*stations: dict, devices: list[dict] = DEVICES):
 
 
 def test_any_receiver_puts_a_station_on_the_one_that_hears_it() -> None:
-    cfg = config({"id": "low", "fm_mhz": 92.4, "device": "any"},
-                 {"id": "high", "fm_mhz": 98.4, "device": "any"})  # fmt: skip
+    cfg = config(
+        {"id": "low", "fm_mhz": 92.4, "device": "any"},
+        {"id": "high", "fm_mhz": 98.4, "device": "any"},
+    )
     low, high = cfg.get("low"), cfg.get("high")
     assert (low.sdr.device.id, high.sdr.device.id) == ("a", "b")
     assert low.receiver == ANY_RECEIVER and low.pinned is None
@@ -33,12 +35,14 @@ def test_any_receiver_puts_a_station_on_the_one_that_hears_it() -> None:
 
 
 def test_a_frequency_and_no_other_source_is_on_any_receiver() -> None:
-    cfg = config({"id": "s", "fm_mhz": 98.4}, {"id": "streamed", "fm_mhz": 92.4,
-                                                 "stream": "http://x/s"})  # fmt: skip
+    cfg = config(
+        {"id": "s", "fm_mhz": 98.4}, {"id": "streamed", "fm_mhz": 92.4, "stream": "http://x/s"}
+    )
     assert cfg.get("s").receiver == ANY_RECEIVER and cfg.get("s").sdr.device.id == "b"
     assert cfg.get("streamed").sdr is None  # a stream stays a stream: its fm_mhz just says so
-    without = parse_stations({"defaults": {"language": "pt-PT"},
-                              "station": [{"id": "s", "fm_mhz": 98.4}]}, P)  # fmt: skip
+    without = parse_stations(
+        {"defaults": {"language": "pt-PT"}, "station": [{"id": "s", "fm_mhz": 98.4}]}, P
+    )
     assert without.get("s").sdr is None  # no receiver at all: nothing to put it on
 
 
@@ -61,8 +65,9 @@ def test_a_station_no_receiver_hears_is_kept_and_waits_saying_the_act_that_start
     s = config({"id": "far", "fm_mhz": 104.0, "device": "any"}).get("far")
     assert s.sdr is not None and s.sdr.freq_hz == 104_000_000
     # One line: what it waits for and why, and the page's act that moves a receiver there.
-    assert s.out_of_reach == ("Waits for a receiver at 104 MHz: none is tuned there now. Move "
-                              "Receiver A there.")  # fmt: skip
+    assert s.out_of_reach == (
+        "Waits for a receiver at 104 MHz: none is tuned there now. Move Receiver A there."
+    )
     assert "stations file" not in s.out_of_reach
     watch = config({"id": "w", "watch": [145.2, 145.6], "device": "any"}).get("w")
     assert watch.out_of_reach.startswith("Waits for a receiver that hears all of 145.2-145.6 MHz")
@@ -119,8 +124,10 @@ def test_the_receiver_choice_round_trips(station: dict) -> None:
 
 def test_a_page_station_on_any_receiver_lays_over_the_file() -> None:
     cfg = config({"id": "s", "fm_mhz": 92.4, "device": "a"})
-    page = {"station": [{"id": "p", "language": "pt-PT", "fm_mhz": [98.4], "device": "any"}],
-            "device_overrides": {"a": {"center_mhz": 98.6}, "b": {"center_mhz": 92.2}}}  # fmt: skip
+    page = {
+        "station": [{"id": "p", "language": "pt-PT", "fm_mhz": [98.4], "device": "any"}],
+        "device_overrides": {"a": {"center_mhz": 98.6}, "b": {"center_mhz": 92.2}},
+    }
     over, errors = effective_config(cfg, page)
     assert not errors and over.get("p").sdr.device.id == "a"  # the receivers swapped places
     assert over.get("p").sdr.device.center_hz == 98_600_000

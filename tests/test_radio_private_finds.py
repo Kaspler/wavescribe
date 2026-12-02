@@ -56,8 +56,17 @@ def default_policies():
 
 
 def pmr(**kw) -> Signal:
-    return Signal(PMR1, -30.0, 18.0, 9e3, band="pmr446", mode="nfm", privacy="private",
-                  label="PMR446 walkie-talkies, channel 1", **kw)  # fmt: skip
+    return Signal(
+        PMR1,
+        -30.0,
+        18.0,
+        9e3,
+        band="pmr446",
+        mode="nfm",
+        privacy="private",
+        label="PMR446 walkie-talkies, channel 1",
+        **kw,
+    )
 
 
 def ham() -> Signal:
@@ -140,20 +149,32 @@ def private_rows(db_path: Path) -> dict[str, int]:
     db = sqlite3.connect(db_path)
     try:
         return {
-            "marks": db.execute("SELECT count(*) FROM marks WHERE privacy = 'private' "
-                                "OR freq_hz = ?", (PMR1,)).fetchone()[0],
-            "catches": db.execute("SELECT count(*) FROM catches WHERE privacy = 'private' "
-                                  "OR freq_hz = ?", (PMR1,)).fetchone()[0],
-            "segments": db.execute("SELECT count(*) FROM segments WHERE privacy = 'private' "
-                                   "OR freq_hz = ?", (PMR1,)).fetchone()[0],
-        }  # fmt: skip
+            "marks": db.execute(
+                "SELECT count(*) FROM marks WHERE privacy = 'private' OR freq_hz = ?", (PMR1,)
+            ).fetchone()[0],
+            "catches": db.execute(
+                "SELECT count(*) FROM catches WHERE privacy = 'private' OR freq_hz = ?", (PMR1,)
+            ).fetchone()[0],
+            "segments": db.execute(
+                "SELECT count(*) FROM segments WHERE privacy = 'private' OR freq_hz = ?", (PMR1,)
+            ).fetchone()[0],
+        }
     finally:
         db.close()
 
 
 def private_catch(t: float) -> Catch:
-    return Catch(PMR1, "nfm", t, t + 2.0, t - 0.5, np.zeros(16_000, dtype=np.float32),
-                 station_id="walkies", privacy="private", band="pmr446")  # fmt: skip
+    return Catch(
+        PMR1,
+        "nfm",
+        t,
+        t + 2.0,
+        t - 0.5,
+        np.zeros(16_000, dtype=np.float32),
+        station_id="walkies",
+        privacy="private",
+        band="pmr446",
+    )
 
 
 NONE = {"marks": 0, "catches": 0, "segments": 0}
@@ -190,8 +211,15 @@ def test_by_default_a_private_find_is_shown_and_never_reaches_the_disk(
 def test_a_saved_scan_leaves_private_radio_out_and_this_run_still_sees_it(tmp_path: Path) -> None:
     cat = Catalog(tmp_path)
     digital = Signal(440_100_000, -40.0, 10.0, 25e3, band="x", privacy="digital")
-    cat.record([pmr(), ham(), digital], serial="000001", start_hz=430e6, stop_hz=450e6,
-               sweep=mixed_sweep(), now=1000.0, region="cept")  # fmt: skip
+    cat.record(
+        [pmr(), ham(), digital],
+        serial="000001",
+        start_hz=430e6,
+        stop_hz=450e6,
+        sweep=mixed_sweep(),
+        now=1000.0,
+        region="cept",
+    )
     # A digital signal's frequency and time are written, by default; private radio isn't, by
     # default, and is shown for this run.
     assert [e["freq_hz"] for e in cat.entries()] == [HAM, 440_100_000, PMR1]
@@ -229,8 +257,15 @@ def test_kept_for_days_private_finds_are_written_and_age_out(tmp_path: Path) -> 
     apply_policies({"private": {"text_days": 3}})
     cat = Catalog(tmp_path)
     t0 = 1_000_000.0
-    cat.record([pmr(), ham()], serial="000001", start_hz=430e6, stop_hz=450e6,
-               sweep=mixed_sweep(), now=t0, region="cept")  # fmt: skip
+    cat.record(
+        [pmr(), ham()],
+        serial="000001",
+        start_hz=430e6,
+        stop_hz=450e6,
+        sweep=mixed_sweep(),
+        now=t0,
+        region="cept",
+    )
     heard = json.loads((tmp_path / "heard.json").read_text("utf-8"))["entries"]
     assert set(heard) == {str(PMR1), str(HAM)}
     [saved] = scan_files(tmp_path).values()
@@ -256,12 +291,28 @@ def test_kept_for_days_private_marks_are_kept_and_age_out_of_the_store(tmp_path:
     now = time.time()
 
     def row(mark_id: int, last_seen: float) -> dict:
-        return {"id": mark_id, "freq_hz": PMR1 + mark_id, "kind": "narrow", "width_hz": 9e3,
-                "privacy": "private", "band": "pmr446", "first_seen": last_seen,
-                "last_seen": last_seen, "first_snr_db": 20.0, "seen_looks": 0,
-                "missed_looks": 0, "first_look": None, "last_look": None, "steady": False,
-                "ghost": False, "last_active": last_seen, "dismissed": False,
-                "looks_like": None, "name": None, "let_go": False}  # fmt: skip
+        return {
+            "id": mark_id,
+            "freq_hz": PMR1 + mark_id,
+            "kind": "narrow",
+            "width_hz": 9e3,
+            "privacy": "private",
+            "band": "pmr446",
+            "first_seen": last_seen,
+            "last_seen": last_seen,
+            "first_snr_db": 20.0,
+            "seen_looks": 0,
+            "missed_looks": 0,
+            "first_look": None,
+            "last_look": None,
+            "steady": False,
+            "ghost": False,
+            "last_active": last_seen,
+            "dismissed": False,
+            "looks_like": None,
+            "name": None,
+            "let_go": False,
+        }
 
     store.save_marks([row(1, now - 60), row(2, now - 4 * DAY)])
     assert {m["id"] for m in store.marks()} == {1, 2}  # written as kept
@@ -307,8 +358,15 @@ def test_setting_private_radio_back_to_never_takes_it_off_the_disk_at_once(
 
 def test_a_restart_forgets_private_finds(tmp_path: Path) -> None:
     cat = Catalog(tmp_path)
-    cat.record([pmr(), ham()], serial="000001", start_hz=430e6, stop_hz=450e6,
-               sweep=mixed_sweep(), now=1000.0, region="cept")  # fmt: skip
+    cat.record(
+        [pmr(), ham()],
+        serial="000001",
+        start_hz=430e6,
+        stop_hz=450e6,
+        sweep=mixed_sweep(),
+        now=1000.0,
+        region="cept",
+    )
     assert {e["freq_hz"] for e in cat.entries()} == {PMR1, HAM}
 
     again = Catalog(tmp_path)  # the next run
@@ -328,8 +386,12 @@ def app_in(root: Path) -> App:
     root.mkdir(exist_ok=True)
     (root / "alerts.toml").write_text(ALERTS)
     return App(
-        parse_stations(BASE, root / "stations.toml"), Settings(root / "ui.toml"), registry(root),
-        store=Store(root / "w.db"), alerts_path=root / "alerts.toml", keywords_dir=pack(root),
+        parse_stations(BASE, root / "stations.toml"),
+        Settings(root / "ui.toml"),
+        registry(root),
+        store=Store(root / "w.db"),
+        alerts_path=root / "alerts.toml",
+        keywords_dir=pack(root),
         start=[],
         pipeline_kwargs={
             "source_factory": lambda st: NowSource(st.id, silence(0.5)),
@@ -337,7 +399,7 @@ def app_in(root: Path) -> App:
             "transcriber_factory": lambda _e, _p: FakeTranscriber(),
             "translator_factory": lambda _e, _p: FakeTranslator(),
         },
-    )  # fmt: skip
+    )
 
 
 def test_private_radio_an_earlier_version_wrote_is_removed_at_start(tmp_path: Path) -> None:
@@ -348,13 +410,33 @@ def test_private_radio_an_earlier_version_wrote_is_removed_at_start(tmp_path: Pa
     # and in the store a mark and a catch of it.
     old = Catalog(radio_dir)
     apply_policies({"private": {"text_days": "keep"}})  # it wrote private finds like any other
-    old.record([pmr(), ham()], serial="000001", start_hz=430e6, stop_hz=450e6,
-               sweep=mixed_sweep(), now=now - 60, region="cept")  # fmt: skip
+    old.record(
+        [pmr(), ham()],
+        serial="000001",
+        start_hz=430e6,
+        stop_hz=450e6,
+        sweep=mixed_sweep(),
+        now=now - 60,
+        region="cept",
+    )
     store = Store(root / "w.db")
     store.add_catch(private_catch(now - 60))
-    store.save_marks([{"id": 1, "freq_hz": PMR1, "kind": "narrow", "width_hz": 9e3,
-                       "privacy": "private", "band": "pmr446", "first_seen": now - 60,
-                       "last_seen": now - 60, "first_snr_db": 20.0, "let_go": False}])  # fmt: skip
+    store.save_marks(
+        [
+            {
+                "id": 1,
+                "freq_hz": PMR1,
+                "kind": "narrow",
+                "width_hz": 9e3,
+                "privacy": "private",
+                "band": "pmr446",
+                "first_seen": now - 60,
+                "last_seen": now - 60,
+                "first_snr_db": 20.0,
+                "let_go": False,
+            }
+        ]
+    )
     store.close()
     apply_policies()  # this version, with the default: private radio is never kept
     assert any(t in written(radio_dir) for t in TRACES)

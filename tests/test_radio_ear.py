@@ -76,11 +76,19 @@ def test_a_second_ear_replaces_the_first_on_the_same_audio(tmp_path: Path) -> No
         wait_for(lambda: r.app.running() == {"valley"})
         assert now(r) is None
         first = play(r, mhz=92.9)
-        assert {k: first[k] for k in ("mhz", "mode", "receiver", "kept", "privacy", "band",
-                                      "retention", "stopped")} == {
-            "mhz": 92.9, "mode": "wfm", "receiver": "a", "kept": None, "privacy": "broadcast",
-            "band": "fm", "retention": "not kept until you add it", "stopped": None,
-        }  # fmt: skip
+        assert {
+            k: first[k]
+            for k in ("mhz", "mode", "receiver", "kept", "privacy", "band", "retention", "stopped")
+        } == {
+            "mhz": 92.9,
+            "mode": "wfm",
+            "receiver": "a",
+            "kept": None,
+            "privacy": "broadcast",
+            "band": "fm",
+            "retention": "not kept until you add it",
+            "stopped": None,
+        }
         q = listen(r)
         assert all(sound(q))  # audio, never an end
         second = play(r, mhz=92.6)
@@ -183,8 +191,11 @@ def test_no_receiver_holding_it_borrows_the_one_that_loses_least(tmp_path: Path)
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 145_000_000]
         r.call("DELETE", URL)
         wait_for(lambda: sdr.find_device("SIM00002") is None)
-        for bad, code in (({"mhz": "soon"}, "bad_frequency"), ({"mhz": 3000}, "out_of_band"),
-                          ({"mhz": 92.9, "mode": "usb"}, "bad_mode")):  # fmt: skip
+        for bad, code in (
+            ({"mhz": "soon"}, "bad_frequency"),
+            ({"mhz": 3000}, "out_of_band"),
+            ({"mhz": 92.9, "mode": "usb"}, "bad_mode"),
+        ):
             assert refused(r, **bad)["code"] == code, bad
     finally:
         r.close()
@@ -248,8 +259,7 @@ def test_a_scan_takes_the_receiver_and_a_pause_stops_the_ear(tmp_path: Path) -> 
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         play(r, mhz=92.9)
-        r.app.radio.start_scan({"device": "a", "start_mhz": 97.0, "stop_mhz": 99.0,
-                                "pause": True})  # fmt: skip
+        r.app.radio.start_scan({"device": "a", "start_mhz": 97.0, "stop_mhz": 99.0, "pause": True})
         assert now(r)["stopped"] == "replaced" and riding("SIM00001") == []
         assert refused(r, mhz=92.9)["code"] == "looking"  # a scan's receiver: asked first
         r.app.radio.cancel_scan()
@@ -294,7 +304,9 @@ def test_a_stream_with_nothing_to_play_says_why_in_one_sentence(tmp_path: Path) 
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         assert r.call("GET", "/audio/ear.pcm") == (
-            409, b"Nothing plays by hand just now: press Hear it to hear a frequency.")  # fmt: skip
+            409,
+            b"Nothing plays by hand just now: press Hear it to hear a frequency.",
+        )
         assert r.call("GET", "/audio/hill.pcm") == (409, b"Hill isn't on: start it to hear it.")
         why = r.app.keeper.words(r.app.keeper.assignment())["river"]
         status, said = r.call("GET", "/audio/river.pcm")
@@ -318,8 +330,9 @@ def test_a_free_receiver_whose_window_holds_it_is_opened_for_the_ear_and_let_go_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     talking = {"kind": "nfm", "mhz": 145.5, "tone_hz": 1000, "level": 0.05}
-    monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": [*SKY["transmitters"],
-                                                                      talking]}))  # fmt: skip
+    monkeypatch.setenv(
+        "FAKE_RTL_WORLD", json.dumps({"transmitters": [*SKY["transmitters"], talking]})
+    )
     ham = {"id": "ham", "name": "Ham", "mhz": 145.5, "mode": "nfm", "device": "b"}
     r = radio_app(tmp_path, stations(ham, devices=(A, B)), ["valley"])
     try:

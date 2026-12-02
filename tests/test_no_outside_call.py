@@ -21,13 +21,42 @@ from wavescribe.outside.client import Client, Unreachable
 # What the page and the first start read before anything is chosen (GET, no query). Not the
 # live event stream (it never ends), nor the search of Hugging Face for more models, which the
 # page never makes by itself: it is the person's own search, online by its nature.
-PAGE = ("/api/state", "/api/hello", "/api/alerts", "/api/catches", "/api/guides",
-        "/api/history", "/api/history/days")  # fmt: skip
-MANAGE = ("/status", "/node", "/stations", "/home-language", "/setup", "/setup/terms",
-          "/setup/where", "/setup/languages", "/setup/kinds", "/setup/receivers", "/setup/ready",
-          "/setup/downloads", "/catalog/stations", "/models", "/models/plan",
-          "/rules", "/digest/schedule", "/outputs", "/deliveries", "/receivers", "/radio",
-          "/radio/confirmations", "/radio/plan", "/jobs", "/guides/videos")  # fmt: skip
+PAGE = (
+    "/api/state",
+    "/api/hello",
+    "/api/alerts",
+    "/api/catches",
+    "/api/guides",
+    "/api/history",
+    "/api/history/days",
+)
+MANAGE = (
+    "/status",
+    "/node",
+    "/stations",
+    "/home-language",
+    "/setup",
+    "/setup/terms",
+    "/setup/where",
+    "/setup/languages",
+    "/setup/kinds",
+    "/setup/receivers",
+    "/setup/ready",
+    "/setup/downloads",
+    "/catalog/stations",
+    "/models",
+    "/models/plan",
+    "/rules",
+    "/digest/schedule",
+    "/outputs",
+    "/deliveries",
+    "/receivers",
+    "/radio",
+    "/radio/confirmations",
+    "/radio/plan",
+    "/jobs",
+    "/guides/videos",
+)
 
 
 def _outside(addr: Any) -> bool:
@@ -94,8 +123,9 @@ def test_the_guard_catches_a_call_outside(no_outside: list[Any]) -> None:
     assert ("name", "api.example.com") in no_outside and ("192.0.2.1", 443) in no_outside
 
 
-def test_a_fresh_install_reaches_nothing_outside_this_mac(no_outside: list[Any],
-                                                           tmp_path: Path) -> None:  # fmt: skip
+def test_a_fresh_install_reaches_nothing_outside_this_mac(
+    no_outside: list[Any], tmp_path: Path
+) -> None:
     r = Running(make_app(tmp_path, stations={}))
     try:
         for path in PAGE:

@@ -55,11 +55,29 @@ CONNECT_S = 60.0  # a station not connected by then is left out
 SPEAKING_N = 5  # utterances in the server's last ten minutes: the station speaks
 LOAD = ("full", "stale")  # why work is dropped when the Mac can't keep up (pipeline.CAPACITY)
 FIELDS = [
-    "t", "phase", "n", "translating", "load", "asr_busy", "asr_queue", "mt_busy", "mt_queue",
-    "dropped_asr", "dropped_mt", "lost_asr", "lost_mt", "dropped_why", "text_p95_max",
-    "wait_p95_max", "translated_p95_max", "paused", "connected", "speaking", "cpu",
+    "t",
+    "phase",
+    "n",
+    "translating",
+    "load",
+    "asr_busy",
+    "asr_queue",
+    "mt_busy",
+    "mt_queue",
+    "dropped_asr",
+    "dropped_mt",
+    "lost_asr",
+    "lost_mt",
+    "dropped_why",
+    "text_p95_max",
+    "wait_p95_max",
+    "translated_p95_max",
+    "paused",
+    "connected",
+    "speaking",
+    "cpu",
     "footprint_mb",
-]  # fmt: skip
+]
 
 
 @dataclass
@@ -109,15 +127,20 @@ def dropped(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
     return {k: n - first.get(k, 0) for k, n in sorted(last.items()) if n > first.get(k, 0)}
 
 
-def verdict(rows: Sequence[Mapping[str, Any]], *, translating: bool, wait_p95: float,
-            translated_p95: float) -> list[str]:  # fmt: skip
+def verdict(
+    rows: Sequence[Mapping[str, Any]], *, translating: bool, wait_p95: float, translated_p95: float
+) -> list[str]:
     """Why a step didn't keep up, from its samples (none: it kept up)."""
     if not rows:
         return ["no sample was taken"]
-    if all(r.get("wait_p95_max") is None and r.get("dropped_why") is None for r in rows
-           if r["load"] != "unreachable"):  # fmt: skip
-        return ["the server doesn't say how long text waited or why work was dropped: run a "
-                "newer serve"]  # fmt: skip
+    if all(
+        r.get("wait_p95_max") is None and r.get("dropped_why") is None
+        for r in rows
+        if r["load"] != "unreachable"
+    ):
+        return [
+            "the server doesn't say how long text waited or why work was dropped: run a newer serve"
+        ]
     why = []
     loads = [r["load"] for r in rows]
     if "overloaded" in loads:
@@ -129,8 +152,9 @@ def verdict(rows: Sequence[Mapping[str, Any]], *, translating: bool, wait_p95: f
         why.append(f"{n} utterances lost to load")
     slow = max((r.get("wait_p95_max") or 0.0) for r in rows)
     if slow > wait_p95:
-        why.append(f"text came {slow:.1f} s after the speech was handed over, at the 95th "
-                   "percentile")  # fmt: skip
+        why.append(
+            f"text came {slow:.1f} s after the speech was handed over, at the 95th percentile"
+        )
     if _rising([r["asr_queue"] or 0 for r in rows], 2):
         why.append("the speech queue kept growing")
     if translating:
@@ -157,14 +181,25 @@ def most(steps: Sequence[Step], phase: str) -> int | None:
     return best
 
 
-def capacity_toml(chip: str, memory_gb: float, models: Sequence[str], write: int,
-                  translate: int | None, measured: str, write_floor: bool = False,
-                  translate_floor: bool = False) -> str:  # fmt: skip
+def capacity_toml(
+    chip: str,
+    memory_gb: float,
+    models: Sequence[str],
+    write: int,
+    translate: int | None,
+    measured: str,
+    write_floor: bool = False,
+    translate_floor: bool = False,
+) -> str:
     """The registry's block: each job's figure as ``_max`` (more didn't keep up) or, where
     every step tried kept up (``_floor``), ``_at_least``."""
-    lines = ["[[measured_capacity]]", f"chip = {json.dumps(chip)}",
-             f"memory_gb = {memory_gb:g}", f"models = {json.dumps(list(models))}",
-             f"write_{'at_least' if write_floor else 'max'} = {write}"]  # fmt: skip
+    lines = [
+        "[[measured_capacity]]",
+        f"chip = {json.dumps(chip)}",
+        f"memory_gb = {memory_gb:g}",
+        f"models = {json.dumps(list(models))}",
+        f"write_{'at_least' if write_floor else 'max'} = {write}",
+    ]
     if translate is not None:
         lines.append(f"translate_{'at_least' if translate_floor else 'max'} = {translate}")
     lines.append(f"measured = {json.dumps(measured)}")
@@ -190,33 +225,50 @@ def sample(state: Mapping[str, Any], pid: int | None) -> dict[str, Any]:
     cpu, footprint = _process(pid)
     return {
         "load": (s.get("load") or {}).get("state"),
-        "asr_busy": s.get("asr_busy"), "asr_queue": s.get("asr_queue"),
-        "mt_busy": s.get("mt_busy"), "mt_queue": s.get("mt_queue"),
-        "dropped_asr": dropped.get("asr", 0), "dropped_mt": dropped.get("mt", 0),
-        "lost_asr": lost("asr"), "lost_mt": lost("mt"),
-        "dropped_why": None if why is None else ";".join(
-            f"{st}:{w}={n}" for st, ws in sorted(why.items()) for w, n in sorted(ws.items())),
-        "text_p95_max": worst("text_p95"), "wait_p95_max": worst("wait_p95"),
+        "asr_busy": s.get("asr_busy"),
+        "asr_queue": s.get("asr_queue"),
+        "mt_busy": s.get("mt_busy"),
+        "mt_queue": s.get("mt_queue"),
+        "dropped_asr": dropped.get("asr", 0),
+        "dropped_mt": dropped.get("mt", 0),
+        "lost_asr": lost("asr"),
+        "lost_mt": lost("mt"),
+        "dropped_why": None
+        if why is None
+        else ";".join(
+            f"{st}:{w}={n}" for st, ws in sorted(why.items()) for w, n in sorted(ws.items())
+        ),
+        "text_p95_max": worst("text_p95"),
+        "wait_p95_max": worst("wait_p95"),
         "translated_p95_max": worst("translated_p95"),
         "paused": sum(1 for st in stations if st.get("translation_paused")),
         "connected": sum(1 for st in stations if st.get("connected")),
         "speaking": sum(1 for x in lag if (x.get("n") or 0) >= SPEAKING_N),
-        "cpu": cpu, "footprint_mb": footprint,
-    }  # fmt: skip
+        "cpu": cpu,
+        "footprint_mb": footprint,
+    }
 
 
 def _process(pid: int | None) -> tuple[float | None, float | None]:
     if pid is None:
         return None, None
     try:
-        cpu = float(subprocess.run(["ps", "-o", "%cpu=", "-p", str(pid)], capture_output=True,
-                                   text=True, timeout=10).stdout.strip() or "nan")  # fmt: skip
+        cpu = float(
+            subprocess.run(
+                ["ps", "-o", "%cpu=", "-p", str(pid)], capture_output=True, text=True, timeout=10
+            ).stdout.strip()
+            or "nan"
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         cpu = None
     try:
         # In bytes: the formatted figure is rounded to the gigabyte from 10 GB up.
-        out = subprocess.run(["footprint", "-f", "bytes", "--noCategories", str(pid)],
-                             capture_output=True, text=True, timeout=60).stdout  # fmt: skip
+        out = subprocess.run(
+            ["footprint", "-f", "bytes", "--noCategories", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
         import re
 
         m = re.search(r"phys_footprint:\s*(\d+)\s*B\b", out)
@@ -253,9 +305,13 @@ class Server:
 
 
 class Run:
-    def __init__(self, server: Server, args: argparse.Namespace,
-                 now: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep) -> None:  # fmt: skip
+    def __init__(
+        self,
+        server: Server,
+        args: argparse.Namespace,
+        now: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.s, self.a, self.now, self.sleep = server, args, now, sleep
         self.out: Path = args.out
         self.out.mkdir(parents=True, exist_ok=True)
@@ -308,19 +364,30 @@ class Run:
         rows = []
         end = self.now() + self.a.hold
         while self.now() < end:
-            row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": step.phase, "n": step.n,
-                   "translating": step.k, **self.sample()}  # fmt: skip
+            row = {
+                "t": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "phase": step.phase,
+                "n": step.n,
+                "translating": step.k,
+                **self.sample(),
+            }
             rows.append(row)
             if self.rows is not None:
                 self.rows.writerow(row)
             self.sleep(self.a.every)
         step.samples = len(rows)
-        step.why = verdict(rows, translating=step.k > 0, wait_p95=self.a.wait_p95,
-                           translated_p95=self.a.translated_p95)  # fmt: skip
-        step.text_p95 = max((r["text_p95_max"] for r in rows if r["text_p95_max"] is not None),
-                            default=None)  # fmt: skip
-        step.wait_p95 = max((r["wait_p95_max"] for r in rows if r["wait_p95_max"] is not None),
-                            default=None)  # fmt: skip
+        step.why = verdict(
+            rows,
+            translating=step.k > 0,
+            wait_p95=self.a.wait_p95,
+            translated_p95=self.a.translated_p95,
+        )
+        step.text_p95 = max(
+            (r["text_p95_max"] for r in rows if r["text_p95_max"] is not None), default=None
+        )
+        step.wait_p95 = max(
+            (r["wait_p95_max"] for r in rows if r["wait_p95_max"] is not None), default=None
+        )
         step.dropped = dropped(rows)
         step.kept_up = not step.why
         busy = [r["asr_busy"] for r in rows if r["asr_busy"] is not None]
@@ -329,16 +396,21 @@ class Run:
         step.mt_busy = round(sum(mt) / len(mt), 3) if mt else None
         step.speaking = min((r["speaking"] for r in rows), default=0)
         said = "kept up" if step.kept_up else "didn't keep up: " + "; ".join(step.why)
-        other = "".join(f", {n} {k} (not load)" for k, n in step.dropped.items()
-                        if k.split(":")[1] not in LOAD)  # fmt: skip
+        other = "".join(
+            f", {n} {k} (not load)" for k, n in step.dropped.items() if k.split(":")[1] not in LOAD
+        )
         print(
             f"  {said} (speech recognition busy {step.asr_busy}, {step.speaking} speaking{other})"
         )
         self.steps.append(step)
         (self.out / "steps.json").write_text(json.dumps([asdict(s) for s in self.steps], indent=1))
 
-    def measure(self, order: Sequence[str], languages: Mapping[str, str | None],
-                kinds: Mapping[str, str | None] | None = None) -> int:  # fmt: skip
+    def measure(
+        self,
+        order: Sequence[str],
+        languages: Mapping[str, str | None],
+        kinds: Mapping[str, str | None] | None = None,
+    ) -> int:
         self.kinds = dict(kinds or {})
         for sid in order:  # writing alone first: nothing translated
             self.s.translate(sid, [])
@@ -382,21 +454,29 @@ class Run:
         names = [*(models.get("asr") or []), *([models["mt"]] if models.get("mt") else [])]
         writes = [s for s in self.steps if s.phase == "write"]
         trans = [s for s in self.steps if s.phase == "translate"]
-        earlier = bool(getattr(self.a, "write_at_least", None) or getattr(self.a, "write_max",
-                                                                           None))  # fmt: skip
-        floor = (bool(getattr(self.a, "write_at_least", None)) if earlier
-                 else all(s.kept_up for s in writes))  # fmt: skip
+        earlier = bool(
+            getattr(self.a, "write_at_least", None) or getattr(self.a, "write_max", None)
+        )
+        floor = (
+            bool(getattr(self.a, "write_at_least", None))
+            if earlier
+            else all(s.kept_up for s in writes)
+        )
         t_floor = bool(trans) and all(s.kept_up for s in trans)
-        stations = next((s.stations for s in reversed(self.steps)
-                         if s.n == write_max), [])  # fmt: skip
+        stations = next((s.stations for s in reversed(self.steps) if s.n == write_max), [])
         radio = sum(1 for x in stations if self.kinds.get(x) == "sdr")
-        mix = (f" ({radio} of them radio, {len(stations) - radio} internet streams)"
-               if stations and self.kinds else "")  # fmt: skip
-        said = [f"{time.strftime('%Y-%m-%d')}: "
-                + (f"at least {write_max}" if floor else f"{write_max}")
-                + f" talk stations written at once{mix}"
-                + (", from an earlier run" if earlier else "")
-                + ("; not measured higher" if floor and not earlier else "")]  # fmt: skip
+        mix = (
+            f" ({radio} of them radio, {len(stations) - radio} internet streams)"
+            if stations and self.kinds
+            else ""
+        )
+        said = [
+            f"{time.strftime('%Y-%m-%d')}: "
+            + (f"at least {write_max}" if floor else f"{write_max}")
+            + f" talk stations written at once{mix}"
+            + (", from an earlier run" if earlier else "")
+            + ("; not measured higher" if floor and not earlier else "")
+        ]
         if translate_max is not None:
             said.append(
                 ("at least " if t_floor else "") + f"{translate_max} of them translated "
@@ -409,8 +489,9 @@ class Run:
         if not earlier:
             how = f"stepped by {self.a.step}, {how}"
         measured = "; ".join([*said, how])
-        block = capacity_toml(m.chip, round(m.memory_gb), names, write_max, translate_max,
-                              measured, floor, t_floor)  # fmt: skip
+        block = capacity_toml(
+            m.chip, round(m.memory_gb), names, write_max, translate_max, measured, floor, t_floor
+        )
         (self.out / "capacity.toml").write_text(block)
         print("\n" + block)
         return 0
@@ -421,9 +502,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--url", required=True, help="the running serve's page, e.g. http://127.0.0.1:8765/"
     )
-    p.add_argument("--home", type=Path, default=Path.cwd(),
-                   help="the serve's home folder, whose data/ holds this machine's control key "
-                   "(default: the current folder)")  # fmt: skip
+    p.add_argument(
+        "--home",
+        type=Path,
+        default=Path.cwd(),
+        help="the serve's home folder, whose data/ holds this machine's control key "
+        "(default: the current folder)",
+    )
     p.add_argument("--pid", type=int, help="its process id, for CPU and memory (optional)")
     p.add_argument(
         "--stations",
@@ -457,9 +542,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--warm", type=float, default=180, help="seconds to settle at each step")
     p.add_argument("--hold", type=float, default=600, help="seconds sampled at each step")
     p.add_argument("--every", type=float, default=15, help="seconds between samples")
-    p.add_argument("--wait-p95", type=float, default=5.0,
-                   help="seconds from the hand-over of speech to its text, slowest station, "
-                   "95th percentile")  # fmt: skip
+    p.add_argument(
+        "--wait-p95",
+        type=float,
+        default=5.0,
+        help="seconds from the hand-over of speech to its text, slowest station, 95th percentile",
+    )
     p.add_argument("--translated-p95", type=float, default=60.0)
     p.add_argument("--out", type=Path, required=True, help="a folder for the results")
     args = p.parse_args(argv)
@@ -476,16 +564,20 @@ def main(argv: list[str] | None = None) -> int:
     silent = [x for x in order if there[x].get("listen_only")]
     if silent:
         p.error(f"listen only, so nothing written: {', '.join(silent)}; set them to transcribe")
-    before = {x: (bool(there[x].get("running")), list(there[x].get("translate_to") or []))
-              for x in order}  # fmt: skip
+    before = {
+        x: (bool(there[x].get("running")), list(there[x].get("translate_to") or [])) for x in order
+    }
     args.out.mkdir(parents=True, exist_ok=True)
     run = Run(server, args)
     try:
         with (args.out / "samples.csv").open("w", newline="") as f:
             run.rows = csv.DictWriter(f, fieldnames=FIELDS)
             run.rows.writeheader()
-            return run.measure(order, {x: there[x].get("language") for x in order},
-                               {x: there[x].get("kind") for x in order})  # fmt: skip
+            return run.measure(
+                order,
+                {x: there[x].get("language") for x in order},
+                {x: there[x].get("kind") for x in order},
+            )
     except KeyboardInterrupt:
         print("stopped: putting the stations back")
         return 130

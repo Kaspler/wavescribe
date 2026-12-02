@@ -153,12 +153,19 @@ class Operation:
                 props[name] = schema
             required += [r for r in self.body.get("required", []) if r not in required]
         if self.stream:
-            props["seconds"] = {"type": "number", "minimum": 1, "maximum": MAX_WAIT_S,
-                                "description": "how long to wait at most (60)"}  # fmt: skip
-            props["max"] = {"type": "integer", "minimum": 1, "maximum": 100,
-                            "description": "the most events to return (20)"}  # fmt: skip
-        out: dict[str, Any] = {"type": "object", "properties": props,
-                               "additionalProperties": False}  # fmt: skip
+            props["seconds"] = {
+                "type": "number",
+                "minimum": 1,
+                "maximum": MAX_WAIT_S,
+                "description": "how long to wait at most (60)",
+            }
+            props["max"] = {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "the most events to return (20)",
+            }
+        out: dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
         if required:
             out["required"] = required
         return out
@@ -167,8 +174,10 @@ class Operation:
         """The tool's description: short, as a model reads every one on every turn."""
         text = self.summary.rstrip(".") + "."
         if self.stream:
-            text += (" Waits until events come (or `seconds` pass) and returns them with "
-                     "`cursor`: pass it as since_id next time to miss nothing.")  # fmt: skip
+            text += (
+                " Waits until events come (or `seconds` pass) and returns them with "
+                "`cursor`: pass it as since_id next time to miss nothing."
+            )
         if self.refusals:
             text += f" Refusal codes: {', '.join(self.refusals)}."
         if self.untrusted:
@@ -180,8 +189,12 @@ class Operation:
         hints: dict[str, Any] = {"readOnlyHint": read_only}
         if not read_only:
             hints["destructiveHint"] = self.method == "DELETE" or self.scope == "admin"
-        return {"name": self.tool_name, "description": self.describe(),
-                "inputSchema": self.arguments(), "annotations": hints}  # fmt: skip
+        return {
+            "name": self.tool_name,
+            "description": self.describe(),
+            "inputSchema": self.arguments(),
+            "annotations": hints,
+        }
 
     def request(self, args: dict[str, Any]) -> tuple[str, Any]:
         """The path with its query, and the body, for ``args``."""
@@ -222,18 +235,34 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
             media, answer = next(iter(content.items()))
             props = (answer.get("schema") or {}).get("properties") or {}
             body = (op.get("requestBody") or {}).get("content", {}).get("application/json", {})
-            out.append(Operation(
-                name=op["operationId"], method=method.upper(), path=path,
-                scope=op.get("x-scope"), summary=op.get("summary", ""), tag=op["tags"][0],
-                core=bool(op.get("x-core")), refusals=tuple(op.get("x-refusals", ())),
-                path_params=tuple((p["name"], p["schema"]) for p in params if p["in"] == "path"),
-                query=tuple((p["name"], p["schema"], bool(p.get("required")),
-                             p.get("description", "")) for p in params if p["in"] == "query"),
-                body=body.get("schema"), untrusted="untrusted" in props,
-                stream=media != "application/json", description=op.get("description", ""),
-                secret=any(isinstance(f, dict) and f.get("writeOnly") for f in
-                           ((body.get("schema") or {}).get("properties") or {}).values()),
-            ))  # fmt: skip
+            out.append(
+                Operation(
+                    name=op["operationId"],
+                    method=method.upper(),
+                    path=path,
+                    scope=op.get("x-scope"),
+                    summary=op.get("summary", ""),
+                    tag=op["tags"][0],
+                    core=bool(op.get("x-core")),
+                    refusals=tuple(op.get("x-refusals", ())),
+                    path_params=tuple(
+                        (p["name"], p["schema"]) for p in params if p["in"] == "path"
+                    ),
+                    query=tuple(
+                        (p["name"], p["schema"], bool(p.get("required")), p.get("description", ""))
+                        for p in params
+                        if p["in"] == "query"
+                    ),
+                    body=body.get("schema"),
+                    untrusted="untrusted" in props,
+                    stream=media != "application/json",
+                    description=op.get("description", ""),
+                    secret=any(
+                        isinstance(f, dict) and f.get("writeOnly")
+                        for f in ((body.get("schema") or {}).get("properties") or {}).values()
+                    ),
+                )
+            )
     return out
 
 
@@ -275,13 +304,19 @@ class Session:
         without asking it, so an agent learns what it needs instead of that nothing is there."""
         have = ", ".join(sorted(self.grants)) or "none"
         a = "an" if (op.scope or "")[:1] in "aeiou" else "a"
-        return {"error": f"this needs {a} {op.scope} token; this one is {have}",
-                "code": "scope", "needs": op.scope}  # fmt: skip
+        return {
+            "error": f"this needs {a} {op.scope} token; this one is {have}",
+            "code": "scope",
+            "needs": op.scope,
+        }
 
     def offered(self, tags: Iterable[str] = ()) -> list[Operation]:
         tags = set(tags)
-        return [o for o in self.ops.values()
-                if o.scope is not None and (o.core or "all" in tags or o.tag in tags)]  # fmt: skip
+        return [
+            o
+            for o in self.ops.values()
+            if o.scope is not None and (o.core or "all" in tags or o.tag in tags)
+        ]
 
     def run(self, op: Operation, args: dict[str, Any], cancelled: threading.Event) -> Any:
         _check(args, op.arguments())
@@ -337,8 +372,13 @@ class Session:
                     cursor = event.get("cursor", cursor)
         finally:
             _hang_up(resp)
-        return {"events": events, "cursor": cursor, "timed_out": not events and not ended,
-                "ended": ended, "untrusted": True}  # fmt: skip
+        return {
+            "events": events,
+            "cursor": cursor,
+            "timed_out": not events and not ended,
+            "ended": ended,
+            "untrusted": True,
+        }
 
 
 def _hang_up(resp: Any) -> None:
@@ -372,23 +412,34 @@ def _check(args: Any, schema: dict[str, Any]) -> None:
 def _generic_listings(session: Session) -> list[dict[str, Any]]:
     tags = sorted({o.tag for o in session.ops.values() if o.scope is not None})
     return [
-        {"name": "list_operations",
-         "description": "Every operation this token may use, by group "
-         f"({', '.join(tags)}): its name, summary and scope; with `operation`, also its "
-         "arguments and refusal codes, for call_operation.",
-         "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
-             "tag": {"type": "string", "enum": tags, "description": "only this group"},
-             "operation": {"type": "string", "description": "one operation, in full"}}},
-         "annotations": {"readOnlyHint": True}},
-        {"name": "call_operation",
-         "description": "Run any operation list_operations names, with its arguments; it is "
-         "checked, refused and logged as its own tool would be. " + UNTRUSTED,
-         "inputSchema": {"type": "object", "additionalProperties": False,
-                         "required": ["operation"], "properties": {
-                             "operation": {"type": "string"},
-                             "arguments": {"type": "object"}}},
-         "annotations": {"readOnlyHint": False, "destructiveHint": True}},
-    ]  # fmt: skip
+        {
+            "name": "list_operations",
+            "description": "Every operation this token may use, by group "
+            f"({', '.join(tags)}): its name, summary and scope; with `operation`, also its "
+            "arguments and refusal codes, for call_operation.",
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "tag": {"type": "string", "enum": tags, "description": "only this group"},
+                    "operation": {"type": "string", "description": "one operation, in full"},
+                },
+            },
+            "annotations": {"readOnlyHint": True},
+        },
+        {
+            "name": "call_operation",
+            "description": "Run any operation list_operations names, with its arguments; it is "
+            "checked, refused and logged as its own tool would be. " + UNTRUSTED,
+            "inputSchema": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["operation"],
+                "properties": {"operation": {"type": "string"}, "arguments": {"type": "object"}},
+            },
+            "annotations": {"readOnlyHint": False, "destructiveHint": True},
+        },
+    ]
 
 
 def list_operations(session: Session, args: dict[str, Any]) -> Any:
@@ -398,14 +449,24 @@ def list_operations(session: Session, args: dict[str, Any]) -> Any:
         op = session.ops.get(name)
         if op is None or op.scope is None:
             raise BadParams(f"no operation {name!r} this token may use")
-        return {"operation": op.name, "summary": op.summary, "description": op.description,
-                "scope": op.scope, "tag": op.tag, "read_only": op.method == "GET",
-                "arguments": op.arguments(), "refusals": list(op.refusals)}  # fmt: skip
+        return {
+            "operation": op.name,
+            "summary": op.summary,
+            "description": op.description,
+            "scope": op.scope,
+            "tag": op.tag,
+            "read_only": op.method == "GET",
+            "arguments": op.arguments(),
+            "refusals": list(op.refusals),
+        }
     tag = args.get("tag")
-    return {"operations": [
-        {"operation": o.name, "summary": o.summary, "scope": o.scope, "tag": o.tag}
-        for o in session.ops.values() if o.scope is not None and (tag is None or o.tag == tag)
-    ]}  # fmt: skip
+    return {
+        "operations": [
+            {"operation": o.name, "summary": o.summary, "scope": o.scope, "tag": o.tag}
+            for o in session.ops.values()
+            if o.scope is not None and (tag is None or o.tag == tag)
+        ]
+    }
 
 
 # -- the protocol -------------------------------------------------------------------------------
@@ -439,8 +500,7 @@ class Server:
         self.session = session
         self.tools = {o.tool_name: o for o in session.offered(tags)}
         self.listings = [o.listing() for o in self.tools.values()]
-        if any(o.scope is not None and o.tool_name not in self.tools
-               for o in session.ops.values()):  # fmt: skip
+        if any(o.scope is not None and o.tool_name not in self.tools for o in session.ops.values()):
             self.listings += _generic_listings(session)
         self._out = out
         self._write = threading.Lock()
@@ -578,8 +638,7 @@ class Server:
         if not self._slots.acquire(blocking=False):
             return _result(f"{MAX_CALLS} tool calls are already running; try again", error=True)
         try:
-            data = self.session.run(tool, dict(args) if isinstance(args, dict) else args,
-                                    cancelled)  # fmt: skip
+            data = self.session.run(tool, dict(args) if isinstance(args, dict) else args, cancelled)
             return _result(data, untrusted=tool.untrusted or tool.stream)
         except Failed as e:
             res = _result(e.answer if e.answer is not None else str(e), error=True)
@@ -617,8 +676,9 @@ class Server:
                 pass  # the client has gone; its end of stdin closes next
 
 
-def run(url: str, token: str, stdin: IO[bytes], stdout: IO[bytes], *,
-        tags: Iterable[str] = ()) -> int:  # fmt: skip
+def run(
+    url: str, token: str, stdin: IO[bytes], stdout: IO[bytes], *, tags: Iterable[str] = ()
+) -> int:
     """Serve the tools for the Wavescribe at ``url`` with ``token``; 0, or the ``wavescribe
     api`` exit code when it can't start (no answer, a token refused)."""
     session = Session(url, token)
@@ -628,8 +688,10 @@ def run(url: str, token: str, stdin: IO[bytes], stdout: IO[bytes], *,
         log.error("%s", e)
         return e.code
     if not session.grants:
-        log.error("the token may do nothing here; make one with `%s`",
-                  typed("token make --scope read --out FILE"))  # fmt: skip
+        log.error(
+            "the token may do nothing here; make one with `%s`",
+            typed("token make --scope read --out FILE"),
+        )
         return 5
     Server(session, stdout, tags=tags).serve(stdin)
     return 0

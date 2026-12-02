@@ -84,8 +84,19 @@ def test_summaries_asked_for_and_on_a_schedule_are_both_kept(tmp_path: Path) -> 
         assert [d["scheduled"] for d in listed] == [True, False]  # newest first
         asked = listed[1]
         assert (asked["request_id"], asked["made_at"]) == ("asked-0001", NOW)
-        for key in ("kind", "language", "stations", "names", "window", "outcome", "text",
-                    "notice", "counts", "ai_generated", "model"):  # fmt: skip
+        for key in (
+            "kind",
+            "language",
+            "stations",
+            "names",
+            "window",
+            "outcome",
+            "text",
+            "notice",
+            "counts",
+            "ai_generated",
+            "model",
+        ):
             assert asked[key] == answer[key], key
         assert (asked["ai_generated"], asked["model"]) == (True, "fake-llm")
         assert "points" not in asked and "sources" not in asked  # the list stays light
@@ -109,10 +120,18 @@ def test_summaries_go_when_their_text_does(tmp_path: Path) -> None:
     old = store.add_digest(made(now - 31 * 86400), made_at=now - 31 * 86400)
     young = store.add_digest(made(now - 29 * 86400), made_at=now - 29 * 86400)
     # Words of amateur radio go after its 7 days, as its lines do (radio/bandplan.py).
-    ham = store.add_digest(made(now - 8 * 86400, stations=("ham",)), made_at=now - 8 * 86400,
-                           heard_on=["ham"], privacy=["amateur"])  # fmt: skip
-    recent_ham = store.add_digest(made(now - 86400, stations=("ham",)), made_at=now - 86400,
-                                  heard_on=["ham"], privacy=["amateur"])  # fmt: skip
+    ham = store.add_digest(
+        made(now - 8 * 86400, stations=("ham",)),
+        made_at=now - 8 * 86400,
+        heard_on=["ham"],
+        privacy=["amateur"],
+    )
+    recent_ham = store.add_digest(
+        made(now - 86400, stations=("ham",)),
+        made_at=now - 86400,
+        heard_on=["ham"],
+        privacy=["amateur"],
+    )
     broadcast = store.add_digest(made(now - 8 * 86400), made_at=now - 8 * 86400)
     store.prune_due()  # what a write, or the store's own pruner, runs
     assert [d["id"] for d in store.digests()] == [broadcast, recent_ham, young]
@@ -141,8 +160,9 @@ def test_only_the_newest_summaries_are_kept(tmp_path: Path) -> None:
 def test_the_list_pages_back_from_the_newest(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     now = time.time()
-    ids = [store.add_digest(made(now - 3600, rid=f"made-{i:04d}"), made_at=now + i)
-           for i in range(5)]  # fmt: skip
+    ids = [
+        store.add_digest(made(now - 3600, rid=f"made-{i:04d}"), made_at=now + i) for i in range(5)
+    ]
     web = Serving(store)
 
     def page(query: str) -> list[int]:
@@ -173,9 +193,20 @@ def test_a_summary_follows_the_visibility_of_the_lines_it_was_made_from(tmp_path
         ("water", ["a"], ["broadcast"], NOW - 50 * 60),
         ("bridge", ["a", "b"], ["amateur", "broadcast"], NOW - 15 * 60),
     ):
-        alert = Alert(rule, "high", stations, "pt-PT", f"{rule}: palavras ditas", [rule], at, at,
-                      privacy=privacy, status="partial", delivered_at=at,
-                      actions={"notify": "failed: /Users/someone/Library/x"})  # fmt: skip
+        alert = Alert(
+            rule,
+            "high",
+            stations,
+            "pt-PT",
+            f"{rule}: palavras ditas",
+            [rule],
+            at,
+            at,
+            privacy=privacy,
+            status="partial",
+            delivered_at=at,
+            actions={"notify": "failed: /Users/someone/Library/x"},
+        )
         store.add_alert(alert)
         store.update_delivery(alert)
     web = Serving(store)

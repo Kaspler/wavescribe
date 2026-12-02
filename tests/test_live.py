@@ -194,8 +194,11 @@ def test_listening_far_away_pauses_stations_only_when_asked(node: Running) -> No
 
 def test_keep_what_is_tuned_as_a_listen_only_station(node: Running) -> None:
     node.call("POST", "/api/manage/live/x", {"mhz": 99.5})
-    status, st = node.call("POST", "/api/manage/live/x/station",
-                           {"does": "listen", "language": "fr-FR", "retune": True})  # fmt: skip
+    status, st = node.call(
+        "POST",
+        "/api/manage/live/x/station",
+        {"does": "listen", "language": "fr-FR", "retune": True},
+    )
     assert status == 200 and st["transcribe"] is False and st["fm_mhz"] == [99.5]
     assert not node.app.live.is_open("x")
 

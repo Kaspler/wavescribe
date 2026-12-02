@@ -44,9 +44,13 @@ def test_the_operations_are_listed_from_the_table(tmp_path: Path, capsys) -> Non
     code = main(["--home", str(tmp_path / "h"), "api", "--json"])
     listed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert code == 0 and len(listed) == len(ROUTES)
-    assert {"command": "list-stations", "operation": "list_stations", "method": "GET",
-            "path": "/api/v1/stations", "scope": "read"} | {"summary": listed[0]["summary"]} in [
-        x | {"summary": listed[0]["summary"]} for x in listed]  # fmt: skip
+    assert {
+        "command": "list-stations",
+        "operation": "list_stations",
+        "method": "GET",
+        "path": "/api/v1/stations",
+        "scope": "read",
+    } | {"summary": listed[0]["summary"]} in [x | {"summary": listed[0]["summary"]} for x in listed]
     code = main(["--home", str(tmp_path / "h"), "api", "no-such-thing"])
     assert code == 2 and "no operation 'no-such-thing'" in capsys.readouterr().err
 
@@ -57,15 +61,25 @@ def test_a_call_answers_json_and_takes_the_path_query_and_body_as_arguments(
     read, admin = tokens(node, tmp_path, "read"), tokens(node, tmp_path, "admin")
     code, out, _ = api(capsys, tmp_path, node, "get-station", "a", token=read)
     assert code == 0 and json.loads(out)["id"] == "a" and out.startswith("{\n")
-    code, out, _ = api(capsys, tmp_path, node, "set-node", "--name", "shed", "--json",
-                       token=admin)  # fmt: skip
+    code, out, _ = api(capsys, tmp_path, node, "set-node", "--name", "shed", "--json", token=admin)
     assert code == 0 and "\n" not in out.strip() and node.app.node()["name"] == "shed"
     body = '{"translate_to": ["fr"]}'
-    code, out, _ = api(capsys, tmp_path, node, "set-home-language", "--body", body,
-                       "--translate-to", "fr", "sw", token=admin)  # fmt: skip
+    code, out, _ = api(
+        capsys,
+        tmp_path,
+        node,
+        "set-home-language",
+        "--body",
+        body,
+        "--translate-to",
+        "fr",
+        "sw",
+        token=admin,
+    )
     assert code == 0 and json.loads(out)["translate_to"] == ["fr", "sw"]  # options over --body
-    code, out, _ = api(capsys, tmp_path, node, "plan-models", "--want", "read", "--languages",
-                       "auto", token=read)  # fmt: skip
+    code, out, _ = api(
+        capsys, tmp_path, node, "plan-models", "--want", "read", "--languages", "auto", token=read
+    )
     assert code == 0 and isinstance(json.loads(out), dict)  # a required query option
 
 
@@ -82,8 +96,9 @@ def test_each_kind_of_answer_has_its_exit_code(node: Running, tmp_path: Path, ca
     assert api(capsys, tmp_path, node, "get-station", "nowhere", token=read)[0] == 1
     code, out, _ = api(capsys, tmp_path, node, "add-station", "--json", token=admin)
     assert code == 2 and json.loads(out)["code"] == "bad_request"
-    code, out, _ = api(capsys, tmp_path, node, "set-home-language", "--translate-to", "?",
-                       "--json", token=admin)  # fmt: skip
+    code, out, _ = api(
+        capsys, tmp_path, node, "set-home-language", "--translate-to", "?", "--json", token=admin
+    )
     assert code == 4 and json.loads(out)["code"] == "bad_language"
     code, _, err = api(capsys, tmp_path, None, "get-status", token=read)
     assert code == 3 and "no Wavescribe answers at" in err
@@ -116,8 +131,9 @@ def test_a_stream_is_written_line_by_line_until_it_ends(node: Running) -> None:
     done = threading.Event()
 
     def follow() -> None:
-        send(node.url, "GET", "/events?events=status", made["token"], None,
-             "text/event-stream", out)  # fmt: skip
+        send(
+            node.url, "GET", "/events?events=status", made["token"], None, "text/event-stream", out
+        )
         done.set()
 
     threading.Thread(target=follow, daemon=True).start()
@@ -156,8 +172,18 @@ def test_an_answer_that_isnt_wavescribes_says_so_and_what_to_give(tmp_path: Path
         f = tmp_path / "t.token"
         f.write_text("wst_x")
         f.chmod(0o600)
-        code = main(["--home", str(tmp_path / "h"), "api", "--url", url, "--token-file", str(f),
-                     "get-status"])  # fmt: skip
+        code = main(
+            [
+                "--home",
+                str(tmp_path / "h"),
+                "api",
+                "--url",
+                url,
+                "--token-file",
+                str(f),
+                "get-status",
+            ]
+        )
         err = capsys.readouterr().err
     finally:
         other.shutdown()

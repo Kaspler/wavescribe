@@ -183,8 +183,10 @@ class NarrowbandDemodulator:
         self.offset_hz = offset_hz
         width = float(channel_hz or DEFAULT_CHANNEL_HZ[mode])
         if not MIN_CHANNEL_HZ <= width <= MAX_CHANNEL_HZ:
-            raise ValueError(f"a channel is {MIN_CHANNEL_HZ / 1e3:g} to "
-                             f"{MAX_CHANNEL_HZ / 1e3:g} kHz wide, not {width / 1e3:g}")  # fmt: skip
+            raise ValueError(
+                f"a channel is {MIN_CHANNEL_HZ / 1e3:g} to "
+                f"{MAX_CHANNEL_HZ / 1e3:g} kHz wide, not {width / 1e3:g}"
+            )
         self.channel_hz = width
         passband = 0.45 * width
         # Stage 1 only has to keep whatever would fold onto the channel out: wide transition.
@@ -276,8 +278,12 @@ class NarrowbandDemodulator:
             )
         else:
             env = np.abs(x).astype(np.float64)
-            carrier = lfilter([1.0 - self._carrier_a], [1.0, -self._carrier_a], env,
-                              zi=[self._carrier * self._carrier_a])[0]  # fmt: skip
+            carrier = lfilter(
+                [1.0 - self._carrier_a],
+                [1.0, -self._carrier_a],
+                env,
+                zi=[self._carrier * self._carrier_a],
+            )[0]
             self._carrier = float(carrier[-1])
             audio = ((env - carrier) / np.maximum(carrier, 1e-6) * 0.6).astype(np.float32)
         self._last = x[-1]

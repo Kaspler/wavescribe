@@ -46,8 +46,9 @@ SOUND_DB = 20.0  # the pieces judged: this close to the loudest
 _SEG = 1024  # 64 ms
 
 
-def over_floor(lines: np.ndarray, lo_hz: float, hi_hz: float, freq_hz: float,
-               half_hz: float) -> float | None:  # fmt: skip
+def over_floor(
+    lines: np.ndarray, lo_hz: float, hi_hz: float, freq_hz: float, half_hz: float
+) -> float | None:
     """dB over the floor at ``freq_hz`` in waterfall ``lines`` (bytes, one row per line,
     ``lo_hz`` to ``hi_hz``): the highest bin within ``half_hz`` of it in their mean, over its
     median. None without lines, or off them."""

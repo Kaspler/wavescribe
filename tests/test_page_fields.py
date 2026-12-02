@@ -18,8 +18,14 @@ from wavescribe.radio.bandplan import apply_policies, channel_label
 from wavescribe.radio.watch import WatchError, plan_window
 from wavescribe.segment import Utterance
 
-SLICE = {"id": "slice", "name": "Slice", "device": "a", "watch": [145.5, 145.6],
-         "language": "auto", "languages": ["de-DE", "en"]}  # fmt: skip
+SLICE = {
+    "id": "slice",
+    "name": "Slice",
+    "device": "a",
+    "watch": [145.5, 145.6],
+    "language": "auto",
+    "languages": ["de-DE", "en"],
+}
 FAR = {"id": "far", "name": "Far", "device": "a", "mhz": 432.5}
 RPT = {"id": "rpt", "name": "Repeater", "device": "a", "mhz": 145.6}
 
@@ -32,11 +38,19 @@ def test_the_state_says_where_each_station_listens(tmp_path: Path) -> None:
         by_id = {s["id"]: s for s in state["stations"]}
         keys = ("device", "watch", "languages", "privacy", "out_of_reach")
         assert {k: by_id["stream"][k] for k in keys} == {
-            "device": None, "watch": None, "languages": None, "privacy": "broadcast",
-            "out_of_reach": None}  # fmt: skip
+            "device": None,
+            "watch": None,
+            "languages": None,
+            "privacy": "broadcast",
+            "out_of_reach": None,
+        }
         assert {k: by_id["ham2m"][k] for k in keys} == {
-            "device": "a", "watch": "2m", "languages": ["de-DE"], "privacy": "amateur",
-            "out_of_reach": None}  # fmt: skip
+            "device": "a",
+            "watch": "2m",
+            "languages": ["de-DE"],
+            "privacy": "amateur",
+            "out_of_reach": None,
+        }
         assert by_id["slice"]["watch"] == [145.5, 145.6]
         assert by_id["slice"]["languages"] == ["de-DE", "en"]
         far = by_id["far"]
@@ -60,9 +74,13 @@ def test_both_views_agree_and_a_station_switched_off_is_in_nobodys_way(tmp_path:
         assert state["anything"]["languages"] == []  # auto, narrowed to nothing: any language
         assert state["far"]["out_of_reach"] and state["off"]["out_of_reach"] is None
         assert r.call("DELETE", "/api/manage/stations/nowhere") == (
-            404, {"error": "no station 'nowhere'", "code": "not_found"})  # fmt: skip
+            404,
+            {"error": "no station 'nowhere'", "code": "not_found"},
+        )
         assert r.call("POST", "/api/manage/stations/off/start", {}) == (
-            400, {"error": "switched off on the page", "code": "switched_off"})  # fmt: skip
+            400,
+            {"error": "switched off on the page", "code": "switched_off"},
+        )
         radio = r.call("GET", "/api/manage/radio")[1]
         listed = {s["id"]: s for rx in radio["receivers"] for s in rx["stations"]}
         receivers = r.call("GET", "/api/manage/receivers")[1]
@@ -99,8 +117,11 @@ def test_an_utterance_says_the_channel_it_was_heard_on(tmp_path: Path) -> None:
                 u = json.loads(data)
                 live[u["station"]] = (u["freq_hz"], u["label"])
                 assert u["band"] == ("2m" if u["freq_hz"] else None) and u["channel"] is None
-        assert live == {"ham2m": (145_500_000, "Amateur 2 m"),
-                        "rpt": (145_600_000, "Amateur 2 m"), "stream": (None, None)}  # fmt: skip
+        assert live == {
+            "ham2m": (145_500_000, "Amateur 2 m"),
+            "rpt": (145_600_000, "Amateur 2 m"),
+            "stream": (None, None),
+        }
         for sid, where in live.items():
             status, [row] = r.call("GET", f"/api/history?station={sid}")
             assert status == 200 and (row["freq_hz"], row["label"]) == where
@@ -116,7 +137,10 @@ def test_an_utterance_says_the_channel_it_was_heard_on(tmp_path: Path) -> None:
         from wavescribe.radio.scan import Signal
 
         assert channel_place(446_006_250, "cept") == (
-            "PMR446 walkie-talkies, channel 1", "pmr446", 1)  # fmt: skip
+            "PMR446 walkie-talkies, channel 1",
+            "pmr446",
+            1,
+        )
         assert channel_of("pmr446", 446_093_750) == 8 and channel_of("gone", 1e8) is None
         row = Signal(446_018_750, -40.0, 20.0, 1e4, band="pmr446", label="x").to_dict()
         assert row["channel"] == 2
@@ -268,8 +292,9 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
             assert status == 400 and err["code"] == code and words in err["error"], (body, err)
         status, err = r.call("POST", "/api/manage/stations", {**station, "mhz": 446.00625})
         assert status == 400 and err["code"] == "acknowledge" and err["privacy"] == "private"
-        assert err["error"].endswith("Set acknowledge = true to confirm you may listen to it "
-                                     "where you are (docs/RADIO.md)")  # fmt: skip
+        assert err["error"].endswith(
+            "Set acknowledge = true to confirm you may listen to it where you are (docs/RADIO.md)"
+        )
         assert (err["kind"], err["act"]) == ("private", "listen") and err["says"]
         # A change that would tune a station where its receiver doesn't hear it.
         status, err = r.call("POST", "/api/manage/stations/rpt", {"mhz": 432.5})
@@ -356,14 +381,20 @@ def test_every_view_of_a_station_says_where_its_receiver_hears_it_again(tmp_path
     r = running(tmp_path, stations(98.0, FAR, off, {**RPT, "mhz": 98.5}))
     try:
         r.app.update_station("off", {"disabled": True})
-        expected = {"stream": None, "rpt": None, "off": None,  # heard, a stream, switched off
-                    "far": 432.25, "ham2m": two_metres_centre()}  # fmt: skip
+        expected = {
+            "stream": None,
+            "rpt": None,
+            "off": None,  # heard, a stream, switched off
+            "far": 432.25,
+            "ham2m": two_metres_centre(),
+        }
         state = r.call("GET", "/api/state")[1]["stations"]
         assert {s["id"]: s["reach_center_mhz"] for s in state} == expected
         view = r.call("GET", "/api/manage/stations")[1]["stations"]
         assert {s["id"]: s["reach_center_mhz"] for s in view} == expected
         assert {s["id"]: s["out_of_reach"] for s in view} == {
-            s["id"]: s["out_of_reach"] for s in state}  # fmt: skip
+            s["id"]: s["out_of_reach"] for s in state
+        }
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]
         [dev] = r.call("GET", "/api/manage/receivers")[1]["devices"]
         on_rx = {k: v for k, v in expected.items() if k != "stream"}
@@ -417,8 +448,12 @@ def test_the_add_forms_get_the_stations_files_defaults(tmp_path: Path) -> None:
         assert r.call("GET", "/api/manage/radio")[1]["defaults"] == said
         # The home's languages chosen on the page come over the file's.
         status, home = r.call("POST", "/api/manage/home-language", {"translate_to": ["fr"]})
-        assert status == 200 and home == {"state": "set", "translate_to": ["fr"], "source": "page",
-                                          "following": ["Stream", "Two metres"]}  # fmt: skip
+        assert status == 200 and home == {
+            "state": "set",
+            "translate_to": ["fr"],
+            "source": "page",
+            "following": ["Stream", "Two metres"],
+        }
         assert r.call("GET", "/api/manage/radio")[1]["defaults"]["translate_to"] == ["fr"]
     finally:
         r.close()
@@ -443,8 +478,9 @@ def test_every_view_of_a_receiver_gives_what_it_takes_in_as_lo_and_hi(tmp_path: 
         [dev] = r.call("GET", "/api/manage/receivers")[1]["devices"]
         tuner = r.call("GET", "/api/manage/live/a")[1]
         assert rx["span_mhz"] == dev["span_mhz"] == tuner["span_mhz"] == [96.8, 99.2]
-        status, moved = r.call("POST", "/api/manage/receivers/a",
-                               {"center_mhz": 145.00625, "sample_rate": 1_920_000})  # fmt: skip
+        status, moved = r.call(
+            "POST", "/api/manage/receivers/a", {"center_mhz": 145.00625, "sample_rate": 1_920_000}
+        )
         assert status == 200 and moved["span_mhz"] == [144.04625, 145.96625], moved
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]
         assert rx["span_mhz"] == moved["span_mhz"]
@@ -489,13 +525,18 @@ def test_the_models_say_which_can_tell_languages_apart(tmp_path: Path) -> None:
 
     from wavescribe.registry import ModelEntry
 
-    anything = {"id": "anything", "name": "Anything", "stream": "http://example.test/x",
-                "language": "auto"}  # fmt: skip
+    anything = {
+        "id": "anything",
+        "name": "Anything",
+        "stream": "http://example.test/x",
+        "language": "auto",
+    }
     raw = stations(98.0, anything)
     raw["station"] = [s for s in raw["station"] if s["id"] != "ham2m"]
     r = running(tmp_path, raw)
-    whisper = ModelEntry("whisper-x", "asr", "mlx-audio", "url:x", "u", "MIT", "u", "default",
-                         False, ("*",), "")  # fmt: skip
+    whisper = ModelEntry(
+        "whisper-x", "asr", "mlx-audio", "url:x", "u", "MIT", "u", "default", False, ("*",), ""
+    )
     english = replace(whisper, id="whisper-en", source="url:en")
     models = tmp_path / "node" / "models"
     for entry, vocab in ((whisper, 51_866), (english, 51_864), (replace(whisper, id="y"), None)):

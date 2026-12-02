@@ -294,8 +294,9 @@ def test_monitor_survives_missing_commands(tmp_path: Path) -> None:
 
 def cpu_seconds(pid: int) -> float:
     """A process's CPU time as ps reports it, which doesn't go through the monitor's code."""
-    out = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True,
-                         text=True, check=True).stdout.strip()  # fmt: skip
+    out = subprocess.run(
+        ["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True, check=True
+    ).stdout.strip()
     return sum(float(part) * 60**i for i, part in enumerate(reversed(out.split(":"))))
 
 

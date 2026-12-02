@@ -64,8 +64,9 @@ ORDER = "order.tsv"
 def voices() -> dict[str, list[str]]:
     """The voices of VOICES that are installed, by language; a language with none is left out."""
     out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, check=True).stdout
-    installed = {line.partition("#")[0].rstrip().rpartition(" ")[0].strip()
-                 for line in out.splitlines()}  # fmt: skip
+    installed = {
+        line.partition("#")[0].rstrip().rpartition(" ")[0].strip() for line in out.splitlines()
+    }
     found = {lang: [v for v in names if v in installed] for lang, names in VOICES.items()}
     return {lang: names for lang, names in found.items() if names}
 
@@ -90,8 +91,9 @@ def make_clips(folder: Path, count: int) -> None:
     def say(item: tuple[str, str, str, str]) -> str:
         name, lang, voice, text = item
         path = folder / name
-        subprocess.run(["say", "-v", voice, "--data-format=LEI16@16000", "-o", str(path), text],
-                       check=True)  # fmt: skip
+        subprocess.run(
+            ["say", "-v", voice, "--data-format=LEI16@16000", "-o", str(path), text], check=True
+        )
         with wave.open(str(path)) as w:
             return f"{name}\t{lang}\t{w.getnframes() / w.getframerate():.2f}"
 
@@ -133,8 +135,10 @@ def main() -> None:
         make_clips(args.clips, args.count)
     clips = read_clips(args.clips)
     lengths = sorted(len(pcm) / 16_000 for pcm, _ in clips)
-    print(f"{len(clips)} clips, {lengths[0]:.1f}-{lengths[-1]:.1f} s, median "
-          f"{lengths[len(lengths) // 2]:.1f} s")  # fmt: skip
+    print(
+        f"{len(clips)} clips, {lengths[0]:.1f}-{lengths[-1]:.1f} s, median "
+        f"{lengths[len(lengths) // 2]:.1f} s"
+    )
 
     registry = ModelRegistry.load()
     entry = registry.get(args.model)
@@ -150,9 +154,12 @@ def main() -> None:
         m = process_memory(monitor.snapshot()["process"])
         rows.append(m)
         over = f"  (over the {m['budget_gb']:g} GB budget)" if m["over_budget"] else ""
-        print(f"{what:<16} active {m['mlx_active_gb']:5.1f}  cache {m['mlx_cache_gb']:5.1f}  "
-              f"peak {m['mlx_peak_gb']:5.1f} | footprint {m['footprint_gb']:5.1f}  "
-              f"peak {m['peak_footprint_gb']:5.1f} GB{over}", flush=True)  # fmt: skip
+        print(
+            f"{what:<16} active {m['mlx_active_gb']:5.1f}  cache {m['mlx_cache_gb']:5.1f}  "
+            f"peak {m['mlx_peak_gb']:5.1f} | footprint {m['footprint_gb']:5.1f}  "
+            f"peak {m['peak_footprint_gb']:5.1f} GB{over}",
+            flush=True,
+        )
 
     started = time.perf_counter()
     model = load_transcriber(entry, path)

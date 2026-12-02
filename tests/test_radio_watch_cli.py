@@ -26,8 +26,13 @@ STATIONS = (
     f'[[device]]\nid = "a"\nserial = "{SERIAL}"\ncenter_mhz = 446.0\ngain_db = 30\n\n'
     '[[station]]\nid = "news"\nlanguage = "es-ES"\nstream = "http://example.test/news"\n'
 )
-SERVE_HOLDS = {"pid": 4001, "program": "rtl_sdr", "other_wavescribe": True,
-               "wavescribe_pid": 4000, "serve": True}  # fmt: skip
+SERVE_HOLDS = {
+    "pid": 4001,
+    "program": "rtl_sdr",
+    "other_wavescribe": True,
+    "wavescribe_pid": 4000,
+    "serve": True,
+}
 HALF_A_SECOND = 2 * 2_400_000 // 2  # bytes of IQ
 CHECK_MODELS = watch_cli.check_models  # the fixture puts a stand-in in its place
 
@@ -68,10 +73,22 @@ def watch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(cli, "cmd_listen", listen)
     root = logging.getLogger("wavescribe")
     kept = root.handlers[:], root.propagate, root.level
-    yield [
-        "radio", "watch", "a", "pmr446", "--acknowledge", "--region", "cept",
-        "--config", str(tmp_path / "stations.toml"), "--no-store", "--no-alerts",
-    ], tmp_path / "spawns.txt"  # fmt: skip
+    yield (
+        [
+            "radio",
+            "watch",
+            "a",
+            "pmr446",
+            "--acknowledge",
+            "--region",
+            "cept",
+            "--config",
+            str(tmp_path / "stations.toml"),
+            "--no-store",
+            "--no-alerts",
+        ],
+        tmp_path / "spawns.txt",
+    )
     root.handlers[:], root.propagate = kept[0], kept[1]
     root.setLevel(kept[2])
     forget_device(SERIAL)

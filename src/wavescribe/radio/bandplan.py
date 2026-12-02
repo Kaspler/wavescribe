@@ -166,8 +166,11 @@ def _zero(v: object) -> bool:
 def old_never(policies: Mapping[str, object] | None) -> list[str]:
     """The kinds whose ``text_days`` is written 0, as an earlier version wrote "never", in
     ``policies`` (``[radio.policy]`` as a dict)."""
-    return [cls for cls, changes in (policies or {}).items()
-            if isinstance(changes, Mapping) and _zero(changes.get("text_days"))]  # fmt: skip
+    return [
+        cls
+        for cls, changes in (policies or {}).items()
+        if isinstance(changes, Mapping) and _zero(changes.get("text_days"))
+    ]
 
 
 def spell_never(d: dict[str, object]) -> bool:
@@ -279,8 +282,7 @@ def logged_where(privacy: str, **fields: object) -> dict[str, object]:
 def redact_alert(alert: dict) -> dict:
     """An alert as it may leave the machine when it was heard on radio that stays here: which
     rule, when and where, but no words, matched terms, LLM reason or audio."""
-    return {**alert, "quote": "", "summaries": {}, "terms": [], "segment_id": None,
-            "reason": None}  # fmt: skip
+    return {**alert, "quote": "", "summaries": {}, "terms": [], "segment_id": None, "reason": None}
 
 
 def mhz_text(mhz: float) -> str:
@@ -296,8 +298,12 @@ def outcomes_only(alert: dict) -> dict:
     actions = alert.get("actions")
     if not actions:
         return alert
-    return {**alert, "actions": {a: "ok" if o == "ok" else "failed"
-                                 for a, o in actions.items() if a != "shown_by"}}  # fmt: skip
+    return {
+        **alert,
+        "actions": {
+            a: "ok" if o == "ok" else "failed" for a, o in actions.items() if a != "shown_by"
+        },
+    }
 
 
 @dataclass(frozen=True)
@@ -326,20 +332,31 @@ def _tuner(name: str, ranges_mhz: tuple[tuple[float, float], ...], tenths: str) 
     return Tuner(name, tuple((round(lo * 1e6), round(hi * 1e6)) for lo, hi in ranges_mhz), gains)
 
 
-_R82XX_GAINS = ("0 9 14 27 37 77 87 125 144 157 166 197 207 229 254 280 297 328 338 364 372 386 "
-                "402 421 434 439 445 480 496")  # fmt: skip
+_R82XX_GAINS = (
+    "0 9 14 27 37 77 87 125 144 157 166 197 207 229 254 280 297 328 338 364 372 386 "
+    "402 421 434 439 445 480 496"
+)
 # Every tuner librtlsdr recognises that Wavescribe knows the reach of. Another (the FC2580) is
 # taken to be an R820T, as a receiver is until it has been opened once (sources/sdr.py).
-TUNERS: dict[str, Tuner] = {t.name: t for t in (
-    _tuner("R828D", ((24, 1766),), _R82XX_GAINS),
-    _tuner("R820T", ((24, 1766),), _R82XX_GAINS),
-    _tuner("R820T2", ((24, 1766),), _R82XX_GAINS),
-    _tuner("E4000", ((52, 1100), (1250, 2200)),
-           "-10 15 40 65 90 115 140 165 190 215 240 290 340 420"),
-    _tuner("FC0012", ((22, 948),), "-99 -40 71 179 192"),
-    _tuner("FC0013", ((22, 1100),),
-           "-99 -73 -65 -63 -60 -58 -54 58 61 63 65 67 68 70 71 179 181 182 184 186 188 191 197"),
-)}  # fmt: skip
+TUNERS: dict[str, Tuner] = {
+    t.name: t
+    for t in (
+        _tuner("R828D", ((24, 1766),), _R82XX_GAINS),
+        _tuner("R820T", ((24, 1766),), _R82XX_GAINS),
+        _tuner("R820T2", ((24, 1766),), _R82XX_GAINS),
+        _tuner(
+            "E4000",
+            ((52, 1100), (1250, 2200)),
+            "-10 15 40 65 90 115 140 165 190 215 240 290 340 420",
+        ),
+        _tuner("FC0012", ((22, 948),), "-99 -40 71 179 192"),
+        _tuner(
+            "FC0013",
+            ((22, 1100),),
+            "-99 -73 -65 -63 -60 -58 -54 58 61 63 65 67 68 70 71 179 181 182 184 186 188 191 197",
+        ),
+    )
+}
 R82XX = TUNERS["R820T"]  # what a receiver is taken to have while its tuner isn't known
 TUNER_RANGE_HZ = R82XX.ranges[0]  # what an RTL-SDR's R820T/R828D tuner reaches
 
@@ -397,10 +414,11 @@ class Exports:
         alert = outcomes_only(alert)
         classes = list(alert.get("privacy") or ())
         if any(c in self.silent for c in classes):
-            return {**redact_alert(alert),
-                    "privacy": [c for c in classes if c not in self.silent],
-                    "stations": [s for s in alert.get("stations") or ()
-                                 if s not in self.hidden]}  # fmt: skip
+            return {
+                **redact_alert(alert),
+                "privacy": [c for c in classes if c not in self.silent],
+                "stations": [s for s in alert.get("stations") or () if s not in self.hidden],
+            }
         return alert if self.quotes(alert) else redact_alert(alert)
 
 
@@ -495,14 +513,19 @@ class Band:
     def to_dict(self) -> dict[str, object]:
         lo, hi = TUNER_RANGE_HZ
         return {
-            "id": self.id, "name": self.name, "start_mhz": self.start_hz / 1e6,
+            "id": self.id,
+            "name": self.name,
+            "start_mhz": self.start_hz / 1e6,
             "tunable": lo <= self.start_hz and self.stop_hz <= hi,
-            "stop_mhz": self.stop_hz / 1e6, "mode": self.mode, "privacy": self.privacy,
+            "stop_mhz": self.stop_hz / 1e6,
+            "mode": self.mode,
+            "privacy": self.privacy,
             "step_khz": self.step_hz / 1e3 if self.step_hz else None,
             "channel_khz": self.channel_hz / 1e3 if self.channel_hz else None,
-            "channels_mhz": [c / 1e6 for c in self.channels], "regions": list(self.regions),
+            "channels_mhz": [c / 1e6 for c in self.channels],
+            "regions": list(self.regions),
             "group": self.group,
-        }  # fmt: skip
+        }
 
 
 def _mhz(x: float) -> int:
@@ -541,13 +564,23 @@ def bands(path: Path = BANDS_PATH) -> tuple[Band, ...]:
                 raise ValueError(f"{path}: band {b['id']}: region_mode {r} = {m!r}")
         if b.get("only") not in (None, "wide", "narrow"):
             raise ValueError(f"{path}: band {b['id']}: unknown only {b.get('only')!r}")
-        out.append(Band(
-            id=b["id"], name=b["name"], start_hz=_mhz(b["start"]), stop_hz=_mhz(b["stop"]),
-            privacy=b["privacy"], regions=tuple(b.get("regions", ())), mode=b.get("mode"),
-            step_hz=step * 1e3 if step else None, channel_hz=width * 1e3 if width else None,
-            channels=tuple(_mhz(c) for c in b.get("channels", ())),
-            region_modes=tuple(modes.items()), group=b["group"], only=b.get("only"),
-        ))  # fmt: skip
+        out.append(
+            Band(
+                id=b["id"],
+                name=b["name"],
+                start_hz=_mhz(b["start"]),
+                stop_hz=_mhz(b["stop"]),
+                privacy=b["privacy"],
+                regions=tuple(b.get("regions", ())),
+                mode=b.get("mode"),
+                step_hz=step * 1e3 if step else None,
+                channel_hz=width * 1e3 if width else None,
+                channels=tuple(_mhz(c) for c in b.get("channels", ())),
+                region_modes=tuple(modes.items()),
+                group=b["group"],
+                only=b.get("only"),
+            )
+        )
     return tuple(out)
 
 
@@ -641,13 +674,17 @@ def lookup(hz: float, region: str, width_hz: float | None = None) -> Band | None
     return _reaching(band, hz, width_hz, here + digital)
 
 
-def _reaching(band: Band | None, hz: float, width_hz: float | None,
-              candidates: Iterable[Band]) -> Band | None:  # fmt: skip
+def _reaching(
+    band: Band | None, hz: float, width_hz: float | None, candidates: Iterable[Band]
+) -> Band | None:
     """``band`` with the strictest class of the candidates a channel at ``hz`` overlaps."""
     half = (width_hz or channel_width(band)) / 2
     own = band.privacy if band is not None else "private"
-    reached = [b for b in candidates if b.start_hz < hz + half and hz - half < b.stop_hz
-               and stricter(b.privacy, own)]  # fmt: skip
+    reached = [
+        b
+        for b in candidates
+        if b.start_hz < hz + half and hz - half < b.stop_hz and stricter(b.privacy, own)
+    ]
     if not reached:
         return band
     worst = max(reached, key=lambda b: (STRICTNESS.index(b.privacy), -b.width_hz))
@@ -664,8 +701,9 @@ def _lookup_auto(hz: float, width_hz: float | None = None) -> Band | None:
     fm = base is not None and base.privacy == "broadcast" and base.mode == "wfm"
     if base is not None and (base.privacy == strictest or (fm and strictest != "digital")):
         return base
-    named = [_as_in(b, default_region()) for b in bands()
-             if b.contains(hz) and b.privacy == strictest]  # fmt: skip
+    named = [
+        _as_in(b, default_region()) for b in bands() if b.contains(hz) and b.privacy == strictest
+    ]
     if named:  # e.g. PMR446 for a Mac in Europe set to US English, not the US 70 cm band
         return min(named, key=lambda b: b.width_hz)
     if base is not None:
@@ -915,8 +953,9 @@ def zone_country() -> str | None:
 def system_country() -> str | None:
     """The country part of the machine's locale (macOS's AppleLocale, else $LANG)."""
     try:
-        done = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True,
-                              text=True, timeout=2)  # fmt: skip
+        done = subprocess.run(
+            ["defaults", "read", "-g", "AppleLocale"], capture_output=True, text=True, timeout=2
+        )
         loc = done.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         loc = ""

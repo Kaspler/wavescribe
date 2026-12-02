@@ -88,13 +88,21 @@ def test_a_station_on_the_air_is_one_span_while_it_beats_and_a_new_one_after_a_g
     got = h.view(NOW - 60, NOW + 960)
     fm = band(got, "fm")
     assert [(e["t_start"], e["t_end"]) for e in fm["events"]] == [
-        (NOW, NOW + 120), (NOW + 900, NOW + 900)
-    ]  # fmt: skip
+        (NOW, NOW + 120),
+        (NOW + 900, NOW + 900),
+    ]
     assert fm["events"][0] | {} == {
-        "kind": "writing", "t_start": NOW, "t_end": NOW + 120, "count": 1, "freq_hz": FM,
-        "band": "fm", "privacy": "broadcast", "station": "valley", "receiver": "a",
+        "kind": "writing",
+        "t_start": NOW,
+        "t_end": NOW + 120,
+        "count": 1,
+        "freq_hz": FM,
+        "band": "fm",
+        "privacy": "broadcast",
+        "station": "valley",
+        "receiver": "a",
         "listen_only": False,
-    }  # fmt: skip
+    }
 
 
 def test_a_station_moved_to_another_receiver_starts_a_new_span(tmp_path: Path) -> None:
@@ -135,8 +143,9 @@ def test_a_sweep_s_finds_are_seen_with_no_receiver(tmp_path: Path) -> None:
     clock.t = NOW + 700
     got = band(h.view(NOW - 60, NOW + 700), "fm")["events"]
     assert [(e["kind"], e["shape"], e["receiver"], e["count"]) for e in got] == [
-        ("seen", "wide", None, 1), ("seen", "wide", None, 1)
-    ]  # fmt: skip
+        ("seen", "wide", None, 1),
+        ("seen", "wide", None, 1),
+    ]
 
 
 def test_receivers_troubles_are_spans_and_an_overload_lies_on_its_window_s_band(
@@ -146,8 +155,9 @@ def test_receivers_troubles_are_spans_and_an_overload_lies_on_its_window_s_band(
     h.troubled("b", "unplugged", NOW)
     h.beat([], {"b": "unplugged", "a": None}, NOW + 60)
     h.beat([], {"b": None, "a": None}, NOW + 120)  # back
-    dongle = SimpleNamespace(config=SimpleNamespace(id="a", center_hz=92_000_000,
-                                                    sample_rate=2_400_000))  # fmt: skip
+    dongle = SimpleNamespace(
+        config=SimpleNamespace(id="a", center_hz=92_000_000, sample_rate=2_400_000)
+    )
     clock.t = NOW + 200
     h.level(dongle, 0.002)  # under the hard-clipping share: nothing
     clock.t = NOW + 230
@@ -172,8 +182,18 @@ def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
     tmp_path: Path,
 ) -> None:
     h, store, clock = made(tmp_path)
-    catch = Catch(TWO_M, "nfm", NOW, NOW + 6, NOW - 0.5, np.zeros(16, np.float32),
-                  station_id="ham", privacy="amateur", band="2m", voice=True)  # fmt: skip
+    catch = Catch(
+        TWO_M,
+        "nfm",
+        NOW,
+        NOW + 6,
+        NOW - 0.5,
+        np.zeros(16, np.float32),
+        station_id="ham",
+        privacy="amateur",
+        band="2m",
+        voice=True,
+    )
     store.add_catch(catch)
     with store._tx() as db:
         seg = db.execute(
@@ -191,9 +211,17 @@ def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
     got = band(h.view(NOW - 60, NOW + 60), "2m")
     by_kind = {e["kind"]: e for e in got["events"]}
     assert by_kind["caught"] == {
-        "kind": "caught", "t_start": NOW, "t_end": NOW + 6, "count": 1, "freq_hz": TWO_M,
-        "band": "2m", "privacy": "amateur", "id": catch.id, "station": "ham", "voice": True,
-    }  # fmt: skip
+        "kind": "caught",
+        "t_start": NOW,
+        "t_end": NOW + 6,
+        "count": 1,
+        "freq_hz": TWO_M,
+        "band": "2m",
+        "privacy": "amateur",
+        "id": catch.id,
+        "station": "ham",
+        "voice": True,
+    }
     assert {k: by_kind["alert"][k] for k in ("id", "severity", "station", "freq_hz")} == {
         "id": 1,
         "severity": "high",
@@ -211,8 +239,20 @@ def test_private_radio_is_only_ever_said_and_never_written_by_default(tmp_path: 
     h.seen(NOW, PMR, 12_500.0, t_end=NOW + 4, receiver="a", transmission=True)
     h.seen(NOW + 20, PMR, 12_500.0, t_end=NOW + 25, receiver="a", transmission=True)
     h.seen(NOW + 30, PMR + 50_000, 12_500.0, receiver="a")  # a carrier noted: nothing
-    h.caught(Catch(PMR, "nfm", NOW + 40, NOW + 44, NOW + 39, np.zeros(16, np.float32),
-                   station_id="pmr", privacy="private", band="pmr446", voice=None))  # fmt: skip
+    h.caught(
+        Catch(
+            PMR,
+            "nfm",
+            NOW + 40,
+            NOW + 44,
+            NOW + 39,
+            np.zeros(16, np.float32),
+            station_id="pmr",
+            privacy="private",
+            band="pmr446",
+            voice=None,
+        )
+    )
     h.beat([OnAir("pmr", "a", PMR, "private", "pmr446")], {}, NOW + 50)
     clock.t = NOW + 600
     h.flush()
@@ -222,8 +262,7 @@ def test_private_radio_is_only_ever_said_and_never_written_by_default(tmp_path: 
     pmr = band(got, "pmr446")
     assert pmr["counts"] == {"said": 3, "writing": 1}
     said = next(e for e in pmr["events"] if e["kind"] == "said")
-    assert set(said) == {"kind", "t_start", "t_end", "count", "freq_hz", "band", "privacy",
-                         "shape"}  # fmt: skip
+    assert set(said) == {"kind", "t_start", "t_end", "count", "freq_hz", "band", "privacy", "shape"}
     assert (said["freq_hz"], said["t_start"], said["t_end"]) == (PMR, NOW, NOW + 44)
     h.close()
     assert on_disk(store) == []  # nor when serve stops
@@ -319,7 +358,7 @@ def test_each_class_is_kept_as_long_as_its_text(tmp_path: Path) -> None:
         h.seen(clock.t, TWO_M, 12_500.0, t_end=clock.t + 4, receiver="a", transmission=True)
         h.seen(
             clock.t, 156_800_000, 12_500.0, t_end=clock.t + 4, receiver="a", transmission=True
-        )  # fmt: skip  (marine: utility, 3 days)
+        )  # marine: utility, 3 days
         h.troubled("b", "busy", clock.t)
         h.troubled("b", None, clock.t + 1)
         h.flush(clock.t + 3600)
@@ -392,8 +431,14 @@ def test_a_busy_week_comes_back_small_with_every_transmission_counted(tmp_path: 
     for minute in range(0, 7 * 24 * 60, 7):  # a transmission every 7 minutes on 40 channels
         for ch in range(0, 40, 3):
             t = t0 + minute * 60 + ch
-            h.seen(t, 144_000_000 + 12_500 * (ch + 1), 12_500.0, t_end=t + 5, receiver="a",
-                   transmission=True)  # fmt: skip
+            h.seen(
+                t,
+                144_000_000 + 12_500 * (ch + 1),
+                12_500.0,
+                t_end=t + 5,
+                receiver="a",
+                transmission=True,
+            )
             n += 1
     clock.t = NOW
     got = h.view(NOW - 7 * DAY, NOW)
@@ -439,8 +484,12 @@ def test_the_page_s_events_name_a_running_station_and_what_its_receiver_saw(
         assert status == 400
         # A week at most, as the command's --hours: longer is refused, not clipped quietly.
         assert events(r, "?hours=168")["bucket_s"] == 3600
-        for query in ("?hours=169", "?hours=0", "?hours=-5",
-                      f"?since={NOW - 8 * 86_400:.0f}&until={NOW:.0f}"):  # fmt: skip
+        for query in (
+            "?hours=169",
+            "?hours=0",
+            "?hours=-5",
+            f"?since={NOW - 8 * 86_400:.0f}&until={NOW:.0f}",
+        ):
             status, body = r.call("GET", "/api/manage/radio/events" + query)
             assert status == 400 and "a week" in body["error"], (query, body)
         week = events(r, f"?since={NOW - 7 * 86_400:.0f}&until={NOW:.0f}")
@@ -480,8 +529,9 @@ def test_radio_events_prints_what_the_store_keeps_with_the_same_privacy(
     assert main(["radio", "events", "--json", "--region", "cept"]) == 0
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
     assert [(x["kind"], x.get("station"), x.get("receiver")) for x in lines] == [
-        ("writing", "valley", "a"), ("unplugged", None, "b")
-    ]  # fmt: skip
+        ("writing", "valley", "a"),
+        ("unplugged", None, "b"),
+    ]
     assert main(["radio", "events", "--hours", "1", "--region", "cept"]) == 0
     got = capsys.readouterr()
     assert "fm (" in got.out and "writing 1" in got.out and "receiver B" in got.out

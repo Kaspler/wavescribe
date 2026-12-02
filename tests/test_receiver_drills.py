@@ -67,7 +67,8 @@ def test_a_look_goes_on_with_the_others_and_uses_the_receiver_once_it_is_back(
     assert job["runs_done"] == job["runs_total"] > 0  # Y swept all of it
     assert {p["receiver"] for p in job["runs"]} == {"y"}
     assert [(f["receiver"], f["code"], f["said"]) for f in job["failed"]] == [
-        ("x", "unplugged", ONE)]  # fmt: skip
+        ("x", "unplugged", ONE)
+    ]
     assert job["note"] == ONE  # nothing left out: no "Not looked at"
     # The API says it as the page does.
     status, v1, _ = call(two, "GET", "/radio/look", token(two, "control"))
@@ -112,11 +113,13 @@ def test_the_fake_unplugged_dongle_is_only_the_one_named(tmp_path: Path) -> None
     fake = Path(__file__).with_name("fake_rtl_power.py")
     env = {**os.environ, "FAKE_POWER_GONE": "SN0042"}
     args = ["-f", "88000000:89000000:10000", "-1", "-"]
-    gone = subprocess.run([sys.executable, str(fake), "-d", "SN0042", *args], env=env,
-                          capture_output=True, text=True)  # fmt: skip
+    gone = subprocess.run(
+        [sys.executable, str(fake), "-d", "SN0042", *args], env=env, capture_output=True, text=True
+    )
     assert gone.returncode == 1 and "No matching devices found" in gone.stderr
-    there = subprocess.run([sys.executable, str(fake), "-d", "SN0043", *args], env=env,
-                           capture_output=True, text=True)  # fmt: skip
+    there = subprocess.run(
+        [sys.executable, str(fake), "-d", "SN0043", *args], env=env, capture_output=True, text=True
+    )
     assert there.returncode == 0 and there.stdout
 
 
@@ -133,18 +136,22 @@ SHARED = (
 def test_the_usb_registry_says_which_serials_more_than_one_dongle_has() -> None:
     factory = "00000001"
     both = holders.held_elsewhere(
-        listing_of(device("RTL2838UHIDIR", factory), device("Blog V4L", "00001234"),
-                   device("RTL2838UHIDIR", factory, location="00120000")),
+        listing_of(
+            device("RTL2838UHIDIR", factory),
+            device("Blog V4L", "00001234"),
+            device("RTL2838UHIDIR", factory, location="00120000"),
+        ),
         own_pid=OWN_PID,
-    )  # fmt: skip
+    )
     assert both.shared == (factory,) and both.seen == 3
     alone = holders.held_elsewhere(listing_of(device("RTL2838UHIDIR", factory)), own_pid=OWN_PID)
     assert alone.shared == ()
     # A dongle a hub lists again under its port is one dongle in one place, not two.
     from tests.test_radio_holders import LISTING
 
-    again = holders.held_elsewhere(lambda args: LISTING if list(args) == holders.IOREG else "1\n",
-                                   own_pid=OWN_PID)  # fmt: skip
+    again = holders.held_elsewhere(
+        lambda args: LISTING if list(args) == holders.IOREG else "1\n", own_pid=OWN_PID
+    )
     assert again.shared == ()
 
 
@@ -170,8 +177,11 @@ def test_a_receiver_whose_serial_another_dongle_has_is_a_problem_until_each_has_
             hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/manage/status")[1]
             status, v1, _ = call(r, "GET", "/status", reader)
             assert status == 200, v1
-            return ((hello["state"], hello["problem"]), (health["state"], health["problem"]),
-                    (v1["state"], v1["problem"]))  # fmt: skip
+            return (
+                (hello["state"], hello["problem"]),
+                (health["state"], health["problem"]),
+                (v1["state"], v1["problem"]),
+            )
 
         body = {"id": "x", "serial": "00000001", "center_mhz": 98.0, "gain_db": 30}
         assert r.call("POST", "/api/manage/receivers", body)[0] == 200
@@ -204,17 +214,34 @@ def test_a_receiver_added_by_a_serial_another_dongle_has_is_added_and_told_so(
         assert status == 200 and row["id"] == "x", row
         assert (row["warning"], row["guide"]) == (SHARED, service.SHARED_GUIDE)
         control = token(r, "control")
-        status, row, _ = call(r, "POST", "/receivers", control,
-                              {**body, "id": "y", "serial": "SN0042"})  # fmt: skip
+        status, row, _ = call(
+            r, "POST", "/receivers", control, {**body, "id": "y", "serial": "SN0042"}
+        )
         assert status == 200 and "warning" not in row and "guide" not in row, row
-        code, out, err = api(capsys, tmp_path, r, "add-receiver", "--id", "z", "--serial",
-                             "00000002", "--center-mhz", "99", "--gain-db", "30", "--json",
-                             token=tokens(r, tmp_path, "control"))  # fmt: skip
+        code, out, err = api(
+            capsys,
+            tmp_path,
+            r,
+            "add-receiver",
+            "--id",
+            "z",
+            "--serial",
+            "00000002",
+            "--center-mhz",
+            "99",
+            "--gain-db",
+            "30",
+            "--json",
+            token=tokens(r, tmp_path, "control"),
+        )
         said = service.shared_sentence(["z"])
         assert code == 0 and json.loads(out)["warning"] == said, (out, err)
         assert err.strip() == f"wavescribe: warning: {said}"
         assert {d["id"] for d in r.call("GET", "/api/manage/receivers")[1]["devices"]} >= {
-            "x", "y", "z"}  # fmt: skip
+            "x",
+            "y",
+            "z",
+        }
     finally:
         r.close()
     guide, anchor = service.SHARED_GUIDE.split("#")
@@ -229,17 +256,24 @@ def test_the_dongles_offered_say_which_share_a_serial(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)
-    monkeypatch.setattr(sdr, "list_dongles", lambda: [
-        {"index": "0", "vendor": "V", "product": "P", "serial": "00000001"},
-        {"index": "1", "vendor": "V", "product": "P", "serial": "00000001"},
-        {"index": "2", "vendor": "V", "product": "P", "serial": "00001234"},
-    ])  # fmt: skip
+    monkeypatch.setattr(
+        sdr,
+        "list_dongles",
+        lambda: [
+            {"index": "0", "vendor": "V", "product": "P", "serial": "00000001"},
+            {"index": "1", "vendor": "V", "product": "P", "serial": "00000001"},
+            {"index": "2", "vendor": "V", "product": "P", "serial": "00001234"},
+        ],
+    )
     assert [d["shared"] for d in sdr.recent_dongles()] == [True, True, False]
     r = Running(make_app(tmp_path))
     try:
         offered = r.call("GET", "/api/manage/radio?dongles=1")[1]["dongles"]
         assert [(d["serial"], d["shared"]) for d in offered] == [
-            ("00000001", True), ("00000001", True), ("00001234", False)]  # fmt: skip
+            ("00000001", True),
+            ("00000001", True),
+            ("00001234", False),
+        ]
     finally:
         r.close()
 
@@ -255,8 +289,11 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
     try:
         control = token(r, "control")
         status, err = r.call("DELETE", "/api/manage/receivers/nope")
-        assert (status, err["code"], err["error"]) == (404, "not_found",
-                                                       "There is no receiver 'nope'.")  # fmt: skip
+        assert (status, err["code"], err["error"]) == (
+            404,
+            "not_found",
+            "There is no receiver 'nope'.",
+        )
         status, err, _ = call(r, "DELETE", "/receivers/nope", control)
         assert (status, err["code"]) == (404, "not_found"), err
         status, err = r.call("POST", "/api/manage/receivers/nope", {"gain_db": 20})
@@ -265,15 +302,19 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
         assert r.call("POST", "/api/manage/receivers", body)[0] == 200
         status, err = r.call("POST", "/api/manage/receivers", {**body, "serial": "SN0043"})
         assert err["code"] == "exists" and err["error"] == (
-            "There is already a receiver X: choose another id.")  # fmt: skip
+            "There is already a receiver X: choose another id."
+        )
         status, err, _ = call(r, "POST", "/receivers", control, {**body, "serial": "SN0043"})
         assert (status, err["code"]) == (409, "exists"), err
-        st = r.app.add_station({"name": "Valley FM", "language": "es-ES", "device": "x",
-                                "fm_mhz": [98.6]})  # fmt: skip
+        st = r.app.add_station(
+            {"name": "Valley FM", "language": "es-ES", "device": "x", "fm_mhz": [98.6]}
+        )
         status, err = r.call("DELETE", "/api/manage/receivers/x")
         assert (err["code"], err["stations"]) == ("in_use", [st["id"]]), err
-        assert err["error"] == ("Receiver X is the receiver of Valley FM: move those stations to "
-                                "another receiver, or remove them, first.")  # fmt: skip
+        assert err["error"] == (
+            "Receiver X is the receiver of Valley FM: move those stations to "
+            "another receiver, or remove them, first."
+        )
         assert "dongle" not in err["error"]
     finally:
         r.close()

@@ -118,8 +118,11 @@ class Cover:
     stations: tuple[str, ...]
 
     def saved(self) -> dict[str, Any]:
-        return {"covering_from_mhz": self.from_hz / 1e6, "covering_for": list(self.for_ids),
-                "covering_stations": list(self.stations)}  # fmt: skip
+        return {
+            "covering_from_mhz": self.from_hz / 1e6,
+            "covering_for": list(self.for_ids),
+            "covering_stations": list(self.stations),
+        }
 
     @staticmethod
     def read(over: Mapping[str, Any]) -> Cover | None:
@@ -128,8 +131,9 @@ class Cover:
         if not isinstance(mhz, int | float) or isinstance(mhz, bool):
             return None
         names = [x for x in (of or []) if isinstance(x, str)]
-        return Cover(round(mhz * 1e6), tuple(names),
-                     tuple(x for x in (sids or []) if isinstance(x, str)))  # fmt: skip
+        return Cover(
+            round(mhz * 1e6), tuple(names), tuple(x for x in (sids or []) if isinstance(x, str))
+        )
 
 
 @dataclass(frozen=True)
@@ -152,8 +156,17 @@ def kept_of(s: Station, on: bool) -> Kept | None:
     else:
         freqs = tuple(round(f * 1e6) for f in s.mhz or s.fm_mhz) or (t.freq_hz,)
     width = t.channel_hz or (DEFAULT_CHANNEL_HZ[t.mode] if t.watch is not None else None)
-    return Kept(s.id, freqs, t.mode, width, whole=t.watch is not None, privacy=s.privacy,
-                on=on and not s.disabled, pin=s.pinned, priority=s.priority)  # fmt: skip
+    return Kept(
+        s.id,
+        freqs,
+        t.mode,
+        width,
+        whole=t.watch is not None,
+        privacy=s.privacy,
+        on=on and not s.disabled,
+        pin=s.pinned,
+        priority=s.priority,
+    )
 
 
 def moves_with(running: SdrTuning, wanted: SdrTuning) -> bool:
@@ -180,14 +193,16 @@ class Keeper:
         # Receiver id -> its cover, while it is away covering (as saved before a restart).
         saved = app.settings.get("device_overrides") or {}
         self.covering: dict[str, Cover] = {
-            rid: c for rid, over in saved.items()
+            rid: c
+            for rid, over in saved.items()
             if isinstance(over, dict) and (c := Cover.read(over)) is not None
-        }  # fmt: skip
+        }
         # The receivers the person set aside for another program (``set_aside``).
         self.aside: set[str] = {
-            rid for rid, over in saved.items()
+            rid
+            for rid, over in saved.items()
             if isinstance(over, dict) and over.get("set_aside") is True
-        }  # fmt: skip
+        }
         self.failed: dict[str, str] = {}  # station id -> why its last start here failed
         self._timer: threading.Timer | None = None
         # The app's: binding rebuilds its config under it, and a reload reconciles under it.
@@ -240,11 +255,18 @@ class Keeper:
             busy = ANOTHER_PROGRAM if trouble == "busy" else None
             tuner = sdr.tuner_for(d.serial)
             tunes = tuner.ranges if tuner is not None else (TUNER_RANGE_HZ,)
-            out.append(Receiver(d.id, lent.get(d.id, d.center_hz), d.sample_rate,
-                                connected=trouble not in ("unplugged", "failed"),
-                                held_by=self.held_by(d.id) or busy,
-                                since=self.since.get(d.id, 0.0), tunes=tunes,
-                                lent=d.id in lent))  # fmt: skip
+            out.append(
+                Receiver(
+                    d.id,
+                    lent.get(d.id, d.center_hz),
+                    d.sample_rate,
+                    connected=trouble not in ("unplugged", "failed"),
+                    held_by=self.held_by(d.id) or busy,
+                    since=self.since.get(d.id, 0.0),
+                    tunes=tunes,
+                    lent=d.id in lent,
+                )
+            )
         return out
 
     def lent(self, config: StationsConfig | None = None) -> dict[str, int]:
@@ -377,8 +399,10 @@ class Keeper:
         kept, rs = self.kept(config), self.receivers(config)
         homes = self._homes(config, kept, rs)
         aside = {k.id for k in kept if k.pin in self.aside}
-        kept = [replace(k, pin=homes[k.id]) if k.pin in (None, ANY) and k.id in homes else k
-                for k in kept]  # fmt: skip
+        kept = [
+            replace(k, pin=homes[k.id]) if k.pin in (None, ANY) and k.id in homes else k
+            for k in kept
+        ]
         a = assign(kept, rs, writing=self.writing(config))
         for sid in aside:  # pinned to a receiver set aside: it waits for it
             if isinstance(a.get(sid), Written):
@@ -407,11 +431,16 @@ class Keeper:
         restart, until samples come or a try or the registry says why not)."""
         config = config or self.app.config
         serials = {d.id: d.serial for d in config.devices}
-        return {f for c in list(self.covering.values()) for f in c.for_ids  # views read it too
-                if f in serials and not self._known(serials[f])}  # fmt: skip
+        return {
+            f
+            for c in list(self.covering.values())
+            for f in c.for_ids  # views read it too
+            if f in serials and not self._known(serials[f])
+        }
 
-    def _homes(self, config: StationsConfig, kept: list[Kept],
-               rs: list[Receiver]) -> dict[str, str]:  # fmt: skip
+    def _homes(
+        self, config: StationsConfig, kept: list[Kept], rs: list[Receiver]
+    ) -> dict[str, str]:
         """Where each cover's stations are pinned for the writer (station id -> receiver id),
         the oldest cover first: to a receiver it covers for that runs again and hears it (it
         goes home); while one of those isn't known to run or not, to the covering receiver (it
@@ -427,16 +456,23 @@ class Keeper:
                 if unknown & set(c.for_ids):
                     out[sid] = rid
                     continue
-                home = next((f for f in c.for_ids if f in by_id and self._runs(serials[f])
-                             and covers(by_id[f], ks[sid])), None)  # fmt: skip
+                home = next(
+                    (
+                        f
+                        for f in c.for_ids
+                        if f in by_id and self._runs(serials[f]) and covers(by_id[f], ks[sid])
+                    ),
+                    None,
+                )
                 if home is not None:
                     out[sid] = home
         return out
 
     # -- places ----------------------------------------------------------------------------
 
-    def moved(self, device_id: str, was: int, now: float | None = None, *,
-              by_keeper: bool = False) -> None:  # fmt: skip
+    def moved(
+        self, device_id: str, was: int, now: float | None = None, *, by_keeper: bool = False
+    ) -> None:
         """Receiver ``device_id`` left ``was`` and is somewhere new since ``now``. A move the
         keeper didn't make is the person's: Undo takes it back (``last``; the keeper's own
         moves leave that as it was), and it lifts what their last move of it kept off it
@@ -453,8 +489,13 @@ class Keeper:
             if c is not None:
                 self.moved_off[device_id] = MovedOff(c.for_ids, c.stations)
                 self._forget_cover(device_id)
-                event(log, "kept_moved_off", receiver=device_id, covered_for=list(c.for_ids),
-                      stations=list(c.stations))  # fmt: skip
+                event(
+                    log,
+                    "kept_moved_off",
+                    receiver=device_id,
+                    covered_for=list(c.for_ids),
+                    stations=list(c.stations),
+                )
 
     def lift(self, device_id: str) -> None:
         """The person moved receiver ``device_id`` or used it (the hand tuner, a scan): what
@@ -544,10 +585,11 @@ class Keeper:
             a = self.assignment()
             want = {sid: x.receiver for sid, x in a.items() if isinstance(x, Written)}
             stations = {s.id: s for s in self.app.config.stations}
-            self.bound = {**{sid: s.sdr.device.id for sid, s in stations.items() if s.sdr},
-                          **want}  # fmt: skip
-            if (any(stations[sid].sdr.device.id != rid for sid, rid in want.items())
-                    or self._misplaced()):  # fmt: skip
+            self.bound = {**{sid: s.sdr.device.id for sid, s in stations.items() if s.sdr}, **want}
+            if (
+                any(stations[sid].sdr.device.id != rid for sid, rid in want.items())
+                or self._misplaced()
+            ):
                 self.app._rebind()
             self.waiting = {sid: x.reason for sid, x in a.items() if isinstance(x, Waiting)}
             self._unknown = self._undecided()
@@ -559,8 +601,11 @@ class Keeper:
         config = self.app.config
         lent = self.lent(config)
         where = {d.id: lent.get(d.id, d.center_hz) for d in config.devices}
-        return any(s.sdr.device.center_hz != where.get(s.sdr.device.id, s.sdr.device.center_hz)
-                   for s in config.stations if s.sdr is not None)  # fmt: skip
+        return any(
+            s.sdr.device.center_hz != where.get(s.sdr.device.id, s.sdr.device.center_hz)
+            for s in config.stations
+            if s.sdr is not None
+        )
 
     def begin(self) -> dict[str, Assignment]:
         """The first ``bind``, at the start. A receiver still away covering from before a
@@ -604,8 +649,11 @@ class Keeper:
         else the one it was last put on."""
         config = self.app.config
         running = set(running)
-        waits = {sid: rid for sid, rid in self.waiting_on(self.assignment(config)).items()
-                 if sid not in running}  # fmt: skip
+        waits = {
+            sid: rid
+            for sid, rid in self.waiting_on(self.assignment(config)).items()
+            if sid not in running
+        }
         return {s.id: waits.get(s.id, s.sdr.device.id) for s in config.stations if s.sdr}
 
     def words(self, a: Mapping[str, Assignment]) -> dict[str, str]:
@@ -623,7 +671,8 @@ class Keeper:
                 continue
             if x.reason == NO_RECEIVER:
                 out[sid] = stations[sid].out_of_reach or (
-                    "Waits for a receiver where it is heard: none is there now.")  # fmt: skip
+                    "Waits for a receiver where it is heard: none is there now."
+                )
                 continue
             if sid not in on:
                 continue
@@ -631,8 +680,10 @@ class Keeper:
             name = receiver_name(r.id)
             serial = next(d.serial for d in config.devices if d.id == r.id)
             if sid in off:
-                out[sid] = (f"Waits for {name}: you moved {receiver_name(off[sid])}, which was "
-                            "covering it, elsewhere.")  # fmt: skip
+                out[sid] = (
+                    f"Waits for {name}: you moved {receiver_name(off[sid])}, which was "
+                    "covering it, elsewhere."
+                )
             elif r.held_by == SET_ASIDE:
                 out[sid] = f"Receiver {name} is set aside: Wavescribe isn't using it."
             elif r.held_by == ANOTHER_PROGRAM:
@@ -674,8 +725,11 @@ class Keeper:
             # A receiver set aside isn't left to anyone: what runs there stops or moves. One lent
             # writes what its window holds where the loan has it, and stops the rest.
             lent = self.lent(config)
-            held = {d.id for d in config.devices if d.id not in lent
-                    and self.held_by(d.id) not in (None, SET_ASIDE)}  # fmt: skip
+            held = {
+                d.id
+                for d in config.devices
+                if d.id not in lent and self.held_by(d.id) not in (None, SET_ASIDE)
+            }
             stop, repoint, restart, start = [], [], [], []
             for sid, x in a.items():
                 s, run = by_id[sid], app.pipeline.tuning(sid)
@@ -703,8 +757,13 @@ class Keeper:
         with self._lock:
             started = self._start([*restart, *start])
         if stop or repoint or started:
-            event(log, "kept_written", stopped=stop, repointed=[s.id for s in repoint],
-                  started=started)  # fmt: skip
+            event(
+                log,
+                "kept_written",
+                stopped=stop,
+                repointed=[s.id for s in repoint],
+                started=started,
+            )
 
     def _start(self, wanted: list[Station]) -> list[str]:
         """Under the lock, after the wait: move the dongles to their places and start those of
@@ -731,9 +790,14 @@ class Keeper:
         started = []
         for sid in dict.fromkeys(s.id for s in wanted):
             s = now.get(sid)
-            if (s is None or s.sdr is None or sid not in self.on or s.sdr.device.id in held
-                    or a.get(sid) != Written(s.sdr.device.id)
-                    or app.pipeline.tuning(sid) is not None):  # fmt: skip
+            if (
+                s is None
+                or s.sdr is None
+                or sid not in self.on
+                or s.sdr.device.id in held
+                or a.get(sid) != Written(s.sdr.device.id)
+                or app.pipeline.tuning(sid) is not None
+            ):
                 continue
             try:
                 app.pipeline.add_station(app._runtime(s))
@@ -745,8 +809,12 @@ class Keeper:
         return started
 
     @staticmethod
-    def _stranded(a: Mapping[str, Assignment], kept: Iterable[Kept], rs: list[Receiver],
-                  aside: Iterable[str] = ()) -> list[Kept]:  # fmt: skip
+    def _stranded(
+        a: Mapping[str, Assignment],
+        kept: Iterable[Kept],
+        rs: list[Receiver],
+        aside: Iterable[str] = (),
+    ) -> list[Kept]:
         """The kept stations that wait only for receivers that can't run: unplugged, ending
         without samples, held by another program or set aside for one, all alike
         (``_cover_plan`` sends a free receiver to them, ``_ask_look`` has a look give one up).
@@ -758,8 +826,9 @@ class Keeper:
             x = a.get(k.id)
             if k.pin in aside:
                 continue
-            ours = any(r.held_by not in (None, ANOTHER_PROGRAM, SET_ASIDE)
-                       for r in rs if covers(r, k))  # fmt: skip
+            ours = any(
+                r.held_by not in (None, ANOTHER_PROGRAM, SET_ASIDE) for r in rs if covers(r, k)
+            )
             if x == Waiting(UNPLUGGED) or (x == Waiting(HELD) and not ours):
                 out.append(k)
         return out
@@ -810,8 +879,13 @@ class Keeper:
             config = self.app.config
             a = self.assignment(config)
             sent = {sid for _, p in self._cover_plan(a) for sid in p.channels}
-            return [s.id for s in config.stations if s.id in off.stations and s.id not in sent
-                    and a.get(s.id) in (Waiting(UNPLUGGED), Waiting(HELD))]  # fmt: skip
+            return [
+                s.id
+                for s in config.stations
+                if s.id in off.stations
+                and s.id not in sent
+                and a.get(s.id) in (Waiting(UNPLUGGED), Waiting(HELD))
+            ]
 
     def _take_over(self, a: Mapping[str, Assignment]) -> set[str]:
         """Send free receivers where they hear the kept stations a receiver that can't run
@@ -836,8 +910,13 @@ class Keeper:
             )
             self.moved(r.id, r.center_hz, by_keeper=True)
             self.place(r.id, p.centre_hz)
-            event(log, "kept_taken_over", receiver=r.id, center_mhz=p.centre_hz / 1e6,
-                  stations=p.channels)  # fmt: skip
+            event(
+                log,
+                "kept_taken_over",
+                receiver=r.id,
+                center_mhz=p.centre_hz / 1e6,
+                stations=p.channels,
+            )
             went.add(r.id)
         if went:
             self.app._rebind()
@@ -868,8 +947,9 @@ class Keeper:
                 noted = True
         return noted
 
-    def _ask_look(self, a: Mapping[str, Assignment],
-                  plan: list[tuple[Receiver, Placement]]) -> None:  # fmt: skip
+    def _ask_look(
+        self, a: Mapping[str, Assignment], plan: list[tuple[Receiver, Placement]]
+    ) -> None:
         """A kept station comes first. While kept stations wait for a receiver a look around
         holds, or for a receiver to cover for one that can't run and none is to be sent
         (``plan``), the look gives up one of its receivers (``RadioService.give_up``): one that
@@ -1026,8 +1106,7 @@ class Keeper:
     def _start_worker(self) -> None:
         with self._claims_lock:  # two dongles at once start one worker
             if self._worker is None:
-                self._worker = threading.Thread(target=self._work, daemon=True,
-                                                name="keeper")  # fmt: skip
+                self._worker = threading.Thread(target=self._work, daemon=True, name="keeper")
                 self._worker.start()
 
     def _work(self) -> None:
@@ -1095,8 +1174,13 @@ class Keeper:
                 elsewhere = dev is not None and d.serial not in self._trying and dev._snapshot()
                 looked_at = views is not None and views.looked_at(d.id)  # its view tries it
                 ask = sdr.trouble_of(d.serial) in sdr.CANT_RUN or d.id in unknown
-                if (ask and d.serial not in self._waiters and not elsewhere and not looked_at
-                        and self.held_by(d.id) is None):  # fmt: skip
+                if (
+                    ask
+                    and d.serial not in self._waiters
+                    and not elsewhere
+                    and not looked_at
+                    and self.held_by(d.id) is None
+                ):
                     due.append(d)
         if not due:
             return
@@ -1129,9 +1213,13 @@ class Keeper:
             d = next((d for d in self.app.config.devices if d.serial == serial), None)
             trouble = sdr.trouble_of(serial)
             worked = trouble not in sdr.CANT_RUN and (trouble is not None or sdr.has_sent(serial))
-            if (paused or d is None or worked
-                    or serial in self._waiters
-                    or (views is not None and views.looked_at(d.id))):  # fmt: skip
+            if (
+                paused
+                or d is None
+                or worked
+                or serial in self._waiters
+                or (views is not None and views.looked_at(d.id))
+            ):
                 self._stop_trying(serial)
         return paused
 

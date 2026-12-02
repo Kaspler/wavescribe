@@ -23,7 +23,7 @@ HELP_ARGS = {"help", "description", "epilog", "usage", "version"}
 ALLOWED = {
     # Help text that reaches argparse through a name rather than a help= argument.
     ("token_cli.py", "the running `wavescribe serve` on this machine (default: {})"),
-}  # fmt: skip
+}
 
 
 def checkout(root: Path, name: str = "wavescribe", lock: bool = True) -> Path:
@@ -146,9 +146,12 @@ def test_the_tripwire_finds_a_bare_command_and_passes_what_isnt_one() -> None:
         'p.add_argument("--url", help="the running `wavescribe serve`")\n'
     )
     texts = [t for _, t in strings(tree)]
-    hits = [t for t in texts for m in BARE.finditer(t)
-            if not t[: m.start()].endswith("uv run ")
-            and not (m.start() == 0 and PREFIX.match(t))]  # fmt: skip
+    hits = [
+        t
+        for t in texts
+        for m in BARE.finditer(t)
+        if not t[: m.start()].endswith("uv run ") and not (m.start() == 0 and PREFIX.match(t))
+    ]
     assert hits == [
         "run: wavescribe models fetch x",
         "or `wavescribe radio scan {} fm`",

@@ -213,9 +213,12 @@ class Sweep:
         else:
             edges = np.linspace(0, n, points + 1).astype(int)
             db = np.maximum.reduceat(self.db, edges[:-1])
-        return {"start_mhz": self.start_hz / 1e6, "stop_mhz": self.stop_hz / 1e6,
-                "db": [round(float(x), 1) for x in db],
-                "warnings": list(self.warnings)}  # fmt: skip
+        return {
+            "start_mhz": self.start_hz / 1e6,
+            "stop_mhz": self.stop_hz / 1e6,
+            "db": [round(float(x), 1) for x in db],
+            "warnings": list(self.warnings),
+        }
 
 
 @dataclass
@@ -383,9 +386,22 @@ def sweep(
 
     def run(lo: float, hi: float, k: int, integrate: float) -> tuple[list[Row], list[str]]:
         # -c crops each hop's edges, where the dongle's filter rolls off; -1 is a single pass.
-        cmd = [command, "-d", device_arg(serial), "-f", f"{int(lo)}:{int(hi)}:{int(bin_hz)}",
-               "-g", f"{gain_db:g}", *ppm_args(ppm), "-c", f"{CROP:.0%}", "-i", f"{integrate:g}",
-               "-1", "-"]  # fmt: skip
+        cmd = [
+            command,
+            "-d",
+            device_arg(serial),
+            "-f",
+            f"{int(lo)}:{int(hi)}:{int(bin_hz)}",
+            "-g",
+            f"{gain_db:g}",
+            *ppm_args(ppm),
+            "-c",
+            f"{CROP:.0%}",
+            "-i",
+            f"{integrate:g}",
+            "-1",
+            "-",
+        ]
         stall = stall_s or START_S + STALL_SWEEPS * max(integrate, total * HOP_S)
 
         def hops(d: int, t: int) -> None:
@@ -395,8 +411,16 @@ def sweep(
         return _run(cmd, serial, total, stall, hops, cancel)
 
     t0 = time.time()
-    event(log, "scan_sweep", serial=serial, start_mhz=start_hz / 1e6, stop_mhz=stop_hz / 1e6,
-          bin_hz=bin_hz, hops=total, runs=runs)  # fmt: skip
+    event(
+        log,
+        "scan_sweep",
+        serial=serial,
+        start_mhz=start_hz / 1e6,
+        stop_mhz=stop_hz / 1e6,
+        bin_hz=bin_hz,
+        hops=total,
+        runs=runs,
+    )
     rows, err = run(start_hz, stop_hz, 0, integrate_s)
     text = "".join(err)
     if not rows:
@@ -467,8 +491,11 @@ def _fill(sw: Sweep, rows: list[Row], second: Sweep, rows2: list[Row]) -> int:
         if np.max(np.abs(second.freqs[j] - sw.freqs[i0:i1])) > step:
             continue  # the second run doesn't reach it
         side = np.r_[max(0, i0 - 4) : i0, i1 : min(len(sw.db), i1 + 4)]
-        offset = (float(np.median(sw.db[side] - second.db[_nearest(second.freqs, sw.freqs[side])]))
-                  if len(side) else 0.0)  # fmt: skip
+        offset = (
+            float(np.median(sw.db[side] - second.db[_nearest(second.freqs, sw.freqs[side])]))
+            if len(side)
+            else 0.0
+        )
         sw.db[i0:i1] = second.db[j] + offset
         filled += 1
     return filled
@@ -543,8 +570,11 @@ def _run(
 ) -> tuple[list[Row], list[str]]:
     """Run one ``rtl_power`` and read its rows, with a deadline: the hops and its stderr."""
     _terms_guard()
-    proc = _started(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.PIPE))  # fmt: skip
+    proc = _started(
+        subprocess.Popen(
+            cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+    )
     assert proc.stdout is not None and proc.stderr is not None
     err: list[str] = []
 
@@ -598,8 +628,9 @@ def _run(
     return rows, err
 
 
-def _assemble(rows: list[Row], start_hz: float, stop_hz: float, bin_hz: float,
-              seconds: float) -> Sweep:  # fmt: skip
+def _assemble(
+    rows: list[Row], start_hz: float, stop_hz: float, bin_hz: float, seconds: float
+) -> Sweep:
     """One spectrum from rtl_power's rows, one row per hop, read the way ``csv_dbm`` in
     rtl_power.c writes them. A hop's bins lie about its tuned centre, (low + high) / 2, one
     more below it than above, so of n bins the centre is bin n / 2; the low and high columns
@@ -637,8 +668,9 @@ def parse_csv(text: str, start_hz: float, stop_hz: float) -> Sweep:
     for line in text.splitlines():
         parts = line.split(",")
         if len(parts) >= 7:
-            rows.append((float(parts[2]), float(parts[3]), float(parts[4]),
-                         [float(v) for v in parts[6:]]))  # fmt: skip
+            rows.append(
+                (float(parts[2]), float(parts[3]), float(parts[4]), [float(v) for v in parts[6:]])
+            )
     step = rows[0][2] if rows else 1.0
     return _assemble(rows, start_hz, stop_hz, step, 0.0)
 
@@ -727,15 +759,19 @@ def find_signals(
         harmonic = abs(f0 - round(f0 / REFERENCE_HZ) * REFERENCE_HZ) <= max(3 * bin_hz, 5_000)
         tol = spur_tolerance(bin_hz)
         learnt = any(abs(f0 - x) <= tol or abs(centre - x) <= tol for x in spurs)
-        out.append(Signal(
-            freq_hz=int(freq), level_db=round(float(np.max(sw.db[a : b + 1])), 1),
-            snr_db=round(float(excess[i]), 1), width_hz=round(width),
-            band=band.id if band else None,
-            label=band.label(freq) if band else None,
-            mode=band.mode if band and band.privacy != "digital" else None,
-            privacy=band.privacy if band else "private",
-            spur=bool(learnt or (harmonic and narrow)),
-        ))  # fmt: skip
+        out.append(
+            Signal(
+                freq_hz=int(freq),
+                level_db=round(float(np.max(sw.db[a : b + 1])), 1),
+                snr_db=round(float(excess[i]), 1),
+                width_hz=round(width),
+                band=band.id if band else None,
+                label=band.label(freq) if band else None,
+                mode=band.mode if band and band.privacy != "digital" else None,
+                privacy=band.privacy if band else "private",
+                spur=bool(learnt or (harmonic and narrow)),
+            )
+        )
         if narrow:
             thin.append((out[-1], centre))
     if bin_hz <= 10_000:  # in a whole-range sweep's wide bins every channel looks thin
@@ -802,11 +838,14 @@ def wide_signals(sw: Sweep, region: str, min_snr_db: float = 8.0) -> list[WideFi
         centre = float(np.sum(sw.freqs[a : b + 1] * p) / np.sum(p))
         band = lookup(centre, region, width)
         signal = Signal(
-            freq_hz=round(centre), level_db=round(float(np.max(sw.db[a : b + 1])), 1),
-            snr_db=round(float(excess[j]), 1), width_hz=round(width),
-            band=band.id if band else None, label=band.label(centre) if band else None,
+            freq_hz=round(centre),
+            level_db=round(float(np.max(sw.db[a : b + 1])), 1),
+            snr_db=round(float(excess[j]), 1),
+            width_hz=round(width),
+            band=band.id if band else None,
+            label=band.label(centre) if band else None,
             privacy=privacy_of(centre, region, width),
-        )  # fmt: skip
+        )
         out.append(WideFind(signal, float(sw.freqs[lo]), float(sw.freqs[hi])))
     out.sort(key=lambda w: w.signal.freq_hz)
     return out
@@ -898,8 +937,21 @@ def name_fm(
             on_progress(k, len(groups))
         demods = {f: WfmDemodulator(rate, f - centre) for f in members}
         decoders = {f: RdsDecoder() for f in members}
-        cmd = [command, "-d", device_arg(serial), "-f", str(centre), "-s", str(rate), "-g",
-               f"{gain_db:g}", *ppm_args(ppm), "-n", str(int(seconds * rate)), "-"]  # fmt: skip
+        cmd = [
+            command,
+            "-d",
+            device_arg(serial),
+            "-f",
+            str(centre),
+            "-s",
+            str(rate),
+            "-g",
+            f"{gain_db:g}",
+            *ppm_args(ppm),
+            "-n",
+            str(int(seconds * rate)),
+            "-",
+        ]
         out, errs = subprocess.PIPE, subprocess.PIPE
         _terms_guard()
         proc = _started(subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=errs))
@@ -952,9 +1004,15 @@ def name_fm(
             info = decoders[f].info
             if info.pi is not None or info.groups:
                 fm[f].rds = info.to_dict()
-        event(log, "scan_rds", serial=serial, centre_mhz=centre / 1e6, stations=len(members),
-              named=sum(1 for f in members if fm[f].rds and fm[f].rds.get("ps")),
-              seconds=round(got / 2 / rate, 1))  # fmt: skip
+        event(
+            log,
+            "scan_rds",
+            serial=serial,
+            centre_mhz=centre / 1e6,
+            stations=len(members),
+            named=sum(1 for f in members if fm[f].rds and fm[f].rds.get("ps")),
+            seconds=round(got / 2 / rate, 1),
+        )
     if on_progress is not None:
         on_progress(len(groups), len(groups))
 
@@ -1008,15 +1066,27 @@ def scan(
             else:
                 report("sweep", d, t)
 
-        sw = sweep(serial, start_hz, stop_hz, gain_db=gain_db, ppm=ppm, cancel=cancel,
-                   bin_hz=bin_hz, on_progress=hops)  # fmt: skip
+        sw = sweep(
+            serial,
+            start_hz,
+            stop_hz,
+            gain_db=gain_db,
+            ppm=ppm,
+            cancel=cancel,
+            bin_hz=bin_hz,
+            on_progress=hops,
+        )
         passes += 1
         if hold is None or len(hold.db) != len(sw.db):
             hold = sw
         else:
-            hold = replace(sw, db=np.maximum(hold.db, sw.db), seconds=hold.seconds + sw.seconds,
-                           warnings=list(dict.fromkeys(hold.warnings + sw.warnings)),
-                           gaps=[g for g in hold.gaps if g in sw.gaps])  # fmt: skip
+            hold = replace(
+                sw,
+                db=np.maximum(hold.db, sw.db),
+                seconds=hold.seconds + sw.seconds,
+                warnings=list(dict.fromkeys(hold.warnings + sw.warnings)),
+                gaps=[g for g in hold.gaps if g in sw.gaps],
+            )
         _merge(found, find_signals(sw, region, min_snr_db, spurs), bin_hz)
         prog.signals = found
         if watch_s <= 0 or time.monotonic() - t0 >= watch_s:
@@ -1026,8 +1096,15 @@ def scan(
     found.sort(key=lambda s: s.freq_hz)
     if rds and any(s.mode == "wfm" and not s.spur for s in found):
         report("rds", 0, 1)
-        name_fm(serial, found, gain_db=gain_db, ppm=ppm, seconds=rds_seconds, cancel=cancel,
-                on_progress=lambda d, t: report("rds", d, t))  # fmt: skip
+        name_fm(
+            serial,
+            found,
+            gain_db=gain_db,
+            ppm=ppm,
+            seconds=rds_seconds,
+            cancel=cancel,
+            on_progress=lambda d, t: report("rds", d, t),
+        )
     assert hold is not None
     report("done", 1, 1, "; ".join(hold.warnings))
     return hold, found
@@ -1092,10 +1169,22 @@ def scan_runs(
             report("sweep", base + min(d, n), total, note)
 
         report("sweep", done, total, note)
-        sw = sweep(serial, r.lo_hz, r.hi_hz, gain_db=gain_db, ppm=ppm, bin_hz=bin_hz,
-                   cancel=cancel, on_progress=hop, room=r.room)  # fmt: skip
-        found = [s for s in find_signals(sw, region, min_snr_db, spurs)
-                 if r.start_hz <= s.freq_hz <= r.stop_hz and keep(s)]  # fmt: skip
+        sw = sweep(
+            serial,
+            r.lo_hz,
+            r.hi_hz,
+            gain_db=gain_db,
+            ppm=ppm,
+            bin_hz=bin_hz,
+            cancel=cancel,
+            on_progress=hop,
+            room=r.room,
+        )
+        found = [
+            s
+            for s in find_signals(sw, region, min_snr_db, spurs)
+            if r.start_hz <= s.freq_hz <= r.stop_hz and keep(s)
+        ]
         out.append((sw, found))
         done += hops
         prog.signals = sorted((s for _, f in out for s in f), key=lambda s: s.freq_hz)
@@ -1104,8 +1193,16 @@ def scan_runs(
     found = [s for _, f in out for s in f]
     if rds and any(s.mode == "wfm" and not s.spur for s in found):
         report("rds", 0, 1)
-        name_fm(serial, found, gain_db=gain_db, ppm=ppm, seconds=rds_seconds, cancel=cancel,
-                on_progress=lambda d, t: report("rds", d, t), on_iq=on_iq)  # fmt: skip
+        name_fm(
+            serial,
+            found,
+            gain_db=gain_db,
+            ppm=ppm,
+            seconds=rds_seconds,
+            cancel=cancel,
+            on_progress=lambda d, t: report("rds", d, t),
+            on_iq=on_iq,
+        )
     warnings = dict.fromkeys(w for sw, _ in out for w in sw.warnings)
     report("done", total, total, "; ".join(warnings))
     return out
@@ -1128,9 +1225,17 @@ def _merge(into: list[Signal], new: list[Signal], bin_hz: float) -> None:
 
 def scanned_band(start_hz: float, stop_hz: float, region: str) -> Band | None:
     """The band a range is, when it is (mostly) one: it sets the sweep's resolution."""
-    return next((b for b in region_bands(region) if b.mode and b.start_hz >= start_hz - 200_000
-                 and b.stop_hz <= stop_hz + 200_000 and b.width_hz >= 0.5 * (stop_hz - start_hz)),
-                None)  # fmt: skip
+    return next(
+        (
+            b
+            for b in region_bands(region)
+            if b.mode
+            and b.start_hz >= start_hz - 200_000
+            and b.stop_hz <= stop_hz + 200_000
+            and b.width_hz >= 0.5 * (stop_hz - start_hz)
+        ),
+        None,
+    )
 
 
 def learn_spurs(
@@ -1159,8 +1264,17 @@ def learn_spurs(
             if on_progress is not None:
                 on_progress(prog)
 
-        sw = sweep(serial, start_hz, stop_hz, gain_db=gain_db, ppm=ppm, cancel=cancel,
-                   bin_hz=SPUR_BIN_HZ, fill_centres=False, on_progress=hops)  # fmt: skip
+        sw = sweep(
+            serial,
+            start_hz,
+            stop_hz,
+            gain_db=gain_db,
+            ppm=ppm,
+            cancel=cancel,
+            bin_hz=SPUR_BIN_HZ,
+            fill_centres=False,
+            on_progress=hops,
+        )
         seen.append([round(f) for f in _lines(sw, min_snr_db)])
     assert sw is not None
     tol = spur_tolerance(sw.bin_hz)
@@ -1171,8 +1285,12 @@ def learn_spurs(
 def _lines(sw: Sweep, min_snr_db: float) -> list[float]:
     """Every local peak a margin above the floor, at its own bin (no band plan, no channels)."""
     excess = sw.db - _floor(sw, float(np.median(np.diff(sw.freqs))))
-    peaks = np.flatnonzero((excess[1:-1] >= min_snr_db) & (sw.db[1:-1] >= sw.db[:-2])
-                           & (sw.db[1:-1] >= sw.db[2:])) + 1  # fmt: skip
+    peaks = (
+        np.flatnonzero(
+            (excess[1:-1] >= min_snr_db) & (sw.db[1:-1] >= sw.db[:-2]) & (sw.db[1:-1] >= sw.db[2:])
+        )
+        + 1
+    )
     return [float(sw.freqs[i]) for i in peaks if not sw.in_gap(float(sw.freqs[i]))]
 
 

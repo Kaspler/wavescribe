@@ -63,8 +63,12 @@ def may_detect(entry: ModelEntry) -> bool:
     """Whether a speech model not downloaded yet will tell languages apart once it is: a Whisper
     run by mlx-audio that knows more than one language (on disk, ``can_detect`` then asks the
     model itself). What the page offers a station in language ``auto`` to download."""
-    return (entry.capability == "asr" and entry.backend == "mlx-audio"
-            and "whisper" in entry.id.lower() and len(entry.languages) > 1)  # fmt: skip
+    return (
+        entry.capability == "asr"
+        and entry.backend == "mlx-audio"
+        and "whisper" in entry.id.lower()
+        and len(entry.languages) > 1
+    )
 
 
 def tells_languages(entry: ModelEntry, path: Path | None) -> bool:
@@ -83,8 +87,10 @@ def _advice(registry: ModelRegistry) -> str:
             ready.append(entry.id)
     if not ready:
         return NEEDS
-    return (f"choose one that tells languages apart ({', '.join(ready)} is installed), or give "
-            "the one language spoken")  # fmt: skip
+    return (
+        f"choose one that tells languages apart ({', '.join(ready)} is installed), or give "
+        "the one language spoken"
+    )
 
 
 def plan_detecting(
@@ -110,8 +116,9 @@ def plan_detecting(
             if chosen and not detects:
                 raise CannotDetect(f"{entry.id} can't tell languages; {_advice(registry)}")
             if chosen:
-                raise ModelError(f"{entry.id} doesn't know {', '.join(unknown)}; "
-                                 f"{_advice(registry)}")  # fmt: skip
+                raise ModelError(
+                    f"{entry.id} doesn't know {', '.join(unknown)}; {_advice(registry)}"
+                )
             continue
         try:
             registry.check_license(entry)

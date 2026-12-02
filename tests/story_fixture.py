@@ -88,9 +88,20 @@ TUNERS = tuple(f"{s}=Rafael Micro R828D" for s in SERIALS)  # RTL-SDR Blog V4s, 
 RECEIVERS = "abcd"
 HOMES = ("fresh", "setup")
 STATES = ("plugged", "missing", "busy")
-SCENE_KEYS = {"home", "receivers", "plug", "look_pace", "look_done_before", "antenna",
-             "live_lines",
-             "models_missing", "memory_gb", "free_gb", "faults", "confirmed"}  # fmt: skip
+SCENE_KEYS = {
+    "home",
+    "receivers",
+    "plug",
+    "look_pace",
+    "look_done_before",
+    "antenna",
+    "live_lines",
+    "models_missing",
+    "memory_gb",
+    "free_gb",
+    "faults",
+    "confirmed",
+}
 FAULTS = {"notifications_off"}
 # Where a look can go in the Netherlands (radio/bands.toml's groups; weather radio has no band
 # in Europe).
@@ -110,11 +121,14 @@ BANDS = {"amateur-2m": "2m"}  # the story's names for band plan ids (radio/bands
 # The models a set-up home has on disk, and those each job of the downloads step needs
 # (setup.py): translation, rules in words and summaries share the one LLM.
 LLM = "qwen3.5-9b"  # what writes summaries, answers and reads the rules in words
-MODELS = ("silero-vad-v6", "yamnet", "parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo",
-          "qwen3.5-9b")  # fmt: skip
-JOB_MODELS = {"listening": ("silero-vad-v6", "yamnet"), "speech:auto": ("whisper-large-v3-turbo",),
-              "translation": ("qwen3.5-9b",), "rules_in_words": ("qwen3.5-9b",),
-              "summaries": ("qwen3.5-9b",)}  # fmt: skip
+MODELS = ("silero-vad-v6", "yamnet", "parakeet-tdt-0.6b-v3", "whisper-large-v3-turbo", "qwen3.5-9b")
+JOB_MODELS = {
+    "listening": ("silero-vad-v6", "yamnet"),
+    "speech:auto": ("whisper-large-v3-turbo",),
+    "translation": ("qwen3.5-9b",),
+    "rules_in_words": ("qwen3.5-9b",),
+    "summaries": ("qwen3.5-9b",),
+}
 
 
 class StoryError(ValueError):
@@ -178,9 +192,10 @@ class Story:
                 if kind:
                     tables[links[rid]] = {
                         "name": spec.get("name") or ANTENNA_NAMES.get(kind, kind.capitalize()),
-                        "kind": kind, "place": spec.get("place", "indoors"),
+                        "kind": kind,
+                        "place": spec.get("place", "indoors"),
                         **{k: spec[k] for k in ("size_cm",) if k in spec},
-                    }  # fmt: skip
+                    }
         for rid, aid in (self.scene.get("antenna") or {}).items():
             links[rid] = aid or ""
         return tables, links
@@ -204,8 +219,11 @@ class Story:
     def missing_models(self) -> set[str]:
         out: set[str] = set()
         for job in self.scene.get("models_missing") or []:
-            out.update(JOB_MODELS.get(job, ("parakeet-tdt-0.6b-v3",) if job.startswith(
-                "speech:") else (job,)))  # fmt: skip
+            out.update(
+                JOB_MODELS.get(
+                    job, ("parakeet-tdt-0.6b-v3",) if job.startswith("speech:") else (job,)
+                )
+            )
         return out
 
 
@@ -215,8 +233,10 @@ def load_story(path: Path, scene_name: str) -> Story:
     raw = json.loads(path.read_text(encoding="utf-8"))
     scenes = raw.get("scenes") or {}
     if scene_name not in scenes:
-        raise StoryError(f"{path}: no scene {scene_name!r} among its scenes (there are: "
-                         f"{', '.join(scenes) or 'none'})")  # fmt: skip
+        raise StoryError(
+            f"{path}: no scene {scene_name!r} among its scenes (there are: "
+            f"{', '.join(scenes) or 'none'})"
+        )
     story = Story(raw, scene_name, dict(scenes[scene_name]))
     if story.home not in HOMES:
         raise StoryError(f"{scene_name}: home is {story.home!r}, not one of {', '.join(HOMES)}")
@@ -227,8 +247,10 @@ def load_story(path: Path, scene_name: str) -> Story:
     channels = {w.get("channel") for w in raw.get("watches") or []}
     for x in story.lines:
         if x.get("station") not in stations and x.get("at_mhz") not in channels:
-            raise StoryError(f"line {x['id']}: no station or watched channel "
-                             f"{x.get('station') or x.get('at_mhz')!r}")  # fmt: skip
+            raise StoryError(
+                f"line {x['id']}: no station or watched channel "
+                f"{x.get('station') or x.get('at_mhz')!r}"
+            )
 
     def named(where: str, refs: list[str]) -> None:
         for ref in refs:
@@ -250,22 +272,29 @@ def load_story(path: Path, scene_name: str) -> Story:
         named(f"described rule {r.get('id')}", r.get("matches") or [])
     for p in story.scene.get("plug") or []:
         if p.get("receiver") not in RECEIVERS or p.get("state") not in STATES:
-            raise StoryError(f"{scene_name}: plug wants a receiver of {RECEIVERS} and a state of "
-                             f"{', '.join(STATES)}: {p}")  # fmt: skip
+            raise StoryError(
+                f"{scene_name}: plug wants a receiver of {RECEIVERS} and a state of "
+                f"{', '.join(STATES)}: {p}"
+            )
     scene = story.scene
 
     def wrong(key: str, what: str) -> StoryError:
         return StoryError(f"{scene_name}: {key} {what}: {scene[key]!r}")
 
     if unknown := set(scene) - SCENE_KEYS:
-        raise StoryError(f"{scene_name}: keys the fixture doesn't know: "
-                         f"{', '.join(sorted(unknown))} "
-                         f"(it knows {', '.join(sorted(SCENE_KEYS))})")  # fmt: skip
+        raise StoryError(
+            f"{scene_name}: keys the fixture doesn't know: "
+            f"{', '.join(sorted(unknown))} "
+            f"(it knows {', '.join(sorted(SCENE_KEYS))})"
+        )
     if isinstance(scene.get("look_done_before"), list) and (
-            bad := set(scene["look_done_before"]) - set(GROUPS)):  # fmt: skip
-        raise StoryError(f"{scene_name}: look_done_before names {', '.join(sorted(bad))}, "
-                         f"not a group to look in ({', '.join(GROUPS)}; "
-                         "DAB is in other)")  # fmt: skip
+        bad := set(scene["look_done_before"]) - set(GROUPS)
+    ):
+        raise StoryError(
+            f"{scene_name}: look_done_before names {', '.join(sorted(bad))}, "
+            f"not a group to look in ({', '.join(GROUPS)}; "
+            "DAB is in other)"
+        )
     if set(scene.get("faults") or []) - FAULTS:
         raise wrong("faults", f"takes only {', '.join(sorted(FAULTS))}")
     if set(scene.get("confirmed") or []) - set(KINDS):
@@ -273,36 +302,52 @@ def load_story(path: Path, scene_name: str) -> Story:
     if "receivers" in scene:
         kinds = antenna_kinds()
         recs = scene["receivers"]
-        if not isinstance(recs, dict) or not recs or set(recs) - set("abc") or (
-                story.by_source("radio") and "a" not in recs):  # fmt: skip
-            raise wrong("receivers", "maps a, b or c (a when there are FM stations) to an "
-                                     "antenna or null")  # fmt: skip
+        if (
+            not isinstance(recs, dict)
+            or not recs
+            or set(recs) - set("abc")
+            or (story.by_source("radio") and "a" not in recs)
+        ):
+            raise wrong(
+                "receivers", "maps a, b or c (a when there are FM stations) to an antenna or null"
+            )
         for spec in recs.values():
-            if spec is not None and (not isinstance(spec, dict) or set(spec) - {
-                    "antenna", "size_cm", "place", "name"} or spec.get("antenna") not in (
-                    None, *kinds)):  # fmt: skip
-                raise wrong("receivers", f"gives each an antenna kind ({', '.join(kinds)}) "
-                                         "or null, with size_cm, place and name")  # fmt: skip
+            if spec is not None and (
+                not isinstance(spec, dict)
+                or set(spec) - {"antenna", "size_cm", "place", "name"}
+                or spec.get("antenna") not in (None, *kinds)
+            ):
+                raise wrong(
+                    "receivers",
+                    f"gives each an antenna kind ({', '.join(kinds)}) "
+                    "or null, with size_cm, place and name",
+                )
     tables, _ = story.antennas()
     for rid, antenna in (scene.get("antenna") or {}).items():
         if rid not in story.receivers or antenna not in (None, *tables):
-            raise wrong("antenna", f"maps a receiver of this home to null or one of "
-                                   f"{', '.join(tables) or 'its antennas'}")  # fmt: skip
+            raise wrong(
+                "antenna",
+                f"maps a receiver of this home to null or one of "
+                f"{', '.join(tables) or 'its antennas'}",
+            )
     if scene.get("look_done_before") and not story.free:
         raise wrong("look_done_before", "needs a free receiver: this home's are all listening")
     jobs = set(JOB_MODELS) | set(MODELS)
     for job in scene.get("models_missing") or []:
         if job not in jobs and not job.startswith("speech:"):
-            raise wrong("models_missing", f"takes jobs ({', '.join(sorted(JOB_MODELS))}, "
-                                          "speech:<language>) or model ids")  # fmt: skip
+            raise wrong(
+                "models_missing",
+                f"takes jobs ({', '.join(sorted(JOB_MODELS))}, speech:<language>) or model ids",
+            )
     if scene.get("look_pace") is not None and float(scene["look_pace"]) <= 0:
         raise wrong("look_pace", "is a positive number (1 is as fast as a real dongle)")
     if len(story.by_source("radio")) > len(FM_MHZ):
         raise StoryError(f"at most {len(FM_MHZ)} radio stations: receiver A hears them all")
     for w in raw.get("watches") or []:
         if w.get("channel") not in CHANNELS_MHZ or w.get("receiver") != "b":
-            raise StoryError(f"a watch is on receiver b, on a channel of "
-                             f"{', '.join(CHANNELS_MHZ)}: {w}")  # fmt: skip
+            raise StoryError(
+                f"a watch is on receiver b, on a channel of {', '.join(CHANNELS_MHZ)}: {w}"
+            )
     return story
 
 
@@ -374,11 +419,27 @@ def make_streams(directory: Path, story: Story) -> dict[str, Path]:
         path = folder / f"{sid or 'directory'}.mp3"
         if not path.exists():
             subprocess.run(
-                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-                 "-i", f"sine=frequency={330 + 110 * n}:duration=20:sample_rate=16000",
-                 "-af", "volume=0.05", "-ac", "1", "-b:a", f"{STREAM_KBPS}k", str(path)],
-                check=True, timeout=60,
-            )  # fmt: skip
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    f"sine=frequency={330 + 110 * n}:duration=20:sample_rate=16000",
+                    "-af",
+                    "volume=0.05",
+                    "-ac",
+                    "1",
+                    "-b:a",
+                    f"{STREAM_KBPS}k",
+                    str(path),
+                ],
+                check=True,
+                timeout=60,
+            )
         out[sid] = path
     return out
 
@@ -452,18 +513,20 @@ def plug_schedule(directory: Path, story: Story, events: Events, stop: threading
             if stop.wait(0.05):
                 return
         plug(directory, p["receiver"], p["state"])
-        events.say("plugged" if p["state"] == "plugged" else "unplugged",
-                   receiver=p["receiver"], state=p["state"])  # fmt: skip
+        events.say(
+            "plugged" if p["state"] == "plugged" else "unplugged",
+            receiver=p["receiver"],
+            state=p["state"],
+        )
 
 
 # -- the homes --------------------------------------------------------------------------------
 
 ANTENNAS = {
     "balcony-fm": {"name": "Balcony FM antenna", "kind": "fm", "place": "outdoors"},
-    "window-dipole": {"name": "Window dipole", "kind": "dipole", "size_cm": 50,
-                      "place": "window"},
+    "window-dipole": {"name": "Window dipole", "kind": "dipole", "size_cm": 50, "place": "window"},
     "shelf-rod": {"name": "Shelf rod", "kind": "rod", "size_cm": 60, "place": "indoors"},
-}  # fmt: skip
+}
 RECEIVER_ANTENNAS = {"a": "balcony-fm", "b": "window-dipole", "c": "shelf-rod"}
 ANTENNA_NAMES = {"fm": "FM antenna"}  # a scene's antenna with no name: its kind, as a name
 SEVERITY = {"keyword": "high", "llm": "medium"}
@@ -475,10 +538,16 @@ def watch_stations(story: Story) -> list[dict[str, Any]]:
     out = []
     for n, w in enumerate(story.watches):
         said = [x for x in story.lines if x.get("at_mhz") == w["channel"]]
-        out.append({"id": f"watch-{n + 1}" if n else "two-metres", "name": "Two metres",
-                    "device": w["receiver"], "watch": BANDS.get(w["band"], w["band"]),
-                    "language": next((x["lang"] for x in said if x.get("lang")), "en"),
-                    "channel": w["channel"]})  # fmt: skip
+        out.append(
+            {
+                "id": f"watch-{n + 1}" if n else "two-metres",
+                "name": "Two metres",
+                "device": w["receiver"],
+                "watch": BANDS.get(w["band"], w["band"]),
+                "language": next((x["lang"] for x in said if x.get("lang")), "en"),
+                "channel": w["channel"],
+            }
+        )
     return out
 
 
@@ -491,39 +560,58 @@ def setup_page(story: Story, streams: str) -> dict[str, Any]:
     stations: list[dict[str, Any]] = []
     for sid, mhz in zip(story.by_source("radio"), FM_MHZ, strict=False):
         s = story.stations[sid]
-        stations.append({"id": sid, "name": s["name"], "language": s["lang"], "device": "a",
-                         "fm_mhz": [mhz]})  # fmt: skip
+        stations.append(
+            {"id": sid, "name": s["name"], "language": s["lang"], "device": "a", "fm_mhz": [mhz]}
+        )
     for sid in story.by_source("internet"):
         s = story.stations[sid]
-        stations.append({"id": sid, "name": s["name"], "language": s["lang"],
-                         "stream": f"{streams}/{sid}.mp3"})  # fmt: skip
+        stations.append(
+            {"id": sid, "name": s["name"], "language": s["lang"], "stream": f"{streams}/{sid}.mp3"}
+        )
     stations += [{k: v for k, v in w.items() if k != "channel"} for w in watch_stations(story)]
     tables, links = story.antennas()
     page: dict[str, Any] = {
-        "setup": {"country": COUNTRY, "goals": list(setup.GOAL_IDS),
-                  "on_air": sorted({s["lang"] for s in story.stations.values()}),
-                  "steps": dict.fromkeys(setup.SKIPPABLE, "done"),
-                  "finished": int(start - 2 * 86400)},
+        "setup": {
+            "country": COUNTRY,
+            "goals": list(setup.GOAL_IDS),
+            "on_air": sorted({s["lang"] for s in story.stations.values()}),
+            "steps": dict.fromkeys(setup.SKIPPABLE, "done"),
+            "finished": int(start - 2 * 86400),
+        },
         "home": {"translate_to": [HOME_LANGUAGE]},
-        "radio": {"region": REGION,
-                  "receiver": {r: {"antenna": a} for r, a in links.items()},
-                  "confirmed": {"version": 1}},
+        "radio": {
+            "region": REGION,
+            "receiver": {r: {"antenna": a} for r, a in links.items()},
+            "confirmed": {"version": 1},
+        },
         "antenna": [{"id": k, **v, "chargers_near": False} for k, v in tables.items()],
-        "device": [{"id": r, "serial": SERIALS[RECEIVERS.index(r)], "center_mhz": mhz,
-                    "gain_db": 20} for r, mhz in CENTRES_MHZ.items() if r in story.receivers],
+        "device": [
+            {"id": r, "serial": SERIALS[RECEIVERS.index(r)], "center_mhz": mhz, "gain_db": 20}
+            for r, mhz in CENTRES_MHZ.items()
+            if r in story.receivers
+        ],
         "station": stations,
         "run": {"stations": [s["id"] for s in stations]},
-        "alerts": {"rule": [
-            *({"id": r["id"], "kind": "keyword", "terms": {lang: r["words"]
-               for lang in r.get("languages") or ["en"]}, "severity": SEVERITY["keyword"]}
-              for r in story.raw.get("rules") or []),
-            *({"id": r["id"], "kind": "llm", "prompt": r["text"], "severity": SEVERITY["llm"]}
-              for r in story.raw.get("described_rules") or []),
-        ]},
-    }  # fmt: skip
+        "alerts": {
+            "rule": [
+                *(
+                    {
+                        "id": r["id"],
+                        "kind": "keyword",
+                        "terms": {lang: r["words"] for lang in r.get("languages") or ["en"]},
+                        "severity": SEVERITY["keyword"],
+                    }
+                    for r in story.raw.get("rules") or []
+                ),
+                *(
+                    {"id": r["id"], "kind": "llm", "prompt": r["text"], "severity": SEVERITY["llm"]}
+                    for r in story.raw.get("described_rules") or []
+                ),
+            ]
+        },
+    }
     for kind in scene.get("confirmed", ["utility", "private"]):
-        page["radio"]["confirmed"][kind] = {"listen": {"at": int(start - 2 * 86400),
-                                                       "by": "page"}}  # fmt: skip
+        page["radio"]["confirmed"][kind] = {"listen": {"at": int(start - 2 * 86400), "by": "page"}}
     if story.look_groups is not None:
         page["radio"]["look_around"] = {"groups": story.look_groups}
     return page
@@ -563,16 +651,34 @@ def write_directory(directory: Path, streams: str) -> None:
     rows = []
     for n, (name, country, code, language, tag, tags) in enumerate(DIRECTORY):
         slug = "".join(c for c in name.lower() if c.isalnum())
-        row = {"stationuuid": f"00000000-0000-4000-8000-{n + 1:012d}", "name": name,
-               "url": f"{streams}/{slug}.mp3", "homepage": "", "country": country,
-               "countrycode": code, "language": language, "languagecodes": tag, "tags": tags,
-               "codec": "MP3", "bitrate": STREAM_KBPS, "hls": 0, "lastcheckok": 1,
-               "votes": 120 - n * 7, "clickcount": 40 - n, "favicon": ""}  # fmt: skip
+        row = {
+            "stationuuid": f"00000000-0000-4000-8000-{n + 1:012d}",
+            "name": name,
+            "url": f"{streams}/{slug}.mp3",
+            "homepage": "",
+            "country": country,
+            "countrycode": code,
+            "language": language,
+            "languagecodes": tag,
+            "tags": tags,
+            "codec": "MP3",
+            "bitrate": STREAM_KBPS,
+            "hls": 0,
+            "lastcheckok": 1,
+            "votes": 120 - n * 7,
+            "clickcount": 40 - n,
+            "favicon": "",
+        }
         rows.append([row[f] for f in SNAPSHOT_FIELDS])
     folder = directory / "data" / "catalog"
     folder.mkdir(parents=True, exist_ok=True)
-    data = {"format": 1, "fields": list(SNAPSHOT_FIELDS), "rows": rows,
-            "source": "story fixture", "fetched": "2026-12-01"}  # fmt: skip
+    data = {
+        "format": 1,
+        "fields": list(SNAPSHOT_FIELDS),
+        "rows": rows,
+        "source": "story fixture",
+        "fetched": "2026-12-01",
+    }
     (folder / "radio-browser.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
 
 
@@ -598,19 +704,40 @@ def world(story: Story) -> dict[str, Any]:
         "dc": 0.01,
         "transmitters": [
             *fm,
-            {"kind": "wfm", "mhz": 89.6, "ps": "KUSTGOLF", "pi": "0x8211", "pty": 10, "tp": 0,
-             "ta": 0, "level": 0.08},
+            {
+                "kind": "wfm",
+                "mhz": 89.6,
+                "ps": "KUSTGOLF",
+                "pi": "0x8211",
+                "pty": 10,
+                "tp": 0,
+                "ta": 0,
+                "level": 0.08,
+            },
             {"kind": "wfm", "mhz": 101.8, "tone_hz": 400, "level": 0.05},
-            {"kind": "wfm", "mhz": 104.4, "ps": "POLDERFM", "pi": "0x8212", "pty": 10, "tp": 0,
-             "ta": 0, "level": 0.06},
-            {"kind": "am", "mhz": 120.5, "tone_hz": 800, "period_s": 10, "on_s": 4,
-             "level": 0.3},
-            {"kind": "nfm", "mhz": 446.05625, "period_s": 12, "on_s": 5, "start_s": 4,
-             "level": 0.2},
+            {
+                "kind": "wfm",
+                "mhz": 104.4,
+                "ps": "POLDERFM",
+                "pi": "0x8212",
+                "pty": 10,
+                "tp": 0,
+                "ta": 0,
+                "level": 0.06,
+            },
+            {"kind": "am", "mhz": 120.5, "tone_hz": 800, "period_s": 10, "on_s": 4, "level": 0.3},
+            {
+                "kind": "nfm",
+                "mhz": 446.05625,
+                "period_s": 12,
+                "on_s": 5,
+                "start_s": 4,
+                "level": 0.2,
+            },
             {"kind": "line", "mhz": 433.92, "level": 0.1},
             {"kind": "block", "mhz": 211.648, "width_khz": 1536, "level": 0.3},
         ],
-    }  # fmt: skip
+    }
 
 
 def make_home(directory: Path, story: Story, streams: str) -> None:
@@ -698,9 +825,11 @@ def environment(directory: Path, story: Story) -> dict[str, str]:
 
 def _call(url: str, method: str = "GET", body: Any = None, timeout: float = 120) -> Any:
     request = urllib.request.Request(
-        url, method=method, data=None if body is None else json.dumps(body).encode(),
+        url,
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "X-Wavescribe": "1"},
-    )  # fmt: skip
+    )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as r:
             return json.loads(r.read() or b"null")
@@ -717,8 +846,11 @@ def earlier_summary(fixture: Fixture) -> None:
     at = fixture.story.start + float(summary.get("at_s", -300))
     stations = [s for s in fixture.story.stations]
     request_id = "story-fixture-summary"
-    _call(fixture.url + "api/digest", "POST",
-          {"id": request_id, "stations": stations, "minutes": 60, "until": int(at)})  # fmt: skip
+    _call(
+        fixture.url + "api/digest",
+        "POST",
+        {"id": request_id, "stations": stations, "minutes": 60, "until": int(at)},
+    )
     with sqlite3.connect(fixture.directory / "data" / "wavescribe.db", timeout=10) as db:
         db.execute("UPDATE digests SET made_at = ? WHERE request_id = ?", (at, request_id))
 
@@ -743,8 +875,11 @@ def earlier_alerts(fixture: Fixture, timeout: float = 90) -> None:
     """The alerts the story's rules in words raise on lines from before the start: in before
     the scene, as the model would have read those lines then."""
     story = fixture.story
-    due = {r["id"] for r in story.raw.get("described_rules") or []
-           if any(story.line(lid)["at_s"] < 0 for lid in r.get("matches") or [])}  # fmt: skip
+    due = {
+        r["id"]
+        for r in story.raw.get("described_rules") or []
+        if any(story.line(lid)["at_s"] < 0 for lid in r.get("matches") or [])
+    }
     deadline = time.monotonic() + timeout
     while due and time.monotonic() < deadline:
         with suppress(FileNotFoundError):
@@ -758,8 +893,9 @@ def earlier_alerts(fixture: Fixture, timeout: float = 90) -> None:
 
 
 @contextmanager
-def running(story_path: Path, scene_name: str, port: int, directory: Path,
-            timeout: float = 120) -> Iterator[Fixture]:  # fmt: skip
+def running(
+    story_path: Path, scene_name: str, port: int, directory: Path, timeout: float = 120
+) -> Iterator[Fixture]:
     """The scene ``scene_name`` of the story at ``story_path``, served on ``port`` from
     ``directory`` (emptied first), until the block ends. Yields once it is ready: serve
     answers, the earlier lines, summary and look are in, and ``ready`` is in events.jsonl."""
@@ -770,21 +906,39 @@ def running(story_path: Path, scene_name: str, port: int, directory: Path,
     with stream_server(make_streams(directory, story)) as streams:
         make_home(directory, story, streams)
         offset = story.start - time.time()
-        plan = {"story": str(story_path.resolve()), "scene": scene_name, "dir": str(directory),
-                "offset": offset, "home": story.home, "live_lines": story.live_lines,
-                "memory_gb": story.scene.get("memory_gb", MEMORY_GB),
-                "free_gb": story.scene.get("free_gb", FREE_GB),
-                "faults": story.scene.get("faults") or [],
-                "watches": [{"station": w["id"], "channel": w["channel"]}
-                            for w in watch_stations(story)]}  # fmt: skip
+        plan = {
+            "story": str(story_path.resolve()),
+            "scene": scene_name,
+            "dir": str(directory),
+            "offset": offset,
+            "home": story.home,
+            "live_lines": story.live_lines,
+            "memory_gb": story.scene.get("memory_gb", MEMORY_GB),
+            "free_gb": story.scene.get("free_gb", FREE_GB),
+            "faults": story.scene.get("faults") or [],
+            "watches": [
+                {"station": w["id"], "channel": w["channel"]} for w in watch_stations(story)
+            ],
+        }
         (directory / "plan.json").write_text(json.dumps(plan, indent=1))
         events = Events(directory / "events.jsonl", offset)
         log = (directory / "serve.log").open("wb")
         process = subprocess.Popen(
-            [sys.executable, str(TESTS / "story_serve.py"), str(directory / "plan.json"),
-             "serve", "--port", str(port), "--parent-pid", str(os.getpid())],
-            cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT,
-        )  # fmt: skip
+            [
+                sys.executable,
+                str(TESTS / "story_serve.py"),
+                str(directory / "plan.json"),
+                "serve",
+                "--port",
+                str(port),
+                "--parent-pid",
+                str(os.getpid()),
+            ],
+            cwd=directory,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
         url = f"http://127.0.0.1:{port}/"
         fixture = Fixture(url, directory, process, events, story)
         try:
@@ -794,10 +948,12 @@ def running(story_path: Path, scene_name: str, port: int, directory: Path,
                     earlier_summary(fixture)
                     earlier_alerts(fixture)
                 earlier_look(fixture)
-            threading.Thread(target=plug_schedule, args=(directory, story, events, stop),
-                             daemon=True).start()  # fmt: skip
-            threading.Thread(target=lambda: wait_for_go(directory, stop) and events.say("go"),
-                             daemon=True).start()  # fmt: skip
+            threading.Thread(
+                target=plug_schedule, args=(directory, story, events, stop), daemon=True
+            ).start()
+            threading.Thread(
+                target=lambda: wait_for_go(directory, stop) and events.say("go"), daemon=True
+            ).start()
             events.say("ready", url=url, scene=scene_name, home=story.home)
             yield fixture
         finally:
@@ -816,14 +972,15 @@ def main() -> int:
     p.add_argument("--story", type=Path, required=True, help="the story's JSON")
     p.add_argument("--scene", required=True, help="the scene: a key of the story's scenes")
     p.add_argument("--port", type=int, default=8771)
-    p.add_argument("--dir", type=Path,
-                   help="where it runs (default /tmp/wavescribe-story/<scene>)")  # fmt: skip
+    p.add_argument("--dir", type=Path, help="where it runs (default /tmp/wavescribe-story/<scene>)")
     args = p.parse_args()
     directory = args.dir or Path("/tmp/wavescribe-story") / args.scene
     try:
         with running(args.story, args.scene, args.port, directory.absolute()) as f:
-            print(f"{f.url}  ready; touch {directory / 'go'} to start the scene; Ctrl-C stops it",
-                  flush=True)  # fmt: skip
+            print(
+                f"{f.url}  ready; touch {directory / 'go'} to start the scene; Ctrl-C stops it",
+                flush=True,
+            )
             with suppress(KeyboardInterrupt):
                 f.process.wait()
     except StoryError as e:

@@ -138,9 +138,13 @@ def record(settings: Settings | None = None) -> dict[str, Any] | None:
             raw = None
     if not isinstance(raw, dict) or not isinstance(raw.get("sha256"), str):
         return None
-    return {"version": str(raw.get("version", "")), "sha256": raw["sha256"],
-            "accepted_at": raw.get("accepted_at"), "via": raw.get("via"),
-            "token": raw.get("token")}  # fmt: skip
+    return {
+        "version": str(raw.get("version", "")),
+        "sha256": raw["sha256"],
+        "accepted_at": raw.get("accepted_at"),
+        "via": raw.get("via"),
+        "token": raw.get("token"),
+    }
 
 
 def state(settings: Settings | None = None) -> dict[str, Any]:
@@ -171,33 +175,53 @@ def view(settings: Settings | None = None) -> dict[str, Any]:
     st = state(settings)
     if text is None:
         return {"available": False, **st}
-    return {"available": True, "version": text.version, "sha256": text.sha256,
-            "title": text.title, "markdown": text.markdown, "sections": text.sections,
-            "heading": CHANGED_HEADING if st["changed"] else HEADING,
-            "what_changed": list(WHAT_CHANGED.get(text.version, ())) if st["changed"] else None,
-            "summary": list(SUMMARY), "question": QUESTION, **st}  # fmt: skip
+    return {
+        "available": True,
+        "version": text.version,
+        "sha256": text.sha256,
+        "title": text.title,
+        "markdown": text.markdown,
+        "sections": text.sections,
+        "heading": CHANGED_HEADING if st["changed"] else HEADING,
+        "what_changed": list(WHAT_CHANGED.get(text.version, ())) if st["changed"] else None,
+        "summary": list(SUMMARY),
+        "question": QUESTION,
+        **st,
+    }
 
 
-def accept(settings: Settings, version: object, sha256: object, *, via: str,
-           token: str | None = None) -> dict[str, Any]:  # fmt: skip
+def accept(
+    settings: Settings, version: object, sha256: object, *, via: str, token: str | None = None
+) -> dict[str, Any]:
     """Record that the person accepts the text they were shown: refused (``terms_changed``)
     unless ``version`` and ``sha256`` are the current text's. ``via`` says where (``page``,
     ``cli``, ``env``, ``api``) and ``token`` which API token, kept with the record and logged."""
     text = current()
     if text is None:
-        raise TermsError("This install has no terms of use to accept: install Wavescribe again.",
-                         "no_terms")  # fmt: skip
+        raise TermsError(
+            "This install has no terms of use to accept: install Wavescribe again.", "no_terms"
+        )
     if not isinstance(version, str) or not isinstance(sha256, str):
-        raise TermsError("Say the version and the sha256 of the text you accept, as "
-                         "GET /api/manage/setup/terms gives them.", "bad_body")  # fmt: skip
+        raise TermsError(
+            "Say the version and the sha256 of the text you accept, as "
+            "GET /api/manage/setup/terms gives them.",
+            "bad_body",
+        )
     if version != text.version or sha256.lower() != text.sha256:
-        raise TermsError("That isn't the text on this Mac now: read it again, then accept the "
-                         "version it shows.", "terms_changed", version=text.version,
-                         sha256=text.sha256)  # fmt: skip
+        raise TermsError(
+            "That isn't the text on this Mac now: read it again, then accept the version it shows.",
+            "terms_changed",
+            version=text.version,
+            sha256=text.sha256,
+        )
     at = int(time.time())
 
-    kept: dict[str, Any] = {"version": text.version, "sha256": text.sha256, "accepted_at": at,
-                            "via": via if via in VIA else "api"}  # fmt: skip
+    kept: dict[str, Any] = {
+        "version": text.version,
+        "sha256": text.sha256,
+        "accepted_at": at,
+        "via": via if via in VIA else "api",
+    }
     if token:
         kept["token"] = token
 
@@ -205,8 +229,14 @@ def accept(settings: Settings, version: object, sha256: object, *, via: str,
         d.setdefault("setup", {})["terms"] = kept
 
     settings.update(mutate)
-    event(log, "terms_accepted", version=text.version, sha256=text.sha256, via=kept["via"],
-          token=token)  # fmt: skip
+    event(
+        log,
+        "terms_accepted",
+        version=text.version,
+        sha256=text.sha256,
+        via=kept["via"],
+        token=token,
+    )
     return view(settings)
 
 
@@ -232,16 +262,21 @@ def needed_words(rec: dict[str, Any] | None = None, text: Text | None = None) ->
 
     text = text or current()
     version = text.version if text else "1"
-    how = (f'Read them with "{typed("terms")}", then accept them with '
-           f'"{typed(f"terms accept --version {version}")}" or by setting {ENV}=1.')  # fmt: skip
+    how = (
+        f'Read them with "{typed("terms")}", then accept them with '
+        f'"{typed(f"terms accept --version {version}")}" or by setting {ENV}=1.'
+    )
     if rec is not None:
-        return (f"Wavescribe's terms of use have changed since you accepted version "
-                f"{rec['version']}. {how} {KEEP_RUNNING}")  # fmt: skip
+        return (
+            f"Wavescribe's terms of use have changed since you accepted version "
+            f"{rec['version']}. {how} {KEEP_RUNNING}"
+        )
     return f"Wavescribe's terms of use haven't been accepted yet. {how}"
 
 
-def terms_needed(action: str, *, carrying_on: bool = False,
-                 settings: Settings | None = None) -> TermsNeeded | None:  # fmt: skip
+def terms_needed(
+    action: str, *, carrying_on: bool = False, settings: Settings | None = None
+) -> TermsNeeded | None:
     """The refusal for ``action`` while the terms of use aren't accepted, or None.
     ``carrying_on``: what was running already, or resumes after a restart, which an older
     accepted version still covers."""

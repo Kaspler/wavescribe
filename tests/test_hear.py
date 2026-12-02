@@ -43,8 +43,10 @@ def playing(tmp_path: Path, seconds: float = 30.0) -> Path:
     t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
     tone = (0.5 * np.sin(2 * np.pi * TONE_HZ * t) * 32767).astype("<i2")
     (tmp_path / "tone.raw").write_bytes(tone.tobytes())
-    return script(tmp_path / "ffmpeg", f'printf "%s\\n" "$@" > "{tmp_path}/argv"\n'
-                                       f'cat "{tmp_path}/tone.raw"\nexec sleep 60')  # fmt: skip
+    return script(
+        tmp_path / "ffmpeg",
+        f'printf "%s\\n" "$@" > "{tmp_path}/argv"\ncat "{tmp_path}/tone.raw"\nexec sleep 60',
+    )
 
 
 @pytest.fixture
@@ -109,9 +111,13 @@ def test_an_address_plays_through_the_pages_player(node: Running, tmp_path: Path
     tid = t["id"]
     assert tid.startswith("trial.") and t["audio_url"] == f"/audio/{tid}.pcm"
     assert {k: t[k] for k in ("url", "name", "from", "written", "stopped", "error")} == {
-        "url": ADDRESS, "name": "Radio Example", "from": "internet", "written": False,
-        "stopped": None, "error": None,
-    }  # fmt: skip
+        "url": ADDRESS,
+        "name": "Radio Example",
+        "from": "internet",
+        "written": False,
+        "stopped": None,
+        "error": None,
+    }
     listener = Listener(node, tid)
     try:
         assert listener.resp.status == 200
@@ -234,9 +240,11 @@ def test_a_dead_address_says_why_in_the_words_check_gives(
         wait_for(lambda: trial(node, tid)["stopped"] == "failed")
     said = trial(node, tid)["error"]
     assert said == probe_stream(url, ffprobe=str(dead)).error
-    assert said == ("Failed to resolve hostname dead.invalid: nodename nor servname provided, or "
-                    "not known; check the address, the network, and whether the stream only "
-                    "plays in a web browser")  # fmt: skip
+    assert said == (
+        "Failed to resolve hostname dead.invalid: nodename nor servname provided, or "
+        "not known; check the address, the network, and whether the stream only "
+        "plays in a web browser"
+    )
     ours = ("wavescribe.trials", "wavescribe.sources.stream")
     logged = [r.getMessage() for r in caplog.records if r.name in ours]
     warned = [r.getMessage() for r in caplog.records if r.name in ours and r.levelno >= 30]
@@ -311,10 +319,17 @@ def test_keeping_the_address_it_plays_is_not_in_its_way(node: Running) -> None:
     listener = Listener(node, tid)
     try:
         assert listener.read()
-        status, added = node.call("POST", "/api/manage/stations", {
-            "name": "Radio Example", "stream": ADDRESS, "language": "es-ES",
-            "translate_to": ["en"], "start": True,
-        })  # fmt: skip
+        status, added = node.call(
+            "POST",
+            "/api/manage/stations",
+            {
+                "name": "Radio Example",
+                "stream": ADDRESS,
+                "language": "es-ES",
+                "translate_to": ["en"],
+                "start": True,
+            },
+        )
         assert status == 200, added
         assert added["stream"] == ADDRESS
         wait_for(lambda: node.app.store.recent(added["id"]))  # it ran, and was written down

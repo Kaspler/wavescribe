@@ -27,8 +27,13 @@ from wavescribe.radio import bandplan, confirmations, kinds, offers
 
 P = {"id": "p", "serial": "SIM00009", "center_mhz": 445.5, "gain_db": 20}
 WALKIE_MHZ = 446.00625  # a PMR446 channel: private radio
-WALKIE = {"id": "walkie", "name": "Our handhelds", "language": "nl-NL", "mhz": [WALKIE_MHZ],
-          "device": "p"}  # fmt: skip
+WALKIE = {
+    "id": "walkie",
+    "name": "Our handhelds",
+    "language": "nl-NL",
+    "mhz": [WALKIE_MHZ],
+    "device": "p",
+}
 
 
 class Talker(ListSource):
@@ -72,11 +77,17 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
     got = offers.kind_rules()
     assert list(got) == list(kinds.KIND_NAMES)  # every kind, in the order the page lists them
     assert set(got["broadcast"]["offers"]) == set(offers.OFFERS)
-    assert all(o == {"now": True, "after": None, "fact": None, "setting": None}
-               for o in got["broadcast"]["offers"].values())  # fmt: skip
+    assert all(
+        o == {"now": True, "after": None, "fact": None, "setting": None}
+        for o in got["broadcast"]["offers"].values()
+    )
     assert {k: r["marks_quiet"] for k, r in got.items()} == {
-        "broadcast": False, "amateur": False, "utility": False, "private": True,
-        "digital": False}  # fmt: skip
+        "broadcast": False,
+        "amateur": False,
+        "utility": False,
+        "private": True,
+        "digital": False,
+    }
     # The defaults: private radio off and quiet until its listen is confirmed, its words shown
     # live and kept nowhere; in Caught once they are kept.
     assert offered(got["private"]) == {
@@ -88,18 +99,23 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
         "caught": (False, "keep_more"),
     }
     assert got["private"]["kept"] == {
-        "line": "Shown live · nothing kept", "days": "never", "sound": False, "leaves": False,
-        "found_line": offers.found_line("private")}  # fmt: skip
+        "line": "Shown live · nothing kept",
+        "days": "never",
+        "sound": False,
+        "leaves": False,
+        "found_line": offers.found_line("private"),
+    }
     assert offered(got["utility"])["caught"] == (True, None)
     assert got["utility"]["kept"]["line"] == "Words kept 3 days"
     # Digital radio: a fact, not a setting. Found and listed like anything else.
     digital = got["digital"]
     assert digital["fact"] == offers.DIGITAL_FACT
-    assert digital["offers"]["scan"] == {"now": True, "after": None, "fact": None,
-                                         "setting": None}  # fmt: skip
-    assert all(digital["offers"][a] == {"now": False, "after": None, "fact": offers.DIGITAL_FACT,
-                                        "setting": None}
-               for a in ("add", "hear", "watch", "ear", "caught"))  # fmt: skip
+    assert digital["offers"]["scan"] == {"now": True, "after": None, "fact": None, "setting": None}
+    assert all(
+        digital["offers"][a]
+        == {"now": False, "after": None, "fact": offers.DIGITAL_FACT, "setting": None}
+        for a in ("add", "hear", "watch", "ear", "caught")
+    )
     assert digital["kept"]["line"] == "Frequency and time of each find kept"
     assert digital["kept"]["days"] == "keep"  # like broadcast stations' words
     assert digital["kept"]["found_line"] is None  # its line says it
@@ -120,11 +136,20 @@ def test_each_kind_says_what_may_be_offered_now_and_what_gives_the_rest(
     # tick, and says so; once its words are kept, it is open.
     monkeypatch.setattr(confirmations, "CONFIRMED", {"private": {"keep_more": None}})
     assert offers.kind_rules()["private"]["offers"]["caught"] == {
-        "now": False, "after": None, "fact": None, "setting": offers.WORDS_NOT_KEPT}  # fmt: skip
-    monkeypatch.setitem(bandplan.POLICIES, "private", replace(
-        bandplan.POLICIES["private"], text_days=3))  # fmt: skip
+        "now": False,
+        "after": None,
+        "fact": None,
+        "setting": offers.WORDS_NOT_KEPT,
+    }
+    monkeypatch.setitem(
+        bandplan.POLICIES, "private", replace(bandplan.POLICIES["private"], text_days=3)
+    )
     assert offers.kind_rules()["private"]["offers"]["caught"] == {
-        "now": True, "after": "keep_more", "fact": None, "setting": None}  # fmt: skip
+        "now": True,
+        "after": "keep_more",
+        "fact": None,
+        "setting": None,
+    }
 
 
 def test_each_kind_has_a_warning_beside_its_tick() -> None:
@@ -134,7 +159,8 @@ def test_each_kind_has_a_warning_beside_its_tick() -> None:
     assert set(warned) == set(kinds.KIND_NAMES) and all(warned.values())
     assert warned["private"] == (
         "Fine for your own radios. Listening to, keeping or passing on other people's "
-        "conversations is against the law in many countries: check yours.")  # fmt: skip
+        "conversations is against the law in many countries: check yours."
+    )
     assert "passing on that a transmission was there" in warned["digital"]
     assert {k.id: k.law for k in setup.KINDS} == warned  # the first run says the same
 
@@ -145,7 +171,8 @@ def test_digital_radio_has_nothing_to_keep_more_of_and_says_so(
     monkeypatch.setattr(bandplan, "POLICIES", dict(bandplan.DEFAULT_POLICIES))
     monkeypatch.setattr(confirmations, "HELD", {})
     assert not confirmations.asks("digital", "keep_more") and confirmations.asks(
-        "digital", "send_out")  # fmt: skip
+        "digital", "send_out"
+    )
     chosen = bandplan.Policy(False, 5, True, False)  # its finds 5 days, and (no) sound
     assert confirmations.effective("digital", chosen) == bandplan.Policy(False, 5, False, False)
     with pytest.raises(confirmations.Refusal) as e:
@@ -220,8 +247,16 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         assert call(r, "POST", "/radio/confirmations/private/keep_more", admin)[0] == 200
         assert call(r, "POST", "/radio/policy/private", admin, {"text_days": 3})[0] == 200
         wait_for(lambda: store.recent("walkie"), 20)
-        heard_on_air = caught(store, "a-watch", PMR, time.time(), "trae pan", privacy="private",
-                              lang="es", band="pmr446")  # fmt: skip
+        heard_on_air = caught(
+            store,
+            "a-watch",
+            PMR,
+            time.time(),
+            "trae pan",
+            privacy="private",
+            lang="es",
+            band="pmr446",
+        )
         assert heard_on_air in [u["id"] for u in r.call("GET", "/api/state")[1]["caught"]]
         rule = rules(r, "private")
         assert rule["kept"]["line"] == "Words kept 3 days" and rule["offers"]["caught"]["now"]
@@ -247,15 +282,19 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
         assert offered(rules(r, "private"))["add"] == (False, "listen")
         # Digital radio: nothing to keep more of, said as a fact, wherever it is asked.
         status, err, _ = call(r, "POST", "/radio/confirmations/digital/keep_more", admin)
-        assert (status, err["code"], err["error"]) == (409, "nothing_to_keep",
-                                                       offers.NOTHING_TO_KEEP)  # fmt: skip
+        assert (status, err["code"], err["error"]) == (
+            409,
+            "nothing_to_keep",
+            offers.NOTHING_TO_KEEP,
+        )
         status, err, _ = call(r, "POST", "/radio/policy/digital", admin, {"audio": True})
         assert (status, err["code"]) == (409, "nothing_to_keep")
         assert json.dumps(r.call("GET", "/api/manage/radio/confirmations")[1]["kind_rules"]) == (
             json.dumps(rules_now := r.call("GET", "/api/state")[1]["kind_rules"])
         )
         assert call(r, "GET", "/radio/confirmations", token(r, "control"))[1]["kind_rules"] == (
-            rules_now)  # fmt: skip
+            rules_now
+        )
     finally:
         r.close()
 
@@ -278,14 +317,17 @@ def test_a_private_station_s_kept_line_is_on_its_ladder_as_utility_radio_s_is(
     monkeypatch.setattr(
         confirmations, "CONFIRMED", {"private": {"listen": None, "keep_more": None}}
     )
-    config = parse_stations({"radio": {"region": "cept"}, "device": [P], "station": [WALKIE]},
-                            tmp_path / "stations.toml")  # fmt: skip
+    config = parse_stations(
+        {"radio": {"region": "cept"}, "device": [P], "station": [WALKIE]},
+        tmp_path / "stations.toml",
+    )
     k = keeper(tmp_path, monkeypatch, stations=config.stations)
     k.app.running = lambda: {"walkie"}
     k.app.pipeline.sounds = lambda: {"walkie": (time.time(), None)}
     freq = round(WALKIE_MHZ * 1e6)
-    k.app.store.add_transcript(said("walkie", freq, time.time(), "kom je eten?",
-                                    privacy="private", lang="nl"))  # fmt: skip
+    k.app.store.add_transcript(
+        said("walkie", freq, time.time(), "kom je eten?", privacy="private", lang="nl")
+    )
     lad = k._ladder(freq, False, mark(freq, "private"), None, ["p"], k._facts())
     assert "Last heard: “kom je eten?”" in lad["rungs"][2]["says"], lad
 
@@ -298,12 +340,19 @@ def test_the_ear_offers_the_nearest_station_of_any_kind_it_may_hear(
     from wavescribe.radio.ear import NOT_KEPT_LINE, Ear
 
     monkeypatch.setattr(confirmations, "CONFIRMED", {})
-    on_air = [{"freq_hz": f, "privacy": c, "state": "active", "name": n} for f, c, n in (
-        (445_000_000, "amateur", "Repeater"), (446_006_250, "private", "Our handhelds"),
-        (446_050_000, "digital", "A data link"))]  # fmt: skip
+    on_air = [
+        {"freq_hz": f, "privacy": c, "state": "active", "name": n}
+        for f, c, n in (
+            (445_000_000, "amateur", "Repeater"),
+            (446_006_250, "private", "Our handhelds"),
+            (446_050_000, "digital", "A data link"),
+        )
+    ]
     ear = Ear.__new__(Ear)
-    ear.app = SimpleNamespace(marks=SimpleNamespace(view=lambda lo, hi, rid: {"marks": on_air}),
-                              config=SimpleNamespace(stations=()))  # fmt: skip
+    ear.app = SimpleNamespace(
+        marks=SimpleNamespace(view=lambda lo, hi, rid: {"marks": on_air}),
+        config=SimpleNamespace(stations=()),
+    )
     dev = SimpleNamespace(config=SimpleNamespace(center_hz=445_500_000, sample_rate=2_400_000))
     monkeypatch.setattr(ear, "_device", lambda: ("p", dev))
     t = SimpleNamespace(freq_hz=446_100_000, mode="nfm", width_hz=12_500)
@@ -339,13 +388,17 @@ def test_nothing_shown_to_a_person_says_what_protects_a_signal() -> None:
         if said.search(line)
     ]
     page = src.parents[1] / "frontend" / "src"
-    found += [f"{f.relative_to(page)}:{i}" for f in sorted(page.rglob("*.ts*"))
-              for i, line in enumerate(f.read_text("utf-8").splitlines(), 1)
-              if said.search(line)]  # fmt: skip
+    found += [
+        f"{f.relative_to(page)}:{i}"
+        for f in sorted(page.rglob("*.ts*"))
+        for i, line in enumerate(f.read_text("utf-8").splitlines(), 1)
+        if said.search(line)
+    ]
     assert found == []
     assert kinds.view()["digital"]["warning"] == (
         f"{offers.DIGITAL_FACT} In some countries even passing on that a transmission was there "
-        "is restricted: check yours.")  # fmt: skip
+        "is restricted: check yours."
+    )
 
 
 # -- digital radio's days: its finds' frequency and time ----------------------------------------
@@ -377,8 +430,14 @@ def test_digital_radio_s_days_are_its_default_or_as_written_and_0_writes_no_find
     assert bandplan.POLICIES["digital"].text_days == days == bandplan.where_days("digital")
     cat = Catalog(tmp_path / "radio")
     sw = Sweep(220_000_000, 230_000_000, 10_000, np.linspace(220e6, 230e6, 50), np.zeros(50), 3.0)
-    cat.record([sig(225.648, "digital"), sig(92.4)], serial="000001", start_hz=88e6,
-               stop_hz=230e6, sweep=sw, now=time.time())  # fmt: skip
+    cat.record(
+        [sig(225.648, "digital"), sig(92.4)],
+        serial="000001",
+        start_hz=88e6,
+        stop_hz=230e6,
+        sweep=sw,
+        now=time.time(),
+    )
     written = json.loads((tmp_path / "radio" / "heard.json").read_text("utf-8"))
     [scan] = [json.loads(p.read_text("utf-8")) for p in (tmp_path / "radio").rglob("scans/*")]
     marks = Marks("cept")
@@ -393,8 +452,14 @@ def test_digital_radio_s_days_are_its_default_or_as_written_and_0_writes_no_find
     else:
         assert on_disk == (["225648000", "92400000"], [225.648, 92.4], 1)
     line = offers.kind_rules()["digital"]["kept"]["line"]
-    assert line == {None: "Frequency and time of each find kept", 0: "Nothing kept",
-                    5: "Frequency and time of each find kept 5 days"}[days]  # fmt: skip
+    assert (
+        line
+        == {
+            None: "Frequency and time of each find kept",
+            0: "Nothing kept",
+            5: "Frequency and time of each find kept 5 days",
+        }[days]
+    )
 
 
 @pytest.mark.usefixtures("sky")
@@ -423,17 +488,26 @@ def test_what_is_kept_is_said_and_changed_from_a_terminal_and_the_api(
             assert code == 2 and '"keep" or "never"' in err
             code, out, err = run(capsys, h, "radio", "kept", "private", "--days", "3")
             assert (code, out) == (1, "") and err.endswith(
-                f"To confirm it: `{typed('radio confirm private keep-more')}`\n")  # fmt: skip
+                f"To confirm it: `{typed('radio confirm private keep-more')}`\n"
+            )
             code, out, err = run(capsys, h, "radio", "kept", "digital", "--sound")
             assert code == 1 and offers.NOTHING_TO_KEEP in err
             code, out, _ = run(capsys, h, "radio", "kept", "amateur", "--json")
-            assert json.loads(out) == {"amateur": {
-                "line": "Words kept 7 days", "days": 7, "sound": False, "leaves": False,
-                "found_line": "The frequency and time of each find are kept 7 days, as its "
-                "words are."}}  # fmt: skip
+            assert json.loads(out) == {
+                "amateur": {
+                    "line": "Words kept 7 days",
+                    "days": 7,
+                    "sound": False,
+                    "leaves": False,
+                    "found_line": "The frequency and time of each find are kept 7 days, as its "
+                    "words are.",
+                }
+            }
             code, out, _ = run(capsys, h, "radio", "kept", "amateur")
-            assert out == ("Radio amateurs: Words kept 7 days\n  The frequency and time of "
-                           "each find are kept 7 days, as its words are.\n")  # fmt: skip
+            assert out == (
+                "Radio amateurs: Words kept 7 days\n  The frequency and time of "
+                "each find are kept 7 days, as its words are.\n"
+            )
         admin = token(r, "admin")
         status, err, _ = call(r, "POST", "/radio/policy/digital", admin, {"text_days": 0})
         assert status == 409 and err["error"] == bandplan.ZERO_DAYS, err

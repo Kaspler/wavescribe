@@ -14,8 +14,15 @@ from wavescribe.radio.scope import runs as runs_of
 
 def test_every_band_has_one_of_the_groups() -> None:
     ids = [g.id for g in bandplan.groups()]
-    assert ids == ["broadcast", "aircraft", "ships", "amateur", "weather", "walkie-talkies",
-                   "other"]  # fmt: skip
+    assert ids == [
+        "broadcast",
+        "aircraft",
+        "ships",
+        "amateur",
+        "weather",
+        "walkie-talkies",
+        "other",
+    ]
     assert {b.group for b in bandplan.bands()} == set(ids)
     assert bandplan.find("pmr446").to_dict()["group"] == "walkie-talkies"
 

@@ -22,8 +22,9 @@ from wavescribe.sources import sdr
 
 TESTS = Path(__file__).parent
 DYLD = "dyld[4242]: Library not loaded: @rpath/librtlsdr.0.dylib"
-LIBUSB = ("libusb: error [darwin_init] could not create the USB notification port: "
-          "LIBUSB_ERROR_ACCESS")  # fmt: skip
+LIBUSB = (
+    "libusb: error [darwin_init] could not create the USB notification port: LIBUSB_ERROR_ACCESS"
+)
 
 
 @pytest.fixture
@@ -60,15 +61,22 @@ def fresh_view(radio: Running) -> dict:
     return view
 
 
-@pytest.mark.parametrize(("fail", "app", "error", "detail"), [
-    ("dyld", False, "a part of the radio tools is missing; the rtl-sdr library isn't installed "
-     "properly", DYLD),
-    ("dyld", True, "a part of the radio tools is missing; reinstall Wavescribe", DYLD),
-    ("libusb", False, "macOS didn't let it reach USB", LIBUSB),
-    ("hang", False, "the receiver listing took longer than 0.8 seconds", ""),
-    ("silent", False, "the listing tool failed", ""),
-    ("segv", False, "the radio tool stopped unexpectedly", "SIGSEGV (signal 11)"),
-])  # fmt: skip
+@pytest.mark.parametrize(
+    ("fail", "app", "error", "detail"),
+    [
+        (
+            "dyld",
+            False,
+            "a part of the radio tools is missing; the rtl-sdr library isn't installed properly",
+            DYLD,
+        ),
+        ("dyld", True, "a part of the radio tools is missing; reinstall Wavescribe", DYLD),
+        ("libusb", False, "macOS didn't let it reach USB", LIBUSB),
+        ("hang", False, "the receiver listing took longer than 0.8 seconds", ""),
+        ("silent", False, "the listing tool failed", ""),
+        ("segv", False, "the radio tool stopped unexpectedly", "SIGSEGV (signal 11)"),
+    ],
+)
 def test_a_listing_that_fails_says_why_in_place_of_no_receiver(
     radio: Running, monkeypatch: pytest.MonkeyPatch, fail: str, app: bool, error: str, detail: str
 ) -> None:
@@ -123,7 +131,8 @@ def test_what_is_no_listing() -> None:
     )
     # "None found" beside libusb's error: it couldn't look, so it is no word that none is there.
     assert sdr.listing_failure(f"{LIBUSB}\nNo supported devices found.\n", []) == (
-        sdr.ListingFailure("macOS didn't let it reach USB", LIBUSB))  # fmt: skip
+        sdr.ListingFailure("macOS didn't let it reach USB", LIBUSB)
+    )
     late = sdr.listing_failure("", [], late=3.0)
     assert late == sdr.ListingFailure("the receiver listing took longer than 3 seconds", "")
     gone = sdr.listing_failure("dyld: Library not loaded\n  image not found", [], in_app=True)
@@ -148,16 +157,26 @@ def test_the_log_says_each_new_failure_once_and_its_end_once(
 ) -> None:
     def said() -> list[tuple[str, dict]]:
         names = ("sdr_listing_failed", "sdr_listing_ok")
-        return [(r.getMessage(), getattr(r, "fields", {})) for r in caplog.records
-                if r.getMessage() in names]  # fmt: skip
+        return [
+            (r.getMessage(), getattr(r, "fields", {}))
+            for r in caplog.records
+            if r.getMessage() in names
+        ]
 
     with caplog.at_level(logging.INFO, logger="wavescribe.sources.sdr"):
         monkeypatch.setenv("FAKE_RTL_TEST_FAIL", "dyld")
         for _ in range(3):  # the page asks every few seconds
             assert sdr.list_dongles() == []
-        assert said() == [("sdr_listing_failed", {
-            "reason": "a part of the radio tools is missing; the rtl-sdr library isn't "
-                      "installed properly", "detail": DYLD})]  # fmt: skip
+        assert said() == [
+            (
+                "sdr_listing_failed",
+                {
+                    "reason": "a part of the radio tools is missing; the rtl-sdr library isn't "
+                    "installed properly",
+                    "detail": DYLD,
+                },
+            )
+        ]
         monkeypatch.setenv("FAKE_RTL_TEST_FAIL", "libusb")  # another reason: said once more
         sdr.list_dongles()
         sdr.list_dongles()

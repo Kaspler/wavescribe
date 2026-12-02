@@ -47,13 +47,25 @@ def test_every_path_option_is_made_absolute_against_the_folder_it_was_typed_in(
     for parser in every_parser(build_parser()):
         for action in parser._actions:  # a new path option must use given_path, not Path
             assert action.type is not Path, f"{parser.prog} {action.option_strings}"
-    ns = build_parser().parse_args(["serve", "--config", "mine.toml", "--settings", "ui.toml",
-                                    "--alerts", "../rules.toml", "--home", "h"])  # fmt: skip
+    ns = build_parser().parse_args(
+        [
+            "serve",
+            "--config",
+            "mine.toml",
+            "--settings",
+            "ui.toml",
+            "--alerts",
+            "../rules.toml",
+            "--home",
+            "h",
+        ]
+    )
     assert ns.config == start / "mine.toml" and ns.settings == start / "ui.toml"
     assert ns.alerts == start.parent / "rules.toml" and ns.home == start / "h"
     assert build_parser().parse_args(["serve"]).settings == Path("config/ui.toml")  # the home's
-    assert build_parser().parse_args(["bakeoff", "a.wav", "--models", "m", "--language",
-                                      "es"]).clips == [start / "a.wav"]  # fmt: skip
+    assert build_parser().parse_args(
+        ["bakeoff", "a.wav", "--models", "m", "--language", "es"]
+    ).clips == [start / "a.wav"]
     assert build_parser().parse_args(["follow", "--resume", "r"]).resume == start / "r"
     listen = ["listen", "uno", "--source"]
     assert build_parser().parse_args([*listen, "clip.wav"]).source == str(start / "clip.wav")
@@ -98,8 +110,11 @@ def test_the_flag_then_the_environment_then_the_folder_it_started_in(
 
 
 def test_home_goes_before_or_after_the_command(start: Path) -> None:
-    for argv in (["--home", "h", "search", "x"], ["search", "x", "--home", "h"],
-                 ["--home", "elsewhere", "search", "--home", "h", "x"]):  # fmt: skip
+    for argv in (
+        ["--home", "h", "search", "x"],
+        ["search", "x", "--home", "h"],
+        ["--home", "elsewhere", "search", "--home", "h", "x"],
+    ):
         assert build_parser().parse_args(argv).home == start / "h"
     assert build_parser().parse_args(["search", "x"]).home is None
 
@@ -174,8 +189,9 @@ def test_the_wheel_carries_every_tracked_example() -> None:
     shipped = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     every = shipped["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
     mapped = {k: v for k, v in every.items() if k.startswith("config/")}  # guides: test_guides
-    tracked = subprocess.run(["git", "ls-files", "config"], capture_output=True, text=True,
-                             check=True).stdout.split()  # fmt: skip
+    tracked = subprocess.run(
+        ["git", "ls-files", "config"], capture_output=True, text=True, check=True
+    ).stdout.split()
     assert sorted(mapped) == sorted(tracked)
     for source, target in mapped.items():
         assert target == "wavescribe/examples/" + source.removeprefix("config/")
@@ -230,8 +246,14 @@ def test_the_lock_is_held_while_serve_runs_and_let_go_when_it_returns(
     monkeypatch.setattr(cli, "cmd_serve", serve)
     h = start.parent / "h"
     assert main(["serve", "--home", str(h)]) == 0
-    assert seen == [{"pid": os.getpid(), "command": "serve", "home": str(h.resolve()),
-                     "url": "http://localhost:8793/"}]  # fmt: skip
+    assert seen == [
+        {
+            "pid": os.getpid(),
+            "command": "serve",
+            "home": str(h.resolve()),
+            "url": "http://localhost:8793/",
+        }
+    ]
     assert home.running() is None and lock_file(h).read_text() == ""
 
 
@@ -252,11 +274,14 @@ def test_short_commands_work_while_the_home_is_held(start: Path, capsys) -> None
 def test_a_lock_left_by_a_killed_process_blocks_nothing(start: Path, capsys) -> None:
     h = start.parent / "h"
     h.mkdir()
-    code = ("import os, sys, time\nfrom wavescribe import home\nos.chdir(sys.argv[1])\n"
-            "home.hold('serve').note(url='http://localhost:8794/')\nprint('held', flush=True)\n"
-            "time.sleep(60)\n")  # fmt: skip
-    child = subprocess.Popen([sys.executable, "-c", code, str(h)], stdout=subprocess.PIPE,
-                             text=True)  # fmt: skip
+    code = (
+        "import os, sys, time\nfrom wavescribe import home\nos.chdir(sys.argv[1])\n"
+        "home.hold('serve').note(url='http://localhost:8794/')\nprint('held', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", code, str(h)], stdout=subprocess.PIPE, text=True
+    )
     try:
         assert child.stdout is not None and child.stdout.readline() == "held\n"
         assert main(["serve", "--home", str(h), "--port", str(free_port())]) == 3

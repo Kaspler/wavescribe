@@ -325,8 +325,10 @@ def cmd_watch(args: argparse.Namespace) -> int:
         said = _masked(sdr.unopened.splitlines()[-1])
         raise ScanError(f"{rx.name} sent nothing, so nothing was watched: {said}")
     if sdr.heard_at is None:
-        print(f"# nothing was watched: the time was up before {rx.name} sent anything",
-              file=sys.stderr)  # fmt: skip
+        print(
+            f"# nothing was watched: the time was up before {rx.name} sent anything",
+            file=sys.stderr,
+        )
         return 1
     line, whole = receiving.summary(printer)
     print(line, file=sys.stderr)
@@ -455,8 +457,9 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
         action="store_true",
         help="confirm you may listen to this radio here (docs/RADIO.md)",
     )
-    p.add_argument("--minutes", type=minutes, help="stop after this long (default, or 0: until "
-                   "Ctrl-C)")  # fmt: skip
+    p.add_argument(
+        "--minutes", type=minutes, help="stop after this long (default, or 0: until Ctrl-C)"
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="log pipeline events to stderr")
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--no-gate", action="store_true", help="transcribe music too")
@@ -469,11 +472,16 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
 
     p = rsub.add_parser("catches", help="what watches caught and kept, with what was said")
     p.add_argument("--mhz", type=_arg(tunable_mhz), help="one channel only")
-    p.add_argument("--width", type=_arg(catch_width), default=0.0,
-                   help="with --mhz: kHz either side")  # fmt: skip
+    p.add_argument(
+        "--width", type=_arg(catch_width), default=0.0, help="with --mhz: kHz either side"
+    )
     p.add_argument("--hours", type=_arg(catch_hours), default=24.0, help="this far back (0: all)")
-    p.add_argument("--limit", type=_arg(catch_limit), default=CATCHES,
-                   help=f"at most this many ({CATCHES}; up to {MAX_CATCHES})")  # fmt: skip
+    p.add_argument(
+        "--limit",
+        type=_arg(catch_limit),
+        default=CATCHES,
+        help=f"at most this many ({CATCHES}; up to {MAX_CATCHES})",
+    )
     p.add_argument("--json", action="store_true", help="one JSON object per line (experimental)")
     p.set_defaults(func=cmd_catches)
 

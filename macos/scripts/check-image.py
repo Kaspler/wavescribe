@@ -43,16 +43,46 @@ from collections import defaultdict
 from pathlib import Path
 
 PYTHON = "Wavescribe.app/Contents/Resources/python/"
-OURS_IN_PYTHON = ("bin/wavescribe", "lib/python3.12/site-packages/wavescribe/",
-                  "lib/python3.12/site-packages/wavescribe-")  # fmt: skip
-NOT_OURS = {"Wavescribe.app/Contents/Resources/Licenses/THIRD-PARTY-NOTICES.txt",
-            "Wavescribe.app/Contents/_CodeSignature/CodeResources"}  # fmt: skip
+OURS_IN_PYTHON = (
+    "bin/wavescribe",
+    "lib/python3.12/site-packages/wavescribe/",
+    "lib/python3.12/site-packages/wavescribe-",
+)
+NOT_OURS = {
+    "Wavescribe.app/Contents/Resources/Licenses/THIRD-PARTY-NOTICES.txt",
+    "Wavescribe.app/Contents/_CodeSignature/CodeResources",
+}
 # What a running Wavescribe writes, by name and by ending.
-RUNTIME_NAMES = {"serve.json", "control.key", "ui.toml", "stations.toml", "alerts.toml",
-                 "models.local.toml", ".DS_Store"}  # fmt: skip
-RUNTIME_ENDINGS = (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".log", ".jsonl", ".nbi",
-                   ".nbc", ".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".onnx", ".tflite",
-                   ".wav", ".ogg", ".opus")  # fmt: skip
+RUNTIME_NAMES = {
+    "serve.json",
+    "control.key",
+    "ui.toml",
+    "stations.toml",
+    "alerts.toml",
+    "models.local.toml",
+    ".DS_Store",
+}
+RUNTIME_ENDINGS = (
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".sqlite",
+    ".sqlite3",
+    ".log",
+    ".jsonl",
+    ".nbi",
+    ".nbc",
+    ".safetensors",
+    ".gguf",
+    ".ckpt",
+    ".pt",
+    ".pth",
+    ".onnx",
+    ".tflite",
+    ".wav",
+    ".ogg",
+    ".opus",
+)
 MACHO = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")  # 64-bit, universal
 USERS = re.compile(rb"/Users/([A-Za-z0-9._-]+)")
 TEMP = re.compile(rb"/(?:private/)?(?:tmp|var/folders)/[A-Za-z0-9._/-]{1,60}")
@@ -80,19 +110,22 @@ def machine() -> dict[str, bytes]:
         "the user's own folder under /var/folders": own,
         "the user's temporary folder": os.path.realpath(tempfile.gettempdir()),
         "the current folder": os.path.realpath(os.getcwd()),
-    }  # fmt: skip
+    }
     for what, folder in folders.items():
         folder = folder.removeprefix("/private").rstrip("/")
         if folder.count("/") >= 2 and folder != "/tmp":  # not /, /tmp or /Users
             out[what] = (folder + "/").encode()
-    for what, key in (("the machine's name", "ComputerName"),
-                      ("the machine's network name", "LocalHostName")):  # fmt: skip
+    for what, key in (
+        ("the machine's name", "ComputerName"),
+        ("the machine's network name", "LocalHostName"),
+    ):
         name = subprocess.run(["scutil", "--get", key], capture_output=True, text=True).stdout
         name = name.strip()
         if len(name) >= 4:
             out[what] = name.encode()
-    io = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
-                        capture_output=True, text=True).stdout  # fmt: skip
+    io = subprocess.run(
+        ["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True
+    ).stdout
     if m := re.search(r'"IOPlatformSerialNumber" = "([^"]+)"', io):
         out["the machine's serial number"] = m.group(1).encode()
     return out
@@ -142,9 +175,13 @@ def deployment_target(path: Path) -> tuple[int, ...] | None:
 # app's minimum up has, which a build marks weak all the same.
 WEAK_OK = {
     "__availability_version_check",  # what `@available` and `__builtin_available` call
-    "_dispatch_once_f", "_inet_aton", "_pthread_mutexattr_destroy", "_pthread_mutexattr_settype",
-    "_mkfifoat", "_mknodat",  # macOS 13; CPython checks for them before calling
-}  # fmt: skip
+    "_dispatch_once_f",
+    "_inet_aton",
+    "_pthread_mutexattr_destroy",
+    "_pthread_mutexattr_settype",
+    "_mkfifoat",
+    "_mknodat",  # macOS 13; CPython checks for them before calling
+}
 
 
 def weak_imports(path: Path) -> list[str]:
@@ -196,8 +233,9 @@ def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:
             for m in TEMP.finditer(data):
                 others[m.group(0)[:40]].add(rel)
             if wordlist:
-                found = {m.group().decode(errors="replace").lower()
-                         for m in wordlist.finditer(data)}  # fmt: skip
+                found = {
+                    m.group().decode(errors="replace").lower() for m in wordlist.finditer(data)
+                }
                 for word in sorted(found):
                     if ours(rel):
                         failures.append(f"{rel}: has {word!r}")
@@ -213,17 +251,24 @@ def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:
             failures.append(f"{rel}: a program or library that names no macOS version")
         elif target > floor:
             failures.append(f"{rel}: needs macOS {'.'.join(map(str, target))}, newer than {shown}")
-    print(f"image: {len(targets)} programs and libraries, for macOS "
-          f"{'.'.join(map(str, named[0]))} to {'.'.join(map(str, named[-1]))}; "
-          f"the app's minimum is {shown}")  # fmt: skip
+    print(
+        f"image: {len(targets)} programs and libraries, for macOS "
+        f"{'.'.join(map(str, named[0]))} to {'.'.join(map(str, named[-1]))}; "
+        f"the app's minimum is {shown}"
+    )
     for rel, functions in sorted(weak.items()):
         if functions:
-            failures.append(f"{rel}: imports from libSystem what macOS {shown} may lack, weakly "
-                            f"(a call crashes there): {', '.join(functions)}")  # fmt: skip
-    print(f"image: none of them imports weakly from libSystem a function outside the known "
-          f"{len(WEAK_OK)}" if not any(weak.values()) else
-          f"image: {sum(1 for f in weak.values() if f)} of them import weakly from libSystem "
-          "what older macOS may lack")  # fmt: skip
+            failures.append(
+                f"{rel}: imports from libSystem what macOS {shown} may lack, weakly "
+                f"(a call crashes there): {', '.join(functions)}"
+            )
+    print(
+        f"image: none of them imports weakly from libSystem a function outside the known "
+        f"{len(WEAK_OK)}"
+        if not any(weak.values())
+        else f"image: {sum(1 for f in weak.values() if f)} of them import weakly from libSystem "
+        "what older macOS may lack"
+    )
     listed = subprocess.run(["xattr", "-r", str(root)], capture_output=True, text=True).stdout
     for line in listed.splitlines():
         xattrs[line.rsplit(": ", 1)[-1]] += 1
@@ -248,8 +293,20 @@ def main() -> int:
     args = ap.parse_args()
     wordlist = words(args.words) if args.words else None
     with tempfile.TemporaryDirectory() as mount:
-        subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
-                        "-mountpoint", mount, str(args.image)], check=True)  # fmt: skip
+        subprocess.run(
+            [
+                "hdiutil",
+                "attach",
+                "-quiet",
+                "-readonly",
+                "-nobrowse",
+                "-noautoopen",
+                "-mountpoint",
+                mount,
+                str(args.image),
+            ],
+            check=True,
+        )
         try:
             return check(Path(mount), wordlist)
         finally:

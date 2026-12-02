@@ -28,8 +28,13 @@ from wavescribe.sources import SourceHealth
 from wavescribe.store import Store
 
 SILENCE = {"id": "station-silent", "kind": "silence", "after_minutes": 5, "severity": "critical"}
-SOUNDING = {"connected": True, "reconnects": 0, "last_data_age": 0.3, "level": 0.1,
-            "stopping": False}  # fmt: skip
+SOUNDING = {
+    "connected": True,
+    "reconnects": 0,
+    "last_data_age": 0.3,
+    "level": 0.1,
+    "stopping": False,
+}
 DOWN = {**SOUNDING, "connected": False, "reconnects": 2, "last_data_age": 40.0}
 DEAD_AIR = {**SOUNDING, "level": 0.001}  # -60 dBFS
 
@@ -37,23 +42,34 @@ DEAD_AIR = {**SOUNDING, "level": 0.001}  # -60 dBFS
 class Rig:
     """An Alerter with fake actions and clock, and a watch over a status the test writes."""
 
-    def __init__(self, tmp_path: Path, *rules: dict, stations=None, store=None,
-                 translations=None) -> None:  # fmt: skip
+    def __init__(
+        self, tmp_path: Path, *rules: dict, stations=None, store=None, translations=None
+    ) -> None:
         raw = {**CONFIG, "rule": list(rules)}
         self.actions, self.clock = FakeActions(), Clock()
-        self.alerter = Alerter(parse_alerts(raw, None, pack(tmp_path)), actions=self.actions,
-                               clock=self.clock, store=store)  # fmt: skip
+        self.alerter = Alerter(
+            parse_alerts(raw, None, pack(tmp_path)),
+            actions=self.actions,
+            clock=self.clock,
+            store=store,
+        )
         if translations is not None:
-            self.alerter.attach(lambda text, source, targets, callback: callback(
-                {t: translations[t] for t in targets if t in translations}, "fake-mt"))  # fmt: skip
-        self.stations = stations or [dataclasses.replace(station("a"), name="Rádio A"),
-                                     dataclasses.replace(station("b"), name="Rádio B")]  # fmt: skip
+            self.alerter.attach(
+                lambda text, source, targets, callback: callback(
+                    {t: translations[t] for t in targets if t in translations}, "fake-mt"
+                )
+            )
+        self.stations = stations or [
+            dataclasses.replace(station("a"), name="Rádio A"),
+            dataclasses.replace(station("b"), name="Rádio B"),
+        ]
         self.alerter.station_names = {s.id: s.name for s in self.stations}
         self.live: dict[str, dict] = {s.id: dict(SOUNDING) for s in self.stations}
         self.ready = True
         self.reads = 0
-        self.watch = StationWatch(self.alerter, self.status, lambda: self.stations,
-                                  clock=self.clock)  # fmt: skip
+        self.watch = StationWatch(
+            self.alerter, self.status, lambda: self.stations, clock=self.clock
+        )
 
     def status(self) -> dict:
         self.reads += 1
@@ -86,7 +102,12 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
     ]
     [alert] = rig.alerter._open.values()
     assert (alert.kind, alert.language, alert.quote, alert.terms, alert.segment_ids) == (
-        "silence", "en", "No audio from Rádio A for 5 minutes.", [], [])  # fmt: skip
+        "silence",
+        "en",
+        "No audio from Rádio A for 5 minutes.",
+        [],
+        [],
+    )
     rig.run(10 * 60)  # still silent: nothing more
     assert len(rig.actions.calls) == 2 and alert.mentions == 1
 
@@ -104,8 +125,10 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
 
     rig.live["a"] = dict(DOWN)  # the next silence is a new alert
     rig.run(5 * 60 + 5)
-    assert rig.notes()[-1] == ("CRITICAL · station-silent · Rádio A",
-                               "No audio from Rádio A for 5 minutes.")  # fmt: skip
+    assert rig.notes()[-1] == (
+        "CRITICAL · station-silent · Rádio A",
+        "No audio from Rádio A for 5 minutes.",
+    )
     assert rig.alerter._open["station-silent"] is not alert
 
 
@@ -120,8 +143,9 @@ def test_dead_air_is_silence_and_one_sound_starts_the_wait_again(tmp_path: Path)
     rig.run(4 * 60)
     assert rig.actions.calls == []
     rig.run(65)
-    assert rig.notes() == [("CRITICAL · station-silent · Rádio A",
-                            "Rádio A has been silent for 5 minutes.")]  # fmt: skip
+    assert rig.notes() == [
+        ("CRITICAL · station-silent · Rádio A", "Rádio A has been silent for 5 minutes.")
+    ]
     rig.live["b"] = {**DEAD_AIR, "level": 0.01}  # -40 dBFS: quiet, but above the level
     rig.run(10 * 60)
     assert len(rig.notes()) == 1
@@ -171,8 +195,9 @@ def test_stations_silent_together_are_one_alert_and_back_when_all_are(tmp_path: 
     rig.run(20)
     rig.live["b"] = dict(DOWN)  # the network went: every stream goes quiet within seconds
     rig.run(5 * 60 + 5)
-    assert rig.notes() == [("CRITICAL · station-silent · Rádio A",
-                            "No audio from Rádio A for 5 minutes.")]  # fmt: skip
+    assert rig.notes() == [
+        ("CRITICAL · station-silent · Rádio A", "No audio from Rádio A for 5 minutes.")
+    ]
     [alert] = rig.alerter._open.values()
     assert alert.station_ids == ["a", "b"] and alert.mentions == 2
     rig.live["a"] = dict(SOUNDING)
@@ -180,8 +205,10 @@ def test_stations_silent_together_are_one_alert_and_back_when_all_are(tmp_path: 
     assert len(rig.notes()) == 1  # b is still silent
     rig.live["b"] = dict(SOUNDING)
     rig.run(15)
-    assert rig.notes()[1] == ("BACK · station-silent · Rádio A, Rádio B",
-                              "Audio is back on Rádio A, Rádio B after 7 minutes.")  # fmt: skip
+    assert rig.notes()[1] == (
+        "BACK · station-silent · Rádio A, Rádio B",
+        "Audio is back on Rádio A, Rádio B after 7 minutes.",
+    )
 
 
 def test_a_rule_keeps_to_its_stations_and_waits_for_the_models(tmp_path: Path) -> None:
@@ -194,8 +221,9 @@ def test_a_rule_keeps_to_its_stations_and_waits_for_the_models(tmp_path: Path) -
     assert rig.actions.calls == []
     rig.ready = True
     rig.run(5 * 60 + 5)
-    assert rig.notes() == [("CRITICAL · station-silent · Rádio B",
-                            "No audio from Rádio B for 5 minutes.")]  # fmt: skip
+    assert rig.notes() == [
+        ("CRITICAL · station-silent · Rádio B", "No audio from Rádio B for 5 minutes.")
+    ]
 
 
 def test_without_station_rules_the_status_is_not_read(tmp_path: Path) -> None:
@@ -214,7 +242,11 @@ def test_a_silence_alert_is_stored_and_its_cap_says_how_it_was_found(tmp_path: P
     rig.run(15)
     [kept] = store.alerts()
     assert (kept["rule"], kept["kind"], kept["language"], kept["status"]) == (
-        "station-silent", "silence", "en", "delivered")  # fmt: skip
+        "station-silent",
+        "silence",
+        "en",
+        "delivered",
+    )
     assert kept["quote"] == "No audio from Rádio A for 5 minutes."
     assert kept["reason"] == "Audio is back on Rádio A after 5 minutes."
     root = ET.fromstring(to_cap(kept))
@@ -257,8 +289,9 @@ class QuietSource:
     def __iter__(self) -> Iterator[AudioChunk]:
         while not self._closed.wait(0.05):
             self.health.connected, self.health.last_data_at = True, time.time()
-            yield AudioChunk(np.zeros(SAMPLE_RATE // 20, np.float32), t_end=time.time(),
-                             discontinuity=False)  # fmt: skip
+            yield AudioChunk(
+                np.zeros(SAMPLE_RATE // 20, np.float32), t_end=time.time(), discontinuity=False
+            )
 
     def close(self) -> None:
         self._closed.set()
@@ -266,11 +299,15 @@ class QuietSource:
 
 def test_the_watch_reads_the_real_pipeline_status(tmp_path: Path) -> None:
     rig = Rig(tmp_path, {**SILENCE, "after_minutes": 1})
-    pipeline = Pipeline([rig.stations[0]], PLAN, lambda _r: None,
-                        source_factory=lambda st: QuietSource(st.id),
-                        vad_factory=lambda _p: EnergyVad(),
-                        transcriber_factory=lambda _e, _p: FakeTranscriber(),
-                        translator_factory=lambda _e, _p: FakeTranslator())  # fmt: skip
+    pipeline = Pipeline(
+        [rig.stations[0]],
+        PLAN,
+        lambda _r: None,
+        source_factory=lambda st: QuietSource(st.id),
+        vad_factory=lambda _p: EnergyVad(),
+        transcriber_factory=lambda _e, _p: FakeTranscriber(),
+        translator_factory=lambda _e, _p: FakeTranslator(),
+    )
     rig.watch = StationWatch(rig.alerter, pipeline.status, lambda: rig.stations, clock=rig.clock)
     pipeline.start()
     try:
@@ -282,8 +319,9 @@ def test_the_watch_reads_the_real_pipeline_status(tmp_path: Path) -> None:
         rig.run(65)
     finally:
         pipeline.stop()
-    assert rig.notes() == [("CRITICAL · station-silent · Rádio A",
-                            "Rádio A has been silent for 1 minute.")]  # fmt: skip
+    assert rig.notes() == [
+        ("CRITICAL · station-silent · Rádio A", "Rádio A has been silent for 1 minute.")
+    ]
 
 
 TRAFFIC = {"id": "traffic", "kind": "traffic", "severity": "medium"}
@@ -303,7 +341,10 @@ def test_a_traffic_announcement_alerts_when_it_starts_and_is_rate_limited(tmp_pa
     assert rig.notes() == [("MEDIUM · traffic · Rádio A", "Traffic announcement on Rádio A.")]
     [alert] = rig.alerter._open.values()
     assert (alert.kind, alert.quote, alert.language) == (
-        "traffic", "Traffic announcement on Rádio A.", "en")  # fmt: skip
+        "traffic",
+        "Traffic announcement on Rádio A.",
+        "en",
+    )
     rig.run(3 * 60)  # it goes on: one alert, not one per reading
     rig.live["a"]["rds"] = rds()
     rig.run(5 * 60)
@@ -329,8 +370,11 @@ def test_traffic_alerts_are_opt_in_per_rule_and_station(tmp_path: Path) -> None:
     assert rig.actions.calls == []  # no traffic rule, no traffic alerts
 
     (tmp_path / "2").mkdir()
-    rig = Rig(tmp_path / "2", {**TRAFFIC, "stations": ["music", "off"]},
-              stations=[listen, off, station("a")])  # fmt: skip
+    rig = Rig(
+        tmp_path / "2",
+        {**TRAFFIC, "stations": ["music", "off"]},
+        stations=[listen, off, station("a")],
+    )
     rig.live = {sid: {**SOUNDING, "rds": rds()} for sid in ("music", "off", "a")}
     rig.tick()
     for s in rig.live.values():
@@ -370,8 +414,9 @@ class RdsSource:
     def __iter__(self) -> Iterator[AudioChunk]:
         while not self._closed.wait(0.05):
             self.health.connected, self.health.last_data_at = True, time.time()
-            yield AudioChunk(np.full(SAMPLE_RATE // 20, 0.1, np.float32), t_end=time.time(),
-                             discontinuity=False)  # fmt: skip
+            yield AudioChunk(
+                np.full(SAMPLE_RATE // 20, 0.1, np.float32), t_end=time.time(), discontinuity=False
+            )
 
     def close(self) -> None:
         self._closed.set()
@@ -381,8 +426,12 @@ def test_a_traffic_announcement_decoded_from_rds_groups_alerts(tmp_path: Path) -
     listen = dataclasses.replace(station("a"), name="Rádio A", transcribe=False)
     rig = Rig(tmp_path, TRAFFIC, stations=[listen])
     source = RdsSource("a")
-    pipeline = Pipeline([listen], dataclasses.replace(PLAN, asr={}), lambda _r: None,
-                        source_factory=lambda _st: source)  # fmt: skip
+    pipeline = Pipeline(
+        [listen],
+        dataclasses.replace(PLAN, asr={}),
+        lambda _r: None,
+        source_factory=lambda _st: source,
+    )
     rig.watch = StationWatch(rig.alerter, pipeline.status, lambda: rig.stations, clock=rig.clock)
     pipeline.start()
     try:

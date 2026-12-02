@@ -69,8 +69,16 @@ def test_percent_and_underscore_are_themselves_and_apostrophes_match_each_other(
     from wavescribe.store import Store
 
     store = Store(tmp_path / "w.db")
-    said = ["Desconto de 5% hoje", "Subida de 5 por cento", "a_b c", "axb c", "it's raining",
-            "it\u2019s sunny", "п'ять хвилин", "п\u02bcять годин"]  # fmt: skip
+    said = [
+        "Desconto de 5% hoje",
+        "Subida de 5 por cento",
+        "a_b c",
+        "axb c",
+        "it's raining",
+        "it\u2019s sunny",
+        "п'ять хвилин",
+        "п\u02bcять годин",
+    ]
     for i, text in enumerate(said):
         store.add_transcript(result("a", text, 1000.0 + i))
 
@@ -93,13 +101,16 @@ def test_a_phrase_is_found_through_the_index_even_with_short_words(tmp_path) -> 
     from wavescribe.store import HIT_END, HIT_START, Store
 
     store = Store(tmp_path / "w.db")
-    for i, text in enumerate(["Corte de luz e água no centro", "Corte de água amanhã",
-                              "Hoje há corte, de água e luz"]):  # fmt: skip
+    for i, text in enumerate(
+        ["Corte de luz e água no centro", "Corte de água amanhã", "Hoje há corte, de água e luz"]
+    ):
         store.add_transcript(result("a", text, 1000.0 + i))
     found = store.search('"corte de água" amanhã')
     assert [h["text"] for h in found] == ["Corte de água amanhã"]
     assert found[0]["snippet"] == f"{HIT_START}Corte de água{HIT_END} {HIT_START}amanhã{HIT_END}"
     assert [h["text"] for h in store.search('"corte de água"')] == [
-        "Hoje há corte, de água e luz", "Corte de água amanhã"]  # fmt: skip
+        "Hoje há corte, de água e luz",
+        "Corte de água amanhã",
+    ]
     assert store.search('"de e"') == []  # only short words: scanned, and in order
     store.close()

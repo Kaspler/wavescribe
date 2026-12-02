@@ -62,18 +62,26 @@ def says(kind: str, act: str) -> str:
     wording asks nothing again."""
     name = NAMES.get(kind, kind)
     if act == "listen":
-        return (f"{ASKS_BECAUSE}I confirm I may listen to {name} where I am"
-                f"{_kept_after_listening(kind)}, and I take responsibility for it.")  # fmt: skip
+        return (
+            f"{ASKS_BECAUSE}I confirm I may listen to {name} where I am"
+            f"{_kept_after_listening(kind)}, and I take responsibility for it."
+        )
     if act == "keep_more":
-        return (f"{ASKS_BECAUSE}I confirm I may keep more of {name} on this Mac (its words for "
-                "longer, its sound), and I take responsibility for it.")  # fmt: skip
+        return (
+            f"{ASKS_BECAUSE}I confirm I may keep more of {name} on this Mac (its words for "
+            "longer, its sound), and I take responsibility for it."
+        )
     if kind == "digital":  # no words or sound: the frequency and time of each find
-        return (f"{ASKS_BECAUSE}I confirm I may let the frequencies and times at which "
-                f"Wavescribe found {name} leave this Mac, to the people and programs I send "
-                "them to, and I take responsibility for it.")  # fmt: skip
-    return (f"{ASKS_BECAUSE}I confirm I may let what Wavescribe hears on {name} leave this "
-            "Mac, to the people and programs I send it to, and I take responsibility for "
-            "it.")  # fmt: skip
+        return (
+            f"{ASKS_BECAUSE}I confirm I may let the frequencies and times at which "
+            f"Wavescribe found {name} leave this Mac, to the people and programs I send "
+            "them to, and I take responsibility for it."
+        )
+    return (
+        f"{ASKS_BECAUSE}I confirm I may let what Wavescribe hears on {name} leave this "
+        "Mac, to the people and programs I send it to, and I take responsibility for "
+        "it."
+    )
 
 
 def _kept_after_listening(kind: str) -> str:
@@ -124,10 +132,18 @@ class Unconfirmed(Refusal):
     """An act that waits for its confirmation: code ``unconfirmed`` (or the caller's), with the
     kind, the act, the sentence to confirm (``says``) and the route that confirms it."""
 
-    def __init__(self, kind: str, act: str, message: str = "", code: str = "unconfirmed",
-                 **extra: Any) -> None:  # fmt: skip
-        super().__init__(message or why(kind, act), code, kind=kind, act=act,
-                         says=says(kind, act), confirm=route(kind, act), **extra)  # fmt: skip
+    def __init__(
+        self, kind: str, act: str, message: str = "", code: str = "unconfirmed", **extra: Any
+    ) -> None:
+        super().__init__(
+            message or why(kind, act),
+            code,
+            kind=kind,
+            act=act,
+            says=says(kind, act),
+            confirm=route(kind, act),
+            **extra,
+        )
 
 
 def why(kind: str, act: str) -> str:
@@ -197,8 +213,11 @@ def load(file: Mapping[str, Any], page: Mapping[str, Any]) -> None:
     CONFIRMED.update(out)
     HELD.clear()
     for kind, days in (page.get("held") or {}).items():  # (digital radio's asks nothing now)
-        if kind in NOT_PUBLIC and asks(kind, "keep_more") and (
-                days is None or isinstance(days, int | float) or days == "keep"):  # fmt: skip
+        if (
+            kind in NOT_PUBLIC
+            and asks(kind, "keep_more")
+            and (days is None or isinstance(days, int | float) or days == "keep")
+        ):
             HELD[kind] = None if days in (None, "keep") else float(days)
 
 
@@ -252,18 +271,26 @@ def held(kind: str) -> dict[str, Any]:
     chosen, now = CHOSEN.get(kind), bandplan.POLICIES.get(kind)
     if chosen is None or now is None:
         return {}
-    out = {k: getattr(chosen, k) for k in ("text_days", "audio", "export", "online")
-           if getattr(chosen, k) != getattr(now, k)}  # fmt: skip
-    if kind in HELD and not confirmed(kind, "keep_more") and _longer(
-            chosen.text_days, bandplan.DEFAULT_POLICIES[kind].text_days):  # fmt: skip
+    out = {
+        k: getattr(chosen, k)
+        for k in ("text_days", "audio", "export", "online")
+        if getattr(chosen, k) != getattr(now, k)
+    }
+    if (
+        kind in HELD
+        and not confirmed(kind, "keep_more")
+        and _longer(chosen.text_days, bandplan.DEFAULT_POLICIES[kind].text_days)
+    ):
         out["text_days_held"] = chosen.text_days
     return out
 
 
 def held_view(kind: str) -> dict[str, Any]:
     """``held`` as the page and the API show it: its days spelled (``bandplan.days_out``)."""
-    return {k: bandplan.days_out(v) if k in ("text_days", "text_days_held") else v
-            for k, v in held(kind).items()}  # fmt: skip
+    return {
+        k: bandplan.days_out(v) if k in ("text_days", "text_days_held") else v
+        for k, v in held(kind).items()
+    }
 
 
 def lines() -> list[dict[str, Any]]:
@@ -274,24 +301,51 @@ def lines() -> list[dict[str, Any]]:
         h = held(kind)
         name = NAMES.get(kind, kind)
         if "export" in h:
-            out.append({"kind": kind, "act": "send_out", "line": (
-                f"{name[0].upper()}{name[1:]} no longer leaves this Mac until you confirm you "
-                "may pass it on.")})  # fmt: skip
+            out.append(
+                {
+                    "kind": kind,
+                    "act": "send_out",
+                    "line": (
+                        f"{name[0].upper()}{name[1:]} no longer leaves this Mac until you "
+                        "confirm you may pass it on."
+                    ),
+                }
+            )
         elif "online" in h:
-            out.append({"kind": kind, "act": "send_out", "line": (
-                f"What Wavescribe hears on {name} no longer goes to the assistant's model online "
-                "until you confirm you may pass it on.")})  # fmt: skip
+            out.append(
+                {
+                    "kind": kind,
+                    "act": "send_out",
+                    "line": (
+                        f"What Wavescribe hears on {name} no longer goes to the assistant's model "
+                        "online until you confirm you may pass it on."
+                    ),
+                }
+            )
         if "text_days_held" in h:
             default = bandplan.DEFAULT_POLICIES[kind].text_days
-            back = ("none of it is kept again" if default == 0
-                    else f"it goes back to {_days(default)}")  # fmt: skip
-            out.append({"kind": kind, "act": "keep_more",
-                        "back_to_days": bandplan.days_out(default), "line": (
-                f"You keep {name} for {_days(h['text_days_held'])}: confirm you may, or "
-                f"{back}.")})  # fmt: skip
+            back = (
+                "none of it is kept again" if default == 0 else f"it goes back to {_days(default)}"
+            )
+            out.append(
+                {
+                    "kind": kind,
+                    "act": "keep_more",
+                    "back_to_days": bandplan.days_out(default),
+                    "line": (
+                        f"You keep {name} for {_days(h['text_days_held'])}: confirm you may, or "
+                        f"{back}."
+                    ),
+                }
+            )
         if h.get("audio"):
-            out.append({"kind": kind, "act": "keep_more", "line": (
-                f"The sound of {name} isn't kept until you confirm you may keep it.")})  # fmt: skip
+            out.append(
+                {
+                    "kind": kind,
+                    "act": "keep_more",
+                    "line": (f"The sound of {name} isn't kept until you confirm you may keep it."),
+                }
+            )
     return out
 
 
@@ -314,8 +368,14 @@ def _n(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one}" if n == 1 else f"{n} {many or one + 's'}"
 
 
-def taking_back(kind: str, act: str, *, stations: int = 0, watches: int = 0,
-                removes: Mapping[str, int] | None = None) -> str:  # fmt: skip
+def taking_back(
+    kind: str,
+    act: str,
+    *,
+    stations: int = 0,
+    watches: int = 0,
+    removes: Mapping[str, int] | None = None,
+) -> str:
     """What taking back ``act`` on ``kind`` does, in a sentence, from what it would stop or
     remove now: ``stations`` and ``watches`` of that kind (``listen``), and ``removes``
     (``keep_more``: ``Store.taken_back``'s counts). The page shows it beside the given
@@ -342,8 +402,9 @@ def _back_listen(kind: str, stations: int, watches: int) -> str:
     def its(n: int, one: str, many: str) -> str:
         return "" if n == 0 else one if n == 1 else f"{n} {many}"
 
-    listed = " and ".join(x for x in (its(stations, "station", "stations"),
-                                      its(watches, "watch", "watches")) if x)  # fmt: skip
+    listed = " and ".join(
+        x for x in (its(stations, "station", "stations"), its(watches, "watch", "watches")) if x
+    )
     out = []
     if listed:
         verb = "stays" if stations + watches == 1 else "stay"
@@ -362,8 +423,9 @@ def _back_keep_more(kind: str, removes: Mapping[str, int]) -> str:
     gone = []
     if lines:
         every = "all " if default == 0 and lines > 1 else ""
-        gone.append(f"{every}{_n(lines, 'line')} heard on it{older}, with their translations "
-                    "and sound")  # fmt: skip
+        gone.append(
+            f"{every}{_n(lines, 'line')} heard on it{older}, with their translations and sound"
+        )
     if sound:
         more = "more " if lines else ""
         gone.append(f"the sound kept of {_n(sound, more + 'line')}")
@@ -399,8 +461,12 @@ def back_before(kind: str, now: float) -> float:
 
     chosen = CHOSEN.get(kind) or bandplan.POLICIES.get(kind)
     default = bandplan.DEFAULT_POLICIES[kind].text_days
-    if kind == "amateur" or kind in HELD or chosen is None or not _longer(chosen.text_days,
-                                                                          default):  # fmt: skip
+    if (
+        kind == "amateur"
+        or kind in HELD
+        or chosen is None
+        or not _longer(chosen.text_days, default)
+    ):
         return -math.inf
     return math.inf if default == 0 else now - float(default) * 86400
 
@@ -414,13 +480,23 @@ def view() -> dict[str, Any]:
 
     out: dict[str, Any] = {}
     for kind in bandplan.STRICTNESS:
-        acts = {a: (CONFIRMED.get(kind, {}).get(a).view() if a in CONFIRMED.get(kind, {})
-                    else None) for a in ACTS if asks(kind, a)}  # fmt: skip
+        acts = {
+            a: (CONFIRMED.get(kind, {}).get(a).view() if a in CONFIRMED.get(kind, {}) else None)
+            for a in ACTS
+            if asks(kind, a)
+        }
         if acts:
-            out[kind] = {"name": NAMES[kind], "acts": acts,
-                         "says": {a: says(kind, a) for a in acts}}  # fmt: skip
-    return {"kinds": out, "waiting": lines(), "kind_names": kinds.view(),
-            "kind_rules": offers.kind_rules()}  # fmt: skip
+            out[kind] = {
+                "name": NAMES[kind],
+                "acts": acts,
+                "says": {a: says(kind, a) for a in acts},
+            }
+    return {
+        "kinds": out,
+        "waiting": lines(),
+        "kind_names": kinds.view(),
+        "kind_rules": offers.kind_rules(),
+    }
 
 
 # -- changes ----------------------------------------------------------------------------------
@@ -441,8 +517,9 @@ def record(update: Mutate, kind: str, act: str, by: str) -> bool:
 
         raise Refusal(NOTHING_TO_KEEP, "nothing_to_keep")
     if not asks(kind, act):
-        raise Refusal(f"{act.replace('_', ' ')} on {NAMES.get(kind, kind)} asks nothing.",
-                      "bad_request")  # fmt: skip
+        raise Refusal(
+            f"{act.replace('_', ' ')} on {NAMES.get(kind, kind)} asks nothing.", "bad_request"
+        )
     if act in CONFIRMED.get(kind, {}):
         return False
 
@@ -466,8 +543,9 @@ def withdraw(update: Mutate, kind: str, act: str, by: str) -> bool:
     if given is None:
         return False
     if given.by == "stations file":
-        raise Refusal(f"{says(kind, act)!r} is confirmed in the stations file: take it out "
-                      "there.", "in_file")  # fmt: skip
+        raise Refusal(
+            f"{says(kind, act)!r} is confirmed in the stations file: take it out there.", "in_file"
+        )
 
     def mutate(d: dict[str, Any]) -> None:
         acts = _table(d).get(kind) or {}
@@ -548,8 +626,12 @@ def migrate(
                 chosen_days[kind] = chosen["text_days"]
     for kind, days in chosen_days.items():
         default = bandplan.DEFAULT_POLICIES.get(kind)
-        if (default is not None and kind in NOT_PUBLIC and days is not None
-                and "keep_more" not in (table.get(kind) or {})):  # fmt: skip
+        if (
+            default is not None
+            and kind in NOT_PUBLIC
+            and days is not None
+            and "keep_more" not in (table.get(kind) or {})
+        ):
             value = bandplan.days_in(days)  # "never" (an earlier 0) is never longer
             if isinstance(value, int | float | type(None)) and _longer(value, default.text_days):
                 d["radio"].setdefault("held", {})[kind] = "keep" if value is None else value

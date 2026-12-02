@@ -117,8 +117,9 @@ class Scripted:
         found = (line or {}).get("translations") or {}
         return found.get(target) or found.get(target.split("-")[0]) or text
 
-    def complete(self, messages: list[dict[str, str]], *, max_tokens: int = 512,
-                 on_text: Any = None) -> str:  # fmt: skip
+    def complete(
+        self, messages: list[dict[str, str]], *, max_tokens: int = 512, on_text: Any = None
+    ) -> str:
         from wavescribe import ask, digest
         from wavescribe.rules import llm as rules_llm
 
@@ -139,21 +140,25 @@ class Scripted:
         if m := _SUGGEST_LANG.search(user):
             words = STORY.raw.get("suggest") or {}
             lang = m.group(1)
-            return json.dumps(words.get(lang) or words.get(lang.split("-")[0]) or [],
-                              ensure_ascii=False)  # fmt: skip
+            return json.dumps(
+                words.get(lang) or words.get(lang.split("-")[0]) or [], ensure_ascii=False
+            )
         return NOT_SCRIPTED
 
     def _answer(self, user: str, on_text: Any) -> str:
         excerpts = _excerpts(user)
-        asked = next((a for a in STORY.raw.get("ask") or []
-                      if a["question"].casefold() in user.casefold()), None)  # fmt: skip
+        asked = next(
+            (a for a in STORY.raw.get("ask") or [] if a["question"].casefold() in user.casefold()),
+            None,
+        )
         if asked is None:
             text = NOT_SCRIPTED
         else:
             cited = _numbers(excerpts, asked.get("sources") or [])
             text = asked["answer"] + (f" [{', '.join(map(str, cited))}]" if cited else "")
-        EVENTS.say("asked", question=asked["question"] if asked else None,
-                   scripted=asked is not None)  # fmt: skip
+        EVENTS.say(
+            "asked", question=asked["question"] if asked else None, scripted=asked is not None
+        )
         if on_text is not None:  # as a model writes: a few words at a time
             words = text.split(" ")
             for i in range(0, len(words), 3):
@@ -193,8 +198,14 @@ class Scripted:
                 text = STORY.line(lid)["text"]
                 n = next((n for n, said in lines.items() if said == text), None)
                 if n is not None:
-                    out.append({"rule": rule["id"], "line": n, "words": [text],
-                                "reason": rule.get("reason") or rule["text"]})  # fmt: skip
+                    out.append(
+                        {
+                            "rule": rule["id"],
+                            "line": n,
+                            "words": [text],
+                            "reason": rule.get("reason") or rule["text"],
+                        }
+                    )
         return json.dumps(out, ensure_ascii=False)
 
 
@@ -240,15 +251,31 @@ def feed(app: Any, line: dict[str, Any], t: float, seq: int) -> None:
     length = line_seconds(line["text"])
     if freq is not None:
         spec = station.sdr.watch.spec
-        watch.publish(watch.Catch(freq, "nfm", t, t + length, t - 0.2, np.zeros(0, np.float32),
-                                  snr_db=21.0, peak_db=-38.0, station_id=sid,
-                                  privacy=station.privacy,
-                                  band=spec if isinstance(spec, str) else None,
-                                  label=station.sdr.watch.label, voice=True))  # fmt: skip
+        watch.publish(
+            watch.Catch(
+                freq,
+                "nfm",
+                t,
+                t + length,
+                t - 0.2,
+                np.zeros(0, np.float32),
+                snr_db=21.0,
+                peak_db=-38.0,
+                station_id=sid,
+                privacy=station.privacy,
+                band=spec if isinstance(spec, str) else None,
+                label=station.sdr.watch.label,
+                voice=True,
+            )
+        )
     utt = Utterance(sid, seq, np.zeros(0, np.float32), t, t + length, t + length, freq_hz=freq)
     lang = line.get("lang") or station.language
-    result = Result(station, utt, Transcript(line["text"], lang, "story-fixture"),
-                    translations=dict(line.get("translations") or {}))  # fmt: skip
+    result = Result(
+        station,
+        utt,
+        Transcript(line["text"], lang, "story-fixture"),
+        translations=dict(line.get("translations") or {}),
+    )
     result.asr_done_at = t + length
     app.pipeline.ingest(result)
 
@@ -357,14 +384,25 @@ def install() -> None:
         snap = snapshot(self, pids)
         memory = float(PLAN["memory_gb"])
         snap.update(STEADY)
-        snap["memory"] = {"total_gb": memory, "used_gb": round(memory * 0.55, 1),
-                          "available_gb": round(memory * 0.45, 1), "compressed_gb": 0.6,
-                          "swap_used_gb": 0.0, "pressure": "normal"}  # fmt: skip
-        snap["disk"] = {"total_gb": round(total / 1e9, 1), "free_gb": round(free / 1e9, 1),
-                        "free_percent": round(100 * free / total, 1), "db_mb": 1.2,
-                        "audio_mb": 0.0}  # fmt: skip
-        snap["children"] = {k: {**v, "cpu_percent": 1.5, "rss_mb": 42.0}
-                            for k, v in (snap.get("children") or {}).items()}  # fmt: skip
+        snap["memory"] = {
+            "total_gb": memory,
+            "used_gb": round(memory * 0.55, 1),
+            "available_gb": round(memory * 0.45, 1),
+            "compressed_gb": 0.6,
+            "swap_used_gb": 0.0,
+            "pressure": "normal",
+        }
+        snap["disk"] = {
+            "total_gb": round(total / 1e9, 1),
+            "free_gb": round(free / 1e9, 1),
+            "free_percent": round(100 * free / total, 1),
+            "db_mb": 1.2,
+            "audio_mb": 0.0,
+        }
+        snap["children"] = {
+            k: {**v, "cpu_percent": 1.5, "rss_mb": 42.0}
+            for k, v in (snap.get("children") or {}).items()
+        }
         snap["cost_ms"] = 2.0
         return snap
 
@@ -396,30 +434,55 @@ def install() -> None:
         EVENTS.say("look_started", groups=(raw or {}).get("groups"))
         return out
 
-    def kept(self: Any, d: Any, plan: Any, k: int, run: Any, sw: Any, found: list[Any],
-             now: float) -> None:  # fmt: skip
+    def kept(
+        self: Any, d: Any, plan: Any, k: int, run: Any, sw: Any, found: list[Any], now: float
+    ) -> None:
         keep_finds(self, d, plan, k, run, sw, found, now)
         for s in found:
             if not s.spur:
-                EVENTS.say("find", receiver=d.id, mhz=round(s.mhz, 4), kind=s.band,
-                           mode=s.mode, name=(s.rds or {}).get("ps") or s.label)  # fmt: skip
-        EVENTS.say("stretch_done", receiver=d.id, lo_mhz=round(run.lo_hz / 1e6, 3),
-                   hi_mhz=round(run.hi_hz / 1e6, 3), found=len(found))  # fmt: skip
+                EVENTS.say(
+                    "find",
+                    receiver=d.id,
+                    mhz=round(s.mhz, 4),
+                    kind=s.band,
+                    mode=s.mode,
+                    name=(s.rds or {}).get("ps") or s.label,
+                )
+        EVENTS.say(
+            "stretch_done",
+            receiver=d.id,
+            lo_mhz=round(run.lo_hz / 1e6, 3),
+            hi_mhz=round(run.hi_hz / 1e6, 3),
+            found=len(found),
+        )
 
     RadioService.start_look = started_look  # type: ignore[method-assign]
     RadioService.keep_finds = kept  # type: ignore[method-assign]
 
 
 STEADY = {
-    "process": {"rss_mb": 812.0, "peak_rss_mb": 905.0, "footprint_mb": 1460.0,
-                "peak_footprint_mb": 1610.0, "cpu_percent": 14.0, "threads": 41},
+    "process": {
+        "rss_mb": 812.0,
+        "peak_rss_mb": 905.0,
+        "footprint_mb": 1460.0,
+        "peak_footprint_mb": 1610.0,
+        "cpu_percent": 14.0,
+        "threads": 41,
+    },
     "cpu": {"cores": 10, "load_1m": 1.6, "load_5m": 1.4, "total_percent": 12.0},
     "gpu": {"utilization_percent": 6.0, "in_use_memory_gb": 1.1, "allocated_memory_gb": 1.4},
-    "power": {"on_ac": True, "battery_percent": 100, "charging": False, "minutes_remaining": None,
-              "battery_watts": 0.0, "system_watts": 9.5, "input_watts": 12.0,
-              "adapter_watts": 96},
+    "power": {
+        "on_ac": True,
+        "battery_percent": 100,
+        "charging": False,
+        "minutes_remaining": None,
+        "battery_watts": 0.0,
+        "system_watts": 9.5,
+        "input_watts": 12.0,
+        "adapter_watts": 96,
+    },
     "network": {"rx_kbps": 64.0, "tx_kbps": 2.0},
-}  # fmt: skip
+}
 
 # The stand-in download: waits as long as the real one would take, then writes empty files
 # where the model goes (the files after the seconds), so it counts as on disk.
@@ -452,8 +515,12 @@ class ToEvents(logging.Handler):
         if name == "alert":
             said = fields.get("text")
             line = next((x["id"] for x in STORY.lines if x["text"] == said), None)
-            fields = {"rule": fields.get("rule"), "station": fields.get("station"),
-                      "severity": fields.get("severity"), "line": line}  # fmt: skip
+            fields = {
+                "rule": fields.get("rule"),
+                "station": fields.get("station"),
+                "severity": fields.get("severity"),
+                "line": line,
+            }
         with contextlib.suppress(OSError, TypeError, ValueError):
             EVENTS.say(name, **fields)
 

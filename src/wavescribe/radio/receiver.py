@@ -111,8 +111,9 @@ class Seen:
 class Ring:
     """Waterfall lines, oldest first, never more than ``seconds`` of them."""
 
-    def __init__(self, seconds: float = RING_S, per_s: int = LINES_PER_S,
-                 bins: int = LINE_BINS) -> None:  # fmt: skip
+    def __init__(
+        self, seconds: float = RING_S, per_s: int = LINES_PER_S, bins: int = LINE_BINS
+    ) -> None:
         self.size = max(1, round(seconds * per_s))
         self.lines = np.zeros((self.size, bins), dtype=np.uint8)
         self.times = np.zeros(self.size)
@@ -190,8 +191,14 @@ class IqLines:
     lines; a line's time is its last sample's, counted from there, never later than when that
     IQ came. ``feed`` runs on the naming thread; ``place`` and ``lines`` are read from others."""
 
-    def __init__(self, rate: int, gain_db: float, *, ring_s: float = 60.0,
-                 clock: Callable[[], float] = time.time) -> None:  # fmt: skip
+    def __init__(
+        self,
+        rate: int,
+        gain_db: float,
+        *,
+        ring_s: float = 60.0,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self.rate = rate
         self.gain_db = gain_db
         self.ring = Ring(ring_s)
@@ -263,8 +270,15 @@ def detector_for(config: SdrDevice, region: str = bandplan.AUTO) -> ActivityDete
         if (b.mode == "am" or b.only == "wide") and b.start_hz < hi and b.stop_hz > lo
     ]
     fft = round(FFT * config.sample_rate / REFERENCE_RATE)
-    return ActivityDetector(config.sample_rate, config.center_hz, [], 12_500, fft=fft,
-                            open_range=(lo, hi), open_bands=bands)  # fmt: skip
+    return ActivityDetector(
+        config.sample_rate,
+        config.center_hz,
+        [],
+        12_500,
+        fft=fft,
+        open_range=(lo, hi),
+        open_bands=bands,
+    )
 
 
 def _fm_part(config: SdrDevice, region: str) -> tuple[float, float] | None:
@@ -272,8 +286,11 @@ def _fm_part(config: SdrDevice, region: str) -> tuple[float, float] | None:
     region, if it is at least ``FM_LEAST_HZ`` wide."""
     half = config.sample_rate / 2 - NARROW_MARGIN_HZ
     lo, hi = config.center_hz - half, config.center_hz + half
-    parts = [(max(lo, b.start_hz), min(hi, b.stop_hz)) for b in bandplan.region_bands(region)
-             if b.id in FM_BANDS]  # fmt: skip
+    parts = [
+        (max(lo, b.start_hz), min(hi, b.stop_hz))
+        for b in bandplan.region_bands(region)
+        if b.id in FM_BANDS
+    ]
     best = max(parts, key=lambda p: p[1] - p[0], default=None)
     return best if best is not None and best[1] - best[0] >= FM_LEAST_HZ else None
 
@@ -336,8 +353,9 @@ class ReceiverSession:
         # or None): what to listen to for a moment, or None (radio/marking.py). The window is
         # the dongle's whole band: how far inside its edges a place must sit for its mode to be
         # heard (``dsp.margin_hz``: broadcast FM farther than a narrow channel) is the chooser's.
-        self.choose_probe: Callable[[str, float, float, float, int | None],
-                                    probe.Target | None] | None = None  # fmt: skip
+        self.choose_probe: (
+            Callable[[str, float, float, float, int | None], probe.Target | None] | None
+        ) = None
         # (receiver id, its target, the probe or None where it was stopped, when)
         self.on_probe: Callable[[str, probe.Target, probe.Probe | None, float], None] | None = None
         # (receiver id, its target, when): a probe its demodulator wouldn't take, a try of it
@@ -460,8 +478,11 @@ class ReceiverSession:
             rid = self.device.config.id
             if not self._probe_failed:
                 self._probe_failed = True
-                log.exception("receiver %s: listening for a moment failed; it waits %g s before "
-                              "trying again", rid, probe.AGAIN_S)  # fmt: skip
+                log.exception(
+                    "receiver %s: listening for a moment failed; it waits %g s before trying again",
+                    rid,
+                    probe.AGAIN_S,
+                )
             p, self._probe = self._probe, None
             self._probe_after = t_end + probe.AGAIN_S
             if p is not None and self.on_probe is not None:
@@ -470,8 +491,7 @@ class ReceiverSession:
                 except Exception:
                     log.debug("the probe's end not told", exc_info=True)
 
-    def _listen_now(self, iq: np.ndarray, t_end: float, looked: bool,
-                    starting: int | None) -> None:  # fmt: skip
+    def _listen_now(self, iq: np.ndarray, t_end: float, looked: bool, starting: int | None) -> None:
         p = self._probe
         if p is not None:
             free = self.keep_probing is None or self.keep_probing(self.device.config.id)
@@ -480,8 +500,11 @@ class ReceiverSession:
             elif p.feed(iq):
                 self._end_probe(t_end, stopped=False)
             return
-        if (self.choose_probe is None or not (looked or starting is not None or self._again)
-                or t_end < self._probe_after):  # fmt: skip
+        if (
+            self.choose_probe is None
+            or not (looked or starting is not None or self._again)
+            or t_end < self._probe_after
+        ):
             return
         d = self._detector
         if self.settling:
@@ -493,14 +516,14 @@ class ReceiverSession:
         self._again = False  # asked once as the gap ends; then at looks and transmissions
         config = self.device.config
         half = config.sample_rate / 2  # the whole window: each mode's margin is the chooser's
-        target = self.choose_probe(config.id, t_end, config.center_hz - half,
-                                   config.center_hz + half, starting)  # fmt: skip
+        target = self.choose_probe(
+            config.id, t_end, config.center_hz - half, config.center_hz + half, starting
+        )
         if target is None:
             return self._probe_waits("nothing_due")  # or the receiver isn't free
         self._probe_why = None
         try:
-            self._probe = probe.Probe(target, config.sample_rate,
-                                      target.freq_hz - config.center_hz)  # fmt: skip
+            self._probe = probe.Probe(target, config.sample_rate, target.freq_hz - config.center_hz)
         except ValueError:  # what its demodulator can't take here (a place, a sample rate)
             self._refused(target, t_end)
 
@@ -601,8 +624,12 @@ class ReceiverSession:
             return
         power = np.stack([f[lo:hi] for f in self._frames]) + 1e-20
         floor = np.percentile(10 * np.log10(power.mean(axis=0)), SHAPE_FLOOR)
-        shape = ladder.shape(10 * np.log10(power), np.full(hi - lo, floor), bin_hz,
-                             d.frame_samples / config.sample_rate)  # fmt: skip
+        shape = ladder.shape(
+            10 * np.log10(power),
+            np.full(hi - lo, floor),
+            bin_hz,
+            d.frame_samples / config.sample_rate,
+        )
         self.on_shape(config.id, float(freq), float(half if wide else half / 2), wide, shape)
 
     def _heard(self, look: Look, steady_hz: list[int]) -> None:
@@ -625,8 +652,9 @@ class ReceiverSession:
         self._empty_last = look.t
         if self.hears_nothing is None and self._empty_s >= HEARS_NOTHING_S:
             self.hears_nothing = {"since": self._empty_since}
-            event(log, "receiver_hears_nothing", device=self.device.config.id,
-                  since=self._empty_since)  # fmt: skip
+            event(
+                log, "receiver_hears_nothing", device=self.device.config.id, since=self._empty_since
+            )
 
     def _nothing_yet(self) -> None:
         if self.hears_nothing is not None:
@@ -638,8 +666,14 @@ class ReceiverSession:
         half = config.sample_rate / 2 - NARROW_MARGIN_HZ
         noted = d.open.noted if d.open is not None else []
         wide = tuple((float(f), float(w)) for f, w in noted)
-        return Look(config.id, config.center_hz - half, config.center_hz + half, t, wide,
-                    d.deaf_s is not None)  # fmt: skip
+        return Look(
+            config.id,
+            config.center_hz - half,
+            config.center_hz + half,
+            t,
+            wide,
+            d.deaf_s is not None,
+        )
 
     def _when(self, index: int) -> float:
         """The wall time of the detector's sample ``index``."""
@@ -656,9 +690,16 @@ class ReceiverSession:
             return
         if self._next_log:
             t = self.timing()
-            event(log, "receiver_timing", device=self.device.config.id,
-                  blocks=int(t["blocks"]), p50_ms=round(t["p50_ms"], 2),
-                  p99_ms=round(t["p99_ms"], 2), max_ms=round(t["max_ms"], 2),
-                  dropped=self.dropped, load=round(self.device.load, 3))  # fmt: skip
+            event(
+                log,
+                "receiver_timing",
+                device=self.device.config.id,
+                blocks=int(t["blocks"]),
+                p50_ms=round(t["p50_ms"], 2),
+                p99_ms=round(t["p99_ms"], 2),
+                max_ms=round(t["max_ms"], 2),
+                dropped=self.dropped,
+                load=round(self.device.load, 3),
+            )
         self._spent = []
         self._next_log = now + self._timing_log_s

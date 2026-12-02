@@ -89,9 +89,14 @@ IDENTIFY_PRIORITY = 2_000_000.0
 IDENTIFY_WAIT_S = 120.0  # a language handed over this long ago and not told: given up on
 
 
-def news_of(news: Sequence[dict[str, Any]], marks: Sequence[dict[str, Any]], lo_hz: float,
-            hi_hz: float, receiver: str | None = None,
-            quiet: frozenset[int] = frozenset()) -> list[dict[str, Any]]:  # fmt: skip
+def news_of(
+    news: Sequence[dict[str, Any]],
+    marks: Sequence[dict[str, Any]],
+    lo_hz: float,
+    hi_hz: float,
+    receiver: str | None = None,
+    quiet: frozenset[int] = frozenset(),
+) -> list[dict[str, Any]]:
     """The news (``Marks.news``) of stretches and looks that reach ``lo_hz`` to ``hi_hz`` (of
     one receiver's looks only, with ``receiver``), each list holding only the ids of ``marks``:
     what this answer may say of them. A ``quiet`` mark (its kind quiet until confirmed) is
@@ -103,8 +108,10 @@ def news_of(news: Sequence[dict[str, Any]], marks: Sequence[dict[str, Any]], lo_
             continue
         if receiver is not None and n["by"] == "look" and n["receiver"] != receiver:
             continue
-        lists = {k: [i for i in n[k] if i in ids and (k == "still" or i not in quiet)]
-                 for k in ("new", "back", "still", "not_seen")}  # fmt: skip
+        lists = {
+            k: [i for i in n[k] if i in ids and (k == "still" or i not in quiet)]
+            for k in ("new", "back", "still", "not_seen")
+        }
         lists["still"] += [i for k in ("new", "back") for i in n[k] if i in ids and i in quiet]
         out.append({**n, **lists})
     return out
@@ -120,9 +127,11 @@ def _lit(mark: dict[str, Any], facts: dict[str, Any]) -> bool:
 def too_weak_words(listens: int) -> str:
     """Rung 3 of a find too weak here (``Prober.too_weak``): what was done, the outcome as a
     fact, and what may help."""
-    return (f"Listened {listens} times: too weak here to tell what it is. A better antenna or "
-            "place may help, and Hear it lets you judge by ear; it's listened to again if it "
-            "comes in stronger.")  # fmt: skip
+    return (
+        f"Listened {listens} times: too weak here to tell what it is. A better antenna or "
+        "place may help, and Hear it lets you judge by ear; it's listened to again if it "
+        "comes in stronger."
+    )
 
 
 UNHEARD = ("data_bursts", "flat_block")  # shapes a probe has nothing to listen to in
@@ -173,8 +182,9 @@ class MarkKeeper:
         self._refresher: threading.Thread | None = None
         self._saver: threading.Thread | None = None
         if self.store is not None:
-            self._saver = threading.Thread(target=self._save_now_and_then, daemon=True,
-                                           name="marks-saver")  # fmt: skip
+            self._saver = threading.Thread(
+                target=self._save_now_and_then, daemon=True, name="marks-saver"
+            )
             self._saver.start()
 
     # -- the sessions, on their dongles' threads -------------------------------------------
@@ -190,8 +200,9 @@ class MarkKeeper:
         session.keep_probing = self._still_free
         with self._lock:  # read on its own thread: here, a dongle's lock may be held
             if self._refresher is None:
-                self._refresher = threading.Thread(target=self._refresh_now_and_then,
-                                                   daemon=True, name="marks-probes")  # fmt: skip
+                self._refresher = threading.Thread(
+                    target=self._refresh_now_and_then, daemon=True, name="marks-probes"
+                )
                 self._refresher.start()
 
     # -- listening for a moment (radio/probe.py) ---------------------------------------------
@@ -199,8 +210,9 @@ class MarkKeeper:
     def _still_free(self, receiver: str) -> bool:  # free, or writing stations (``PROBE_ON``)
         return receiver in self._free
 
-    def _choose(self, receiver: str, t: float, lo_hz: float, hi_hz: float,
-                starting: int | None) -> Target | None:  # fmt: skip
+    def _choose(
+        self, receiver: str, t: float, lo_hz: float, hi_hz: float, starting: int | None
+    ) -> Target | None:
         """What receiver ``receiver`` listens to for a moment now, if anything: on its dongle's
         thread, from what ``_refresh`` keeps and the marks alone. ``lo_hz``..``hi_hz`` is its
         dongle's whole window: a place is listened to only as far inside its edges as its mode
@@ -231,17 +243,31 @@ class MarkKeeper:
                 continue
             got = self.probes.learnt(m.freq_hz, near)
             now = starting is not None and abs(m.freq_hz - starting) <= near
-            picks.append((not now, got.tries if got else 0, receiver not in m.held_by,
-                          m.ghost, -m.first_snr_db, m.freq_hz, target))  # fmt: skip
+            picks.append(
+                (
+                    not now,
+                    got.tries if got else 0,
+                    receiver not in m.held_by,
+                    m.ghost,
+                    -m.first_snr_db,
+                    m.freq_hz,
+                    target,
+                )
+            )
         if not picks:
             return None
         target = min(picks, key=lambda p: p[:6])[6]
         self.probes.started(receiver, target)
         return target
 
-    def _target(self, freq: int, wide: bool, m: Mark | None,
-                may: dict[str, str | None] | None = None,
-                can_hear: bool | None = None) -> Target | None:  # fmt: skip
+    def _target(
+        self,
+        freq: int,
+        wide: bool,
+        m: Mark | None,
+        may: dict[str, str | None] | None = None,
+        can_hear: bool | None = None,
+    ) -> Target | None:
         """What a probe would listen to at a find, or None where it may not or can't: digital
         radio, a kind that asks first and isn't confirmed (``ladder.may_probe``), a shape with
         no sound in it, a wide signal outside broadcast FM, or a narrow one where speech and
@@ -262,8 +288,11 @@ class MarkKeeper:
             return Target(freq, "wfm") if fm else None
         if not can_hear:
             return None
-        mode = band.mode if band is not None and band.mode in ("nfm", "am") else (
-            "am" if m is not None and m.kind == "am" else "nfm")  # fmt: skip
+        mode = (
+            band.mode
+            if band is not None and band.mode in ("nfm", "am")
+            else ("am" if m is not None and m.kind == "am" else "nfm")
+        )
         return Target(freq, mode, band.channel_hz if band is not None else None)
 
     def _probed(self, receiver: str, target: Target, probe: Any, t: float) -> None:
@@ -274,8 +303,9 @@ class MarkKeeper:
         near = NEAR_WIDE_HZ if target.fm else NEAR_NARROW_HZ
         self.probes.refused(receiver, target, t, near)
 
-    def _heard(self, target: Target, speech: bool, music: bool,
-               language: str | None = None) -> None:  # fmt: skip
+    def _heard(
+        self, target: Target, speech: bool, music: bool, language: str | None = None
+    ) -> None:
         """What probes heard at a place (``Prober.on_heard``), kept with the mark there too
         (``Mark.sound``), so it outlives this run as the mark does: speech before music, with
         the language it sounds like."""
@@ -290,8 +320,12 @@ class MarkKeeper:
         at = self.marks.between(f - near, f + near, dismissed=True)
         return min(at, key=lambda m: abs(m.freq_hz - f)) if at else None
 
-    def _identify(self, target: Target, audio: Any, done: Callable[[dict[str, float]], None],
-                  ) -> bool:  # fmt: skip
+    def _identify(
+        self,
+        target: Target,
+        audio: Any,
+        done: Callable[[dict[str, float]], None],
+    ) -> bool:
         """Tell the language of a probe's speech (``Prober.identify``): with a Whisper the
         speech model's thread has loaded already (never loading or downloading one, so it
         costs no memory more), at the lowest priority there, one at a time, and only on a
@@ -300,8 +334,13 @@ class MarkKeeper:
         from wavescribe.asr.recheck import is_whisper
 
         m = self._mark_at(target)
-        cls = m.privacy if m is not None else bandplan.privacy_of(
-            target.freq_hz, self.marks.region, WIDE_HZ if target.fm else None)  # fmt: skip
+        cls = (
+            m.privacy
+            if m is not None
+            else bandplan.privacy_of(
+                target.freq_hz, self.marks.region, WIDE_HZ if target.fm else None
+            )
+        )
         if cls == "digital" or ladder.may_probe(cls) is None:
             return False
         pipeline = getattr(self.app, "pipeline", None)
@@ -386,8 +425,9 @@ class MarkKeeper:
                 log.exception("what a probe may listen to was not read")
             self._closed.wait(FREE_S)
 
-    def _shape(self, receiver: str, freq_hz: float, width_hz: float, wide: bool,
-               shape: ladder.Shape) -> None:  # fmt: skip
+    def _shape(
+        self, receiver: str, freq_hz: float, width_hz: float, wide: bool, shape: ladder.Shape
+    ) -> None:
         self.marks.shaped(freq_hz, width_hz, wide, shape)
 
     def _seen(self, receiver: str, seen: Seen) -> None:
@@ -395,8 +435,14 @@ class MarkKeeper:
         history = getattr(self.app, "history", None)
         if history is not None and seen.kind in HISTORY_KINDS:
             done = seen.kind != "noted"  # a transmission that started and ended
-            history.seen(seen.t_start, seen.freq_hz, seen.width_hz, t_end=seen.t_end,
-                         receiver=receiver, transmission=done)  # fmt: skip
+            history.seen(
+                seen.t_start,
+                seen.freq_hz,
+                seen.width_hz,
+                t_end=seen.t_end,
+                receiver=receiver,
+                transmission=done,
+            )
 
     def _look(self, look: Look) -> None:
         with self._lock:
@@ -415,9 +461,16 @@ class MarkKeeper:
 
     # -- a sweep's finds ---------------------------------------------------------------------
 
-    def swept(self, sw: Sweep, signals: Sequence[Signal], lo_hz: float, hi_hz: float, *,
-              keep: Callable[[Signal], bool] | None = None,
-              t: float | None = None) -> None:  # fmt: skip
+    def swept(
+        self,
+        sw: Sweep,
+        signals: Sequence[Signal],
+        lo_hz: float,
+        hi_hz: float,
+        *,
+        keep: Callable[[Signal], bool] | None = None,
+        t: float | None = None,
+    ) -> None:
         """What a sweep found between ``lo_hz`` and ``hi_hz``, as marks (``Marks.swept``): the
         wide signals it saw whole (``scan.wide_signals``), and the signals ``find_signals``
         picked out beside them (one within a wide signal's reach is part of it). Only those ``keep``
@@ -466,8 +519,11 @@ class MarkKeeper:
         marks = []
         for m in self.marks.between(lo_hz, hi_hz):
             half = m.width_hz / 2
-            held = sorted(k for k, (lo, hi, _) in windows.items()
-                          if lo <= m.freq_hz - half and m.freq_hz + half <= hi)  # fmt: skip
+            held = sorted(
+                k
+                for k, (lo, hi, _) in windows.items()
+                if lo <= m.freq_hz - half and m.freq_hz + half <= hi
+            )
             if receiver is not None and not held:
                 continue
             marks.append(self._mark(m, held, names, facts))
@@ -485,12 +541,16 @@ class MarkKeeper:
                     lo_hz <= f <= hi_hz and out_of_place(f, w, region) for f, w in last.wide
                 )
             place = session.place
-            looks.append({
-                "receiver": k,
-                "lo_hz": last.lo_hz if last else lo, "hi_hz": last.hi_hz if last else hi,
-                "t": last.t if last else (place.since if place else time.time()),
-                "settled": not session.settling, "deaf": status.get("deaf") is not None,
-            })  # fmt: skip
+            looks.append(
+                {
+                    "receiver": k,
+                    "lo_hz": last.lo_hz if last else lo,
+                    "hi_hz": last.hi_hz if last else hi,
+                    "t": last.t if last else (place.since if place else time.time()),
+                    "settled": not session.settling,
+                    "deaf": status.get("deaf") is not None,
+                }
+            )
         if receiver is None:
             with self._lock:
                 sweeps = list(self._sweeps)
@@ -501,8 +561,15 @@ class MarkKeeper:
             )
         quiet = frozenset(m["id"] for m in marks if not _lit(m, facts))
         news = news_of(self.marks.news(), marks, lo_hz, hi_hz, receiver, quiet)
-        return {"marks": marks, "steady_ignored": steady, "wide_ignored": wide, "looks": looks,
-                "let_go": self.marks.let_go, "ghost_looks": GHOST_LOOKS, "news": news}  # fmt: skip
+        return {
+            "marks": marks,
+            "steady_ignored": steady,
+            "wide_ignored": wide,
+            "looks": looks,
+            "let_go": self.marks.let_go,
+            "ghost_looks": GHOST_LOOKS,
+            "news": news,
+        }
 
     def dismiss(self, mark_id: int) -> bool:
         return self.marks.dismiss(mark_id)
@@ -527,8 +594,10 @@ class MarkKeeper:
             at = min(there, key=lambda x: abs(x - f), default=None)
             e = names[at] if at is not None else {}
             entries.append({**r, **{k: e[k] for k in ("rds", "name", "user_name") if k in e}})
-        return [lad["short"] if plan.may_listen(str(r.get("privacy") or "private")) else None
-                for r, lad in zip(rows, self.ladders(entries), strict=True)]  # fmt: skip
+        return [
+            lad["short"] if plan.may_listen(str(r.get("privacy") or "private")) else None
+            for r, lad in zip(rows, self.ladders(entries), strict=True)
+        ]
 
     def ladders(self, entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """The ladder of each find of the heard list (the radio view's ``heard``), with the
@@ -543,8 +612,11 @@ class MarkKeeper:
             wide = e.get("mode") == "wfm"
             near = NEAR_WIDE_HZ if wide else NEAR_NARROW_HZ
             there = marks[bisect_left(places, f - near) : bisect_right(places, f + near)]
-            m = min((x for x in there if (x.kind == WIDE) == wide),
-                    key=lambda x: abs(x.freq_hz - f), default=None)  # fmt: skip
+            m = min(
+                (x for x in there if (x.kind == WIDE) == wide),
+                key=lambda x: abs(x.freq_hz - f),
+                default=None,
+            )
             covering = [k for k, (lo, hi, _) in windows.items() if lo <= f <= hi]
             out.append(self._ladder(f, wide, m, e, covering, facts))
         return out
@@ -579,23 +651,35 @@ class MarkKeeper:
             out[d.id] = (dev.config.center_hz - half, dev.config.center_hz + half, session)
         return out
 
-    def _mark(self, m: Mark, held: list[str], names: dict[int, dict[str, Any]],
-              facts: dict[str, Any]) -> dict:  # fmt: skip
+    def _mark(
+        self, m: Mark, held: list[str], names: dict[int, dict[str, Any]], facts: dict[str, Any]
+    ) -> dict:
         entry = self._entry(m, names)
         lad = self._ladder(m.freq_hz, m.kind == WIDE, m, entry, held, facts)
         lit = _lit({"privacy": m.privacy}, facts)
         return {
-            "id": m.id, "freq_hz": m.freq_hz, "kind": m.kind, "width_hz": m.width_hz,
-            "privacy": m.privacy, "band": m.band, "state": m.state if lit else "seen",
-            "rung": lad["rung"], "steady": m.steady, "first_seen": m.first_seen,
-            "last_seen": m.last_seen, "last_active": m.last_active, "seen_looks": m.seen_looks,
+            "id": m.id,
+            "freq_hz": m.freq_hz,
+            "kind": m.kind,
+            "width_hz": m.width_hz,
+            "privacy": m.privacy,
+            "band": m.band,
+            "state": m.state if lit else "seen",
+            "rung": lad["rung"],
+            "steady": m.steady,
+            "first_seen": m.first_seen,
+            "last_seen": m.last_seen,
+            "last_active": m.last_active,
+            "seen_looks": m.seen_looks,
             "missed_looks": m.missed_looks,
             "name": m.name or self._name(m, names),
-            "held_by": held, "new": m.new and lit and not m.ignored,
-            "appeared": m.appeared and lit and not m.ignored, "ignored": m.ignored,
+            "held_by": held,
+            "new": m.new and lit and not m.ignored,
+            "appeared": m.appeared and lit and not m.ignored,
+            "ignored": m.ignored,
             "misses": m.miss_run,
             "ladder": lad,
-        }  # fmt: skip
+        }
 
     def _entry(self, m: Mark, names: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
         """The heard catalogue's entry at a mark's place (``_name``'s reach), if any."""
@@ -632,27 +716,43 @@ class MarkKeeper:
         except Exception:
             log.debug("busy receivers not read", exc_info=True)
             busy = None
-        return {"kept": kept, "running": running, "sounds": sounds, "confirmed": {},
-                "may": may, "can_hear": self.probes.can_hear(), "busy": busy}  # fmt: skip
+        return {
+            "kept": kept,
+            "running": running,
+            "sounds": sounds,
+            "confirmed": {},
+            "may": may,
+            "can_hear": self.probes.can_hear(),
+            "busy": busy,
+        }
 
-    def _ladder(self, freq: int, wide: bool, m: Mark | None, entry: dict[str, Any] | None,
-                covering: Sequence[str], facts: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+    def _ladder(
+        self,
+        freq: int,
+        wide: bool,
+        m: Mark | None,
+        entry: dict[str, Any] | None,
+        covering: Sequence[str],
+        facts: dict[str, Any],
+    ) -> dict[str, Any]:
         """One find's ladder (``ladder.view``) from its mark, its heard entry, what runs and
         what probes learnt; ``covering``: the running receivers whose windows hold it."""
         from wavescribe.radio import plan
 
         region = self.marks.region
         width = (m.width_hz if m is not None else WIDE_HZ) if wide else None
-        place = m.place if m is not None and m.place is not None else ladder.place(
-            freq, region, width)  # fmt: skip
+        place = (
+            m.place if m is not None and m.place is not None else ladder.place(freq, region, width)
+        )
         band = bandplan.lookup(freq, region, width)
         cls = place.privacy
         confirmed = facts["confirmed"]
         if cls not in confirmed:
             confirmed[cls] = plan.may_listen(cls)
         near = NEAR_WIDE_HZ if wide else NEAR_NARROW_HZ
-        station = next((s for s, fs in facts["kept"] if any(abs(x - freq) <= near for x in fs)),
-                       None)  # fmt: skip
+        station = next(
+            (s for s, fs in facts["kept"] if any(abs(x - freq) <= near for x in fs)), None
+        )
         listening = station is not None and station.id in facts["running"]
         heard = None
         if listening and station is not None:
@@ -660,11 +760,13 @@ class MarkKeeper:
             line = self._line(station.id) if cls != "digital" else None
             tr = next(iter((line or {}).get("translations", {}).items()), (None, None))
             heard = ladder.Heard(
-                speech=talk is not None, music=music is not None,
+                speech=talk is not None,
+                music=music is not None,
                 language=station.language if station.language not in (None, "", "auto") else None,
                 line=(line or {}).get("text") or None,
-                translated=tr[1] if isinstance(tr[1], str) else None, into=tr[0],
-            )  # fmt: skip
+                translated=tr[1] if isinstance(tr[1], str) else None,
+                into=tr[0],
+            )
         rds = (entry or {}).get("rds") or {}
         covered = bool(covering)
         target = self._target(freq, wide, m, facts.get("may"), facts.get("can_hear"))
@@ -682,16 +784,25 @@ class MarkKeeper:
         if not listening:
             learnt = self.probes.learnt(freq, near)
             if heard is None and learnt is not None and (learnt.speech or learnt.music):
-                heard = ladder.Heard(speech=learnt.speech, music=learnt.music,
-                                     sounds_like=ladder.sounds_like(learnt.languages))  # fmt: skip
+                heard = ladder.Heard(
+                    speech=learnt.speech,
+                    music=learnt.music,
+                    sounds_like=ladder.sounds_like(learnt.languages),
+                )
             elif heard is None and learnt is None and m is not None and m.sound is not None:
                 kept = m.sound  # what a short listen heard before this run
-                heard = ladder.Heard(speech=kept.kind == "speech", music=kept.kind == "music",
-                                     sounds_like=kept.language)  # fmt: skip
+                heard = ladder.Heard(
+                    speech=kept.kind == "speech",
+                    music=kept.kind == "music",
+                    sounds_like=kept.language,
+                )
             if cls == "broadcast" and learnt is not None and learnt.pty and not rds.get("pty"):
                 rds = {"pty": learnt.pty, "pty_name": learnt.pty_name}
-            weak = (m is not None and learnt is not None
-                    and self.probes.too_weak(freq, near, m.strength_db))  # fmt: skip
+            weak = (
+                m is not None
+                and learnt is not None
+                and self.probes.too_weak(freq, near, m.strength_db)
+            )
             if covered and self.probes.listening_to(freq, near):
                 probe_wait = ladder.PROBING
             elif weak and learnt is not None:  # said wherever it is, as a fact
@@ -704,41 +815,63 @@ class MarkKeeper:
             keep_words = self._keep_words(wide, target, covering, busy, facts.get("can_hear"))
         shape = m.shape if m is not None else None
         looks_like = m.looks_like if m is not None else None
-        steady = shape.steady if shape is not None else (m.steady if m is not None and wide
-                                                          else None)  # fmt: skip
+        steady = (
+            shape.steady if shape is not None else (m.steady if m is not None and wide else None)
+        )
         swept = None
         if looks_like is None and (m is None or m.swept):
             swept = "wide" if wide else "narrow"
         station_name = None
         if cls == "broadcast" and wide:
-            station_name = ((m.name if m is not None else None) or (entry or {}).get("name")
-                            or (learnt.name if learnt is not None else None))  # fmt: skip
+            station_name = (
+                (m.name if m is not None else None)
+                or (entry or {}).get("name")
+                or (learnt.name if learnt is not None else None)
+            )
         return ladder.view(
-            place=place, band_name=band.name if band is not None else None,
-            looks_like=looks_like, steady=steady, bursts=shape.bursts if shape else 0,
-            swept_kind=swept, covered=covered, listen_confirmed=confirmed[cls], heard=heard,
-            listening=listening, probe=probe_wait, keep_words=keep_words, stay_teaches=stay,
+            place=place,
+            band_name=band.name if band is not None else None,
+            looks_like=looks_like,
+            steady=steady,
+            bursts=shape.bursts if shape else 0,
+            swept_kind=swept,
+            covered=covered,
+            listen_confirmed=confirmed[cls],
+            heard=heard,
+            listening=listening,
+            probe=probe_wait,
+            keep_words=keep_words,
+            stay_teaches=stay,
             quiet_words=quiet_words,
             talk_or_music=plan.kind(rds.get("pty"), region),
-            pty_name=rds.get("pty_name"), station_name=station_name,
+            pty_name=rds.get("pty_name"),
+            station_name=station_name,
             your_name=(entry or {}).get("user_name"),  # the person's own: always theirs to see
             ignored=m.ignored if m is not None else False,
-        )  # fmt: skip
+        )
 
     @staticmethod
-    def _keep_words(wide: bool, target: Target | None, covering: Sequence[str],
-                    busy: dict[str, tuple[str, str]] | None,
-                    can_hear: bool | None) -> str | None:  # fmt: skip
+    def _keep_words(
+        wide: bool,
+        target: Target | None,
+        covering: Sequence[str],
+        busy: dict[str, tuple[str, str]] | None,
+        can_hear: bool | None,
+    ) -> str | None:
         """Why a covered find isn't listened to for a moment, and the ways out, in the person's
         words (``ladder.NEEDS_KEEPING``); None: the ladder's own words."""
         if target is None:
             if not wide and not can_hear:
-                return ("Telling speech from music needs the music filter, which isn't on this "
-                        "Mac: download it under Settings → Languages, or add it as a station to "
-                        "hear it.")  # fmt: skip
+                return (
+                    "Telling speech from music needs the music filter, which isn't on this "
+                    "Mac: download it under Settings → Languages, or add it as a station to "
+                    "hear it."
+                )
             if wide:
-                return ("Among wide signals only FM radio stations are listened to for a "
-                        "moment: add it as a station to hear it.")  # fmt: skip
+                return (
+                    "Among wide signals only FM radio stations are listened to for a "
+                    "moment: add it as a station to hear it."
+                )
             return None
         held = [(r, busy[r]) for r in covering if busy is not None and r in busy]
         if not held:
@@ -749,8 +882,10 @@ class MarkKeeper:
         name = receiver_name(rid)
         if code == "paused":
             return "Listening is paused: resume it, and a receiver here listens to it for a moment."
-        return (f"Receiver {name} {doing}, so it can't listen to this now. Add it as a station "
-                "to hear it, or free a receiver.")  # fmt: skip
+        return (
+            f"Receiver {name} {doing}, so it can't listen to this now. Add it as a station "
+            "to hear it, or free a receiver."
+        )
 
     def _line(self, station_id: str) -> dict[str, Any] | None:
         """A kept station's latest line, read at most every ``LINES_S``."""
@@ -802,5 +937,9 @@ class MarkKeeper:
         while not self._closed.wait(SAVE_S):
             t0 = time.monotonic()
             self.save()
-            event(log, "marks_saved", marks=len(self.marks.marks),
-                  ms=round((time.monotonic() - t0) * 1000))  # fmt: skip
+            event(
+                log,
+                "marks_saved",
+                marks=len(self.marks.marks),
+                ms=round((time.monotonic() - t0) * 1000),
+            )

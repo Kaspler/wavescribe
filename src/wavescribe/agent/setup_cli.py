@@ -105,8 +105,10 @@ def _where(args: argparse.Namespace) -> int:
     else:
         print("Country: not chosen")
         for s in w["suggestions"]:  # the time zone's country first
-            print(f"Suggested from {s['from']}: {s['name']} ({s['country']}). Choose it with "
-                  f"`{typed('setup where ' + s['country'])}`.")  # fmt: skip
+            print(
+                f"Suggested from {s['from']}: {s['name']} ({s['country']}). Choose it with "
+                f"`{typed('setup where ' + s['country'])}`."
+            )
     print(f"Band plan: {w['region_name']}")
     print(w["notes"]["words"])
     return 0
@@ -135,7 +137,8 @@ def _languages(args: argparse.Namespace) -> int:
     print(f"On the air: {said.get(air['state']) or ', '.join(air['languages'])}")
     home = v["home"]
     read = {"unset": "not chosen", "none": "the original words only"}.get(
-        home["state"], ", ".join(home["translate_to"]))  # fmt: skip
+        home["state"], ", ".join(home["translate_to"])
+    )
     print(f"Read in: {read}")
     if v["suggestion"]:
         names = ", ".join(f"{x['name']} ({x['tag']})" for x in v["suggestion"]["languages"])
@@ -153,8 +156,11 @@ def _kinds(args: argparse.Namespace) -> int:
         for kind in k["kinds"]:
             _json(kind)
         return 0
-    rules = {"open": "open", "asks_first": "asks you once, before you first listen to it",
-             "cant_be_read": "can't be read"}  # fmt: skip
+    rules = {
+        "open": "open",
+        "asks_first": "asks you once, before you first listen to it",
+        "cant_be_read": "can't be read",
+    }
     for kind in k["kinds"]:
         line = f"{kind['name']}: {rules[kind['rule']]}"
         if kind["confirmed"] and kind["confirmed"].get("listen"):
@@ -183,12 +189,22 @@ def _receivers(args: argparse.Namespace) -> int:
         print("No receiver is set up.")
     for r in v["receivers"]:
         busy = ", ".join(r["busy"]) or r["busy_code"]
-        state = ("set aside" if r["set_aside"] else "not plugged in" if not r["plugged_in"]
-                 else "free" if r["free"] else f"busy: {busy}")  # fmt: skip
+        state = (
+            "set aside"
+            if r["set_aside"]
+            else "not plugged in"
+            if not r["plugged_in"]
+            else "free"
+            if r["free"]
+            else f"busy: {busy}"
+        )
         role = ROLE_WORDS[r["role"]] + (" (default)" if r["role_default"] else "")
         a = r["antenna"]
-        antenna = (f"{a['name'] or a['id']}" + (f", {a['place']}" if a["place"] else "")
-                   if a else "no antenna said")  # fmt: skip
+        antenna = (
+            f"{a['name'] or a['id']}" + (f", {a['place']}" if a["place"] else "")
+            if a
+            else "no antenna said"
+        )
         print(f"Receiver {r['id'].upper()}: {state}; {role}; {antenna}")
     for d in v["found"]:
         name = f"{d['name']}, " if d.get("name") else ""
@@ -238,8 +254,10 @@ def _download(args: argparse.Namespace) -> int:
         print(f"The downloads stopped; done: {', '.join(q['done']) or 'none'}.")
     else:
         order = " then ".join(" and ".join(b) for b in q["batches"])
-        print(f"Downloading, one after another: {order}. `{typed('setup ready')}` shows how "
-              "far they are.")  # fmt: skip
+        print(
+            f"Downloading, one after another: {order}. `{typed('setup ready')}` shows how "
+            "far they are."
+        )
     return 0
 
 
@@ -274,15 +292,20 @@ def add_parser(sub: Any) -> None:
     json_arg(p)
     p.set_defaults(func=cmd_where)
     p = actions.add_parser("languages", help="the languages on the air and those you read in")
-    p.add_argument("--on-air", nargs="+", metavar="TAG",
-                   help="the languages on the air, detect when you don't know yet, or none to "
-                   "take the answer back")  # fmt: skip
+    p.add_argument(
+        "--on-air",
+        nargs="+",
+        metavar="TAG",
+        help="the languages on the air, detect when you don't know yet, or none to "
+        "take the answer back",
+    )
     p.add_argument("--into", nargs="+", metavar="TAG", help="to read it in, or none")
     json_arg(p)
     p.set_defaults(func=cmd_languages)
     p = actions.add_parser("decline", help="switch a job off knowingly, or --undo to want it")
-    p.add_argument("job", choices=["translation", "rules_in_words", "summaries"],
-                   help="the job to switch off")  # fmt: skip
+    p.add_argument(
+        "job", choices=["translation", "rules_in_words", "summaries"], help="the job to switch off"
+    )
     p.add_argument("--undo", action="store_true", help="want it again")
     json_arg(p)
     p.set_defaults(func=cmd_setup)
@@ -305,8 +328,10 @@ def add_parser(sub: Any) -> None:
     p.add_argument("state", choices=["done", "skipped", "todo"], help="what to mark it")
     json_arg(p)
     p.set_defaults(func=cmd_setup)
-    for name, words in (("skip", "skip every step left: nothing else changes"),
-                        ("restart", "every step to do again; the choices stay")):  # fmt: skip
+    for name, words in (
+        ("skip", "skip every step left: nothing else changes"),
+        ("restart", "every step to do again; the choices stay"),
+    ):
         p = actions.add_parser(name, help=words)
         json_arg(p)
         p.set_defaults(func=cmd_setup)

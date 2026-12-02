@@ -10,10 +10,12 @@ from wavescribe.web.api import dispatch
 
 def scan(start: float, stop: float, points: int, t: float, signals: tuple[float, ...] = ()) -> dict:
     return {
-        "t": t, "serial": "TEST", "seconds": 60.0,
+        "t": t,
+        "serial": "TEST",
+        "seconds": 60.0,
         "spectrum": {"start_mhz": start, "stop_mhz": stop, "db": [float(i) for i in range(points)]},
         "signals": [{"mhz": f, "snr_db": 12.0} for f in signals],
-    }  # fmt: skip
+    }
 
 
 def save(d: Path, name: str, data: dict) -> None:

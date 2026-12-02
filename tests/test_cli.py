@@ -110,8 +110,11 @@ def test_listen_explains_stations_it_cannot_transcribe(tmp_path, monkeypatch, ca
         '[[device]]\nid = "a"\nserial = "00000001"\ncenter_mhz = 100.0\ngain_db = 30\n'
         '[[station]]\nid = "ham"\nlanguage = "en"\ndevice = "a"\nmhz = 145.5\nmode = "nfm"\n'
     )
-    cases = (("far", "another Wavescribe"), ("music", "transcribe = false"),
-             ("ham", "doesn't hear"))  # fmt: skip
+    cases = (
+        ("far", "another Wavescribe"),
+        ("music", "transcribe = false"),
+        ("ham", "doesn't hear"),
+    )
     for station, why in cases:
         assert main(["listen", station, "--config", str(stations), "--no-store"]) == 1
         err = capsys.readouterr().err
@@ -193,9 +196,13 @@ def test_radio_rds_starts_rtl_sdr_with_the_receivers_settings(
     ],
 )
 def test_radio_rds_says_why_it_heard_nothing(
-    receiver, trouble: str, message: str, tmp_path, monkeypatch: pytest.MonkeyPatch,
+    receiver,
+    trouble: str,
+    message: str,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
+) -> None:
     monkeypatch.setenv(trouble, str(tmp_path))  # as PATH: a folder with no rtl_sdr in it
     monkeypatch.setattr("wavescribe.radio.holders.held_elsewhere", dict)  # nothing it can tell
     assert main(["radio", "rds", *receiver[0]]) == 1
@@ -211,8 +218,9 @@ def test_listen_says_which_tool_is_missing_before_loading_models(
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))  # neither ffmpeg nor rtl_sdr
     monkeypatch.setattr("wavescribe.pipeline.plan_models", lambda *_a, **_k: pytest.fail("loaded"))
     stations = tmp_path / "stations.toml"
-    stations.write_text('[[station]]\nid = "news"\nlanguage = "es-ES"\n'
-                        'stream = "https://example.org/a.mp3"\n')  # fmt: skip
+    stations.write_text(
+        '[[station]]\nid = "news"\nlanguage = "es-ES"\nstream = "https://example.org/a.mp3"\n'
+    )
     assert main(["listen", "news", "--config", str(stations), "--no-store"]) == 1
     err = capsys.readouterr().err
     assert "ffmpeg isn't installed" in err and "brew install ffmpeg" in err
@@ -243,8 +251,9 @@ def test_listen_keeps_the_store_pruned_while_nothing_is_said(tmp_path, monkeypat
     pruning: list[Store] = []
     monkeypatch.setattr(Store, "keep_pruned", lambda store, *_a, **_k: pruning.append(store))
     stations = tmp_path / "stations.toml"
-    stations.write_text('[[station]]\nid = "news"\nlanguage = "es-ES"\n'
-                        'stream = "https://example.org/a.mp3"\n')  # fmt: skip
+    stations.write_text(
+        '[[station]]\nid = "news"\nlanguage = "es-ES"\nstream = "https://example.org/a.mp3"\n'
+    )
     args = ["listen", "news", "--config", str(stations), "--no-alerts", "--audio-days", "never"]
     assert main(args) == 0
     assert len(pruning) == 1
@@ -283,8 +292,16 @@ def test_listen_from_a_file_on_a_radio_station_is_not_heard_on_its_receiver(
     )
     clip = tmp_path / "clip.wav"
     clip.write_bytes(b"")
-    args = ["listen", "pmr", "--config", str(stations), "--source", str(clip), "--no-store",
-            "--no-alerts"]  # fmt: skip
+    args = [
+        "listen",
+        "pmr",
+        "--config",
+        str(stations),
+        "--source",
+        str(clip),
+        "--no-store",
+        "--no-alerts",
+    ]
     assert main(args) == 0
     [([station], factory)] = ran
     assert station.sdr is None and station.receiver is None and station.privacy == "private"

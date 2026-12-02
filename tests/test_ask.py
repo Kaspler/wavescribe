@@ -66,8 +66,13 @@ def ask(asker: Asker, question: str, history=()) -> list[tuple[str, dict]]:
 
 
 def test_answers_from_the_matching_utterances_in_the_planned_range(tmp_path: Path) -> None:
-    plan = {"stations": [], "from": "2026-03-04 00:00", "to": "2026-03-04 12:00",
-            "terms": ["water", "água", "x"], "overview": False}  # fmt: skip
+    plan = {
+        "stations": [],
+        "from": "2026-03-04 00:00",
+        "to": "2026-03-04 12:00",
+        "terms": ["water", "água", "x"],
+        "overview": False,
+    }
     llm = FakeLlm(plan)
     events = ask(make_asker(stocked_store(tmp_path), llm), "Is there water again?")
 
@@ -107,8 +112,13 @@ def test_plan_prompt_lists_stations_languages_and_the_time(tmp_path: Path) -> No
 
 
 def test_a_question_about_one_station_and_no_topic_samples_its_time_range(tmp_path: Path) -> None:
-    plan = {"stations": ["b", "nope"], "from": "2026-03-04 10:00", "to": "2026-03-04 12:00",
-            "terms": [], "overview": True}  # fmt: skip
+    plan = {
+        "stations": ["b", "nope"],
+        "from": "2026-03-04 10:00",
+        "to": "2026-03-04 12:00",
+        "terms": [],
+        "overview": True,
+    }
     events = ask(make_asker(stocked_store(tmp_path), FakeLlm(plan)), "What did b say lately?")
     assert events[0][1]["stations"] == ["b"]  # unknown ids are dropped
     assert [s["station"] for s in events[1][1]["sources"]] == ["b", "b"]

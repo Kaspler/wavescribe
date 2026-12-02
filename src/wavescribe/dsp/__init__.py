@@ -75,8 +75,9 @@ def check_tunable(hz: float, tuner: Tuner | None = None, who: str = "the receive
     who = f"{who}'s {tuner.name} tuner"
     gap = next(((a[1], b[0]) for a, b in pairwise(ranges) if a[1] < hz < b[0]), None)
     if gap is not None:
-        raise ValueError(f"{who} doesn't tune {gap[0] / 1e6:g} to {gap[1] / 1e6:g} MHz: it "
-                         f"tunes {tunes}")  # fmt: skip
+        raise ValueError(
+            f"{who} doesn't tune {gap[0] / 1e6:g} to {gap[1] / 1e6:g} MHz: it tunes {tunes}"
+        )
     raise ValueError(f"{who} tunes {tunes}, no {'higher' if hz > ranges[-1][1] else 'lower'}")
 
 

@@ -422,8 +422,10 @@ def test_a_walkie_talkie_keyed_off_the_channels_at_the_centre_is_said_and_not_ca
     assert c.overload is not None and c.overload["freq_hz"] == 445_805_000
     assert c.overload["on_channel"] is False
     assert c.overload["t"] == pytest.approx(T0 + 6.0, abs=0.1)
-    assert ("It was at about 445.805 MHz, not on one of the channels watched (446.00625 to "
-            "446.19375 MHz), so nothing was caught.") in str(c.overload["message"])  # fmt: skip
+    assert (
+        "It was at about 445.805 MHz, not on one of the channels watched (446.00625 to "
+        "446.19375 MHz), so nothing was caught."
+    ) in str(c.overload["message"])
     said = {r.getMessage(): r.fields for r in caplog.records if r.getMessage().startswith("watch")}
     assert said["watch_deaf"]["reason"] == "overload" and said["watch_deaf"]["on_channel"] is False
     assert "mhz" not in said["watch_deaf"]  # walkie-talkies: the log keeps no frequency
@@ -497,9 +499,11 @@ def test_one_overload_is_one_transmitter_named_from_its_start(
     the first's channel is the one caught and named, in the log, the status and the catch, and
     no other channel starts. Once it is over, the next overload is named afresh."""
     caplog.set_level("INFO", logger="wavescribe")
-    keys = [keyed_close(PMR[3], 1.0, 4.0, intermod=False),
-            keyed_close(PMR[11], 3.5, 6.0, intermod=False),
-            keyed_close(PMR[11], 9.0, 11.0, intermod=False)]  # fmt: skip
+    keys = [
+        keyed_close(PMR[3], 1.0, 4.0, intermod=False),
+        keyed_close(PMR[11], 3.5, 6.0, intermod=False),
+        keyed_close(PMR[11], 9.0, 11.0, intermod=False),
+    ]
     c = catcher(privacy="amateur")
     got, named, reasons = [], [], []
     for iq, t_end in air(13.0, [], noise=0.01, extra=lambda t: sum(k(t) for k in keys)):
@@ -544,8 +548,10 @@ def test_the_converter_clipping_with_no_channel_on_top_is_an_overload_off_the_ch
     d = c.detector
     assert d.overload_hz is None and d.overload_on_channel is False  # nowhere to name
     assert c.overload is not None and c.overload["freq_hz"] is None
-    assert ("It wasn't on one of the channels watched (446.00625 to 446.19375 MHz), so nothing "
-            "was caught.") in str(c.overload["message"])  # fmt: skip
+    assert (
+        "It wasn't on one of the channels watched (446.00625 to 446.19375 MHz), so nothing "
+        "was caught."
+    ) in str(c.overload["message"])
     said = [(r.getMessage(), r.fields) for r in caplog.records if r.getMessage().startswith("w")]
     assert [m for m, _ in said] == ["watch_deaf", "watch_hearing"]
     assert said[0][1]["reason"] == "overload" and said[0][1]["on_channel"] is False

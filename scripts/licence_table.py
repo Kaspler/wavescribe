@@ -39,11 +39,17 @@ SOURCES = ROOT / "src" / "wavescribe"
 # reach: Whisper's processor (mlx-audio), the mel filterbank (parakeet-mlx), the LiteRT
 # interpreter (YAMNet).
 MODEL_LOADERS = (
-    "parakeet_mlx", "mlx_lm", "mlx_audio.stt", "ctranslate2", "sentencepiece", "onnxruntime",
-    "ai_edge_litert.interpreter", "librosa.filters",
+    "parakeet_mlx",
+    "mlx_lm",
+    "mlx_audio.stt",
+    "ctranslate2",
+    "sentencepiece",
+    "onnxruntime",
+    "ai_edge_litert.interpreter",
+    "librosa.filters",
     "transformers.models.whisper.feature_extraction_whisper",
     "transformers.models.whisper.processing_whisper",
-)  # fmt: skip
+)
 
 HEAD = """\
 # Python packages
@@ -159,8 +165,12 @@ def loaded() -> set[str]:
     wanted = imported_by_sources() + list(MODEL_LOADERS)
     out = subprocess.run(
         [sys.executable, "-c", PROBE, json.dumps(wanted)],
-        capture_output=True, text=True, timeout=600, check=True, cwd=ROOT,
-    )  # fmt: skip
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=True,
+        cwd=ROOT,
+    )
     return {norm(d) for d in json.loads(out.stdout.strip().splitlines()[-1])}
 
 

@@ -47,26 +47,118 @@ FOLLOW_KEYS = {"resume"}  # what `wavescribe follow` adds to each utterance
 # The other shapes the --json commands and the MCP tools give, pinned so that they can't drift
 # from docs/FEED.md (feed events) and docs/AGENT_TOOLS.md (the rest) without a test saying so.
 ALERT_KEYS = {
-    "type", "version", "id", "node", "rule", "kind", "severity", "status", "time", "first_at",
-    "last_at", "mentions", "terms", "reason", "checked", "station", "stations", "language",
-    "text", "translations", "context", "segment_id",
-}  # fmt: skip
-MODEL_KEYS = {"id", "capability", "license", "license_url", "tier", "size_gb", "languages",
-              "accepted", "installed", "damaged"}  # fmt: skip
-HEARD_KEYS = {"freq_hz", "mhz", "band", "label", "mode", "privacy", "level_db", "snr_db",
-              "first_heard", "last_heard", "times", "seen", "passes", "missing",
-              "device"}  # fmt: skip
-CATCH_KEYS = {"id", "station", "freq_hz", "mhz", "t_start", "t_end", "duration", "mode", "band",
-              "label", "channel", "snr_db", "peak_db", "voice", "reason", "privacy",
-              "utterances"}  # fmt: skip
+    "type",
+    "version",
+    "id",
+    "node",
+    "rule",
+    "kind",
+    "severity",
+    "status",
+    "time",
+    "first_at",
+    "last_at",
+    "mentions",
+    "terms",
+    "reason",
+    "checked",
+    "station",
+    "stations",
+    "language",
+    "text",
+    "translations",
+    "context",
+    "segment_id",
+}
+MODEL_KEYS = {
+    "id",
+    "capability",
+    "license",
+    "license_url",
+    "tier",
+    "size_gb",
+    "languages",
+    "accepted",
+    "installed",
+    "damaged",
+}
+HEARD_KEYS = {
+    "freq_hz",
+    "mhz",
+    "band",
+    "label",
+    "mode",
+    "privacy",
+    "level_db",
+    "snr_db",
+    "first_heard",
+    "last_heard",
+    "times",
+    "seen",
+    "passes",
+    "missing",
+    "device",
+}
+CATCH_KEYS = {
+    "id",
+    "station",
+    "freq_hz",
+    "mhz",
+    "t_start",
+    "t_end",
+    "duration",
+    "mode",
+    "band",
+    "label",
+    "channel",
+    "snr_db",
+    "peak_db",
+    "voice",
+    "reason",
+    "privacy",
+    "utterances",
+}
 CHECK_KEYS = {"type", "group", "check", "status", "summary", "fix", "details"}
-SUMMARY_KEYS = {"type", "status", "problems", "warnings", "version", "folder", "options",
-                "from_service"}  # fmt: skip
-SERVICE_KEYS = {"label", "plist", "installed", "loaded", "running", "pid", "state", "runs",
-                "last_exit", "last_signal", "workdir", "serve_args", "keep_awake", "log",
-                "log_bytes", "full_log"}  # fmt: skip
-TOOL_STATION_KEYS = {"id", "name", "language", "translate_to", "kind", "running", "connected",
-                     "last_heard", "lag", "rds"}  # fmt: skip
+SUMMARY_KEYS = {
+    "type",
+    "status",
+    "problems",
+    "warnings",
+    "version",
+    "folder",
+    "options",
+    "from_service",
+}
+SERVICE_KEYS = {
+    "label",
+    "plist",
+    "installed",
+    "loaded",
+    "running",
+    "pid",
+    "state",
+    "runs",
+    "last_exit",
+    "last_signal",
+    "workdir",
+    "serve_args",
+    "keep_awake",
+    "log",
+    "log_bytes",
+    "full_log",
+}
+TOOL_STATION_KEYS = {
+    "id",
+    "name",
+    "language",
+    "translate_to",
+    "kind",
+    "running",
+    "connected",
+    "last_heard",
+    "lag",
+    "rds",
+}
 LAG_KEYS = {
     "n",
     "text_p50",
@@ -79,12 +171,23 @@ LAG_KEYS = {
 # `wavescribe pause --json` and `resume --json`: the server's answer
 PAUSE_KEYS = {"paused", "since", "resumes"}
 # `wavescribe digest --json`'s line (also with --now)
-DIGEST_KEYS = {"text", "points", "sources", "alerts", "window", "counts", "outcome", "unread",
-               "notice", "language", "ai_generated", "model"}  # fmt: skip
+DIGEST_KEYS = {
+    "text",
+    "points",
+    "sources",
+    "alerts",
+    "window",
+    "counts",
+    "outcome",
+    "unread",
+    "notice",
+    "language",
+    "ai_generated",
+    "model",
+}
 DIGEST_POINT_KEYS = {"text", "stations", "sources"}
 DIGEST_WINDOW_KEYS = {"since", "until", "minutes"}
-DIGEST_COUNT_KEYS = {"said", "read", "skipped", "weak", "calls", "uncited", "stations",
-                     "kept_here"}  # fmt: skip
+DIGEST_COUNT_KEYS = {"said", "read", "skipped", "weak", "calls", "uncited", "stations", "kept_here"}
 DOCS = Path(__file__).parents[1] / "docs"
 
 
@@ -92,10 +195,22 @@ def test_every_json_shape_is_documented_field_by_field() -> None:
     feed = (DOCS / "FEED.md").read_text(encoding="utf-8")
     tools = (DOCS / "AGENT_TOOLS.md").read_text(encoding="utf-8")
     assert [k for k in sorted(UTTERANCE_KEYS | ALERT_KEYS) if f'"{k}"' not in feed] == []
-    shapes = [FOLLOW_KEYS, MODEL_KEYS, HEARD_KEYS, CATCH_KEYS, CHECK_KEYS, SUMMARY_KEYS,
-              SERVICE_KEYS, TOOL_STATION_KEYS, LAG_KEYS, PAUSE_KEYS,
-              DIGEST_KEYS, DIGEST_POINT_KEYS, DIGEST_WINDOW_KEYS,
-              DIGEST_COUNT_KEYS]  # fmt: skip
+    shapes = [
+        FOLLOW_KEYS,
+        MODEL_KEYS,
+        HEARD_KEYS,
+        CATCH_KEYS,
+        CHECK_KEYS,
+        SUMMARY_KEYS,
+        SERVICE_KEYS,
+        TOOL_STATION_KEYS,
+        LAG_KEYS,
+        PAUSE_KEYS,
+        DIGEST_KEYS,
+        DIGEST_POINT_KEYS,
+        DIGEST_WINDOW_KEYS,
+        DIGEST_COUNT_KEYS,
+    ]
     named = set()  # each field in code: `name`, or in a result written `{a, b: null}`
     prose = re.sub(r"```.*?```", "", tools, flags=re.S)  # not the examples
     for span in re.findall(r"`([^`\n]+)`", prose):
@@ -312,8 +427,10 @@ def test_json_names_stations_from_the_stations_file_or_as_the_store_kept_them(
     alert_on(store, "a", "Corte de água amanhã", seg, ["broadcast"])
     store.close()
     elsewhere = tmp_path / "elsewhere.toml"
-    elsewhere.write_text('[[station]]\nid = "a"\nname = "Rádio Alfa"\nlanguage = "pt-PT"\n'
-                         'stream = "http://example.test/a"\n')  # fmt: skip
+    elsewhere.write_text(
+        '[[station]]\nid = "a"\nname = "Rádio Alfa"\nlanguage = "pt-PT"\n'
+        'stream = "http://example.test/a"\n'
+    )
 
     def named(argv: list[str]) -> dict[str, dict]:
         assert main(argv) == 0
@@ -322,16 +439,18 @@ def test_json_names_stations_from_the_stations_file_or_as_the_store_kept_them(
 
     # Without a stations file: as Wavescribe last started it, in the class it was heard in.
     found = named(["search", "água", "--json"])
-    assert found["a"] == {"id": "a", "name": "Rádio A", "language": "pt-PT",
-                          "privacy": "broadcast"}  # fmt: skip
+    assert found["a"] == {"id": "a", "name": "Rádio A", "language": "pt-PT", "privacy": "broadcast"}
     assert found["x"] == {"id": "x", "name": "x", "language": None}  # by its id, as the feed
     assert named(["alerts", "--json"])["a"]["name"] == "Rádio A"
     # --config names them from that file, as serve --config does.
     assert named(["search", "água", "--json", "--config", str(elsewhere)])["a"]["name"] == (
-        "Rádio Alfa")  # fmt: skip
-    for argv in (["alerts", "--json", "--config", str(elsewhere)],
-                 ["alerts", "--config", str(elsewhere), "list", "--json"],
-                 ["alerts", "list", "--json", "--config", str(elsewhere)]):  # fmt: skip
+        "Rádio Alfa"
+    )
+    for argv in (
+        ["alerts", "--json", "--config", str(elsewhere)],
+        ["alerts", "--config", str(elsewhere), "list", "--json"],
+        ["alerts", "list", "--json", "--config", str(elsewhere)],
+    ):
         assert named(argv)["a"]["name"] == "Rádio Alfa", argv
     # A file asked for by name that isn't there is an error, not a quiet fallback.
     for argv in (["search", "água"], ["alerts"]):
@@ -414,8 +533,9 @@ class Scripted(Client):
         super().__init__()
         self.bodies, self.asked = bodies, []
 
-    def open(self, method, path, query=None, body=None, *, control=False, headers=None,
-             timeout=0.0):  # fmt: skip
+    def open(
+        self, method, path, query=None, body=None, *, control=False, headers=None, timeout=0.0
+    ):
         self.asked.append(headers)
         return io.BytesIO(self.bodies.pop(0))
 
@@ -435,8 +555,9 @@ def test_follow_sends_back_the_feeds_id_and_writes_a_repeated_line_once() -> Non
     with pytest.raises(Done):
         follow(server, {}, out, sleep=sleep, err=io.StringIO())
     assert [json.loads(line)["text"] for line in out.getvalue().splitlines()] == [
-        "cinco", "quatro",
-    ]  # fmt: skip
+        "cinco",
+        "quatro",
+    ]
     assert server.asked == [None, {"Last-Event-ID": "3,5"}]
 
 
@@ -573,11 +694,18 @@ def test_follow_goes_on_after_a_restart_with_the_line_that_finished_late(tmp_pat
 
 @pytest.mark.parametrize(
     ("command", "url"),
-    [("follow", "ftp://localhost:8765"), ("mcp", "notaurl"), ("digest", "http://"),
-     ("follow", "localhost:8765"), ("mcp", "http://localhost:99999"), ("follow", "http://[::1"),
-     ("mcp", "http://user:secret@localhost:8765"), ("follow", "http://localhost:8765/?x=1"),
-     ("digest", "http://local host:8765")],
-)  # fmt: skip
+    [
+        ("follow", "ftp://localhost:8765"),
+        ("mcp", "notaurl"),
+        ("digest", "http://"),
+        ("follow", "localhost:8765"),
+        ("mcp", "http://localhost:99999"),
+        ("follow", "http://[::1"),
+        ("mcp", "http://user:secret@localhost:8765"),
+        ("follow", "http://localhost:8765/?x=1"),
+        ("digest", "http://local host:8765"),
+    ],
+)
 def test_agent_commands_refuse_an_address_that_isnt_a_wavescribes(command, url, capsys) -> None:
     with pytest.raises(SystemExit) as stop:
         main([command, "--url", url])
@@ -650,8 +778,11 @@ def test_a_refusal_for_the_terms_of_use_tells_the_agent_what_reads_them_and_who_
             return [op]
 
         def run(self, op, args, cancelled):
-            raise Failed(4, "not yet", {"error": "not yet", "code": "terms",
-                                        "accept": "POST /api/v1/terms/accept"})  # fmt: skip
+            raise Failed(
+                4,
+                "not yet",
+                {"error": "not yet", "code": "terms", "accept": "POST /api/v1/terms/accept"},
+            )
 
     res = Server(Waiting(), io.BytesIO())._call({"name": "list_utterances"}, threading.Event())
     assert res["isError"] and json.loads(res["content"][0]["text"])["code"] == "terms"
@@ -695,15 +826,24 @@ def test_mcp_needs_a_token_and_says_how_to_make_one(tmp_path: Path) -> None:
     node = Running(make_app(tmp_path))
     try:
         env = {k: v for k, v in os.environ.items() if k != "WAVESCRIBE_TOKEN_FILE"}
-        proc = subprocess.run([sys.executable, "-m", "wavescribe", "mcp", "--url", node.url],
-                              cwd=tmp_path, env=env, input=b"", capture_output=True,
-                              timeout=60)  # fmt: skip
+        proc = subprocess.run(
+            [sys.executable, "-m", "wavescribe", "mcp", "--url", node.url],
+            cwd=tmp_path,
+            env=env,
+            input=b"",
+            capture_output=True,
+            timeout=60,
+        )
         assert proc.returncode == 5 and proc.stdout == b""
         assert "token make --scope read --out FILE" in proc.stderr.decode()
         push = token_file(node, tmp_path, "push")  # a push token reads nothing
-        proc = subprocess.run([sys.executable, "-m", "wavescribe", "mcp", "--url", node.url,
-                               "--token-file", push], cwd=tmp_path, input=b"",
-                              capture_output=True, timeout=60)  # fmt: skip
+        proc = subprocess.run(
+            [sys.executable, "-m", "wavescribe", "mcp", "--url", node.url, "--token-file", push],
+            cwd=tmp_path,
+            input=b"",
+            capture_output=True,
+            timeout=60,
+        )
         assert proc.returncode == 5 and "needs a read token" in proc.stderr.decode()
     finally:
         node.close()
@@ -778,8 +918,7 @@ def test_mcp_offers_the_operations_a_read_token_may_use(tmp_path: Path) -> None:
         failed, rules = mcp.call("call_operation", operation="list_rules")
         assert not failed and "rules" in rules
 
-        failed, waited = mcp.call("wait_for_events", events=["utterance"], since_id="0",
-                                  seconds=10)  # fmt: skip
+        failed, waited = mcp.call("wait_for_events", events=["utterance"], since_id="0", seconds=10)
         assert not failed and waited["events"] and waited["cursor"]
         assert waited["events"][0]["event"] == "utterance" and waited["untrusted"] is True
         failed, waited = mcp.call("wait_for_events", events=["rds"], seconds=1)
@@ -867,8 +1006,11 @@ def test_stop_refuses_a_station_nobody_set_up_and_stops_any_other(tmp_path) -> N
             app.stop_station("nope")
         app.stop_station("a")  # set up and not running: nothing to stop, and no error
         # A page station its entry no longer builds is still set up: stopped, then deleted.
-        app.settings.update(lambda d: d.setdefault("station", []).append(
-            {"id": "broken", "name": "Broken", "language": "en", "stream": "ftp://x"}))  # fmt: skip
+        app.settings.update(
+            lambda d: d.setdefault("station", []).append(
+                {"id": "broken", "name": "Broken", "language": "en", "stream": "ftp://x"}
+            )
+        )
         app._reload()
         assert "broken" in app.config_errors
         app.delete_station("broken")
@@ -897,7 +1039,9 @@ def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, mon
         node.call("POST", "/api/manage/stations/a/start")
         assert node.call("POST", "/api/manage/stations/a/stop") == (200, {"ok": True})
         status, body = node.call("POST", "/api/manage/stations/a/start")
-        assert (status, body) == (400, {"error": "Rádio A is still stopping: try again in a "
-                                                 "few seconds"})  # fmt: skip
+        assert (status, body) == (
+            400,
+            {"error": "Rádio A is still stopping: try again in a few seconds"},
+        )
     finally:
         node.close()

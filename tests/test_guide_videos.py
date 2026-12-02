@@ -46,9 +46,13 @@ def manifest_text(base: str, *, radio_extra: str = "") -> str:
         pins = "".join(f"{ext} = {pin(f'{screen}.{ext}')}\n" for ext in ("mp4", "vtt", "jpg"))
         return f'[[video]]\nscreen = "{screen}"\nduration_s = 38\n{extra}{pins}'
 
-    return (f'made_on = "0.2.0"\nsource = "the project"\nlicence = "CC-BY-4.0"\n'
-            f'licence_url = "https://licences.example/cc-by-4.0"\nbase = "{base}"\n\n'
-            + video("listen") + "\n" + video("radio", radio_extra))  # fmt: skip
+    return (
+        f'made_on = "0.2.0"\nsource = "the project"\nlicence = "CC-BY-4.0"\n'
+        f'licence_url = "https://licences.example/cc-by-4.0"\nbase = "{base}"\n\n'
+        + video("listen")
+        + "\n"
+        + video("radio", radio_extra)
+    )
 
 
 @pytest.fixture
@@ -112,8 +116,9 @@ def test_each_video_says_whether_it_was_recorded_on_its_screen_as_it_is(listed) 
     assert (rows["listen"]["made_on"], rows["listen"]["current"]) == ("0.2.0", True)
     assert (rows["radio"]["made_on"], rows["radio"]["current"]) == ("0.1.0", False)
     assert gv.version_key("0.2.0a1") < gv.version_key("0.2.0") < gv.version_key("0.2.0.post1")
-    assert gv.version_key("0.2.dev1") < gv.version_key("0.2a1") and gv.version_key("1.0") == \
-        gv.version_key("1")  # fmt: skip
+    assert gv.version_key("0.2.dev1") < gv.version_key("0.2a1") and gv.version_key(
+        "1.0"
+    ) == gv.version_key("1")
 
 
 # -- where they are ---------------------------------------------------------------------------
@@ -224,8 +229,9 @@ def test_a_file_is_served_whole_or_one_range_with_fixed_types(node) -> None:
     assert get(node, "/api/guides/video/listen.jpg").getheader("Content-Type") == "image/jpeg"
 
 
-@pytest.mark.parametrize("rng", ["bytes=0-1,4-5", "bytes=x-", "bytes=5-2", "items=0-1", "bytes=-",
-                                 "bytes = 0-1"])  # fmt: skip
+@pytest.mark.parametrize(
+    "rng", ["bytes=0-1,4-5", "bytes=x-", "bytes=5-2", "items=0-1", "bytes=-", "bytes = 0-1"]
+)
 def test_several_ranges_or_a_malformed_one_is_answered_whole(node, rng: str) -> None:
     resp = get(node, "/api/guides/video/listen.mp4", rng)
     assert (resp.status, resp.body) == (200, FILES["listen.mp4"])  # type: ignore[attr-defined]
@@ -240,12 +246,21 @@ def test_a_range_past_the_end_is_416(node, rng: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["radio.mp4",  # listed, not on this Mac
-     "other.mp4",  # not listed
-     "listen.mov", "listen.mp4.part", "LISTEN.mp4",
-     "..%2Flisten.mp4", "%2e%2e/%2e%2e/guide_videos.toml", "listen%2Emp4", "a%2Flisten.mp4",
-     "../../../guide_videos.toml", "listen.mp4%00", "/etc/hosts"],
-)  # fmt: skip
+    [
+        "radio.mp4",  # listed, not on this Mac
+        "other.mp4",  # not listed
+        "listen.mov",
+        "listen.mp4.part",
+        "LISTEN.mp4",
+        "..%2Flisten.mp4",
+        "%2e%2e/%2e%2e/guide_videos.toml",
+        "listen%2Emp4",
+        "a%2Flisten.mp4",
+        "../../../guide_videos.toml",
+        "listen.mp4%00",
+        "/etc/hosts",
+    ],
+)
 def test_anything_but_a_listed_file_on_this_mac_is_404_without_a_path(node, name: str) -> None:
     resp = get(node, f"/api/guides/video/{name}")
     assert resp.status == 404
@@ -366,8 +381,10 @@ def test_a_file_that_isnt_what_the_list_pins_is_never_installed(
     with pytest.raises(ModelError) as refused:
         registry.fetch(registry.get(gv.SET_ID))
     said = str(refused.value)
-    assert said.startswith("Couldn't download the screen videos: what 127.0.0.1 sent isn't the "
-                           "video, as happens when a Wi-Fi sign-in page")  # fmt: skip
+    assert said.startswith(
+        "Couldn't download the screen videos: what 127.0.0.1 sent isn't the "
+        "video, as happens when a Wi-Fi sign-in page"
+    )
     assert not (gv.folder(data) / "radio.jpg").exists()
     assert gv.open_file(data, "radio.jpg") is None
 
@@ -378,8 +395,9 @@ def test_only_https_is_used_redirects_included(
     entry = gv.set_entry(gv.load(), tmp_path)  # type: ignore[arg-type]
     monkeypatch.setattr(gv, "SCHEMES", ("https",))
     with pytest.raises(urllib.error.URLError, match="over http was refused"):
-        fetch_pinned(entry, f"{host}/v/listen.vtt", "0" * 64, tmp_path / "x.vtt",
-                     schemes=gv.SCHEMES)  # fmt: skip
+        fetch_pinned(
+            entry, f"{host}/v/listen.vtt", "0" * 64, tmp_path / "x.vtt", schemes=gv.SCHEMES
+        )
     assert Host.agents == []  # refused before anything was asked
     handler = _OnlySchemes(("https",))
     with pytest.raises(urllib.error.URLError, match="redirect to http was refused"):
@@ -388,8 +406,9 @@ def test_only_https_is_used_redirects_included(
     # it on to a scheme that isn't, and that is refused before anything is asked there.
     Host.to = "https://videos.example/v/"
     with pytest.raises(urllib.error.URLError, match="redirect to https was refused"):
-        fetch_pinned(entry, f"{host}/moved/listen.vtt", "0" * 64, tmp_path / "y.vtt",
-                     schemes=("http",))  # fmt: skip
+        fetch_pinned(
+            entry, f"{host}/moved/listen.vtt", "0" * 64, tmp_path / "y.vtt", schemes=("http",)
+        )
     assert Host.agents == ["Wavescribe"]
 
 
@@ -415,8 +434,10 @@ def test_the_page_downloads_the_set_as_one_and_removes_it(
         assert len(out["videos"]) == 2 and not any(v["installed"] for v in out["videos"])
         status, out = r.call("POST", "/api/manage/guides/videos/download", {})
         assert status == 200 and out["download"]["state"] in ("running", "done")
-        wait_for(lambda: r.call("GET", "/api/manage/guides/videos")[1]["download"]["state"]
-                 == "done", timeout=30)  # fmt: skip
+        wait_for(
+            lambda: r.call("GET", "/api/manage/guides/videos")[1]["download"]["state"] == "done",
+            timeout=30,
+        )
         out = r.call("GET", "/api/manage/guides/videos")[1]
         assert (
             out["left_mb"] == 0 and out["removable"] and all(v["installed"] for v in out["videos"])

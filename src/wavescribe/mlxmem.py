@@ -62,8 +62,12 @@ def cache_limit_gb() -> float | None:
         value = -1.0
     if value >= 0 and math.isfinite(value):
         return value
-    log.warning("%s=%r is neither a number of GB nor 'default'; the limit stays %s GB",
-                CACHE_ENV, raw, CACHE_LIMIT_GB)  # fmt: skip
+    log.warning(
+        "%s=%r is neither a number of GB nor 'default'; the limit stays %s GB",
+        CACHE_ENV,
+        raw,
+        CACHE_LIMIT_GB,
+    )
     return CACHE_LIMIT_GB
 
 
@@ -128,5 +132,11 @@ def counters() -> dict[str, float | None] | None:
     return out
 
 
-__all__ = ["CACHE_ENV", "CACHE_LIMIT_GB", "cache_limit_gb", "clear_cache", "counters",
-           "limit_cache"]  # fmt: skip
+__all__ = [
+    "CACHE_ENV",
+    "CACHE_LIMIT_GB",
+    "cache_limit_gb",
+    "clear_cache",
+    "counters",
+    "limit_cache",
+]

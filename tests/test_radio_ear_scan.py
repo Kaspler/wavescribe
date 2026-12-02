@@ -29,9 +29,15 @@ ONE, TWO = 446.05625, 446.14375  # two channels in C's window, off its centre
 # ONE 3.1 to 4.1 s, each followed by a second of quiet.
 TALKERS = [
     {"kind": "nfm", "mhz": ONE, "tone_hz": 1000, "period_s": 4.096, "on_s": 1.024},
-    {"kind": "nfm", "mhz": TWO, "tone_hz": 1500, "period_s": 4.096, "on_s": 1.024,
-     "start_s": 2.048},
-]  # fmt: skip
+    {
+        "kind": "nfm",
+        "mhz": TWO,
+        "tone_hz": 1500,
+        "period_s": 4.096,
+        "on_s": 1.024,
+        "start_s": 2.048,
+    },
+]
 
 
 @pytest.fixture
@@ -77,7 +83,11 @@ def test_it_goes_where_someone_talks_lets_go_after_the_hold_and_skips_what_it_is
         assert not in_use("SIM00003")
         got = scan(r, freqs_mhz=[TWO, ONE], hold_s=0.5, acknowledge=True)
         assert (got["receiver"], got["mode"], got["privacy"], got["band"]) == (
-            "c", "nfm", "private", "pmr446")  # fmt: skip
+            "c",
+            "nfm",
+            "private",
+            "pmr446",
+        )
         assert got["scan"]["freqs_mhz"] == [ONE, TWO] and got["skipped"] == 0
         assert got["scan"]["hold_s"] == 0.5 and got["stopped"] is None
         # C was free: opened for it where it is saved, never moved; A untouched.
@@ -161,17 +171,20 @@ def test_channels_outside_the_window_are_skipped_and_none_inside_is_refused(
         err = refused(r, freqs_mhz=[430.1])
         assert err["code"] == "band" and err["error"] == (
             "None of those channels is in what any receiver hears now (A 90.800 to 93.200, "
-            "C 444.800 to 447.200 MHz).")  # fmt: skip
+            "C 444.800 to 447.200 MHz)."
+        )
         assert refused(r, freqs_mhz=[ONE], device="a")["code"] == "band"
         # Nothing was opened, moved or played.
         assert not in_use("SIM00003") and now(r) is None
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 446_000_000]
-        for bad, code in (({"freqs_mhz": []}, "bad_frequency"),
-                          ({"freqs_mhz": 446.1}, "bad_frequency"),
-                          ({"freqs_mhz": ["soon"]}, "bad_frequency"),
-                          ({"freqs_mhz": [ONE], "mode": "usb"}, "bad_mode"),
-                          ({"freqs_mhz": [ONE], "channel_khz": 99}, "bad_channel"),
-                          ({"freqs_mhz": [ONE], "device": "zz"}, "no_receiver")):  # fmt: skip
+        for bad, code in (
+            ({"freqs_mhz": []}, "bad_frequency"),
+            ({"freqs_mhz": 446.1}, "bad_frequency"),
+            ({"freqs_mhz": ["soon"]}, "bad_frequency"),
+            ({"freqs_mhz": [ONE], "mode": "usb"}, "bad_mode"),
+            ({"freqs_mhz": [ONE], "channel_khz": 99}, "bad_channel"),
+            ({"freqs_mhz": [ONE], "device": "zz"}, "no_receiver"),
+        ):
             assert refused(r, **bad)["code"] == code, bad
     finally:
         r.close()
@@ -256,8 +269,9 @@ def test_it_ends_when_its_receiver_is_unplugged(
         err = refused(r, freqs_mhz=[ONE, TWO])
         assert err["code"] == "no_receiver" and err["receiver"] == "c"
         assert err["trouble"] == "unplugged"  # why, for a program; the sentence says what to do
-        assert err["error"] == ("Receiver C hears those channels, but it isn't plugged in: plug "
-                                "it in, then try again.")  # fmt: skip
+        assert err["error"] == (
+            "Receiver C hears those channels, but it isn't plugged in: plug it in, then try again."
+        )
     finally:
         r.close()
 
@@ -322,14 +336,17 @@ def test_a_look_around_never_takes_its_receiver(tmp_path: Path) -> None:
 def test_it_waits_for_a_look_around_or_a_scan_that_has_its_receiver(tmp_path: Path) -> None:
     r = walkies(tmp_path)
     try:
-        status, job = r.call("POST", "/api/manage/radio/look", {"groups": ["amateur"],
-                                                                "rds": False})  # fmt: skip
+        status, job = r.call(
+            "POST", "/api/manage/radio/look", {"groups": ["amateur"], "rds": False}
+        )
         assert status == 200, job
         wait_for(lambda: r.app.keeper.held_by("c") == "a look around")
         err = refused(r, freqs_mhz=[ONE, TWO], acknowledge=True)
         assert err["code"] == "looking" and err["receiver"] == "c"
-        assert err["error"] == ("Receiver C is looking around: Hear whoever talks can start when "
-                                "the look is done or stopped.")  # fmt: skip
+        assert err["error"] == (
+            "Receiver C is looking around: Hear whoever talks can start when "
+            "the look is done or stopped."
+        )
         assert r.call("DELETE", "/api/manage/radio/look")[0] == 200
         r.app.radio.wait_look(10)
         wait_for(lambda: r.app.keeper.held_by("c") is None)

@@ -137,7 +137,9 @@ class LaterTranslations:
         if not targets:
             raise LaterRefusal(
                 f"{station.name} isn't translated into any language: choose one under Translate "
-                "into first", "no_languages")  # fmt: skip
+                "into first",
+                "no_languages",
+            )
         if not self._pipeline.translator_planned:
             raise LaterRefusal(NO_TRANSLATOR, "no_translator")
         lines, skipped = self._lines(station, targets, since, until, now - PENDING_S)
@@ -145,9 +147,21 @@ class LaterTranslations:
             more = f" ({skipped} the model couldn't translate before)" if skipped else ""
             raise LaterRefusal(
                 f"Every line of {station.name} in that stretch has its translation already{more}",
-                "nothing_untranslated", skipped=skipped)  # fmt: skip
-        job = Job(secrets.token_hex(4), station.id, station.name, targets, since, until,
-                  lines[:limit], len(lines), skipped, now)  # fmt: skip
+                "nothing_untranslated",
+                skipped=skipped,
+            )
+        job = Job(
+            secrets.token_hex(4),
+            station.id,
+            station.name,
+            targets,
+            since,
+            until,
+            lines[:limit],
+            len(lines),
+            skipped,
+            now,
+        )
         with self._cond:
             self._prune(now)
             if self._closed:
@@ -155,7 +169,9 @@ class LaterTranslations:
             if sum(not j.ended for j in self._jobs.values()) >= MAX_JOBS:
                 raise LaterRefusal(
                     f"{MAX_JOBS} stretches are waiting to be translated already: let one finish, "
-                    "or stop one", "too_many")  # fmt: skip
+                    "or stop one",
+                    "too_many",
+                )
             if not any(not j.ended for j in self._jobs.values()):
                 job.state = "translating"  # nothing asked for before it: its turn now
             self._jobs[job.id] = job
@@ -316,9 +332,14 @@ class LaterTranslations:
             done.set()
 
         if not self._pipeline.request_llm(
-            run, "later", LATER_PRIORITY, job.station_id, made_way,
-            about=(job.station_name,), no_model=no_model,
-        ):  # fmt: skip
+            run,
+            "later",
+            LATER_PRIORITY,
+            job.station_id,
+            made_way,
+            about=(job.station_name,),
+            no_model=no_model,
+        ):
             return {"again": True}
         while not done.wait(0.5):
             if self._stopping(job):
@@ -381,8 +402,9 @@ def _message(job: Job, total: int) -> str:
     if job.state == "queued":
         return f"Waiting for the stretch asked for before it: {total} lines of {job.station_name}"
     if job.state == "held":
-        return (f"Waiting: this {MACHINE} is catching up with live translation first "
-                f"({of} translated)")  # fmt: skip
+        return (
+            f"Waiting: this {MACHINE} is catching up with live translation first ({of} translated)"
+        )
     if job.state == "translating":
         return f"Translating behind what is being said now: {of}"
     if job.state == "cancelled":

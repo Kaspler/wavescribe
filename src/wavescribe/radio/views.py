@@ -81,8 +81,11 @@ class Views:
         dev = sdr.find_device(d.serial)
         session = dev.session if dev is not None and dev.in_use else None
         place = session.place if session is not None else None
-        center = place.center_hz if place is not None else (
-            dev.config.center_hz if session is not None else d.center_hz)  # fmt: skip
+        center = (
+            place.center_hz
+            if place is not None
+            else (dev.config.center_hz if session is not None else d.center_hz)
+        )
         rate = dev.config.sample_rate if session is not None else d.sample_rate
         if dev is not None and dev.in_use:  # why it sends nothing now, if it doesn't
             flags["trouble"] = sdr.trouble_of(d.serial)  # kept till it sends: as radio says
@@ -101,16 +104,24 @@ class Views:
         if source is not None:
             times, lines = source.lines(after)
             # As the page gets the times (to the millisecond), so a ``since`` from a row is past it.
-            rows = [[t, base64.b64encode(line.tobytes()).decode("ascii")]
-                    for t, line in zip((round(float(x), 3) for x in times), lines, strict=True)
-                    if t > after]  # fmt: skip
+            rows = [
+                [t, base64.b64encode(line.tobytes()).decode("ascii")]
+                for t, line in zip((round(float(x), 3) for x in times), lines, strict=True)
+                if t > after
+            ]
         return {
-            "receiver": d.id, "center_hz": center, "sample_rate": rate,
-            "lo_hz": center - rate // 2, "hi_hz": center + rate // 2,
-            "bins": LINE_BINS, "floor_db": LINE_DB_LO, "step_db": LINE_DB_STEP,
+            "receiver": d.id,
+            "center_hz": center,
+            "sample_rate": rate,
+            "lo_hz": center - rate // 2,
+            "hi_hz": center + rate // 2,
+            "bins": LINE_BINS,
+            "floor_db": LINE_DB_LO,
+            "step_db": LINE_DB_STEP,
             "moved_at": round(place.since, 3) if place is not None else None,
-            "rows": rows, **flags,
-        }  # fmt: skip
+            "rows": rows,
+            **flags,
+        }
 
     # -- opened while looked at -------------------------------------------------------------
 
@@ -141,10 +152,21 @@ class Views:
             if gone is not None:
                 gone.monitor.close()
                 # Why is said by the dongle, once a spell (``receiver_trouble``): a debug line.
-                event(log, "receiver_view_closed", level=logging.DEBUG, device=d.id,
-                      trouble=failed and failed[0])  # fmt: skip
-            if (view is None and failed is None and not paused and not held and not self._closed
-                    and self._free(d)):  # fmt: skip
+                event(
+                    log,
+                    "receiver_view_closed",
+                    level=logging.DEBUG,
+                    device=d.id,
+                    trouble=failed and failed[0],
+                )
+            if (
+                view is None
+                and failed is None
+                and not paused
+                and not held
+                and not self._closed
+                and self._free(d)
+            ):
                 view = self._open(d, now)
         return {
             "viewing": view is not None and view.alone(),
@@ -198,8 +220,9 @@ class Views:
         with self._lock:
             self._views[d.id] = view
             if self._reaper is None or not self._reaper.is_alive():
-                self._reaper = threading.Thread(target=self._reap, daemon=True,
-                                                name="receiver-views")  # fmt: skip
+                self._reaper = threading.Thread(
+                    target=self._reap, daemon=True, name="receiver-views"
+                )
                 self._reaper.start()
         # Opened again to try one that can't run (said already, once): a debug line.
         level = logging.DEBUG if _cant_run(d.serial) else logging.INFO
@@ -237,8 +260,11 @@ class Views:
                     self._reaper = None
                     return
                 now = time.monotonic()
-                idle = {k: self._views.pop(k) for k, v in list(self._views.items())
-                        if now - v.last >= VIEW_IDLE_S}  # fmt: skip
+                idle = {
+                    k: self._views.pop(k)
+                    for k, v in list(self._views.items())
+                    if now - v.last >= VIEW_IDLE_S
+                }
             for device_id, view in idle.items():
                 view.monitor.close()  # what else started on it meanwhile goes on
                 event(log, "receiver_view_closed", device=device_id, idle=True)

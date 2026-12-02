@@ -60,11 +60,11 @@ VERSION = re.compile(r"(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?(?:\.post(\d+))?(?:\.dev
 RANGE = re.compile(r"bytes=(\d{0,18})-(\d{0,18})")
 SUMS_KEPT = 512  # checksums remembered, one per file as it is on disk
 
-NOT_LISTED = ("No screen videos are listed for this version of Wavescribe, so there is nothing "
-              "to download.")  # fmt: skip
+NOT_LISTED = (
+    "No screen videos are listed for this version of Wavescribe, so there is nothing to download."
+)
 NOT_DOWNLOADING = "The screen videos aren't being downloaded, so there is nothing to stop."
-DOWNLOADING = ("The screen videos are being downloaded. Stop the download first, then remove "
-               "them.")  # fmt: skip
+DOWNLOADING = "The screen videos are being downloaded. Stop the download first, then remove them."
 
 
 class VideoError(Refusal):
@@ -183,10 +183,17 @@ def parse(raw: dict[str, Any]) -> Manifest:
             if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
                 raise ValueError(f"{screen}.{ext}: bytes is missing")
             files.append(File(screen, ext, sha, size))
-        videos.append(Video(screen, float(duration), own, str(changed) if changed else None,
-                            tuple(files)))  # fmt: skip
-    return Manifest(made_on, _text(raw, "source"), _text(raw, "licence"),
-                    _text(raw, "licence_url"), base, tuple(videos))  # fmt: skip
+        videos.append(
+            Video(screen, float(duration), own, str(changed) if changed else None, tuple(files))
+        )
+    return Manifest(
+        made_on,
+        _text(raw, "source"),
+        _text(raw, "licence"),
+        _text(raw, "licence_url"),
+        base,
+        tuple(videos),
+    )
 
 
 _lock = threading.Lock()
@@ -340,10 +347,17 @@ def view(data_dir: Path, download: dict[str, Any] | None = None) -> dict[str, An
     version it was recorded on, its size and what is left to download), whether a downloaded
     copy is there to remove, the download when one runs or ended, and each screen's video."""
     manifest = load()
-    out: dict[str, Any] = {"source": None, "licence": None, "licence_url": None,
-                           "made_on": None, "total_mb": 0.0, "left_mb": 0.0,
-                           "removable": _holds_files(folder(data_dir)), "download": download,
-                           "videos": []}  # fmt: skip
+    out: dict[str, Any] = {
+        "source": None,
+        "licence": None,
+        "licence_url": None,
+        "made_on": None,
+        "total_mb": 0.0,
+        "left_mb": 0.0,
+        "removable": _holds_files(folder(data_dir)),
+        "download": download,
+        "videos": [],
+    }
     if manifest is None:
         return out
     left = 0
@@ -351,14 +365,25 @@ def view(data_dir: Path, download: dict[str, Any] | None = None) -> dict[str, An
         found = [locate(data_dir, f) for f in v.files]
         left += sum(f.bytes for f, at in zip(v.files, found, strict=True) if at is None)
         installed = all(found)
-        out["videos"].append({
-            "screen": v.screen, "duration_s": v.duration_s, "size_mb": mb(v.bytes),
-            "installed": installed, "where": found[0][0] if installed and found[0] else None,
-            "made_on": v.made_on, "current": v.current,
-        })  # fmt: skip
-    out.update(source=manifest.source, licence=manifest.licence,
-               licence_url=manifest.licence_url, made_on=manifest.made_on,
-               total_mb=mb(sum(v.bytes for v in manifest.videos)), left_mb=mb(left))  # fmt: skip
+        out["videos"].append(
+            {
+                "screen": v.screen,
+                "duration_s": v.duration_s,
+                "size_mb": mb(v.bytes),
+                "installed": installed,
+                "where": found[0][0] if installed and found[0] else None,
+                "made_on": v.made_on,
+                "current": v.current,
+            }
+        )
+    out.update(
+        source=manifest.source,
+        licence=manifest.licence,
+        licence_url=manifest.licence_url,
+        made_on=manifest.made_on,
+        total_mb=mb(sum(v.bytes for v in manifest.videos)),
+        left_mb=mb(left),
+    )
     return out
 
 
@@ -370,9 +395,21 @@ def set_entry(manifest: Manifest, data_dir: Path) -> ModelEntry:
     done (what the folder that comes with Wavescribe has isn't downloaded)."""
     here = shipped()
     held = sum(f.bytes for f in manifest.files if here is None or good(here / f.name, f) is None)
-    return ModelEntry(SET_ID, "guide", "files", f"url:{manifest.base}", manifest.source,
-                      manifest.licence, manifest.licence_url, "default", False, ("*",),
-                      manifest.source, name=SET_NAME, size_gb=held / 1e9)  # fmt: skip
+    return ModelEntry(
+        SET_ID,
+        "guide",
+        "files",
+        f"url:{manifest.base}",
+        manifest.source,
+        manifest.licence,
+        manifest.licence_url,
+        "default",
+        False,
+        ("*",),
+        manifest.source,
+        name=SET_NAME,
+        size_gb=held / 1e9,
+    )
 
 
 class SetRegistry(ModelRegistry):
@@ -399,15 +436,24 @@ class SetRegistry(ModelRegistry):
             path = target / f.name
             if path.is_symlink() or path.exists():  # not this file (another version's): replaced
                 path.unlink()
-            fetch_pinned(entry, self.manifest.url(f), f.sha256, path, what="the video",
-                         schemes=SCHEMES)  # fmt: skip
+            fetch_pinned(
+                entry, self.manifest.url(f), f.sha256, path, what="the video", schemes=SCHEMES
+            )
         return target
 
 
 def child_command(data_dir: Path) -> list[str]:
     """The child process that downloads the set for the page: ``guides videos download``."""
-    return [sys.executable, "-m", "wavescribe", "guides", "videos", "download",
-            "--data", str(data_dir)]  # fmt: skip
+    return [
+        sys.executable,
+        "-m",
+        "wavescribe",
+        "guides",
+        "videos",
+        "download",
+        "--data",
+        str(data_dir),
+    ]
 
 
 def remove_downloaded(data_dir: Path) -> int:
@@ -443,8 +489,7 @@ class Videos:
     """The page's and the API's: the listing, the set's download (one, as a model's, in a child
     process), its Stop, and removing the downloaded copy."""
 
-    def __init__(self, data_dir: Path,
-                 command: Callable[[Path], list[str]] | None = None) -> None:  # fmt: skip
+    def __init__(self, data_dir: Path, command: Callable[[Path], list[str]] | None = None) -> None:
         self.data_dir = data_dir
         self.command = command  # the child; ``child_command`` unless a test gives its own
         self._lock = threading.Lock()

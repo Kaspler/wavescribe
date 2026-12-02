@@ -32,33 +32,47 @@ class KindName:
 
 
 KIND_NAMES: dict[str, KindName] = {
-    "broadcast": KindName("Broadcast radio", "broadcast radio",
-                          "FM and medium-wave stations, made for everyone to hear.",
-                          "In many countries broadcast radio is meant for the public: listening "
-                          "is free, and recordings are for personal use (broadcasts are "
-                          "copyrighted)."),
-    "amateur": KindName("Radio amateurs", "radio amateurs",
-                        "Licensed radio amateurs talking to each other.",
-                        "In many countries amateur radio is open to listeners."),
-    "utility": KindName("Aircraft and ship radio", "aircraft and ship radio",
-                        "Pilots and air traffic control, ships and harbours.",
-                        "In many countries it may be received, but what is said may not be "
-                        "recorded, used, or passed on to anyone else."),
-    "digital": KindName("Digital radio", "digital radio",
-                        "Digital broadcasts, digital TV, mobile networks and other digital "
-                        "signals. Wavescribe doesn't decode them: it shows that a signal is "
-                        "there.",
-                        "Wavescribe doesn't decode digital radio: it shows that a signal is "
-                        "there. In some countries even passing on that a transmission was there "
-                        "is restricted: check yours."),
-    "private": KindName("Private radio",
-                        "walkie-talkies, business radio and unlisted frequencies",
-                        "Walkie-talkies, business radio, CB and anything no band plan lists: "
-                        "people talking to people they know.",
-                        "Fine for your own radios. Listening to, keeping or passing on other "
-                        "people's conversations is against the law in many countries: check "
-                        "yours."),
-}  # fmt: skip
+    "broadcast": KindName(
+        "Broadcast radio",
+        "broadcast radio",
+        "FM and medium-wave stations, made for everyone to hear.",
+        "In many countries broadcast radio is meant for the public: listening "
+        "is free, and recordings are for personal use (broadcasts are "
+        "copyrighted).",
+    ),
+    "amateur": KindName(
+        "Radio amateurs",
+        "radio amateurs",
+        "Licensed radio amateurs talking to each other.",
+        "In many countries amateur radio is open to listeners.",
+    ),
+    "utility": KindName(
+        "Aircraft and ship radio",
+        "aircraft and ship radio",
+        "Pilots and air traffic control, ships and harbours.",
+        "In many countries it may be received, but what is said may not be "
+        "recorded, used, or passed on to anyone else.",
+    ),
+    "digital": KindName(
+        "Digital radio",
+        "digital radio",
+        "Digital broadcasts, digital TV, mobile networks and other digital "
+        "signals. Wavescribe doesn't decode them: it shows that a signal is "
+        "there.",
+        "Wavescribe doesn't decode digital radio: it shows that a signal is "
+        "there. In some countries even passing on that a transmission was there "
+        "is restricted: check yours.",
+    ),
+    "private": KindName(
+        "Private radio",
+        "walkie-talkies, business radio and unlisted frequencies",
+        "Walkie-talkies, business radio, CB and anything no band plan lists: "
+        "people talking to people they know.",
+        "Fine for your own radios. Listening to, keeping or passing on other "
+        "people's conversations is against the law in many countries: check "
+        "yours.",
+    ),
+}
 
 
 def name(kind: str) -> str:

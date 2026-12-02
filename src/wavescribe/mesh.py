@@ -116,8 +116,11 @@ def answer(
     A failure before any of that (no node attached, the port busy) sent nothing."""
     # The program repeats the message as it sends it ("Sending text message <text> to …"): the
     # words of an alert are never read as its answer.
-    lines = [line.strip() for line in said.splitlines()
-             if line.strip() and not line.strip().startswith(ECHO)]  # fmt: skip
+    lines = [
+        line.strip()
+        for line in said.splitlines()
+        if line.strip() and not line.strip().startswith(ECHO)
+    ]
     last = lines[-1][:160] if lines else ""
     unsure = "it may or may not have arrived"
     if timed_out:

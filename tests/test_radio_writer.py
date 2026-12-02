@@ -69,18 +69,24 @@ def test_covers(kept: Kept, receiver: Receiver, held: bool) -> None:
         ([fm("v", 92.4)], [rx("a", 92.0, held_by="another program")], Waiting(HELD)),
         ([fm("v", 92.4)], [rx("a", 92.0, connected=False)], Waiting(UNPLUGGED)),
         # Held and unplugged both: the program is the reason that can be acted on.
-        ([fm("v", 92.4)], [rx("a", 92.0, connected=False), rx("b", 92.2, held_by="x")],
-         Waiting(HELD)),
+        (
+            [fm("v", 92.4)],
+            [rx("a", 92.0, connected=False), rx("b", 92.2, held_by="x")],
+            Waiting(HELD),
+        ),
         # Two windows hold it: the receiver there longest writes it, once.
         ([fm("v", 92.4)], [rx("b", 92.3, since=5.0), rx("a", 92.0, since=9.0)], Written("b")),
         ([fm("v", 92.4)], [rx("a", 92.0, since=1.0), rx("b", 92.3, since=1.0)], Written("a")),
         # ...unless it is pinned to the other one.
-        ([fm("v", 92.4, pin="a")], [rx("b", 92.3, since=5.0), rx("a", 92.0, since=9.0)],
-         Written("a")),
+        (
+            [fm("v", 92.4, pin="a")],
+            [rx("b", 92.3, since=5.0), rx("a", 92.0, since=9.0)],
+            Written("a"),
+        ),
         # A free receiver beats one another program has.
         ([fm("v", 92.4)], [rx("a", 92.0, held_by="x"), rx("b", 92.3, since=9.0)], Written("b")),
     ],
-)  # fmt: skip
+)
 def test_assign(kept: list[Kept], receivers: list[Receiver], expected: object) -> None:
     assert assign(kept, receivers)["v"] == expected
 

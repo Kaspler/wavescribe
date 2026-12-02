@@ -142,9 +142,12 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         print(f"wavescribe mcp: {e}", file=sys.stderr)
         return e.code
     if token is None:
-        print("wavescribe mcp: no token: make one on the Wavescribe machine with "
-              f"`{typed('token make --scope read --out FILE')}` (control to run the stations), "
-              f"then give --token-file FILE or ${TOKEN_FILE_ENV}", file=sys.stderr)  # fmt: skip
+        print(
+            "wavescribe mcp: no token: make one on the Wavescribe machine with "
+            f"`{typed('token make --scope read --out FILE')}` (control to run the stations), "
+            f"then give --token-file FILE or ${TOKEN_FILE_ENV}",
+            file=sys.stderr,
+        )
         return 5
     tags = [t for t in (args.tags or "").split(",") if t]
     print(f"wavescribe mcp: tools for {_url(args)}", file=sys.stderr)
@@ -178,9 +181,12 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--stations", metavar="IDS", help="only these stations, comma-separated")
     p.add_argument("--langs", metavar="LANGS", help="only these translations, comma-separated")
     p.add_argument("--alerts-only", action="store_true", help="alerts, no utterances")
-    p.add_argument("--rds", action="store_true",
-                   help="also each change in what the FM stations send about themselves (RDS: "
-                   "name, traffic announcement, radiotext), as type rds")  # fmt: skip
+    p.add_argument(
+        "--rds",
+        action="store_true",
+        help="also each change in what the FM stations send about themselves (RDS: "
+        "name, traffic announcement, radiotext), as type rds",
+    )
     p.add_argument(
         "--since-id",
         type=since_id,
@@ -271,10 +277,16 @@ def add_parser(sub: Any) -> None:
         help="the running `wavescribe serve` (default: the one running in this home, at the "
         f"address its page has; else {DEFAULT_URL}, this machine's default)",
     )
-    p.add_argument("--token-file", metavar="FILE",
-                   help="the file holding the API token (default: $WAVESCRIBE_TOKEN_FILE); "
-                   "`token make --out FILE` writes one")  # fmt: skip
-    p.add_argument("--tags", metavar="TAGS",
-                   help="also offer these groups of operations as tools of their own, "
-                   "comma-separated (e.g. radio,alerts), or all")  # fmt: skip
+    p.add_argument(
+        "--token-file",
+        metavar="FILE",
+        help="the file holding the API token (default: $WAVESCRIBE_TOKEN_FILE); "
+        "`token make --out FILE` writes one",
+    )
+    p.add_argument(
+        "--tags",
+        metavar="TAGS",
+        help="also offer these groups of operations as tools of their own, "
+        "comma-separated (e.g. radio,alerts), or all",
+    )
     p.set_defaults(func=cmd_mcp)

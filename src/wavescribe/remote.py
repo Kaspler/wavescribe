@@ -228,12 +228,19 @@ def to_result(heard: Heard, station: Station) -> Result:
     class as for a station heard here."""
     if heard.privacy is not None and held_as(heard.privacy, station) != station.privacy:
         station = replace(station, privacy=held_as(heard.privacy, station))
-    utt = Utterance(station.id, heard.seq, np.zeros(0, dtype=np.float32), heard.t_start,
-                    heard.t_start + heard.duration, time.time())  # fmt: skip
+    utt = Utterance(
+        station.id,
+        heard.seq,
+        np.zeros(0, dtype=np.float32),
+        heard.t_start,
+        heard.t_start + heard.duration,
+        time.time(),
+    )
     node = heard.node or "remote"
     transcript = Transcript(heard.text, heard.language or station.language, f"remote:{node}")
-    result = Result(station, utt, transcript, translations=dict(heard.translations),
-                    flags=heard.flags)  # fmt: skip
+    result = Result(
+        station, utt, transcript, translations=dict(heard.translations), flags=heard.flags
+    )
     result.translations_model = f"remote:{node}" if heard.translations else None
     result.asr_done_at = time.time()
     return result
@@ -312,8 +319,7 @@ class RemoteFollower:
         self.started_at = time.time()
         self.error: str | None = None
         self._resp: Any = None
-        self._thread = threading.Thread(target=self._run, daemon=True,
-                                        name=f"remote-{station.id}")  # fmt: skip
+        self._thread = threading.Thread(target=self._run, daemon=True, name=f"remote-{station.id}")
         self._thread.start()
 
     @property
@@ -360,8 +366,14 @@ class RemoteFollower:
             if self.received > taken:
                 backoff = 2.0  # the feed worked: the next wait starts short again
             self.reconnects += 1
-            event(log, "remote_reconnect", level=logging.WARNING, station=self.station.id,
-                  error=self.error, wait_s=backoff)  # fmt: skip
+            event(
+                log,
+                "remote_reconnect",
+                level=logging.WARNING,
+                station=self.station.id,
+                error=self.error,
+                wait_s=backoff,
+            )
             if self._sleep(backoff):
                 break
             backoff = min(60.0, backoff * 2)
@@ -402,8 +414,13 @@ class RemoteFollower:
                 self.skipped += 1
                 if not noted:
                     noted = True  # once a connection: every event may have the same fault
-                    event(log, "remote_event_skipped", level=logging.WARNING,
-                          station=self.station.id, error=str(e))  # fmt: skip
+                    event(
+                        log,
+                        "remote_event_skipped",
+                        level=logging.WARNING,
+                        station=self.station.id,
+                        error=str(e),
+                    )
                 continue
             if not self._seen.first(ev):
                 self.repeated += 1  # sent again on a resume

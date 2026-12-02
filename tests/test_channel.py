@@ -163,8 +163,10 @@ def test_full_deviation_in_a_25_khz_channel_is_clean() -> None:
     assert np.sqrt(2) * np.std(audio[8000:]) == pytest.approx(TONE_1K, rel=0.03)
 
 
-@pytest.mark.parametrize(("mode", "width"), [("nfm", 6_250), ("nfm", 12_500), ("nfm", 25_000),
-                                             ("am", 8_330), ("am", 25_000)])  # fmt: skip
+@pytest.mark.parametrize(
+    ("mode", "width"),
+    [("nfm", 6_250), ("nfm", 12_500), ("nfm", 25_000), ("am", 8_330), ("am", 25_000)],
+)
 def test_a_channel_off_the_centre_is_clear_of_the_dongles_spike(mode: str, width: int) -> None:
     """The spike at a dongle's centre frequency is a constant added to its samples: here a
     large one, 50 dB over the noise in the channel. On it a channel hears a carrier."""

@@ -38,8 +38,13 @@ def _mark_class() -> str:
     """A character class of the combining marks in the scripts that use them inside words
     (Indic vowel signs and viramas, Thai, Arabic and Hebrew points…): Python's ``\\w`` leaves
     them out, which cuts "चेतावनी" (warning) into three words, one of them "वन" (forest)."""
-    spans = ((0x0300, 0x1E00), (0x20D0, 0x2100), (0x3099, 0x309B), (0xA670, 0xAB00),
-             (0xFE20, 0xFE30))  # fmt: skip
+    spans = (
+        (0x0300, 0x1E00),
+        (0x20D0, 0x2100),
+        (0x3099, 0x309B),
+        (0xA670, 0xAB00),
+        (0xFE20, 0xFE30),
+    )
     marks = [c for a, b in spans for c in range(a, b) if unicodedata.category(chr(c))[0] == "M"]
     ranges: list[list[int]] = []
     for c in marks:
@@ -133,8 +138,14 @@ class Matcher:
             needle = "".join(c for c, _ in _folded(term))
             pairs = list(_folded(text))
             hay, where = "".join(c for c, _ in pairs), [i for _, i in pairs]
-            return [(where[m.start()], where[m.end() - 1] + 1)
-                    for m in re.finditer(re.escape(needle), hay)] if needle else []  # fmt: skip
+            return (
+                [
+                    (where[m.start()], where[m.end() - 1] + 1)
+                    for m in re.finditer(re.escape(needle), hay)
+                ]
+                if needle
+                else []
+            )
         exact = term.startswith("=")
         spans = [m.span() for m in _WORD.finditer(term)]
         words = [term[a:b] for a, b in spans]

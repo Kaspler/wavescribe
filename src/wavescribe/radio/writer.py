@@ -244,8 +244,9 @@ def move(
     r = rs[receiver_id]
     center_hz = within(center_hz, r.tunes)
     before = assign(kept, receivers, writers_max, writing)
-    after_rs = [replace(x, center_hz=center_hz, since=now) if x.id == receiver_id else x
-                for x in receivers]  # fmt: skip
+    after_rs = [
+        replace(x, center_hz=center_hz, since=now) if x.id == receiver_id else x for x in receivers
+    ]
     now_writing = {k: a.receiver for k, a in before.items() if isinstance(a, Written)}
     after = assign(kept, after_rs, writers_max, now_writing)
     written = {k: isinstance(a, Written) for k, a in after.items()}
@@ -269,8 +270,11 @@ def move(
                 break
     if refused and not force:
         return Move(receiver_id, r.center_hz, r.center_hz, [], [], refused, instead, before)
-    handed = [(k.id, a.receiver) for k in kept
-              if isinstance(a := after[k.id], Written) and isinstance(before[k.id], Written)
-              and before[k.id] != a]  # fmt: skip
-    return Move(receiver_id, r.center_hz, center_hz, stopped, started, [], instead, after,
-                handed)  # fmt: skip
+    handed = [
+        (k.id, a.receiver)
+        for k in kept
+        if isinstance(a := after[k.id], Written)
+        and isinstance(before[k.id], Written)
+        and before[k.id] != a
+    ]
+    return Move(receiver_id, r.center_hz, center_hz, stopped, started, [], instead, after, handed)

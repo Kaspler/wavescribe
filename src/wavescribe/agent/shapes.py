@@ -10,8 +10,19 @@ from typing import Any
 from wavescribe.agent.client import Client
 from wavescribe.events import alert_event, utterance_event
 
-KEPT = ("text", "points", "window", "counts", "outcome", "notice", "unread", "language",
-        "ai_generated", "model", "speech")  # fmt: skip
+KEPT = (
+    "text",
+    "points",
+    "window",
+    "counts",
+    "outcome",
+    "notice",
+    "unread",
+    "language",
+    "ai_generated",
+    "model",
+    "speech",
+)
 
 
 @dataclass(frozen=True)
@@ -31,9 +42,11 @@ def digested(client: Client, out: dict[str, Any]) -> dict[str, Any]:
     return {
         **{k: out[k] for k in KEPT if k in out},
         "sources": cited,
-        "alerts": [{**e, "announced_at": a["announced_at"]}
-                   for a, e in zip(out["alerts"], alerts(client, out["alerts"]), strict=True)],
-    }  # fmt: skip
+        "alerts": [
+            {**e, "announced_at": a["announced_at"]}
+            for a, e in zip(out["alerts"], alerts(client, out["alerts"]), strict=True)
+        ],
+    }
 
 
 def alerts(client: Client, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -58,7 +71,8 @@ def utterances(client: Client, rows: list[dict[str, Any]]) -> list[dict[str, Any
     out = []
     for u in rows:
         s = known.get(u["station"], {})
-        ref = _Station(u["station"], s.get("name") or u["station"], s.get("language"),
-                       u.get("privacy"))  # fmt: skip
+        ref = _Station(
+            u["station"], s.get("name") or u["station"], s.get("language"), u.get("privacy")
+        )
         out.append(utterance_event(u, {ref.id: ref}, node))
     return out

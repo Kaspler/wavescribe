@@ -34,12 +34,14 @@ class FakeNtfy:
                 if status != 200:
                     return self.answer(status, {"error": "not now"})
                 message = {
-                    "id": f"m{len(got)}", "event": "message", "topic": self.path.strip("/"),
+                    "id": f"m{len(got)}",
+                    "event": "message",
+                    "topic": self.path.strip("/"),
                     "message": body.decode("utf-8"),
                     "title": str(make_header(decode_header(self.headers.get("Title", "")))),
                     "priority": int(self.headers.get("Priority", "3")),
                     "tags": [t for t in self.headers.get("Tags", "").split(",") if t],
-                }  # fmt: skip
+                }
                 got.append(message)
                 self.answer(200, message)
 
@@ -71,8 +73,9 @@ def ntfy_outputs(raw: list[dict], transport, stations=FAR):
 
 def test_an_alert_reaches_the_topic_with_its_title_priority_tags_and_one_line() -> None:
     server = FakeNtfy()
-    outs = ntfy_outputs([{"id": "phone", "kind": "ntfy", "url": f"{server.url}/alerts-k3q9x"}],
-                        urllib_transport)  # fmt: skip
+    outs = ntfy_outputs(
+        [{"id": "phone", "kind": "ntfy", "url": f"{server.url}/alerts-k3q9x"}], urllib_transport
+    )
     try:
         alert = {**ALERT, "stations": ["c"], "checked": False}
         outs.on_alert(alert, "critical", "Пожежа біля мосту, дим іде на північ.", {"en": "Fire"})
@@ -111,8 +114,11 @@ def test_a_server_that_asks_for_a_token_gets_it_and_the_page_never_sees_it() -> 
 
 def test_a_busy_server_is_tried_again_and_a_refusal_is_not() -> None:
     rec, sleeps = Recorder([429, 503, 200]), []
-    outs = outputs([{"id": "phone", "kind": "ntfy", "url": "https://ntfy.example.org/a-topic"}],
-                   rec, sleeps=sleeps)  # fmt: skip
+    outs = outputs(
+        [{"id": "phone", "kind": "ntfy", "url": "https://ntfy.example.org/a-topic"}],
+        rec,
+        sleeps=sleeps,
+    )
     outs.on_alert(ALERT, "high", "Corte de água", {})
     wait_for(lambda: outs.status()["phone"]["sent"] == 1)
     assert sleeps == [2.0, 4.0] and len({r[2]["X-Wavescribe-Delivery"] for r in rec.requests}) == 1
@@ -125,8 +131,18 @@ def test_a_busy_server_is_tried_again_and_a_refusal_is_not() -> None:
 
 def test_the_text_form_puts_the_translation_first_and_the_words_as_heard_after() -> None:
     rec = Recorder()
-    outs = outputs([{"id": "phone", "kind": "ntfy", "format": "text", "languages": ["en"],
-                     "url": "https://ntfy.example.org/a-topic"}], rec)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "phone",
+                "kind": "ntfy",
+                "format": "text",
+                "languages": ["en"],
+                "url": "https://ntfy.example.org/a-topic",
+            }
+        ],
+        rec,
+    )
     outs.on_alert(ALERT, "medium", "Corte de água amanhã.", {"en": "Water cut tomorrow."})
     wait_for(lambda: rec.requests)
     _url, body, headers = rec.requests[0]

@@ -38,8 +38,11 @@ def default_policies():
 
 
 def test_never_and_keep_are_how_a_kinds_days_are_written_and_0_is_refused() -> None:
-    ok = {"amateur": {"text_days": "never"}, "utility": {"text_days": "keep"},
-          "private": {"text_days": 2.5}}  # fmt: skip
+    ok = {
+        "amateur": {"text_days": "never"},
+        "utility": {"text_days": "keep"},
+        "private": {"text_days": 2.5},
+    }
     assert check_policies(ok, "x") == ok
     for given in (0, 0.0):
         with pytest.raises(ValueError) as e:
@@ -86,9 +89,11 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "ui.toml"
-    path.write_text('[radio.policy.amateur]\ntext_days = 0\naudio = false\n\n'
-                    '[radio.policy.private]\ntext_days = "keep"\n\n'
-                    "[retention]\ntext_days = 0\n")  # fmt: skip
+    path.write_text(
+        "[radio.policy.amateur]\ntext_days = 0\naudio = false\n\n"
+        '[radio.policy.private]\ntext_days = "keep"\n\n'
+        "[retention]\ntext_days = 0\n"
+    )
     settings = Settings(path)
     base = StationsConfig(stations=(), path=tmp_path / "stations.toml")
     apply_radio_policies(base, settings.snapshot())  # read before serve: 0 still means never
@@ -96,8 +101,10 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     assert before["amateur"].text_days == 0
     App._spell_never(SimpleNamespace(settings=settings))  # type: ignore[arg-type]
     saved = tomllib.loads(path.read_text())
-    assert saved["radio"]["policy"] == {"amateur": {"text_days": "never", "audio": False},
-                                        "private": {"text_days": "keep"}}  # fmt: skip
+    assert saved["radio"]["policy"] == {
+        "amateur": {"text_days": "never", "audio": False},
+        "private": {"text_days": "keep"},
+    }
     # the general retention's own: its earlier 0 is written "keep" apart (test_retention_words)
     assert saved["retention"] == {"text_days": 0}
     apply_radio_policies(base, settings.snapshot())
@@ -109,9 +116,11 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
 
 
 def test_a_stations_files_0_is_read_as_never_and_left_as_written() -> None:
-    raw = {"defaults": {"language": "es-ES"},
-           "radio": {"policy": {"utility": {"text_days": 0}, "private": {"text_days": "never"}}},
-           "station": [{"id": "s", "stream": "http://radio.test/s"}]}  # fmt: skip
+    raw = {
+        "defaults": {"language": "es-ES"},
+        "radio": {"policy": {"utility": {"text_days": 0}, "private": {"text_days": "never"}}},
+        "station": [{"id": "s", "stream": "http://radio.test/s"}],
+    }
     cfg = parse_stations(raw, Path("stations.toml"))
     assert cfg.radio_policies["utility"] == {"text_days": 0}  # as the person wrote it
     assert bandplan.old_never(cfg.radio_policies) == ["utility"]

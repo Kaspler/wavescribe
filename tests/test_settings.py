@@ -24,13 +24,20 @@ def base():
 
 def test_toml_writer_round_trips_what_the_page_stores() -> None:
     data = {
-        "node": {"name": "Kitchen \"Mac\"", "public_url": "http://mac.local:8766"},
+        "node": {"name": 'Kitchen "Mac"', "public_url": "http://mac.local:8766"},
         "retention": {"audio_days": 7.0, "audio_max_gb": 2, "text_days": 365.0},
         "overrides": {"one": {"translate_to": ["en", "uk"], "disabled": True}},
         "station": [{"id": "new", "name": "Nová\tstanice", "stream": "http://x/new"}],
-        "output": [{"id": "hook", "url": "http://h/x", "headers": {"X-Key": "s3cr=t"},
-                    "events": ["alert"], "secret": None}],
-    }  # fmt: skip
+        "output": [
+            {
+                "id": "hook",
+                "url": "http://h/x",
+                "headers": {"X-Key": "s3cr=t"},
+                "events": ["alert"],
+                "secret": None,
+            }
+        ],
+    }
     text = dumps(data)
     back = tomllib.loads(text)
     data["output"][0].pop("secret")  # None is left out
@@ -61,8 +68,9 @@ def test_toml_writer_round_trips_any_text() -> None:
 @pytest.mark.parametrize("key", ["id\n", "a b", "", "é", "a.b", "\x7f"])
 def test_toml_writer_quotes_keys_that_arent_bare(key: str) -> None:
     assert tomllib.loads(dumps({"t": {key: 1}, "list": [{key: "x"}]})) == {
-        "t": {key: 1}, "list": [{key: "x"}],
-    }  # fmt: skip
+        "t": {key: 1},
+        "list": [{key: "x"}],
+    }
 
 
 def test_a_file_that_wouldnt_load_is_never_written(tmp_path: Path, monkeypatch) -> None:
@@ -110,14 +118,19 @@ def test_overrides_added_stations_and_devices_lay_over_the_base() -> None:
             "two": {"disabled": True, "priority": 1},
         },
         "station": [
-            {"id": "far", "name": "Far", "remote": "http://node.local:8766/",
-             "remote_station": "tsf", "remote_token": "t0k"},
+            {
+                "id": "far",
+                "name": "Far",
+                "remote": "http://node.local:8766/",
+                "remote_station": "tsf",
+                "remote_token": "t0k",
+            },
             {"id": "es", "name": "ES", "language": "es-ES", "stream": "http://x/es"},
             {"id": "bad", "name": "Bad"},  # no language override, so the default pt-PT; fine
             {"id": "two", "name": "Duplicate"},
         ],
         "device_overrides": {"a": {"gain_db": 12.5, "ppm": -7}},
-    }  # fmt: skip
+    }
     config, errors = effective_config(base(), data)
     by = {s.id: s for s in config.stations}
     assert by["one"].translate_to == ("en", "uk")
@@ -195,9 +208,10 @@ def test_a_file_stations_confirmation_is_for_the_class_it_was_given_in() -> None
     raw = {
         "defaults": {"language": "en-GB"},
         "device": [{"id": "v", "serial": "00001234", "center_mhz": 156.25, "gain_db": 20}],
-        "station": [{"id": "ch16", "mhz": 156.8, "mode": "nfm", "device": "v",
-                     "acknowledge": True}],
-    }  # fmt: skip
+        "station": [
+            {"id": "ch16", "mhz": 156.8, "mode": "nfm", "device": "v", "acknowledge": True}
+        ],
+    }
     file = parse_stations(raw, Path("stations.toml"))
     assert file.get("ch16").privacy == "utility"  # marine VHF
 
@@ -207,8 +221,9 @@ def test_a_file_stations_confirmation_is_for_the_class_it_was_given_in() -> None
     assert "acknowledge" in errors["ch16"]
     assert config.get("ch16").sdr.freq_hz == 156_800_000  # the file's definition stays
     # Confirmed for the kind it moves to (radio/confirmations.py): it moves.
-    config, errors = effective_config(file, {**moved, "radio": {"confirmed": {
-        "private": {"listen": {"at": 1.0, "by": "page"}}}}})  # fmt: skip
+    config, errors = effective_config(
+        file, {**moved, "radio": {"confirmed": {"private": {"listen": {"at": 1.0, "by": "page"}}}}}
+    )
     assert not errors and config.get("ch16").privacy == "private"
 
     raw["station"][0]["acknowledge"] = "privat"

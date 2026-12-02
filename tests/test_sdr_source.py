@@ -193,8 +193,10 @@ def test_a_dongle_cannot_be_retuned_by_another_station() -> None:
     with pytest.raises(ValueError) as e:
         shared_device(SdrDevice("a", "00000777", CENTER + 1_000_000, 20.0))
     mhz = CENTER / 1e6
-    assert str(e.value) == (f"Receiver A is already in use at {mhz:g} MHz: a station can't "
-                            f"retune it to {mhz + 1:g} MHz while it is.")  # no serial  # fmt: skip
+    assert str(e.value) == (
+        f"Receiver A is already in use at {mhz:g} MHz: a station can't "
+        f"retune it to {mhz + 1:g} MHz while it is."
+    )  # no serial
 
 
 def test_open_source_prefers_the_sdr() -> None:
@@ -283,8 +285,11 @@ def test_a_serial_that_reads_as_an_index_is_opened_by_its_index() -> None:
     assert device_arg("00000001", lambda: shared) == "0"  # the first, and a warning to re-serial
     # Two share it with a third dongle between them: passed as it is, it would be read as index
     # 1, the third, another receiver's dongle. The first of the two is opened, by its index.
-    apart = [{"index": "0", "serial": "00000001"}, {"index": "1", "serial": "00001234"},
-             {"index": "2", "serial": "00000001"}]  # fmt: skip
+    apart = [
+        {"index": "0", "serial": "00000001"},
+        {"index": "1", "serial": "00001234"},
+        {"index": "2", "serial": "00000001"},
+    ]
     assert device_arg("00000001", lambda: apart) == "0"
     # Pulled while two others are on USB: as it is, rtl_sdr would open index 1, another
     # receiver's dongle. Passed so that none matches, it says the dongle isn't found.

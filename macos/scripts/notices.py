@@ -86,10 +86,16 @@ def notices(build: Path, repository: str, tag: str) -> int:
     python = json.loads((licences / "python" / "PYTHON.json").read_text())
 
     rows = [("CPython", python["python_version"], " AND ".join(python["licenses"]))]
-    rows.append(("FFmpeg (ffmpeg, ffprobe)", version(sources / "ffmpeg", "ffmpeg-", ".tar.xz"),
-                 "LGPL-2.1-or-later"))  # fmt: skip
-    rows.append(("libopus (in FFmpeg)", version(sources / "ffmpeg", "opus-", ".tar.gz"),
-                 "BSD-3-Clause"))  # fmt: skip
+    rows.append(
+        (
+            "FFmpeg (ffmpeg, ffprobe)",
+            version(sources / "ffmpeg", "ffmpeg-", ".tar.xz"),
+            "LGPL-2.1-or-later",
+        )
+    )
+    rows.append(
+        ("libopus (in FFmpeg)", version(sources / "ffmpeg", "opus-", ".tar.gz"), "BSD-3-Clause")
+    )
     rtlsdr = version(sources / "rtlsdr", "librtlsdr-", ".tar.gz")
     libusb = version(sources / "rtlsdr", "libusb-", ".tar.bz2")
     rows.append(("librtlsdr (rtl_sdr, rtl_power, rtl_test)", rtlsdr, "GPL-2.0-or-later"))
@@ -99,16 +105,18 @@ def notices(build: Path, repository: str, tag: str) -> int:
 
     ffmpeg = version(sources / "ffmpeg", "ffmpeg-", ".tar.xz")
     opus = version(sources / "ffmpeg", "opus-", ".tar.gz")
-    archives = (f"ffmpeg-{ffmpeg}.tar.xz, opus-{opus}.tar.gz, soxr-{md.version('soxr')}.tar.gz"
-                f" (python-soxr's source), librtlsdr-{rtlsdr}.tar.gz and"
-                f" libusb-{libusb}.tar.bz2")  # fmt: skip
+    archives = (
+        f"ffmpeg-{ffmpeg}.tar.xz, opus-{opus}.tar.gz, soxr-{md.version('soxr')}.tar.gz"
+        f" (python-soxr's source), librtlsdr-{rtlsdr}.tar.gz and"
+        f" libusb-{libusb}.tar.bz2"
+    )
     where = (
         f"They are attached to this version's release, {repository}/releases/tag/{tag}, with"
         f" the scripts that built the app, which are also in macos/ of the repository at {tag}."
-        if tag else
-        f"This build is not from a release tag: they are in the build folder's sources/, and"
+        if tag
+        else f"This build is not from a release tag: they are in the build folder's sources/, and"
         f" the scripts that built the app are in macos/ of {repository}."
-    )  # fmt: skip
+    )
     lgpl = (
         "FFmpeg is built from its release source without --enable-gpl and --enable-nonfree, so"
         " it is licensed under the LGPL-2.1-or-later; python-soxr contains libsoxr, also"

@@ -41,11 +41,31 @@ EAR_ID = "ear"  # the page's player has this audio (/audio/ear.pcm): no station 
 
 _DEFAULT_KEYS = {"language", "translate_to", "alert_languages", "priority", "deemphasis_us"}
 _STATION_KEYS = _DEFAULT_KEYS | {
-    "id", "name", "fm_mhz", "mw_khz", "stream", "stream_hls", "device",
-    "remote", "remote_station", "remote_token", "privacy",
-    "mhz", "mode", "channel_khz", "squelch_db", "acknowledge", "transcribe", "translate",
-    "privacy_floor", "watch", "languages", "threshold_db", "pin", "accept_invalid_certificate",
-}  # fmt: skip
+    "id",
+    "name",
+    "fm_mhz",
+    "mw_khz",
+    "stream",
+    "stream_hls",
+    "device",
+    "remote",
+    "remote_station",
+    "remote_token",
+    "privacy",
+    "mhz",
+    "mode",
+    "channel_khz",
+    "squelch_db",
+    "acknowledge",
+    "transcribe",
+    "translate",
+    "privacy_floor",
+    "watch",
+    "languages",
+    "threshold_db",
+    "pin",
+    "accept_invalid_certificate",
+}
 _RADIO_KEYS = {"region", "policy", "receiver", "confirmed"}
 _DEVICE_KEYS = {"id", "serial", "center_mhz", "gain_db", "sample_rate", "ppm"}
 MAX_PPM = 500  # far beyond any dongle's crystal (a cheap one is within 100)
@@ -228,8 +248,10 @@ def no_stations_hint() -> str:
     from wavescribe.invocation import typed
 
     copy = example(EXAMPLE_STATIONS_PATH.name) or EXAMPLE_STATIONS_PATH
-    return (f"there are no stations yet: add one on the page ({typed('serve --open')}), or "
-            f"copy {copy} to {DEFAULT_STATIONS_PATH} and edit it")  # fmt: skip
+    return (
+        f"there are no stations yet: add one on the page ({typed('serve --open')}), or "
+        f"copy {copy} to {DEFAULT_STATIONS_PATH} and edit it"
+    )
 
 
 def load_stations(path: Path) -> StationsConfig:
@@ -282,8 +304,9 @@ def parse_stations(raw: Mapping[str, Any], path: Path) -> StationsConfig:
     from wavescribe.radio.antennas import AntennaError, from_file
 
     try:
-        antennas, links = from_file(_tables(raw, "antenna", path), radio.get("receiver", {}),
-                                    str(path), devices)  # fmt: skip
+        antennas, links = from_file(
+            _tables(raw, "antenna", path), radio.get("receiver", {}), str(path), devices
+        )
     except AntennaError as e:
         raise ConfigError(str(e), e.code) from e
 
@@ -361,8 +384,11 @@ def _frequencies(d: Mapping[str, Any], key: str, where: str) -> tuple[float, ...
     value = d.get(key, [])
     several = value if isinstance(value, list | tuple) else [value]
     if not all(_is_number(f) for f in several):
-        raise ConfigError(f"{where}: '{key}' must be a frequency in MHz or a list of them, "
-                          "e.g. 99.0 or [99.0, 94.4]", "bad_frequency")  # fmt: skip
+        raise ConfigError(
+            f"{where}: '{key}' must be a frequency in MHz or a list of them, "
+            "e.g. 99.0 or [99.0, 94.4]",
+            "bad_frequency",
+        )
     return tuple(float(f) for f in several)
 
 
@@ -391,8 +417,10 @@ def build_device(d: Mapping[str, Any], where: str) -> SdrDevice:
     _check_mhz(center, f"{where}: 'center_mhz'", tunable=True)
     gain = d.get("gain_db")
     if not isinstance(gain, int | float) or gain <= 0:
-        raise ConfigError(f"{where}: 'gain_db' must be a number above 0: how much the receiver "
-                          "amplifies, in dB, e.g. 30")  # fmt: skip
+        raise ConfigError(
+            f"{where}: 'gain_db' must be a number above 0: how much the receiver "
+            "amplifies, in dB, e.g. 30"
+        )
     rate = d.get("sample_rate", DEFAULT_SAMPLE_RATE)
     if (
         not isinstance(rate, int)
@@ -434,9 +462,10 @@ def _check_mhz(mhz: object, where: str, tunable: bool = False) -> None:
 def _pick_frequency(fm_mhz: tuple[float, ...], device: SdrDevice, mode: str = "wfm") -> int | None:
     """The station's frequency nearest the device's centre, if any is in the device's band."""
     heard = [
-        round(f * 1e6) for f in fm_mhz
+        round(f * 1e6)
+        for f in fm_mhz
         if in_band(f * 1e6, device.center_hz, device.sample_rate, mode)
-    ]  # fmt: skip
+    ]
     return min(heard, key=lambda f: abs(f - device.center_hz)) if heard else None
 
 
@@ -481,12 +510,13 @@ def _receiver_tip(rx: str, centre_hz: float, instead: bool = False) -> str:
     """Where to centre receiver ``rx``, with the page's act that does it."""
     from wavescribe.radio.bandplan import mhz_text
 
-    return (f"Centre it on {mhz_text(round(centre_hz) / 1e6)} MHz{' instead' * instead} "
-            f"(Move Receiver {rx} there, on Radio)")  # fmt: skip
+    return (
+        f"Centre it on {mhz_text(round(centre_hz) / 1e6)} MHz{' instead' * instead} "
+        f"(Move Receiver {rx} there, on Radio)"
+    )
 
 
-def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str,
-             freqs: list[int]) -> str:  # fmt: skip
+def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str, freqs: list[int]) -> str:
     """Why ``device`` doesn't hear the station ``name`` where it is tuned, and where to tune it."""
     from wavescribe.radio.bandplan import mhz_text
     from wavescribe.radio.words import receiver_name
@@ -494,14 +524,18 @@ def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str,
     rx, mhz = receiver_name(device.id), mhz_text(freq_hz / 1e6)
     centre = freq_hz - OFF_CENTRE_HZ[mode]
     if any(in_band(f, device.center_hz, device.sample_rate, mode) for f in freqs):
-        return (f"Receiver {rx} is tuned exactly to {name} ({mhz} MHz), where every receiver "
-                f"hears a hum of its own, so the sound would never fall silent. "
-                f"{_receiver_tip(rx, centre, instead=True)}.")  # fmt: skip
+        return (
+            f"Receiver {rx} is tuned exactly to {name} ({mhz} MHz), where every receiver "
+            f"hears a hum of its own, so the sound would never fall silent. "
+            f"{_receiver_tip(rx, centre, instead=True)}."
+        )
     reach = device.sample_rate / 2 - margin_hz(mode)
     lo, hi = (device.center_hz - reach) / 1e6, (device.center_hz + reach) / 1e6
-    return (f"Receiver {rx} doesn't hear {name} where it is tuned now: {mhz} MHz is outside "
-            f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(rx, centre)}, or give {name} another "
-            "receiver.")  # fmt: skip
+    return (
+        f"Receiver {rx} doesn't hear {name} where it is tuned now: {mhz} MHz is outside "
+        f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(rx, centre)}, or give {name} another "
+        "receiver."
+    )
 
 
 def default_mode(freq_hz: float, region: str | None) -> str:
@@ -513,9 +547,15 @@ def default_mode(freq_hz: float, region: str | None) -> str:
     return band.mode if band is not None and band.mode else "nfm"
 
 
-def radio_policy(freq_hz: float, mode: str, region: str | None, acknowledge: object,
-                 where: str, width_hz: float | None = None,
-                 confirm: str = "") -> tuple[str, str | None]:  # fmt: skip
+def radio_policy(
+    freq_hz: float,
+    mode: str,
+    region: str | None,
+    acknowledge: object,
+    where: str,
+    width_hz: float | None = None,
+    confirm: str = "",
+) -> tuple[str, str | None]:
     """The privacy class and band of an SDR frequency, and an acknowledgement where the band
     plan wants one: the user confirms they may receive it where they are (docs/RADIO.md), as
     ``confirm`` says to where it isn't the stations file. ``acknowledge`` is true (confirmed
@@ -578,8 +618,10 @@ def _confirmed_table(raw: object, where: str) -> dict[str, list[str]]:
             raise ConfigError(f"{where}.{kind}: a list of {', '.join(ACTS)}")
         for a in acts:
             if not asks(kind, a):
-                raise ConfigError(f"{where}.{kind}: {a} on {kinds.name(kind)} asks nothing "
-                                  f"(known: {', '.join(ACTS)})")  # fmt: skip
+                raise ConfigError(
+                    f"{where}.{kind}: {a} on {kinds.name(kind)} asks nothing "
+                    f"(known: {', '.join(ACTS)})"
+                )
         out[kind] = list(acts)
     return out
 
@@ -597,8 +639,10 @@ def _check_acknowledge(value: object, where: str) -> None:
     if not isinstance(value, bool) and not (
         isinstance(names, list | tuple) and names and all(n in PRIVACY for n in names)
     ):
-        raise ConfigError(f"{where}: 'acknowledge' must be true or false, or the classes of "
-                          f"radio you confirm ({', '.join(PRIVACY)})")  # fmt: skip
+        raise ConfigError(
+            f"{where}: 'acknowledge' must be true or false, or the classes of "
+            f"radio you confirm ({', '.join(PRIVACY)})"
+        )
 
 
 def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
@@ -611,8 +655,16 @@ def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
     _check_serial(serial, spec)
     q = {k: v[-1] for k, v in parse_qs(parts.query).items()}
     unknown = set(q) - {
-        "gain", "ppm", "center", "rate", "deemphasis", "mode", "channel", "squelch", "ack",
-    }  # fmt: skip
+        "gain",
+        "ppm",
+        "center",
+        "rate",
+        "deemphasis",
+        "mode",
+        "channel",
+        "squelch",
+        "ack",
+    }
     if unknown:
         raise ConfigError(f"{spec!r}: unknown options {sorted(unknown)}")
     _check_mhz(mhz, spec, tunable=True)
@@ -631,8 +683,10 @@ def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
         raise ConfigError(f"{spec!r}: {e}") from e
     # As build_station checks them: a bad one would only fail on the dongle's thread.
     if channel is not None and not MIN_CHANNEL_HZ <= channel <= MAX_CHANNEL_HZ:
-        raise ConfigError(f"{spec!r}: channel must be {MIN_CHANNEL_HZ / 1e3:g} to "
-                          f"{MAX_CHANNEL_HZ / 1e3:g} kHz, e.g. 12.5 or 25")  # fmt: skip
+        raise ConfigError(
+            f"{spec!r}: channel must be {MIN_CHANNEL_HZ / 1e3:g} to "
+            f"{MAX_CHANNEL_HZ / 1e3:g} kHz, e.g. 12.5 or 25"
+        )
     if not deemphasis > 0:  # NaN too
         raise ConfigError(f"{spec!r}: deemphasis must be a positive number of µs (50 or 75)")
     device = build_device(
@@ -690,8 +744,7 @@ def build_station(
         if plain.sdr is not None or e.code != "acknowledge":
             return plain
         try:
-            unconfirmed = _build_station({**d, "acknowledge": True}, where, devices, region,
-                                         prefer)  # fmt: skip
+            unconfirmed = _build_station({**d, "acknowledge": True}, where, devices, region, prefer)
         except ConfigError:
             return plain
         return replace(unconfirmed, disabled=True, unconfirmed=str(e))
@@ -753,16 +806,18 @@ def _build_station(
     if implicit and device_id is None and devices and not sourced and radio:
         device_id = ANY_RECEIVER  # radio with no receiver named: whichever hears it
     if pin and device_id != ANY_RECEIVER:
-        raise ConfigError(f"{where}: 'pin' is for device \"any\"; a receiver named in "
-                          "'device' is pinned already")  # fmt: skip
+        raise ConfigError(
+            f"{where}: 'pin' is for device \"any\"; a receiver named in 'device' is pinned already"
+        )
     if device_id is not None:
         known = devices or {}
         if device_id == ANY_RECEIVER and not known:
-            raise ConfigError(f"{where}: device \"any\" needs a receiver ([[device]])",
-                              "no_receiver")  # fmt: skip
+            raise ConfigError(f'{where}: device "any" needs a receiver ([[device]])', "no_receiver")
         if device_id != ANY_RECEIVER and device_id not in known:
-            raise ConfigError(f"{where}: unknown device {device_id!r} (known: "
-                              f"{', '.join(known) or 'none'})", "no_receiver")  # fmt: skip
+            raise ConfigError(
+                f"{where}: unknown device {device_id!r} (known: {', '.join(known) or 'none'})",
+                "no_receiver",
+            )
         if mode not in MODES:
             raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}", "bad_mode")
         deemphasis = d.get("deemphasis_us", 50.0)
@@ -775,12 +830,16 @@ def _build_station(
                 code = "bad_channel" if key == "channel_khz" else "bad_squelch"
                 raise ConfigError(f"{where}: '{key}' must be a number", code)
         if channel and not MIN_CHANNEL_HZ <= channel * 1e3 <= MAX_CHANNEL_HZ:
-            raise ConfigError(f"{where}: 'channel_khz' must be {MIN_CHANNEL_HZ / 1e3:g} to "
-                              f"{MAX_CHANNEL_HZ / 1e3:g}, e.g. 12.5 or 25",
-                              "bad_channel")  # fmt: skip
+            raise ConfigError(
+                f"{where}: 'channel_khz' must be {MIN_CHANNEL_HZ / 1e3:g} to "
+                f"{MAX_CHANNEL_HZ / 1e3:g}, e.g. 12.5 or 25",
+                "bad_channel",
+            )
         if d.get("watch") is None and not freqs:
-            raise ConfigError(f"{where}: give the frequency it is on: mhz, or fm_mhz for "
-                              "broadcast FM", "bad_frequency")  # fmt: skip
+            raise ConfigError(
+                f"{where}: give the frequency it is on: mhz, or fm_mhz for broadcast FM",
+                "bad_frequency",
+            )
 
         def place_on(device: SdrDevice) -> tuple[Watch | None, str, float | None, int, str | None]:
             if d.get("watch") is not None:
@@ -814,8 +873,7 @@ def _build_station(
         acknowledge, floor = d.get("acknowledge", False), d.get("privacy_floor")
         _check_acknowledge(acknowledge, where)
         if floor is not None and floor not in STRICTNESS:
-            raise ConfigError(f"{where}: 'privacy_floor' must be one of "
-                              f"{', '.join(STRICTNESS)}")  # fmt: skip
+            raise ConfigError(f"{where}: 'privacy_floor' must be one of {', '.join(STRICTNESS)}")
         if floor is not None and acknowledge is not True and acknowledged(acknowledge, floor):
             # Kept in the class it was confirmed for after a change of region, while that one
             # is the stricter: it runs as that class, so the confirmation still holds.
@@ -826,8 +884,15 @@ def _build_station(
             band = watch.spec
         if floor is not None and stricter(floor, privacy):
             privacy_region, privacy = privacy, floor
-        sdr = SdrTuning(device, freq, float(deemphasis), mode,
-                        channel * 1e3 if channel else watch_width, squelch, watch)  # fmt: skip
+        sdr = SdrTuning(
+            device,
+            freq,
+            float(deemphasis),
+            mode,
+            channel * 1e3 if channel else watch_width,
+            squelch,
+            watch,
+        )
 
     remote, remote_station = d.get("remote"), d.get("remote_station")
     if remote is not None:
@@ -843,8 +908,10 @@ def _build_station(
 
         if remote is None or stated not in PRIVACY:
             classes = ", ".join(PRIVACY)
-            raise ConfigError(f"{where}: 'privacy' is for remote stations, one of {classes}; "
-                              "radio heard here has its band's class")  # fmt: skip
+            raise ConfigError(
+                f"{where}: 'privacy' is for remote stations, one of {classes}; "
+                "radio heard here has its band's class"
+            )
         privacy = stated
     for key in ("stream", "stream_hls"):  # ffmpeg opens files and sockets too: http(s) only
         url = d.get(key)
@@ -860,8 +927,10 @@ def _build_station(
     if not isinstance(allow_certificate, bool):
         raise ConfigError(f"{where}: 'accept_invalid_certificate' must be true or false")
     if allow_certificate and not (d.get("stream") or d.get("stream_hls")):
-        raise ConfigError(f"{where}: 'accept_invalid_certificate' is for a station heard from "
-                          "its internet address (stream or stream_hls)")  # fmt: skip
+        raise ConfigError(
+            f"{where}: 'accept_invalid_certificate' is for a station heard from "
+            "its internet address (stream or stream_hls)"
+        )
 
     return Station(
         id=station_id,
@@ -900,10 +969,15 @@ def _unheard_anywhere(watch: Watch | None, freq_hz: int, device: SdrDevice) -> s
     from wavescribe.radio.bandplan import mhz_text
     from wavescribe.radio.words import receiver_name
 
-    what = (f"that hears all of {watch.label}" if watch is not None
-            else f"at {mhz_text(freq_hz / 1e6)} MHz")  # fmt: skip
-    return (f"Waits for a receiver {what}: none is tuned there now. Move Receiver "
-            f"{receiver_name(device.id)} there.")  # fmt: skip
+    what = (
+        f"that hears all of {watch.label}"
+        if watch is not None
+        else f"at {mhz_text(freq_hz / 1e6)} MHz"
+    )
+    return (
+        f"Waits for a receiver {what}: none is tuned there now. Move Receiver "
+        f"{receiver_name(device.id)} there."
+    )
 
 
 def _plan_watch(
@@ -918,8 +992,9 @@ def _plan_watch(
     spec, channel = d["watch"], d.get("channel_khz")
     threshold = d.get("threshold_db", THRESHOLD_DB)
     if not _is_number(threshold) or not 3 <= threshold <= 40:
-        raise ConfigError(f"{where}: 'threshold_db' must be 3 to 40 (dB over the noise floor)",
-                          "bad_threshold")  # fmt: skip
+        raise ConfigError(
+            f"{where}: 'threshold_db' must be 3 to 40 (dB over the noise floor)", "bad_threshold"
+        )
     try:
         watch, mode, width = plan_window(
             tuple(spec) if isinstance(spec, list) else spec,

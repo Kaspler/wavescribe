@@ -51,10 +51,17 @@ def quick(monkeypatch):
 
 def running(store: Store, *stations, translator=None, plan: Plan = PLAN, factory=None):
     """A running pipeline that keeps what it hears in ``store``, and requests made on it."""
-    pipeline = started(fake_pipeline(
-        list(stations), plan, store.add_translations, held,
-        translator_factory=factory or (lambda _e, _p: translator or FakeTranslator()),
-        on_transcript=store.add_transcript), *stations)  # fmt: skip
+    pipeline = started(
+        fake_pipeline(
+            list(stations),
+            plan,
+            store.add_translations,
+            held,
+            translator_factory=factory or (lambda _e, _p: translator or FakeTranslator()),
+            on_transcript=store.add_transcript,
+        ),
+        *stations,
+    )
     return pipeline, LaterTranslations(pipeline, store)
 
 
@@ -79,7 +86,10 @@ def test_the_store_finds_what_has_no_translation_and_keeps_what_comes_later(stor
     kept(store, "b", "outra", 2 * HOUR)  # another station's
     rows = store.untranslated("a", ["en", "fr"], time.time() - 5 * HOUR, time.time(), 10)
     assert [(r["id"], r["missing"]) for r in rows] == [
-        (half, ["en"]), (busy, ["en", "fr"]), (done, ["fr"])]  # fmt: skip
+        (half, ["en"]),
+        (busy, ["en", "fr"]),
+        (done, ["fr"]),
+    ]
     assert rows[1]["flags"] == ["untranslated:en:busy"]
     assert len(store.untranslated("a", ["en"], time.time() - 5 * HOUR, time.time(), 1)) == 1
 
@@ -111,7 +121,11 @@ def test_a_stretch_left_untranslated_is_translated_on_request_behind_live_work(s
         assert wait_for(lambda: mt.started == ["agora 1"])
         view = requests.start(a)
         assert (view["state"], view["total"], view["done"], view["languages"]) == (
-            "translating", 4, 0, ["en"])  # fmt: skip
+            "translating",
+            4,
+            0,
+            ["en"],
+        )
         assert view["message"] == "Translating behind what is being said now: 0 of 4 lines"
         pipeline.ingest(line(a, "agora 2"))  # said while the stretch waits: it goes first
         mt.release()
@@ -127,7 +141,8 @@ def test_a_stretch_left_untranslated_is_translated_on_request_behind_live_work(s
         assert lines[text]["translations"] == {"en": f"en:{text}"}
         assert lines[text]["flags"] == ["translated:en:later"]
     assert sorted(view["translated"]) == sorted(
-        lines[t]["id"] for t in ("antes 0", "antes 1", "antes 2", "sem modelo"))  # fmt: skip
+        lines[t]["id"] for t in ("antes 0", "antes 1", "antes 2", "sem modelo")
+    )
     # Live lines were translated live, and carry no mark of it.
     assert lines["agora 1"]["flags"] == lines["agora 2"]["flags"] == []
 
@@ -189,8 +204,10 @@ def test_a_request_waits_while_live_translation_is_paused(store, quick) -> None:
         job = requests.start(a)["id"]
         assert wait_for(lambda: requests.view()[0]["state"] == "held")
         assert requests.view()[0]["message"].startswith("Waiting: this ")
-        assert "catching up with live translation first (0 of 1 line translated)" in (
-            requests.view()[0]["message"])  # fmt: skip
+        assert (
+            "catching up with live translation first (0 of 1 line translated)"
+            in (requests.view()[0]["message"])
+        )
         paused[0] = False
         view = finished(requests, job)
     finally:
@@ -302,8 +319,9 @@ def test_a_translator_that_fails_to_load_ends_the_request_saying_so(store) -> No
 
     a = station("a")
     kept(store, "a", "ocupada", HOUR, "untranslated:en:busy")
-    pipeline = started(fake_pipeline([a], PLAN, store.add_translations, held,
-                                     translator_factory=broken), a)  # fmt: skip
+    pipeline = started(
+        fake_pipeline([a], PLAN, store.add_translations, held, translator_factory=broken), a
+    )
     requests = LaterTranslations(pipeline, store)
     try:
         view = finished(requests, requests.start(a)["id"])
@@ -325,8 +343,12 @@ def test_a_station_that_chose_its_own_translator_gets_it(store) -> None:
             return f"own:{text}"
 
     a = station("a")
-    plan = Plan(vad=PLAN.vad, asr=PLAN.asr, mt=PLAN.mt,
-                mt_station={"a": (dataclasses.replace(ENTRY, id="own"), Path())})  # fmt: skip
+    plan = Plan(
+        vad=PLAN.vad,
+        asr=PLAN.asr,
+        mt=PLAN.mt,
+        mt_station={"a": (dataclasses.replace(ENTRY, id="own"), Path())},
+    )
     kept(store, "a", "ocupada", HOUR, "untranslated:en:busy")
     pipeline, requests = running(
         store, a, plan=plan, factory=lambda e, _p: Own() if e.id == "own" else FakeTranslator()

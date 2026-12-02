@@ -170,8 +170,12 @@ def test_ci_checks_the_licences_of_everything_since_a_base_commit(repo):
     assert "left_pad (pyproject.toml)" in cc.check_licences(cc.Repo(repo.root, base))[0]
 
     def check(*args):
-        return subprocess.run(["python3", "-I", str(SCRIPT), "check", *args], cwd=repo.root,
-                              capture_output=True, text=True)  # fmt: skip
+        return subprocess.run(
+            ["python3", "-I", str(SCRIPT), "check", *args],
+            cwd=repo.root,
+            capture_output=True,
+            text=True,
+        )
 
     assert check().returncode == 0
     found = check("--base", base)
@@ -234,8 +238,9 @@ def test_every_command_needs_its_line_in_the_feature_list(repo):
     stage(repo, {"src/wavescribe/token_cli.py": token})
 
     def check():
-        return subprocess.run(["python3", "-I", str(SCRIPT), "check"], cwd=repo.root,
-                              capture_output=True, text=True)  # fmt: skip
+        return subprocess.run(
+            ["python3", "-I", str(SCRIPT), "check"], cwd=repo.root, capture_output=True, text=True
+        )
 
     blocked = check()
     assert blocked.returncode == 1 and "`wavescribe token`" in blocked.stderr
@@ -259,6 +264,28 @@ def test_the_commands_read_from_the_sources_are_the_real_ones_and_the_feature_li
     ]
     assert sorted(found) == sorted(commands.choices)
     assert cc.unlisted(found, (root / cc.FEATURES).read_text(encoding="utf-8")) == []
+
+
+# Built from parts, so this file doesn't trip the check it tests.
+SKIP = "# fmt" + ": skip"
+OFF = "# fmt" + ": off"
+
+
+def test_the_formatter_is_never_skipped_and_switched_off_only_with_a_reason(repo):
+    assert cc.check_formatting(repo) == []
+    table = f"{OFF}  aligned table of numbers\nA = [1,  2]\n# fmt: on\n"
+    stage(repo, {"src/a.py": table, "docs/NOTES.md": f"x = 1  {SKIP}\n"})
+    assert cc.check_formatting(repo) == []  # a reason beside it; Markdown isn't checked
+
+    stage(repo, {"src/b.py": f"x = 1  {SKIP}\ny = 2\nz = [1,  2]  {SKIP}  # aligned\n"})
+    problems = cc.check_formatting(repo)
+    assert len(problems) == 1 and "src/b.py:1, src/b.py:3" in problems[0]
+    assert "ruff format" in problems[0]
+
+    stage(repo, {"src/b.py": "y = 2\n", "src/c.py": f"{OFF}\nA = [1,  2]\n# fmt: on\n"})
+    problems = cc.check_formatting(repo)
+    assert len(problems) == 1 and "src/c.py:1" in problems[0] and "reason" in problems[0]
+    assert cc.run_checks(repo) == problems
 
 
 def test_spdx_expressions():

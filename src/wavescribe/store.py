@@ -65,11 +65,11 @@ log = logging.getLogger(__name__)
 FREE_AGAIN_BYTES = 100 * 1024**2
 CANT_KEEP = {
     "words": "Nothing new is kept: the disk is full. Free some space on this Mac, or keep less "
-             "sound in Settings → Storage and privacy; keeping starts again by itself.",
+    "sound in Settings → Storage and privacy; keeping starts again by itself.",
     "sound": "The sound isn't kept: the disk is full (the words still are). Free some space on "
-             "this Mac, or keep less sound in Settings → Storage and privacy; it starts again by "
-             "itself.",
-}  # fmt: skip
+    "this Mac, or keep less sound in Settings → Storage and privacy; it starts again by "
+    "itself.",
+}
 # The disk the store is on can't be reached: unplugged, or failing. SQLite's open files stay
 # dead after it is plugged in again, so it takes a new start; a write that works clears it.
 GONE_SAID = (
@@ -148,8 +148,11 @@ class NewerData(RuntimeError):
             what = f"The data in {path} was written by {newer} and this one ({__version__})"
             then = f"Use {that}, or start with another home (--home)."
             where = f"beside it, as {copy.name}"
-        kept = (f" A copy as it was before that version brought it up to date is {where}."
-                if copy.is_file() else "")  # fmt: skip
+        kept = (
+            f" A copy as it was before that version brought it up to date is {where}."
+            if copy.is_file()
+            else ""
+        )
         super().__init__(f"{what} can't read it. Nothing in it was changed. {then}{kept}")
 
 
@@ -176,8 +179,10 @@ class NotCopied(RuntimeError):
             then = "Make the folder writable, or start with another home (--home)."
         else:
             why = "the copy kept from before couldn't be made"
-            then = ("Start again; if it says this again, start with another home (--home) and "
-                    "keep this folder as it is.")  # fmt: skip
+            then = (
+                "Start again; if it says this again, start with another home (--home) and "
+                "keep this folder as it is."
+            )
         super().__init__(
             f"The data in {path} wasn't brought up to date for this version, as {why}. Nothing "
             f"in it was changed, so the version that used it before still opens it. {then}"
@@ -194,8 +199,9 @@ def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
     part = copy.with_name(f"{copy.name}.{os.getpid()}.part")
     started = time.monotonic()
     try:
-        need = sum(p.stat().st_size for p in (path, path.with_name(path.name + "-wal"))
-                   if p.exists())  # fmt: skip
+        need = sum(
+            p.stat().st_size for p in (path, path.with_name(path.name + "-wal")) if p.exists()
+        )
         try:
             free: int | None = shutil.disk_usage(path.parent).free
         except OSError:
@@ -213,11 +219,23 @@ def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
         for left in (part, part.with_name(part.name + "-journal")):
             with contextlib.suppress(OSError):
                 left.unlink()
-        event(log, "store_not_copied", logging.WARNING, from_version=version, copy=str(copy),
-              error=str(e))  # fmt: skip
+        event(
+            log,
+            "store_not_copied",
+            logging.WARNING,
+            from_version=version,
+            copy=str(copy),
+            error=str(e),
+        )
         raise NotCopied(path, version, e) from e
-    event(log, "store_copied", from_version=version, copy=str(copy),
-          bytes=copy.stat().st_size, ms=round((time.monotonic() - started) * 1000))  # fmt: skip
+    event(
+        log,
+        "store_copied",
+        from_version=version,
+        copy=str(copy),
+        bytes=copy.stat().st_size,
+        ms=round((time.monotonic() - started) * 1000),
+    )
     return copy
 
 
@@ -260,9 +278,12 @@ def _open(path: Path) -> sqlite3.Connection:
             with contextlib.suppress(sqlite3.Error):
                 db.close()
         if isinstance(e, sqlite3.OperationalError) and (
-            disk_full(e) or disk_gone(e) or not os.access(path.parent, os.W_OK)
-            or "readonly" in str(e) or "unable to open" in str(e)
-        ):  # fmt: skip
+            disk_full(e)
+            or disk_gone(e)
+            or not os.access(path.parent, os.W_OK)
+            or "readonly" in str(e)
+            or "unable to open" in str(e)
+        ):
             raise FolderUnusable(path.parent, e) from e
         if not isinstance(e, sqlite3.OperationalError) and (
             "not a database" in str(e) or "malformed" in str(e)
@@ -334,8 +355,9 @@ def _note_written_by(db: sqlite3.Connection) -> None:
     if _written_by(db) == __version__:
         return
     try:
-        db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('written_by', ?)",
-                   (__version__,))  # fmt: skip
+        db.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('written_by', ?)", (__version__,)
+        )
     except sqlite3.OperationalError as e:
         if not disk_full(e):
             raise
@@ -864,9 +886,20 @@ class Store:
             db.execute(
                 "INSERT INTO deliveries (output_id, event, ref, t, ok, status, error, attempts, "
                 "ms, delivery, after_restart) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (output_id, event, ref, time.time(), int(ok), status, error, attempts, ms,
-                 delivery, int(after_restart)),
-            )  # fmt: skip
+                (
+                    output_id,
+                    event,
+                    ref,
+                    time.time(),
+                    int(ok),
+                    status,
+                    error,
+                    attempts,
+                    ms,
+                    delivery,
+                    int(after_restart),
+                ),
+            )
             # Bounded even when text is kept forever: the newest 10,000 requests are plenty.
             db.execute(
                 "DELETE FROM deliveries WHERE id <= (SELECT MAX(id) FROM deliveries) - 10000"
@@ -914,10 +947,14 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT * FROM outbox ORDER BY id").fetchall()
         return [
-            {**dict(r), "privacy": None if r["privacy"] is None
-             else [c for c in r["privacy"].split(",") if c]}
+            {
+                **dict(r),
+                "privacy": None
+                if r["privacy"] is None
+                else [c for c in r["privacy"].split(",") if c],
+            }
             for r in rows
-        ]  # fmt: skip
+        ]
 
     def outbox_tried(self, delivery_id: str, attempts: int, next_at: float) -> None:
         """A delivery didn't get there: how often it was tried so far, and when it goes again."""
@@ -1100,8 +1137,14 @@ class Store:
             self._cant.setdefault(what, time.time())
             self._gone = self._gone or gone
         said = GONE_SAID if gone else CANT_KEEP[what]
-        event(log, "cant_keep", level=logging.WARNING, what=what,
-              free_mb=round(self._free() / 1024**2), said=said)  # fmt: skip
+        event(
+            log,
+            "cant_keep",
+            level=logging.WARNING,
+            what=what,
+            free_mb=round(self._free() / 1024**2),
+            said=said,
+        )
         if self.archive is not None:  # what it prunes next may give the room back
             self.archive.prune_soon()
 
@@ -1247,9 +1290,16 @@ class Store:
                 "INSERT INTO transcripts "
                 "(segment_id, lang, text, model, confidence, latency_ms, flags) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (segment_id, t.language, t.text, t.model, t.confidence,
-                 result.timings.get("asr_ms"), ",".join(result.flags)),
-            )  # fmt: skip
+                (
+                    segment_id,
+                    t.language,
+                    t.text,
+                    t.model,
+                    t.confidence,
+                    result.timings.get("asr_ms"),
+                    ",".join(result.flags),
+                ),
+            )
         result.segment_id = segment_id
         self.achievements.line_stored(result)
         audio_ok = policy is None or policy.audio
@@ -1361,20 +1411,35 @@ class Store:
                 return int(db.execute(sql, args).fetchone()[0])
 
             return {
-                "lines": one("SELECT COUNT(*) FROM segments "
-                             f"WHERE privacy = ? AND {_PRUNED_BY_CLASS} AND t_start < ?",
-                             privacy, before),
-                "sound": one("SELECT COUNT(*) FROM segments WHERE privacy = ? AND "
-                             f"{_PRUNED_BY_CLASS} AND t_start >= ? AND audio_path IS NOT NULL",
-                             privacy, before),
-                "catches": one("SELECT COUNT(*) FROM catches WHERE privacy = ? AND t_start < ?",
-                               privacy, before),
-                "finds": one("SELECT COUNT(*) FROM marks WHERE privacy = ? AND last_seen < ?",
-                             privacy, before),
-                "alerts": one(f"SELECT COUNT(*) FROM alerts WHERE {heard} AND "
-                              "(quote <> '' OR terms <> '[]' OR reason IS NOT NULL)",
-                              f",{privacy},", before),
-            }  # fmt: skip
+                "lines": one(
+                    "SELECT COUNT(*) FROM segments "
+                    f"WHERE privacy = ? AND {_PRUNED_BY_CLASS} AND t_start < ?",
+                    privacy,
+                    before,
+                ),
+                "sound": one(
+                    "SELECT COUNT(*) FROM segments WHERE privacy = ? AND "
+                    f"{_PRUNED_BY_CLASS} AND t_start >= ? AND audio_path IS NOT NULL",
+                    privacy,
+                    before,
+                ),
+                "catches": one(
+                    "SELECT COUNT(*) FROM catches WHERE privacy = ? AND t_start < ?",
+                    privacy,
+                    before,
+                ),
+                "finds": one(
+                    "SELECT COUNT(*) FROM marks WHERE privacy = ? AND last_seen < ?",
+                    privacy,
+                    before,
+                ),
+                "alerts": one(
+                    f"SELECT COUNT(*) FROM alerts WHERE {heard} AND "
+                    "(quote <> '' OR terms <> '[]' OR reason IS NOT NULL)",
+                    f",{privacy},",
+                    before,
+                ),
+            }
 
     def drop_sound(self, privacy: str, batch: int = 200) -> int:
         """Remove all the sound kept of one class, its lines staying as long as their class
@@ -1427,9 +1492,15 @@ class Store:
             db.execute(
                 "UPDATE transcripts SET lang = ?, text = ?, model = ?, confidence = ?, flags = ? "
                 "WHERE segment_id = ?",
-                (t.language, t.text, t.model, t.confidence, ",".join(result.flags),
-                 result.segment_id),
-            )  # fmt: skip
+                (
+                    t.language,
+                    t.text,
+                    t.model,
+                    t.confidence,
+                    ",".join(result.flags),
+                    result.segment_id,
+                ),
+            )
 
     @_unless_full
     def add_translations(self, result: Result) -> None:
@@ -1533,13 +1604,27 @@ class Store:
                 # An utterance older than the text kept (one caught up after a pause) may be
                 # pruned already: the alert is kept, without its link to the gone segment.
                 "VALUES (?,?,?,?,?,?,?,?,?,(SELECT id FROM segments WHERE id = ?),?,?,?,?,?,?,?,?)",
-                (alert.rule_id, alert.severity, alert.first_at, alert.last_at,
-                 ",".join(alert.station_ids), alert.language, alert.quote,
-                 json.dumps(alert.terms, ensure_ascii=False), alert.mentions,
-                 alert.segment_ids[0] if alert.segment_ids else None, alert.status,
-                 alert.kind, alert.reason, ",".join(alert.privacy) or None, alert.checked,
-                 json.dumps(alert.spans), alert.exact_words, alert.place),
-            )  # fmt: skip
+                (
+                    alert.rule_id,
+                    alert.severity,
+                    alert.first_at,
+                    alert.last_at,
+                    ",".join(alert.station_ids),
+                    alert.language,
+                    alert.quote,
+                    json.dumps(alert.terms, ensure_ascii=False),
+                    alert.mentions,
+                    alert.segment_ids[0] if alert.segment_ids else None,
+                    alert.status,
+                    alert.kind,
+                    alert.reason,
+                    ",".join(alert.privacy) or None,
+                    alert.checked,
+                    json.dumps(alert.spans),
+                    alert.exact_words,
+                    alert.place,
+                ),
+            )
             alert.id = int(cur.lastrowid or 0)
         return alert.id
 
@@ -1551,26 +1636,45 @@ class Store:
                     "INSERT OR REPLACE INTO alert_mentions "
                     "(alert_id, segment_id, severity, terms, spans) SELECT ?, ?, ?, ?, ? "
                     "WHERE EXISTS (SELECT 1 FROM segments WHERE id = ?)",
-                    (alert.id, segment_id, hit.severity,
-                     json.dumps(hit.terms, ensure_ascii=False), json.dumps(hit.spans),
-                     segment_id),
-                )  # fmt: skip
+                    (
+                        alert.id,
+                        segment_id,
+                        hit.severity,
+                        json.dumps(hit.terms, ensure_ascii=False),
+                        json.dumps(hit.spans),
+                        segment_id,
+                    ),
+                )
             db.execute(
                 "UPDATE alerts SET severity = ?, last_at = ?, stations = ?, mentions = ?, "
                 "terms = ?, reason = ?, privacy = ?, checked = ?, place = ? WHERE id = ?",
-                (alert.severity, alert.last_at, ",".join(alert.station_ids), alert.mentions,
-                 json.dumps(alert.terms, ensure_ascii=False), alert.reason,
-                 ",".join(alert.privacy) or None, alert.checked, alert.place, alert.id),
-            )  # fmt: skip
+                (
+                    alert.severity,
+                    alert.last_at,
+                    ",".join(alert.station_ids),
+                    alert.mentions,
+                    json.dumps(alert.terms, ensure_ascii=False),
+                    alert.reason,
+                    ",".join(alert.privacy) or None,
+                    alert.checked,
+                    alert.place,
+                    alert.id,
+                ),
+            )
 
     def update_delivery(self, alert: Alert) -> None:
         with self._tx() as db:
             db.execute(
                 "UPDATE alerts SET status = ?, delivered_at = ?, delivered_severity = ?, "
                 "actions = ? WHERE id = ?",
-                (alert.status, alert.delivered_at, alert.delivered_severity,
-                 json.dumps(alert.actions, ensure_ascii=False), alert.id),
-            )  # fmt: skip
+                (
+                    alert.status,
+                    alert.delivered_at,
+                    alert.delivered_severity,
+                    json.dumps(alert.actions, ensure_ascii=False),
+                    alert.id,
+                ),
+            )
 
     def add_alert_summaries(self, alert: Alert, summaries: dict[str, str], model: str) -> None:
         with self._tx() as db:
@@ -1591,10 +1695,14 @@ class Store:
             # Its kind's sound stopped being kept while the file was encoded (a confirmation
             # taken back): not kept, as one made after.
             allowed = cls in (None, "broadcast") or POLICIES.get(cls, POLICIES["private"]).audio
-            kept = row is not None and allowed and db.execute(
-                "UPDATE segments SET audio_path = ?, audio_bytes = ? WHERE id = ?",
-                (rel_path, size, segment_id),
-            ).rowcount  # fmt: skip
+            kept = (
+                row is not None
+                and allowed
+                and db.execute(
+                    "UPDATE segments SET audio_path = ?, audio_bytes = ? WHERE id = ?",
+                    (rel_path, size, segment_id),
+                ).rowcount
+            )
         if not kept:  # its utterance was pruned while the file was being encoded, or that
             self._unlink_audio([rel_path])
         assert self.archive is not None
@@ -1656,12 +1764,22 @@ class Store:
         leaving, leaving_args = _exports_sql(exports)
         args = (station_id, segment_id, *leaving_args, limit)
         with self._lock:
-            before = [r["id"] for r in self._db.execute(
-                f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id <= ?{leaving} "
-                "ORDER BY s.id DESC LIMIT ?", args)]  # fmt: skip
-            after = [r["id"] for r in self._db.execute(
-                f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id > ?{leaving} "
-                "ORDER BY s.id LIMIT ?", args)]  # fmt: skip
+            before = [
+                r["id"]
+                for r in self._db.execute(
+                    f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id <= ?{leaving} "
+                    "ORDER BY s.id DESC LIMIT ?",
+                    args,
+                )
+            ]
+            after = [
+                r["id"]
+                for r in self._db.execute(
+                    f"SELECT s.id FROM segments s WHERE s.station_id = ? AND s.id > ?{leaving} "
+                    "ORDER BY s.id LIMIT ?",
+                    args,
+                )
+            ]
             n_before = min(len(before), max(limit - limit // 2, limit - len(after)))
             return self._payloads(before[:n_before][::-1] + after[: limit - n_before])
 
@@ -2110,8 +2228,9 @@ class Store:
                     break
                 with self._tx() as db:
                     ids = [r["id"] for r in rows]
-                    db.execute(f"DELETE FROM segments WHERE id IN ({','.join('?' * len(ids))})",
-                               ids)  # fmt: skip
+                    db.execute(
+                        f"DELETE FROM segments WHERE id IN ({','.join('?' * len(ids))})", ids
+                    )
             self._unlink_audio(r["audio_path"] for r in rows)
             deleted += len(rows)
             time.sleep(0.01)  # let a waiting writer in: a big prune mustn't stop storing
@@ -2200,14 +2319,25 @@ class Store:
                 "INSERT INTO digests (request_id, made_at, scheduled, kind, since, until, "
                 "stations, names, language, outcome, text, notice, counts, details, heard_on, "
                 "privacy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (digest["id"], made_at, int(scheduled), digest["kind"], window["since"],
-                 window["until"], ",".join(digest["stations"]),
-                 json.dumps(digest.get("names") or {}, ensure_ascii=False), digest["language"],
-                 digest["outcome"], digest["text"], digest.get("notice"),
-                 json.dumps(digest["counts"], ensure_ascii=False),
-                 json.dumps(details, ensure_ascii=False), ",".join(named),
-                 ",".join(sorted(set(privacy))) or None),
-            )  # fmt: skip
+                (
+                    digest["id"],
+                    made_at,
+                    int(scheduled),
+                    digest["kind"],
+                    window["since"],
+                    window["until"],
+                    ",".join(digest["stations"]),
+                    json.dumps(digest.get("names") or {}, ensure_ascii=False),
+                    digest["language"],
+                    digest["outcome"],
+                    digest["text"],
+                    digest.get("notice"),
+                    json.dumps(digest["counts"], ensure_ascii=False),
+                    json.dumps(details, ensure_ascii=False),
+                    ",".join(named),
+                    ",".join(sorted(set(privacy))) or None,
+                ),
+            )
             digest_id = int(cur.lastrowid or 0)
             db.execute(
                 "DELETE FROM digests WHERE id NOT IN "
@@ -2469,10 +2599,14 @@ class Store:
                 ).fetchall()
                 return self._payloads([r["id"] for r in reversed(rows)])
             near = (*args, around_id, limit)
-            before = [r["id"] for r in self._db.execute(
-                f"{base} AND s.id <= ? ORDER BY s.id DESC LIMIT ?", near)]  # fmt: skip
-            after = [r["id"] for r in self._db.execute(
-                f"{base} AND s.id > ? ORDER BY s.id LIMIT ?", near)]  # fmt: skip
+            before = [
+                r["id"]
+                for r in self._db.execute(f"{base} AND s.id <= ? ORDER BY s.id DESC LIMIT ?", near)
+            ]
+            after = [
+                r["id"]
+                for r in self._db.execute(f"{base} AND s.id > ? ORDER BY s.id LIMIT ?", near)
+            ]
             n_before = min(len(before), max(limit - limit // 2, limit - len(after)))
             return self._payloads(before[:n_before][::-1] + after[: limit - n_before])
 
@@ -2628,8 +2762,19 @@ class Store:
 MAX_DAYS = 3660  # days ``Store.days`` lists at most: ten years, whatever a wrong clock wrote
 DIGESTS_KEPT = 200  # summaries kept at most, the newest (``Store.add_digest``)
 # What a summary's answer holds beyond the list's fields, kept whole in ``digests.details``.
-DIGEST_DETAILS = ("points", "sources", "alerts", "unread", "model", "timings", "where", "online",
-                  "place", "place_words", "leaves")  # fmt: skip
+DIGEST_DETAILS = (
+    "points",
+    "sources",
+    "alerts",
+    "unread",
+    "model",
+    "timings",
+    "where",
+    "online",
+    "place",
+    "place_words",
+    "leaves",
+)
 DIGEST_MODEL = "json_extract(details, '$.model') AS model"  # the model that wrote it, or null
 DIGEST_LISTED = (
     "id, request_id, made_at, scheduled, kind, since, until, stations, names, language, "
@@ -2794,8 +2939,22 @@ class AudioArchive:
 
     def decode(self, path: Path) -> bytes:
         """The file back as s16le mono PCM at SAMPLE_RATE (for the page's player)."""
-        cmd = [self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
-               "-f", "s16le", "-ac", "1", "-ar", str(SAMPLE_RATE), "pipe:1"]  # fmt: skip
+        cmd = [
+            self._ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-i",
+            str(path),
+            "-f",
+            "s16le",
+            "-ac",
+            "1",
+            "-ar",
+            str(SAMPLE_RATE),
+            "pipe:1",
+        ]
         return subprocess.run(cmd, capture_output=True, check=True, timeout=30).stdout
 
     def close(self) -> None:
@@ -2807,10 +2966,29 @@ class AudioArchive:
         while (item := self._q.get()) is not None:
             rel, pcm, segment_id, on_saved = item
             path = self.root / rel
-            cmd = [self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                   "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-i", "pipe:0",
-                   "-c:a", "libopus", "-b:a", self._bitrate, "-application", "voip",
-                   str(path)]  # fmt: skip
+            cmd = [
+                self._ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-y",
+                "-f",
+                "s16le",
+                "-ar",
+                str(SAMPLE_RATE),
+                "-ac",
+                "1",
+                "-i",
+                "pipe:0",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                self._bitrate,
+                "-application",
+                "voip",
+                str(path),
+            ]
             try:
                 # Inside the try: a full or read-only disk costs this utterance its audio, not
                 # the thread, which also prunes and so is what frees the space again.

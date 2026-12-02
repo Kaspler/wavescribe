@@ -33,8 +33,13 @@ def sent(q: queue.Queue, timeout: float = 5.0) -> dict:
 
 def notify_in_background(notifier: Notifier, **kwargs) -> tuple[threading.Thread, list]:
     got: list = []
-    args = {"title": "CRITICAL · water · Radio A", "body": "Water is cut.",
-            "sound": "valve-critical", "notice": ALERT, **kwargs}  # fmt: skip
+    args = {
+        "title": "CRITICAL · water · Radio A",
+        "body": "Water is cut.",
+        "sound": "valve-critical",
+        "notice": ALERT,
+        **kwargs,
+    }
 
     def run() -> None:
         got.append(notifier.notify(args.pop("title"), args.pop("body"), **args))
@@ -62,11 +67,17 @@ def test_a_claim_gets_the_event_and_its_answer_settles_it(caplog) -> None:
     t, got = notify_in_background(notifier)
     ev = sent(q)
     assert ev == {
-        "type": "notify", "id": ev["id"], "kind": "alert", "alert_id": 12,
-        "severity": "critical", "rule": "water", "title": "CRITICAL · water · Radio A",
-        "body": "Water is cut.", "sound": "valve-critical",
+        "type": "notify",
+        "id": ev["id"],
+        "kind": "alert",
+        "alert_id": 12,
+        "severity": "critical",
+        "rule": "water",
+        "title": "CRITICAL · water · Radio A",
+        "body": "Water is cut.",
+        "sound": "valve-critical",
         "page_url": "http://localhost:8765/#/alert/12",
-    }  # fmt: skip
+    }
     assert len(ev["id"]) == 36
     with caplog.at_level("INFO", logger="wavescribe.alerts.notify"):
         assert notifier.answer(ev["id"], True) == "app"
@@ -89,8 +100,9 @@ def test_a_notification_the_app_could_not_show_is_posted_here_at_once() -> None:
     assert notifier.answer(ev["id"], False, "notifications are off for the app") == "server"
     t.join(5)
     assert time.monotonic() - started < 5  # not after the wait
-    assert got == ["server"] and actions.calls == [("notify", "CRITICAL · water · Radio A",
-                                                     "Water is cut.")]  # fmt: skip
+    assert got == ["server"] and actions.calls == [
+        ("notify", "CRITICAL · water · Radio A", "Water is cut.")
+    ]
     assert actions.sounds == ["valve-critical"]
     with pytest.raises(Late):
         notifier.answer(ev["id"], True)
@@ -439,8 +451,11 @@ def test_a_voice_never_waits_for_the_app_to_answer_a_notification(tmp_path: Path
     notifier, q = Notifier(actions, page_url=page, ack_s=30), queue.Queue()
     notifier.claim(q)
     spoken = {**CONFIG["actions"], "high": ["notify", "speak:uk", "log"]}
-    alerter = Alerter(parse_alerts({**CONFIG, "actions": spoken}, None, pack(tmp_path)),
-                      actions=Speech(notifier), station_names={"a": "Rádio A"})  # fmt: skip
+    alerter = Alerter(
+        parse_alerts({**CONFIG, "actions": spoken}, None, pack(tmp_path)),
+        actions=Speech(notifier),
+        station_names={"a": "Rádio A"},
+    )
     alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     ev = sent(q)  # the app has it, and hasn't answered yet
@@ -449,7 +464,10 @@ def test_a_voice_never_waits_for_the_app_to_answer_a_notification(tmp_path: Path
     notifier.answer(ev["id"], True)
     [alert] = settle(alerter)
     assert [(a, alert.actions[a]) for a in ("notify", "speak:uk", "log")] == [
-        ("notify", "ok"), ("speak:uk", "ok"), ("log", "ok")]  # fmt: skip
+        ("notify", "ok"),
+        ("speak:uk", "ok"),
+        ("log", "ok"),
+    ]
     assert list(alert.actions).index("notify") < list(alert.actions).index("speak:uk")
     assert alert.actions["shown_by"] == "app" and alert.status == "delivered"
     alerter.close()
@@ -466,8 +484,11 @@ def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Pa
     actions = FakeActions()
     notifier = Notifier(actions, page_url=page)
     notifier.refuse(queue.Queue())
-    alerter = Alerter(parse_alerts(CONFIG, None, pack(tmp_path)), actions=Speech(notifier),
-                      station_names={"a": "Rádio A"})  # fmt: skip
+    alerter = Alerter(
+        parse_alerts(CONFIG, None, pack(tmp_path)),
+        actions=Speech(notifier),
+        station_names={"a": "Rádio A"},
+    )
     alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     [alert] = settle(alerter)

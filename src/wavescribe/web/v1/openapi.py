@@ -36,11 +36,16 @@ def operation(r: Route) -> dict[str, Any]:
         for name in re.findall(r"\{(\w+)\}", r.path)
     ]
     params += [
-        {"name": p.name, "in": "query", "required": p.required, "description": p.description,
-         "schema": p.schema, **({"style": "form", "explode": False}
-                                if p.schema.get("type") == "array" else {})}
+        {
+            "name": p.name,
+            "in": "query",
+            "required": p.required,
+            "description": p.description,
+            "schema": p.schema,
+            **({"style": "form", "explode": False} if p.schema.get("type") == "array" else {}),
+        }
         for p in r.params
-    ]  # fmt: skip
+    ]
     if r.stream:
         content = {r.stream: {"schema": r.response, "example": r.example}}
     else:
@@ -62,7 +67,7 @@ def operation(r: Route) -> dict[str, Any]:
                 "content": {"application/json": {"schema": REFUSAL_REF}},
             },
         },
-    }  # fmt: skip
+    }
     if description:
         op["description"] = description
     if params:
@@ -101,11 +106,15 @@ def text() -> str:
     return json.dumps(document(), indent=2, ensure_ascii=False) + "\n"
 
 
-@route("GET", "/openapi.json", name="get_openapi", scope=None, tag="api",
-       summary="This API's description (OpenAPI 3.1), made from its route table; no token "
-       "needed",
-       response=obj(["openapi", "info", "paths"], openapi=s(), info=obj(), paths=obj()),
-       example={"openapi": "3.1.0", "info": {"title": TITLE, "version": "1"},
-                "paths": {}})  # fmt: skip
+@route(
+    "GET",
+    "/openapi.json",
+    name="get_openapi",
+    scope=None,
+    tag="api",
+    summary="This API's description (OpenAPI 3.1), made from its route table; no token needed",
+    response=obj(["openapi", "info", "paths"], openapi=s(), info=obj(), paths=obj()),
+    example={"openapi": "3.1.0", "info": {"title": TITLE, "version": "1"}, "paths": {}},
+)
 def _openapi(call: Call) -> Any:
     return document()

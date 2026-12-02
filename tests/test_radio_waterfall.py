@@ -61,13 +61,34 @@ def test_each_transmitter_is_in_its_bin_lowest_frequency_first(tmp_path: Path) -
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         w = drawn(r, "a")
-        assert {k: w[k] for k in ("receiver", "center_hz", "sample_rate", "lo_hz", "hi_hz",
-                                  "bins", "floor_db", "step_db", "viewing", "paused",
-                                  "held_elsewhere")} == {
-            "receiver": "a", "center_hz": 92_000_000, "sample_rate": 2_400_000,
-            "lo_hz": 90_800_000, "hi_hz": 93_200_000, "bins": 1024, "floor_db": -120.0,
-            "step_db": 0.5, "viewing": False, "paused": False, "held_elsewhere": None,
-        }  # fmt: skip
+        assert {
+            k: w[k]
+            for k in (
+                "receiver",
+                "center_hz",
+                "sample_rate",
+                "lo_hz",
+                "hi_hz",
+                "bins",
+                "floor_db",
+                "step_db",
+                "viewing",
+                "paused",
+                "held_elsewhere",
+            )
+        } == {
+            "receiver": "a",
+            "center_hz": 92_000_000,
+            "sample_rate": 2_400_000,
+            "lo_hz": 90_800_000,
+            "hi_hz": 93_200_000,
+            "bins": 1024,
+            "floor_db": -120.0,
+            "step_db": 0.5,
+            "viewing": False,
+            "paused": False,
+            "held_elsewhere": None,
+        }
         got = lines(w)
         assert got.shape[1] == 1024
         level = got.astype(float).mean(axis=0)
@@ -241,9 +262,13 @@ def test_the_radio_view_says_each_receivers_range_session_and_the_groups(
         assert a["hears_nothing"] is None and b["hears_nothing"] is None
         wait_for(lambda: not r.app.radio.receivers()[0]["session"]["settling"])
         groups = {g["id"]: g for g in v["groups"]}
-        assert groups["broadcast"] == {"id": "broadcast", "name": "Radio stations",
-                                       "classes": ["broadcast"], "open": True,
-                                       "asks_first": False}  # fmt: skip
+        assert groups["broadcast"] == {
+            "id": "broadcast",
+            "name": "Radio stations",
+            "classes": ["broadcast"],
+            "open": True,
+            "asks_first": False,
+        }
         # Choosing where to look around asks nothing (radio/confirmations.py): every group reads
         # as open, the fields kept only until the page drops them.
         assert groups["walkie-talkies"]["open"] and not groups["walkie-talkies"]["asks_first"]
@@ -256,19 +281,22 @@ def test_tune_on_any_receiver_moves_none(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        status, kept = r.call("POST", "/api/manage/radio/tune",
-                              {"device": "any", "mhz": 92.9, "name": "Hill too"})  # fmt: skip
+        status, kept = r.call(
+            "POST", "/api/manage/radio/tune", {"device": "any", "mhz": 92.9, "name": "Hill too"}
+        )
         assert status == 200, kept
         assert kept["receiver"] == {"id": "a", "center_mhz": 92.0, "moved": False}
         wait_for(lambda: view(r, kept["id"])["written_by"] == "a")
         assert view(r, kept["id"])["receiver"] == "any"
-        status, far = r.call("POST", "/api/manage/radio/tune",
-                             {"device": "any", "mhz": 98.3, "name": "River too"})  # fmt: skip
+        status, far = r.call(
+            "POST", "/api/manage/radio/tune", {"device": "any", "mhz": 98.3, "name": "River too"}
+        )
         # Where no receiver hears it: saved all the same, kept, and it waits; nothing moves.
         assert status == 200, far
         assert far["receiver"] is None and far["start_error"] is None
-        assert far["waiting_why"] == ("Waits for a receiver at 98.3 MHz: none is tuned there "
-                                      "now. Move Receiver A there.")  # fmt: skip
+        assert far["waiting_why"] == (
+            "Waits for a receiver at 98.3 MHz: none is tuned there now. Move Receiver A there."
+        )
         assert r.app.config.devices[0].center_hz == 92_000_000
         assert far["id"] in r.app.keeper.on
     finally:
@@ -289,8 +317,10 @@ def slowed(monkeypatch: pytest.MonkeyPatch, cls: type) -> list[object]:
     return made
 
 
-@pytest.mark.parametrize(("attr", "cls"), [("views", views.Views), ("radio", service.RadioService),
-                                           ("live", live.LiveService)])  # fmt: skip
+@pytest.mark.parametrize(
+    ("attr", "cls"),
+    [("views", views.Views), ("radio", service.RadioService), ("live", live.LiveService)],
+)
 def test_each_part_is_made_once_however_many_ask_for_it_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, attr: str, cls: type
 ) -> None:

@@ -15,13 +15,16 @@
    in docs/FEATURES.md as `wavescribe <name>`: its line in that list of everything Wavescribe
    does. The names are read from the sources, where each is registered with
    `sub.add_parser("<name>", ...)`.
+5. **The formatter stays on.** No Python file switches ruff's formatter off for a line
+   (`fmt: skip`). An aligned table of numbers may sit between `fmt: off` and `fmt: on`, with its
+   reason on the `fmt: off` line.
 
 Checks of your own (anything local to your clone) can go in `.git/hooks/pre-commit.local`: the
 installed hook runs it after these when it exists and is executable.
 
 Usage:
   commit_checks.py install        Install the pre-commit hook.
-  commit_checks.py check          Checks 1-4 on the staged commit (the pre-commit hook).
+  commit_checks.py check          Checks 1-5 on the staged commit (the pre-commit hook).
   commit_checks.py check --base REV
                                   The same on what is checked out, with check 2 on everything
                                   that changed since commit REV (CI: a pull request or a push).
@@ -487,6 +490,51 @@ def check_package_page(repo: Repo) -> list[str]:
     ]
 
 
+# ---- the formatter stays on ----
+
+FORMATTER_OFF = re.compile(r"#\s*fmt:\s*(skip|off)\b(.*)$")
+
+
+def formatter_off(lines: str) -> tuple[list[str], list[str]]:
+    """From `git grep -n` output: where the formatter is skipped for a line, and where a block
+    switches it off without a reason beside it."""
+    skipped, unexplained = [], []
+    for line in lines.splitlines():
+        path, number, text = line.split(":", 2)
+        found = FORMATTER_OFF.search(text)
+        if found is None:
+            continue
+        if found.group(1) == "skip":
+            skipped.append(f"{path}:{number}")
+        elif not found.group(2).strip(" #-:()"):
+            unexplained.append(f"{path}:{number}")
+    return skipped, unexplained
+
+
+def check_formatting(repo: Repo) -> list[str]:
+    try:
+        pattern = r"#[[:space:]]*fmt:[[:space:]]*(skip|off)"  # git grep -E has no \s
+        found = repo.git("grep", "--cached", "-nE", pattern, "--", "*.py")
+    except subprocess.CalledProcessError as e:
+        if e.returncode != 1:
+            raise
+        return []
+    skipped, unexplained = formatter_off(found)
+    problems = []
+    if skipped:
+        problems.append(
+            f"These lines skip the formatter: {shown(skipped)}. Remove the `fmt: skip` comment "
+            "and let `ruff format` lay the code out (CONTRIBUTING.md, Conventions)."
+        )
+    if unexplained:
+        problems.append(
+            f"These lines switch the formatter off without a reason: {shown(unexplained)}. "
+            "Only an aligned table of numbers may sit between `fmt: off` and `fmt: on`, with "
+            "its reason on the `fmt: off` line (CONTRIBUTING.md, Conventions)."
+        )
+    return problems
+
+
 # ---- the feature list ----
 
 
@@ -544,7 +592,13 @@ def install(repo: Repo) -> list[str]:
 
 
 def run_checks(repo: Repo) -> list[str]:
-    return check_page(repo) + check_licences(repo) + check_package_page(repo) + check_features(repo)
+    return (
+        check_page(repo)
+        + check_licences(repo)
+        + check_package_page(repo)
+        + check_features(repo)
+        + check_formatting(repo)
+    )
 
 
 def report(problems: list[str]) -> str:

@@ -299,8 +299,10 @@ def test_opens_a_version_8_database_and_adds_whether_an_alert_was_checked(tmp_pa
     db = sqlite3.connect(tmp_path / "w.db")
     assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
     assert db.execute("SELECT checked FROM alerts ORDER BY id").fetchall() == [
-        (None,), (1,), (None,),
-    ]  # fmt: skip
+        (None,),
+        (1,),
+        (None,),
+    ]
     db.close()
 
 
@@ -435,11 +437,24 @@ def test_an_older_database_gains_where_an_alert_matched(tmp_path: Path, version:
     assert store._db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 18
     [before] = store.alerts()
     assert (before["spans"], before["exact_words"]) == ([], None)  # nothing is claimed
-    alert = Alert("leave", "high", ["a"], "nl-NL", "verlaat het gebied", [], 2000.0, 2000.0,
-                  kind="llm", spans=[(0, 7)], exact_words=True)  # fmt: skip
+    alert = Alert(
+        "leave",
+        "high",
+        ["a"],
+        "nl-NL",
+        "verlaat het gebied",
+        [],
+        2000.0,
+        2000.0,
+        kind="llm",
+        spans=[(0, 7)],
+        exact_words=True,
+    )
     store.add_alert(alert)
     assert (store.alert(alert.id)["spans"], store.alert(alert.id)["exact_words"]) == (
-        [[0, 7]], True)  # fmt: skip
+        [[0, 7]],
+        True,
+    )
     store.close()
 
 
@@ -452,8 +467,17 @@ def test_an_alert_on_an_utterance_pruned_already_is_still_recorded(tmp_path: Pat
     then = time.time() - 30 * 86400  # caught up after a pause, older than the text kept
     gone = store.add_transcript(result("a", "corte de água amanhã", then))
     assert store.prune_text(max_age_s=7 * 86400) == 1
-    alert = Alert("water", "high", ["a"], "pt-PT", "corte de água amanhã", ["água"], then, then,
-                  segment_ids=[gone])  # fmt: skip
+    alert = Alert(
+        "water",
+        "high",
+        ["a"],
+        "pt-PT",
+        "corte de água amanhã",
+        ["água"],
+        then,
+        then,
+        segment_ids=[gone],
+    )
     store.add_alert(alert)
     store.add_mention(alert, gone, Hit("water", "high", ["água"], [], [(9, 13)]))
     kept = store.alert(alert.id)
@@ -502,9 +526,12 @@ def test_a_store_a_newer_wavescribe_wrote_is_left_as_it_is_and_says_which_to_use
     )
     # The copy that version kept as it brought it up to date from this one's schema: named.
     (home / "data" / f"wavescribe.schema-{SCHEMA_VERSION}.db").write_bytes(b"")
-    with pytest.raises(NewerData, match=r"carry on with it\. A copy as it was before that version "
-                       rf"brought it up to date is in the data folder, as data/wavescribe\.schema-"
-                       rf"{SCHEMA_VERSION}\.db\.$"):  # fmt: skip
+    with pytest.raises(
+        NewerData,
+        match=r"carry on with it\. A copy as it was before that version "
+        rf"brought it up to date is in the data folder, as data/wavescribe\.schema-"
+        rf"{SCHEMA_VERSION}\.db\.$",
+    ):
         Store(path)
     monkeypatch.delenv("WAVESCRIBE_APP")
     beside = rf"is beside it, as wavescribe\.schema-{SCHEMA_VERSION}\.db"

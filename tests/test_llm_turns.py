@@ -513,9 +513,13 @@ def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -
     window = store.window
     store.window = lambda **kw: reads.append(threading.current_thread().name) or window(**kw)
     d = Digester(
-        store, lambda: STATIONS, lambda call, given_up: held.append(call) or True,
-        home=lambda: "en", clock=lambda: NOW, poll_s=0.001,
-    )  # fmt: skip
+        store,
+        lambda: STATIONS,
+        lambda call, given_up: held.append(call) or True,
+        home=lambda: "en",
+        clock=lambda: NOW,
+        poll_s=0.001,
+    )
     answers: dict[str, object] = {}
 
     def ask(name: str) -> threading.Thread:

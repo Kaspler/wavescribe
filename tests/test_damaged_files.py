@@ -28,8 +28,11 @@ from wavescribe.registry import Licenses, ModelRegistry
 from wavescribe.settings import Settings, apply_radio_policies
 
 NOT_TOML = "this is = = not toml\n"
-NAMES = {"stations.toml": "the stations file", "alerts.toml": "the alert rules file",
-         "models.local.toml": "your own models file"}  # fmt: skip
+NAMES = {
+    "stations.toml": "the stations file",
+    "alerts.toml": "the alert rules file",
+    "models.local.toml": "your own models file",
+}
 
 
 def copies(folder: Path, stem: str) -> list[Path]:
@@ -93,8 +96,9 @@ def test_a_persons_models_file_is_left_and_the_catalogue_wavescribe_writes_is_se
     local, catalog = tmp_path / "models.local.toml", tmp_path / "models.catalog.toml"
     local.write_text("[[model]\nid = 1\n")
     catalog.write_text("[[model]\n")
-    registry = ModelRegistry.load(tmp_path / "models", local=local, ledger=tmp_path / "l.json",
-                                  catalog=catalog)  # fmt: skip
+    registry = ModelRegistry.load(
+        tmp_path / "models", local=local, ledger=tmp_path / "l.json", catalog=catalog
+    )
     assert registry.entries()  # the models that come with Wavescribe are all there
     assert local.read_text() == "[[model]\nid = 1\n"  # never touched
     assert copies(tmp_path, "models.catalog") and not catalog.exists()
@@ -132,18 +136,34 @@ def test_serve_starts_beside_damaged_files_and_says_each_with_its_line(tmp_path:
     home = tmp_path / "h"
     config = home / "config"
     config.mkdir(parents=True)
-    wrong = {"stations.toml": "[[station]\nid = 'a'\n", "alerts.toml": "[rules\n",
-             "models.local.toml": "[[model]\n"}  # fmt: skip
+    wrong = {
+        "stations.toml": "[[station]\nid = 'a'\n",
+        "alerts.toml": "[rules\n",
+        "models.local.toml": "[[model]\n",
+    }
     for name, text in wrong.items():
         (config / name).write_text(text)
     (config / "ui.toml").write_text(NOT_TOML)
     ready_path = tmp_path / "ready.json"
     log = (tmp_path / "serve.log").open("w")
     p = subprocess.Popen(
-        [sys.executable, "-m", "wavescribe", "serve", "--home", str(home), "--port", "auto",
-         "--no-store", "--ready-file", str(ready_path)],
-        stdout=log, stderr=subprocess.STDOUT, env=serve_env(),
-    )  # fmt: skip
+        [
+            sys.executable,
+            "-m",
+            "wavescribe",
+            "serve",
+            "--home",
+            str(home),
+            "--port",
+            "auto",
+            "--no-store",
+            "--ready-file",
+            str(ready_path),
+        ],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=serve_env(),
+    )
     try:
         url = ready(ready_path, p, tmp_path / "serve.log")["url"]
         said = (tmp_path / "serve.log").read_text()
@@ -162,8 +182,10 @@ def test_serve_starts_beside_damaged_files_and_says_each_with_its_line(tmp_path:
         [ui] = [f for f in files if f["file"].endswith("ui.toml")]
         assert ui["copy"] and Path(ui["copy"]).name.startswith("ui.damaged-")
         names = {Path(f["file"]).name: (f["name"], f["asks_again"]) for f in files}
-        assert names == {"ui.toml": ("the settings file", ["setup", "terms", "confirmations"]),
-                         **{n: (NAMES[n], []) for n in wrong}}  # fmt: skip
+        assert names == {
+            "ui.toml": ("the settings file", ["setup", "terms", "confirmations"]),
+            **{n: (NAMES[n], []) for n in wrong},
+        }
     finally:
         p.send_signal(signal.SIGTERM)
         p.wait(30)

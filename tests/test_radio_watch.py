@@ -69,8 +69,9 @@ def suggested(e: pytest.ExceptionInfo[WatchError]) -> tuple[float, float]:
     return float(found[1]), float(found[2])
 
 
-@pytest.mark.parametrize(("band", "region"), [("airband", "1"), ("airband-25", "2"),
-                                               ("70cm-wide", "2")])  # fmt: skip
+@pytest.mark.parametrize(
+    ("band", "region"), [("airband", "1"), ("airband-25", "2"), ("70cm-wide", "2")]
+)
 def test_a_window_wider_than_one_receiver_is_refused_with_a_slice_that_fits(
     band: str, region: str
 ) -> None:
@@ -90,12 +91,20 @@ def test_a_window_wider_than_one_receiver_is_refused_with_a_slice_that_fits(
 @pytest.mark.parametrize(
     ("band", "region", "kind", "other"),
     [
-        ("marine", "1", "utility",
-         "157.45-160.6 MHz, Business and public-service radio (VHF), counts as Private radio"),
-        ("70cm", "1", "amateur",
-         "433.05-434.7875 MHz, 433 MHz short-range devices, counts as Private radio"),
+        (
+            "marine",
+            "1",
+            "utility",
+            "157.45-160.6 MHz, Business and public-service radio (VHF), counts as Private radio",
+        ),
+        (
+            "70cm",
+            "1",
+            "amateur",
+            "433.05-434.7875 MHz, 433 MHz short-range devices, counts as Private radio",
+        ),
     ],
-)  # fmt: skip
+)
 def test_a_band_of_two_classes_suggests_the_slice_with_most_of_its_own_channels(
     band: str, region: str, kind: str, other: str
 ) -> None:
@@ -262,9 +271,18 @@ def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
 def test_language_auto_suits_any_station_and_round_trips() -> None:
     """A station whose language isn't known (found on the air, or an internet station that
     switches language) transcribes each line in the language heard, as a watch does."""
-    for d in ({"id": "x", "language": AUTO, "stream": "https://e.x/s"},
-              {"id": "x", "language": AUTO, "languages": ["es", "en"], "device": "a",
-               "mhz": 145.5, "mode": "nfm", "acknowledge": True}):  # fmt: skip
+    for d in (
+        {"id": "x", "language": AUTO, "stream": "https://e.x/s"},
+        {
+            "id": "x",
+            "language": AUTO,
+            "languages": ["es", "en"],
+            "device": "a",
+            "mhz": 145.5,
+            "mode": "nfm",
+            "acknowledge": True,
+        },
+    ):
         s = build_station(d, "test", {"a": DEVICE}, "cept")
         assert s.language == AUTO and s.languages == tuple(d.get("languages", ()))
         assert build_station(station_dict(s), "again", {"a": DEVICE}, "cept") == s
@@ -415,9 +433,11 @@ def test_a_watch_overloaded_by_a_walkie_talkie_says_so_and_what_to_do() -> None:
     station = watch_station()
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
     said = watches.overloaded("Receiver A")
-    assert said == ("A very strong signal nearby overloaded Receiver A. Move the radio further "
-                    "away, or lower the gain in Radio → My setup, under the receiver's "
-                    "Details.")  # fmt: skip
+    assert said == (
+        "A very strong signal nearby overloaded Receiver A. Move the radio further "
+        "away, or lower the gain in Radio → My setup, under the receiver's "
+        "Details."
+    )
     seen = []
     heard: list[watches.Hearing] = []
     stop_listening = watches.subscribe_hearing(heard.append)
@@ -432,8 +452,12 @@ def test_a_watch_overloaded_by_a_walkie_talkie_says_so_and_what_to_do() -> None:
     assert ("overload", said) in {(d, w) for d, w, _ in seen}
     deaf, warning, overload = seen[-1]
     assert deaf is None and warning is None
-    assert overload == {"t": pytest.approx(T0 + 6.0, abs=0.1), "freq_hz": PMR[5],
-                        "on_channel": True, "message": said}  # fmt: skip
+    assert overload == {
+        "t": pytest.approx(T0 + 6.0, abs=0.1),
+        "freq_hz": PMR[5],
+        "on_channel": True,
+        "message": said,
+    }
     assert [(h.reason, h.warning) for h in heard] == [("overload", said), ("overload", None)]
     assert heard[0].off_channels is None
     caught = source._q.get_nowait()
@@ -445,10 +469,12 @@ def test_a_watch_overloaded_from_off_its_channels_says_where_and_catches_nothing
 
     station = watch_station()
     source = WatchSource(station.id, station.sdr, device=FakeDevice([]))
-    said = ("A very strong signal nearby overloaded Receiver A. It was at about 445.906 MHz, not "
-            "on one of the channels of PMR446 walkie-talkies (446.00625 to 446.19375 MHz), so "
-            "nothing was caught. Move the radio further away, or lower the gain in Radio → My "
-            "setup, under the receiver's Details.")  # fmt: skip
+    said = (
+        "A very strong signal nearby overloaded Receiver A. It was at about 445.906 MHz, not "
+        "on one of the channels of PMR446 walkie-talkies (446.00625 to 446.19375 MHz), so "
+        "nothing was caught. Move the radio further away, or lower the gain in Radio → My "
+        "setup, under the receiver's Details."
+    )
     seen = []
     heard: list[watches.Hearing] = []
     stop_listening = watches.subscribe_hearing(heard.append)
@@ -463,8 +489,12 @@ def test_a_watch_overloaded_from_off_its_channels_says_where_and_catches_nothing
     assert ("overload", said) in {(d, w) for d, w, _ in seen}
     deaf, warning, overload = seen[-1]
     assert deaf is None and warning is None
-    assert overload == {"t": pytest.approx(T0 + 2.5, abs=0.1), "freq_hz": 445_906_000,
-                        "on_channel": False, "message": said}  # fmt: skip
+    assert overload == {
+        "t": pytest.approx(T0 + 2.5, abs=0.1),
+        "freq_hz": 445_906_000,
+        "on_channel": False,
+        "message": said,
+    }
     assert [(h.reason, h.warning) for h in heard] == [("overload", said), ("overload", None)]
     assert heard[0].off_channels is not None and heard[0].off_channels in said
     assert source._q.empty()  # nothing caught: the channels heard only its products

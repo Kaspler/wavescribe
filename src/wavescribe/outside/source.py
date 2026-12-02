@@ -34,9 +34,17 @@ FALLBACKS = ("built_in", "none")
 KEYS = ("source", "address", "model", "program", "mine", "plain_http", "fallback")
 MODEL_MAX = 200
 # The person's own network: private IPv4 (RFC 1918), IPv6 unique local, link-local.
-PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in (
-    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10",
-))  # fmt: skip
+PRIVATE_NETS = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
 # Inside those ranges, never "the person's network": cloud machines' own metadata services.
 NOT_PRIVATE = frozenset(ipaddress.ip_address(a) for a in ("169.254.169.254", "fd00:ec2::254"))
 # A model a program forwards to its maker's servers, by its name (Ollama: gemma4:cloud,
@@ -260,8 +268,9 @@ def check_job(job: str, raw: object, programs: set[str] | None = None) -> JobSou
             "mine is for a model program on another computer of yours, at an address on your "
             "own network (like 192.168.1.20, 10.0.0.5, fd00::5 or a name ending .local)"
         )
-    return JobSource(job, source, address, model, program, mine, plain, fallback,
-                     remote=is_cloud_model(model))  # fmt: skip
+    return JobSource(
+        job, source, address, model, program, mine, plain, fallback, remote=is_cloud_model(model)
+    )
 
 
 def jobs_of(settings: dict[str, Any], programs: set[str] | None = None) -> dict[str, JobSource]:

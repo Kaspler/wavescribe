@@ -103,23 +103,40 @@ def test_the_kinds_carry_the_catalogue_ranges_pictures_and_groups() -> None:
         assert view["suits_mhz"] is None and view["weak_mhz"] is None  # by its length
         assert view["element"] == ("dipole" if key == "dipole" else "monopole")
     assert [x for x in k if k[x].group == "glass"] == [
-        "glass-amateur", "glass-marine", "glass-adsb", "glass-868"]  # fmt: skip
+        "glass-amateur",
+        "glass-marine",
+        "glass-adsb",
+        "glass-868",
+    ]
     # The views give the group's name, as the page compares it, and the catalogue its key too.
     assert k["glass-adsb"].legacy_view()["group"] == "White fibreglass stick"
     assert k["glass-adsb"].view(BANDS)["group_key"] == "glass"
     assert {x: k[x].picture for x in k if k[x].picture != x} == {"glass-amateur": "glass"}
     assert all(k[x].group is None for x in k if not x.startswith("glass-"))
-    assert k["dipole"].legacy_view()["size"] == {"min_cm": 10, "max_cm": 100, "step_cm": 1,
-                                                 "default_cm": 52, "label": "per arm"}  # fmt: skip
+    assert k["dipole"].legacy_view()["size"] == {
+        "min_cm": 10,
+        "max_cm": 100,
+        "step_cm": 1,
+        "default_cm": 52,
+        "label": "per arm",
+    }
     assert k["rod"].legacy_view()["size"]["default_cm"] == 75
     # A whip's length starts at 50 cm on the page, but none is taken until it is said.
-    assert k["whip"].legacy_view()["size"] == {"min_cm": 5, "max_cm": 150, "step_cm": 1,
-                                               "default_cm": 50, "label": "length"}  # fmt: skip
+    assert k["whip"].legacy_view()["size"] == {
+        "min_cm": 5,
+        "max_cm": 150,
+        "step_cm": 1,
+        "default_cm": 50,
+        "label": "length",
+    }
     assert k["whip"].view(BANDS)["size"]["assumed"] is False
     assert k["rod"].view(BANDS)["size"]["assumed"] is True
     assert k["glass-adsb"].note.startswith("Wavescribe doesn't read aircraft positions")
     assert (k["glass-adsb"].filtered, k["patch"].filtered, k["rod"].filtered) == (
-        "maybe", "yes", "no")  # fmt: skip
+        "maybe",
+        "yes",
+        "no",
+    )
     assert k["wire"].note.startswith("Made for shortwave") and k["glass-868"].note is None
     assert k["lpda"].view(BANDS)["labelled_mhz"] == [[470, 790], [400, 1000], [850, 6500]]
 
@@ -138,8 +155,9 @@ def test_the_server_and_the_catalogue_agree_on_lengths() -> None:
         assert kind.view(BANDS)["reach"] == a.reach(BANDS)  # the picker's rows are the same
         if usual is not None:  # tuned around what that length is a quarter wave of
             f0 = QUARTER_WAVE / usual
-            assert any(x["lo"] < f0 < x["hi"] and x["fit"] == "tuned"
-                       for x in a.view()["tuned_mhz"]), key  # fmt: skip
+            assert any(
+                x["lo"] < f0 < x["hi"] and x["fit"] == "tuned" for x in a.view()["tuned_mhz"]
+            ), key
 
 
 def test_each_kind_gives_a_level_a_line_and_a_score_for_every_band() -> None:
@@ -159,20 +177,33 @@ def test_each_kind_gives_a_level_a_line_and_a_score_for_every_band() -> None:
         ({"kind": "dipole", "size_cm": 5}, "size", "rabbit ears are 10 to 100 cm per arm"),
         ({"kind": "rod", "size_cm": 151}, "size", "a telescopic rod is 15 to 150 cm long"),
         ({"kind": "rod", "size_cm": True}, "size", "a telescopic rod is 15 to 150 cm long"),
-        ({"kind": "rubber", "size_cm": 40}, "size", "a length is only for rabbit ears, a "
-                                                   "telescopic rod or a magnetic whip, not a "
-                                                   "rubber stick"),
-        ({"kind": "whip", "place": "attic"}, "place", "'place' is indoors, window, outdoors or "
-                                                      "roof"),
-        ({"kind": "rod", "filtered": True}, "filtered", "'filtered' is only for an antenna "
-                                                        "that may have a filter built in"),
+        (
+            {"kind": "rubber", "size_cm": 40},
+            "size",
+            "a length is only for rabbit ears, a "
+            "telescopic rod or a magnetic whip, not a "
+            "rubber stick",
+        ),
+        (
+            {"kind": "whip", "place": "attic"},
+            "place",
+            "'place' is indoors, window, outdoors or roof",
+        ),
+        (
+            {"kind": "rod", "filtered": True},
+            "filtered",
+            "'filtered' is only for an antenna that may have a filter built in",
+        ),
         ({"kind": "a1090", "filtered": "yes"}, "filtered", "'filtered' is true or false"),
-        ({"kind": "rod", "range_mhz": [400, 1000]}, "range", "a printed range is only for a "
-                                                            "log-periodic aerial"),
+        (
+            {"kind": "rod", "range_mhz": [400, 1000]},
+            "range",
+            "a printed range is only for a log-periodic aerial",
+        ),
         ({"kind": "lpda", "range_mhz": [1000, 400]}, "range", "low below high"),
         ({"kind": "whip", "colour": "black"}, None, "unknown keys ['colour']"),
     ],
-)  # fmt: skip
+)
 def test_an_antenna_that_cant_be_is_refused_with_its_code(raw, code, words) -> None:
     with pytest.raises(AntennaError) as e:
         build({"id": "x", **raw})
@@ -188,9 +219,11 @@ def test_reach_is_the_tuner_cut_by_the_antenna() -> None:
     # The E4000's gap stays a gap whatever the antenna.
     discone = build({"id": "d", "kind": "discone"})
     assert reach([[52, 1100], [1250, 2200]], *discone.ranges()) == [
-        {"lo": 52, "hi": 100, "fit": "weak"}, {"lo": 100, "hi": 1000, "fit": "suits"},
-        {"lo": 1000, "hi": 1100, "fit": "weak"}, {"lo": 1250, "hi": 1766, "fit": "weak"},
-    ]  # fmt: skip
+        {"lo": 52, "hi": 100, "fit": "weak"},
+        {"lo": 100, "hi": 1000, "fit": "suits"},
+        {"lo": 1000, "hi": 1100, "fit": "weak"},
+        {"lo": 1250, "hi": 1766, "fit": "weak"},
+    ]
     assert reach([[24, 1766]], *build({"id": "s", "kind": "dish"}).ranges()) == []
 
 
@@ -206,8 +239,10 @@ def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
     assert all(set(k) == LEGACY for k in view["antenna_kinds"])
     assert "antenna_groups" not in view
     status, cat = node.call("GET", "/api/manage/radio/antenna_kinds")
-    assert status == 200 and view["antenna_catalogue"] == cat["version"] == catalogue("cept")[
-        "version"]  # fmt: skip
+    assert (
+        status == 200
+        and view["antenna_catalogue"] == cat["version"] == catalogue("cept")["version"]
+    )
     assert set(cat) == {"version", "region", "antenna_kinds", "antenna_groups", "texts"}
     bands = [b.id for b in BANDS]  # the region's plan, one row a band
     for k in cat["antenna_kinds"]:
@@ -230,12 +265,28 @@ def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
     assert catalogue("2")["version"] != cat["version"]  # another plan, another catalogue
     assert view["antennas"] == []
     a = receiver(view, "a")
-    keys = ("antenna", "place", "tuner", "tuner_checked", "tunes_mhz", "reach_mhz", "reach",
-            "tuned_mhz", "texts")  # fmt: skip
+    keys = (
+        "antenna",
+        "place",
+        "tuner",
+        "tuner_checked",
+        "tunes_mhz",
+        "reach_mhz",
+        "reach",
+        "tuned_mhz",
+        "texts",
+    )
     assert {k: a[k] for k in keys} == {
-        "antenna": None, "place": None, "tuner": None, "tuner_checked": False,
-        "tunes_mhz": [[24, 1766]], "reach_mhz": None, "reach": None, "tuned_mhz": None,
-        "texts": None}  # fmt: skip
+        "antenna": None,
+        "place": None,
+        "tuner": None,
+        "tuner_checked": False,
+        "tunes_mhz": [[24, 1766]],
+        "reach_mhz": None,
+        "reach": None,
+        "tuned_mhz": None,
+        "texts": None,
+    }
     assert a["gains_db"] == list(R82XX.gains_db) and a["gains_db"][:2] == [0.9, 1.4]
 
     monkeypatch.setitem(sdr._tuners, "TEST0001", "R828D")
@@ -252,30 +303,57 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
     status, made = node.call("POST", "/api/manage/radio/antennas", body)
     assert status == 200, made
     antenna = made["antenna"]
-    assert {k: antenna[k] for k in ("id", "name", "kind", "size_cm", "place", "chargers_near",
-                                    "filtered", "range_mhz", "coated_glass", "receivers",
-                                    "origin")} == {
-        "id": "on-the-balcony", "name": "On the balcony", "kind": "dipole", "size_cm": 52,
-        "place": "outdoors", "chargers_near": False, "filtered": None, "range_mhz": None,
-        "coated_glass": False, "receivers": [], "origin": "page"}  # fmt: skip
+    assert {
+        k: antenna[k]
+        for k in (
+            "id",
+            "name",
+            "kind",
+            "size_cm",
+            "place",
+            "chargers_near",
+            "filtered",
+            "range_mhz",
+            "coated_glass",
+            "receivers",
+            "origin",
+        )
+    } == {
+        "id": "on-the-balcony",
+        "name": "On the balcony",
+        "kind": "dipole",
+        "size_cm": 52,
+        "place": "outdoors",
+        "chargers_near": False,
+        "filtered": None,
+        "range_mhz": None,
+        "coated_glass": False,
+        "receivers": [],
+        "origin": "page",
+    }
     assert any(lo < 145 < hi for lo, hi in antenna["suits_mhz"])  # 52 cm an arm: 2 m
     assert [r["band"] for r in antenna["reach"]] == [b.id for b in BANDS]
     assert level(antenna["reach"], "2m") == "likely" and set(antenna["texts"]) == TEXTS
     assert antenna["texts"]["place"].startswith("Outside, no walls") and antenna["size_known"]
     status, other = node.call("POST", "/api/manage/radio/antennas", {"kind": "fm"})
     assert status == 200 and other["antenna"]["id"] == "fm" and other["antenna"]["name"] is None
-    again = node.call("POST", "/api/manage/radio/antennas", {"name": "On the balcony",
-                                                              "kind": "whip"})[1]  # fmt: skip
+    again = node.call(
+        "POST", "/api/manage/radio/antennas", {"name": "On the balcony", "kind": "whip"}
+    )[1]
     assert again["antenna"]["id"] == "on-the-balcony-2"
-    for bad, code in (({"kind": "umbrella"}, "kind"), ({"kind": "fm", "size_cm": 70}, "size"),
-                      ({"kind": "rod", "size_cm": 300}, "size")):  # fmt: skip
+    for bad, code in (
+        ({"kind": "umbrella"}, "kind"),
+        ({"kind": "fm", "size_cm": 70}, "size"),
+        ({"kind": "rod", "size_cm": 300}, "size"),
+    ):
         status, err = node.call("POST", "/api/manage/radio/antennas", bad)
         assert status == 400 and err["code"] == code, err
 
     # One antenna, two receivers (a splitter): both get the same reach.
     for rid in ("a", "b"):
-        status, rx = node.call("POST", f"/api/manage/receivers/{rid}",
-                               {"antenna": "on-the-balcony"})  # fmt: skip
+        status, rx = node.call(
+            "POST", f"/api/manage/receivers/{rid}", {"antenna": "on-the-balcony"}
+        )
         assert status == 200 and rx["antenna"] == "on-the-balcony", rx
     view = radio(node)
     a, b, c = (receiver(view, x) for x in "abc")
@@ -285,37 +363,45 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
     assert a["tuned_mhz"] == antenna["tuned_mhz"] and a["place"] == "outdoors"
     assert c["reach_mhz"] is None and c["reach"] is None
     assert next(x for x in view["antennas"] if x["id"] == "on-the-balcony")["receivers"] == [
-        "a", "b"]  # fmt: skip
+        "a",
+        "b",
+    ]
     status, err = node.call("POST", "/api/manage/receivers/c", {"antenna": "nope"})
     assert status == 400 and err["code"] == "unknown_antenna"
 
     # A change keeps its id; a size it no longer takes goes with the kind.
-    status, changed = node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-                                {"kind": "discone", "chargers_near": True})  # fmt: skip
+    status, changed = node.call(
+        "POST",
+        "/api/manage/radio/antennas/on-the-balcony",
+        {"kind": "discone", "chargers_near": True},
+    )
     assert status == 200, changed
     assert changed["antenna"]["kind"] == "discone" and changed["antenna"]["size_cm"] is None
     assert changed["antenna"]["chargers_near"] and changed["antenna"]["receivers"] == ["a", "b"]
-    status, changed = node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-                                {"kind": "rod"})  # fmt: skip
+    status, changed = node.call(
+        "POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "rod"}
+    )
     assert changed["antenna"]["size_cm"] == 75  # its kind's usual size
-    status, err = node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-                            {"size_cm": 500})  # fmt: skip
+    status, err = node.call("POST", "/api/manage/radio/antennas/on-the-balcony", {"size_cm": 500})
     assert status == 400 and err["code"] == "size"
     # Moved indoors, the thin bands go down a level and FM stays.
-    moved = node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-                      {"place": "indoors", "size_cm": 52})[1]["antenna"]  # fmt: skip
+    moved = node.call(
+        "POST", "/api/manage/radio/antennas/on-the-balcony", {"place": "indoors", "size_cm": 52}
+    )[1]["antenna"]
     assert level(moved["reach"], "2m") == "possible" and level(moved["reach"], "fm") == "likely"
     # A filter said of a 1090 MHz rod goes when it becomes a kind with none.
-    node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-              {"kind": "a1090", "filtered": True})  # fmt: skip
-    status, changed = node.call("POST", "/api/manage/radio/antennas/on-the-balcony",
-                                {"kind": "fm"})  # fmt: skip
+    node.call(
+        "POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "a1090", "filtered": True}
+    )
+    status, changed = node.call("POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "fm"})
     assert status == 200 and changed["antenna"]["filtered"] is None
     assert node.call("POST", "/api/manage/radio/antennas/nope", {"name": "x"})[0] == 404
 
     saved = tomllib.loads(node.app.settings.path.read_text())
-    assert saved["radio"]["receiver"] == {"a": {"antenna": "on-the-balcony"},
-                                          "b": {"antenna": "on-the-balcony"}}  # fmt: skip
+    assert saved["radio"]["receiver"] == {
+        "a": {"antenna": "on-the-balcony"},
+        "b": {"antenna": "on-the-balcony"},
+    }
     assert [x["id"] for x in saved["antenna"]] == ["on-the-balcony", "fm", "on-the-balcony-2"]
 
     # Unlinking one; deleting the antenna unlinks the rest.
@@ -381,8 +467,9 @@ def test_the_picker_previews_an_antenna_before_it_is_saved(
     assert whip["antenna"]["size_cm"] is None and whip["antenna"]["size_known"] is False
     assert whip["tuned_mhz"] == [] and level(whip["reach"], "2m") == "possible"
     assert level(out["reach"], "2m") == "possible" and level(out["reach"], "fm") == "likely"
-    assert out["reach"] == build({"id": "x", "kind": "rod", "size_cm": 52,
-                                  "place": "indoors"}).reach(BANDS)  # fmt: skip
+    assert out["reach"] == build(
+        {"id": "x", "kind": "rod", "size_cm": 52, "place": "indoors"}
+    ).reach(BANDS)
     plain = node.call("GET", f"{path}?kind=a1090")[1]
     deaf = node.call("GET", f"{path}?kind=a1090&filtered=true")[1]
     assert level(plain["reach"], "fm") == "possible" and level(deaf["reach"], "fm") == "unlikely"
@@ -394,14 +481,19 @@ def test_the_picker_previews_an_antenna_before_it_is_saved(
     monkeypatch.setitem(sdr._tuners, "TEST0003", "E4000")
     gap = node.call("GET", f"{path}?kind=discone&receiver=c")[1]
     assert not any(x["lo"] < 1200 < x["hi"] for x in gap["tuned_mhz"])
-    assert any(x["lo"] < 1200 < x["hi"] for x in node.call("GET", f"{path}?kind=discone")[1][
-        "tuned_mhz"])  # fmt: skip
-    for query, code in (("kind=umbrella", "kind"), ("kind=rod&size_cm=long", "size"),
-                        ("kind=rod&size_cm=500", "size"), ("kind=rod&place=attic", "place"),
-                        ("kind=a1090&filtered=perhaps", "filtered"),
-                        ("kind=rod&filtered=true", "filtered"),
-                        ("kind=lpda&range_mhz=wide", "range"),
-                        ("kind=rod&range_mhz=400-1000", "range")):  # fmt: skip
+    assert any(
+        x["lo"] < 1200 < x["hi"] for x in node.call("GET", f"{path}?kind=discone")[1]["tuned_mhz"]
+    )
+    for query, code in (
+        ("kind=umbrella", "kind"),
+        ("kind=rod&size_cm=long", "size"),
+        ("kind=rod&size_cm=500", "size"),
+        ("kind=rod&place=attic", "place"),
+        ("kind=a1090&filtered=perhaps", "filtered"),
+        ("kind=rod&filtered=true", "filtered"),
+        ("kind=lpda&range_mhz=wide", "range"),
+        ("kind=rod&range_mhz=400-1000", "range"),
+    ):
         status, err = node.call("GET", f"{path}?{query}")
         assert status == 400 and err["code"] == code, (query, err)
     assert node.call("GET", f"{path}?kind=rod&receiver=nope")[0] == 404
@@ -452,15 +544,27 @@ def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(
     ("more", "words"),
     [
         ({"antenna": [{"id": "x", "kind": "umbrella"}]}, "no kind of antenna 'umbrella'"),
-        ({"antenna": [{"id": "x", "kind": "fm"}, {"id": "x", "kind": "whip"}]},
-         "duplicate antenna id 'x'"),
+        (
+            {"antenna": [{"id": "x", "kind": "fm"}, {"id": "x", "kind": "whip"}]},
+            "duplicate antenna id 'x'",
+        ),
         ({"radio": {"receiver": {"a": {"antenna": "nope"}}}}, "no [[antenna]] with id 'nope'"),
-        ({"antenna": [{"id": "x", "kind": "fm"}], "radio": {"receiver": {"z": {"antenna": "x"}}}},
-         "no [[device]] with id 'z'"),
-        ({"antenna": [{"id": "x", "kind": "fm"}],
-          "radio": {"receiver": {"a": {"antenna": "x", "gain": 3}}}}, "takes antenna only"),
+        (
+            {
+                "antenna": [{"id": "x", "kind": "fm"}],
+                "radio": {"receiver": {"z": {"antenna": "x"}}},
+            },
+            "no [[device]] with id 'z'",
+        ),
+        (
+            {
+                "antenna": [{"id": "x", "kind": "fm"}],
+                "radio": {"receiver": {"a": {"antenna": "x", "gain": 3}}},
+            },
+            "takes antenna only",
+        ),
     ],
-)  # fmt: skip
+)
 def test_a_broken_antenna_in_the_stations_file_stops_the_load(more: dict, words: str) -> None:
     with pytest.raises(ConfigError, match=None) as e:
         parse_stations(file_with(**more), Path("stations.toml"))

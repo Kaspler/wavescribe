@@ -38,8 +38,14 @@ def test_recent_prints_the_last_lines_newest_last_with_their_translations(
     store = Store(h / "data" / "wavescribe.db")
     first = stored(store, "a", "Primeira linha de teste", ago=300)
     second = stored(store, "b", "Segunda linha de teste", ago=200, en="Second test line")
-    third = stored(store, "a", "Terceira linha de teste", ago=100, en="Third test line",
-                   fr="Troisième ligne de test")  # fmt: skip
+    third = stored(
+        store,
+        "a",
+        "Terceira linha de teste",
+        ago=100,
+        en="Third test line",
+        fr="Troisième ligne de test",
+    )
     store.close()
 
     code, out, _ = run(capsys, h, "recent")

@@ -53,8 +53,12 @@ def _time(epoch: float) -> str:
     return dt.datetime.fromtimestamp(_seconds(epoch), dt.UTC).isoformat()
 
 
-def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None,
-           sender: str = "wavescribe@localhost") -> str:  # fmt: skip
+def to_cap(
+    alert: dict[str, Any],
+    *,
+    station_names: dict[str, str] | None = None,
+    sender: str = "wavescribe@localhost",
+) -> str:
     """A CAP 1.2 XML document for one alert (a ``Store.alert()`` payload)."""
     names = station_names or {}
     stations = [names.get(s, s) for s in alert["stations"]]
@@ -71,8 +75,11 @@ def to_cap(alert: dict[str, Any], *, station_names: dict[str, str] | None = None
     incident = f"wavescribe-{alert['id']}-{_seconds(alert['first_at'])}"
     change = alert.get("change")
     update = change in ("escalated", "reminder", "ended")
-    sub(root, "identifier",
-        f"{incident}-{change}-{_seconds(alert['last_at'])}" if update else incident)  # fmt: skip
+    sub(
+        root,
+        "identifier",
+        f"{incident}-{change}-{_seconds(alert['last_at'])}" if update else incident,
+    )
     sub(root, "sender", sender)
     sub(root, "sent", _time(alert["last_at"]))
     test = alert.get("status") == "test"  # an output's Test button

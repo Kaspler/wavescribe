@@ -103,8 +103,9 @@ def test_an_alert_raised_while_the_other_end_is_away_goes_after_a_restart(tmp_pa
     assert headers[ID] == first and json.loads(body)["delivery_id"] == first
     assert json.loads(body)["text"] == WORDS and json.loads(body)["id"] == 3
     # The id is in the JSON body, so the signature covers it.
-    assert headers["X-Wavescribe-Signature"] == sign("s3cret", headers["X-Wavescribe-Timestamp"],
-                                                     body)  # fmt: skip
+    assert headers["X-Wavescribe-Signature"] == sign(
+        "s3cret", headers["X-Wavescribe-Timestamp"], body
+    )
     entry = outs.recent("hook")[0]
     assert entry["ok"] and entry["after_restart"] is True and entry["delivery"] == first
     assert all(e["after_restart"] is False for e in outs.recent("hook")[1:])  # the first run's
@@ -214,8 +215,9 @@ def test_a_changed_output_goes_on_with_the_alerts_it_still_asks_for(tmp_path: Pa
     wait_for(lambda: len(store.outbox()) == 2 and outs.status()["hook"]["waiting"])
     ids = {json.loads(r["event"])["id"]: r["delivery_id"] for r in store.outbox()}
     # The address is put right, and the output narrowed: one language, medium and up.
-    outs.configure([OutputConfig.from_dict({"id": "hook", "url": "http://h/new",
-                                            "languages": ["en"]})])  # fmt: skip
+    outs.configure(
+        [OutputConfig.from_dict({"id": "hook", "url": "http://h/new", "languages": ["en"]})]
+    )
     wait_for(lambda: sent and not store.outbox())
     [(url, body, delivery)] = sent
     assert url == "http://h/new" and body["id"] == 1 and delivery == ids[1]
@@ -366,8 +368,13 @@ def test_a_stopped_output_does_not_try_again_after_its_wait() -> None:
     def sleep(seconds: float) -> None:
         outs.configure([])  # the output is removed while it waits between two tries
 
-    outs = Outputs([OutputConfig.from_dict(HOOK)], stations=lambda: STATIONS, node=lambda: NODE,
-                   transport=rec, sleep=sleep)  # fmt: skip
+    outs = Outputs(
+        [OutputConfig.from_dict(HOOK)],
+        stations=lambda: STATIONS,
+        node=lambda: NODE,
+        transport=rec,
+        sleep=sleep,
+    )
     outs.on_alert(alert(), "high", WORDS, {})
     wait_for(lambda: outs.recent())
     time.sleep(0.1)
@@ -407,14 +414,38 @@ def test_after_a_restart_an_output_waits_for_the_try_that_was_planned(
 
 def test_the_status_says_what_waits_for_each_output() -> None:
     outs = outputs([HOOK], Hook(up=True))
-    assert outs.status() == {"hook": {
-        "sent": 0, "failed": 0, "dropped": 0, "alerts_expired": 0, "alerts_dropped": 0,
-        "last_ok_at": None, "last_error": None, "last_error_at": None, "last_status": None,
-        "waiting": False, "queued": 0, "alerts_waiting": 0, "alerts_oldest_age_s": None,
-    }}  # fmt: skip
+    assert outs.status() == {
+        "hook": {
+            "sent": 0,
+            "failed": 0,
+            "dropped": 0,
+            "alerts_expired": 0,
+            "alerts_dropped": 0,
+            "last_ok_at": None,
+            "last_error": None,
+            "last_error_at": None,
+            "last_status": None,
+            "waiting": False,
+            "queued": 0,
+            "alerts_waiting": 0,
+            "alerts_oldest_age_s": None,
+        }
+    }
     entry = outs.test(outs.configs()[0])
-    assert set(entry) == {"t", "output", "event", "ref", "ok", "status", "error", "attempts",
-                          "ms", "delivery", "after_restart", "test"}  # fmt: skip
+    assert set(entry) == {
+        "t",
+        "output",
+        "event",
+        "ref",
+        "ok",
+        "status",
+        "error",
+        "attempts",
+        "ms",
+        "delivery",
+        "after_restart",
+        "test",
+    }
     assert len(entry["delivery"]) == 32 and entry["after_restart"] is False
     outs.close()
 
@@ -455,8 +486,12 @@ def test_words_the_store_does_not_keep_never_reach_the_outbox(tmp_path: Path) ->
     hook = Hook()
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, stations=radio("private"))
-    outs.on_alert(alert(stations=["p"], privacy=["private"], first_at=time.time(),
-                        segment_id=None), "high", WORDS, {})  # fmt: skip
+    outs.on_alert(
+        alert(stations=["p"], privacy=["private"], first_at=time.time(), segment_id=None),
+        "high",
+        WORDS,
+        {},
+    )
     wait_for(lambda: hook.refused)
     assert store.outbox() == []  # in memory only
     assert outs.status()["hook"]["alerts_waiting"] == 1
@@ -473,8 +508,12 @@ def test_a_waiting_alert_leaves_the_disk_when_its_words_would(tmp_path: Path) ->
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, stations=radio("amateur"))
     heard = time.time() - 2 * 86400
-    outs.on_alert(alert(1, stations=["p"], privacy=["amateur"], first_at=heard, segment_id=None),
-                  "high", WORDS, {})  # fmt: skip
+    outs.on_alert(
+        alert(1, stations=["p"], privacy=["amateur"], first_at=heard, segment_id=None),
+        "high",
+        WORDS,
+        {},
+    )
     outs.on_alert(alert(2, first_at=heard, segment_id=None), "high", WORDS, {})  # broadcast
     wait_for(lambda: len(store.outbox()) == 2)
     assert [r["privacy"] for r in store.outbox()] == [["amateur"], ["broadcast"]]

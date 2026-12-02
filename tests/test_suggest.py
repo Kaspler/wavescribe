@@ -88,9 +88,11 @@ def test_a_reply_cut_without_the_model_saying_so_is_still_known_as_cut() -> None
     silent = SimpleNamespace(model_id="x", complete=lambda m, max_tokens=0: '["rząd", "gabinet')
     out = suggest.suggest(at_once(silent), ["government"], ["pl"])
     assert out["languages"]["pl"] == {
-        "words": ["rząd"], "why": "cut", "dropped": 0,
+        "words": ["rząd"],
+        "why": "cut",
+        "dropped": 0,
         "message": "the model's reply was cut short: there may have been more",
-    }  # fmt: skip
+    }
 
 
 def test_a_reply_that_is_no_list_says_so() -> None:
@@ -98,24 +100,31 @@ def test_a_reply_that_is_no_list_says_so() -> None:
     out = suggest.suggest(at_once(llm), ["government"], ["de", "fr", "it"])
     assert out["terms"] == {"de": [], "fr": [], "it": []} and out["count"] == 0
     assert [out["languages"][x]["why"] for x in ("de", "fr", "it")] == [
-        "unreadable", "none", "unreadable",
-    ]  # fmt: skip
+        "unreadable",
+        "none",
+        "unreadable",
+    ]
     assert out["message"].startswith("No suggestions came back. None for German (the model's")
 
 
 def test_words_in_another_script_than_the_languages_are_left_out() -> None:
-    llm = Llm({
-        "he": '["government", "ממשלה", "memshala", "ממשלת NATO"]',
-        "uk": '["government", "uriad"]',
-        "ja": '["政府", "seifu"]',
-        "de": '["Regierung", "правительство", "112"]',
-        "tlh": '["nugh"]',  # no CLDR data for it: nothing to check against
-    })  # fmt: skip
+    llm = Llm(
+        {
+            "he": '["government", "ממשלה", "memshala", "ממשלת NATO"]',
+            "uk": '["government", "uriad"]',
+            "ja": '["政府", "seifu"]',
+            "de": '["Regierung", "правительство", "112"]',
+            "tlh": '["nugh"]',  # no CLDR data for it: nothing to check against
+        }
+    )
     out = suggest.suggest(at_once(llm), ["government"], ["he", "uk", "ja", "de", "tlh"])
     assert out["terms"] == {
-        "he": ["ממשלה", "ממשלת NATO"], "uk": [], "ja": ["政府"], "de": ["Regierung", "112"],
+        "he": ["ממשלה", "ממשלת NATO"],
+        "uk": [],
+        "ja": ["政府"],
+        "de": ["Regierung", "112"],
         "tlh": ["nugh"],
-    }  # fmt: skip
+    }
     assert out["languages"]["he"]["dropped"] == 2 and out["languages"]["he"]["why"] is None
     assert out["languages"]["uk"]["why"] == "script" and out["languages"]["uk"]["dropped"] == 2
     # A language CLDR has in two scripts takes either, unless the tag names one.
@@ -162,8 +171,9 @@ def test_a_full_queue_and_a_request_out_of_time_say_so_and_ask_no_further() -> N
             now[0] += seconds
         return done.is_set()
 
-    out = suggest.suggest(submit, ["government"], ["de", "fr", "he"], total_s=120.0,
-                          clock=lambda: now[0], wait=wait)  # fmt: skip
+    out = suggest.suggest(
+        submit, ["government"], ["de", "fr", "he"], total_s=120.0, clock=lambda: now[0], wait=wait
+    )
     assert [out["languages"][x]["why"] for x in ("de", "fr", "he")] == [None, "timeout", "timeout"]
     assert len(queued) == 2 and now[0] == 120.0
     queued[1](llm)  # the model gets to it after everyone left
@@ -178,8 +188,9 @@ def test_a_translator_that_is_no_llm_and_one_that_raises() -> None:
     def broken(messages, max_tokens=0):
         raise RuntimeError("out of memory")
 
-    out = suggest.suggest(at_once(SimpleNamespace(model_id="x", complete=broken)),
-                          ["government"], ["de"])  # fmt: skip
+    out = suggest.suggest(
+        at_once(SimpleNamespace(model_id="x", complete=broken)), ["government"], ["de"]
+    )
     assert out["languages"]["de"]["why"] == "unreadable" and out["count"] == 0
 
 
@@ -217,13 +228,21 @@ def fake_app(llm, backend: str = "mlx-lm", accept: bool = True) -> SimpleNamespa
     assistant = SimpleNamespace(
         request_llm=request_llm, available=lambda: mt is not None and backend == "mlx-lm"
     )
-    return SimpleNamespace(pipeline=SimpleNamespace(request_llm=request_llm), assistant=assistant,
-                           plan=SimpleNamespace(mt=mt))  # fmt: skip
+    return SimpleNamespace(
+        pipeline=SimpleNamespace(request_llm=request_llm),
+        assistant=assistant,
+        plan=SimpleNamespace(mt=mt),
+    )
 
 
 def suggest_over_the_api(app, languages: list[str]):
-    return api.dispatch(app, "POST", "/api/manage/rules/suggest", {},
-                        {"terms": ["government", " "], "languages": languages})  # fmt: skip
+    return api.dispatch(
+        app,
+        "POST",
+        "/api/manage/rules/suggest",
+        {},
+        {"terms": ["government", " "], "languages": languages},
+    )
 
 
 def test_the_page_is_told_what_came_back_in_each_language() -> None:

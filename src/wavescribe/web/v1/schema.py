@@ -17,11 +17,30 @@ from __future__ import annotations
 import re
 from typing import Any
 
-KNOWN = frozenset({
-    "type", "enum", "const", "properties", "required", "additionalProperties", "items",
-    "minItems", "maxItems", "minLength", "maxLength", "pattern", "minimum", "maximum",
-    "description", "example", "format", "title", "default", "writeOnly",
-})  # fmt: skip
+KNOWN = frozenset(
+    {
+        "type",
+        "enum",
+        "const",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "minItems",
+        "maxItems",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "minimum",
+        "maximum",
+        "description",
+        "example",
+        "format",
+        "title",
+        "default",
+        "writeOnly",
+    }
+)
 
 _TYPES: dict[str, tuple[type, ...]] = {
     "object": (dict,),

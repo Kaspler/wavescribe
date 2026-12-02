@@ -96,8 +96,7 @@ def power_frames(iq: np.ndarray, fft: int = 4096, per_frame: int = 29) -> np.nda
     return 10 * np.log10(np.fft.fftshift(power, axes=1) + 1e-20)
 
 
-def shape(frames_db: np.ndarray, floor_db: np.ndarray, bin_hz: float,
-          frame_s: float) -> Shape:  # fmt: skip
+def shape(frames_db: np.ndarray, floor_db: np.ndarray, bin_hz: float, frame_s: float) -> Shape:
     """Rung 2 from frames of power (a row per frame, a column per bin, dB) over a slice of
     spectrum holding one signal, and the noise floor of each bin."""
     over = frames_db - floor_db
@@ -128,8 +127,11 @@ def shape(frames_db: np.ndarray, floor_db: np.ndarray, bin_hz: float,
         kind = "am" if width30 >= SIDEBANDS_HZ else "carrier"
     else:
         kind = "narrow_fm"
-    if kind in ("narrow_fm", "am", "carrier") and starts >= BURSTS and (
-            np.median(lengths) < BURST_S):  # fmt: skip
+    if (
+        kind in ("narrow_fm", "am", "carrier")
+        and starts >= BURSTS
+        and (np.median(lengths) < BURST_S)
+    ):
         kind = "data_bursts"
     return Shape(kind, float(width10), steady, share, starts, flat)
 
@@ -177,8 +179,13 @@ class Sound:
     language: str | None = None
 
 
-def sound(heard_s: float, speech_s: float, music_windows: int, windows: int,
-          languages: dict[str, float] | None = None) -> Sound:  # fmt: skip
+def sound(
+    heard_s: float,
+    speech_s: float,
+    music_windows: int,
+    windows: int,
+    languages: dict[str, float] | None = None,
+) -> Sound:
     """Rung 3 from what the demodulated audio gave: seconds heard, seconds the voice detector
     called speech, how many of the music detector's windows called it music, and a
     language-telling model's probabilities (None where none ran; a speech recogniser's own
@@ -246,10 +253,14 @@ WAITS = {
 }
 DIGITAL_SOUND = "Digital: Wavescribe gives no sound from it"
 BURSTS_SOUND = "Bursts too short for a voice"
-TRY_UNLISTED = ("Nothing is listed here in this region's band plan. Stay longer, or note its "
-                "frequency and look it up.")  # fmt: skip
-TRY_CARRIER = ("A steady line with nothing on it may be a link between two places, or a device "
-               "left on. Stay longer, or note its frequency and look it up.")  # fmt: skip
+TRY_UNLISTED = (
+    "Nothing is listed here in this region's band plan. Stay longer, or note its "
+    "frequency and look it up."
+)
+TRY_CARRIER = (
+    "A steady line with nothing on it may be a link between two places, or a device "
+    "left on. Stay longer, or note its frequency and look it up."
+)
 
 
 @dataclass(frozen=True)
@@ -270,8 +281,13 @@ class Heard:
     into: str | None = None
 
 
-def shape_words(looks_like: str | None, *, steady: bool | None = None, bursts: int = 0,
-                swept_kind: str | None = None) -> str | None:  # fmt: skip
+def shape_words(
+    looks_like: str | None,
+    *,
+    steady: bool | None = None,
+    bursts: int = 0,
+    swept_kind: str | None = None,
+) -> str | None:
     """Rung 2 in words: how it looks (``Shape.kind``, steady and how often it came on), or a
     sweep's width alone (``swept_kind``: "wide" or "narrow") when nothing else measured it."""
     if looks_like == "wide_fm":
@@ -283,8 +299,9 @@ def shape_words(looks_like: str | None, *, steady: bool | None = None, bursts: i
             return "Narrow and steady, no gaps"
         return "Narrow, in short bursts" if bursts >= 2 else "Narrow, now and then"
     if looks_like == "am":  # a strong line with a little either side: AM, or a quiet FM voice
-        return "Narrow, a strong carrier in the middle" + (", steady" if steady else
-                                                           ", now and then")  # fmt: skip
+        return "Narrow, a strong carrier in the middle" + (
+            ", steady" if steady else ", now and then"
+        )
     if looks_like == "carrier":
         return "A single line, nothing either side of it"
     if looks_like == "data_bursts":
@@ -294,12 +311,17 @@ def shape_words(looks_like: str | None, *, steady: bool | None = None, bursts: i
     return None
 
 
-def _rung(n: int, says: str | None, reason: str | None = None,
-          words: str | None = None) -> dict[str, Any]:  # fmt: skip
+def _rung(
+    n: int, says: str | None, reason: str | None = None, words: str | None = None
+) -> dict[str, Any]:
     if says is not None:
         return {"n": n, "name": RUNGS[n - 1], "says": says, "waits": None}
-    return {"n": n, "name": RUNGS[n - 1], "says": None,
-            "waits": {"reason": reason, "words": words or WAITS[reason or NOT_YET]}}  # fmt: skip
+    return {
+        "n": n,
+        "name": RUNGS[n - 1],
+        "says": None,
+        "waits": {"reason": reason, "words": words or WAITS[reason or NOT_YET]},
+    }
 
 
 def view(
@@ -354,15 +376,17 @@ def view(
         said = f"Waits for your tick: listening to {kinds.name(cls)} asks first"
         rungs.append(_rung(3, None, ASKS_FIRST, said))
     else:
-        wait = (LISTENING if listening else (probe or NEEDS_KEEPING) if covered
-                else NEEDS_RECEIVER)  # fmt: skip
+        wait = LISTENING if listening else (probe or NEEDS_KEEPING) if covered else NEEDS_RECEIVER
         words = keep_words if wait == NEEDS_KEEPING else quiet_words if wait == QUIET else None
         rungs.append(_rung(3, None, wait, words))
     # 4: what it is.
     status, tip, name_from, what = "seen", None, None, None
     if station_name:
-        what, status, name_from = (f"{station_name}. It sends its own name, so this is certain",
-                                   "confirmed", "station")  # fmt: skip
+        what, status, name_from = (
+            f"{station_name}. It sends its own name, so this is certain",
+            "confirmed",
+            "station",
+        )
     elif your_name:
         what, status, name_from = f"{your_name}, as you named it", "looks_like", "you"
     elif sound_said is not None:
@@ -372,16 +396,31 @@ def view(
         status = "heard" if sound_said is not None else "seen"
     out_status: dict[str, Any] = {"id": status, "words": STATUS[status], "try": tip}
     said = [r["n"] for r in rungs if r["says"] is not None]
-    short = (station_name or your_name or _short(cls, looks_like, heard, talk_or_music)
-             or ("listening…" if rungs[2]["waits"]
-                 and rungs[2]["waits"]["reason"] in (LISTENING, PROBING) else None))  # fmt: skip
-    return {"status": out_status, "rungs": rungs, "rung": max(said), "short": short,
-            "name_from": name_from, "swept": swept_kind is not None,
-            "ignored": ignored, "stay_teaches": stay_teaches}  # fmt: skip
+    short = (
+        station_name
+        or your_name
+        or _short(cls, looks_like, heard, talk_or_music)
+        or (
+            "listening…"
+            if rungs[2]["waits"] and rungs[2]["waits"]["reason"] in (LISTENING, PROBING)
+            else None
+        )
+    )
+    return {
+        "status": out_status,
+        "rungs": rungs,
+        "rung": max(said),
+        "short": short,
+        "name_from": name_from,
+        "swept": swept_kind is not None,
+        "ignored": ignored,
+        "stay_teaches": stay_teaches,
+    }
 
 
-def _short(cls: str, looks_like: str | None, heard: Heard | None,
-           talk_or_music: str | None) -> str | None:  # fmt: skip
+def _short(
+    cls: str, looks_like: str | None, heard: Heard | None, talk_or_music: str | None
+) -> str | None:
     """Rung 3 in a few words, as ``_sound`` says it, or None while it says nothing: "speech,
     French", "music", "talk"; "digital", "short bursts". The
     language is the one set on the station, by its name alone ("French")."""
@@ -391,8 +430,13 @@ def _short(cls: str, looks_like: str | None, heard: Heard | None,
         return "short bursts"
     kind = None
     if heard is not None and (heard.speech or heard.music):
-        kind = ("music and speech" if heard.speech and heard.music
-                else "music" if heard.music else "speech")  # fmt: skip
+        kind = (
+            "music and speech"
+            if heard.speech and heard.music
+            else "music"
+            if heard.music
+            else "speech"
+        )
     elif talk_or_music is not None:
         kind = talk_or_music
     if kind is None and not (heard is not None and heard.line):
@@ -408,8 +452,13 @@ def _short(cls: str, looks_like: str | None, heard: Heard | None,
     return kind or "speech"
 
 
-def _sound(cls: str, looks_like: str | None, heard: Heard | None, talk_or_music: str | None,
-           pty_name: str | None) -> str | None:  # fmt: skip
+def _sound(
+    cls: str,
+    looks_like: str | None,
+    heard: Heard | None,
+    talk_or_music: str | None,
+    pty_name: str | None,
+) -> str | None:
     """Rung 3 in words, or None while nothing says it."""
     if cls == "digital":
         return DIGITAL_SOUND
@@ -417,8 +466,13 @@ def _sound(cls: str, looks_like: str | None, heard: Heard | None, talk_or_music:
         return BURSTS_SOUND
     kind = None
     if heard is not None and (heard.speech or heard.music):
-        kind = ("Music and speech" if heard.speech and heard.music
-                else "Music" if heard.music else "Speech")  # fmt: skip
+        kind = (
+            "Music and speech"
+            if heard.speech and heard.music
+            else "Music"
+            if heard.music
+            else "Speech"
+        )
     elif talk_or_music is not None:
         kind = "Talk" if talk_or_music == "talk" else "Music"
     if kind is None and not (heard is not None and heard.line):
@@ -444,8 +498,13 @@ def _sound(cls: str, looks_like: str | None, heard: Heard | None, talk_or_music:
     return said
 
 
-def _what(place: Place, band_name: str | None, looks_like: str | None, heard: Heard | None,
-          talk_or_music: str | None) -> tuple[str, str, str | None]:  # fmt: skip
+def _what(
+    place: Place,
+    band_name: str | None,
+    looks_like: str | None,
+    heard: Heard | None,
+    talk_or_music: str | None,
+) -> tuple[str, str, str | None]:
     """Rung 4 without a name: (words, status, what to try)."""
     if place.band is None:
         return "Unknown, so far", "unknown", TRY_UNLISTED
@@ -457,8 +516,9 @@ def _what(place: Place, band_name: str | None, looks_like: str | None, heard: He
     if looks_like == "data_bursts":
         return f"{band}: a device sending data, by its short bursts", "looks_like", None
     if place.privacy == "broadcast" and looks_like in (None, "wide_fm", "am"):
-        kind = talk_or_music or ("music" if heard is not None and heard.music
-                                 and not heard.speech else None)  # fmt: skip
+        kind = talk_or_music or (
+            "music" if heard is not None and heard.music and not heard.speech else None
+        )
         what = {"talk": "A talk station", "music": "A music station"}.get(
             kind or "", "A broadcast station"
         )

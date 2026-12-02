@@ -72,8 +72,11 @@ def models_view(app: App) -> dict[str, Any]:
     used: dict[str, list[str]] = {}
     for sid, (entry, _) in plan.asr.items():
         used.setdefault(entry.id, []).append(sid)
-    for label, item in (("translation", plan.mt), ("voice activity", plan.vad),
-                        ("music gate", plan.gate)):  # fmt: skip
+    for label, item in (
+        ("translation", plan.mt),
+        ("voice activity", plan.vad),
+        ("music gate", plan.gate),
+    ):
         if item is not None:
             used.setdefault(item[0].id, []).append(label)
     chains = reg.chains()
@@ -87,33 +90,51 @@ def models_view(app: App) -> dict[str, Any]:
         mt_loaded = status["mt"] is not None and plan.mt is not None and plan.mt[0].id == e.id
         loaded = path is not None and (e.id in status["asr"] or mt_loaded)
         f = cat.fit(e.capability, size, m, backend=e.backend)
-        entries.append({
-            "id": e.id, "name": e.name, "summary": e.summary,
-            "capability": e.capability, "backend": e.backend, "tier": e.tier,
-            "license": e.license, "license_url": e.license_url, "languages": list(e.languages),
-            "attribution": e.attribution, "notes": e.notes, "tested": e.tested,
-            "origin": e.origin, "upstream": e.upstream, "revision": e.revision,
-            "gated": e.gated, "unsafe_targets": list(e.unsafe_targets),
-            "installed": path is not None, "size_gb": size,
-            # Downloaded but not whole on disk: what is wrong, in a few words ("tokenizer.json
-            # is missing"); its Download fetches again only that. None otherwise.
-            "damaged": reg.damaged.get(e.id),
-            # Wavescribe downloaded it, so it can remove it (never a model at a path you gave).
-            "removable": e.kind != "local",
-            **_room(reg, e, path),
-            # Whether it can be the speech model of a station in language "auto" (asr only).
-            "detects_languages": detects_languages(e, path),
-            # Whether it does, or will once downloaded (a Whisper that knows more than one
-            # language): what the page offers a station in language "auto" to download.
-            "tells_languages": e.capability == "asr" and tells_languages(e, path),
-            "accepted": reg.licenses.accepted(e),
-            "fit": dataclasses.asdict(f),
-            "speed": cat.speed_hint(e.capability, size, m, backend=e.backend) if size else None,
-            "in_use": used.get(e.id, []), "loaded": loaded,
-            "error": status["errors"].get(e.id),
-            "chain_position": (chains.get(e.capability, []).index(e.id) + 1
-                               if e.id in chains.get(e.capability, []) else None),
-        })  # fmt: skip
+        entries.append(
+            {
+                "id": e.id,
+                "name": e.name,
+                "summary": e.summary,
+                "capability": e.capability,
+                "backend": e.backend,
+                "tier": e.tier,
+                "license": e.license,
+                "license_url": e.license_url,
+                "languages": list(e.languages),
+                "attribution": e.attribution,
+                "notes": e.notes,
+                "tested": e.tested,
+                "origin": e.origin,
+                "upstream": e.upstream,
+                "revision": e.revision,
+                "gated": e.gated,
+                "unsafe_targets": list(e.unsafe_targets),
+                "installed": path is not None,
+                "size_gb": size,
+                # Downloaded but not whole on disk: what is wrong, in a few words ("tokenizer.json
+                # is missing"); its Download fetches again only that. None otherwise.
+                "damaged": reg.damaged.get(e.id),
+                # Wavescribe downloaded it, so it can remove it (never a model at a path you gave).
+                "removable": e.kind != "local",
+                **_room(reg, e, path),
+                # Whether it can be the speech model of a station in language "auto" (asr only).
+                "detects_languages": detects_languages(e, path),
+                # Whether it does, or will once downloaded (a Whisper that knows more than one
+                # language): what the page offers a station in language "auto" to download.
+                "tells_languages": e.capability == "asr" and tells_languages(e, path),
+                "accepted": reg.licenses.accepted(e),
+                "fit": dataclasses.asdict(f),
+                "speed": cat.speed_hint(e.capability, size, m, backend=e.backend) if size else None,
+                "in_use": used.get(e.id, []),
+                "loaded": loaded,
+                "error": status["errors"].get(e.id),
+                "chain_position": (
+                    chains.get(e.capability, []).index(e.id) + 1
+                    if e.id in chains.get(e.capability, [])
+                    else None
+                ),
+            }
+        )
     # What the person's choices need, no more: a speech model for each language written down
     # here (a station only listened to needs none, one another machine writes down neither).
     written = [s for s in app.config.stations if not s.remote and s.transcribe]
@@ -122,15 +143,16 @@ def models_view(app: App) -> dict[str, Any]:
     # station may be (asr/language.py, plan_detecting), downloaded or not yet.
     maybe = {t for s in written if s.language == AUTO for t in s.languages}
     recommended = {
-        lang: [{"id": i, "why": why}
-               for i, why in speech_picks(lang, reg.chain("asr"), m, sizes, reg.local_path,
-                                          maybe)[0]]
+        lang: [
+            {"id": i, "why": why}
+            for i, why in speech_picks(lang, reg.chain("asr"), m, sizes, reg.local_path, maybe)[0]
+        ]
         for lang in languages
-    }  # fmt: skip
+    }
     translators = [
-        {"id": i, "why": why} for i, why in cat.recommend(
-            "translate", "*", reg.chain("translate"), m, sizes)
-    ]  # fmt: skip
+        {"id": i, "why": why}
+        for i, why in cat.recommend("translate", "*", reg.chain("translate"), m, sizes)
+    ]
     # A translator only once a language was chosen to translate into; until then it is offered
     # as optional, for what else it does (summaries, questions, rules in your words).
     optional: dict[str, list[dict[str, str]]] = {}
@@ -224,8 +246,10 @@ def _machine_view(m: Machine) -> dict[str, Any]:
 
 PLAN_WANTS = ("read", "translate", "assist")
 # What a pick's ``why`` says of the speech detector and the music filter.
-ALWAYS_WHY = {"vad": "the speech detector: every station written down needs it",
-              "gate": "the music filter: it keeps songs from being written down"}  # fmt: skip
+ALWAYS_WHY = {
+    "vad": "the speech detector: every station written down needs it",
+    "gate": "the music filter: it keeps songs from being written down",
+}
 
 
 # The words a translator measured inventing content gets, whatever the language (as the page's).
@@ -250,9 +274,12 @@ RECHECK_PLACE = "Settings → Languages"
 
 
 def models_plan(
-    reg: ModelRegistry, want: str | None, languages: str | None, into: str | None,
+    reg: ModelRegistry,
+    want: str | None,
+    languages: str | None,
+    into: str | None,
     recheck: bool = True,
-) -> dict[str, Any]:  # fmt: skip
+) -> dict[str, Any]:
     """What to download for what the person wants on this Mac, before any station exists (the
     first start), and the choice behind it: ``want`` is ``read`` (written down), ``translate``
     (also translated into ``into``) or ``assist`` (also summaries and answers); ``languages``
@@ -310,16 +337,19 @@ def models_plan(
         rest = [x for x in others if x.id != e.id]
         base, total = gb(rest), gb([*rest, e])
         room, need = max(0.0, m.budget_gb - base), total - base
-        level = ("too_big" if need > room + 1e-9 else "tight" if need > cat.GOOD_SHARE * room
-                 else "good")  # fmt: skip
+        level = (
+            "too_big" if need > room + 1e-9 else "tight" if need > cat.GOOD_SHARE * room else "good"
+        )
         return level, total
 
     def of_budget(total: float, chosen: Iterable[ModelEntry]) -> str:
         """What models need of the budget, after "they need": measured where every one of them
         was measured loaded with the others, else about."""
         if together(chosen)[2]:
-            return (f"{total:.1f} GB, measured at the peak, of the {m.budget_gb:.1f} GB "
-                    "Wavescribe may use")  # fmt: skip
+            return (
+                f"{total:.1f} GB, measured at the peak, of the {m.budget_gb:.1f} GB "
+                "Wavescribe may use"
+            )
         return f"about {total:.1f} GB of the {m.budget_gb:.1f} GB Wavescribe may use"
 
     def ordered(capability: str, does: Callable[[ModelEntry], bool]) -> list[ModelEntry]:
@@ -331,19 +361,26 @@ def models_plan(
     speech: list[_Job] = []
     for lang in spoken:
         if lang == AUTO:
-            speech.append(_Job(
-                f"speech:{lang}", "telling languages apart",
-                "the speech model that tells languages apart",
-                "No speech model here tells languages apart.",
-                ordered("asr", lambda e: tells_languages(e, paths.get(e.id))),
-            ))  # fmt: skip
+            speech.append(
+                _Job(
+                    f"speech:{lang}",
+                    "telling languages apart",
+                    "the speech model that tells languages apart",
+                    "No speech model here tells languages apart.",
+                    ordered("asr", lambda e: tells_languages(e, paths.get(e.id))),
+                )
+            )
         else:
             name = language_name(lang)
-            speech.append(_Job(
-                f"speech:{lang}", name, f"the speech model for {name}",
-                f"No speech model here knows {name}.",
-                ordered("asr", lambda e, lang=lang: e.supports(lang)),
-            ))  # fmt: skip
+            speech.append(
+                _Job(
+                    f"speech:{lang}",
+                    name,
+                    f"the speech model for {name}",
+                    f"No speech model here knows {name}.",
+                    ordered("asr", lambda e, lang=lang: e.supports(lang)),
+                )
+            )
     translation = assistant = None
     if want != "read":
         # What a translator reads and what it writes: the languages spoken, and those asked for.
@@ -354,21 +391,35 @@ def models_plan(
 
         chain = reg.chain("translate")
         into_words = f"translating into {joined([language_name(t) for t in targets])}"
-        translation = _Job("translation", into_words, "the translation model",
-                           _none_knows("No translation model here knows", chain, both),
-                           ordered("translate", knows))  # fmt: skip
+        translation = _Job(
+            "translation",
+            into_words,
+            "the translation model",
+            _none_knows("No translation model here knows", chain, both),
+            ordered("translate", knows),
+        )
         if want == "assist":
             llms = [e for e in reg.entries() if e.capability == "translate" and _writes(e)]
-            none = (_none_knows("No model here that writes summaries and answers knows", llms,
-                                both)
-                    if llms else "No model here writes summaries and answers.")  # fmt: skip
-            assistant = _Job("assistant", "summaries and answers",
-                             "the model that writes summaries and answers", none,
-                             ordered("translate", lambda e: _writes(e) and knows(e)))  # fmt: skip
+            none = (
+                _none_knows("No model here that writes summaries and answers knows", llms, both)
+                if llms
+                else "No model here writes summaries and answers."
+            )
+            assistant = _Job(
+                "assistant",
+                "summaries and answers",
+                "the model that writes summaries and answers",
+                none,
+                ordered("translate", lambda e: _writes(e) and knows(e)),
+            )
     jobs = [*speech, *(j for j in (translation, assistant) if j is not None)]
     # What fits this Mac alone, a model already downloaded first: it is the one that runs.
-    fitting = {j.key: sorted((e for e in j.models if alone(e).level != "too_big"),
-                             key=lambda e: paths[e.id] is None) for j in jobs}  # fmt: skip
+    fitting = {
+        j.key: sorted(
+            (e for e in j.models if alone(e).level != "too_big"), key=lambda e: paths[e.id] is None
+        )
+        for j in jobs
+    }
 
     def place(j: _Job, chosen: dict[str, ModelEntry]) -> None:
         """Give job ``j`` the first of its models that fits beside ``chosen``, if one does."""
@@ -416,8 +467,9 @@ def models_plan(
     def names(es: Iterable[ModelEntry]) -> str:
         return joined(list(dict.fromkeys(e.name or e.id for e in es))) or "nothing"
 
-    def twin_words(e: ModelEntry, twin: ModelEntry, others: list[ModelEntry], total: float,
-                   over: bool) -> str:  # fmt: skip
+    def twin_words(
+        e: ModelEntry, twin: ModelEntry, others: list[ModelEntry], total: float, over: bool
+    ) -> str:
         """Why Whisper ``e`` downloaded beside ``twin`` stays loaded with it, what they need with
         the other jobs' models (measured: on which Mac, only where every one was measured on the
         same one), and the one way out."""
@@ -433,12 +485,16 @@ def models_plan(
         else:
             fig = f"about {total:.1f} GB"
         need = f"with {names(others)} they need {fig}" if others else f"they need {fig}"
-        said = (f"Downloaded beside {t}, it listens again to lines {t} heard as another "
-                f"language, so both stay loaded: {need}")  # fmt: skip
+        said = (
+            f"Downloaded beside {t}, it listens again to lines {t} heard as another "
+            f"language, so both stay loaded: {need}"
+        )
         where = f"in {RECHECK_PLACE} (or {typed('models recheck off')})"
         if over:
-            return (f"{said}, more than the {m.budget_gb:.1f} GB Wavescribe may use on this Mac. "
-                    f"Switch “{RECHECK_SWITCH}” off {where} first.")  # fmt: skip
+            return (
+                f"{said}, more than the {m.budget_gb:.1f} GB Wavescribe may use on this Mac. "
+                f"Switch “{RECHECK_SWITCH}” off {where} first."
+            )
         return f"{said}. With “{RECHECK_SWITCH}” off {where}, it isn't loaded beside {t}."
 
     def job_view(j: _Job) -> dict[str, Any]:
@@ -453,12 +509,17 @@ def models_plan(
             elif better:
                 level, total = beside(others, better[0])
                 where = " beside the other models" if others else ""
-                room = (f"it would only just fit{where}" if level == "tight"
-                        else f"this Mac hasn't the room for it{where}")  # fmt: skip
+                room = (
+                    f"it would only just fit{where}"
+                    if level == "tight"
+                    else f"this Mac hasn't the room for it{where}"
+                )
                 need = "together they need" if others else "it needs"
                 spent = of_budget(total, [*others, better[0]])
-                no_stronger = (f"{better[0].name or better[0].id} could do this better, but "
-                               f"{room}: {need} {spent}.")  # fmt: skip
+                no_stronger = (
+                    f"{better[0].name or better[0].id} could do this better, but "
+                    f"{room}: {need} {spent}."
+                )
             else:
                 no_stronger = f"Nothing listed does this better than {rec.name or rec.id}."
         first = fitting[j.key][0] if fitting[j.key] else None
@@ -467,37 +528,58 @@ def models_plan(
             f = alone(e)
             # Downloaded beside this job's speech model, a Whisper also re-checks its lines (a
             # station whose language is detected has none to re-check: no Whisper is chosen).
-            twin = (rec if recheck and j.key.startswith("speech:") and j.key != f"speech:{AUTO}"
-                    and rec is not None and is_whisper(e) and not is_whisper(rec)
-                    else None)  # fmt: skip
+            twin = (
+                rec
+                if recheck
+                and j.key.startswith("speech:")
+                and j.key != f"speech:{AUTO}"
+                and rec is not None
+                and is_whisper(e)
+                and not is_whisper(rec)
+                else None
+            )
             here, total = beside(others if twin is None else [twin, *others], e)
             _, used, _all = together([*others, e])  # in its place: what memory_measured says
             ms = next((x for x in used if e.id in x.models), None)
-            role = ("recommended" if rec is not None and e.id == rec.id
-                    else "stronger" if stronger is not None and e.id == stronger.id
-                    else "doesnt_fit" if f.level == "too_big" else "alternative")  # fmt: skip
+            role = (
+                "recommended"
+                if rec is not None and e.id == rec.id
+                else "stronger"
+                if stronger is not None and e.id == stronger.id
+                else "doesnt_fit"
+                if f.level == "too_big"
+                else "alternative"
+            )
             if f.level == "too_big":
-                doesnt = (f"Doesn't fit this Mac: it needs about {f.need_gb:.1f} GB, and "
-                          f"Wavescribe may use {f.available_gb:.1f} GB of its "
-                          f"{m.memory_gb:g} GB.")  # fmt: skip
+                doesnt = (
+                    f"Doesn't fit this Mac: it needs about {f.need_gb:.1f} GB, and "
+                    f"Wavescribe may use {f.available_gb:.1f} GB of its "
+                    f"{m.memory_gb:g} GB."
+                )
             elif twin is not None and here == "too_big":
                 doesnt = twin_words(e, twin, others, total, over=True)
             elif here == "too_big" and others:
-                doesnt = (f"Fits this Mac, but not beside {names(others)}: together they need "
-                          f"{of_budget(total, [*others, e])}.")  # fmt: skip
+                doesnt = (
+                    f"Fits this Mac, but not beside {names(others)}: together they need "
+                    f"{of_budget(total, [*others, e])}."
+                )
             else:
                 doesnt = None
             if role == "recommended":
                 if paths[e.id] is not None:
                     why = f"Recommended for {j.purpose} on this Mac: it is already downloaded."
                 elif first is not None and first.id != e.id:
-                    why = (f"Recommended for {j.purpose} on this Mac: {first.name or first.id} "
-                           f"would come first, but doesn't fit beside {names(others)}; this "
-                           "one does.")  # fmt: skip
+                    why = (
+                        f"Recommended for {j.purpose} on this Mac: {first.name or first.id} "
+                        f"would come first, but doesn't fit beside {names(others)}; this "
+                        "one does."
+                    )
                 else:
-                    why = (f"Recommended for {j.purpose} on this Mac: "
-                           + ("the one we tested first for this." if _measured(e)
-                              else "none we tested does this."))  # fmt: skip
+                    why = f"Recommended for {j.purpose} on this Mac: " + (
+                        "the one we tested first for this."
+                        if _measured(e)
+                        else "none we tested does this."
+                    )
                 if here == "tight":
                     why += " It fits, but tightly."
             elif role == "stronger":
@@ -512,20 +594,31 @@ def models_plan(
                 ) + f"{e.summary or e.id}."
             if twin is not None and doesnt is None:
                 why = f"{why} {twin_words(e, twin, others, total, over=False)}"
-            options.append({
-                "id": e.id, "name": e.name, "summary": e.summary, "role": role,
-                "fits": f.level != "too_big", "fits_beside": here != "too_big",
-                "size_gb": sizes[e.id],
-                "download_gb": 0.0 if paths[e.id] is not None else sizes[e.id],
-                "memory_gb": None if f.need_gb is None else round(f.need_gb, 1),
-                "memory_measured": _measured_memory(ms, e, reg) if ms else None,
-                "installed": paths[e.id] is not None, "measured": _measured(e),
-                "tested": e.tested, "evidence": _evidence(e), "why": why,
-                "doesnt_fit": doesnt,
-                "unsafe": UNSAFE if j.key == "translation" and e.unsafe_targets else None,
-                "fit": dataclasses.asdict(f), "tier": e.tier, "license": e.license,
-                "accepted": reg.licenses.accepted(e),
-            })  # fmt: skip
+            options.append(
+                {
+                    "id": e.id,
+                    "name": e.name,
+                    "summary": e.summary,
+                    "role": role,
+                    "fits": f.level != "too_big",
+                    "fits_beside": here != "too_big",
+                    "size_gb": sizes[e.id],
+                    "download_gb": 0.0 if paths[e.id] is not None else sizes[e.id],
+                    "memory_gb": None if f.need_gb is None else round(f.need_gb, 1),
+                    "memory_measured": _measured_memory(ms, e, reg) if ms else None,
+                    "installed": paths[e.id] is not None,
+                    "measured": _measured(e),
+                    "tested": e.tested,
+                    "evidence": _evidence(e),
+                    "why": why,
+                    "doesnt_fit": doesnt,
+                    "unsafe": UNSAFE if j.key == "translation" and e.unsafe_targets else None,
+                    "fit": dataclasses.asdict(f),
+                    "tier": e.tier,
+                    "license": e.license,
+                    "accepted": reg.licenses.accepted(e),
+                }
+            )
         rank = {"recommended": 0, "stronger": 1, "alternative": 2, "doesnt_fit": 3}
         options.sort(key=lambda o: rank[o["role"]])  # stable: each in its order
         if rec is not None:
@@ -533,8 +626,10 @@ def models_plan(
         elif fitting[j.key]:
             least = min(fitting[j.key], key=lambda e: beside(others, e)[1])
             total = beside(others, least)[1]
-            cannot = (f"No room beside {names(others)}: with {j.model} they need "
-                      f"{of_budget(total, [*others, least])} on this Mac.")  # fmt: skip
+            cannot = (
+                f"No room beside {names(others)}: with {j.model} they need "
+                f"{of_budget(total, [*others, least])} on this Mac."
+            )
         else:
             cannot = _cannot(m, sizes, j.models, j.none, j.model)
         return {
@@ -553,21 +648,31 @@ def models_plan(
         chosen = next((e for e in kind if paths[e.id] is not None), next(iter(chain), None))
         if chosen is not None:
             f = alone(chosen)
-            always.append({
-                "id": chosen.id, "name": chosen.name, "summary": chosen.summary,
-                "size_gb": sizes[chosen.id], "installed": paths[chosen.id] is not None,
-                "fit": dataclasses.asdict(f), "why": f"{ALWAYS_WHY[capability]}; {f.reason}",
-                "measured": _measured(chosen), "tested": chosen.tested, "tier": chosen.tier,
-                "license": chosen.license, "accepted": reg.licenses.accepted(chosen),
-            })  # fmt: skip
+            always.append(
+                {
+                    "id": chosen.id,
+                    "name": chosen.name,
+                    "summary": chosen.summary,
+                    "size_gb": sizes[chosen.id],
+                    "installed": paths[chosen.id] is not None,
+                    "fit": dataclasses.asdict(f),
+                    "why": f"{ALWAYS_WHY[capability]}; {f.reason}",
+                    "measured": _measured(chosen),
+                    "tested": chosen.tested,
+                    "tier": chosen.tier,
+                    "license": chosen.license,
+                    "accepted": reg.licenses.accepted(chosen),
+                }
+            )
 
     views = {j.key: job_view(j) for j in jobs}
     picked = [*(p["id"] for p in always), *(e.id for e in best.values())]
     download = list(dict.fromkeys(i for i in picked if paths[i] is None))
     # Where the downloads go (the Hugging Face cache, or the models folder for a model from a
     # URL); with nothing to download, both. The least free of those disks.
-    places = {modelfetch.target_dir(reg, reg.get(i)) for i in download
-              if reg.get(i).kind != "local"} or {hub_cache(), reg.models_dir}  # fmt: skip
+    places = {
+        modelfetch.target_dir(reg, reg.get(i)) for i in download if reg.get(i).kind != "local"
+    } or {hub_cache(), reg.models_dir}
     free = min(modelfetch.free_bytes(p) for p in places)
     assistant_view = None
     if assistant is not None:
@@ -600,8 +705,10 @@ def _measured_memory(ms: MeasuredSet, e: ModelEntry, reg: ModelRegistry) -> str:
     steady = f", {ms.steady_gb:g} GB steady" if ms.steady_gb is not None else ""
     if not others:
         return f"Measured by us loaded: {ms.peak_gb:g} GB at the peak{steady}."
-    return (f"Measured by us loaded with {joined(others)}: {ms.peak_gb:g} GB together at the "
-            f"peak{steady}.")  # fmt: skip
+    return (
+        f"Measured by us loaded with {joined(others)}: {ms.peak_gb:g} GB together at the "
+        f"peak{steady}."
+    )
 
 
 def _compared(size: float | None, other: float | None, name: str) -> str:
@@ -687,8 +794,10 @@ def _cannot(
     if not needs:
         return none
     f = min(needs, key=lambda f: f.need_gb or 0.0)
-    return (f"This Mac has {m.memory_gb:g} GB; {model} needs about {f.need_gb:.1f} GB of the "
-            f"{f.available_gb:.1f} GB Wavescribe may use.")  # fmt: skip
+    return (
+        f"This Mac has {m.memory_gb:g} GB; {model} needs about {f.need_gb:.1f} GB of the "
+        f"{f.available_gb:.1f} GB Wavescribe may use."
+    )
 
 
 def _room(reg: ModelRegistry, e: ModelEntry, path: Path | None) -> dict[str, Any]:
@@ -702,11 +811,13 @@ def _room(reg: ModelRegistry, e: ModelEntry, path: Path | None) -> dict[str, Any
     from wavescribe import modelfetch
 
     folder = modelfetch.target_dir(reg, e)
-    return {"have_bytes": modelfetch.model_bytes(folder, e.revision),
-            "left_bytes": modelfetch.to_download(reg, e),
-            "cut_bytes": modelfetch.cut_bytes(folder),
-            "free_bytes": modelfetch.free_bytes(folder),
-            "disk": str(modelfetch.disk_of(folder))}  # fmt: skip
+    return {
+        "have_bytes": modelfetch.model_bytes(folder, e.revision),
+        "left_bytes": modelfetch.to_download(reg, e),
+        "cut_bytes": modelfetch.cut_bytes(folder),
+        "free_bytes": modelfetch.free_bytes(folder),
+        "disk": str(modelfetch.disk_of(folder)),
+    }
 
 
 def accept_model(app: App, model_id: str, license_id: str, non_commercial: bool) -> None:
@@ -804,8 +915,9 @@ def add_catalog_model(app: App, raw: dict[str, Any], capability: str) -> dict[st
 _refresh = {"state": "idle", "error": None, "count": None, "finished": None}
 
 
-def station_catalog(query: str, language: str | None, country: str | None,
-                    online: bool) -> dict[str, Any]:  # fmt: skip
+def station_catalog(
+    query: str, language: str | None, country: str | None, online: bool
+) -> dict[str, Any]:
     from wavescribe.catalog import stations as cat
 
     if online:  # the copy saved on this Mac is searched whatever the terms say
@@ -813,8 +925,7 @@ def station_catalog(query: str, language: str | None, country: str | None,
         results = cat.search_online(query, language=language, country=country, limit=50)
         source = "online"
     elif STATION_SNAPSHOT.exists():
-        results = cat.search(STATION_SNAPSHOT, query, language=language, country=country,
-                             limit=50)  # fmt: skip
+        results = cat.search(STATION_SNAPSHOT, query, language=language, country=country, limit=50)
         source = "snapshot"
     else:
         results, source = [], "none"
@@ -889,8 +1000,9 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
     from wavescribe.catalog import stations as cat
 
     reg = app.registry
-    whisper = next((e for e in reg.chain("asr") if "whisper" in e.id
-                    and reg.local_path(e) is not None), None)  # fmt: skip
+    whisper = next(
+        (e for e in reg.chain("asr") if "whisper" in e.id and reg.local_path(e) is not None), None
+    )
     if whisper is None:
         return {"error": "language detection needs a Whisper model; fetch whisper-large-v3-turbo"}
     try:
@@ -899,9 +1011,11 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
         return {"error": f"could not record a sample: {e}"[:300]}
     samples, music_s = speech_only(reg, samples)
     if samples is None:
-        return {"error": f"heard only music for {seconds:.0f} s (a song's language says nothing "
-                "about the station's): try again later, or set the language yourself",
-                "music": True}  # fmt: skip
+        return {
+            "error": f"heard only music for {seconds:.0f} s (a song's language says nothing "
+            "about the station's): try again later, or set the language yourself",
+            "music": True,
+        }
     path = reg.local_path(whisper)
     done = threading.Event()
     box: dict[str, Any] = {}
@@ -987,46 +1101,60 @@ def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
     for d in app.config.devices:
         dev = sdr.find_device(d.serial)
         stations = [s for s in app.config.stations if s.sdr and listed.get(s.id) == d.id]
-        devices.append({
-            **device_dict(d),
-            "origin": "page" if d.id in page_devices else "file",
-            "overridden": sorted(k for k in overrides.get(d.id, {}) if k in DEVICE_OVERRIDE_KEYS),
-            # what it takes in now and at its saved place, [lo, hi], as every view gives them
-            **spans(app, d),
-            "running": dev is not None and dev.connected,
-            # Why it sends nothing now: unplugged, busy (another program), stalled, failed.
-            "trouble": sdr.trouble_of(d.serial),  # kept until a try sends samples
-            # Sent to cover for another receiver: {"for", "back_to_mhz"}; None otherwise.
-            "covering": app.keeper.covering_of(d.id),
-            "reconnects": dev.reconnects if dev else 0,
-            "clipped": dev.clipped if dev else None,
-            "monitoring": d.id in _monitors,
-            "antenna": links.get(d.id),  # the antenna that feeds it, or None
-            # What it is for (radio/roles.py): look, stations or both; and whether by default.
-            **roles[d.id],
-            "colour_order": order.index(d.id),
-            # In broadcast FM, nothing heard for a while: {"since": ...} (likely no antenna).
-            "hears_nothing": dev.session.hears_nothing
-            if dev is not None and dev.in_use and dev.session is not None
-            else None,
-            "stations": [{
-                "id": s.id, "name": s.name, "mhz": s.sdr.freq_hz / 1e6,
-                "running": s.id in status,
-                "signal_db": status.get(s.id, {}).get("signal_db"),
-                "clipped": status.get(s.id, {}).get("clipped"),
-                # Why the receiver, tuned as it is, doesn't hear it; None when it does.
-                "out_of_reach": None if s.disabled else s.out_of_reach,  # as /api/state
-                "reach_center_mhz": reach_center_mhz(s, app.config.stations, status),
-            } for s in stations],
-            # The stations whose own receiver it is, wherever they run or wait now (``stations``
-            # lists those under it): removing it is refused while any is left (delete_device).
-            "assigned": [{"id": s.id, "name": s.name,
-                          "origin": "page" if s.id in page_stations else "file"}
-                         for s in app.config.stations if s.sdr and s.receiver == d.id],
-        })  # fmt: skip
+        devices.append(
+            {
+                **device_dict(d),
+                "origin": "page" if d.id in page_devices else "file",
+                "overridden": sorted(
+                    k for k in overrides.get(d.id, {}) if k in DEVICE_OVERRIDE_KEYS
+                ),
+                # what it takes in now and at its saved place, [lo, hi], as every view gives them
+                **spans(app, d),
+                "running": dev is not None and dev.connected,
+                # Why it sends nothing now: unplugged, busy (another program), stalled, failed.
+                "trouble": sdr.trouble_of(d.serial),  # kept until a try sends samples
+                # Sent to cover for another receiver: {"for", "back_to_mhz"}; None otherwise.
+                "covering": app.keeper.covering_of(d.id),
+                "reconnects": dev.reconnects if dev else 0,
+                "clipped": dev.clipped if dev else None,
+                "monitoring": d.id in _monitors,
+                "antenna": links.get(d.id),  # the antenna that feeds it, or None
+                # What it is for (radio/roles.py): look, stations or both; and whether by default.
+                **roles[d.id],
+                "colour_order": order.index(d.id),
+                # In broadcast FM, nothing heard for a while: {"since": ...} (likely no antenna).
+                "hears_nothing": dev.session.hears_nothing
+                if dev is not None and dev.in_use and dev.session is not None
+                else None,
+                "stations": [
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "mhz": s.sdr.freq_hz / 1e6,
+                        "running": s.id in status,
+                        "signal_db": status.get(s.id, {}).get("signal_db"),
+                        "clipped": status.get(s.id, {}).get("clipped"),
+                        # Why the receiver, tuned as it is, doesn't hear it; None when it does.
+                        "out_of_reach": None if s.disabled else s.out_of_reach,  # as /api/state
+                        "reach_center_mhz": reach_center_mhz(s, app.config.stations, status),
+                    }
+                    for s in stations
+                ],
+                # The stations whose own receiver it is, wherever they run or wait now (``stations``
+                # lists those under it): removing it is refused while any is left (delete_device).
+                "assigned": [
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "origin": "page" if s.id in page_stations else "file",
+                    }
+                    for s in app.config.stations
+                    if s.sdr and s.receiver == d.id
+                ],
+            }
+        )
     # mac_app: the app carries its own tools, so one missing there means reinstalling
-    out: dict[str, Any] = {"devices": devices, "rtl_sdr": _which("rtl_sdr"),
-                           "mac_app": mac_app()}  # fmt: skip
+    out: dict[str, Any] = {"devices": devices, "rtl_sdr": _which("rtl_sdr"), "mac_app": mac_app()}
     if scan:
         out["dongles"] = sdr.recent_dongles()
         out |= app.radio.usb_words(out["dongles"])  # why none is listed, and what macOS sees
@@ -1146,17 +1274,20 @@ def set_aside(app: App, device_id: str, on: Any) -> dict[str, Any]:
             # Stopped as a station stops, so its sources see an end, not a dropout. Ended
             # only if something still holds it once all of that has let go.
             if dev.in_use or not dev.wait_closed(SET_ASIDE_LET_GO_S):
-                log.warning("receiver %s still held after %.0f s of letting go: rtl_sdr ended",
-                            device_id, SET_ASIDE_LET_GO_S)  # fmt: skip
+                log.warning(
+                    "receiver %s still held after %.0f s of letting go: rtl_sdr ended",
+                    device_id,
+                    SET_ASIDE_LET_GO_S,
+                )
                 dev.halt()
                 dev.wait_closed(SET_ASIDE_LET_GO_S)
             sdr.forget_device(d.serial)
-    return {"receiver": app.radio.receiver_row(device_id),
-            "stopped": list(dict.fromkeys(stopped))}  # fmt: skip
+    return {"receiver": app.radio.receiver_row(device_id), "stopped": list(dict.fromkeys(stopped))}
 
 
-def update_device(app: App, device_id: str, changes: dict[str, Any], *,
-                  retune: bool = False) -> dict[str, Any]:  # fmt: skip
+def update_device(
+    app: App, device_id: str, changes: dict[str, Any], *, retune: bool = False
+) -> dict[str, Any]:
     """New centre, gain, sample rate or frequency correction for a dongle (Settings →
     Receivers, the stations file's tools): saved at once, and the dongle goes there with the
     stations it still hears (``Keeper.reconcile``).
@@ -1202,13 +1333,20 @@ def update_device(app: App, device_id: str, changes: dict[str, Any], *,
     mutate(draft)
     config, errors = app._effective(draft)
     on_device = [s for s in app.config.stations if s.sdr and s.sdr.device.id == device_id]
-    bad_stations = {k: v for k, v in errors.items() if k == f"device:{device_id}" or (
-        any(s.id == k for s in on_device) and k not in app.config_errors)}  # fmt: skip
+    bad_stations = {
+        k: v
+        for k, v in errors.items()
+        if k == f"device:{device_id}"
+        or (any(s.id == k for s in on_device) and k not in app.config_errors)
+    }
     if bad_stations:
         raise AdminError(next(iter(bad_stations.values())))
     after = {s.id: s for s in config.stations}
-    unfit = [s for s in on_device if not s.disabled and not s.out_of_reach
-             and s.id in after and after[s.id].out_of_reach]  # fmt: skip
+    unfit = [
+        s
+        for s in on_device
+        if not s.disabled and not s.out_of_reach and s.id in after and after[s.id].out_of_reach
+    ]
     running = {s.id for s in on_device if s.id in app.running()}
     moved = next(x for x in config.devices if x.id == device_id)
     if _tuning(moved) != _tuning(d):  # a change that retunes it, not one that leaves it as it is
@@ -1240,13 +1378,17 @@ def refuse_held(app: App, device_id: str) -> None:
     live = getattr(app, "_live", None)
     holder = "the hand tuner" if live is not None and live.is_open(device_id) else None
     if (holder := holder or app.keeper.held_by(device_id)) is not None:
-        raise RadioError(f"Receiver {receiver_name(device_id)} is used by {holder} just now: "
-                         "move it once that is over or stopped.", "held",
-                         holder=holder)  # fmt: skip
+        raise RadioError(
+            f"Receiver {receiver_name(device_id)} is used by {holder} just now: "
+            "move it once that is over or stopped.",
+            "held",
+            holder=holder,
+        )
 
 
-def move_receiver(app: App, device_id: str, center_mhz: Any, *,
-                  force: bool = False) -> dict[str, Any]:  # fmt: skip
+def move_receiver(
+    app: App, device_id: str, center_mhz: Any, *, force: bool = False
+) -> dict[str, Any]:
     """Move a receiver (``POST /api/manage/receivers/<id>/move``): it goes, and the answer
     says what that changed, for one line with Undo: the kept stations it stopped writing
     (they stay kept, and start again when a receiver hears them), those it started writing,
@@ -1280,20 +1422,26 @@ def move_receiver(app: App, device_id: str, center_mhz: Any, *,
     with app._lock:
         config = app.config
         names = {s.id: s.name for s in config.stations}
-        m = writer.move(app.keeper.kept(config), app.keeper.receivers(config),
-                        device_id, center_hz, now=time.time(), force=force,
-                        writing=app.keeper.writing(config))  # fmt: skip
-        instead = ({"id": m.instead[0], "center_mhz": m.instead[1] / 1e6}
-                   if m.instead else None)  # fmt: skip
+        m = writer.move(
+            app.keeper.kept(config),
+            app.keeper.receivers(config),
+            device_id,
+            center_hz,
+            now=time.time(),
+            force=force,
+            writing=app.keeper.writing(config),
+        )
+        instead = {"id": m.instead[0], "center_mhz": m.instead[1] / 1e6} if m.instead else None
         if m.refused:
             pinned = [names[sid] for sid in m.refused]
             raise RadioError(
                 f"Receiver {receiver_name(device_id)} stays where it is: moving it stops "
                 f"{joined(pinned)}, pinned to it. Move it anyway, or unpin "
-                f"{them(pinned)} first.", "pinned",
+                f"{them(pinned)} first.",
+                "pinned",
                 pinned=[{"id": sid, "name": names[sid]} for sid in m.refused],
                 instead=instead,
-            )  # fmt: skip
+            )
         if m.to != d.center_hz:
             draft = app.settings.snapshot()
             draft.setdefault("device_overrides", {}).setdefault(device_id, {})["center_mhz"] = (
@@ -1343,8 +1491,11 @@ def add_device(app: App, raw: dict[str, Any]) -> dict[str, Any]:
     raw = {k: v for k, v in raw.items() if v not in (None, "")}
     device_id = build_device(raw, "new dongle").id  # nothing broken is ever saved
     if any(d.id == device_id for d in app.config.devices):
-        raise ReceiverRefusal(f"There is already a receiver {receiver_name(device_id)}: choose "
-                              "another id.", "exists", receiver=device_id)  # fmt: skip
+        raise ReceiverRefusal(
+            f"There is already a receiver {receiver_name(device_id)}: choose another id.",
+            "exists",
+            receiver=device_id,
+        )
     draft = app.settings.snapshot()
     draft.setdefault("device", []).append(raw)
     _, errors = app._effective(draft)
@@ -1362,14 +1513,21 @@ def delete_device(app: App, device_id: str) -> None:
     if not any(d.get("id") == device_id for d in app.settings.get("device") or []):
         if not any(d.id == device_id for d in app.config.devices):
             raise UnknownReceiver(device_id)
-        raise ReceiverRefusal(f"Receiver {name} is set up in the stations file, not on this "
-                              "page: remove it from that file.", "in_file",
-                              receiver=device_id)  # fmt: skip
+        raise ReceiverRefusal(
+            f"Receiver {name} is set up in the stations file, not on this "
+            "page: remove it from that file.",
+            "in_file",
+            receiver=device_id,
+        )
     if users := [s for s in app.config.stations if s.sdr and s.receiver == device_id]:
         names = joined([s.name for s in users])
-        raise ReceiverRefusal(f"Receiver {name} is the receiver of {names}: move those stations "
-                              "to another receiver, or remove them, first.", "in_use",
-                              receiver=device_id, stations=[s.id for s in users])  # fmt: skip
+        raise ReceiverRefusal(
+            f"Receiver {name} is the receiver of {names}: move those stations "
+            "to another receiver, or remove them, first.",
+            "in_use",
+            receiver=device_id,
+            stations=[s.id for s in users],
+        )
     monitor(app, device_id, False)
     app.keeper.set_aside(device_id, False)  # one added again under its id starts afresh
 
@@ -1389,8 +1547,12 @@ def antenna_setup(app: App) -> Any:
     from wavescribe.radio import antennas
 
     radio = app.settings.get("radio") or {}
-    return antennas.setup(app.base.antennas, app.base.antenna_links, app.settings.get("antenna"),
-                          radio.get("receiver"))  # fmt: skip
+    return antennas.setup(
+        app.base.antennas,
+        app.base.antenna_links,
+        app.settings.get("antenna"),
+        radio.get("receiver"),
+    )
 
 
 def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dict[str, Any]:
@@ -1417,10 +1579,12 @@ def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dic
     return {
         "antenna_kinds": [k.legacy_view() for k in antennas.kinds().values()],
         "antenna_catalogue": antennas.catalogue_version(region),
-        "antennas": [{**a.view(setup.fed(a.id, ids), bands), "origin": setup.origin[a.id]}
-                     for a in setup.antennas.values()],
+        "antennas": [
+            {**a.view(setup.fed(a.id, ids), bands), "origin": setup.origin[a.id]}
+            for a in setup.antennas.values()
+        ],
         "receivers": receivers,
-    }  # fmt: skip
+    }
 
 
 def antenna_catalogue(app: App) -> dict[str, Any]:
@@ -1460,8 +1624,9 @@ def antenna_reach(app: App, query: dict[str, str]) -> dict[str, Any]:
         try:
             return float(text)
         except ValueError:
-            raise ChangeError(f"'{key}' is a number of {'cm' if key == 'size_cm' else 'MHz'}.",
-                              code) from None  # fmt: skip
+            raise ChangeError(
+                f"'{key}' is a number of {'cm' if key == 'size_cm' else 'MHz'}.", code
+            ) from None
 
     raw: dict[str, Any] = {"kind": query.get("kind")}
     if query.get("size_cm"):
@@ -1598,8 +1763,9 @@ def delete_antenna(app: App, antenna_id: str) -> dict[str, Any]:
 def _check_link(app: App, antenna_id: Any) -> None:
     from wavescribe.app import ChangeError
 
-    if antenna_id is not None and (not isinstance(antenna_id, str)
-                                   or antenna_id not in antenna_setup(app).antennas):  # fmt: skip
+    if antenna_id is not None and (
+        not isinstance(antenna_id, str) or antenna_id not in antenna_setup(app).antennas
+    ):
         raise ChangeError(f"There is no antenna {antenna_id!r}.", "unknown_antenna")
 
 

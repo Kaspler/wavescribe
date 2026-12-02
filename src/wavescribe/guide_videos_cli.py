@@ -67,12 +67,15 @@ def render(out: dict[str, Any]) -> str:
     if not videos:
         return "No screen videos are listed for this version of Wavescribe."
     left = f", {out['left_mb']} MB of it to download" if out.get("left_mb") else ", all on this Mac"
-    lines = [f"The screen videos: {len(videos)}, {out['total_mb']} MB{left}. Recorded on version "
-             f"{out['made_on']} by {out['source']}, under {out['licence']}."]  # fmt: skip
+    lines = [
+        f"The screen videos: {len(videos)}, {out['total_mb']} MB{left}. Recorded on version "
+        f"{out['made_on']} by {out['source']}, under {out['licence']}."
+    ]
     for v in videos:
-        where = {"shipped": "on this Mac (it comes with Wavescribe)",
-                 "downloaded": "on this Mac (downloaded)"}.get(v.get("where") or "",
-                                                               "not on this Mac")  # fmt: skip
+        where = {
+            "shipped": "on this Mac (it comes with Wavescribe)",
+            "downloaded": "on this Mac (downloaded)",
+        }.get(v.get("where") or "", "not on this Mac")
         earlier = "" if v.get("current", True) else "; recorded on an earlier version"
         lines.append(f"  {v['screen']}: {v['duration_s']:g} s, {v['size_mb']} MB, {where}{earlier}")
     if out.get("left_mb"):

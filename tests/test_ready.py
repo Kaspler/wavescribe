@@ -46,8 +46,9 @@ def test_the_ready_file_has_its_fields_in_order_and_a_loopback_url() -> None:
     assert ready.fields(host="::1", port=8792, started=0, home=home)["url"] == "http://[::1]:8792/"
 
 
-def test_the_ready_file_is_written_whole_and_for_its_owner_only(tmp_path: Path,
-                                                                monkeypatch) -> None:  # fmt: skip
+def test_the_ready_file_is_written_whole_and_for_its_owner_only(
+    tmp_path: Path, monkeypatch
+) -> None:
     path = tmp_path / "data" / "serve.json"
     old = os.umask(0)  # whatever the umask
     try:
@@ -135,10 +136,23 @@ def start_serve(
     port = port or free_port()
     log = (tmp_path / "serve.log").open("w")
     p = subprocess.Popen(
-        [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"),
-         "--port", str(port), "--no-store", "--no-alerts", *extra],
-        stdout=log, stderr=subprocess.STDOUT, env=serve_env(),
-    )  # fmt: skip
+        [
+            sys.executable,
+            "-m",
+            "wavescribe",
+            "serve",
+            "--home",
+            str(tmp_path / "h"),
+            "--port",
+            str(port),
+            "--no-store",
+            "--no-alerts",
+            *extra,
+        ],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=serve_env(),
+    )
     return p, tmp_path / "serve.log"
 
 
@@ -200,10 +214,22 @@ def test_a_new_home_reaches_ready_with_no_stations(tmp_path: Path) -> None:
     h, path = tmp_path / "h", tmp_path / "ready.json"
     log = (tmp_path / "serve.log").open("w")
     p = subprocess.Popen(
-        [sys.executable, "-m", "wavescribe", "serve", "--home", str(h), "--port", f"auto:{first}",
-         "--ready-file", str(path)],
-        stdout=log, stderr=subprocess.STDOUT, env=serve_env(),
-    )  # fmt: skip
+        [
+            sys.executable,
+            "-m",
+            "wavescribe",
+            "serve",
+            "--home",
+            str(h),
+            "--port",
+            f"auto:{first}",
+            "--ready-file",
+            str(path),
+        ],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        env=serve_env(),
+    )
     try:
         got = wait_for(path, p, tmp_path / "serve.log")
         assert got["home"] == str(h.resolve()) and got["port"] in AutoPort(first).candidates()
@@ -276,11 +302,27 @@ def test_serve_stops_cleanly_when_nobody_reads_its_output_any_more(
     parent = subprocess.Popen(["sleep", "300"])
     path = tmp_path / "ready.json"
     p = subprocess.Popen(
-        [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"), "--port",
-         str(free_port()), "--no-store", "--no-alerts", "-v", "--ready-file", str(path),
-         "--parent-pid", str(parent.pid)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=serve_env(),
-    )  # fmt: skip
+        [
+            sys.executable,
+            "-m",
+            "wavescribe",
+            "serve",
+            "--home",
+            str(tmp_path / "h"),
+            "--port",
+            str(free_port()),
+            "--no-store",
+            "--no-alerts",
+            "-v",
+            "--ready-file",
+            str(path),
+            "--parent-pid",
+            str(parent.pid),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=serve_env(),
+    )
     try:
         deadline = time.monotonic() + 60
         while not path.exists():
@@ -326,7 +368,7 @@ def test_serve_whose_parent_has_ended_exits_0_before_loading_anything(
         (None, None, ["nope"], "unknown station 'nope'"),
         (None, None, ["--config", "missing.toml"], "missing.toml: not found"),  # asked for
     ],
-)  # fmt: skip
+)
 def test_serve_exits_2_when_a_file_or_a_station_named_cant_be_used(
     tmp_path: Path, monkeypatch, capsys, file, text, extra, said
 ) -> None:

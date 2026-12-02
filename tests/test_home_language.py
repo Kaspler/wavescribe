@@ -39,10 +39,13 @@ def test_the_homes_languages_are_chosen_once_and_fill_the_stations_that_name_non
         # What a change takes along, said before it is made.
         assert r.call("GET", "/api/manage/home-language")[1]["following"] == ["Uno"]
 
-        status, home = r.call("POST", "/api/manage/home-language",
-                              {"translate_to": ["fr", "uk", "fr"]})  # fmt: skip
-        assert (status, home) == (200, {"state": "set", "translate_to": ["fr", "uk"],
-                                         "source": "page", "following": ["Uno"]})  # fmt: skip
+        status, home = r.call(
+            "POST", "/api/manage/home-language", {"translate_to": ["fr", "uk", "fr"]}
+        )
+        assert (status, home) == (
+            200,
+            {"state": "set", "translate_to": ["fr", "uk"], "source": "page", "following": ["Uno"]},
+        )
         # The one that named none follows; one that chose, languages or none, doesn't change.
         assert stations(r) == {"uno": ["fr", "uk"], "dos": ["de"], "tres": []}
         defaults = r.call("GET", "/api/manage/stations")[1]["defaults"]
@@ -51,8 +54,7 @@ def test_the_homes_languages_are_chosen_once_and_fill_the_stations_that_name_non
         # None, the original words only, is a choice of its own: kept over a restart, though
         # ui.toml leaves empty lists out.
         status, home = r.call("POST", "/api/manage/home-language", {"translate_to": []})
-        assert home == {"state": "none", "translate_to": [], "source": "page",
-                        "following": ["Uno"]}  # fmt: skip
+        assert home == {"state": "none", "translate_to": [], "source": "page", "following": ["Uno"]}
         saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
         assert saved["home"] == {"translate": False}
         assert stations(r)["uno"] == []
@@ -171,8 +173,9 @@ def test_notifications_in_the_original_words_are_a_choice_over_the_files(
     r = Running(make_app(tmp_path))
     try:
         assert r.call("GET", "/api/manage/rules")[1]["delivery"]["notify_language"] == "fr"
-        status, view = r.call("POST", "/api/manage/alerts/settings",
-                              {"delivery": {"notify_language": ""}})  # fmt: skip
+        status, view = r.call(
+            "POST", "/api/manage/alerts/settings", {"delivery": {"notify_language": ""}}
+        )
         assert status == 200 and view["delivery"]["notify_language"] is None
         assert r.app.alerter.config.notify_language is None  # no reader meets ""
         saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())

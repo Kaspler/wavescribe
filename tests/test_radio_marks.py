@@ -209,7 +209,12 @@ def test_marks_read_back_are_seen_before_never_new_nor_quiet_now() -> None:
     again = Marks.restore(marks.rows(10.0), region="cept")
     wide, carrier = again.marks.values()
     assert (wide.new, wide.state, wide.name, wide.looks_like, wide.rung) == (
-        False, "seen", "VALLEY", "wide_fm", 4)  # fmt: skip
+        False,
+        "seen",
+        "VALLEY",
+        "wide_fm",
+        4,
+    )
     assert carrier.state == "seen" and carrier.last_active == 1.3
     assert [c.what for c in noted(again, t=20.0)] == [] and wide.state == "here"
     talk(again, 446_031_250, 30.0)
@@ -321,16 +326,24 @@ def test_new_is_never_found_before_and_appeared_needs_five_minutes_of_looking() 
     noted(marks, 104.4 * MHZ, t=4956.0)
     assert all(m.new for m in marks.marks.values())
     appeared = {m.freq_hz / MHZ: m.appeared for m in marks.marks.values()}
-    assert appeared == {92.4: False, 92.0: False, 101.0: True, 91.6: False, 93.0: True,
-                        104.0: False, 104.4: False}  # fmt: skip
+    assert appeared == {
+        92.4: False,
+        92.0: False,
+        101.0: True,
+        91.6: False,
+        93.0: True,
+        104.0: False,
+        104.4: False,
+    }
     again = Marks.restore(marks.rows(5000.0), region="cept")
     assert not any(m.new or m.appeared for m in again.marks.values())
     again.landed("a", 5100.0, *w1)  # holds marks read back: has had its time
     again.seen("a", "noted", 92.8 * MHZ, 180_000, 30.0, 5101.0, None, 0)
     again.landed("b", 5100.0, 106.0 * MHZ, 108.0 * MHZ)  # holds none
     again.seen("b", "noted", 107.0 * MHZ, 180_000, 30.0, 5101.0, None, 0)
-    fresh = {m.freq_hz / MHZ: (m.new, m.appeared) for m in again.marks.values()
-             if m.first_seen > 5100}  # fmt: skip
+    fresh = {
+        m.freq_hz / MHZ: (m.new, m.appeared) for m in again.marks.values() if m.first_seen > 5100
+    }
     assert fresh == {92.8: (True, True), 107.0: (True, False)}
 
 
@@ -349,8 +362,7 @@ def test_the_time_about_a_deaf_look_is_not_looking_time() -> None:
     noted(marks, 92.4 * MHZ, t=946.0)
     marks.look(Look("a", *window, 950.0))  # 300 s
     noted(marks, 92.0 * MHZ, t=951.0)
-    assert {m.freq_hz / MHZ: m.appeared for m in marks.marks.values()} == {92.4: False,
-                                                                           92.0: True}  # fmt: skip
+    assert {m.freq_hz / MHZ: m.appeared for m in marks.marks.values()} == {92.4: False, 92.0: True}
 
 
 def test_a_wide_signal_where_only_narrow_channels_are_is_never_a_mark() -> None:
@@ -374,8 +386,9 @@ def test_the_page_counts_the_wide_signals_out_of_place_in_each_receivers_latest_
     from wavescribe.radio.marking import MarkKeeper
 
     keeper = MarkKeeper(SimpleNamespace(store=None), "cept")  # type: ignore[arg-type]
-    session = SimpleNamespace(status=lambda: {"lines_known": 1, "deaf": None},
-                              settling=False, place=None)  # fmt: skip
+    session = SimpleNamespace(
+        status=lambda: {"lines_known": 1, "deaf": None}, settling=False, place=None
+    )
     window = (135.8 * MHZ, 138.2 * MHZ)  # airband ends at 137 MHz
     keeper._windows = lambda: {"a": (*window, session)}  # type: ignore[method-assign]
     keeper._catalogue = lambda: {}  # type: ignore[method-assign]
@@ -422,8 +435,9 @@ def test_a_weak_station_on_the_air_when_the_window_lands_is_noted_as_soon_as_any
     where a carrier is the signal, one keyed before the window landed is still no
     transmission starting."""
     weak = {"kind": "wfm", "mhz": 92.5, "voice": 2, "level": 0.004}  # 9 dB as the detector has it
-    seen, lands = landings({"transmitters": [weak]}, [(92_000_000, 6.0), (96_000_000, 6.0),
-                                                      (92_000_000, 6.0)])  # fmt: skip
+    seen, lands = landings(
+        {"transmitters": [weak]}, [(92_000_000, 6.0), (96_000_000, 6.0), (92_000_000, 6.0)]
+    )
     noted = [now for s, now in seen if s.kind == "noted"]
     assert len(noted) == 2 and noted[0] - lands[0] <= 1.2 and noted[1] - lands[2] <= 1.2
     untruths = {"dc": 0.05, "rolloff_db": 6, "ppm": 30, "noise": 0.012, "transmitters": []}

@@ -43,14 +43,19 @@ class RdsChanges:
             last.update(changed)
             if "pty" in changed:
                 changed["pty_name"] = rds.get("pty_name")
-            entry = {"id": self._next, "station": station, "time": round(self._clock(), 1),
-                     "changed": changed}  # fmt: skip
+            entry = {
+                "id": self._next,
+                "station": station,
+                "time": round(self._clock(), 1),
+                "changed": changed,
+            }
             self._next += 1
             self._changes.append(entry)
             return entry
 
-    def since(self, after: int = 0, stations: set[str] | None = None,
-              limit: int = 100) -> list[dict[str, Any]]:  # fmt: skip
+    def since(
+        self, after: int = 0, stations: set[str] | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
         """The changes after the one numbered ``after``, oldest first, of ``stations`` (None:
         all), at most ``limit``."""
         with self._lock:

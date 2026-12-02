@@ -52,8 +52,10 @@ def check_host(host: str) -> str:
     """The host a key is kept for: a host name, or an IPv4 or IPv6 address, as an address's host
     reads. Nothing else, so it can't end the Keychain's quoted word or the key file's line."""
     if not host or not all(c.isalnum() or c in "._:%-" for c in host):
-        raise KeyError_("the address's host has a character a host name doesn't have; give the "
-                        "job its address again")  # fmt: skip
+        raise KeyError_(
+            "the address's host has a character a host name doesn't have; give the "
+            "job its address again"
+        )
     return host
 
 
@@ -83,9 +85,12 @@ class Keychain:
         return sys.platform == "darwin" and Path("/usr/bin/security").exists()
 
     def get(self, job: str, host: str) -> str | None:
-        r = subprocess.run([self.tool, "find-generic-password", "-s", SERVICE, "-a",
-                            f"{job}@{host}", "-w"], capture_output=True, text=True,
-                           timeout=10)  # fmt: skip
+        r = subprocess.run(
+            [self.tool, "find-generic-password", "-s", SERVICE, "-a", f"{job}@{host}", "-w"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         if r.returncode != 0:
             return None
         key = r.stdout.strip()
@@ -96,15 +101,20 @@ class Keychain:
         # (check_host) hold no quote, backslash or space, so neither can end its quoted word.
         check_host(host)
         command = f"add-generic-password -U -s '{SERVICE}' -a '{job}@{host}' -w '{key}'\n"
-        r = subprocess.run([self.tool, "-i"], input=command, capture_output=True, text=True,
-                           timeout=10)  # fmt: skip
+        r = subprocess.run(
+            [self.tool, "-i"], input=command, capture_output=True, text=True, timeout=10
+        )
         if r.returncode != 0 or "error" in r.stderr.lower():
-            raise KeyError_("the Keychain didn't keep the key (security add-generic-password "
-                            "failed)")  # fmt: skip
+            raise KeyError_(
+                "the Keychain didn't keep the key (security add-generic-password failed)"
+            )
 
     def forget(self, job: str, host: str) -> None:
-        subprocess.run([self.tool, "delete-generic-password", "-s", SERVICE, "-a",
-                        f"{job}@{host}"], capture_output=True, timeout=10)  # fmt: skip
+        subprocess.run(
+            [self.tool, "delete-generic-password", "-s", SERVICE, "-a", f"{job}@{host}"],
+            capture_output=True,
+            timeout=10,
+        )
 
 
 class KeyFile:
@@ -123,8 +133,9 @@ class KeyFile:
         if not p.exists():
             return None
         if stat.S_IMODE(p.stat().st_mode) & 0o077:
-            raise KeyError_(f"{p} can be read by others: make it readable by you only "
-                            f"(chmod 600 {p})")  # fmt: skip
+            raise KeyError_(
+                f"{p} can be read by others: make it readable by you only (chmod 600 {p})"
+            )
         lines = p.read_text().splitlines()
         if len(lines) < 2 or lines[0].strip() != host:
             return None
@@ -167,16 +178,18 @@ class KeyStore:
     environment as it was at the start, for the host the job had then (another address has no
     key until one is kept for it)."""
 
-    def __init__(self, backend: Backend,
-                 environment: dict[str, tuple[str, str]] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self, backend: Backend, environment: dict[str, tuple[str, str]] | None = None
+    ) -> None:
         self.backend = backend
         self._env = dict(environment or {})
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, str], str | None] = {}
 
     @classmethod
-    def default(cls, config_dir: Path, jobs: tuple[str, ...],
-                hosts: dict[str, str] | None = None) -> KeyStore:  # fmt: skip
+    def default(
+        cls, config_dir: Path, jobs: tuple[str, ...], hosts: dict[str, str] | None = None
+    ) -> KeyStore:
         env = from_environment(jobs, hosts or {})
         if os.environ.get(STORE_ENV, "").lower() != "file" and Keychain.available():
             return cls(Keychain(), env)

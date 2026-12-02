@@ -47,16 +47,20 @@ def server() -> Any:
 
     holder = home.running()
     if holder is None:
-        raise NotReached(f"Wavescribe isn't running in this home ({home.current().path}): "
-                         f"start it with `{typed('serve')}`, or open the app")  # fmt: skip
+        raise NotReached(
+            f"Wavescribe isn't running in this home ({home.current().path}): "
+            f"start it with `{typed('serve')}`, or open the app"
+        )
     url = holder.get("url")
     if not isinstance(url, str) or not url:
         command = holder.get("command") if isinstance(holder.get("command"), str) else "serve"
         pid = f" (pid {holder['pid']})" if isinstance(holder.get("pid"), int) else ""
         if command == "serve":
             raise NotReached(f"Wavescribe is starting in this home{pid}: try again in a moment")
-        raise NotReached(f"`{typed(command)}` runs in this home{pid}, without the page this "
-                         f"goes through: stop it, then start `{typed('serve')}`")  # fmt: skip
+        raise NotReached(
+            f"`{typed(command)}` runs in this home{pid}, without the page this "
+            f"goes through: stop it, then start `{typed('serve')}`"
+        )
     return Client(url)
 
 
@@ -107,8 +111,10 @@ def ask(client: Any, method: str, path: str, body: Any = None) -> Any:
         with client.open(method, path, body=body, control=control) as resp:
             return json.loads(resp.read())
     except Unreachable:
-        raise NotReached(f"Wavescribe runs in this home at {client.url} but doesn't answer: "
-                         "try again in a moment") from None  # fmt: skip
+        raise NotReached(
+            f"Wavescribe runs in this home at {client.url} but doesn't answer: "
+            "try again in a moment"
+        ) from None
 
 
 def _run(work: Any, args: argparse.Namespace) -> int:
@@ -151,8 +157,10 @@ def _pause(args: argparse.Namespace, client: Any) -> int:
         if before.get("paused"):
             print(f"Listening was already paused, since {_clock(answer['since'])}.")
         elif n := before.get("listening"):
-            print(f"Listening paused at {_clock(answer['since'])}: {_stations(n)} stopped; "
-                  f"`{typed('resume')}` starts {'it' if n == 1 else 'them'} again.")  # fmt: skip
+            print(
+                f"Listening paused at {_clock(answer['since'])}: {_stations(n)} stopped; "
+                f"`{typed('resume')}` starts {'it' if n == 1 else 'them'} again."
+            )
         else:
             print(f"Listening paused at {_clock(answer['since'])}; no station was running.")
     elif not before.get("paused"):
@@ -179,18 +187,21 @@ def _list(args: argparse.Namespace, client: Any) -> int:
             print(to_json(s))
         return 0
     if not stations:
-        print(f"No stations yet: add one with `{typed('stations add')}`, or on the page.",
-              file=sys.stderr)  # fmt: skip
+        print(
+            f"No stations yet: add one with `{typed('stations add')}`, or on the page.",
+            file=sys.stderr,
+        )
         return 0
     rows = [("ID", "NAME", "LANGUAGE", "STATE")]
-    rows += [(s["id"], s["name"], s.get("language") or "auto",
-              "running" if s["running"] else "off") for s in stations]  # fmt: skip
+    rows += [
+        (s["id"], s["name"], s.get("language") or "auto", "running" if s["running"] else "off")
+        for s in stations
+    ]
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for r in rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip())
     if ask(client, "GET", "/api/hello").get("paused"):
-        print(f"Listening is paused: `{typed('resume')}` starts what was running.",
-              file=sys.stderr)  # fmt: skip
+        print(f"Listening is paused: `{typed('resume')}` starts what was running.", file=sys.stderr)
     return 0
 
 
@@ -228,11 +239,15 @@ def _entries(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str | None
     from wavescribe.home import example
 
     if args.list is not None:
-        given = [o for o, v in (("--url", args.url), ("--name", args.name),
-                                ("--language", args.language)) if v]  # fmt: skip
+        given = [
+            o
+            for o, v in (("--url", args.url), ("--name", args.name), ("--language", args.language))
+            if v
+        ]
         if given:
-            raise ValueError(f"--list adds a list's own stations: {', '.join(given)} can't go "
-                             "with it")  # fmt: skip
+            raise ValueError(
+                f"--list adds a list's own stations: {', '.join(given)} can't go with it"
+            )
         name = args.list
         path = example(f"stations.{name}.example.toml") if LIST_NAME.fullmatch(name) else None
         if path is None:
@@ -242,8 +257,9 @@ def _entries(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str | None
     else:
         missing = [o for o, v in (("--name", args.name), ("--language", args.language)) if not v]
         if not args.url or missing:
-            raise ValueError("give --url, --name and --language for a station, or --list NAME "
-                             "for a list of them")  # fmt: skip
+            raise ValueError(
+                "give --url, --name and --language for a station, or --list NAME for a list of them"
+            )
         # As the page: an HLS playlist is heard as one.
         source = "stream_hls" if re.search(r"\.m3u8(\?|$)", args.url, re.I) else "stream"
         entries = [{"name": args.name, "language": args.language, source: args.url}]
@@ -303,20 +319,28 @@ def _add(args: argparse.Namespace, client: Any) -> int:
     elif list_name is None:
         for station in added:
             state = "running" if now.get(station["id"], station).get("running") else "not started"
-            print(f"Added {station['name']} as {station['id']} "
-                  f"({station.get('language') or 'auto'}), {state}.")  # fmt: skip
+            print(
+                f"Added {station['name']} as {station['id']} "
+                f"({station.get('language') or 'auto'}), {state}."
+            )
             if why := station.get("reason"):  # can't run, or runs without text or translation
                 print(why[0].upper() + why[1:].rstrip(".") + ".")
     else:
         ids = ", ".join(s["id"] for s in added)
-        print(f"Added {len(added)} of the {len(entries)} stations of the {list_name} list"
-              + (f": {ids}" if ids else "") + ".")  # fmt: skip
+        print(
+            f"Added {len(added)} of the {len(entries)} stations of the {list_name} list"
+            + (f": {ids}" if ids else "")
+            + "."
+        )
         if skipped:
             print(f"Skipped {len(skipped)} already here: {', '.join(skipped)}.")
         if start:
             running = [i for i in starting if now.get(i, {}).get("running")]
-            print(f"Started {_stations(len(running))}" + (f": {', '.join(running)}" if running
-                                                          else "") + ".")  # fmt: skip
+            print(
+                f"Started {_stations(len(running))}"
+                + (f": {', '.join(running)}" if running else "")
+                + "."
+            )
         elif added:
             print("None started: start them on the page, or run this again with --start.")
     return 1 if failed else 0
@@ -359,8 +383,9 @@ def _translate(args: argparse.Namespace, client: Any) -> int:
         while request["state"] not in ENDED:
             time.sleep(POLL_S)
             listed = ask(client, "GET", "/api/manage/translate-later")["requests"]
-            request = next((r for r in listed if r["id"] == request["id"]), {**request,
-                           "state": "cancelled"})  # fmt: skip
+            request = next(
+                (r for r in listed if r["id"] == request["id"]), {**request, "state": "cancelled"}
+            )
     print(to_json(request) if args.json else f"{request['message']}.")
     return 0 if request["state"] == "done" else 1
 
@@ -403,8 +428,9 @@ def _rules(args: argparse.Namespace, client: Any) -> int:
             print(_rule_line(r))
         return 0
     rows = [("ID", "KIND", "SEVERITY", "STATE")]
-    rows += [(r["id"], r.get("kind", "keyword"), r.get("severity", ""), _rule_state(r))
-             for r in rules]  # fmt: skip
+    rows += [
+        (r["id"], r.get("kind", "keyword"), r.get("severity", ""), _rule_state(r)) for r in rules
+    ]
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     for row in rows:
         print("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip())
@@ -425,8 +451,10 @@ def _mute(args: argparse.Namespace, client: Any) -> int:
     elif choice is None:
         print(f"{args.rule} is on again: its next match is announced as usual.")
     else:
-        print(f"{args.rule} is {_rule_state(rule)}: its alerts are still listed, marked muted, "
-              "and none of them is announced or sent meanwhile.")  # fmt: skip
+        print(
+            f"{args.rule} is {_rule_state(rule)}: its alerts are still listed, marked muted, "
+            "and none of them is announced or sent meanwhile."
+        )
     return 0
 
 
@@ -447,14 +475,20 @@ def _recheck(args: argparse.Namespace, client: Any) -> int:
     if args.json:
         print(to_json(view))
     elif not view["on"]:
-        print("The Whisper re-check is off: lines heard in another language than their "
-              "station's stay as heard.")  # fmt: skip
+        print(
+            "The Whisper re-check is off: lines heard in another language than their "
+            "station's stay as heard."
+        )
     elif view.get("model"):
-        print(f"The Whisper re-check is on ({view['model']}): lines heard in another language "
-              "than their station's are listened to again.")  # fmt: skip
+        print(
+            f"The Whisper re-check is on ({view['model']}): lines heard in another language "
+            "than their station's are listened to again."
+        )
     else:
-        print("The Whisper re-check is on, but no Whisper model that knows a station's language "
-              "is downloaded: nothing is re-checked.")  # fmt: skip
+        print(
+            "The Whisper re-check is on, but no Whisper model that knows a station's language "
+            "is downloaded: nothing is re-checked."
+        )
     return 0
 
 
@@ -465,8 +499,9 @@ def cmd_models_recheck(args: argparse.Namespace) -> int:
 def add_parser(sub: Any) -> None:
     def json_arg(p: argparse.ArgumentParser, help: str, *, under: bool = False) -> None:
         # Under `stations`, no default of its own: `stations --json list` keeps the --json.
-        p.add_argument("--json", action="store_true", help=help,
-                       default=argparse.SUPPRESS if under else False)  # fmt: skip
+        p.add_argument(
+            "--json", action="store_true", help=help, default=argparse.SUPPRESS if under else False
+        )
 
     # Each command by its name, as scripts/commit_checks.py reads them from the source.
     here = "the Wavescribe running in this home"
@@ -494,34 +529,46 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--name", help="what to call it")
     p.add_argument("--language", metavar="TAG", help="what it speaks, as BCP-47 (es-ES), or auto")
     p.add_argument(
-        "--list", metavar="NAME",
+        "--list",
+        metavar="NAME",
         help="add every station of a list that comes with Wavescribe instead, "
         "stations.NAME.example.toml (world: news in eight languages), skipping those already here",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--translate", nargs="+", metavar="TAG",
+        "--translate",
+        nargs="+",
+        metavar="TAG",
         help="translate into these languages, or none for the original words only (default: "
         "the languages chosen for this Wavescribe; a list asks for them when none is chosen)",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--mode", choices=list(MODES),
+        "--mode",
+        choices=list(MODES),
         help="listen (sound only, not written down), transcribe, or translate too (the default)",
-    )  # fmt: skip
+    )
     p.add_argument(
-        "--start", action=argparse.BooleanOptionalAction,
+        "--start",
+        action=argparse.BooleanOptionalAction,
         help="start it now, or only add it (default: a station named with --url starts, a "
         "list's stations are only added)",
-    )  # fmt: skip
+    )
     json_arg(p, "one JSON object per station added, as /feed/v1/stations gives it", under=True)
     p.set_defaults(func=cmd_stations_add)
     p = actions.add_parser(
-        "translate", help="translate a station's stored lines that have no translation, now, "
+        "translate",
+        help="translate a station's stored lines that have no translation, now, "
         "behind what is being said",
-    )  # fmt: skip
+    )
     p.add_argument("station", metavar="ID", help="the station, by its id (stations list)")
-    p.add_argument("--hours", type=float, metavar="H",
-                   help="the lines heard in the last H hours (default: 24)")  # fmt: skip
-    p.add_argument("--limit", type=int, default=500, metavar="N",
-                   help="at most N lines, the newest first (default and most: 500)")  # fmt: skip
+    p.add_argument(
+        "--hours", type=float, metavar="H", help="the lines heard in the last H hours (default: 24)"
+    )
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=500,
+        metavar="N",
+        help="at most N lines, the newest first (default and most: 500)",
+    )
     json_arg(p, "the request as it ended, as one line of JSON", under=True)
     p.set_defaults(func=cmd_stations_translate)

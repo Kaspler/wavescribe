@@ -44,11 +44,21 @@ EXAMPLES = "examples"  # the package's folder of examples, in an installed packa
 # Paths in the environment that Wavescribe, or a library it runs, reads: Wavescribe's model
 # folder, the Hugging Face cache, certificate files, Python's temporary folder.
 PATH_VARS = (
-    "WAVESCRIBE_MODELS_DIR", "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE",
-    "HF_ASSETS_CACHE", "HUGGINGFACE_ASSETS_CACHE", "HF_XET_CACHE", "HF_TOKEN_PATH",
-    "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "WAVESCRIBE_MODELS_DIR",
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HUGGINGFACE_HUB_CACHE",
+    "HF_ASSETS_CACHE",
+    "HUGGINGFACE_ASSETS_CACHE",
+    "HF_XET_CACHE",
+    "HF_TOKEN_PATH",
+    "XDG_CACHE_HOME",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
     "TMPDIR",
-)  # fmt: skip
+)
 
 
 class HomeError(ValueError):

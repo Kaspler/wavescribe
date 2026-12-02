@@ -57,8 +57,12 @@ SPEED_SPAN_S = 2.0  # and is said once two looks this far apart have measured it
 
 
 NO_DOWNLOADS: dict[str, Any] = {
-    "running": 0, "done_bytes": 0, "total_bytes": 0, "percent": None, "failed": []
-}  # fmt: skip
+    "running": 0,
+    "done_bytes": 0,
+    "total_bytes": 0,
+    "percent": None,
+    "failed": [],
+}
 
 
 def fetch_command(model_id: str) -> list[str]:
@@ -71,8 +75,14 @@ def _why(entry: ModelEntry, output: str) -> tuple[str, str | None]:
     offers; and the ``detail`` line it gave before it. Output that doesn't end with one of its
     sentences (it crashed) reads as something unexpected, the output's tail going to the log."""
     lines = [line.strip() for line in output.strip().splitlines() if line.strip()]
-    raw = next((line.removeprefix(DETAIL_PREFIX) for line in reversed(lines)
-                if line.startswith(DETAIL_PREFIX)), None)  # fmt: skip
+    raw = next(
+        (
+            line.removeprefix(DETAIL_PREFIX)
+            for line in reversed(lines)
+            if line.startswith(DETAIL_PREFIX)
+        ),
+        None,
+    )
     if lines and lines[-1].startswith("wavescribe: "):
         line = lines[-1].removeprefix("wavescribe: ")
         if len(line) <= ERROR_MAX_CHARS:
@@ -82,8 +92,10 @@ def _why(entry: ModelEntry, output: str) -> tuple[str, str | None]:
 
 
 def unexpected(entry: ModelEntry, why: str = "something unexpected went wrong") -> str:
-    return (f"Couldn't download {named(entry)}: {why}; the log says what. Nothing is broken; "
-            f"{FINISHED}. {RETRY_ON_PAGE[0].upper()}{RETRY_ON_PAGE[1:]}.")  # fmt: skip
+    return (
+        f"Couldn't download {named(entry)}: {why}; the log says what. Nothing is broken; "
+        f"{FINISHED}. {RETRY_ON_PAGE[0].upper()}{RETRY_ON_PAGE[1:]}."
+    )
 
 
 def _end(procs: list[subprocess.Popen[str]]) -> None:
@@ -138,8 +150,11 @@ class Downloads:
             if job is not None and job["state"] in ("running", "stopping"):
                 return dict(job)
         with self._lock:  # what the downloads already running still have to write counts too
-            running = [self.registry.get(m) for m, j in self._jobs.items()
-                       if j["state"] in ("running", "stopping") and m != model_id]  # fmt: skip
+            running = [
+                self.registry.get(m)
+                for m, j in self._jobs.items()
+                if j["state"] in ("running", "stopping") and m != model_id
+            ]
         refusal = no_room_on_page(self.registry, entry, running)
         if refusal:
             raise ModelError(refusal)
@@ -149,13 +164,19 @@ class Downloads:
                 return dict(job)
             self._samples[model_id] = deque()
             target = target_dir(self.registry, entry)
-            job = {"model": model_id, "state": "running", "started": time.time(),
-                   "error": None, "note": None,
-                   "total_bytes": int(entry.size_gb * 1e9) if entry.size_gb else None}  # fmt: skip
+            job = {
+                "model": model_id,
+                "state": "running",
+                "started": time.time(),
+                "error": None,
+                "note": None,
+                "total_bytes": int(entry.size_gb * 1e9) if entry.size_gb else None,
+            }
             self._jobs[model_id] = job
             self._before[model_id] = library_parts(target)
-            thread = threading.Thread(target=self._run, args=(entry, job), daemon=True,
-                                      name=f"fetch-{model_id}")  # fmt: skip
+            thread = threading.Thread(
+                target=self._run, args=(entry, job), daemon=True, name=f"fetch-{model_id}"
+            )
             self._threads[model_id] = thread
         thread.start()
         event(log, "model_fetch", model=model_id, source=entry.source)
@@ -173,8 +194,9 @@ class Downloads:
                 if job["state"] == "stopping":  # stopped before it began
                     raise _StoppedFirst
                 command = (self.command or fetch_command)(entry.id)
-                proc = subprocess.Popen(command, env=env, text=True,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # fmt: skip
+                proc = subprocess.Popen(
+                    command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                )
                 self._procs[entry.id] = proc
             try:
                 out, err = proc.communicate(timeout=FETCH_TIMEOUT_S)
@@ -297,9 +319,10 @@ class Downloads:
             "done_bytes": sum(j.get("bytes") or 0 for j in running),
             "total_bytes": total,
             "percent": round(min(100.0, 100 * done / total), 1) if total else None,
-            "failed": [{"model": j["model"], "error": j["error"] or "the download failed"}
-                       for j in failed],
-        }  # fmt: skip
+            "failed": [
+                {"model": j["model"], "error": j["error"] or "the download failed"} for j in failed
+            ],
+        }
 
     def _done(self, entry: ModelEntry) -> int:
         """How much of a model is on disk while it downloads: what is there for good (what an

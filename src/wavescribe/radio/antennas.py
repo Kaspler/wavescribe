@@ -50,8 +50,17 @@ log = logging.getLogger(__name__)
 
 KINDS_PATH = Path(__file__).with_name("antennas.toml")
 PLACES = model.PLACES
-KEYS = ("id", "name", "kind", "size_cm", "place", "chargers_near", "filtered", "range_mhz",
-        "coated_glass")  # fmt: skip
+KEYS = (
+    "id",
+    "name",
+    "kind",
+    "size_cm",
+    "place",
+    "chargers_near",
+    "filtered",
+    "range_mhz",
+    "coated_glass",
+)
 NAME_MAX = 60
 RANGE_LIMITS = (1.0, 10_000.0)  # MHz: what a printed range may say
 # Above the range printed on a log-periodic it falls off gently: near up to this times its top
@@ -136,28 +145,43 @@ class Kind:
     def plural(self) -> bool:
         return self.name.endswith("s") and self.group is None
 
-    def shape(self, size_cm: float | None = None, filtered: bool | None = None,
-              range_mhz: Range | None = None) -> Shape:  # fmt: skip
+    def shape(
+        self,
+        size_cm: float | None = None,
+        filtered: bool | None = None,
+        range_mhz: Range | None = None,
+    ) -> Shape:
         """What decides its tuning, for an antenna of this kind with these answers."""
         is_filtered = self.filtered == "yes" if filtered is None else filtered
         if self.element is not None:
             s = self.size
             usual = s.usual_cm if s else None
             judged = (s.sold_from_cm if s.sold_from_cm is not None else s.min_cm) if s else 0.0
-            return Shape(element=self.element, length_cm=size_cm if size_cm is not None else usual,
-                         lengths=(judged, s.max_cm, s.step_cm) if s else None)  # fmt: skip
+            return Shape(
+                element=self.element,
+                length_cm=size_cm if size_cm is not None else usual,
+                lengths=(judged, s.max_cm, s.step_cm) if s else None,
+            )
         if self.labelled:
             if range_mhz is not None:
                 lo, hi = range_mhz
-                return Shape(tuned=((lo, hi),), near=((hi, hi * LPDA_ABOVE),),
-                             filtered=is_filtered)  # fmt: skip
+                return Shape(tuned=((lo, hi),), near=((hi, hi * LPDA_ABOVE),), filtered=is_filtered)
             spans = [x for r in self.labelled for x in r]
             return Shape(near=((min(spans), max(spans)),), filtered=is_filtered)
-        return Shape(tuned=self.tuned, near=self.near, loss_db=self.loss_db,
-                     filtered=is_filtered, deaf=is_filtered and not self.tuned)  # fmt: skip
+        return Shape(
+            tuned=self.tuned,
+            near=self.near,
+            loss_db=self.loss_db,
+            filtered=is_filtered,
+            deaf=is_filtered and not self.tuned,
+        )
 
-    def words(self, size_cm: float | None = None, filtered: bool | None = None,
-              range_mhz: Range | None = None) -> Words:  # fmt: skip
+    def words(
+        self,
+        size_cm: float | None = None,
+        filtered: bool | None = None,
+        range_mhz: Range | None = None,
+    ) -> Words:
         """What its sentences say of it (radio/reach.py ``Words``)."""
         maybe = self.filtered == "maybe" and filtered is None
         shape = self.shape(size_cm, filtered, range_mhz)
@@ -169,8 +193,7 @@ class Kind:
                 or "nothing this receiver tunes"
             )
             each = " each" if self.element == "dipole" else ""
-            return Words(f"At {shape.length_cm:g} cm{each} it suits {span}",
-                         f"Suits {span}.")  # fmt: skip
+            return Words(f"At {shape.length_cm:g} cm{each} it suits {span}", f"Suits {span}.")
         if shape.deaf:
             why = self.deaf_why or f"{self.said[:1].upper()}{self.said[1:]} passes nothing."
             return Words(why.rstrip("."), why, deaf_why=self.deaf_why)
@@ -179,8 +202,10 @@ class Kind:
                 cut_for = f"{range_mhz[0]:g}\u2013{range_mhz[1]:g} MHz"
             else:
                 printed = [f"{lo:g}\u2013{hi:g}" for lo, hi in self.labelled]
-                cut_for = (f"the range printed on it (such as {', '.join(printed[:-1])} or "
-                           f"{printed[-1]} MHz)")  # fmt: skip
+                cut_for = (
+                    f"the range printed on it (such as {', '.join(printed[:-1])} or "
+                    f"{printed[-1]} MHz)"
+                )
         else:
             cut_for = self.cut_for or model.span_words(self.tuned) or "nothing this receiver tunes"
         return Words(f"This antenna is made for {cut_for}", f"Made for {cut_for}.", maybe)
@@ -198,15 +223,23 @@ class Kind:
         g = groups().get(self.group) if self.group else None
         suits, weak = _split(model.tuning(self.shape()))
         return {
-            "key": self.key, "name": self.name, "group": g.name if g else None,
+            "key": self.key,
+            "name": self.name,
+            "group": g.name if g else None,
             "picture": self.picture,
-            "size": None if s is None else {
-                "min_cm": s.min_cm, "max_cm": s.max_cm, "step_cm": s.step_cm,
-                "default_cm": s.default_cm, "label": s.label},
+            "size": None
+            if s is None
+            else {
+                "min_cm": s.min_cm,
+                "max_cm": s.max_cm,
+                "step_cm": s.step_cm,
+                "default_cm": s.default_cm,
+                "label": s.label,
+            },
             "suits_mhz": None if self.element else _lists(suits),
             "weak_mhz": None if self.element else _lists(weak),
             "note": self.note,
-        }  # fmt: skip
+        }
 
     def set_cm(self, bands: Sequence[Band]) -> dict[str, int] | None:
         """For a kind whose length is set (rabbit ears each arm, a rod or a whip its whole
@@ -234,22 +267,28 @@ class Kind:
         if old["size"] is not None:
             old["size"]["assumed"] = self.size.assumed if self.size else True
         return {
-            **old, "group_key": self.group, "looks": self.looks, "pointed": self.pointed,
-            "element": self.element, "filtered": self.filtered,
+            **old,
+            "group_key": self.group,
+            "looks": self.looks,
+            "pointed": self.pointed,
+            "element": self.element,
+            "filtered": self.filtered,
             "labelled_mhz": _lists(self.labelled) or None,
             "tuned_mhz": model.cut(model.tuning(shape), [SCALE]),
             "reach": (rows := band_reach(shape, words, bands, None, False, (SCALE,))),
             "set_cm": self.set_cm(bands),
             "texts": {"tuned": tuned_line(self, shape, words, rows, bands)},
-        }  # fmt: skip
+        }
 
 
 def _split(
     segments: Iterable[tuple[float, float, str]],
 ) -> tuple[tuple[Range, ...], tuple[Range, ...]]:
     segs = list(segments)
-    return (tuple((lo, hi) for lo, hi, f in segs if f == TUNED),
-            tuple((lo, hi) for lo, hi, f in segs if f == NEAR))  # fmt: skip
+    return (
+        tuple((lo, hi) for lo, hi, f in segs if f == TUNED),
+        tuple((lo, hi) for lo, hi, f in segs if f == NEAR),
+    )
 
 
 def _legacy(shape: Shape) -> tuple[tuple[Range, ...], tuple[Range, ...]]:
@@ -275,8 +314,10 @@ def _catalogue(path: Path = KINDS_PATH) -> dict[str, Any]:
 
 @cache
 def groups(path: Path = KINDS_PATH) -> dict[str, Group]:
-    return {g["key"]: Group(g["key"], g["name"], g.get("looks", ""))
-            for g in _catalogue(path).get("group", [])}  # fmt: skip
+    return {
+        g["key"]: Group(g["key"], g["name"], g.get("looks", ""))
+        for g in _catalogue(path).get("group", [])
+    }
 
 
 @cache
@@ -290,15 +331,23 @@ def kinds(path: Path = KINDS_PATH) -> dict[str, Kind]:
         if k.get("group") is not None and k["group"] not in groups(path):
             raise ValueError(f"{path}: kind {k['key']}: no [[group]] {k['group']!r}")
         out[k["key"]] = Kind(
-            key=k["key"], name=k["name"], looks=k.get("looks", ""), group=k.get("group"),
-            picture=k.get("picture", k["key"]), pointed=bool(k.get("pointed", False)),
+            key=k["key"],
+            name=k["name"],
+            looks=k.get("looks", ""),
+            group=k.get("group"),
+            picture=k.get("picture", k["key"]),
+            pointed=bool(k.get("pointed", False)),
             element=k.get("element"),
             size=Size(**k["size"], sold_from_cm=k.get("sold_from_cm")) if "size" in k else None,
-            tuned=_ranges(k.get("tuned")), near=_ranges(k.get("near")),
-            loss_db=float(k.get("loss_db", 0.0)), filtered=filtered,
-            labelled=_ranges(k.get("labelled")), cut_for=k.get("cut_for"), note=k.get("note"),
+            tuned=_ranges(k.get("tuned")),
+            near=_ranges(k.get("near")),
+            loss_db=float(k.get("loss_db", 0.0)),
+            filtered=filtered,
+            labelled=_ranges(k.get("labelled")),
+            cut_for=k.get("cut_for"),
+            note=k.get("note"),
             deaf_why=k.get("deaf_why"),
-        )  # fmt: skip
+        )
     return out
 
 
@@ -319,22 +368,39 @@ def signal_of(band_id: str) -> tuple[str, str | None]:
     return signals().get(band_id, ("medium", None))
 
 
-def band_reach(shape: Shape, words: Words, bands: Sequence[Band], place: str | None,
-               coated: bool, tunes: Sequence[Range]) -> list[dict[str, Any]]:  # fmt: skip
+def band_reach(
+    shape: Shape,
+    words: Words,
+    bands: Sequence[Band],
+    place: str | None,
+    coated: bool,
+    tunes: Sequence[Range],
+) -> list[dict[str, Any]]:
     """For each band, ``{band, level, why, score, fit}`` (radio/reach.py ``band_reach``)."""
     key = tuple((b.id, b.start_hz, b.stop_hz) for b in bands)
     return [dict(r) for r in _band_reach(shape, words, key, place, coated, tuple(tunes))]
 
 
 @lru_cache(maxsize=512)
-def _band_reach(shape: Shape, words: Words, bands: tuple[tuple[str, int, int], ...],
-                place: str | None, coated: bool,
-                tunes: tuple[Range, ...]) -> tuple[dict[str, Any], ...]:  # fmt: skip
+def _band_reach(
+    shape: Shape,
+    words: Words,
+    bands: tuple[tuple[str, int, int], ...],
+    place: str | None,
+    coated: bool,
+    tunes: tuple[Range, ...],
+) -> tuple[dict[str, Any], ...]:
     out = []
     for bid, lo, hi in bands:
         cls, why = signal_of(bid)
-        out.append({"band": bid, **model.band_reach(shape, lo / 1e6, hi / 1e6, cls, why, place,
-                                                   coated, tunes, words)})  # fmt: skip
+        out.append(
+            {
+                "band": bid,
+                **model.band_reach(
+                    shape, lo / 1e6, hi / 1e6, cls, why, place, coated, tunes, words
+                ),
+            }
+        )
     return tuple(out)
 
 
@@ -345,15 +411,20 @@ def group_reach(group: str, bands: Sequence[Band]) -> list[dict[str, Any]]:
     rows = [band_reach(k.shape(), k.words(), bands, None, False, (SCALE,)) for k in members]
     out = []
     for i, b in enumerate(bands):
-        best = max((r[i] for r in rows), key=lambda x: (model.LEVELS.index(x["level"]),
-                                                         x["score"] if x["score"] is not None
-                                                         else -1e9))  # fmt: skip
+        best = max(
+            (r[i] for r in rows),
+            key=lambda x: (
+                model.LEVELS.index(x["level"]),
+                x["score"] if x["score"] is not None else -1e9,
+            ),
+        )
         out.append({**best, "band": b.id})
     return out
 
 
-def tuned_line(kind: Kind, shape: Shape, words: Words, rows: Sequence[Mapping[str, Any]],
-               bands: Sequence[Band]) -> str:  # fmt: skip
+def tuned_line(
+    kind: Kind, shape: Shape, words: Words, rows: Sequence[Mapping[str, Any]], bands: Sequence[Band]
+) -> str:
     """What an antenna is tuned for, as said once. For an element whose length isn't said, from
     its ``rows``: what comes in at any length, then what the length would settle; with nothing
     sure at any length, only that its length decides."""
@@ -374,10 +445,12 @@ def tuned_line(kind: Kind, shape: Shape, words: Words, rows: Sequence[Mapping[st
 
 
 TEXTS = {
-    "strong": STRONG_LINE, "height": HEIGHT_LINE, "note": NOTE_LINE,
+    "strong": STRONG_LINE,
+    "height": HEIGHT_LINE,
+    "note": NOTE_LINE,
     "places": {(k or "unsaid"): v for k, v in PLACE_LINES.items()},
     "coated": model.COATED_LINE,
-}  # fmt: skip
+}
 
 
 def catalogue(region: str) -> dict[str, Any]:
@@ -394,12 +467,18 @@ def _catalogue_for(region: str) -> dict[str, Any]:
     body = {
         "region": region,
         "antenna_kinds": [k.view(bands) for k in kinds().values()],
-        "antenna_groups": [{"key": g.key, "name": g.name, "looks": g.looks,
-                            "kinds": [k for k, v in kinds().items() if v.group == g.key],
-                            "reach": group_reach(g.key, bands)}
-                           for g in groups().values()],
+        "antenna_groups": [
+            {
+                "key": g.key,
+                "name": g.name,
+                "looks": g.looks,
+                "kinds": [k for k, v in kinds().items() if v.group == g.key],
+                "reach": group_reach(g.key, bands),
+            }
+            for g in groups().values()
+        ],
         "texts": TEXTS,
-    }  # fmt: skip
+    }
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
     return {"version": digest, **body}
 
@@ -436,8 +515,9 @@ class Antenna:
     def ranges(self) -> tuple[tuple[Range, ...], tuple[Range, ...]]:
         return _legacy(self.shape)
 
-    def reach(self, bands: Sequence[Band],
-              tunes: Sequence[Range] = (SCALE,)) -> list[dict[str, Any]]:  # fmt: skip
+    def reach(
+        self, bands: Sequence[Band], tunes: Sequence[Range] = (SCALE,)
+    ) -> list[dict[str, Any]]:
         """How likely each of ``bands`` is with it, where it stands, on a tuner that tunes
         ``tunes`` (the common one by default)."""
         return band_reach(self.shape, self.words, bands, self.place, self.coated_glass, tunes)
@@ -448,33 +528,47 @@ class Antenna:
         a length."""
         return None if kinds()[self.kind].size is None else self.size_cm is not None
 
-    def texts(self, rows: Sequence[Mapping[str, Any]] = (),
-              bands: Sequence[Band] = ()) -> dict[str, str]:  # fmt: skip
+    def texts(
+        self, rows: Sequence[Mapping[str, Any]] = (), bands: Sequence[Band] = ()
+    ) -> dict[str, str]:
         """Its own lines: what it is tuned for (from its ``rows`` over ``bands`` while its length
         isn't said), and what its place costs. The lines said the same for every antenna are the
         catalogue's (``catalogue``)."""
         coated = self.coated_glass and self.place in ("indoors", "window")
-        return {"tuned": tuned_line(kinds()[self.kind], self.shape, self.words, rows, bands),
-                "place": model.COATED_LINE if coated else PLACE_LINES[self.place]}  # fmt: skip
+        return {
+            "tuned": tuned_line(kinds()[self.kind], self.shape, self.words, rows, bands),
+            "place": model.COATED_LINE if coated else PLACE_LINES[self.place],
+        }
 
     def entry(self) -> dict[str, Any]:
         """As ``[[antenna]]`` holds it (None: not written)."""
-        return {"id": self.id, "name": self.name, "kind": self.kind, "size_cm": self.size_cm,
-                "place": self.place, "chargers_near": self.chargers_near,
-                "filtered": self.filtered,
-                "range_mhz": None if self.range_mhz is None else list(self.range_mhz),
-                "coated_glass": self.coated_glass}  # fmt: skip
+        return {
+            "id": self.id,
+            "name": self.name,
+            "kind": self.kind,
+            "size_cm": self.size_cm,
+            "place": self.place,
+            "chargers_near": self.chargers_near,
+            "filtered": self.filtered,
+            "range_mhz": None if self.range_mhz is None else list(self.range_mhz),
+            "coated_glass": self.coated_glass,
+        }
 
     def view(self, receivers: Sequence[str] = (), bands: Sequence[Band] = ()) -> dict[str, Any]:
         """As ``GET /api/manage/radio`` gives it (``antennas``), with the receivers it feeds,
         where it is tuned (``tuned_mhz``), and with ``bands`` how likely each is with it
         (``reach``, on the common tuner)."""
         suits, weak = self.ranges()
-        return {**self.entry(), "suits_mhz": _lists(suits), "weak_mhz": _lists(weak),
-                "receivers": list(receivers), "size_known": self.size_known,
-                "tuned_mhz": model.cut(model.tuning(self.shape), [SCALE]),
-                "reach": (rows := self.reach(bands) if bands else []),
-                "texts": self.texts(rows, bands)}  # fmt: skip
+        return {
+            **self.entry(),
+            "suits_mhz": _lists(suits),
+            "weak_mhz": _lists(weak),
+            "receivers": list(receivers),
+            "size_known": self.size_known,
+            "tuned_mhz": model.cut(model.tuning(self.shape), [SCALE]),
+            "reach": (rows := self.reach(bands) if bands else []),
+            "texts": self.texts(rows, bands),
+        }
 
 
 def build(raw: Mapping[str, Any], where: str = "") -> Antenna:
@@ -493,8 +587,10 @@ def build(raw: Mapping[str, Any], where: str = "") -> Antenna:
         raise refuse("'id' must be lowercase letters, digits, '-' or '_'")
     kind = kinds().get(str(raw.get("kind")))
     if kind is None:
-        raise refuse(f"there is no kind of antenna {raw.get('kind')!r}; the kinds are "
-                     f"{', '.join(kinds())}", "kind")  # fmt: skip
+        raise refuse(
+            f"there is no kind of antenna {raw.get('kind')!r}; the kinds are {', '.join(kinds())}",
+            "kind",
+        )
     name = raw.get("name")
     if name is not None and (not isinstance(name, str) or len(name) > NAME_MAX):
         raise refuse(f"'name' is text, at most {NAME_MAX} characters")
@@ -505,11 +601,16 @@ def build(raw: Mapping[str, Any], where: str = "") -> Antenna:
             sized = [k.said for k in kinds().values() if k.size is not None]
             listing = f"{', '.join(sized[:-1])} or {sized[-1]}" if len(sized) > 1 else sized[0]
             raise refuse(f"a length is only for {listing}, not {kind.said}", "size")
-        if isinstance(size, bool) or not isinstance(size, int | float) or not (
-                s.min_cm <= size <= s.max_cm):  # fmt: skip
-            raise refuse(f"{kind.said} {'are' if kind.plural else 'is'} {s.min_cm:g} to "
-                         f"{s.max_cm:g} cm {'long' if s.label == 'length' else s.label}",
-                         "size")  # fmt: skip
+        if (
+            isinstance(size, bool)
+            or not isinstance(size, int | float)
+            or not (s.min_cm <= size <= s.max_cm)
+        ):
+            raise refuse(
+                f"{kind.said} {'are' if kind.plural else 'is'} {s.min_cm:g} to "
+                f"{s.max_cm:g} cm {'long' if s.label == 'length' else s.label}",
+                "size",
+            )
     elif kind.size is not None:
         size = kind.size.usual_cm
     place = raw.get("place")
@@ -521,22 +622,31 @@ def build(raw: Mapping[str, Any], where: str = "") -> Antenna:
     filtered = raw.get("filtered")
     if filtered is not None:
         if kind.filtered == "no":
-            raise refuse(f"'filtered' is only for an antenna that may have a filter built in, "
-                         f"not {kind.said}", "filtered")  # fmt: skip
+            raise refuse(
+                f"'filtered' is only for an antenna that may have a filter built in, "
+                f"not {kind.said}",
+                "filtered",
+            )
         if not isinstance(filtered, bool):
             raise refuse("'filtered' is true or false", "filtered")
     span = raw.get("range_mhz")
     if span is not None:
         if not kind.labelled:
             labelled = [k.said for k in kinds().values() if k.labelled]
-            raise refuse(f"a printed range is only for {' or '.join(labelled)}, not {kind.said}",
-                         "range")  # fmt: skip
+            raise refuse(
+                f"a printed range is only for {' or '.join(labelled)}, not {kind.said}", "range"
+            )
         lo_ok, hi_ok = RANGE_LIMITS
-        if not (isinstance(span, list | tuple) and len(span) == 2
-                and all(isinstance(x, int | float) and not isinstance(x, bool) for x in span)
-                and lo_ok <= span[0] < span[1] <= hi_ok):  # fmt: skip
-            raise refuse(f"'range_mhz' is [low, high] in MHz, low below high, from {lo_ok:g} "
-                         f"to {hi_ok:g}", "range")  # fmt: skip
+        if not (
+            isinstance(span, list | tuple)
+            and len(span) == 2
+            and all(isinstance(x, int | float) and not isinstance(x, bool) for x in span)
+            and lo_ok <= span[0] < span[1] <= hi_ok
+        ):
+            raise refuse(
+                f"'range_mhz' is [low, high] in MHz, low below high, from {lo_ok:g} to {hi_ok:g}",
+                "range",
+            )
         span = (float(span[0]), float(span[1]))
     coated = raw.get("coated_glass", False)
     if not isinstance(coated, bool):
@@ -563,8 +673,12 @@ def new_id(name: str | None, kind: str | None, taken: Iterable[str]) -> str:
     return f"{base}-{n}"
 
 
-def from_file(entries: Sequence[tuple[str, Mapping[str, Any]]], receivers: object, where: str,
-              devices: Iterable[str]) -> tuple[tuple[Antenna, ...], dict[str, str]]:  # fmt: skip
+def from_file(
+    entries: Sequence[tuple[str, Mapping[str, Any]]],
+    receivers: object,
+    where: str,
+    devices: Iterable[str],
+) -> tuple[tuple[Antenna, ...], dict[str, str]]:
     """The stations file's ``[[antenna]]`` blocks (each with where it is) and its
     ``[radio.receiver.<id>]`` links, checked: a link names an antenna of the file and a
     receiver of the file's ``[[device]]``s. AntennaError otherwise."""
@@ -575,8 +689,10 @@ def from_file(entries: Sequence[tuple[str, Mapping[str, Any]]], receivers: objec
             raise AntennaError(f"{at}: duplicate antenna id {a.id!r}")
         antennas[a.id] = a
     if not isinstance(receivers, Mapping):
-        raise AntennaError(f"{where} [radio.receiver]: one table per receiver, e.g. "
-                           '[radio.receiver.a] with antenna = "balcony"')  # fmt: skip
+        raise AntennaError(
+            f"{where} [radio.receiver]: one table per receiver, e.g. "
+            '[radio.receiver.a] with antenna = "balcony"'
+        )
     known, links = set(devices), {}
     for rid, entry in receivers.items():
         at = f"{where} [radio.receiver.{rid}]"
@@ -618,8 +734,12 @@ class Setup:
         return {r: (a.ranges() if (a := self.of(r)) is not None else None) for r in receivers}
 
 
-def setup(file_antennas: Iterable[Antenna], file_links: Mapping[str, str],
-          page_antennas: object, page_receivers: object) -> Setup:  # fmt: skip
+def setup(
+    file_antennas: Iterable[Antenna],
+    file_links: Mapping[str, str],
+    page_antennas: object,
+    page_receivers: object,
+) -> Setup:
     """The file's antennas and links with the page's laid over them (``[[antenna]]`` and
     ``[radio.receiver]`` of config/ui.toml): a page antenna replaces the file's with its id, and
     a page link replaces the file's for its receiver ("" there: none). A page entry that
@@ -651,8 +771,9 @@ def setup(file_antennas: Iterable[Antenna], file_links: Mapping[str, str],
     return Setup(antennas, origin, links, errors)
 
 
-def reach(tunes_mhz: Sequence[Sequence[float]], suits: Iterable[Range],
-          weak: Iterable[Range]) -> list[dict[str, Any]]:  # fmt: skip
+def reach(
+    tunes_mhz: Sequence[Sequence[float]], suits: Iterable[Range], weak: Iterable[Range]
+) -> list[dict[str, Any]]:
     """The tuner's ranges cut by its antenna's: each stretch the antenna is tuned for
     (``suits``) or near (``weak``), lowest first. What it is neither is left out."""
     suits, weak = list(suits), list(weak)
@@ -675,8 +796,9 @@ def reach(tunes_mhz: Sequence[Sequence[float]], suits: Iterable[Range],
     return out
 
 
-def receiver_view(tuner: Tuner, checked: bool, antenna: Antenna | None,
-                  bands: Sequence[Band] = ()) -> dict[str, Any]:  # fmt: skip
+def receiver_view(
+    tuner: Tuner, checked: bool, antenna: Antenna | None, bands: Sequence[Band] = ()
+) -> dict[str, Any]:
     """What ``GET /api/manage/radio`` adds to a receiver: its antenna and where it stands, its
     tuner (None and not ``checked`` until the dongle has been opened once, or when librtlsdr
     named a tuner not listed; it is then taken as an R820T), what it tunes and the gains it
@@ -700,8 +822,9 @@ def receiver_view(tuner: Tuner, checked: bool, antenna: Antenna | None,
     }
 
 
-def preview(raw: Mapping[str, Any], bands: Sequence[Band],
-            tunes: Sequence[Range] = (SCALE,)) -> dict[str, Any]:  # fmt: skip
+def preview(
+    raw: Mapping[str, Any], bands: Sequence[Band], tunes: Sequence[Range] = (SCALE,)
+) -> dict[str, Any]:
     """What an antenna not saved yet would give (the picker's preview, ``GET
     /api/manage/radio/antenna_reach``): the same fields a saved one has, from ``kind`` and any
     of ``size_cm``, ``place``, ``filtered``, ``range_mhz`` and ``coated_glass``. AntennaError

@@ -156,13 +156,37 @@ class Probe:
 
         return sdr.tuner_found(serial)
 
-    def sweep(self, serial: str, lo: int, hi: int, *, gain_db: float, bin_hz: float, ppm: int,
-              cancel: threading.Event) -> scanner.Sweep:  # fmt: skip
-        return scanner.sweep(serial, lo, hi, gain_db=gain_db, ppm=ppm, bin_hz=bin_hz,
-                             fill_centres=False, cancel=cancel)  # fmt: skip
+    def sweep(
+        self,
+        serial: str,
+        lo: int,
+        hi: int,
+        *,
+        gain_db: float,
+        bin_hz: float,
+        ppm: int,
+        cancel: threading.Event,
+    ) -> scanner.Sweep:
+        return scanner.sweep(
+            serial,
+            lo,
+            hi,
+            gain_db=gain_db,
+            ppm=ppm,
+            bin_hz=bin_hz,
+            fill_centres=False,
+            cancel=cancel,
+        )
 
-    def name(self, serial: str, found: list[scanner.Signal], *, gain_db: float, ppm: int,
-             cancel: threading.Event) -> None:  # fmt: skip
+    def name(
+        self,
+        serial: str,
+        found: list[scanner.Signal],
+        *,
+        gain_db: float,
+        ppm: int,
+        cancel: threading.Event,
+    ) -> None:
         scanner.name_fm(serial, found, gain_db=gain_db, ppm=ppm, cancel=cancel)
 
 
@@ -173,8 +197,10 @@ class Stop(Exception):
 def fm_band(region: str) -> bandplan.Band | None:
     """The region's FM broadcast band: always on the air, so what a sweep of it finds says
     whether a receiver hears."""
-    return next((b for b in bandplan.region_bands(region)
-                 if b.mode == "wfm" and b.privacy == "broadcast"), None)  # fmt: skip
+    return next(
+        (b for b in bandplan.region_bands(region) if b.mode == "wfm" and b.privacy == "broadcast"),
+        None,
+    )
 
 
 def floor_db(sw: scanner.Sweep, lo: float, hi: float) -> float:
@@ -213,9 +239,16 @@ def split_loss_db(n: int) -> float:
     return round(10 * math.log10(n) + SPLITTER_EXTRA_DB, 1) if n > 1 else 0.0
 
 
-def deaf_cause(*, above_own_db: float | None, hears_at_ref: bool, gain_db: float,
-               ref_gain_db: float, same_antenna_heard: Sequence[str], antenna: Any,
-               fit: str | None) -> tuple[str, str]:  # fmt: skip
+def deaf_cause(
+    *,
+    above_own_db: float | None,
+    hears_at_ref: bool,
+    gain_db: float,
+    ref_gain_db: float,
+    same_antenna_heard: Sequence[str],
+    antenna: Any,
+    fit: str | None,
+) -> tuple[str, str]:
     """Why a receiver that doesn't hear FM broadcast is deaf, likeliest first: the finding and
     what it rests on (``basis``: measured, other_receiver, floor, setup or usual)."""
     if hears_at_ref and gain_db < ref_gain_db - 1:
@@ -260,8 +293,12 @@ class Check:
     """One run of the check on one receiver. ``run`` on a thread of its own; ``view`` at any
     time; ``cancel`` stops it at the next sweep's poll."""
 
-    def __init__(self, subject: Subject, probe: Probe | None = None,
-                 on_change: Callable[[], None] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        subject: Subject,
+        probe: Probe | None = None,
+        on_change: Callable[[], None] | None = None,
+    ) -> None:
         self.subject = subject
         self.probe = probe or Probe()
         self.on_change = on_change
@@ -310,22 +347,35 @@ class Check:
                 log.exception("receiver check failed")
             self.state, self.error = "error", str(e)
             if current is not None and current["state"] == RUNNING:
-                current.update(state=PROBLEM, finding="not_found" if gone else "tool_failed",
-                               numbers={"detail": str(e)[-300:]})  # fmt: skip
+                current.update(
+                    state=PROBLEM,
+                    finding="not_found" if gone else "tool_failed",
+                    numbers={"detail": str(e)[-300:]},
+                )
         finally:
             for step in self.steps:
                 if step["state"] == WAITING:
                     step["state"] = SKIPPED
             self.ended = time.time()
-            event(log, "receiver_check", device=self.subject.id, state=self.state,
-                  steps={s["id"]: s["finding"] for s in self.steps if s["finding"]},
-                  seconds=round(self.ended - self.started, 1))  # fmt: skip
+            event(
+                log,
+                "receiver_check",
+                device=self.subject.id,
+                state=self.state,
+                steps={s["id"]: s["finding"] for s in self.steps if s["finding"]},
+                seconds=round(self.ended - self.started, 1),
+            )
             self._changed()
 
     def view(self) -> dict[str, Any]:
-        return {"receiver": self.subject.id, "state": self.state, "started": self.started,
-                "ended": self.ended, "error": self.error,
-                "steps": [{**s, "numbers": dict(s["numbers"])} for s in self.steps]}  # fmt: skip
+        return {
+            "receiver": self.subject.id,
+            "state": self.state,
+            "started": self.started,
+            "ended": self.ended,
+            "error": self.error,
+            "steps": [{**s, "numbers": dict(s["numbers"])} for s in self.steps],
+        }
 
     def hears(self) -> bool | None:
         """Whether this run found the receiver hearing FM broadcast (None: it didn't get
@@ -349,8 +399,15 @@ class Check:
         step["numbers"].update(numbers)
 
     def _sweep(self, lo: int, hi: int, gain_db: float, bin_hz: float) -> scanner.Sweep:
-        return self.probe.sweep(self.subject.serial, lo, hi, gain_db=gain_db, bin_hz=bin_hz,
-                                ppm=self.subject.ppm, cancel=self.cancel)  # fmt: skip
+        return self.probe.sweep(
+            self.subject.serial,
+            lo,
+            hi,
+            gain_db=gain_db,
+            bin_hz=bin_hz,
+            ppm=self.subject.ppm,
+            cancel=self.cancel,
+        )
 
     # -- the steps -----------------------------------------------------------------------
 
@@ -397,9 +454,14 @@ class Check:
         self._ok(step, "opened", seconds=round(time.monotonic() - t0, 1))
 
     def _held(self, step: dict[str, Any], held: Mapping[str, Any]) -> None:
-        self._problem(step, "held_elsewhere", program=held.get("program"), pid=held.get("pid"),
-                      serve=bool(held.get("serve")),
-                      other_wavescribe=bool(held.get("other_wavescribe")))  # fmt: skip
+        self._problem(
+            step,
+            "held_elsewhere",
+            program=held.get("program"),
+            pid=held.get("pid"),
+            serve=bool(held.get("serve")),
+            other_wavescribe=bool(held.get("other_wavescribe")),
+        )
 
     def _step_tuner(self, step: dict[str, Any]) -> None:
         checked, name = self.probe.tuner(self.subject.serial)
@@ -407,14 +469,17 @@ class Check:
         shown = tuner or bandplan.R82XX
         self._gains = shown.gains_db
         self._tuner = tuner.name if tuner is not None else None
-        numbers = {"tuner": self._tuner,
-                   "ranges_mhz": [[lo / 1e6, hi / 1e6] for lo, hi in shown.ranges],
-                   "gains": len(shown.gains_db)}  # fmt: skip
+        numbers = {
+            "tuner": self._tuner,
+            "ranges_mhz": [[lo / 1e6, hi / 1e6] for lo, hi in shown.ranges],
+            "gains": len(shown.gains_db),
+        }
         band = self._band
         assert band is not None
         if not (shown.tunes(band.start_hz) and shown.tunes(band.stop_hz)):
-            self._problem(step, "no_fm", band_mhz=[band.start_hz / 1e6, band.stop_hz / 1e6],
-                          **numbers)  # fmt: skip
+            self._problem(
+                step, "no_fm", band_mhz=[band.start_hz / 1e6, band.stop_hz / 1e6], **numbers
+            )
         if tuner is None:
             return self._ok(step, "unlisted", assumed=shown.name, **numbers)
         self._ok(step, "known", **numbers)
@@ -441,10 +506,18 @@ class Check:
         hears_at_ref = look.hears(scanner.find_signals(ref, s.region, spurs=s.spurs))
         fit = fm_fit(s.antenna, band)
         same = sorted(r for r in s.sharing if s.heard_by.get(r))
-        reference = {"gain_db": ref_gain, "floor_db": round(ref_floor, 1), "own_db": own_floor,
-                     "above_own_db": self._above_own, "tuner": self._tuner}  # fmt: skip
-        antenna = None if s.antenna is None else {
-            "kind": s.antenna.kind, "place": s.antenna.place, "fm_fit": fit}  # fmt: skip
+        reference = {
+            "gain_db": ref_gain,
+            "floor_db": round(ref_floor, 1),
+            "own_db": own_floor,
+            "above_own_db": self._above_own,
+            "tuner": self._tuner,
+        }
+        antenna = (
+            None
+            if s.antenna is None
+            else {"kind": s.antenna.kind, "place": s.antenna.place, "fm_fit": fit}
+        )
         numbers = {
             "band_mhz": [lo / 1e6, hi / 1e6],
             "gain_db": nearest_gain(self._gains, s.gain_db),
@@ -460,10 +533,15 @@ class Check:
         }
         if heard:
             return self._ok(step, "hears", **numbers)
-        cause, basis = deaf_cause(above_own_db=self._above_own, hears_at_ref=hears_at_ref,
-                                  gain_db=s.gain_db, ref_gain_db=ref_gain,
-                                  same_antenna_heard=same, antenna=s.antenna,
-                                  fit=fit)  # fmt: skip
+        cause, basis = deaf_cause(
+            above_own_db=self._above_own,
+            hears_at_ref=hears_at_ref,
+            gain_db=s.gain_db,
+            ref_gain_db=ref_gain,
+            same_antenna_heard=same,
+            antenna=s.antenna,
+            fit=fit,
+        )
         self._problem(step, cause, basis=basis, **numbers)
 
     def _step_overload(self, step: dict[str, Any]) -> None:
@@ -471,8 +549,11 @@ class Check:
         assert band is not None and own is not None
         gain = nearest_gain(self._gains, s.gain_db)
         lower = nearest_gain([g for g in self._gains if g < gain] or [gain], gain - LOWER_BY_DB)
-        numbers: dict[str, Any] = {"gain_db": gain, "lower_gain_db": lower,
-                                   "running_overload": s.running_overload}  # fmt: skip
+        numbers: dict[str, Any] = {
+            "gain_db": gain,
+            "lower_gain_db": lower,
+            "running_overload": s.running_overload,
+        }
         if gain - lower < MIN_STEP_DB and not s.running_overload:
             return self._ok(step, "gain_already_low", SKIPPED, **numbers)
         lo, hi = band.start_hz, band.stop_hz
@@ -485,44 +566,67 @@ class Check:
             f_own, f_low = floor_db(own, lo, hi), floor_db(low, lo, hi)
             found_low = look.stations(scanner.find_signals(low, s.region, spurs=s.spurs))
             top = sorted(found_low, key=lambda f: -f.snr_db)[:TOP]
-            gains = [b - a for st in top
-                     if (a := over_floor(own, st.freq_hz, f_own)) is not None
-                     and (b := over_floor(low, st.freq_hz, f_low)) is not None]  # fmt: skip
+            gains = [
+                b - a
+                for st in top
+                if (a := over_floor(own, st.freq_hz, f_own)) is not None
+                and (b := over_floor(low, st.freq_hz, f_low)) is not None
+            ]
             clearer = round(float(np.median(gains)), 1) if gains else None
             floor_drop = round(f_own - f_low, 1)
             at_lower = len(found_low)
         more = at_lower is not None and at_lower - at_gain >= max(
-            MORE_AT_LOWER[0], MORE_AT_LOWER[1] * at_gain)  # fmt: skip
-        overloaded = (s.running_overload or more
-                      or (clearer is not None and clearer >= OVERLOAD_SNR_DB))  # fmt: skip
-        numbers.update(snr_gain_db=clearer, floor_drop_db=floor_drop, stations_at_gain=at_gain,
-                       stations_at_lower=at_lower)  # fmt: skip
+            MORE_AT_LOWER[0], MORE_AT_LOWER[1] * at_gain
+        )
+        overloaded = (
+            s.running_overload or more or (clearer is not None and clearer >= OVERLOAD_SNR_DB)
+        )
+        numbers.update(
+            snr_gain_db=clearer,
+            floor_drop_db=floor_drop,
+            stations_at_gain=at_gain,
+            stations_at_lower=at_lower,
+        )
         if overloaded:
             hears_lower = len(found_low) >= look.HEARS_MIN
-            self._problem(step, "overloaded", suggest_gain_db=lower if hears_lower else None,
-                          **numbers)  # fmt: skip
+            self._problem(
+                step, "overloaded", suggest_gain_db=lower if hears_lower else None, **numbers
+            )
         self._ok(step, "not_overloaded", **numbers)
 
     def _step_interference(self, step: dict[str, Any]) -> None:
         s, band = self.subject, self._band
         assert band is not None
-        seen = [f.freq_hz for f in self._found
-                if f.spur and band.start_hz <= f.freq_hz <= band.stop_hz]  # fmt: skip
+        seen = [
+            f.freq_hz for f in self._found if f.spur and band.start_hz <= f.freq_hz <= band.stop_hz
+        ]
         lines = [*s.spurs, *seen]
         on = []
         for name, hz in s.kept:
             half = bandplan.channel_width(bandplan.lookup(hz, s.region)) / 2
             if any(abs(hz - x) <= half for x in lines):
                 on.append(name)
-        near = sorted({x for x in lines for _, hz in s.kept
-                       if abs(hz - x) <= bandplan.channel_width(
-                           bandplan.lookup(hz, s.region)) / 2})  # fmt: skip
-        numbers = {"spurs_learnt": s.spurs_learnt,
-                   "spurs_in_band_mhz": [round(f / 1e6, 4) for f in seen],
-                   "above_own_db": self._above_own}  # fmt: skip
+        near = sorted(
+            {
+                x
+                for x in lines
+                for _, hz in s.kept
+                if abs(hz - x) <= bandplan.channel_width(bandplan.lookup(hz, s.region)) / 2
+            }
+        )
+        numbers = {
+            "spurs_learnt": s.spurs_learnt,
+            "spurs_in_band_mhz": [round(f / 1e6, 4) for f in seen],
+            "above_own_db": self._above_own,
+        }
         if on:
-            self._problem(step, "spur_on_station", stations=on,
-                          spurs_mhz=[round(f / 1e6, 4) for f in near], **numbers)  # fmt: skip
+            self._problem(
+                step,
+                "spur_on_station",
+                stations=on,
+                spurs_mhz=[round(f / 1e6, 4) for f in near],
+                **numbers,
+            )
         self._ok(step, "clean", **numbers)
 
     def _step_shared(self, step: dict[str, Any]) -> None:
@@ -534,8 +638,11 @@ class Check:
             return self._ok(step, "unsaid", **numbers)
         deaf = sorted(r for r in s.sharing if s.heard_by.get(r) is False)
         n = 1 + len(s.sharing)
-        numbers.update(sharing=list(s.sharing), split_loss_db=split_loss_db(n),
-                       others_without_antenna=list(s.others_without_antenna))  # fmt: skip
+        numbers.update(
+            sharing=list(s.sharing),
+            split_loss_db=split_loss_db(n),
+            others_without_antenna=list(s.others_without_antenna),
+        )
         if deaf:
             self._problem(step, "others_deaf_on_shared", others_deaf=deaf, **numbers)
         if s.sharing:
@@ -573,31 +680,43 @@ def say(step: Mapping[str, Any]) -> tuple[str, str]:
     if f == "not_seen":
         others = n.get("usb_seen") or 0
         if others:
-            return (f"the Mac doesn't see it on USB, but sees {others} other receiver"
-                    f"{'s' * (others != 1)}", "a different receiver may be plugged in: the "
-                    "receivers list shows the serials the Mac sees")  # fmt: skip
-        return ("the Mac doesn't see it on USB", "plug it in firmly, straight into the Mac or a "
-                "powered hub; try another port or cable")  # fmt: skip
+            return (
+                f"the Mac doesn't see it on USB, but sees {others} other receiver"
+                f"{'s' * (others != 1)}",
+                "a different receiver may be plugged in: the "
+                "receivers list shows the serials the Mac sees",
+            )
+        return (
+            "the Mac doesn't see it on USB",
+            "plug it in firmly, straight into the Mac or a powered hub; try another port or cable",
+        )
     if f == "tool_missing":
         from wavescribe.ready import tool_missing
 
         return "the radio tool rtl_power is missing", tool_missing("rtl_power")
     if f == "held_elsewhere":
         if n.get("serve"):
-            return ("Wavescribe's own server has it open", "check it from the page instead, "
-                    "or stop serve")  # fmt: skip
+            return (
+                "Wavescribe's own server has it open",
+                "check it from the page instead, or stop serve",
+            )
         if n.get("other_wavescribe"):
-            return ("another Wavescribe command has it open", "wait for it to end, or stop "
-                    "it")  # fmt: skip
+            return ("another Wavescribe command has it open", "wait for it to end, or stop it")
         who = n.get("program") or "another program"
         return f"{who} has it open", f"close {who}, then check again"
     if f in ("not_found", "tool_failed"):
         listing = n.get("listing") or {}
         why = listing.get("error") or (n.get("detail") or "").strip()
-        lost = "the radio tool couldn't find it" if f == "not_found" else (
-            "the radio tool couldn't open it")  # fmt: skip
-        return (f"{lost}: {why}" if why else lost, "unplug it, wait a few seconds and plug it "
-                "in again; if it keeps failing, restart the Mac")  # fmt: skip
+        lost = (
+            "the radio tool couldn't find it"
+            if f == "not_found"
+            else ("the radio tool couldn't open it")
+        )
+        return (
+            f"{lost}: {why}" if why else lost,
+            "unplug it, wait a few seconds and plug it "
+            "in again; if it keeps failing, restart the Mac",
+        )
     if f == "no_fm_band":
         return "the band plan has no FM broadcast band here", "set the region on the Radio tab"
     if f in ("known", "unlisted"):
@@ -612,33 +731,52 @@ def say(step: Mapping[str, Any]) -> tuple[str, str]:
     heard = f"it hears {n.get('stations', 0)} FM station{'s' * (n.get('stations') != 1)}"
     if f == "gain_too_low":
         ref = (n.get("reference") or {}).get("gain_db")
-        return (f"{heard} at its gain of {n.get('gain_db')} dB, but many at {ref} dB",
-                f"raise its gain to about {ref} dB {gain_room}")  # fmt: skip
+        return (
+            f"{heard} at its gain of {n.get('gain_db')} dB, but many at {ref} dB",
+            f"raise its gain to about {ref} dB {gain_room}",
+        )
     if f == "gain_too_high":
         ref = (n.get("reference") or {}).get("gain_db")
-        return (f"{heard} at its gain of {n.get('gain_db')} dB, but many at {ref} dB: a strong "
-                "signal nearby overloads it at its own gain", f"lower its gain to about {ref} dB "
-                f"{gain_room}")  # fmt: skip
+        return (
+            f"{heard} at its gain of {n.get('gain_db')} dB, but many at {ref} dB: a strong "
+            "signal nearby overloads it at its own gain",
+            f"lower its gain to about {ref} dB {gain_room}",
+        )
     if f == "cable_or_splitter":
-        return (f"{heard}, though {_names(n.get('same_antenna_heard') or [])} hears through the "
-                "same antenna", "check the cable from the splitter to this receiver and its "
-                "plugs; swap the splitter's outputs to find a bad one")  # fmt: skip
+        return (
+            f"{heard}, though {_names(n.get('same_antenna_heard') or [])} hears through the "
+            "same antenna",
+            "check the cable from the splitter to this receiver and its "
+            "plugs; swap the splitter's outputs to find a bad one",
+        )
     if f == "not_connected":
-        return (f"{heard}: only its own noise reaches it", "connect an antenna, or check that "
-                "it is screwed on and that its cable and adapters aren't broken")  # fmt: skip
+        return (
+            f"{heard}: only its own noise reaches it",
+            "connect an antenna, or check that "
+            "it is screwed on and that its cable and adapters aren't broken",
+        )
     if f == "drowned_by_noise":
         above = (n.get("reference") or {}).get("above_own_db")
-        return (f"{heard}: noise {above} dB over its own drowns them", "move the antenna away "
-                "from computers, chargers, screens and USB hubs; at a window or outdoors if "
-                "you can")  # fmt: skip
+        return (
+            f"{heard}: noise {above} dB over its own drowns them",
+            "move the antenna away "
+            "from computers, chargers, screens and USB hubs; at a window or outdoors if "
+            "you can",
+        )
     if f == "wrong_antenna":
-        return (f"{heard}: its antenna isn't made for FM broadcast", "use an antenna made for "
-                "FM: a telescopic rod pulled out to about 75 cm, or an FM dipole")  # fmt: skip
+        return (
+            f"{heard}: its antenna isn't made for FM broadcast",
+            "use an antenna made for "
+            "FM: a telescopic rod pulled out to about 75 cm, or an FM dipole",
+        )
     if f == "indoors":
         return f"{heard}: its antenna is indoors", "move it to a window or outdoors; higher helps"
     if f == "weak_antenna":
-        return (f"{heard}: an antenna seems connected but picks up little", "put it higher, at a "
-                "window or outdoors; pull a telescopic one fully out; check its cable")  # fmt: skip
+        return (
+            f"{heard}: an antenna seems connected but picks up little",
+            "put it higher, at a "
+            "window or outdoors; pull a telescopic one fully out; check its cable",
+        )
     if f == "gain_already_low":
         return f"its gain is already low ({n.get('gain_db')} dB): overload not tested", ""
     if f == "not_overloaded":
@@ -650,42 +788,71 @@ def say(step: Mapping[str, Any]) -> tuple[str, str]:
         if clearer is not None and clearer >= OVERLOAD_SNR_DB:
             how = f": with {less} dB less gain the stations stand {clearer} dB clearer"
         elif n.get("stations_at_lower") is not None:
-            how = (f": with {less} dB less gain it hears {n['stations_at_lower']} stations "
-                   f"instead of {n.get('stations_at_gain')}")  # fmt: skip
-        to = f"lower its gain to about {n['suggest_gain_db']} dB {gain_room}" if n.get(
-            "suggest_gain_db") is not None else f"lower its gain {gain_room}"  # fmt: skip
-        return (f"a very strong signal nearby overloads it{how}", f"{to}; move the antenna away "
-                "from the nearby transmitter; if the strong signal is outside the bands you "
-                "listen to, a filter that blocks its band helps")  # fmt: skip
+            how = (
+                f": with {less} dB less gain it hears {n['stations_at_lower']} stations "
+                f"instead of {n.get('stations_at_gain')}"
+            )
+        to = (
+            f"lower its gain to about {n['suggest_gain_db']} dB {gain_room}"
+            if n.get("suggest_gain_db") is not None
+            else f"lower its gain {gain_room}"
+        )
+        return (
+            f"a very strong signal nearby overloads it{how}",
+            f"{to}; move the antenna away "
+            "from the nearby transmitter; if the strong signal is outside the bands you "
+            "listen to, a filter that blocks its band helps",
+        )
     if f == "clean":
         above = n.get("above_own_db")
-        noise = "" if above is None else (f"; its floor stands {above} dB over its own "
-                                          "(weak stations and noise)")  # fmt: skip
-        never = ("; its own signals were never learnt (learn them with the antenna off, so they "
-                 "aren't taken for stations)") if n.get("spurs_learnt") is None else ""  # fmt: skip
+        noise = (
+            ""
+            if above is None
+            else (f"; its floor stands {above} dB over its own (weak stations and noise)")
+        )
+        never = (
+            (
+                "; its own signals were never learnt (learn them with the antenna off, so they "
+                "aren't taken for stations)"
+            )
+            if n.get("spurs_learnt") is None
+            else ""
+        )
         return f"its own interference is clear of its stations{noise}{never}", ""
     if f == "spur_on_station":
-        return (f"its own interference sits on {joined(n.get('stations') or [])}", "move "
-                "those stations to another receiver; a short USB extension that keeps the "
-                "receiver away from the Mac can help")  # fmt: skip
+        return (
+            f"its own interference sits on {joined(n.get('stations') or [])}",
+            "move "
+            "those stations to another receiver; a short USB extension that keeps the "
+            "receiver away from the Mac can help",
+        )
     if f == "alone":
         return "it is the only receiver", ""
     if f == "unsaid":
-        return ("Wavescribe doesn't know which antenna feeds it", "say which in the receiver's "
-                "settings, so checks can compare receivers on one antenna")  # fmt: skip
+        return (
+            "Wavescribe doesn't know which antenna feeds it",
+            "say which in the receiver's settings, so checks can compare receivers on one antenna",
+        )
     if f == "own_each":
         return "every receiver has its own antenna", ""
     if f == "shared":
-        return (f"its antenna also feeds {_names(n.get('sharing') or [])} through a splitter: "
-                f"each gets about {n.get('split_loss_db')} dB less signal, fine for strong "
-                "stations; weak ones need an antenna of their own", "")  # fmt: skip
+        return (
+            f"its antenna also feeds {_names(n.get('sharing') or [])} through a splitter: "
+            f"each gets about {n.get('split_loss_db')} dB less signal, fine for strong "
+            "stations; weak ones need an antenna of their own",
+            "",
+        )
     if f == "only_one":
         bare = _names(n.get("others_without_antenna") or [])
-        return (f"only this receiver has an antenna: {bare} hear only very strong signals",
-                "connect an antenna to each, or share this one through a splitter (each share "
-                f"loses about {n.get('split_loss_db')} dB)")  # fmt: skip
+        return (
+            f"only this receiver has an antenna: {bare} hear only very strong signals",
+            "connect an antenna to each, or share this one through a splitter (each share "
+            f"loses about {n.get('split_loss_db')} dB)",
+        )
     if f == "others_deaf_on_shared":
-        return (f"the antenna works here, but {_names(n.get('others_deaf') or [])} on the same "
-                "antenna heard nothing in their checks", "check the cables from the splitter to "
-                "them and the splitter's outputs")  # fmt: skip
+        return (
+            f"the antenna works here, but {_names(n.get('others_deaf') or [])} on the same "
+            "antenna heard nothing in their checks",
+            "check the cables from the splitter to them and the splitter's outputs",
+        )
     return str(f), ""

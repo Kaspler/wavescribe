@@ -25,8 +25,10 @@ from wavescribe.digest import not_made
 from wavescribe.web import digest as page_digest
 from wavescribe.web import server as web_server
 
-CAUSES = [modelload.sentence("Test LLM", why) for why in
-          (modelload.MEMORY, modelload.GONE, modelload.FILES, modelload.OTHER)]  # fmt: skip
+CAUSES = [
+    modelload.sentence("Test LLM", why)
+    for why in (modelload.MEMORY, modelload.GONE, modelload.FILES, modelload.OTHER)
+]
 
 
 @pytest.mark.parametrize("cause", CAUSES)
@@ -105,8 +107,7 @@ def test_the_three_digests_not_found_say_which(node) -> None:
     assert data["error"] == page_digest.NOT_MADE and "finished already" in data["error"]
     status, data, _ = call(node, "GET", "/digests/987654", token(node))
     assert (status, data["code"], data["missing"]) == (404, "not_found", "summary")
-    status, data, _ = call(node, "POST", "/digest/speak", token(node, "control"),
-                           body={"id": rid})  # fmt: skip
+    status, data, _ = call(node, "POST", "/digest/speak", token(node, "control"), body={"id": rid})
     assert (status, data["code"]) == (404, "not_found") and data["missing"] == "kept"
     assert page_post(node, f"/api/digest/{rid}/cancel")[1]["missing"] == "making"
     assert page_get(node, "/api/digest/past/987654")[1]["missing"] == "summary"
@@ -130,8 +131,9 @@ SAYS_LOADING = "Test LLM is loading, which takes a minute or so; the answer begi
 
 
 @pytest.mark.parametrize("from_the_start", [True, False])
-def test_a_question_waiting_for_the_model_to_load_is_told_so(node, monkeypatch,
-                                                             from_the_start) -> None:  # fmt: skip
+def test_a_question_waiting_for_the_model_to_load_is_told_so(
+    node, monkeypatch, from_the_start
+) -> None:
     """At once when the model is loading as the question comes; else at the next look."""
     hub = node.app.hub
     says = SAYS_LOADING

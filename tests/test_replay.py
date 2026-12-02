@@ -24,12 +24,17 @@ def test_replay_counts_each_alert_once_at_its_highest_severity(
     monkeypatch.setattr("wavescribe.alerts.platform_actions", no_real_actions)
     rule = {"id": "water", "topics": ["water"], "severity": "high", "min_mentions": 2}
     config = parse_alerts({**CONFIG, "rule": [rule]}, None, pack(tmp_path))
-    report = replay(config, rows([
-        (0.0, "Corte de água amanhã."),       # held at low
-        (60.0, "Sem água desde manhã."),      # confirmed: high
-        (2000.0, "Corte de água amanhã."),    # cooldown over: a new alert, held
-        (2100.0, "Hoje está sol."),
-    ]))  # fmt: skip
+    report = replay(
+        config,
+        rows(
+            [
+                (0.0, "Corte de água amanhã."),  # held at low
+                (60.0, "Sem água desde manhã."),  # confirmed: high
+                (2000.0, "Corte de água amanhã."),  # cooldown over: a new alert, held
+                (2100.0, "Hoje está sol."),
+            ]
+        ),
+    )
     assert report.utterances == 4 and report.hits["water"] == 3
     assert report.announced == {("high", "water"): 1, ("low", "water"): 1}
     assert report.by_severity() == {"critical": 0, "high": 1, "medium": 0, "low": 1}
@@ -39,15 +44,21 @@ def test_replay_counts_each_alert_once_at_its_highest_severity(
 # Synthetic bulletins written for this test (never broadcast text): the tracked example rules
 # must still escalate real emergencies, and keep quiet on the soak's false alarms.
 EMERGENCIES = {
-    ("high", "power"): ["Apagão em todo o país desde as onze e meia.",
-                        "A REN diz que a reposição da energia pode demorar horas.",
-                        "Continuamos sem eletricidade em quase todo o território."],
-    ("critical", "civil-protection"): ["O Governo declarou situação de calamidade.",
-                                       "Repetimos: foi declarada situação de calamidade."],
+    ("high", "power"): [
+        "Apagão em todo o país desde as onze e meia.",
+        "A REN diz que a reposição da energia pode demorar horas.",
+        "Continuamos sem eletricidade em quase todo o território.",
+    ],
+    ("critical", "civil-protection"): [
+        "O Governo declarou situação de calamidade.",
+        "Repetimos: foi declarada situação de calamidade.",
+    ],
     ("critical", "water"): ["Na Vila Exemplo, a câmara pede para ferver a água antes de beber."],
-    ("high", "water"): ["As autoridades pedem para ferver a água antes de beber.",
-                        "A água da rede está imprópria para consumo até nova ordem."],
-}  # fmt: skip
+    ("high", "water"): [
+        "As autoridades pedem para ferver a água antes de beber.",
+        "A água da rede está imprópria para consumo até nova ordem.",
+    ],
+}
 EVERYDAY = [
     "O carro tinha tornado a viagem mais longa.",  # tornado: "become"
     "As águias ganharam ao intervalo.",  # água: "eagles"
@@ -63,14 +74,15 @@ EVERYDAY = [
 
 @pytest.mark.parametrize("expected", list(EMERGENCIES))
 def test_tracked_rules_still_escalate_emergencies(tmp_path: Path, expected: tuple) -> None:
-    report = replay(tracked_example(tmp_path), rows(
-        [(30.0 * i, s) for i, s in enumerate(EMERGENCIES[expected])]
-    ))  # fmt: skip
+    report = replay(
+        tracked_example(tmp_path),
+        rows([(30.0 * i, s) for i, s in enumerate(EMERGENCIES[expected])]),
+    )
     assert expected in report.announced
 
 
 def test_tracked_rules_keep_quiet_on_everyday_talk(tmp_path: Path) -> None:
-    report = replay(tracked_example(tmp_path), rows(
-        [(600.0 * i, s) for i, s in enumerate(EVERYDAY)]
-    ))  # fmt: skip
+    report = replay(
+        tracked_example(tmp_path), rows([(600.0 * i, s) for i, s in enumerate(EVERYDAY)])
+    )
     assert {s for s, _ in report.announced} <= {"low"}, report.examples

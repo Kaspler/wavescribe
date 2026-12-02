@@ -72,8 +72,17 @@ def _assistant(app: Any, job: str) -> Any:
 
 
 def program_rows() -> list[dict[str, Any]]:
-    return [{"id": p.id, "name": p.name, "ports": list(p.ports), "transcribes": p.transcribes,
-             "note": p.context, "tested": False} for p in programs.table().values()]  # fmt: skip
+    return [
+        {
+            "id": p.id,
+            "name": p.name,
+            "ports": list(p.ports),
+            "transcribes": p.transcribes,
+            "note": p.context,
+            "tested": False,
+        }
+        for p in programs.table().values()
+    ]
 
 
 def online_classes() -> dict[str, dict[str, Any]]:
@@ -159,9 +168,20 @@ def set_job(app: Any, job: str, body: dict[str, Any]) -> dict[str, Any]:
     app.settings.update(mutate)
     assistant.reset()
     assistant.check_where()  # a program on this Mac: whether it runs the model here
-    event(log, "job_source_set", job=job, source=src.source, where=src.where, host=src.host,
-          model=src.model, program=src.program, fallback=src.fallback, mine=src.mine,
-          plain_http=src.plain_http, leaves=src.leaves)  # fmt: skip
+    event(
+        log,
+        "job_source_set",
+        job=job,
+        source=src.source,
+        where=src.where,
+        host=src.host,
+        model=src.model,
+        program=src.program,
+        fallback=src.fallback,
+        mine=src.mine,
+        plain_http=src.plain_http,
+        leaves=src.leaves,
+    )
     out = assistant.status()
     if src.plain:
         out["warning"] = PLAIN_WARNING.format(host=src.host)

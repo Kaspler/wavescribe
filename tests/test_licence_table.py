@@ -68,13 +68,25 @@ version = "1.0"
 def test_each_package_is_needed_for_running_or_development_and_says_where_it_installs():
     packages, need, only = lt.locked(tomllib.loads(LOCK))
     assert [p["name"] for p in packages] == [
-        "either", "everywhere", "mac-deep", "mac-only", "only-tests", "shared", "tester", "windows",
-    ]  # fmt: skip
+        "either",
+        "everywhere",
+        "mac-deep",
+        "mac-only",
+        "only-tests",
+        "shared",
+        "tester",
+        "windows",
+    ]
     assert need == {
-        "everywhere": "running", "mac-only": "running", "shared": "running", "windows": "running",
-        "mac-deep": "running", "either": "running", "tester": "development",
+        "everywhere": "running",
+        "mac-only": "running",
+        "shared": "running",
+        "windows": "running",
+        "mac-deep": "running",
+        "either": "running",
+        "tester": "development",
         "only-tests": "development",
-    }  # fmt: skip
+    }
     # shared is also reached without a condition; a marker met twice on a path counts once
     assert "shared" not in only and "everywhere" not in only
     assert only["mac-only"] == MAC

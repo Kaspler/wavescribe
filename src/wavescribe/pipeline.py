@@ -251,8 +251,11 @@ class _WorkQueue:
         with self._cond:
             if len(self._heap) >= self.maxsize:
                 self._age()  # what is due makes way as what it now is
-                least = max((e for e in self._heap if self._evictable(e[2])),
-                            key=lambda e: e[:2], default=None)  # fmt: skip
+                least = max(
+                    (e for e in self._heap if self._evictable(e[2])),
+                    key=lambda e: e[:2],
+                    default=None,
+                )
                 if least is None or entry[:2] >= least[:2]:
                     raise queue.Full
                 self._heap.remove(least)
@@ -370,8 +373,14 @@ class _Recent:
 LLM_JOB_PRIORITY = 0.5
 SPENT_KEPT = 2000  # units of the LLM's work remembered, for saying what kept it busy
 # What a job of the translation queue is, in the words the status and a refusal use.
-JOB_KINDS = {"llm": "question", "ask": "question", "llm-rules": "rules", "verify": "check",
-             "digest": "digest", "later": "later"}  # fmt: skip
+JOB_KINDS = {
+    "llm": "question",
+    "ask": "question",
+    "llm-rules": "rules",
+    "verify": "check",
+    "digest": "digest",
+    "later": "later",
+}
 
 
 def work_kind(item: object) -> str:
@@ -447,8 +456,9 @@ def plan_available(
             try:
                 mt_station[s.id] = registry.installed(s.mt_model)
             except ModelError as e:
-                log.warning("station %s: its translator isn't usable, the shared one is: %s",
-                            s.id, e)  # fmt: skip
+                log.warning(
+                    "station %s: its translator isn't usable, the shared one is: %s", s.id, e
+                )
     mt = None
     # The translator loads only when a running station needs it, or for a question or an LLM
     # rule; resolving it here costs nothing.
@@ -462,8 +472,12 @@ def plan_available(
             # None downloaded yet (it is offered once a language is chosen): the stations play
             # and are written down, untranslated, and each says so (App._check_translations).
             if waiting:
-                log.warning("no translator yet: stations %s are written down untranslated "
-                            "until one is downloaded (%s)", ", ".join(waiting), e)  # fmt: skip
+                log.warning(
+                    "no translator yet: stations %s are written down untranslated "
+                    "until one is downloaded (%s)",
+                    ", ".join(waiting),
+                    e,
+                )
             else:
                 log.info("no translator: %s", e)
     for s in stations:
@@ -472,9 +486,13 @@ def plan_available(
             continue
         missing = unsupported_targets(*chosen, s.translation_targets)
         if missing:
-            log.warning("station %s: %s can't translate into %s, so those translations will be "
-                        "missing; choose another translator for it or correct translate_to",
-                        s.id, chosen[0].id, ", ".join(missing))  # fmt: skip
+            log.warning(
+                "station %s: %s can't translate into %s, so those translations will be "
+                "missing; choose another translator for it or correct translate_to",
+                s.id,
+                chosen[0].id,
+                ", ".join(missing),
+            )
     gate = None
     if use_gate:
         try:
@@ -491,9 +509,11 @@ MT_IDLE_UNLOAD_S = 900.0  # a station's own translator is dropped after 15 min u
 # a call Python can't interrupt: the status says so, and only a restart frees it.
 STUCK_S = 300.0
 
-NO_VAD = ("transcribing needs the speech detector (Silero VAD): download it under Settings → "
-          f"Languages (or {typed('models fetch silero-vad-v6')}); listening works "
-          "without it")  # fmt: skip
+NO_VAD = (
+    "transcribing needs the speech detector (Silero VAD): download it under Settings → "
+    f"Languages (or {typed('models fetch silero-vad-v6')}); listening works "
+    "without it"
+)
 
 
 def plan_station(
@@ -522,9 +542,14 @@ def plan_models(
 ) -> Plan:
     """Resolve models from the registry chains, or use the ones named explicitly."""
     plan, unavailable = plan_available(
-        registry, stations, translate, asr_model=asr_model, mt_model=mt_model, use_gate=use_gate,
+        registry,
+        stations,
+        translate,
+        asr_model=asr_model,
+        mt_model=mt_model,
+        use_gate=use_gate,
         recheck=recheck,
-    )  # fmt: skip
+    )
     if unavailable:
         raise ModelError(next(iter(unavailable.values())))
     return plan
@@ -1071,22 +1096,32 @@ class Pipeline:
         machine = "this Mac" if sys.platform == "darwin" else "this computer"
         many = f"Too many stations for {machine}: "
         if n := lost("rules"):
-            return _state("overloaded", f"{many}{_count(n, 'LLM rule check')} couldn't run in "
-                          "the last 10 minutes, so alerts may be missed")  # fmt: skip
+            return _state(
+                "overloaded",
+                f"{many}{_count(n, 'LLM rule check')} couldn't run in "
+                "the last 10 minutes, so alerts may be missed",
+            )
         if n := lost("asr"):
-            return _state("overloaded", f"{many}{_count(n, 'utterance')} went unwritten in the "
-                          "last 10 minutes")  # fmt: skip
+            return _state(
+                "overloaded",
+                f"{many}{_count(n, 'utterance')} went unwritten in the last 10 minutes",
+            )
         if text_s >= TEXT_OVERLOAD_S:
             return _state("overloaded", f"{many}text is {_span(text_s)} behind on {text_where}")
         if rules_s >= RULES_OVERLOAD_S:
-            return _state("overloaded", f"{many}LLM rule checks are {_span(rules_s)} behind, so "
-                          "alerts come late")  # fmt: skip
+            return _state(
+                "overloaded",
+                f"{many}LLM rule checks are {_span(rules_s)} behind, so alerts come late",
+            )
         if mt_s >= MT_STALE_S:
             return _state("overloaded", f"{many}translation is {_span(mt_s)} behind")
         if n := lost("mt", ("stale",)):
-            return _state("overloaded", f"{many}{_count(n, 'line')} waited over "
-                          f"{_span(MT_STALE_S)} for translation in the last 10 minutes and "
-                          "stayed untranslated")  # fmt: skip
+            return _state(
+                "overloaded",
+                f"{many}{_count(n, 'line')} waited over "
+                f"{_span(MT_STALE_S)} for translation in the last 10 minutes and "
+                "stayed untranslated",
+            )
         if text_s >= TEXT_BEHIND_S:
             return _state("behind", f"Text is {_span(text_s)} behind on {text_where}")
         if mt_s >= MT_BEHIND_S:
@@ -1094,8 +1129,11 @@ class Pipeline:
         if paused := self._paused_names():
             return _state("behind", paused_reason(paused))
         if n := lost("mt", ("full",)):
-            return _state("behind", f"{_count(n, 'line')} stayed untranslated in the last 10 "
-                          "minutes: the translation queue was full")  # fmt: skip
+            return _state(
+                "behind",
+                f"{_count(n, 'line')} stayed untranslated in the last 10 "
+                "minutes: the translation queue was full",
+            )
         return _state("ok", None)
 
     # -- drops ------------------------------------------------------------------------------
@@ -1173,16 +1211,27 @@ class Pipeline:
             return
         what, pause = decided
         if what == "resume":
-            event(log, "translation_resumed", station=pause.station_id,
-                  paused_s=round(time.time() - pause.since), lines=pause.lines)  # fmt: skip
+            event(
+                log,
+                "translation_resumed",
+                station=pause.station_id,
+                paused_s=round(time.time() - pause.since),
+                lines=pause.lines,
+            )
             return
         # Its lines waiting now are left untranslated at once, so they don't wait for a turn
         # only to be skipped; one already being translated finishes.
         sid = pause.station_id
         waiting = self._mt_q.take(lambda e: isinstance(e[2], Result) and e[2].station.id == sid)
-        event(log, "translation_paused", level=logging.WARNING, station=sid,
-              behind_s=round(pause.behind_s, 1), hold_s=round(pause.hold_s),
-              lines=len(waiting))  # fmt: skip
+        event(
+            log,
+            "translation_paused",
+            level=logging.WARNING,
+            station=sid,
+            behind_s=round(pause.behind_s, 1),
+            hold_s=round(pause.hold_s),
+            lines=len(waiting),
+        )
         for _, _, result in waiting:
             self._untranslated(result, "paused")
 
@@ -1241,9 +1290,16 @@ class Pipeline:
         for (stage, why, sid), n in pending.items():
             grouped.setdefault((stage, why), Counter())[sid] += n
         for (stage, why), per in grouped.items():
-            event(log, "drop", level=logging.WARNING, stage=stage, why=why,
-                  n=sum(per.values()), stations=",".join(f"{s}:{n}" for s, n in per.items()),
-                  next_log_in_s=DROP_LOG_S)  # fmt: skip
+            event(
+                log,
+                "drop",
+                level=logging.WARNING,
+                stage=stage,
+                why=why,
+                n=sum(per.values()),
+                stations=",".join(f"{s}:{n}" for s, n in per.items()),
+                next_log_in_s=DROP_LOG_S,
+            )
 
     def child_pids(self) -> dict[str, int]:
         """The helper processes our sources run (ffmpeg, rtl_sdr), by station."""
@@ -1455,8 +1511,12 @@ class Pipeline:
         quiet = self._monotonic() - alive
         if quiet < STUCK_S:
             return None
-        return {"id": model_id, "name": name, "for_s": round(quiet),
-                "says": modelload.stuck(name, quiet)}  # fmt: skip
+        return {
+            "id": model_id,
+            "name": name,
+            "for_s": round(quiet),
+            "says": modelload.stuck(name, quiet),
+        }
 
     def _busy_fraction(self, stage: str, now: float, window: float = 60.0) -> float:
         return min(1.0, sum(d for t, d in list(self._busy[stage]) if t > now - window) / window)
@@ -1514,8 +1574,13 @@ class Pipeline:
         """
         n = self._failures[model_id, work] = self._failures.get((model_id, work), 0) + 1
         # The traceback once per run of failures, one line for each failure after it.
-        fields = {"stage": stage, "model": model_id, "work": work, "in_a_row": n,
-                  "error": str(error)[:200]}  # fmt: skip
+        fields = {
+            "stage": stage,
+            "model": model_id,
+            "work": work,
+            "in_a_row": n,
+            "error": str(error)[:200],
+        }
         log.error("model_call_failed", exc_info=n == 1, extra={"fields": fields})
         if n >= FAILURES_BEFORE_ERROR:
             self._model_errors[model_id] = f"failed {n} times in a row ({work}): {error}"[:300]
@@ -1629,14 +1694,29 @@ class Pipeline:
             if verdict.kind == "music":
                 live.last_music_at = self._music_at[live.station.id] = time.time()
                 self._music_s += utt.duration
-                event(log, "gated", station=live.station.id, kind="music",
-                      s=round(utt.duration, 1), speech=verdict.speech, music=verdict.music,
-                      ms=_ms(t0))  # fmt: skip
+                event(
+                    log,
+                    "gated",
+                    station=live.station.id,
+                    kind="music",
+                    s=round(utt.duration, 1),
+                    speech=verdict.speech,
+                    music=verdict.music,
+                    ms=_ms(t0),
+                )
                 return
             # Passes too, at debug level: what tuning the thresholds needs.
-            event(log, "gated", level=logging.DEBUG, station=live.station.id, kind="speech",
-                  s=round(utt.duration, 1), speech=verdict.speech, music=verdict.music,
-                  ms=_ms(t0))  # fmt: skip
+            event(
+                log,
+                "gated",
+                level=logging.DEBUG,
+                station=live.station.id,
+                kind="speech",
+                s=round(utt.duration, 1),
+                speech=verdict.speech,
+                music=verdict.music,
+                ms=_ms(t0),
+            )
         # Wide FM has no squelch: how hissy the utterance is says whether it was heard through
         # hiss (radio/weak.py). Measured here, once, and carried with it to the stored line,
         # whose ``utterance`` log line says it.
@@ -1732,8 +1812,11 @@ class Pipeline:
             running = [live.station for live in self._live.values()]
         wanted = {entry.id for s in running for entry, _ in self._models_for(s)}
         now = time.time()
-        idle = [m for m in loaded if m not in wanted
-                and now - self._asr_models.get(m, 0) > ASR_IDLE_UNLOAD_S]  # fmt: skip
+        idle = [
+            m
+            for m in loaded
+            if m not in wanted and now - self._asr_models.get(m, 0) > ASR_IDLE_UNLOAD_S
+        ]
         for model_id in idle:
             del loaded[model_id]
             self._asr_models.pop(model_id, None)
@@ -1752,8 +1835,7 @@ class Pipeline:
             # at once, it finishes the lines already waiting for translation first: a crash
             # here must not lose what was heard before it.
             self._asr_ready.set()
-            self._put_sentinel(self._mt_q, wait=self._alive("mt"),
-                               drained=not self._stop.is_set())  # fmt: skip
+            self._put_sentinel(self._mt_q, wait=self._alive("mt"), drained=not self._stop.is_set())
 
     def _asr_work(self) -> None:
         # Models load in this thread (MLX arrays are thread-bound): the starting stations'
@@ -1765,8 +1847,9 @@ class Pipeline:
             if station.id in self._plan.asr:
                 self._try_load_asr(loaded, *self._plan.asr[station.id])
         if self._plan.recheck is not None and self._on_rechecked is not None:
-            self._plan.recheck.preload(writing, self._plan.asr,
-                                       lambda e, p: self._load_asr(loaded, e, p))  # fmt: skip
+            self._plan.recheck.preload(
+                writing, self._plan.asr, lambda e, p: self._load_asr(loaded, e, p)
+            )
         self._asr_ready.set()
         last_sweep = time.monotonic()
 
@@ -1830,9 +1913,15 @@ class Pipeline:
         self._worked(planned[0].id, f"station {station.id}")
         if check.drop:
             self._dropped["filter"] += 1
-            event(log, "filtered", station=station.id, reason=check.drop,
-                  chars=len(transcript.text), s=round(utt.duration, 1),
-                  text=logged_text(station, transcript.text, 80))  # fmt: skip
+            event(
+                log,
+                "filtered",
+                station=station.id,
+                reason=check.drop,
+                chars=len(transcript.text),
+                s=round(utt.duration, 1),
+                text=logged_text(station, transcript.text, 80),
+            )
             self._notify(self._on_filtered, Result(station, utt, transcript), check.drop)
             return
         weak = (WEAK,) if heard_weak(utt.hiss_db) else ()
@@ -2112,8 +2201,14 @@ class Pipeline:
         result.timings["total_ms"] = (now - u.t_end) * 1000
         lag = self._lag.setdefault(result.station.id, deque(maxlen=500))
         text_at = result.asr_done_at or now
-        lag.append((now, text_at - u.t_end, max(0.0, text_at - u.ready_at),
-                    (now - u.t_end) if result.translations else None))  # fmt: skip
+        lag.append(
+            (
+                now,
+                text_at - u.t_end,
+                max(0.0, text_at - u.ready_at),
+                (now - u.t_end) if result.translations else None,
+            )
+        )
         hiss = (
             {}
             if u.hiss_db is None

@@ -73,8 +73,12 @@ KINDS = ("webhook", "ntfy", "mesh")
 MESH_FIELDS = ("node", "device", "command", "min_gap_s", "daily_cap")
 NTFY_FORMATS = ("line", "text")  # ntfy shows the body as the message: plain text only
 NTFY_PRIORITY = {"low": "2", "medium": "3", "high": "4", "critical": "5"}  # 1 min … 5 max
-NTFY_TAGS = {"low": "information_source", "medium": "loudspeaker", "high": "warning",
-             "critical": "rotating_light"}  # fmt: skip  # tags ntfy shows as emoji
+NTFY_TAGS = {
+    "low": "information_source",
+    "medium": "loudspeaker",
+    "high": "warning",
+    "critical": "rotating_light",
+}  # tags ntfy shows as emoji
 # An ntfy topic is the last part of the URL: letters, digits, - and _, at most 64.
 _NTFY_URL = re.compile(r"^https?://[^\s/?#]+(?:/[^\s?#]*)?/[A-Za-z0-9_-]{1,64}$")
 _TAG = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -463,18 +467,29 @@ def _fit(config: OutputConfig, ev: dict[str, Any]) -> dict[str, Any] | None:
     if config.languages:
         translations = {k: v for k, v in translations.items() if k in config.languages}
         context = [
-            {**c, "translations": {k: v for k, v in (c.get("translations") or {}).items()
-                                   if k in config.languages}}
+            {
+                **c,
+                "translations": {
+                    k: v for k, v in (c.get("translations") or {}).items() if k in config.languages
+                },
+            }
             for c in context
-        ]  # fmt: skip
+        ]
     return {**ev, "translations": translations, "context": context}
 
 
 def _unquoted(ev: dict[str, Any]) -> dict[str, Any]:
     """An alert event without the words that were heard, as ``bandplan.redact_alert`` leaves
     an alert: which rule, when, on which stations and how severe."""
-    out = {**ev, "text": "", "translations": {}, "terms": [], "reason": None, "context": [],
-           "segment_id": None}  # fmt: skip
+    out = {
+        **ev,
+        "text": "",
+        "translations": {},
+        "terms": [],
+        "reason": None,
+        "context": [],
+        "segment_id": None,
+    }
     out.pop("audio_url", None)
     return out
 
@@ -598,8 +613,11 @@ class _Worker:
             self._closed = True
             self._cv.notify()
             left = [ev for ev in (*self._flying, *self._q) if ev["type"] == "alert"]
-            return [(ev, self._alerts[ev["delivery_id"]]) for ev in left
-                    if ev.get("delivery_id") in self._alerts]  # fmt: skip
+            return [
+                (ev, self._alerts[ev["delivery_id"]])
+                for ev in left
+                if ev.get("delivery_id") in self._alerts
+            ]
 
     def join(self, timeout: float) -> None:
         self._thread.join(timeout)
@@ -661,9 +679,15 @@ class _Worker:
                         hold, why = self.outputs.pace(self.config)
                         if hold > 0:  # a mesh node's floor or cap: the alerts wait
                             if why == "cap" and not self._capped:
-                                event(log, "output_mesh_cap", level=logging.WARNING,
-                                      output=self.config.id, cap=self.config.daily_cap,
-                                      waiting=len(self._alerts), next_in_s=round(hold))  # fmt: skip
+                                event(
+                                    log,
+                                    "output_mesh_cap",
+                                    level=logging.WARNING,
+                                    output=self.config.id,
+                                    cap=self.config.daily_cap,
+                                    waiting=len(self._alerts),
+                                    next_in_s=round(hold),
+                                )
                             self._capped = why == "cap"
                             # Again at least this often: the clock may be set meanwhile.
                             self._cv.wait(min(hold, PACE_CHECK_S, self._next_check() or hold))
@@ -722,9 +746,12 @@ class _Worker:
             waiting = self._alerts.get(events[0].get("delivery_id", ""))
             try:
                 entry, again = self.outputs.deliver(
-                    self.config, events, stats=self.stats, closed=lambda: self._closed,
+                    self.config,
+                    events,
+                    stats=self.stats,
+                    closed=lambda: self._closed,
                     after_restart=bool(waiting and waiting.after_restart),
-                )  # fmt: skip
+                )
             except Exception:
                 log.exception("output %s failed", self.config.id)
                 if not self._closed:
@@ -824,8 +851,12 @@ class Outputs:
             w.done = True
         self.forget(ev["delivery_id"] for ev, w in dropped if w.stored)
         if dropped:
-            event(log, "output_alerts_dropped", alerts=len(dropped),
-                  why="their output was removed or no longer asks for them")  # fmt: skip
+            event(
+                log,
+                "output_alerts_dropped",
+                alerts=len(dropped),
+                why="their output was removed or no longer asks for them",
+            )
 
     def configs(self) -> list[OutputConfig]:
         with self._lock:
@@ -873,8 +904,9 @@ class Outputs:
                 unreadable.append(row["delivery_id"])
                 continue
             ev["delivery_id"] = row["delivery_id"]
-            waiting = _Waiting(row["raised_at"], attempts=row["attempts"], stored=True,
-                               after_restart=True)  # fmt: skip
+            waiting = _Waiting(
+                row["raised_at"], attempts=row["attempts"], stored=True, after_restart=True
+            )
             if row["privacy"] is not None:
                 ids = [s.get("id") for s in ev.get("stations") or [] if isinstance(s, dict)]
                 if not leaving.quotes({"stations": ids, "privacy": row["privacy"]}):
@@ -883,8 +915,9 @@ class Outputs:
                     if not waiting.stored:  # the row couldn't be rewritten: it goes
                         self.forget([row["delivery_id"]])
             left.setdefault(row["output_id"], []).append((ev, waiting))
-            not_before[row["output_id"]] = max(not_before.get(row["output_id"], 0.0),
-                                               row["next_at"])  # fmt: skip
+            not_before[row["output_id"]] = max(
+                not_before.get(row["output_id"], 0.0), row["next_at"]
+            )
         self.forget(unreadable)
         return left, not_before
 
@@ -909,8 +942,14 @@ class Outputs:
             if not _kept(classes, first_at or waiting.raised_at, self.clock()):
                 return
         try:
-            self.store.outbox_add(output_id, ev["delivery_id"], to_json(ev), waiting.raised_at,
-                                  privacy=classes, first_at=first_at)  # fmt: skip
+            self.store.outbox_add(
+                output_id,
+                ev["delivery_id"],
+                to_json(ev),
+                waiting.raised_at,
+                privacy=classes,
+                first_at=first_at,
+            )
             waiting.stored = True
         except Exception as e:  # a full disk: it is sent all the same, from memory
             log.warning("an alert for output %s is not in the outbox: %s", output_id, e)
@@ -940,14 +979,29 @@ class Outputs:
         reason, so that "did it go out?" has an answer."""
         ref = None if ev.get("id") is None else str(ev["id"])
         entry = {
-            "t": time.time(), "output": config.id, "event": "alert", "ref": ref, "ok": False,
-            "status": None, "error": error, "attempts": waiting.attempts, "ms": None,
-            "delivery": ev.get("delivery_id"), "after_restart": waiting.after_restart,
-        }  # fmt: skip
+            "t": time.time(),
+            "output": config.id,
+            "event": "alert",
+            "ref": ref,
+            "ok": False,
+            "status": None,
+            "error": error,
+            "attempts": waiting.attempts,
+            "ms": None,
+            "delivery": ev.get("delivery_id"),
+            "after_restart": waiting.after_restart,
+        }
         self._record(entry)
-        event(log, "output_alert_lost", level=logging.WARNING, output=config.id, ref=ref,
-              error=error, attempts=waiting.attempts,
-              age_s=round(self.clock() - waiting.raised_at))  # fmt: skip
+        event(
+            log,
+            "output_alert_lost",
+            level=logging.WARNING,
+            output=config.id,
+            ref=ref,
+            error=error,
+            attempts=waiting.attempts,
+            age_s=round(self.clock() - waiting.raised_at),
+        )
 
     # -- inputs -----------------------------------------------------------------------------
 
@@ -962,8 +1016,9 @@ class Outputs:
             # station this run doesn't know: nothing says its words may leave.
             return
         with self._lock:
-            workers = [w for w in self._workers.values()
-                       if w.config.wants_utterance(payload["station"])]  # fmt: skip
+            workers = [
+                w for w in self._workers.values() if w.config.wants_utterance(payload["station"])
+            ]
         if not workers:
             return
         stations, node = self._stations(), self._node()
@@ -980,8 +1035,9 @@ class Outputs:
             return
         rule, ids = alert["rule"], list(alert["stations"])
         with self._lock:
-            workers = [w for w in self._workers.values()
-                       if w.config.wants_alert(rule, severity, ids)]  # fmt: skip
+            workers = [
+                w for w in self._workers.values() if w.config.wants_alert(rule, severity, ids)
+            ]
         if not workers:
             return
         stations, node = self._stations(), self._node()
@@ -996,8 +1052,10 @@ class Outputs:
         alert = shown
         classes: set[str] | None = None  # of the radio its words were heard on
         if leaving.quotes(whole):
-            classes = {*(whole.get("privacy") or ()),
-                       *(class_of(stations[s]) for s in ids if s in stations)}  # fmt: skip
+            classes = {
+                *(whole.get("privacy") or ()),
+                *(class_of(stations[s]) for s in ids if s in stations),
+            }
         else:
             # Heard on radio that stays here, or on a station this run doesn't know: the alert
             # goes out, the words don't.
@@ -1012,8 +1070,15 @@ class Outputs:
         ready = []
         for w in workers:
             ctx = context[-w.config.context :] if w.config.context else []
-            ev = alert_event(sent, stations, node, text=text, translations=translations,
-                             context=ctx, languages=w.config.languages)  # fmt: skip
+            ev = alert_event(
+                sent,
+                stations,
+                node,
+                text=text,
+                translations=translations,
+                context=ctx,
+                languages=w.config.languages,
+            )
             # What the other end tells a repeat by. Random: it says nothing about this machine
             # or the alert, and each output's is its own.
             ev["delivery_id"] = uuid.uuid4().hex
@@ -1067,9 +1132,13 @@ class Outputs:
         hours, against its cap, and when the next may go if it has to wait."""
         now = self.clock()
         hold, why = self.pace(config)
-        return {"sent_24h": self._pacer(config).count(now), "daily_cap": config.daily_cap,
-                "min_gap_s": config.min_gap_s, "cap_reached": why == "cap",
-                "next_at": now + hold if hold > 0 else None}  # fmt: skip
+        return {
+            "sent_24h": self._pacer(config).count(now),
+            "daily_cap": config.daily_cap,
+            "min_gap_s": config.min_gap_s,
+            "cap_reached": why == "cap",
+            "next_at": now + hold if hold > 0 else None,
+        }
 
     def _to_mesh(
         self, config: OutputConfig, text: str, closed: Callable[[], bool]
@@ -1083,15 +1152,32 @@ class Outputs:
             now = self.clock()
             hold, why = pacer.wait(now, config.min_gap_s, config.daily_cap)
             if why == "cap":
-                return (f"not sent: the daily cap of {config.daily_cap} messages through this "
-                        f"node is reached; the next can go in {_span(hold)}"), 0, True  # fmt: skip
+                return (
+                    (
+                        f"not sent: the daily cap of {config.daily_cap} messages through this "
+                        f"node is reached; the next can go in {_span(hold)}"
+                    ),
+                    0,
+                    True,
+                )
             if why == "gap":
-                return (f"not sent: one message every {config.min_gap_s:g} s through this node; "
-                        f"the next can go in {_span(hold)}"), 0, True  # fmt: skip
+                return (
+                    (
+                        f"not sent: one message every {config.min_gap_s:g} s through this node; "
+                        f"the next can go in {_span(hold)}"
+                    ),
+                    0,
+                    True,
+                )
             pacer.note(now)  # at once: another output on this node waits for it
-            sent = self._mesh_send(text, config.node, device=config.device,
-                                   command=config.command, timeout_s=config.timeout_s,
-                                   closed=closed)  # fmt: skip
+            sent = self._mesh_send(
+                text,
+                config.node,
+                device=config.device,
+                command=config.command,
+                timeout_s=config.timeout_s,
+                closed=closed,
+            )
             if not sent.on_air:
                 pacer.undo(now)
             return sent.error, int(sent.on_air), sent.retry
@@ -1106,14 +1192,22 @@ class Outputs:
 
             ev = events[0]
             alert = {
-                "id": ev["id"], "rule": ev["rule"], "severity": ev["severity"],
-                "first_at": ev["first_at"] or 0, "last_at": ev["last_at"] or 0,
-                "stations": [s["id"] for s in ev["stations"]], "language": ev["language"],
-                "quote": ev["text"], "terms": ev["terms"], "mentions": ev["mentions"],
-                "summaries": ev["translations"], "kind": ev.get("kind"),
-                "change": ev.get("change"), "status": ev.get("status"),
+                "id": ev["id"],
+                "rule": ev["rule"],
+                "severity": ev["severity"],
+                "first_at": ev["first_at"] or 0,
+                "last_at": ev["last_at"] or 0,
+                "stations": [s["id"] for s in ev["stations"]],
+                "language": ev["language"],
+                "quote": ev["text"],
+                "terms": ev["terms"],
+                "mentions": ev["mentions"],
+                "summaries": ev["translations"],
+                "kind": ev.get("kind"),
+                "change": ev.get("change"),
+                "status": ev.get("status"),
                 "checked": ev.get("checked"),
-            }  # fmt: skip
+            }
             names = {s["id"]: s["name"] for s in ev["stations"]}
             return to_cap(alert, station_names=names).encode(), "application/xml; charset=utf-8"
         if config.format == "line":  # alerts only: one per request
@@ -1122,9 +1216,16 @@ class Outputs:
             text = as_text(events[0], config.languages).split("\n", 1)[-1]
             return text.encode(), "text/plain; charset=utf-8"
         single = len(events) == 1 and (config.batch_s <= 0 or events[0]["type"] == "alert")
-        payload = events[0] if single else {
-            "type": "batch", "version": 1, "node": events[0]["node"], "events": events,
-        }  # fmt: skip
+        payload = (
+            events[0]
+            if single
+            else {
+                "type": "batch",
+                "version": 1,
+                "node": events[0]["node"],
+                "events": events,
+            }
+        )
         if config.format == "text":
             return as_text(payload, config.languages).encode(), "text/plain; charset=utf-8"
         if config.format == "chat":  # the text, as chat services' incoming webhooks take it
@@ -1145,8 +1246,14 @@ class Outputs:
     ) -> dict[str, Any]:
         """POST one request with retries; returns its log entry. ``after_restart``: the alert
         was raised by an earlier run and waited in the outbox."""
-        return self.deliver(config, events, stats=stats, closed=closed, attempts=attempts,
-                            after_restart=after_restart)[0]  # fmt: skip
+        return self.deliver(
+            config,
+            events,
+            stats=stats,
+            closed=closed,
+            attempts=attempts,
+            after_restart=after_restart,
+        )[0]
 
     def deliver(
         self,
@@ -1210,9 +1317,20 @@ class Outputs:
         if config.kind != "mesh":
             retry = _retryable(status)
         ms = round((time.perf_counter() - t0) * 1000, 1)
-        entry = {"t": time.time(), "output": config.id, "event": kind, "ref": ref, "ok": ok,
-                 "status": status, "error": error, "attempts": n, "ms": ms,
-                 "delivery": delivery, "after_restart": after_restart, "test": test}  # fmt: skip
+        entry = {
+            "t": time.time(),
+            "output": config.id,
+            "event": kind,
+            "ref": ref,
+            "ok": ok,
+            "status": status,
+            "error": error,
+            "attempts": n,
+            "ms": ms,
+            "delivery": delivery,
+            "after_restart": after_restart,
+            "test": test,
+        }
         if stats is not None:
             if ok:
                 stats.sent += 1
@@ -1223,8 +1341,19 @@ class Outputs:
             stats.last_status = status
         self._record(entry)
         level = logging.INFO if ok else logging.WARNING
-        event(log, "output", level=level, output=config.id, kind=kind, n=len(events), ok=ok,
-              status=status, error=error, attempts=n, ms=ms)  # fmt: skip
+        event(
+            log,
+            "output",
+            level=level,
+            output=config.id,
+            kind=kind,
+            n=len(events),
+            ok=ok,
+            status=status,
+            error=error,
+            attempts=n,
+            ms=ms,
+        )
         return entry, not ok and retry
 
     def _record(self, entry: dict[str, Any]) -> None:
@@ -1233,10 +1362,17 @@ class Outputs:
         if self.store is not None:
             try:
                 self.store.add_delivery(
-                    entry["output"], entry["event"], entry["ref"], entry["ok"], entry["status"],
-                    entry["error"], entry["attempts"], entry["ms"],
-                    delivery=entry["delivery"], after_restart=entry["after_restart"],
-                )  # fmt: skip
+                    entry["output"],
+                    entry["event"],
+                    entry["ref"],
+                    entry["ok"],
+                    entry["status"],
+                    entry["error"],
+                    entry["attempts"],
+                    entry["ms"],
+                    delivery=entry["delivery"],
+                    after_restart=entry["after_restart"],
+                )
             except Exception:
                 log.exception("could not log the delivery")
 
@@ -1250,20 +1386,37 @@ class Outputs:
         sample: dict[str, Any]
         if "alert" in config.events:
             sample = alert_event(
-                {"id": 0, "rule": "test", "severity": "medium", "status": "test",
-                 "first_at": now, "last_at": now, "stations": [], "language": "en",
-                 "quote": "This is a test alert from Wavescribe.", "terms": ["test"]},
-                {}, node,
-            )  # fmt: skip
+                {
+                    "id": 0,
+                    "rule": "test",
+                    "severity": "medium",
+                    "status": "test",
+                    "first_at": now,
+                    "last_at": now,
+                    "stations": [],
+                    "language": "en",
+                    "quote": "This is a test alert from Wavescribe.",
+                    "terms": ["test"],
+                },
+                {},
+                node,
+            )
             sample["test"] = True
             sample["delivery_id"] = uuid.uuid4().hex  # as a real alert has one
         else:
             sample = utterance_event(
-                {"id": None, "station": "test", "t_start": now, "duration": 1.0,
-                 "language": "en", "text": "This is a test from Wavescribe.",
-                 "translations": {}},
-                {}, node,
-            )  # fmt: skip
+                {
+                    "id": None,
+                    "station": "test",
+                    "t_start": now,
+                    "duration": 1.0,
+                    "language": "en",
+                    "text": "This is a test from Wavescribe.",
+                    "translations": {},
+                },
+                {},
+                node,
+            )
             sample["test"] = True
         with self._lock:
             worker = self._workers.get(config.id)
@@ -1276,8 +1429,9 @@ class Outputs:
         with self._lock:
             workers = list(self._workers.values())
         now = self.clock()
-        out = {w.config.id: {**asdict(w.stats), "queued": w.queued(), **w.alerts(now)}
-               for w in workers}  # fmt: skip
+        out = {
+            w.config.id: {**asdict(w.stats), "queued": w.queued(), **w.alerts(now)} for w in workers
+        }
         for w in workers:
             if w.config.kind == "mesh":
                 out[w.config.id]["mesh"] = self._mesh_status(w.config)
@@ -1286,6 +1440,7 @@ class Outputs:
     def recent(self, output_id: str | None = None) -> list[dict[str, Any]]:
         """The delivery log, newest first; a test delivery says ``"test": true``."""
         if self.store is not None:
-            return [{**r, "test": r.get("ref") == TEST_REF}
-                    for r in self.store.deliveries(output_id)]  # fmt: skip
+            return [
+                {**r, "test": r.get("ref") == TEST_REF} for r in self.store.deliveries(output_id)
+            ]
         return [e for e in list(self._log) if output_id in (None, e["output"])]

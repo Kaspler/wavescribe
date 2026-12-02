@@ -30,10 +30,12 @@ from wavescribe.radio.receiver import ReceiverSession
 from wavescribe.store import Store
 
 RATE = 2_400_000
-SKY = {"transmitters": [
-    {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY", "pty": 1},
-    {"kind": "wfm", "mhz": 92.9, "tone_hz": 1500, "level": 0.1},
-]}  # fmt: skip
+SKY = {
+    "transmitters": [
+        {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY", "pty": 1},
+        {"kind": "wfm", "mhz": 92.9, "tone_hz": 1500, "level": 0.1},
+    ]
+}
 VALLEY = 92_400_000
 
 
@@ -231,9 +233,18 @@ def test_broadcast_fm_at_the_window_edge_is_never_offered_to_its_demodulator(
     k = keeper(tmp_path, monkeypatch)
 
     def wide(freq: int) -> Mark:
-        return Mark(id=7, freq_hz=freq, kind="wide", width_hz=200_000, privacy="broadcast",
-                    band="fm", first_seen=0.0, last_seen=0.0, first_snr_db=30.0,
-                    held_by={"a"})  # fmt: skip
+        return Mark(
+            id=7,
+            freq_hz=freq,
+            kind="wide",
+            width_hz=200_000,
+            privacy="broadcast",
+            band="fm",
+            first_seen=0.0,
+            last_seen=0.0,
+            first_snr_db=30.0,
+            held_by={"a"},
+        )
 
     def offered(m: Mark) -> Target | None:
         k.marks.between = lambda lo, hi, **_: [m]  # type: ignore[method-assign]
@@ -275,12 +286,15 @@ def scorer(speech: float, music: float) -> Any:
     return lambda _path: scores
 
 
-def run_probe(prober: Prober, target: Target, seconds: float = probe.PROBE_S,
-              name: str | None = None) -> Learnt:  # fmt: skip
-    p = SimpleNamespace(audio=np.ones(round(seconds * AUDIO_RATE), np.float32),
-                        heard=round(seconds * AUDIO_RATE), spent=0.5,
-                        rds=SimpleNamespace(info=SimpleNamespace(name=name, pty=None))
-                        if name else None)  # fmt: skip
+def run_probe(
+    prober: Prober, target: Target, seconds: float = probe.PROBE_S, name: str | None = None
+) -> Learnt:
+    p = SimpleNamespace(
+        audio=np.ones(round(seconds * AUDIO_RATE), np.float32),
+        heard=round(seconds * AUDIO_RATE),
+        spent=0.5,
+        rds=SimpleNamespace(info=SimpleNamespace(name=name, pty=None)) if name else None,
+    )
     prober.started("a", target)
     prober.done("a", target, p, time.time(), 6_000)  # type: ignore[arg-type]
     deadline = time.time() + 5
@@ -300,9 +314,13 @@ def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
     # Private radio, once confirmed, is listened to as utility radio is: whether someone speaks.
     walkie = run_probe(prober, Target(446_006_250, "nfm", 12_500))
     assert (walkie.speech, walkie.name) == (True, None)
-    words = ladder.view(place=ladder.place(446_006_250, "cept"), band_name="PMR446",
-                        looks_like="narrow_fm", covered=True,
-                        heard=ladder.Heard(speech=walkie.speech))  # fmt: skip
+    words = ladder.view(
+        place=ladder.place(446_006_250, "cept"),
+        band_name="PMR446",
+        looks_like="narrow_fm",
+        covered=True,
+        heard=ladder.Heard(speech=walkie.speech),
+    )
     assert words["short"] == "speech" and words["rungs"][2]["says"] == "Speech."
     # What a probe learns has no field for words, and holds no audio; a language only where a
     # model that tells languages apart was handed its speech (tests/test_radio_probe_language).
@@ -317,9 +335,23 @@ def test_no_probe_gives_words_on_any_kind_of_radio_nor_a_language_by_itself(
     tree = ast.parse(Path(probe.__file__).read_text())
     imported = {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     imported |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    assert not any(w in m for m in imported for w in (
-        "asr", "translate", "ear", "live", "sounddevice", "subprocess", "store", "outputs",
-        "alerts", "feed", "catalog"))  # fmt: skip
+    assert not any(
+        w in m
+        for m in imported
+        for w in (
+            "asr",
+            "translate",
+            "ear",
+            "live",
+            "sounddevice",
+            "subprocess",
+            "store",
+            "outputs",
+            "alerts",
+            "feed",
+            "catalog",
+        )
+    )
 
 
 def test_a_place_is_listened_to_a_few_times_then_again_only_later(tmp_path: Path) -> None:
@@ -336,16 +368,21 @@ def test_a_place_is_listened_to_a_few_times_then_again_only_later(tmp_path: Path
 # -- choosing: what may be listened to, by whom ------------------------------------------------
 
 
-def keeper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: tuple[str, ...] = ("a",),
-           stations: tuple[Station, ...] = ()) -> MarkKeeper:  # fmt: skip
+def keeper(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    free: tuple[str, ...] = ("a",),
+    stations: tuple[Station, ...] = (),
+) -> MarkKeeper:
     store = Store(tmp_path / "store.db")
-    radio = SimpleNamespace(free_for_look=lambda prefer=True: [SimpleNamespace(id=i)
-                                                               for i in free])  # fmt: skip
+    radio = SimpleNamespace(free_for_look=lambda prefer=True: [SimpleNamespace(id=i) for i in free])
     gate = gate_file(tmp_path)
-    app = SimpleNamespace(store=store, _radio=radio,
-                          config=StationsConfig(stations=tuple(stations),
-                                                path=tmp_path / "stations.toml"),
-                          pipeline=SimpleNamespace(gate_path=lambda: gate))  # fmt: skip
+    app = SimpleNamespace(
+        store=store,
+        _radio=radio,
+        config=StationsConfig(stations=tuple(stations), path=tmp_path / "stations.toml"),
+        pipeline=SimpleNamespace(gate_path=lambda: gate),
+    )
     k = MarkKeeper(app, "cept")  # type: ignore[arg-type]
     k.probes = Prober(lambda: gate, scorer(speech=0.9, music=0.0))
     k._refresh()
@@ -353,9 +390,19 @@ def keeper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: tuple[str, ...
 
 
 def mark(freq: int, privacy: str, kind: str = "narrow", **kw: Any) -> Mark:
-    return Mark(id=1, freq_hz=freq, kind=kind, width_hz=200_000 if kind == "wide" else 12_500,
-                privacy=privacy, band=None, first_seen=0.0, last_seen=0.0, first_snr_db=20.0,
-                held_by={"a"}, **kw)  # fmt: skip
+    return Mark(
+        id=1,
+        freq_hz=freq,
+        kind=kind,
+        width_hz=200_000 if kind == "wide" else 12_500,
+        privacy=privacy,
+        band=None,
+        first_seen=0.0,
+        last_seen=0.0,
+        first_snr_db=20.0,
+        held_by={"a"},
+        **kw,
+    )
 
 
 def chosen(k: MarkKeeper, m: Mark, receiver: str = "a") -> Target | None:
@@ -374,8 +421,9 @@ def test_never_on_digital_radio_nor_before_the_listen_confirmation(
     marine = mark(156_800_000, "utility")
     walkie = mark(446_006_250, "private")
     assert chosen(k, marine) is None and chosen(k, walkie) is None  # not confirmed yet
-    monkeypatch.setattr(confirmations, "CONFIRMED", {"utility": {"listen": None},
-                                                     "private": {"listen": None}})  # fmt: skip
+    monkeypatch.setattr(
+        confirmations, "CONFIRMED", {"utility": {"listen": None}, "private": {"listen": None}}
+    )
     k._refresh()
     k.probes.now.clear()
     assert chosen(k, marine) == Target(156_800_000, "nfm", 25_000.0)
@@ -423,9 +471,19 @@ def test_every_find_said_to_be_next_is_listened_to_in_turn_while_the_receiver_st
     k = keeper(tmp_path, monkeypatch)
 
     def fm(i: int, mhz: float, snr: float, held: set[str], ghost: bool = False) -> Mark:
-        m = Mark(id=i, freq_hz=round(mhz * 1e6), kind="wide", width_hz=200_000,
-                 privacy="broadcast", band="fm", first_seen=0.0, last_seen=0.0,
-                 first_snr_db=snr, held_by=held, ghost=ghost)  # fmt: skip
+        m = Mark(
+            id=i,
+            freq_hz=round(mhz * 1e6),
+            kind="wide",
+            width_hz=200_000,
+            privacy="broadcast",
+            band="fm",
+            first_seen=0.0,
+            last_seen=0.0,
+            first_snr_db=snr,
+            held_by=held,
+            ghost=ghost,
+        )
         k.marks.marks[i] = m
         return m
 
@@ -484,19 +542,34 @@ def test_a_find_too_weak_to_teach_anything_says_so_and_waits_until_it_comes_in_s
     k = keeper(tmp_path, monkeypatch)
     gate = gate_file(tmp_path)
     k.probes = Prober(lambda: gate, scorer(speech=0.0, music=0.0))  # noise: nothing heard
-    weak = Mark(id=1, freq_hz=93_300_000, kind="wide", width_hz=200_000, privacy="broadcast",
-                band="fm", first_seen=0.0, last_seen=0.0, first_snr_db=6.0)  # fmt: skip
+    weak = Mark(
+        id=1,
+        freq_hz=93_300_000,
+        kind="wide",
+        width_hz=200_000,
+        privacy="broadcast",
+        band="fm",
+        first_seen=0.0,
+        last_seen=0.0,
+        first_snr_db=6.0,
+    )
     k.marks.marks[1] = weak
     t = [1000.0]
     assert listen_once(k, t) == weak.freq_hz and rung3(k, weak)["reason"] == ladder.NEXT
     assert listen_once(k, t) == weak.freq_hz and rung3(k, weak) == {
-        "reason": ladder.QUIET, "words": ladder.WAITS[ladder.QUIET]}  # fmt: skip
+        "reason": ladder.QUIET,
+        "words": ladder.WAITS[ladder.QUIET],
+    }
     # Three listens, nothing learnt, under 10 dB: said as a fact, and no more listening.
     assert listen_once(k, t) == weak.freq_hz
-    too_weak = {"reason": ladder.QUIET, "words": (
-        "Listened 3 times: too weak here to tell what it is. A better antenna or place may "
-        "help, and Hear it lets you judge by ear; it's listened to again if it comes in "
-        "stronger.")}  # fmt: skip
+    too_weak = {
+        "reason": ladder.QUIET,
+        "words": (
+            "Listened 3 times: too weak here to tell what it is. A better antenna or place may "
+            "help, and Hear it lets you judge by ear; it's listened to again if it comes in "
+            "stronger."
+        ),
+    }
     assert rung3(k, weak) == too_weak
     t[0] += probe.AGAIN_S * 6
     assert listen_once(k, t) is None and rung3(k, weak) == too_weak
@@ -512,8 +585,17 @@ def test_a_find_too_weak_to_teach_anything_says_so_and_waits_until_it_comes_in_s
     t[0] += probe.AGAIN_S
     assert listen_once(k, t) == weak.freq_hz
     # A receiver landing on it (moved there, as Stay here does) hears it afresh too.
-    other = Mark(id=2, freq_hz=93_700_000, kind="wide", width_hz=200_000, privacy="broadcast",
-                 band="fm", first_seen=0.0, last_seen=0.0, first_snr_db=4.0)  # fmt: skip
+    other = Mark(
+        id=2,
+        freq_hz=93_700_000,
+        kind="wide",
+        width_hz=200_000,
+        privacy="broadcast",
+        band="fm",
+        first_seen=0.0,
+        last_seen=0.0,
+        first_snr_db=4.0,
+    )
     k.marks.marks = {2: other}
     for _ in range(3):
         assert listen_once(k, t) == other.freq_hz
@@ -558,7 +640,8 @@ def test_a_probe_keeps_nothing_and_its_ladder_says_what_it_heard(
     assert k.store.latest(limit=10) == []
     assert all("VALLEY" not in str(row) for row in k.store.marks())
     assert sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("store.db")) == [
-        "gate.tflite"]  # fmt: skip
+        "gate.tflite"
+    ]
     # A receiver that can't listen: keeping it is what lets it be heard.
     k._free = frozenset()
     other = Mark(
@@ -594,9 +677,16 @@ def test_what_staying_would_teach_is_said_before_a_receiver_is_there(
     walkie = mark(446_006_250, "private")
     bursts = mark(144_800_000, "amateur", looks_like="data_bursts")
     assert [teaches(m) for m in (fm, dab, ham, marine, walkie, bursts)] == [
-        "name", "shape", "sound", "shape", "shape", "shape"]  # fmt: skip
-    monkeypatch.setattr(confirmations, "CONFIRMED", {"utility": {"listen": None},
-                                                     "private": {"listen": None}})  # fmt: skip
+        "name",
+        "shape",
+        "sound",
+        "shape",
+        "shape",
+        "shape",
+    ]
+    monkeypatch.setattr(
+        confirmations, "CONFIRMED", {"utility": {"listen": None}, "private": {"listen": None}}
+    )
     assert [teaches(m) for m in (marine, walkie, dab)] == ["sound", "sound", "shape"]
     # Without the speech/music detector here, only FM's name is left to learn.
     k.probes = Prober(lambda: None)
@@ -623,20 +713,29 @@ def test_a_covered_find_nobody_listens_to_says_why_with_the_receiver_and_the_way
     busy["a"] = ("covering", "covers for B")
     assert waits(fm)["reason"] == "next"
     busy["a"] = ("held", "is held by a look around")
-    assert waits(fm)["words"] == ("Receiver A is held by a look around, so it can't listen to "
-                                  "this now. Add it as a station to hear it, or free a "
-                                  "receiver.")  # fmt: skip
+    assert waits(fm)["words"] == (
+        "Receiver A is held by a look around, so it can't listen to "
+        "this now. Add it as a station to hear it, or free a "
+        "receiver."
+    )
     busy["a"] = ("paused", "waits while listening is paused")
-    assert waits(fm)["words"] == ("Listening is paused: resume it, and a receiver here listens "
-                                  "to it for a moment.")  # fmt: skip
+    assert waits(fm)["words"] == (
+        "Listening is paused: resume it, and a receiver here listens to it for a moment."
+    )
     busy.clear()
     wide = mark(145_500_000, "amateur", "wide")  # wide, but not an FM radio station
-    assert waits(wide) == {"reason": "needs_keeping", "words": (
-        "Among wide signals only FM radio stations are listened to for a moment: add it as a "
-        "station to hear it.")}  # fmt: skip
+    assert waits(wide) == {
+        "reason": "needs_keeping",
+        "words": (
+            "Among wide signals only FM radio stations are listened to for a moment: add it as a "
+            "station to hear it."
+        ),
+    }
     k.probes = Prober(lambda: None)  # no music filter on this Mac
     ham = mark(145_500_000, "amateur")
-    assert waits(ham)["words"] == ("Telling speech from music needs the music filter, which "
-                                   "isn't on this Mac: download it under Settings → Languages, "
-                                   "or add it as a station to hear it.")  # fmt: skip
+    assert waits(ham)["words"] == (
+        "Telling speech from music needs the music filter, which "
+        "isn't on this Mac: download it under Settings → Languages, "
+        "or add it as a station to hear it."
+    )
     assert waits(fm)["reason"] == "next"  # an FM station's name needs no model

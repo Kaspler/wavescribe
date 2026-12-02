@@ -80,11 +80,18 @@ def test_a_first_look_around_tunes_only_radio_meant_for_everyone(
 ) -> None:
     view = radio.call("GET", "/api/manage/radio")[1]["look_around"]
     assert view.pop("estimate_s") > 0 and view.pop("estimate_kind") == "at_most"  # no FM heard
-    assert view == {"groups": None, "default": ["broadcast", "amateur"], "confirmed": [],
-                    "looked": ["broadcast", "amateur"],
-                    "not_looked": ["aircraft", "ships", "walkie-talkies", "other"],
-                    "refused": None, "free": ["x"], "set_aside": [], "ask": True,
-                    "looking_in": "Looking in: Radio stations and Amateur radio"}  # fmt: skip
+    assert view == {
+        "groups": None,
+        "default": ["broadcast", "amateur"],
+        "confirmed": [],
+        "looked": ["broadcast", "amateur"],
+        "not_looked": ["aircraft", "ships", "walkie-talkies", "other"],
+        "refused": None,
+        "free": ["x"],
+        "set_aside": [],
+        "ask": True,
+        "looking_in": "Looking in: Radio stations and Amateur radio",
+    }
     job = look(radio)
     assert job["phase"] == "done", job
     ranges = swept(tmp_path)
@@ -120,8 +127,10 @@ def test_a_group_with_no_band_in_the_region_isnt_offered_and_is_refused(radio: R
     assert "weather" not in {g["id"] for g in view["groups"]}
     status, err = radio.call("POST", URL, {"groups": ["broadcast", "weather"]})
     assert status == 400 and err["code"] == "not_offered" and err["groups"] == ["weather"]
-    assert err["error"] == ("Weather has no band a receiver tunes in the CEPT countries "
-                            "(Europe): choose where to look around again.")  # fmt: skip
+    assert err["error"] == (
+        "Weather has no band a receiver tunes in the CEPT countries "
+        "(Europe): choose where to look around again."
+    )
     status, err = radio.call("POST", URL, {"groups": ["nowhere"]})
     assert status == 400 and err["code"] == "unknown_group"
     assert radio.call("POST", URL, {"groups": []})[1]["code"] == "no_groups"
@@ -153,16 +162,23 @@ def test_the_job_says_what_wasnt_looked_at_and_counts_every_run(
     assert job["what"] == "Look around: Radio stations, Amateur radio"
     assert job["look_around"]["looked"] == ["broadcast", "amateur"]
     assert job["look_around"]["not_looked"] == ["aircraft", "ships", "walkie-talkies", "other"]
-    assert [x["bands"] for x in job["look_around"]["runs"]] == [["fm"], ["2m"], ["70cm"],
-                                                                 ["70cm"]]  # fmt: skip
-    assert job["done"] == job["total"] == sum(
-        S.hop_count(*S.fit_range(r.lo_hz, r.hi_hz)[:2]) * (2 if S.run_bin(r) <= S.FINE_BIN_HZ
-                                                          else 1)
-        for r in runs(scope(default_groups("cept"), "cept").bands, "cept"))  # fmt: skip
+    assert [x["bands"] for x in job["look_around"]["runs"]] == [["fm"], ["2m"], ["70cm"], ["70cm"]]
+    assert (
+        job["done"]
+        == job["total"]
+        == sum(
+            S.hop_count(*S.fit_range(r.lo_hz, r.hi_hz)[:2])
+            * (2 if S.run_bin(r) <= S.FINE_BIN_HZ else 1)
+            for r in runs(scope(default_groups("cept"), "cept").bands, "cept")
+        )
+    )
     assert [round(s["mhz"], 1) for s in job["signals"]] == [98.0, 145.5, 435.0]
     assert len(job["spectra"]) == 4 and job["spectrum"] is None
     assert {e["mhz"] for e in radio.call("GET", "/api/manage/radio")[1]["heard"]} == {
-        98.0, 145.5, 435.0}  # fmt: skip
+        98.0,
+        145.5,
+        435.0,
+    }
     scans = sorted((tmp_path / "radio" / "scans").glob("*.json"))
     assert [p.name[-8:] for p in scans] == ["-01.json", "-02.json", "-03.json", "-04.json"]
 
@@ -199,15 +215,17 @@ def test_a_look_around_is_cancelled_within_a_run(
 
 # What a sweep finds, as marks.
 
-WORLD = {"transmitters": [
-    {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
-    {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
-    {"kind": "wfm", "mhz": 104.0},  # no RDS: a mark with no name
-    {"kind": "nfm", "mhz": 99.0},  # narrow, among broadcast FM's wide channels: never a mark
-    {"kind": "wfm", "mhz": 121.0},  # wide, among the airband's narrow channels: never a mark
-    {"kind": "nfm", "mhz": 145.5},  # amateur radio: a narrow mark, kept
-    {"kind": "nfm", "mhz": 446.03125},  # walkie-talkies: private, in memory only
-]}  # fmt: skip
+WORLD = {
+    "transmitters": [
+        {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
+        {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
+        {"kind": "wfm", "mhz": 104.0},  # no RDS: a mark with no name
+        {"kind": "nfm", "mhz": 99.0},  # narrow, among broadcast FM's wide channels: never a mark
+        {"kind": "wfm", "mhz": 121.0},  # wide, among the airband's narrow channels: never a mark
+        {"kind": "nfm", "mhz": 145.5},  # amateur radio: a narrow mark, kept
+        {"kind": "nfm", "mhz": 446.03125},  # walkie-talkies: private, in memory only
+    ]
+}
 
 
 def test_what_a_look_around_finds_is_marked(
@@ -223,8 +241,10 @@ def test_what_a_look_around_finds_is_marked(
     assert sorted(by) == [92_400_000, 98_300_000, 104_000_000, 145_500_000, 446_031_250]
     fm = [by[f] for f in (92_400_000, 98_300_000, 104_000_000)]
     assert [(m["kind"], m["name"], m["privacy"]) for m in fm] == [
-        ("wide", "VALLEY", "broadcast"), ("wide", "RIVER", "broadcast"),
-        ("wide", None, "broadcast")]  # fmt: skip
+        ("wide", "VALLEY", "broadcast"),
+        ("wide", "RIVER", "broadcast"),
+        ("wide", None, "broadcast"),
+    ]
     assert (by[145_500_000]["kind"], by[145_500_000]["state"]) == ("narrow", "quiet")
     assert (by[446_031_250]["privacy"], by[446_031_250]["state"]) == ("private", "seen")
     # Found where nothing was found before: New, but nobody looked there first, so none
@@ -242,7 +262,11 @@ def test_what_a_look_around_finds_is_marked(
     # Private radio is kept in memory only: what is written leaves it out.
     radio.app.marks.save()
     assert sorted(r["freq_hz"] for r in radio.app.store.marks()) == [
-        92_400_000, 98_300_000, 104_000_000, 145_500_000]  # fmt: skip
+        92_400_000,
+        98_300_000,
+        104_000_000,
+        145_500_000,
+    ]
 
 
 def test_a_scan_of_a_band_marks_what_it_finds_and_another_range_doesnt(
@@ -314,8 +338,10 @@ def test_no_scan_outlives_serve(
 
 def test_a_scan_tool_that_ignores_being_told_to_stop_is_killed() -> None:
     """The backstop at serve's end: terminated, then killed once the grace is over."""
-    stubborn = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                "print(1, flush=True); time.sleep(60)")  # fmt: skip
+    stubborn = (
+        "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+        "print(1, flush=True); time.sleep(60)"
+    )
     proc = S._started(subprocess.Popen([sys.executable, "-c", stubborn], stdout=subprocess.PIPE))
     try:
         assert proc.stdout is not None and proc.stdout.readline()  # it ignores SIGTERM now
@@ -336,8 +362,10 @@ def test_a_look_sweeps_in_the_order_chosen_and_radio_stations_first_by_default(
     finds come first; with no order chosen, radio stations (FM) lead."""
 
     def groups_swept() -> list[str]:
-        out = ["broadcast" if lo < 108e6 else "aircraft" if lo < 138e6 else "amateur"
-               for lo, _hi in swept(tmp_path)]  # fmt: skip
+        out = [
+            "broadcast" if lo < 108e6 else "aircraft" if lo < 138e6 else "amateur"
+            for lo, _hi in swept(tmp_path)
+        ]
         return list(dict.fromkeys(out))
 
     look(radio)  # the default: radio meant for everyone

@@ -36,10 +36,24 @@ FAILS = "import sys; print('wavescribe: ' + sys.argv[2], file=sys.stderr); sys.e
 
 def sized(root: Path) -> ModelRegistry:
     """One model of 1 MB from a URL for every job, not downloaded yet."""
-    m = ModelEntry("m", "asr", "fake", "url:https://models.example/m.bin", "u", "MIT", "u",
-                   "default", False, ("*",), "", sha256="0" * 64, size_gb=0.001)  # fmt: skip
-    return ModelRegistry([m], {"vad": ["m"], "asr": ["m"], "translate": ["m"]},
-                         models_dir=root / "models")  # fmt: skip
+    m = ModelEntry(
+        "m",
+        "asr",
+        "fake",
+        "url:https://models.example/m.bin",
+        "u",
+        "MIT",
+        "u",
+        "default",
+        False,
+        ("*",),
+        "",
+        sha256="0" * 64,
+        size_gb=0.001,
+    )
+    return ModelRegistry(
+        [m], {"vad": ["m"], "asr": ["m"], "translate": ["m"]}, models_dir=root / "models"
+    )
 
 
 @pytest.fixture
@@ -72,9 +86,12 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     assert node.call("POST", "/api/manage/models/m/fetch")[0] == 200
     wait_for(lambda: hello(node)["downloads"]["done_bytes"] == 250_000)
     assert hello(node)["downloads"] == {
-        "running": 1, "done_bytes": 250_000, "total_bytes": 1_000_000, "percent": 25.0,
+        "running": 1,
+        "done_bytes": 250_000,
+        "total_bytes": 1_000_000,
+        "percent": 25.0,
         "failed": [],
-    }  # fmt: skip
+    }
     node.call("POST", "/api/manage/models/m/stop")
     assert hello(node)["downloads"] == NONE  # stopped on purpose: not a failure
 
@@ -85,8 +102,12 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     assert hello(node)["downloads"] == failed
     # Another machine learns which download failed, not why: the sentence may name folders.
     there = hello(node, {"X-Forwarded-For": "192.0.2.7"})["downloads"]
-    assert there["failed"] == [{"model": "m", "error": "the download failed; Settings → Languages "
-                                "on the Wavescribe machine says why"}]  # fmt: skip
+    assert there["failed"] == [
+        {
+            "model": "m",
+            "error": "the download failed; Settings → Languages on the Wavescribe machine says why",
+        }
+    ]
 
     # Started again: no longer a failure, whatever it comes to.
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(WRITES, folder))

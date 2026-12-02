@@ -13,13 +13,13 @@ from wavescribe.outputs import OutputConfig, OutputError
 # Invented announcements, long enough to be cut.
 SCRIPTS = {
     "latin": "Évacuação preventiva às 15h: ruas fechadas perto da ponte, sigam as indicações "
-             "da proteção civil e não atravessem a zona ribeirinha até nova informação.",
+    "da proteção civil e não atravessem a zona ribeirinha até nova informação.",
     "cyrillic": "Увага: перекриття дороги біля мосту з 15:00, просимо обирати об'їзд через "  # noqa: RUF001
-                "центр міста та стежити за оголошеннями служби порятунку до нового повідомлення.",
+    "центр міста та стежити за оголошеннями служби порятунку до нового повідомлення.",
     "cjk": "下午三点起桥附近道路封闭请绕行市中心并留意救援部门的最新通知谢谢合作" * 3,
     "emoji": "Pont fermé 🚧🚧 détour 👩‍👩‍👧‍👦 familles 👍🏽 bienvenues 🇫🇷🇵🇹 " * 6,
     "marks": "Café fermé à 15h, réouverture prévue demain " * 6,
-}  # fmt: skip
+}
 
 
 def splits_a_character(text: str, i: int) -> bool:
@@ -70,8 +70,13 @@ def test_a_cut_backs_off_a_whole_emoji_sequence_and_a_flag() -> None:
 
 
 def test_the_line_says_severity_check_rule_station_then_the_words_as_heard() -> None:
-    ev = alert_event(ALERT, STATIONS, NODE, text="Corte de água amanhã\nna zona norte.",
-                     translations={"en": "Water cut tomorrow"})  # fmt: skip
+    ev = alert_event(
+        ALERT,
+        STATIONS,
+        NODE,
+        text="Corte de água amanhã\nna zona norte.",
+        translations={"en": "Water cut tomorrow"},
+    )
     assert as_line(ev) == "[HIGH] water · a: Corte de água amanhã na zona norte."
     unchecked = alert_event({**ALERT, "checked": False, "change": "ended"}, STATIONS, NODE)
     assert as_line(unchecked) == "[HIGH, not checked] water (over) · a: Corte de água"
@@ -94,8 +99,13 @@ def test_a_one_line_webhook_sends_alerts_as_text_within_its_byte_limit() -> None
     assert outs.configs()[0].to_dict()["max_bytes"] == 60
     assert "max_bytes" not in OutputConfig.from_dict({"id": "h", "url": "http://h"}).to_dict()
     assert OutputConfig.from_dict({"id": "h", "url": "http://h", "format": "line"}).max_bytes == 200
-    for bad in ({"max_bytes": 39}, {"max_bytes": 4097}, {"max_bytes": 80.5}, {"max_bytes": "80"},
-                {"events": ["alert", "utterance"]}):  # fmt: skip
+    for bad in (
+        {"max_bytes": 39},
+        {"max_bytes": 4097},
+        {"max_bytes": 80.5},
+        {"max_bytes": "80"},
+        {"events": ["alert", "utterance"]},
+    ):
         with pytest.raises(OutputError):
             OutputConfig.from_dict({"id": "h", "url": "http://h", "format": "line", **bad})
     outs.close()

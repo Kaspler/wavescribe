@@ -88,8 +88,12 @@ def test_what_is_said_names_the_cause_and_when_it_is_tried_again(tmp_path: Path)
     )
     clock.t += 60
     assert b.says("m", tmp_path).endswith("; Wavescribe tries again at the next need")
-    assert b.status()["m"] == {"says": modelload.sentence("Test LLM", modelload.MEMORY),
-                               "cause": "memory", "tries": 1, "next_in_s": 0}  # fmt: skip
+    assert b.status()["m"] == {
+        "says": modelload.sentence("Test LLM", modelload.MEMORY),
+        "cause": "memory",
+        "tries": 1,
+        "next_in_s": 0,
+    }
 
 
 @pytest.fixture
@@ -102,8 +106,10 @@ def broken_llm():
 
     llm = dataclasses.replace(ENTRY, name="Test LLM")
     plan = dataclasses.replace(PLAN, asr={"a": PLAN.asr["a"]}, mt=(llm, Path()))
-    pipeline = started(fake_pipeline([station("a")], plan, lambda r: None, held,
-                                     translator_factory=load), station("a"))  # fmt: skip
+    pipeline = started(
+        fake_pipeline([station("a")], plan, lambda r: None, held, translator_factory=load),
+        station("a"),
+    )
     pipeline.tried = tried  # type: ignore[attr-defined]
     try:
         yield pipeline
@@ -147,8 +153,9 @@ class Broken:
 
 def test_a_speech_model_that_wont_load_at_start_leaves_the_run_going(caplog) -> None:
     factory = Broken()
-    audio = np.concatenate([silence(0.5), tone(2), silence(1), tone(2), silence(1), tone(2),
-                            silence(1)])  # fmt: skip
+    audio = np.concatenate(
+        [silence(0.5), tone(2), silence(1), tone(2), silence(1), tone(2), silence(1)]
+    )
     with caplog.at_level("ERROR", logger="wavescribe.pipeline"):
         results, status = run_with(audio, [station("a")], transcriber_factory=factory)
     assert results == []
@@ -163,8 +170,11 @@ def test_a_speech_model_that_wont_load_at_start_leaves_the_run_going(caplog) -> 
 
 
 def test_the_header_says_it_to_another_machine_without_the_details() -> None:
-    status = {"models": {"retry": {"m": {"says": "x", "next_in_s": 280},
-                                   "n": {"says": "y", "next_in_s": 0}}}}  # fmt: skip
+    status = {
+        "models": {
+            "retry": {"m": {"says": "x", "next_in_s": 280}, "n": {"says": "y", "next_in_s": 0}}
+        }
+    }
     assert not_loaded(status) == "X; Wavescribe tries again in about 5 minutes (and 1 more)"
     assert not_loaded(status, here=False) == "a model couldn't be loaded on the Wavescribe machine"
     assert not_loaded({"models": {"retry": {}}}) is None and not_loaded({}) is None

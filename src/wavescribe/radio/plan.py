@@ -67,8 +67,10 @@ from wavescribe.radio.cover import (
 )
 from wavescribe.radio.words import joined, receiver_name
 
-RULE = ("Talk first, then stations that don't say what they send, then music; the strongest "
-        "first; as many as your free receivers can hold.")  # fmt: skip
+RULE = (
+    "Talk first, then stations that don't say what they send, then music; the strongest "
+    "first; as many as your free receivers can hold."
+)
 STRONG_DB = 25.0  # a find this far over its noise is strong; under WEAK_DB, weak
 SAME_STATION_HZ = 50_000  # a kept FM station this close to a find is that find
 SAME_CHANNEL_HZ = 6_000  # and a narrow one, as Keep matches a frequency to the heard list
@@ -197,15 +199,32 @@ class Find:
     def kept(self):  # -> writer.Kept
         from wavescribe.radio.writer import Kept
 
-        return Kept(self.id, (self.freq_hz,), self.mode, privacy=self.privacy,
-                    strength_db=self.level_db, snr_db=self.snr_db)  # fmt: skip
+        return Kept(
+            self.id,
+            (self.freq_hz,),
+            self.mode,
+            privacy=self.privacy,
+            strength_db=self.level_db,
+            snr_db=self.snr_db,
+        )
 
     def row(self) -> dict[str, Any]:
-        return {"id": self.id, "freq_hz": self.freq_hz, "mhz": round(self.freq_hz / 1e6, 6),
-                "band": self.band, "group": self.group, "class": self.privacy, "mode": self.mode,
-                "name": self.name, "kind": self.kind, "pty_name": self.pty_name,
-                "snr_db": self.snr_db, "strength": self.strength, "same_as": self.same_as,
-                "asks_first": asks_first(self.privacy)}  # fmt: skip
+        return {
+            "id": self.id,
+            "freq_hz": self.freq_hz,
+            "mhz": round(self.freq_hz / 1e6, 6),
+            "band": self.band,
+            "group": self.group,
+            "class": self.privacy,
+            "mode": self.mode,
+            "name": self.name,
+            "kind": self.kind,
+            "pty_name": self.pty_name,
+            "snr_db": self.snr_db,
+            "strength": self.strength,
+            "same_as": self.same_as,
+            "asks_first": asks_first(self.privacy),
+        }
 
 
 def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
@@ -220,13 +239,23 @@ def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
         except KeyError:
             group = None
         pty = rds.get("pty") if isinstance(rds.get("pty"), int) else None
-        out.append(Find(
-            str(e["freq_hz"]), int(e["freq_hz"]), e.get("mode") or "nfm",
-            e.get("privacy") or "private", band, group,
-            e.get("user_name") or e.get("name") or rds.get("ps") or None,
-            rds.get("pi"), pty, rds.get("pty_name"), kind(pty, region),
-            e.get("snr_db"), e.get("level_db"),
-        ))  # fmt: skip
+        out.append(
+            Find(
+                str(e["freq_hz"]),
+                int(e["freq_hz"]),
+                e.get("mode") or "nfm",
+                e.get("privacy") or "private",
+                band,
+                group,
+                e.get("user_name") or e.get("name") or rds.get("ps") or None,
+                rds.get("pi"),
+                pty,
+                rds.get("pty_name"),
+                kind(pty, region),
+                e.get("snr_db"),
+                e.get("level_db"),
+            )
+        )
     best: dict[tuple[str, str], Find] = {}
     for f in sorted(out, key=lambda f: -(f.snr_db if f.snr_db is not None else -math.inf)):
         key = ("pi", f.pi) if f.pi else ("name", f.name) if f.name and f.mode == "wfm" else None
@@ -259,12 +288,18 @@ class Setup:
 
     def deaf_at(self, f: Find) -> list[str]:
         """The free receivers that heard nothing where ``f`` is, in the look around."""
-        return sorted(r for r, spans in self.deaf.items()
-                      if any(lo <= f.freq_hz <= hi for lo, hi in spans))  # fmt: skip
+        return sorted(
+            r for r, spans in self.deaf.items() if any(lo <= f.freq_hz <= hi for lo, hi in spans)
+        )
 
     def cover(self, finds: Sequence[Find]):  # -> cover.Cover
-        return cover([f.kept() for f in finds], self.receivers, kept=self.kept,
-                     others=self.others, antennas=self.antennas)  # fmt: skip
+        return cover(
+            [f.kept() for f in finds],
+            self.receivers,
+            kept=self.kept,
+            others=self.others,
+            antennas=self.antennas,
+        )
 
     def reaches(self, f: Find) -> bool:
         k = f.kept()
@@ -290,8 +325,7 @@ def proposable(f: Find) -> bool:
     a kind ticked for them (not ``NEVER_TICKED``; a kind no band plan has counts as private),
     not weak, and not the same programme as a stronger find."""
     kind = _kind(f.privacy)
-    return (may_add(kind) and kind not in NEVER_TICKED and not f.weak
-            and f.same_as is None)  # fmt: skip
+    return may_add(kind) and kind not in NEVER_TICKED and not f.weak and f.same_as is None
 
 
 def propose(finds: Sequence[Find], setup: Setup) -> list[str]:
@@ -346,8 +380,9 @@ def plan(finds: Sequence[Find], chosen: Sequence[str], setup: Setup) -> Plan:
     return Plan(c.placements, [f.id for f in placed], choose, not_, _more(wanted, setup))
 
 
-def _why_not(f: Find, placed: list[Find], windows: Sequence[Placement],
-             setup: Setup) -> str | list[str]:  # fmt: skip
+def _why_not(
+    f: Find, placed: list[Find], windows: Sequence[Placement], setup: Setup
+) -> str | list[str]:
     """Why ``f`` isn't written with ``placed``: a reason, or the finds it would replace (none:
     it fits too)."""
     if f.same_as is not None:
@@ -378,12 +413,15 @@ def _more(wanted: Sequence[Find], setup: Setup) -> list[list[str]]:
     if not wanted:
         return []
     like = setup.receivers[0] if setup.receivers else Receiver("", 100_000_000)
-    extra = [Receiver(f"+{n}", like.center_hz, like.sample_rate, tunes=(TUNER_RANGE_HZ,),
-                      since=math.inf) for n in range(1, len(wanted) + 1)]  # fmt: skip
+    extra = [
+        Receiver(f"+{n}", like.center_hz, like.sample_rate, tunes=(TUNER_RANGE_HZ,), since=math.inf)
+        for n in range(1, len(wanted) + 1)
+    ]
     more = replace(setup, receivers=[*setup.receivers, *extra], antennas=None)
     if setup.antennas is not None:  # those with an antenna first; the extra have none
-        more = replace(more, antennas={**setup.antennas, **dict.fromkeys(
-            (r.id for r in extra), None)})  # fmt: skip
+        more = replace(
+            more, antennas={**setup.antennas, **dict.fromkeys((r.id for r in extra), None)}
+        )
     return [p.channels for p in more.cover(list(wanted)).placements if p.receiver.startswith("+")]
 
 
@@ -416,8 +454,10 @@ def window_note(p: Placement, by_id: Mapping[str, Find]) -> str | None:
     said = []
     r = receiver_name(p.receiver)
     if p.reason == NO_ANTENNA:
-        said.append(f"No antenna is set for receiver {r} in My setup, so how well it suits "
-                    "these isn't known.")  # fmt: skip
+        said.append(
+            f"No antenna is set for receiver {r} in My setup, so how well it suits "
+            "these isn't known."
+        )
     elif p.reason == ANTENNA_UNSUITED:
         better = f": receiver {receiver_name(p.better)}'s is, and it is busy" if p.better else ""
         said.append(f"Receiver {r}'s antenna isn't made for these frequencies{better}.")
@@ -426,25 +466,36 @@ def window_note(p: Placement, by_id: Mapping[str, Find]) -> str | None:
         said.append(f"{names(fs)} {'comes' if len(fs) == 1 else 'come'} in weakly.")
     if p.outshone:
         fs = [by_id[i] for i in p.outshone]
-        said.append(f"{names(fs)} {'shares' if len(fs) == 1 else 'share'} the window with a "
-                    "much stronger signal, which may drown it out.")  # fmt: skip
+        said.append(
+            f"{names(fs)} {'shares' if len(fs) == 1 else 'share'} the window with a "
+            "much stronger signal, which may drown it out."
+        )
     return " ".join(said) or None
 
 
-def not_words(f: Find, why: str, by_id: Mapping[str, Find], free: int,
-              capacity: Mapping[str, Any],
-              deaf: Sequence[str] = ()) -> tuple[str, str | None]:  # fmt: skip
+def not_words(
+    f: Find,
+    why: str,
+    by_id: Mapping[str, Find],
+    free: int,
+    capacity: Mapping[str, Any],
+    deaf: Sequence[str] = (),
+) -> tuple[str, str | None]:
     """Why a find isn't in the plan, and what would change that (None: nothing to do).
     ``deaf``: the free receivers that heard nothing where it is (``HEARD_NOTHING``)."""
     if why == HEARD_NOTHING and deaf:
         return deaf_words(deaf), "Once it hears stations there, look around again."
     if why == SAME_PROGRAMME and f.same_as in by_id:
         other = by_id[f.same_as]
-        return (f"The same programme as {other.said} on {other.mhz}, heard more strongly there.",
-                None)  # fmt: skip
+        return (
+            f"The same programme as {other.said} on {other.mhz}, heard more strongly there.",
+            None,
+        )
     if why == OUT_OF_REACH:
-        return (f"Out of reach: no receiver here tunes {f.mhz}.",
-                "A receiver whose tuner reaches it would let you add it.")  # fmt: skip
+        return (
+            f"Out of reach: no receiver here tunes {f.mhz}.",
+            "A receiver whose tuner reaches it would let you add it.",
+        )
     if why == WEAK:
         heard = f": heard {f.snr_db:.0f} dB over the noise" if f.snr_db is not None else ""
         return (
@@ -453,11 +504,16 @@ def not_words(f: Find, why: str, by_id: Mapping[str, Find], free: int,
         )
     if why == MAC_LIMIT:
         n = capacity.get("write_max")
-        return (f"This Mac writes {n} stations at once, as measured, and that many are "
-                "chosen or running.", "Untick another, or stop a station.")  # fmt: skip
+        return (
+            f"This Mac writes {n} stations at once, as measured, and that many are "
+            "chosen or running.",
+            "Untick another, or stop a station.",
+        )
     if not free:
-        return ("No receiver is free: each one writes stations or is busy.",
-                "Another receiver would let you add it.")  # fmt: skip
+        return (
+            "No receiver is free: each one writes stations or is busy.",
+            "Another receiver would let you add it.",
+        )
     return (
         "No receiver left: the free ones are placed for the others, too far away on the "
         "dial to hear it too.",
@@ -485,30 +541,62 @@ def plan_id(p: Plan) -> str:
     return hashlib.sha1(json.dumps(seen).encode()).hexdigest()[:12]
 
 
-def answer(finds: Sequence[Find], p: Plan, setup: Setup, *, free: int, capacity: Mapping[str, Any],
-           chosen: Sequence[str] | None) -> dict[str, Any]:  # fmt: skip
+def answer(
+    finds: Sequence[Find],
+    p: Plan,
+    setup: Setup,
+    *,
+    free: int,
+    capacity: Mapping[str, Any],
+    chosen: Sequence[str] | None,
+) -> dict[str, Any]:
     """The plan with words at every level: what the page shows first (``words``, ``start``),
     and the detail beneath (``windows``, ``choose``, ``not``, ``capacity``)."""
     by_id = {f.id: f for f in finds}
-    windows = [{
-        "receiver": w.receiver, "centre_mhz": round(w.centre_hz / 1e6, 6), "moves": w.moves,
-        "finds": list(w.channels), "antenna": w.reason, "better": w.better,
-        "weak": list(w.weak), "outshone": list(w.outshone),
-        "words": window_words(w, by_id, setup.writing), "note": window_note(w, by_id),
-    } for w in p.windows]  # fmt: skip
-    choose = [{"find": i, "instead_of": list(ids), "ticked": False,
-               "words": choose_words([by_id[x] for x in ids])}
-              for i, ids in p.choose.items()]  # fmt: skip
+    windows = [
+        {
+            "receiver": w.receiver,
+            "centre_mhz": round(w.centre_hz / 1e6, 6),
+            "moves": w.moves,
+            "finds": list(w.channels),
+            "antenna": w.reason,
+            "better": w.better,
+            "weak": list(w.weak),
+            "outshone": list(w.outshone),
+            "words": window_words(w, by_id, setup.writing),
+            "note": window_note(w, by_id),
+        }
+        for w in p.windows
+    ]
+    choose = [
+        {
+            "find": i,
+            "instead_of": list(ids),
+            "ticked": False,
+            "words": choose_words([by_id[x] for x in ids]),
+        }
+        for i, ids in p.choose.items()
+    ]
     not_ = []
     for i, why in p.not_.items():
         said, fix = not_words(by_id[i], why, by_id, free, capacity, setup.deaf_at(by_id[i]))
-        not_.append({"find": i, "reason": why, "ticked": chosen is not None and i in chosen,
-                     "words": said, "fix": fix})  # fmt: skip
+        not_.append(
+            {
+                "find": i,
+                "reason": why,
+                "ticked": chosen is not None and i in chosen,
+                "words": said,
+                "fix": fix,
+            }
+        )
     now = [by_id[i] for i in p.now]
     moving = [w for w in p.windows if w.moves]
     if now:
-        how = (f", moving {joined([f'receiver {receiver_name(w.receiver)}' for w in moving])}"
-               if moving else ", with no receiver moving")  # fmt: skip
+        how = (
+            f", moving {joined([f'receiver {receiver_name(w.receiver)}' for w in moving])}"
+            if moving
+            else ", with no receiver moving"
+        )
         said = f"You can add {names(now)} now{how}."
     elif not finds:
         said = "Nothing found to add yet."
@@ -557,30 +645,44 @@ def capacity_view(
         rx = "These receivers can reach everything found that comes in well."
     else:
         first = names([by_id[i] for i in p.more[0]])
-        rx = (f"One more receiver would also reach {first}." if short == 1 else
-              f"{short} more receivers would reach everything found; one more would also "
-              f"reach {first}.")  # fmt: skip
+        rx = (
+            f"One more receiver would also reach {first}."
+            if short == 1
+            else f"{short} more receivers would reach everything found; one more would also "
+            f"reach {first}."
+        )
     if capacity.get("measured"):
         t = _up_to(capacity, "translate")
-        mac = (f"This Mac writes {_up_to(capacity, 'write')} stations at once"
-               + (f" and translates {t} of them" if t else "")
-               + f", as measured on this kind of Mac; {writing} "
-               + ("writes" if writing == 1 else "write") + " now.")  # fmt: skip
+        mac = (
+            f"This Mac writes {_up_to(capacity, 'write')} stations at once"
+            + (f" and translates {t} of them" if t else "")
+            + f", as measured on this kind of Mac; {writing} "
+            + ("writes" if writing == 1 else "write")
+            + " now."
+        )
     else:  # not measured: nothing is capped, and the plan's words say nothing of it
         mac = None
     if deaf:
         rx = f"{rx} {deaf_words(deaf)}"
     return {
         "receivers": {
-            "free": len(free), "used": used, "left_free": len(left),
+            "free": len(free),
+            "used": used,
+            "left_free": len(left),
             "left_free_receivers": [{"receiver": r, "name": receiver_name(r)} for r in left],
             "left_free_words": f"{joined([receiver_name(r) for r in left])} free" if left else None,
             "heard_nothing": [{"receiver": r, "name": receiver_name(r)} for r in deaf],
-            "short_by": short, "words": rx,
+            "short_by": short,
+            "words": rx,
         },
-        "mac": {**capacity, "writing": writing, "translating": translating,
-                "room": setup.room, "words": mac},
-    }  # fmt: skip
+        "mac": {
+            **capacity,
+            "writing": writing,
+            "translating": translating,
+            "room": setup.room,
+            "words": mac,
+        },
+    }
 
 
 # -- the app ----------------------------------------------------------------------------------
@@ -615,11 +717,15 @@ def setup_of(
         free |= set(app.radio.look_receivers())
     free -= {d.id for d in config.devices if role(app, d.id) == "look"}
     writing = frozenset(keeper.writing(config).values())
-    rs = [replace(r, held_by=None) if r.id in free else r
-          for r in keeper.receivers(config) if r.id in free or r.id in writing]  # fmt: skip
+    rs = [
+        replace(r, held_by=None) if r.id in free else r
+        for r in keeper.receivers(config)
+        if r.id in free or r.id in writing
+    ]
     antennas = antenna_setup(app).ranges([r.id for r in rs])
-    others = [(int(e["freq_hz"]), float(e["level_db"])) for e in entries
-              if e.get("level_db") is not None]  # fmt: skip
+    others = [
+        (int(e["freq_hz"]), float(e["level_db"])) for e in entries if e.get("level_db") is not None
+    ]
     capacity = app.capacity()
     rows = [v for v in app.stations_view() if v.get("running") and v.get("transcribe", True)]
     writes = len(rows)
@@ -633,9 +739,18 @@ def setup_of(
     room = max(min(rooms), 0) if rooms else None
     deaf = {r: spans for r, spans in _deaf(app).items() if r in free and r not in writing}
     # No centre from which its window would reach there: the stretch, and half a window more.
-    rs = [replace(r, tunes=_cut(r.tunes, [(lo - r.sample_rate // 2, hi + r.sample_rate // 2)
-                                          for lo, hi in deaf[r.id]]))
-          if r.id in deaf else r for r in rs]  # fmt: skip
+    rs = [
+        replace(
+            r,
+            tunes=_cut(
+                r.tunes,
+                [(lo - r.sample_rate // 2, hi + r.sample_rate // 2) for lo, hi in deaf[r.id]],
+            ),
+        )
+        if r.id in deaf
+        else r
+        for r in rs
+    ]
     s = Setup(rs, keeper.kept(config), writing, antennas, others, room, deaf)
     return s, sorted(free), capacity, writes, translates
 
@@ -652,8 +767,9 @@ def _deaf(app: Any) -> dict[str, list[tuple[int, int]]]:
     return out
 
 
-def _cut(tunes: Sequence[tuple[int, int]],
-         spans: Sequence[tuple[int, int]]) -> tuple[tuple[int, int], ...]:  # fmt: skip
+def _cut(
+    tunes: Sequence[tuple[int, int]], spans: Sequence[tuple[int, int]]
+) -> tuple[tuple[int, int], ...]:
     """A tuner's ranges without ``spans``."""
     out = list(tunes)
     for lo, hi in spans:
@@ -699,8 +815,9 @@ def _group_names() -> dict[str, str]:
     return {g.id: g.name for g in bandplan.groups()}
 
 
-def view(app: Any, query: Mapping[str, Any], *,
-         classes: frozenset[str] | None = None) -> dict[str, Any]:  # fmt: skip
+def view(
+    app: Any, query: Mapping[str, Any], *, classes: frozenset[str] | None = None
+) -> dict[str, Any]:
     """``GET /api/manage/radio/plan``: what was found and the plan for it. From the last look
     around's finds (heard since it started), or everything heard with ``all``, or when there
     was no look since Wavescribe started. ``finds`` (ids) asks the plan for that choice instead
@@ -710,8 +827,11 @@ def view(app: Any, query: Mapping[str, Any], *,
     region, _ = radio.region()
     look = radio.look_status()
     every = str(query.get("all", "")).lower() in ("1", "true", "yes") or look is None
-    entries = [e for e in radio.catalog.entries() if not e.get("missing")
-               and (every or e.get("last_heard", 0) >= look["started"])]  # fmt: skip
+    entries = [
+        e
+        for e in radio.catalog.entries()
+        if not e.get("missing") and (every or e.get("last_heard", 0) >= look["started"])
+    ]
     if classes is not None:
         entries = [e for e in entries if (e.get("privacy") or "private") in classes]
     # A find a fact rules out (digital radio) isn't one to add: no row and no tick, only said
@@ -735,8 +855,9 @@ def view(app: Any, query: Mapping[str, Any], *,
     by_id = {f.id: f for f in rows}
     out = answer(rows, p, setup, free=free, capacity=capacity, chosen=chosen)
     found = found_view(every_find, listed, kept, _shorts(app, entries, listed))
-    found["seen_only"] = [{"class": k, "count": n, "fact": ruled_out(k)}
-                          for k, n in sorted(seen_only.items())]  # fmt: skip
+    found["seen_only"] = [
+        {"class": k, "count": n, "fact": ruled_out(k)} for k, n in sorted(seen_only.items())
+    ]
     if not all_finds:  # nothing at all: one line, with the way forward
         found["words"] = out["words"] = NOTHING_YET if look is None else NOTHING_IN_LOOK
     elif not every_find:
@@ -746,48 +867,87 @@ def view(app: Any, query: Mapping[str, Any], *,
     found["words"] = " ".join([found["words"], *more_words(found)])
     return {
         "from": "heard" if every else "look",
-        "look": None if every else {"started": look["started"], "phase": look["phase"],
-                                    "looked": look["looked"], "not_looked": look["not_looked"]},
+        "look": None
+        if every
+        else {
+            "started": look["started"],
+            "phase": look["phase"],
+            "looked": look["looked"],
+            "not_looked": look["not_looked"],
+        },
         "found": found,
         "plan": out,
-        "capacity": capacity_view(setup, p, by_id, free=free_ids, capacity=capacity,
-                                  writing=writes, translating=translates),
+        "capacity": capacity_view(
+            setup,
+            p,
+            by_id,
+            free=free_ids,
+            capacity=capacity,
+            writing=writes,
+            translating=translates,
+        ),
         "words": out["words"],
-    }  # fmt: skip
+    }
 
 
-def found_view(every: Sequence[Find], listed: Sequence[Find],
-               kept: Mapping[str, Mapping[str, str]],
-               shorts: Mapping[str, str | None] | None = None) -> dict[str, Any]:  # fmt: skip
+def found_view(
+    every: Sequence[Find],
+    listed: Sequence[Find],
+    kept: Mapping[str, Mapping[str, str]],
+    shorts: Mapping[str, str | None] | None = None,
+) -> dict[str, Any]:
     """What was found, grouped as the look's groups are: the finds listed by name, the kept
     ones marked, and the kinds that ask first only counted until they are confirmed."""
     names_of = _group_names()
     shown = {f.id for f in listed}
     groups: dict[str, dict[str, Any]] = {}
     for f in listed:
-        g = groups.setdefault(f.group or "other", {"group": f.group or "other",
-                                                   "name": names_of.get(f.group or "", "Other"),
-                                                   "count": 0, "talk": 0, "music": 0})  # fmt: skip
+        g = groups.setdefault(
+            f.group or "other",
+            {
+                "group": f.group or "other",
+                "name": names_of.get(f.group or "", "Other"),
+                "count": 0,
+                "talk": 0,
+                "music": 0,
+            },
+        )
         g["count"] += 1
         if f.kind:
             g[f.kind] += 1
     for g in groups.values():
-        parts = [x for x in (g["talk"] and f"{g['talk']} talk",
-                             g["music"] and f"{g['music']} mostly music") if x]  # fmt: skip
+        parts = [
+            x
+            for x in (
+                g["talk"] and f"{g['talk']} talk",
+                g["music"] and f"{g['music']} mostly music",
+            )
+            if x
+        ]
         g["words"] = f"{g['name']}: {g['count']}" + (f" ({joined(parts)})" if parts else "")
     hidden: dict[tuple[str, str], int] = {}
     for f in every:
         if f.id not in shown:
             key = (f.group or "other", _kind(f.privacy))
             hidden[key] = hidden.get(key, 0) + 1
-    asks = [{"group": g, "name": names_of.get(g, "Other"), "class": cls, "count": n,
-             "after": "listen",
-             "words": f"{names_of.get(g, 'Other')}: {_count(n, 'find')} not shown: "
-                      f"listening to {kinds.name(cls)} asks you first."}
-            for (g, cls), n in sorted(hidden.items())]  # fmt: skip
+    asks = [
+        {
+            "group": g,
+            "name": names_of.get(g, "Other"),
+            "class": cls,
+            "count": n,
+            "after": "listen",
+            "words": f"{names_of.get(g, 'Other')}: {_count(n, 'find')} not shown: "
+            f"listening to {kinds.name(cls)} asks you first.",
+        }
+        for (g, cls), n in sorted(hidden.items())
+    ]
     total = len(listed)
-    said = (f"Found {total}. " + ". ".join(g["words"] for g in groups.values()) + "."
-            if total else "Nothing found to list.")  # fmt: skip
+    said = (
+        f"Found {total}. " + ". ".join(g["words"] for g in groups.values()) + "."
+        if total
+        else "Nothing found to list."
+    )
     return {
         "finds": [
             {**f.row(), "kept": kept.get(f.id), "short": (shorts or {}).get(f.id)} for f in listed
@@ -821,8 +981,9 @@ def more_words(found: Mapping[str, Any]) -> list[str]:
     return out
 
 
-def _shorts(app: Any, entries: Sequence[Mapping[str, Any]],
-            listed: Sequence[Find]) -> dict[str, str | None]:  # fmt: skip
+def _shorts(
+    app: Any, entries: Sequence[Mapping[str, Any]], listed: Sequence[Find]
+) -> dict[str, str | None]:
     """Each listed find's ``short`` (radio/marking.py ``shorts``), by its id."""
     by_id = {str(e["freq_hz"]): e for e in entries}
     rows = [dict(by_id[f.id]) for f in listed if f.id in by_id]
@@ -849,17 +1010,23 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     if not chosen:
         raise RadioError("Choose at least one find to add.", "no_finds")
     ack = body.get("acknowledge") or []
-    if not isinstance(ack, list) or any(not isinstance(c, str) or c not in POLICIES
-                                        or not asks_first(c) for c in ack):  # fmt: skip
-        raise RadioError("acknowledge is a list of the kinds of radio that ask first "
-                         "(utility, private) that you confirm.", "bad_acknowledge")  # fmt: skip
+    if not isinstance(ack, list) or any(
+        not isinstance(c, str) or c not in POLICIES or not asks_first(c) for c in ack
+    ):
+        raise RadioError(
+            "acknowledge is a list of the kinds of radio that ask first "
+            "(utility, private) that you confirm.",
+            "bad_acknowledge",
+        )
     for c in dict.fromkeys(ack):  # the person's own act, at the moment they follow them
         app.confirm_listen(c, "cli" if body.get("by") == "cli" else "page")
     languages = body.get("languages") or {}
     if not isinstance(languages, dict) or not all(
-            isinstance(k, str) and isinstance(v, str) for k, v in languages.items()):  # fmt: skip
-        raise RadioError("languages maps a find's id to the language spoken there (BCP-47).",
-                         "bad_languages")  # fmt: skip
+        isinstance(k, str) and isinstance(v, str) for k, v in languages.items()
+    ):
+        raise RadioError(
+            "languages maps a find's id to the language spoken there (BCP-47).", "bad_languages"
+        )
     radio = app.radio
     region, _ = radio.region()
     entries = [e for e in radio.catalog.entries() if not e.get("missing")]
@@ -867,8 +1034,11 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     by_id = {f.id: f for f in finds}
     unknown = [i for i in chosen if i not in by_id]
     if unknown:
-        raise RadioError(f"Not heard here: {joined(unknown)}. Choose from the plan's finds.",
-                         "unknown_find", finds=unknown)  # fmt: skip
+        raise RadioError(
+            f"Not heard here: {joined(unknown)}. Choose from the plan's finds.",
+            "unknown_find",
+            finds=unknown,
+        )
     kept = _kept_already(app, finds)
     refused: list[dict[str, Any]] = []
 
@@ -885,10 +1055,17 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             refused[-1].update(kind=f.privacy)
         elif not may_add(f.privacy):
             k = _kind(f.privacy)
-            refuse(f, "acknowledge", f"{f.said}: confirm first that you may listen to "
-                   f"{kinds.name(k)} where you are.")  # fmt: skip
-            refused[-1].update(kind=k, act="listen", says=confirmations.says(k, "listen"),
-                               confirm=confirmations.route(k, "listen"))  # fmt: skip
+            refuse(
+                f,
+                "acknowledge",
+                f"{f.said}: confirm first that you may listen to {kinds.name(k)} where you are.",
+            )
+            refused[-1].update(
+                kind=k,
+                act="listen",
+                says=confirmations.says(k, "listen"),
+                confirm=confirmations.route(k, "listen"),
+            )
         else:
             wanted.append(f)
     setup, free_ids, capacity, _w, _t = setup_of(app, entries)
@@ -917,9 +1094,14 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
                 refuse(by_id[i], getattr(e, "code", None) or "move", str(e))
             continue
         to = done["receiver"]["center_mhz"]
-        moved.append({"receiver": w.receiver, "from_mhz": was[w.receiver] / 1e6, "to_mhz": to,
-                      "words": f"Receiver {receiver_name(w.receiver)} moved to "
-                               f"{mhz_text(to)} MHz."})  # fmt: skip
+        moved.append(
+            {
+                "receiver": w.receiver,
+                "from_mhz": was[w.receiver] / 1e6,
+                "to_mhz": to,
+                "words": f"Receiver {receiver_name(w.receiver)} moved to {mhz_text(to)} MHz.",
+            }
+        )
     started, waiting = [], []
     spoken, likely = _on_air(app)
     for i in p.now:
@@ -941,8 +1123,13 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             continue
         row = _kept_row(i, v, v.get("name") or f.said)
         (waiting if row["state"] == WAITING else started).append(row)
-    return {"started": started, "waiting": waiting, "moved": moved, "refused": refused,
-            "words": _kept_words(started, waiting, refused)}  # fmt: skip
+    return {
+        "started": started,
+        "waiting": waiting,
+        "moved": moved,
+        "refused": refused,
+        "words": _kept_words(started, waiting, refused),
+    }
 
 
 def _on_air(app: Any) -> tuple[str, list[str]]:
@@ -964,12 +1151,21 @@ def _kept_row(find: str, v: Mapping[str, Any], name: str) -> dict[str, Any]:
     starting it said). ``station_reason`` is the station's own line, as the stations list says
     it (it plays without text until a model is there, say), whatever its state."""
     own = v.get("reason")
-    row: dict[str, Any] = {"find": find, "station": v["id"], "name": name,
-                           "receiver": v.get("written_by"), "station_reason": own}  # fmt: skip
+    row: dict[str, Any] = {
+        "find": find,
+        "station": v["id"],
+        "name": name,
+        "receiver": v.get("written_by"),
+        "station_reason": own,
+    }
     note = f" {own}" if own else ""
     if v.get("running"):
-        return {**row, "state": RUNNING, "reason": None,
-                "words": f"{name} added, running now.{note}"}  # fmt: skip
+        return {
+            **row,
+            "state": RUNNING,
+            "reason": None,
+            "words": f"{name} added, running now.{note}",
+        }
     why = v.get("start_error") or v.get("waiting_why")
     if why or v.get("waiting"):
         code = "not_started" if v.get("start_error") else v.get("waiting") or "waiting"
@@ -978,8 +1174,11 @@ def _kept_row(find: str, v: Mapping[str, Any], name: str) -> dict[str, Any]:
     return {**row, "state": STARTING, "reason": None, "words": f"{name} added, starting.{note}"}
 
 
-def _kept_words(started: Sequence[Mapping[str, Any]], waiting: Sequence[Mapping[str, Any]],
-                refused: Sequence[Mapping[str, Any]]) -> str:  # fmt: skip
+def _kept_words(
+    started: Sequence[Mapping[str, Any]],
+    waiting: Sequence[Mapping[str, Any]],
+    refused: Sequence[Mapping[str, Any]],
+) -> str:
     def said(rows: Sequence[Mapping[str, Any]]) -> str:
         ns = [str(r["name"]) for r in rows]
         if len(ns) > NAMED + 1:

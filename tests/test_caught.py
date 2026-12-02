@@ -42,8 +42,9 @@ def default_policies():
     apply_policies()  # each test starts from the defaults
 
 
-def said(sid: str, freq: int, t: float, text: str, *, privacy: str, lang: str,
-         **translations: str) -> Result:  # fmt: skip
+def said(
+    sid: str, freq: int, t: float, text: str, *, privacy: str, lang: str, **translations: str
+) -> Result:
     """Words a watch (or anything that catches) wrote down on ``freq`` at ``t``."""
     r = result(sid, text, t, lang, **translations)
     r.station = replace(r.station, privacy=privacy)
@@ -51,15 +52,39 @@ def said(sid: str, freq: int, t: float, text: str, *, privacy: str, lang: str,
     return r
 
 
-def caught(store: Store, sid: str, freq: int, t: float, text: str, *, privacy: str,
-           lang: str = "de", band: str = "2m", **translations: str) -> int | None:  # fmt: skip
+def caught(
+    store: Store,
+    sid: str,
+    freq: int,
+    t: float,
+    text: str,
+    *,
+    privacy: str,
+    lang: str = "de",
+    band: str = "2m",
+    **translations: str,
+) -> int | None:
     """A transmission caught and kept as its class allows, with its words; the words' id."""
     r = said(sid, freq, t + 0.5, text, privacy=privacy, lang=lang, **translations)
     segment = store.add_transcript(r)
     store.add_translations(r)
-    store.add_catch(Catch(freq, "nfm", t, t + 3.0, t - 0.3, np.zeros(16_000, np.float32),
-                          snr_db=18.0, peak_db=-35.0, station_id=sid, privacy=privacy,
-                          band=band, label="", voice=True))  # fmt: skip
+    store.add_catch(
+        Catch(
+            freq,
+            "nfm",
+            t,
+            t + 3.0,
+            t - 0.3,
+            np.zeros(16_000, np.float32),
+            snr_db=18.0,
+            peak_db=-35.0,
+            station_id=sid,
+            privacy=privacy,
+            band=band,
+            label="",
+            voice=True,
+        )
+    )
     return segment
 
 
@@ -84,8 +109,16 @@ def test_a_kept_band_reads_like_any_station_each_line_with_its_channel(tmp_path:
     walkies = watch_station()  # PMR446, every channel
     store = Store(tmp_path / "w.db")
     now = time.time()
-    caught(store, "walkies", PMR, now - 60, "a las ocho en la plaza", privacy="private",
-           lang="es", band="pmr446")  # fmt: skip
+    caught(
+        store,
+        "walkies",
+        PMR,
+        now - 60,
+        "a las ocho en la plaza",
+        privacy="private",
+        lang="es",
+        band="pmr446",
+    )
     server, hub = serve(store, walkies)
     try:
         state = get(server, "/api/state")
@@ -114,20 +147,42 @@ def test_caught_on_the_air_holds_open_radio_caught_without_being_kept(tmp_path: 
     ham = watch_station(id="ham", watch=[145.2, 145.8], acknowledge=False)
     store = Store(tmp_path / "w.db")
     now = time.time()
-    first = caught(store, "watch", TWO_M, now - 600, "Rufzeichen bitte wiederholen",
-                   privacy="amateur", en="Please repeat the call sign")  # fmt: skip
-    ships = caught(store, "watch", MARINE, now - 500, "vessel leaving the inner harbour",
-                   privacy="utility", lang="en", band="marine")  # fmt: skip
-    caught(store, "watch", PMR, now - 450, "trae pan", privacy="private", lang="es",
-           band="pmr446")  # fmt: skip
+    first = caught(
+        store,
+        "watch",
+        TWO_M,
+        now - 600,
+        "Rufzeichen bitte wiederholen",
+        privacy="amateur",
+        en="Please repeat the call sign",
+    )
+    ships = caught(
+        store,
+        "watch",
+        MARINE,
+        now - 500,
+        "vessel leaving the inner harbour",
+        privacy="utility",
+        lang="en",
+        band="marine",
+    )
+    caught(store, "watch", PMR, now - 450, "trae pan", privacy="private", lang="es", band="pmr446")
     caught(store, "watch", DAB, now - 440, "ruido", privacy="digital", lang="es", band="dab")
-    caught(store, "ham", TWO_M, now - 400, "QRZ from the kept band", privacy="amateur",
-           lang="en")  # fmt: skip
-    gone = caught(store, "old-watch", SEVENTY, now - 300, "il ponte è chiuso",
-                  privacy="amateur", lang="it", band="70cm")  # fmt: skip
+    caught(store, "ham", TWO_M, now - 400, "QRZ from the kept band", privacy="amateur", lang="en")
+    gone = caught(
+        store,
+        "old-watch",
+        SEVENTY,
+        now - 300,
+        "il ponte è chiuso",
+        privacy="amateur",
+        lang="it",
+        band="70cm",
+    )
     # A station's own lines carry its frequency too, and no catch holds them.
-    store.add_transcript(said("valley", 92_400_000, now - 200, "il meteo di oggi",
-                              privacy="broadcast", lang="it"))  # fmt: skip
+    store.add_transcript(
+        said("valley", 92_400_000, now - 200, "il meteo di oggi", privacy="broadcast", lang="it")
+    )
     server, hub = serve(store, ham)
     try:
         state = get(server, "/api/state")
@@ -195,11 +250,11 @@ def test_a_line_caught_live_comes_flagged_for_its_feed_and_stays_on_this_machine
     here, there = hub.subscribe(), hub.subscribe(lan=True)
     now = time.time()
     try:
-        hub.on_result(said("look-a", MARINE, now, "pilot boarding at the buoy",
-                           privacy="utility", lang="en"))  # fmt: skip
+        hub.on_result(
+            said("look-a", MARINE, now, "pilot boarding at the buoy", privacy="utility", lang="en")
+        )
         hub.on_result(said("look-a", PMR, now + 1, "ya voy", privacy="private", lang="es"))
-        hub.on_result(said("ham", TWO_M, now + 2, "CQ from the hill", privacy="amateur",
-                           lang="en"))  # fmt: skip
+        hub.on_result(said("ham", TWO_M, now + 2, "CQ from the hill", privacy="amateur", lang="en"))
         events = [json.loads(here.get_nowait()[1]) for _ in range(3)]
         assert [u.get("caught") for u in events] == [True, None, None]
         assert (events[0]["freq_hz"], events[0]["band"]) == (MARINE, "marine")
@@ -219,16 +274,15 @@ def test_a_live_line_offers_its_audio_only_where_its_class_keeps_audio(tmp_path:
 
     store = Store(tmp_path / "w.db", archive=AudioArchive(tmp_path / "audio"))
     ham = watch_station(id="ham", watch=[145.2, 145.8], acknowledge=False)
-    hub = WebHub(StationsConfig((ham,), Path("t.toml"), radio_region="cept"), PLAN, {},
-                 store=store)  # fmt: skip
+    hub = WebHub(StationsConfig((ham,), Path("t.toml"), radio_region="cept"), PLAN, {}, store=store)
     here = hub.subscribe()
     now = time.time()
     try:
-        for r in (said("ham", TWO_M, now, "QSY to the next channel", privacy="amateur",
-                       lang="en"),
-                  said("watch", MARINE, now + 1, "all ships, all ships", privacy="utility",
-                       lang="en"),
-                  result("valley", "il traffico in centro", now + 2, "it")):  # fmt: skip
+        for r in (
+            said("ham", TWO_M, now, "QSY to the next channel", privacy="amateur", lang="en"),
+            said("watch", MARINE, now + 1, "all ships, all ships", privacy="utility", lang="en"),
+            result("valley", "il traffico in centro", now + 2, "it"),
+        ):
             hub.store_transcript(r)
             hub.on_result(r)
         live = [json.loads(here.get_nowait()[1]) for _ in range(3)]

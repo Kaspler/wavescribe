@@ -135,8 +135,13 @@ def test_what_a_pause_says() -> None:
 @pytest.fixture
 def quick(monkeypatch):
     """The bounds in tenths of a second, decided at every turn of the run loop (0.2 s)."""
-    for name, value in {"PAUSE_AFTER_S": 0.4, "RESUME_BELOW_S": 0.2, "CAUGHT_UP_S": 0.2,
-                        "SETTLE_S": 1.0, "HOLD_S": 0.4}.items():  # fmt: skip
+    for name, value in {
+        "PAUSE_AFTER_S": 0.4,
+        "RESUME_BELOW_S": 0.2,
+        "CAUGHT_UP_S": 0.2,
+        "SETTLE_S": 1.0,
+        "HOLD_S": 0.4,
+    }.items():
         monkeypatch.setattr(pauses, name, value)
     monkeypatch.setattr("wavescribe.pipeline.GIVE_WAY_EVERY_S", 0.0)
     return monkeypatch
@@ -187,8 +192,9 @@ def held(st):
 def started(pipeline, *stations):
     _started.append(pipeline)
     run_in_background(pipeline)
-    assert wait_for(lambda: pipeline.ready and set(pipeline.status()["stations"]) == {
-        s.id for s in stations})  # fmt: skip
+    assert wait_for(
+        lambda: pipeline.ready and set(pipeline.status()["stations"]) == {s.id for s in stations}
+    )
     return pipeline
 
 
@@ -206,9 +212,18 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
     results: list[Result] = []
     written: list[Result] = []
     mt = SlowTranslator()
-    pipeline = started(fake_pipeline([a, b], PLAN, results.append, held,
-                                     translator_factory=lambda _e, _p: mt,
-                                     on_transcript=written.append), a, b)  # fmt: skip
+    pipeline = started(
+        fake_pipeline(
+            [a, b],
+            PLAN,
+            results.append,
+            held,
+            translator_factory=lambda _e, _p: mt,
+            on_transcript=written.append,
+        ),
+        a,
+        b,
+    )
     pipeline.ingest(line(a, "a 1"))
     assert wait_for(lambda: mt.started == ["a 1"])  # it is on this one for a while
     for text in ("b 1", "b 2"):
@@ -217,8 +232,12 @@ def test_falls_behind_gives_way_writes_on_and_comes_back(quick, caplog) -> None:
 
     # Past the bound, the less important station gives way; the other keeps its turn. Its two
     # lines waiting are counted just after it pauses (from the run loop): it waits for both.
-    assert wait_for(lambda: paused(pipeline, "b") and pipeline.status()["stations"]["b"][
-        "translation_paused"]["lines"] == 2)  # fmt: skip
+    assert wait_for(
+        lambda: (
+            paused(pipeline, "b")
+            and pipeline.status()["stations"]["b"]["translation_paused"]["lines"] == 2
+        )
+    )
     status = pipeline.status()
     assert not paused(pipeline, "a")
     view = status["stations"]["b"]["translation_paused"]
@@ -259,9 +278,17 @@ def test_writing_never_waits_for_translation(quick) -> None:
     written: list[Result] = []
     mt = SlowTranslator()
     a = station("a")
-    pipeline = started(fake_pipeline([a], PLAN, results.append, lambda st: HeldSource(st.id, audio),
-                                     translator_factory=lambda _e, _p: mt,
-                                     on_transcript=written.append), a)  # fmt: skip
+    pipeline = started(
+        fake_pipeline(
+            [a],
+            PLAN,
+            results.append,
+            lambda st: HeldSource(st.id, audio),
+            translator_factory=lambda _e, _p: mt,
+            on_transcript=written.append,
+        ),
+        a,
+    )
     # All four are written down while the translator hasn't finished the first.
     assert wait_for(lambda: len(written) == 4)
     assert mt.done == []
@@ -284,8 +311,14 @@ def test_several_stations_give_way_one_by_one_and_come_back_in_order(quick, capl
     s1, s2, s3 = (station(f"s{i}") for i in (1, 2, 3))  # equal priorities, started in order
     plan = Plan(vad=PLAN.vad, asr={s.id: (ENTRY, Path()) for s in (s1, s2, s3)}, mt=PLAN.mt)
     mt = SlowTranslator()
-    pipeline = started(fake_pipeline([s1, s2, s3], plan, lambda _r: None, held,
-                                     translator_factory=lambda _e, _p: mt), s1, s2, s3)  # fmt: skip
+    pipeline = started(
+        fake_pipeline(
+            [s1, s2, s3], plan, lambda _r: None, held, translator_factory=lambda _e, _p: mt
+        ),
+        s1,
+        s2,
+        s3,
+    )
     pipeline.ingest(line(s1, "busy"))
     assert wait_for(lambda: mt.started == ["busy"])
     for s in (s1, s2, s3):
@@ -307,9 +340,18 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
     a, b = station("a", priority=1), station("b", priority=9)
     store = Store(tmp_path / "w.db")
     mt = SlowTranslator()
-    first = started(fake_pipeline([a, b], PLAN, store.add_translations, held,
-                                  translator_factory=lambda _e, _p: mt,
-                                  on_transcript=store.add_transcript), a, b)  # fmt: skip
+    first = started(
+        fake_pipeline(
+            [a, b],
+            PLAN,
+            store.add_translations,
+            held,
+            translator_factory=lambda _e, _p: mt,
+            on_transcript=store.add_transcript,
+        ),
+        a,
+        b,
+    )
     first.ingest(line(a, "a 1"))
     assert wait_for(lambda: mt.started == ["a 1"])
     first.ingest(line(b, "b 1"))
@@ -321,8 +363,17 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
 
     store = Store(tmp_path / "w.db")
     results: list[Result] = []
-    second = started(fake_pipeline([a, b], PLAN, fan_out(store.add_translations, results.append),
-                                   held, on_transcript=store.add_transcript), a, b)  # fmt: skip
+    second = started(
+        fake_pipeline(
+            [a, b],
+            PLAN,
+            fan_out(store.add_translations, results.append),
+            held,
+            on_transcript=store.add_transcript,
+        ),
+        a,
+        b,
+    )
     assert not paused(second, "b") and second.status()["load"]["state"] == "ok"
     second.ingest(line(b, "b 2"))
     assert wait_for(lambda: len(results) == 1)
@@ -343,9 +394,18 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK}, wait=0.5)
     a, b = station("a", priority=9), station("b", priority=1)
     mt = SlowTranslator()
-    pipeline = started(fake_pipeline([a, b], PLAN, lambda _r: None, held,
-                                     translator_factory=lambda _e, _p: mt,
-                                     on_transcript=alerter.on_transcript), a, b)  # fmt: skip
+    pipeline = started(
+        fake_pipeline(
+            [a, b],
+            PLAN,
+            lambda _r: None,
+            held,
+            translator_factory=lambda _e, _p: mt,
+            on_transcript=alerter.on_transcript,
+        ),
+        a,
+        b,
+    )
     pipeline.ingest(line(b, "b 1"))
     assert wait_for(lambda: mt.started == ["b 1"])
     pipeline.ingest(line(a, "a 1"))
@@ -375,8 +435,9 @@ def test_lines_that_wait_for_the_translator_to_load_pause_nothing(quick, caplog)
 
     a, b = station("a", priority=1), station("b", priority=9)
     results: list[Result] = []
-    pipeline = started(fake_pipeline([a, b], PLAN, results.append, held,
-                                     translator_factory=slow_to_load), a, b)  # fmt: skip
+    pipeline = started(
+        fake_pipeline([a, b], PLAN, results.append, held, translator_factory=slow_to_load), a, b
+    )
     for s in (a, b, b):
         pipeline.ingest(line(s, f"{s.id} waits"))
     assert not wait_for(lambda: len(results) > 0, timeout=1.0)  # well past the bound

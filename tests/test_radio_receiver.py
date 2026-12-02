@@ -205,9 +205,19 @@ def test_behind_the_detector_skips_blocks_and_the_channels_get_every_sample(
 
 def caught_talking(**untruths: object) -> list[int]:
     """Where the session's detector caught a made-up walkie-talkie between any channels."""
-    sky = {**untruths, "transmitters": [
-        {"kind": "nfm", "mhz": 446.0571, "voice": 3, "period_s": 6.0, "on_s": 3.0,
-         "level": 0.01}]}  # fmt: skip
+    sky = {
+        **untruths,
+        "transmitters": [
+            {
+                "kind": "nfm",
+                "mhz": 446.0571,
+                "voice": 3,
+                "period_s": 6.0,
+                "on_s": 3.0,
+                "level": 0.01,
+            }
+        ],
+    }
     dongle = Dongle(446_100_000)
     session = ReceiverSession(dongle, region="cept")  # type: ignore[arg-type]
     tuned, t = World(sky).tune(dongle.config.center_hz, RATE), 1000.0
@@ -285,8 +295,18 @@ def test_the_shape_of_each_wide_station_is_measured_at_each_look() -> None:
 
 
 def test_the_shape_of_a_voice_now_and_then_is_measured_when_it_ends() -> None:
-    sky = {"transmitters": [{"kind": "nfm", "mhz": 446.0571, "voice": 3, "period_s": 6.0,
-                             "on_s": 3.0, "level": 0.01}]}  # fmt: skip
+    sky = {
+        "transmitters": [
+            {
+                "kind": "nfm",
+                "mhz": 446.0571,
+                "voice": 3,
+                "period_s": 6.0,
+                "on_s": 3.0,
+                "level": 0.01,
+            }
+        ]
+    }
     session = ReceiverSession(Dongle(446_100_000), region="cept")  # type: ignore[arg-type]
     shapes: list = []
     session.on_shape = lambda _r, f, _w, wide, s: shapes.append((f, wide, s))

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import builtins
 import hashlib
+import re
 import tomllib
 from pathlib import Path
 
@@ -64,8 +65,10 @@ def test_the_shipped_text_has_a_version_a_summary_and_the_gate_on() -> None:
     assert len(terms.WHAT_CHANGED[text.version]) in (1, 2, 3)
     # What exists today: each kind not meant for the public asks once to listen, keep more or send.
     said = " ".join(text.markdown.split())  # as it reads, across line breaks
-    assert ("Wavescribe asks you once for each kind: the first time you listen to it, keep more "
-            "of it than it keeps by default, or let it leave your computer.") in said  # fmt: skip
+    assert (
+        "Wavescribe asks you once for each kind: the first time you listen to it, keep more "
+        "of it than it keeps by default, or let it leave your computer."
+    ) in said
     assert "ENFORCED = True" in Path(terms.__file__).read_text()  # the tests switch it off
     assert {"receiver", "station", "listen", "download", "assistant", "send"} == terms.GATED
     v = terms.view()
@@ -86,18 +89,24 @@ def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
         assert v["what_changed"] is None
         assert [s["title"] for s in v["sections"]] == ["What Wavescribe is"]
 
-        for body, code in (({"version": "1", "sha256": "0" * 64}, "terms_changed"),
-                           ({"version": "2", "sha256": sha(TEXT)}, "terms_changed"),
-                           ({"version": "1"}, "bad_body")):  # fmt: skip
+        for body, code in (
+            ({"version": "1", "sha256": "0" * 64}, "terms_changed"),
+            ({"version": "2", "sha256": sha(TEXT)}, "terms_changed"),
+            ({"version": "1"}, "bad_body"),
+        ):
             status, out = r.call("POST", "/api/manage/setup/terms/accept", body)
             assert out["code"] == code and status in (400, 409), out
-        status, out = r.call("POST", "/api/manage/setup/terms/accept",
-                             {"version": "1", "sha256": "0" * 64})  # fmt: skip
+        status, out = r.call(
+            "POST", "/api/manage/setup/terms/accept", {"version": "1", "sha256": "0" * 64}
+        )
         assert (status, out["version"], out["sha256"]) == (409, "1", sha(TEXT))
         assert r.app.settings.get("setup") is None  # nothing recorded
 
-        status, v = r.call("POST", "/api/manage/setup/terms/accept",
-                           {"version": "1", "sha256": sha(TEXT), "via": "page"})  # fmt: skip
+        status, v = r.call(
+            "POST",
+            "/api/manage/setup/terms/accept",
+            {"version": "1", "sha256": sha(TEXT), "via": "page"},
+        )
         assert status == 200 and v["accepted"] and v["accepted_at"] > 0 and v["via"] == "page"
         kept = r.app.settings.get("setup")["terms"]
         assert (kept["sha256"], kept["via"]) == (sha(TEXT), "page") and "token" not in kept
@@ -170,17 +179,25 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
         assert outputs._may_send() is False  # webhooks, pushes and mesh messages wait
 
         # Open: serve, the page, the guides and the terms, the directory, the settings.
-        for path in ("/api/state", "/api/guides", "/api/guides/terms", "/api/manage/setup",
-                     "/api/manage/setup/terms", "/api/manage/stations", "/healthz",
-                     "/feed/v1/utterances"):  # fmt: skip
+        for path in (
+            "/api/state",
+            "/api/guides",
+            "/api/guides/terms",
+            "/api/manage/setup",
+            "/api/manage/setup/terms",
+            "/api/manage/stations",
+            "/healthz",
+            "/feed/v1/utterances",
+        ):
             assert r.call("GET", path)[0] == 200, path
         assert r.call("GET", "/api/manage/catalog/stations?q=x")[1].get("code") != "terms"
         # Skipping the first run accepts nothing.
         r.call("POST", "/api/manage/setup/skip", {})
         assert terms.terms_needed("station") is not None
 
-        status, _ = r.call("POST", "/api/manage/setup/terms/accept",
-                           {"version": "1", "sha256": sha(TEXT)})  # fmt: skip
+        status, _ = r.call(
+            "POST", "/api/manage/setup/terms/accept", {"version": "1", "sha256": sha(TEXT)}
+        )
         assert status == 200
         wait_for(lambda: "a" in running(app))  # what was held starts
         assert all(terms.terms_needed(a) is None for a in terms.GATED)
@@ -212,9 +229,12 @@ def test_a_refusal_reaches_the_page_with_its_code_whatever_route_it_passes(monke
     for e, status, fields in (
         (terms.TermsNeeded("Accept the terms first.", "terms"), 409, {"code": "terms"}),
         (Elsewhere("Accept the terms first.", "terms"), 409, {"code": "terms"}),
-        (WatchError("Too wide.", "too_wide", slice_mhz=[1, 2]), 400,
-         {"code": "too_wide", "slice_mhz": [1, 2]}),
-    ):  # fmt: skip
+        (
+            WatchError("Too wide.", "too_wide", slice_mhz=[1, 2]),
+            400,
+            {"code": "too_wide", "slice_mhz": [1, 2]},
+        ),
+    ):
         raised.append(e)
         answer = api.dispatch(None, "GET", "/api/manage/refusing", {}, None)  # type: ignore[arg-type]
         assert answer == (status, {"error": str(e), **fields}), type(e)
@@ -239,8 +259,17 @@ def test_the_commands_the_gate_covers() -> None:
     }
     for names, action in covered.items():
         assert _gated(*names) == action, names
-    for names in (("doctor",), ("serve",), ("terms",), ("setup",), ("stations",),
-                  ("radio", "heard"), ("radio", "bands"), ("search",), ("digest",)):  # fmt: skip
+    for names in (
+        ("doctor",),
+        ("serve",),
+        ("terms",),
+        ("setup",),
+        ("stations",),
+        ("radio", "heard"),
+        ("radio", "bands"),
+        ("search",),
+        ("digest",),
+    ):
         assert _gated(*names) is None, names
 
 
@@ -350,7 +379,7 @@ def test_the_page_says_what_keeps_running_in_the_servers_own_words() -> None:
     page = (Path(__file__).parent.parent / "frontend" / "src" / "terms" / "words.ts").read_text(
         "utf-8"
     )
-    assert f'carriesOn: "{terms.KEEP_RUNNING} ' in page
+    assert re.search(rf'carriesOn:\s*"{re.escape(terms.KEEP_RUNNING)} ', page)
     rec = {"version": "1", "sha256": "x", "accepted_at": 1, "via": "page", "token": None}
     assert terms.needed_words(rec).endswith(terms.KEEP_RUNNING)
     assert "three minutes" not in page and "carries on" not in terms.needed_words(rec)
@@ -375,10 +404,15 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
     def online(*_a, **_k):
         raise AssertionError("went online before the terms of use were accepted")
 
-    for module, name in ((directory, "search_online"), (directory, "refresh_snapshot"),
-                         (directory, "fetch_playlist"), (directory, "probe_stream"),
-                         (model_hub, "search_hf"), (model_hub, "model_at"),
-                         (sdr, "shared_device")):  # fmt: skip
+    for module, name in (
+        (directory, "search_online"),
+        (directory, "refresh_snapshot"),
+        (directory, "fetch_playlist"),
+        (directory, "probe_stream"),
+        (model_hub, "search_hf"),
+        (model_hub, "model_at"),
+        (sdr, "shared_device"),
+    ):
         monkeypatch.setattr(module, name, online)
     monkeypatch.setattr("urllib.request.urlopen", online)
     r = Running(make_app(tmp_path))
@@ -388,15 +422,18 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
             ("GET", "/api/manage/catalog/stations?q=x&online=1", None),
             ("POST", "/api/manage/catalog/stations/refresh", {}),
             ("GET", "/api/manage/catalog/models?q=whisper", None),
-            ("POST", "/api/manage/catalog/models",
-             {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"}),
+            (
+                "POST",
+                "/api/manage/catalog/models",
+                {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"},
+            ),
             ("POST", "/api/manage/playlist", {"url": "http://example.org/a.m3u"}),
             ("POST", "/api/manage/probe", {"url": "http://example.org/a"}),
             ("POST", "/api/manage/remote/probe", {"url": "http://example.org"}),
             ("POST", "/api/manage/ear", {"mhz": 156.8}),
             ("POST", "/api/manage/ear/scan", {"freqs_mhz": [446.00625]}),
             ("POST", "/api/manage/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
-        )  # fmt: skip
+        )
         for method, path, body in refused:
             status, out = r.call(method, path, body)
             assert (status, out.get("code")) == (409, "terms"), (path, out)
@@ -410,9 +447,13 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
             ("POST", "/radio/look", control, {}),
             ("POST", "/radio/ear", control, {"mhz": 156.8}),
             ("GET", "/catalog/models?q=whisper", control, None),
-            ("POST", "/catalog/models", admin,
-             {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"}),
-        ):  # fmt: skip
+            (
+                "POST",
+                "/catalog/models",
+                admin,
+                {"model": {"repo": "a/b", "sha": "0" * 40}, "capability": "asr"},
+            ),
+        ):
             status, out, _ = call(r, method, path, tok, body)
             assert (status, out.get("code")) == (409, "terms"), (path, out)
         for start in (app.radio.start_scan, app.radio.start_look):  # however it is asked
@@ -431,8 +472,11 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
         assert status == 200 and out["entries"][0]["url"] == "http://a/b"
 
         # An older version accepted: what was set up under it carries on, as before.
-        app.settings.update(lambda d: d.setdefault("setup", {}).update(
-            terms={"version": "0", "sha256": "old", "accepted_at": 1, "via": "page"}))  # fmt: skip
+        app.settings.update(
+            lambda d: d.setdefault("setup", {}).update(
+                terms={"version": "0", "sha256": "old", "accepted_at": 1, "via": "page"}
+            )
+        )
         assert terms.terms_needed("receiver", carrying_on=True) is None
         assert terms.terms_needed("receiver") is not None  # new starts on the page still ask
     finally:

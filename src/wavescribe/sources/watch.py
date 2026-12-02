@@ -168,8 +168,9 @@ class Catcher:
         t = self._time(d.overloaded_at)
         if self._anchor[1] - t > OVERLOAD_SHOWN_S:
             return None
-        return overload_report(t, d.overload_hz, self._receiver, d.overload_on_channel,
-                               self._off_channels())  # fmt: skip
+        return overload_report(
+            t, d.overload_hz, self._receiver, d.overload_on_channel, self._off_channels()
+        )
 
     @property
     def _receiver(self) -> str:
@@ -231,11 +232,19 @@ class Catcher:
                 fields["on_channel"] = d.overload_on_channel
                 if d.overload_hz:
                     fields.update(self.where(mhz=d.overload_hz / 1e6))
-            event(log, "watch_deaf", level=logging.WARNING, station=self.station_id,
-                  reason=reason, clipped=round(d.clipped, 4), **fields)  # fmt: skip
+            event(
+                log,
+                "watch_deaf",
+                level=logging.WARNING,
+                station=self.station_id,
+                reason=reason,
+                clipped=round(d.clipped, 4),
+                **fields,
+            )
             off = self._off_channels() if reason == "overload" else ""
-            publish(Hearing(self.station_id, now, self.warning, reason=reason,
-                            off_channels=off or None))  # fmt: skip
+            publish(
+                Hearing(self.station_id, now, self.warning, reason=reason, off_channels=off or None)
+            )
         elif deaf is None and said is not None:
             self._deaf = None
             learnt = self.detector.relearnt > said[1]  # the floors, afresh: the noise stayed

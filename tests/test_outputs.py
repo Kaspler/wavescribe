@@ -56,26 +56,49 @@ def wait_for(cond, timeout: float = 5.0) -> None:
     raise AssertionError("timed out")
 
 
-UTTERANCE = {"id": 7, "station": "a", "t_start": 1764165792.0, "duration": 3.2,
-             "language": "pt-PT", "text": "Corte de água", "translations": {"en": "Water cut",
-             "uk": "Відключення води"}, "flags": [], "hits": [{"rule": "water"}],
-             "audio": True}  # fmt: skip
-ALERT = {"id": 3, "rule": "water", "severity": "high", "status": "delivered",
-         "first_at": 1764165792.0, "last_at": 1764165800.0, "stations": ["a"],
-         "language": "pt-PT", "quote": "Corte de água", "terms": ["corte de água"],
-         "mentions": 2, "segment_id": 7, "kind": "keyword"}  # fmt: skip
+UTTERANCE = {
+    "id": 7,
+    "station": "a",
+    "t_start": 1764165792.0,
+    "duration": 3.2,
+    "language": "pt-PT",
+    "text": "Corte de água",
+    "translations": {"en": "Water cut", "uk": "Відключення води"},
+    "flags": [],
+    "hits": [{"rule": "water"}],
+    "audio": True,
+}
+ALERT = {
+    "id": 3,
+    "rule": "water",
+    "severity": "high",
+    "status": "delivered",
+    "first_at": 1764165792.0,
+    "last_at": 1764165800.0,
+    "stations": ["a"],
+    "language": "pt-PT",
+    "quote": "Corte de água",
+    "terms": ["corte de água"],
+    "mentions": 2,
+    "segment_id": 7,
+    "kind": "keyword",
+}
 
 
 def test_events_carry_text_station_time_and_links() -> None:
     ev = utterance_event(UTTERANCE, STATIONS, NODE, languages=["en"])
     assert ev["type"] == "utterance" and ev["time"] == "2025-11-26T14:03:12Z"
-    assert ev["station"] == {"id": "a", "name": "a", "language": "pt-PT",
-                             "privacy": "broadcast"}  # fmt: skip
+    assert ev["station"] == {"id": "a", "name": "a", "language": "pt-PT", "privacy": "broadcast"}
     assert ev["translations"] == {"en": "Water cut"} and ev["rules"] == ["water"]
     assert ev["audio_url"] == "http://mac.local:8766/api/segments/7/audio.wav"
-    al = alert_event(ALERT, STATIONS, NODE, text="Corte de água em Vila Nova",
-                     translations={"en": "Water cut in Vila Nova"},
-                     context=[UTTERANCE])  # fmt: skip
+    al = alert_event(
+        ALERT,
+        STATIONS,
+        NODE,
+        text="Corte de água em Vila Nova",
+        translations={"en": "Water cut in Vila Nova"},
+        context=[UTTERANCE],
+    )
     assert al["cap_url"] == "http://mac.local:8766/api/alerts/3.cap"
     assert al["page_url"] == "http://mac.local:8766/#/alert/3"  # the page, open at this alert
     assert al["text"] == "Corte de água em Vila Nova" and al["context"][0]["id"] == 7
@@ -115,8 +138,10 @@ def test_config_validation() -> None:
     ):
         with pytest.raises(OutputError, match=rf"^h: {key} is a number"):
             OutputConfig.from_dict({"id": "h", "url": "https://x", key: value})
-    for bad in ({"id": "h", "url": "https://x", "events": 3},
-                {"id": "h", "url": "https://x", "rules": 7}):  # fmt: skip
+    for bad in (
+        {"id": "h", "url": "https://x", "events": 3},
+        {"id": "h", "url": "https://x", "rules": 7},
+    ):
         with pytest.raises(OutputError, match=r"^h: "):
             OutputConfig.from_dict(bad)
     # Named as the page names it: by its name, else by its id (an [[output]] in a file).
@@ -128,14 +153,22 @@ def test_config_validation() -> None:
 
 def test_alerts_go_to_the_matching_webhooks_signed() -> None:
     rec = Recorder()
-    outs = outputs([
-        {"id": "all", "url": "http://h/all", "min_severity": "low", "secret": "s3cret"},
-        {"id": "water-only", "url": "http://h/water", "rules": ["water"], "format": "text",
-         "languages": ["en"]},
-        {"id": "power-only", "url": "http://h/power", "rules": ["power"]},
-        {"id": "critical", "url": "http://h/crit", "min_severity": "critical"},
-        {"id": "station-b", "url": "http://h/b", "stations": ["b"]},
-    ], rec)  # fmt: skip
+    outs = outputs(
+        [
+            {"id": "all", "url": "http://h/all", "min_severity": "low", "secret": "s3cret"},
+            {
+                "id": "water-only",
+                "url": "http://h/water",
+                "rules": ["water"],
+                "format": "text",
+                "languages": ["en"],
+            },
+            {"id": "power-only", "url": "http://h/power", "rules": ["power"]},
+            {"id": "critical", "url": "http://h/crit", "min_severity": "critical"},
+            {"id": "station-b", "url": "http://h/b", "stations": ["b"]},
+        ],
+        rec,
+    )
     outs.on_alert(ALERT, "high", "Corte de água", {"en": "Water cut"})
     wait_for(lambda: len(rec.requests) == 2)
     time.sleep(0.1)
@@ -143,16 +176,27 @@ def test_alerts_go_to_the_matching_webhooks_signed() -> None:
     assert set(by_url) == {"http://h/all", "http://h/water"}
     body, headers = by_url["http://h/all"]
     assert json.loads(body)["severity"] == "high"
-    assert headers["X-Wavescribe-Signature"] == sign("s3cret", headers["X-Wavescribe-Timestamp"],
-                                                     body)  # fmt: skip
+    assert headers["X-Wavescribe-Signature"] == sign(
+        "s3cret", headers["X-Wavescribe-Timestamp"], body
+    )
     assert by_url["http://h/water"][0].decode().startswith("[HIGH] water · a\nWater cut")
     outs.close()
 
 
 def test_utterances_are_batched_and_alerts_jump_ahead() -> None:
     rec = Recorder()
-    outs = outputs([{"id": "feed", "url": "http://central/ingest", "events": ["utterance", "alert"],
-                     "batch_s": 0.3, "min_severity": "low"}], rec)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "feed",
+                "url": "http://central/ingest",
+                "events": ["utterance", "alert"],
+                "batch_s": 0.3,
+                "min_severity": "low",
+            }
+        ],
+        rec,
+    )
     for i in range(3):
         outs.on_utterance({**UTTERANCE, "id": 10 + i})
     outs.on_alert(ALERT, "low", "x", {})
@@ -205,8 +249,9 @@ def test_test_button_and_reconfigure() -> None:
     entry = outs.test(cfg)
     assert not entry["ok"] and entry["status"] == 500 and entry["attempts"] == 1
     assert rec.json()["rule"] == "test"
-    outs.configure([OutputConfig.from_dict({"id": "other", "url": "http://h/y",
-                                            "events": ["utterance"]})])  # fmt: skip
+    outs.configure(
+        [OutputConfig.from_dict({"id": "other", "url": "http://h/y", "events": ["utterance"]})]
+    )
     assert list(outs.status()) == ["other"]
     outs.on_utterance(UTTERANCE)
     wait_for(lambda: len(rec.requests) == 2)
@@ -253,8 +298,17 @@ def test_a_webhook_that_redirects_failed_and_nothing_goes_elsewhere(code: int) -
 
     elsewhere = Endpoint()
     hook = Endpoint(code, f"{elsewhere.url}/collect")
-    outs = outputs([{"id": "hook", "url": f"{hook.url}/in", "secret": "s3cret",
-                     "headers": {"Authorization": "Bearer abc"}}], urllib_transport)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "hook",
+                "url": f"{hook.url}/in",
+                "secret": "s3cret",
+                "headers": {"Authorization": "Bearer abc"},
+            }
+        ],
+        urllib_transport,
+    )
     try:
         entry = outs.test(outs.configs()[0])
         assert len(hook.got) == 1 and hook.got[0][2]["Authorization"] == "Bearer abc"
@@ -338,8 +392,17 @@ def test_while_the_other_end_is_away_events_wait_bounded_and_go_when_it_is_back(
         sent.append(json.loads(body))
         return 200
 
-    outs = outputs([{"id": "central", "url": "http://central/feed/v1/ingest", "min_severity": "low",
-                     "events": ["utterance", "alert"]}], central)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "central",
+                "url": "http://central/feed/v1/ingest",
+                "min_severity": "low",
+                "events": ["utterance", "alert"],
+            }
+        ],
+        central,
+    )
     for i in range(8):  # more than the queue holds: the oldest utterances make room
         outs.on_utterance({**UTTERANCE, "id": 10 + i})
     wait_for(lambda: len(refused) >= 6)  # tried again and again, never dropped
@@ -358,8 +421,9 @@ def test_while_the_other_end_is_away_events_wait_bounded_and_go_when_it_is_back(
 
 def test_a_refusal_the_other_end_means_is_not_held() -> None:
     rec = Recorder([401])
-    outs = outputs([{"id": "central", "url": "http://central/feed/v1/ingest",
-                     "events": ["utterance"]}], rec)  # fmt: skip
+    outs = outputs(
+        [{"id": "central", "url": "http://central/feed/v1/ingest", "events": ["utterance"]}], rec
+    )
     outs.on_utterance(UTTERANCE)
     wait_for(lambda: outs.status()["central"]["failed"] == 1)
     assert outs.status()["central"]["queued"] == 0 and outs.status()["central"]["waiting"] is False

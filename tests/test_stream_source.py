@@ -237,8 +237,7 @@ def test_a_web_stream_is_paced_and_nothing_is_dropped(tmp_path: Path) -> None:
     fake = tmp_path / "ffmpeg"
     fake.write_text("#!/bin/sh\nhead -c 64000 /dev/zero\nsleep 2.2\n")
     fake.chmod(0o755)
-    src = StreamSource("t", "https://example.invalid/live.m3u8", ffmpeg=str(fake),
-                       max_reconnects=0)  # fmt: skip
+    src = StreamSource("t", "https://example.invalid/live.m3u8", ffmpeg=str(fake), max_reconnects=0)
     times, sizes = [], []
     for chunk in src:
         times.append(time.monotonic())
@@ -266,29 +265,47 @@ REFUSED_PROBE = (
 @pytest.mark.parametrize(
     ("stderr", "url", "said"),
     [
-        (DEAD_HOST, "http://dead.invalid/live.mp3", "Failed to resolve hostname dead.invalid: "
-         "nodename nor servname provided, or not known; check the address, the network, and "
-         "whether the stream only plays in a web browser"),
-        (REFUSED_PROBE, "http://127.0.0.1:9/x.mp3", "Connection refused; check the address, the "
-         "network, and whether the stream only plays in a web browser"),
-        (b"http://x.test/: Input/output error\n", "http://x.test/", "Input/output error; check "
-         "the address, the network, and whether the stream only plays in a web browser"),
-        ("https://x.test/page: Invalid data found when processing input\n", "https://x.test/page",
-         "the address answers, but not with audio: it may be a web page, not the stream itself; "
-         "ffmpeg said: Invalid data found when processing input"),
+        (
+            DEAD_HOST,
+            "http://dead.invalid/live.mp3",
+            "Failed to resolve hostname dead.invalid: "
+            "nodename nor servname provided, or not known; check the address, the network, and "
+            "whether the stream only plays in a web browser",
+        ),
+        (
+            REFUSED_PROBE,
+            "http://127.0.0.1:9/x.mp3",
+            "Connection refused; check the address, the "
+            "network, and whether the stream only plays in a web browser",
+        ),
+        (
+            b"http://x.test/: Input/output error\n",
+            "http://x.test/",
+            "Input/output error; check "
+            "the address, the network, and whether the stream only plays in a web browser",
+        ),
+        (
+            "https://x.test/page: Invalid data found when processing input\n",
+            "https://x.test/page",
+            "the address answers, but not with audio: it may be a web page, not the stream itself; "
+            "ffmpeg said: Invalid data found when processing input",
+        ),
         # GnuTLS's words, as Homebrew's ffmpeg says them for a self-signed server
-        ("[tls @ 0x79ce87c000] Peer certificate failed verification\n"
-         "[in#0 @ 0x79cf400200] Error opening input: Input/output error\n"
-         "Error opening input file https://x.test/live.mp3.\n", "https://x.test/live.mp3",
-         "this station's address has a certificate the Mac doesn't accept, so it isn't played; "
-         "it may have expired, be signed by the station itself, or be made out for another "
-         "address; use the station's http:// address if it publishes one, or allow this "
-         "station's certificate in its settings, knowing that anyone between this Mac and the "
-         "station could then feed it other audio; ffmpeg said: Peer certificate failed "
-         "verification"),
+        (
+            "[tls @ 0x79ce87c000] Peer certificate failed verification\n"
+            "[in#0 @ 0x79cf400200] Error opening input: Input/output error\n"
+            "Error opening input file https://x.test/live.mp3.\n",
+            "https://x.test/live.mp3",
+            "this station's address has a certificate the Mac doesn't accept, so it isn't played; "
+            "it may have expired, be signed by the station itself, or be made out for another "
+            "address; use the station's http:// address if it publishes one, or allow this "
+            "station's certificate in its settings, knowing that anyone between this Mac and the "
+            "station could then feed it other audio; ffmpeg said: Peer certificate failed "
+            "verification",
+        ),
         ("", "http://x.test/", ""),
     ],
-)  # fmt: skip
+)
 def test_a_stream_that_will_not_open_says_why_and_what_to_check(stderr, url, said) -> None:
     from wavescribe.sources.stream import ffmpeg_error
 
@@ -298,8 +315,9 @@ def test_a_stream_that_will_not_open_says_why_and_what_to_check(stderr, url, sai
 def test_a_stream_that_played_and_dropped_gives_only_ffmpegs_reason() -> None:
     from wavescribe.sources.stream import ffmpeg_error
 
-    said = ffmpeg_error(["[http @ 0x1] Stream ends prematurely at 1234, should be 99999"],
-                        opened=True)  # fmt: skip
+    said = ffmpeg_error(
+        ["[http @ 0x1] Stream ends prematurely at 1234, should be 99999"], opened=True
+    )
     assert said == "Stream ends prematurely at 1234, should be 99999"
 
 
@@ -312,17 +330,25 @@ def test_a_stream_that_played_and_dropped_gives_only_ffmpegs_reason() -> None:
         ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9815", "expired"),
         ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9843", "wrong_name"),
         ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9808", "invalid"),
-        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: self-signed "
-         "certificate", "untrusted"),  # OpenSSL
-        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: certificate has "
-         "expired", "expired"),
-        ("[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: Hostname mismatch",
-         "wrong_name"),
+        (
+            "[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: self-signed "
+            "certificate",
+            "untrusted",
+        ),  # OpenSSL
+        (
+            "[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: certificate has "
+            "expired",
+            "expired",
+        ),
+        (
+            "[tls @ 0x1] error:0A000086:SSL routines::certificate verify failed: Hostname mismatch",
+            "wrong_name",
+        ),
         ("[tls @ 0x1] Peer certificate failed verification", "invalid"),  # GnuTLS: no reason
         ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9806", None),  # not a certificate
         ("Error opening input files: Option not found", None),
     ],
-)  # fmt: skip
+)
 def test_what_was_wrong_with_a_certificate_is_told_apart(said: str, kind: str | None) -> None:
     from wavescribe.sources.stream import CERTIFICATE_SAYS, certificate_problem, ffmpeg_error
 
@@ -335,11 +361,12 @@ def test_an_hls_stream_names_its_certificate_where_a_piece_failed_to_load() -> N
     """ffmpeg 9 says it about a piece, then that the piece didn't load: the certificate leads."""
     from wavescribe.sources.stream import CERTIFICATE_SAYS, CERTIFICATE_STILL_CHECKED, ffmpeg_error
 
-    stderr = ("[tls @ 0x1] Unable to negotiate TLS/SSL session: -9807\n"
-              "    Last message repeated 5 times\n"
-              "[in#0 @ 0x2] Error when loading first segment 'https://x.test/hls/seg00.ts'\n"
-              "[in#0 @ 0x3] Error opening input: Invalid data found when processing input\n"
-              )  # fmt: skip
+    stderr = (
+        "[tls @ 0x1] Unable to negotiate TLS/SSL session: -9807\n"
+        "    Last message repeated 5 times\n"
+        "[in#0 @ 0x2] Error when loading first segment 'https://x.test/hls/seg00.ts'\n"
+        "[in#0 @ 0x3] Error opening input: Invalid data found when processing input\n"
+    )
     said = ffmpeg_error(stderr, "https://x.test/hls/index.m3u8")
     assert said.startswith(CERTIFICATE_SAYS["untrusted"])
     assert said.endswith("ffmpeg said: Unable to negotiate TLS/SSL session: -9807")

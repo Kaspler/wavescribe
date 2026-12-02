@@ -145,7 +145,15 @@ def runs(visit: Iterable[Band], region: str) -> list[Run]:
         room_hi = hi if above is None else above[1] if above[2] is None else stop
         room_lo, room_hi = max(min(room_lo, start), lo), min(max(room_hi, stop), hi)
         pad_lo, pad_hi = channel_width(parts[first][2]) / 2, channel_width(parts[k][2]) / 2
-        out.append(Run(start, stop, max(room_lo, round(start - pad_lo)),
-                       min(room_hi, round(stop + pad_hi)), (room_lo, room_hi), bands))  # fmt: skip
+        out.append(
+            Run(
+                start,
+                stop,
+                max(room_lo, round(start - pad_lo)),
+                min(room_hi, round(stop + pad_hi)),
+                (room_lo, room_hi),
+                bands,
+            )
+        )
         k += 1
     return out

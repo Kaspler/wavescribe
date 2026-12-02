@@ -66,8 +66,13 @@ def checks_certificates(ffmpeg: str = "ffmpeg") -> bool | None:
     if exe is None:
         return None
     try:
-        done = subprocess.run([exe, "-hide_banner", "-h", "protocol=tls"], capture_output=True,
-                              text=True, timeout=10, stdin=subprocess.DEVNULL)  # fmt: skip
+        done = subprocess.run(
+            [exe, "-hide_banner", "-h", "protocol=tls"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            stdin=subprocess.DEVNULL,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     return tls_verify_default(done.stdout + done.stderr)
@@ -93,20 +98,29 @@ TOOL_SAID = "ffmpeg said: "  # its own words, after a plain sentence
 # (the first clause, which the menu and the header show), then the two ways on. Each kind is
 # what ffmpeg's words tell apart (``certificate_problem``).
 CERTIFICATE_SAYS = {
-    "untrusted": ("this station's address has a certificate the Mac doesn't trust, so it isn't "
-                  "played; the station signed it itself, or it comes from an authority the Mac "
-                  "doesn't know"),
-    "expired": ("this station's address has a certificate that has expired or isn't valid yet, "
-                "so it isn't played; check the Mac's date and time first"),
-    "wrong_name": ("this station's address has a certificate made out for another address, so "
-                   "it isn't played"),
-    "invalid": ("this station's address has a certificate the Mac doesn't accept, so it isn't "
-                "played; it may have expired, be signed by the station itself, or be made out "
-                "for another address"),
-}  # fmt: skip
-CERTIFICATE_CHOICES = ("use the station's http:// address if it publishes one, or allow this "
-                       "station's certificate in its settings, knowing that anyone between this "
-                       "Mac and the station could then feed it other audio")  # fmt: skip
+    "untrusted": (
+        "this station's address has a certificate the Mac doesn't trust, so it isn't "
+        "played; the station signed it itself, or it comes from an authority the Mac "
+        "doesn't know"
+    ),
+    "expired": (
+        "this station's address has a certificate that has expired or isn't valid yet, "
+        "so it isn't played; check the Mac's date and time first"
+    ),
+    "wrong_name": (
+        "this station's address has a certificate made out for another address, so it isn't played"
+    ),
+    "invalid": (
+        "this station's address has a certificate the Mac doesn't accept, so it isn't "
+        "played; it may have expired, be signed by the station itself, or be made out "
+        "for another address"
+    ),
+}
+CERTIFICATE_CHOICES = (
+    "use the station's http:// address if it publishes one, or allow this "
+    "station's certificate in its settings, knowing that anyone between this "
+    "Mac and the station could then feed it other audio"
+)
 # Allowed, and still refused: what ffmpeg can't be told for one input. An HLS stream's pieces
 # are each opened afresh, and checked whatever the playlist's connection was told; an https
 # address that sends it on to plain http makes it refuse the option as used by nothing, so it
@@ -117,9 +131,11 @@ CERTIFICATE_STILL_CHECKED = (
     "use the station's http:// address or another address it publishes"
 )
 # The risk of allowing one, for whatever asks before it is allowed (the page, docs).
-CERTIFICATE_RISK = ("Wavescribe then plays this station whatever certificate its address shows: "
-                    "anyone between this Mac and the station could feed it other audio, which "
-                    "would be written down, and could raise alerts, as the station's")  # fmt: skip
+CERTIFICATE_RISK = (
+    "Wavescribe then plays this station whatever certificate its address shows: "
+    "anyone between this Mac and the station could feed it other audio, which "
+    "would be written down, and could raise alerts, as the station's"
+)
 # ffmpeg's words for each kind. GnuTLS says only "Peer certificate failed verification"; OpenSSL
 # says why ("certificate verify failed: self-signed certificate"); macOS's Secure Transport (the
 # Mac app's ffmpeg) gives only its code: -9807 the chain isn't trusted (self-signed), -9808 bad,
@@ -129,9 +145,15 @@ _APPLE_CERT = re.compile(r"Unable to negotiate TLS/SSL session: (-98(?:07|08|12|
 _CERT_KINDS = (
     ("expired", re.compile(r"^-981[45]$|\bexpired\b|\bnot yet valid\b", re.I)),
     ("wrong_name", re.compile(r"^-9843$|hostname mismatch|\bdo(?:es)?n[o']?t match\b", re.I)),
-    ("untrusted", re.compile(r"^-98(?:07|12|13)$|self[- ]signed|unable to get local issuer|"
-                             r"unknown (?:ca|issuer)|untrusted", re.I)),
-)  # fmt: skip
+    (
+        "untrusted",
+        re.compile(
+            r"^-98(?:07|12|13)$|self[- ]signed|unable to get local issuer|"
+            r"unknown (?:ca|issuer)|untrusted",
+            re.I,
+        ),
+    ),
+)
 _ONLY_FAILED = re.compile(r"^(Error opening input( files?)?( file)?\b.*|Input/output error)$")
 _UNUSED_OPTION = re.compile(r"\bOption (?:\w+ )?not found\b")  # "Option tls_verify not found"
 _CONTEXT = re.compile(r"^\[[^\]]* @ 0x[0-9a-f]+\]\s*")  # "[tcp @ 0x6000...]"
@@ -360,10 +382,14 @@ class StreamSource:
                         yield self._make_chunk(raw, first)
                         first = False
                     if pacer.let_go_s > let_go:
-                        event(log, "source_pace", station=self.station_id,
-                              let_go_s=round(pacer.let_go_s - let_go, 1),
-                              held_s=round(pacer.held_s, 1),
-                              late_s=round(pacer.late_s, 1))  # fmt: skip
+                        event(
+                            log,
+                            "source_pace",
+                            station=self.station_id,
+                            let_go_s=round(pacer.let_go_s - let_go, 1),
+                            held_s=round(pacer.held_s, 1),
+                            late_s=round(pacer.late_s, 1),
+                        )
                         let_go = pacer.let_go_s
                 now = time.monotonic()
                 timeout = self._stall_timeout - (now - heard_at)
@@ -417,10 +443,12 @@ class StreamSource:
                     first and self._tls_option and any(_UNUSED_OPTION.search(x) for x in said)
                 )
                 self._health.error = ffmpeg_error(
-                    said, self.url, opened=not first, allowed=self._allowed) or (
-                    "the server ended the stream" if proc.returncode == 0
+                    said, self.url, opened=not first, allowed=self._allowed
+                ) or (
+                    "the server ended the stream"
+                    if proc.returncode == 0
                     else f"ffmpeg exited with {proc.returncode}"
-                )  # fmt: skip
+                )
                 if first:
                     self._health.certificate = certificate_problem(said)
             event(

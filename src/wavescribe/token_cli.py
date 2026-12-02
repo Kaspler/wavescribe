@@ -20,11 +20,13 @@ from wavescribe.invocation import typed
 
 DATA_DIR = Path("data")
 SCOPES = ("read", "push", "control", "admin")
-ADMIN_SAYS = ("An admin token may do what the page does through the API, also what is yours "
-              "to answer for: confirming that you may receive a kind of radio. Give it only to "
-              "a program you trust as you trust yourself, and not to an agent that acts by "
-              "itself on what it reads: what is heard on the radio can be made to read like "
-              "instructions (docs/API.md).")  # fmt: skip
+ADMIN_SAYS = (
+    "An admin token may do what the page does through the API, also what is yours "
+    "to answer for: confirming that you may receive a kind of radio. Give it only to "
+    "a program you trust as you trust yourself, and not to an agent that acts by "
+    "itself on what it reads: what is heard on the radio can be made to read like "
+    "instructions (docs/API.md)."
+)
 
 
 def _client(args: argparse.Namespace) -> tuple[Any, dict[str, str]] | str:
@@ -33,13 +35,17 @@ def _client(args: argparse.Namespace) -> tuple[Any, dict[str, str]] | str:
     from wavescribe.control import KEY_HEADER, is_local_url, load_key
 
     if not is_local_url(args.url):
-        return (f"{args.url} isn't this machine: tokens are made on the Wavescribe machine "
-                "itself, with --url pointing at its own address (localhost)")  # fmt: skip
+        return (
+            f"{args.url} isn't this machine: tokens are made on the Wavescribe machine "
+            "itself, with --url pointing at its own address (localhost)"
+        )
     key = load_key(DATA_DIR)
     if key is None:
-        return (f"no control key in {DATA_DIR}/: run this in the folder Wavescribe runs in "
-                f"(where `{typed('serve')}` was started, or the --home it was given), with "
-                "Wavescribe running")  # fmt: skip
+        return (
+            f"no control key in {DATA_DIR}/: run this in the folder Wavescribe runs in "
+            f"(where `{typed('serve')}` was started, or the --home it was given), with "
+            "Wavescribe running"
+        )
     return Client(args.url), {KEY_HEADER: key}
 
 
@@ -53,17 +59,20 @@ def _call(args: argparse.Namespace, method: str, path: str, body: Any = None) ->
         raise SystemExit(f"wavescribe token: {made}")
     client, headers = made
     try:
-        with client.open(method, "/api/manage" + path, body=body, control=True,
-                         headers=headers) as resp:  # fmt: skip
+        with client.open(
+            method, "/api/manage" + path, body=body, control=True, headers=headers
+        ) as resp:
             return json.loads(resp.read())
     except Unreachable as e:
         raise SystemExit(f"wavescribe token: {e}") from None
     except Refused as e:
         why = e.message
         if e.status == 403:
-            why += (": the control key didn't match. Run this with the home that Wavescribe "
-                    "runs with (its folder, or its --home), against the Wavescribe started "
-                    "there")  # fmt: skip
+            why += (
+                ": the control key didn't match. Run this with the home that Wavescribe "
+                "runs with (its folder, or its --home), against the Wavescribe started "
+                "there"
+            )
         raise SystemExit(f"wavescribe token: {why}") from None
 
 
@@ -81,8 +90,12 @@ def write_token_file(path: Path, token: str) -> None:
 
 
 def cmd_make(args: argparse.Namespace) -> int:
-    body = {"label": args.label, "scopes": args.scope or ["read"], "all_kept": args.all_kept,
-            "remote": args.remote}  # fmt: skip
+    body = {
+        "label": args.label,
+        "scopes": args.scope or ["read"],
+        "all_kept": args.all_kept,
+        "remote": args.remote,
+    }
     made = _call(args, "POST", "/tokens", body)
     if args.out:
         try:
@@ -94,12 +107,16 @@ def cmd_make(args: argparse.Namespace) -> int:
     else:
         print(made["token"])
         where = "Shown only now: keep it somewhere safe"
-    flags = [f for f, on in (("all kept", made.get("all_kept")), ("remote", made.get("remote")))
-             if on]  # fmt: skip
+    flags = [
+        f for f, on in (("all kept", made.get("all_kept")), ("remote", made.get("remote"))) if on
+    ]
     if "admin" in made["scopes"]:
         print(f"# {ADMIN_SAYS}", file=sys.stderr)
-    print(f"# {made['id']}: {made['label']} ({', '.join(made['scopes'] + flags)}). {where}. "
-          f"{made.get('note', '')}".rstrip(), file=sys.stderr)  # fmt: skip
+    print(
+        f"# {made['id']}: {made['label']} ({', '.join(made['scopes'] + flags)}). {where}. "
+        f"{made.get('note', '')}".rstrip(),
+        file=sys.stderr,
+    )
     return 0
 
 
@@ -108,9 +125,12 @@ def cmd_list(args: argparse.Namespace) -> int:
 
     tokens = _call(args, "GET", "/outputs").get("tokens") or []
     if not tokens:
-        print("# no feed tokens yet. Under --lan the feed is open to the network until the first "
-              "is made; through a proxy nothing can be read without one (the page's reads only "
-              "with --public-read)", file=sys.stderr)  # fmt: skip
+        print(
+            "# no feed tokens yet. Under --lan the feed is open to the network until the first "
+            "is made; through a proxy nothing can be read without one (the page's reads only "
+            "with --public-read)",
+            file=sys.stderr,
+        )
     for t in tokens:
         made = time.strftime("%Y-%m-%d %H:%M", time.localtime(t.get("created") or 0))
         flags = [f for f in ("all_kept", "remote") if t.get(f)]
@@ -121,11 +141,14 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_revoke(args: argparse.Namespace) -> int:
     known = {t["id"]: t for t in _call(args, "GET", "/outputs").get("tokens") or []}
     if args.id not in known:
-        raise SystemExit(f"wavescribe token: no token {args.id!r} (`{typed('token list')}` "
-                         "shows them)")  # fmt: skip
+        raise SystemExit(
+            f"wavescribe token: no token {args.id!r} (`{typed('token list')}` shows them)"
+        )
     _call(args, "DELETE", f"/tokens/{args.id}")
-    print(f"# revoked {args.id} ({known[args.id].get('label', '')}): streams using it have "
-          "ended", file=sys.stderr)  # fmt: skip
+    print(
+        f"# revoked {args.id} ({known[args.id].get('label', '')}): streams using it have ended",
+        file=sys.stderr,
+    )
     return 0
 
 

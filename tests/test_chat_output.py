@@ -14,10 +14,14 @@ from wavescribe.outputs import OutputConfig, OutputError, sign, urllib_transport
 
 def test_an_alert_goes_to_a_chat_webhook_as_json_with_the_text_twice() -> None:
     hook = Endpoint()
-    outs = outputs([{"id": "chat", "url": f"{hook.url}/hooks/abc", "format": "chat",
-                     "languages": ["en"]}], urllib_transport)  # fmt: skip
-    plain = outputs([{"id": "text", "url": f"{hook.url}/plain", "format": "text",
-                      "languages": ["en"]}], urllib_transport)  # fmt: skip
+    outs = outputs(
+        [{"id": "chat", "url": f"{hook.url}/hooks/abc", "format": "chat", "languages": ["en"]}],
+        urllib_transport,
+    )
+    plain = outputs(
+        [{"id": "text", "url": f"{hook.url}/plain", "format": "text", "languages": ["en"]}],
+        urllib_transport,
+    )
     try:
         outs.on_alert(ALERT, "high", "Corte de água", {"en": "Water cut"})
         plain.on_alert(ALERT, "high", "Corte de água", {"en": "Water cut"})
@@ -41,8 +45,11 @@ def test_an_alert_goes_to_a_chat_webhook_as_json_with_the_text_twice() -> None:
 def test_words_heard_on_the_radio_never_ping_anyone_on_discord() -> None:
     from wavescribe.outputs import chat_message
 
-    for url in ("https://discord.com/api/webhooks/1/x", "https://ptb.discord.com/api/webhooks/1/x",
-                "https://discordapp.com/api/webhooks/1/x"):  # fmt: skip
+    for url in (
+        "https://discord.com/api/webhooks/1/x",
+        "https://ptb.discord.com/api/webhooks/1/x",
+        "https://discordapp.com/api/webhooks/1/x",
+    ):
         message = chat_message(url, "@everyone listen")
         assert message["allowed_mentions"] == {"parse": []} and message["content"].startswith("@")
     # Elsewhere nothing is added that a service might refuse.
@@ -52,8 +59,18 @@ def test_words_heard_on_the_radio_never_ping_anyone_on_discord() -> None:
 
 def test_a_batch_of_utterances_is_one_chat_message() -> None:
     rec = Recorder()
-    outs = outputs([{"id": "chat", "url": "http://h/chat", "format": "chat",
-                     "events": ["utterance"], "batch_s": 0.2}], rec)  # fmt: skip
+    outs = outputs(
+        [
+            {
+                "id": "chat",
+                "url": "http://h/chat",
+                "format": "chat",
+                "events": ["utterance"],
+                "batch_s": 0.2,
+            }
+        ],
+        rec,
+    )
     try:
         second = {**UTTERANCE, "id": 8, "text": "Sem água", "t_start": UTTERANCE["t_start"] + 5}
         outs.on_utterance(UTTERANCE)
@@ -73,8 +90,9 @@ def test_a_batch_of_utterances_is_one_chat_message() -> None:
 
 def test_a_chat_message_is_signed_and_carries_the_delivery_id_in_a_header() -> None:
     rec = Recorder()
-    outs = outputs([{"id": "chat", "url": "http://h/chat", "format": "chat",
-                     "secret": "s3cret"}], rec)  # fmt: skip
+    outs = outputs(
+        [{"id": "chat", "url": "http://h/chat", "format": "chat", "secret": "s3cret"}], rec
+    )
     try:
         outs.on_alert(ALERT, "high", "Corte de água", {})
         wait_for(lambda: rec.requests)
@@ -101,10 +119,12 @@ def test_the_test_button_sends_a_chat_message_too() -> None:
 
 def test_chat_is_a_webhook_format_only() -> None:
     assert OutputConfig.from_dict({"id": "c", "url": "https://x/h", "format": "chat"}).format == (
-        "chat")  # fmt: skip
+        "chat"
+    )
     with pytest.raises(OutputError, match="an ntfy message is one line"):
-        OutputConfig.from_dict({"id": "n", "kind": "ntfy", "url": "https://ntfy.example.org/t",
-                                "format": "chat"})  # fmt: skip
+        OutputConfig.from_dict(
+            {"id": "n", "kind": "ntfy", "url": "https://ntfy.example.org/t", "format": "chat"}
+        )
     with pytest.raises(OutputError, match="format is one of json, cap, text, line, chat"):
         OutputConfig.from_dict({"id": "c", "url": "https://x/h", "format": "slack"})
 
@@ -119,8 +139,11 @@ def test_the_chat_text_is_the_text_formats_for_every_event() -> None:
     try:
         body, ctype = outs.body(outs.configs()[0], [ev])
         assert ctype == "application/json"
-        assert json.loads(body)["text"] == as_text(ev) == (
-            "[HIGH, not checked] water · a (more serious now)\nCorte de água")  # fmt: skip
+        assert (
+            json.loads(body)["text"]
+            == as_text(ev)
+            == ("[HIGH, not checked] water · a (more serious now)\nCorte de água")
+        )
     finally:
         outs.close()
 

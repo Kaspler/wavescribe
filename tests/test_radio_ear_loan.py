@@ -54,8 +54,12 @@ def lent_a(r: Running) -> dict:
     wait_for(lambda: r.app.running() == {"valley"})
     ear = play(r, mhz=RIVER, take=True)
     assert ear["receiver"] == "a" and r.app.running() == set()
-    assert ear["loan"] == {"receiver": "a", "was_mhz": 92.0, "center_mhz": 98.0,
-                           "paused": ["Valley"]}  # fmt: skip
+    assert ear["loan"] == {
+        "receiver": "a",
+        "was_mhz": 92.0,
+        "center_mhz": 98.0,
+        "paused": ["Valley"],
+    }
     return ear
 
 
@@ -65,8 +69,7 @@ def test_a_receiver_that_writes_nothing_is_borrowed_at_once_and_goes_back(tmp_pa
         wait_for(lambda: r.app.running() == {"valley"})
         ear = play(r, mhz=RIVER)  # A writes Valley; B writes nothing: B goes
         assert ear["receiver"] == "b" and ear["stopped"] is None
-        assert ear["loan"] == {"receiver": "b", "was_mhz": 145.0, "center_mhz": 98.0,
-                               "paused": []}  # fmt: skip
+        assert ear["loan"] == {"receiver": "b", "was_mhz": 145.0, "center_mhz": 98.0, "paused": []}
         assert centre("SIM00002") == 98_000_000  # where it went
         assert [d.center_hz for d in r.app.config.devices] == [92_000_000, 145_000_000]
         assert r.app.keeper.held_by("b") == "Hear it" and r.app.running() == {"valley"}
@@ -113,11 +116,13 @@ def test_the_same_tune_asked_several_times_at_once_opens_the_borrowed_dongle_onc
         assert {(e["mhz"], e["receiver"], e["started"]) for e in got} == {
             (RIVER, "b", got[0]["started"])
         }
-        [rx] = [c for c in sdr.find_device("SIM00002")._snapshot()
-                if isinstance(c, ears.EarReceiver)]  # fmt: skip
+        [rx] = [
+            c for c in sdr.find_device("SIM00002")._snapshot() if isinstance(c, ears.EarReceiver)
+        ]
         assert play(r, mhz=RIVER)["started"] == got[0]["started"]  # asked again later: as it is
-        assert [c for c in sdr.find_device("SIM00002")._snapshot()
-                if isinstance(c, ears.EarReceiver)] == [rx]  # fmt: skip
+        assert [
+            c for c in sdr.find_device("SIM00002")._snapshot() if isinstance(c, ears.EarReceiver)
+        ] == [rx]
         assert len(opened) == 1
         # Another frequency, or the same another way, is heard afresh, as before.
         assert play(r, mhz=98.1)["started"] > got[0]["started"]
@@ -138,7 +143,8 @@ def test_one_that_would_stop_something_asks_first_and_says_what(tmp_path: Path) 
         assert err["error"] == (
             "Receiver A can hear 98.3 MHz, but going there stops Valley while you listen, and "
             "no alert can go off on them meanwhile. It starts again when you stop listening. "
-            "Take the receiver, or listen to something it hears now.")  # fmt: skip
+            "Take the receiver, or listen to something it hears now."
+        )
         assert r.app.running() == {"valley"} and now(r) is None  # nothing moved
         assert centre("SIM00001") == 92_000_000
         lent_a(r)  # with take
@@ -246,8 +252,7 @@ def test_a_receiver_looking_around_or_scanning_is_taken_only_when_asked(tmp_path
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        r.app.radio.start_scan({"device": "a", "start_mhz": 97.0, "stop_mhz": 99.0,
-                                "pause": True})  # fmt: skip
+        r.app.radio.start_scan({"device": "a", "start_mhz": 97.0, "stop_mhz": 99.0, "pause": True})
         err = refused(r, mhz=RIVER)
         assert err["code"] == "looking" and err["receiver"] == "a" and "left_s" in err
         ear = play(r, mhz=RIVER, stop_look=True, take=True)
@@ -269,8 +274,9 @@ def test_keep_makes_the_loan_a_move_and_says_once_what_stops(tmp_path: Path) -> 
         status, kept = r.call("POST", f"{URL}/keep", {})
         assert status == 200, kept
         assert kept["stopped"] == ["Valley"] and kept["moved"]["receiver"]["center_mhz"] == 98.0
-        assert kept["words"] == ("Receiver A stays at 98 MHz. Valley stops until a receiver "
-                                 "hears it again.")  # fmt: skip
+        assert kept["words"] == (
+            "Receiver A stays at 98 MHz. Valley stops until a receiver hears it again."
+        )
         assert kept["ear"]["loan"] is None and kept["ear"]["stopped"] is None
         assert r.app.config.devices[0].center_hz == 98_000_000  # saved there now
         assert r.app.keeper.held_by("a") is None and "valley" in r.app.keeper.on
@@ -316,9 +322,17 @@ def test_the_command_line_hears_by_the_same_rules(
 
     monkeypatch.setattr(home_cli, "ask", ask)
     monkeypatch.setattr(home_cli, "server", lambda: None)
-    hear = argparse.Namespace(mhz=RIVER, take=False, stop_look=False, acknowledge=False,
-                              receiver=None, mode=None, keep=False, stop=False,
-                              json=False)  # fmt: skip
+    hear = argparse.Namespace(
+        mhz=RIVER,
+        take=False,
+        stop_look=False,
+        acknowledge=False,
+        receiver=None,
+        mode=None,
+        keep=False,
+        stop=False,
+        json=False,
+    )
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         assert radio_cli.cmd_hear(hear) == 1

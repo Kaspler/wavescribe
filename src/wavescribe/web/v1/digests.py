@@ -29,18 +29,32 @@ from wavescribe.web.v1.table import (
 )
 
 REQUEST_ID = {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$"}
-AI_GENERATED = b("true when an AI model wrote it (`model` names it); false when the model wasn't "
-                 "asked and the words are Wavescribe's own")  # fmt: skip
+AI_GENERATED = b(
+    "true when an AI model wrote it (`model` names it); false when the model wasn't "
+    "asked and the words are Wavescribe's own"
+)
 PAST_ID = {"type": "string", "pattern": "^[0-9]{1,18}$"}
-DIGEST = obj(["id", "untrusted"], description="the summary, as the page shows it (its fields "
-             "can change with the page)", kind=s(),
-             id={"type": ["string", "integer"], "description": "a digest's request id; a kept "
-                 "one's number"}, language=s(), stations=arr(s()),
-             ai_generated=AI_GENERATED, model=nullable(s("the model that wrote it")),
-             untrusted=UNTRUSTED)  # fmt: skip
-DIGEST_EXAMPLE = {"id": "2b9f0c1e-digest", "kind": "digest", "language": "en",
-                  "stations": ["news"], "text": "Roadworks on the ring road [1].",
-                  "ai_generated": True, "model": "qwen3.5-9b", "untrusted": True}  # fmt: skip
+DIGEST = obj(
+    ["id", "untrusted"],
+    description="the summary, as the page shows it (its fields can change with the page)",
+    kind=s(),
+    id={"type": ["string", "integer"], "description": "a digest's request id; a kept one's number"},
+    language=s(),
+    stations=arr(s()),
+    ai_generated=AI_GENERATED,
+    model=nullable(s("the model that wrote it")),
+    untrusted=UNTRUSTED,
+)
+DIGEST_EXAMPLE = {
+    "id": "2b9f0c1e-digest",
+    "kind": "digest",
+    "language": "en",
+    "stations": ["news"],
+    "text": "Roadworks on the ring road [1].",
+    "ai_generated": True,
+    "model": "qwen3.5-9b",
+    "untrusted": True,
+}
 HERE_ONLY = "only the Wavescribe machine itself reads aloud: its speakers are in that room"
 
 
@@ -68,22 +82,47 @@ def _speaking(call: Call) -> None:
         raise Refused(403, "here_only", HERE_ONLY)
 
 
-@route("POST", "/digest", name="make_digest", gate="assistant",
-       core=True, scope="read", tag="digests",
-       summary="Summarise what stations said over a while (kind digest) or now (kind now)",
-       body=obj((), additional=False,
-                kind=s(enum=["digest", "now"]),
-                stations=arr(s(), maxItems=20, description="by default those heard then"),
-                minutes=n(minimum=1), since=n("seconds since 1970"),
-                until=n("seconds since 1970; by default now"),
-                language=s("BCP-47: what to write it in"),
-                id=s("your own id for it, to cancel it while it is made", **{
-                    k: v for k, v in REQUEST_ID.items() if k != "type"}),
-                speak=b("also read it aloud here (control, this machine only)")),
-       response=DIGEST, example=DIGEST_EXAMPLE,
-       refusals=("no_store", "no_llm", "no_model", "not_set_up", "remote_ask_off",
-                 "bad_request", "cancelled", "busy", "failed", "slow_down", "here_only",
-                 "scope"))  # fmt: skip
+@route(
+    "POST",
+    "/digest",
+    name="make_digest",
+    gate="assistant",
+    core=True,
+    scope="read",
+    tag="digests",
+    summary="Summarise what stations said over a while (kind digest) or now (kind now)",
+    body=obj(
+        (),
+        additional=False,
+        kind=s(enum=["digest", "now"]),
+        stations=arr(s(), maxItems=20, description="by default those heard then"),
+        minutes=n(minimum=1),
+        since=n("seconds since 1970"),
+        until=n("seconds since 1970; by default now"),
+        language=s("BCP-47: what to write it in"),
+        id=s(
+            "your own id for it, to cancel it while it is made",
+            **{k: v for k, v in REQUEST_ID.items() if k != "type"},
+        ),
+        speak=b("also read it aloud here (control, this machine only)"),
+    ),
+    response=DIGEST,
+    example=DIGEST_EXAMPLE,
+    refusals=(
+        "no_store",
+        "no_llm",
+        "no_model",
+        "not_set_up",
+        "remote_ask_off",
+        "bad_request",
+        "cancelled",
+        "busy",
+        "failed",
+        "slow_down",
+        "here_only",
+        "scope",
+    ),
+)
 def _digest(call: Call) -> Any:
     """It waits for the model, a few minutes at most while live translation goes first; a
     digest not made in time, or finding the line full, is 503 `busy` with `retry_after_s`.
@@ -126,11 +165,18 @@ def _digest(call: Call) -> Any:
     return out
 
 
-@route("POST", "/digest/{id}/cancel", name="cancel_digest", scope="read", tag="digests",
-       path_params={"id": REQUEST_ID}, summary="Cancel a digest being made, by your id for it",
-       response=obj(["id", "cancelled"], id=s(), cancelled=b()),
-       example={"id": "2b9f0c1e-digest", "cancelled": True},
-       refusals=("finished", "not_found"))  # fmt: skip
+@route(
+    "POST",
+    "/digest/{id}/cancel",
+    name="cancel_digest",
+    scope="read",
+    tag="digests",
+    path_params={"id": REQUEST_ID},
+    summary="Cancel a digest being made, by your id for it",
+    response=obj(["id", "cancelled"], id=s(), cancelled=b()),
+    example={"id": "2b9f0c1e-digest", "cancelled": True},
+    refusals=("finished", "not_found"),
+)
 def _cancel(call: Call) -> Any:
     """Another machine cancels only what other machines asked for."""
     from wavescribe.web.digest import FINISHED, MISSING_MAKING, NOT_MADE
@@ -145,15 +191,26 @@ def _cancel(call: Call) -> Any:
     raise Refused(404, "not_found", NOT_MADE, id=rid, missing=MISSING_MAKING)
 
 
-@route("GET", "/digests", name="list_digests", gate="send", core=True, scope="read", tag="digests",
-       summary="The summaries kept, made on request or on a schedule, newest first",
-       params=(Param("limit", i(minimum=1, maximum=200), "at most this many (20)"),
-               Param("before_id", i(minimum=1), "older than this one")),
-       response=obj(["digests", "untrusted"],
-                    digests=arr(obj(ai_generated=AI_GENERATED,
-                                    model=nullable(s("the model that wrote it")))),
-                    untrusted=UNTRUSTED),
-       example={"digests": [], "untrusted": True})  # fmt: skip
+@route(
+    "GET",
+    "/digests",
+    name="list_digests",
+    gate="send",
+    core=True,
+    scope="read",
+    tag="digests",
+    summary="The summaries kept, made on request or on a schedule, newest first",
+    params=(
+        Param("limit", i(minimum=1, maximum=200), "at most this many (20)"),
+        Param("before_id", i(minimum=1), "older than this one"),
+    ),
+    response=obj(
+        ["digests", "untrusted"],
+        digests=arr(obj(ai_generated=AI_GENERATED, model=nullable(s("the model that wrote it")))),
+        untrusted=UNTRUSTED,
+    ),
+    example={"digests": [], "untrusted": True},
+)
 def _past(call: Call) -> Any:
     from wavescribe.store import DIGESTS_KEPT
     from wavescribe.web.digest import PAST_LIMIT
@@ -162,14 +219,25 @@ def _past(call: Call) -> Any:
     if store is None:
         return {"digests": [], "untrusted": True}
     limit = min(call.query.get("limit") or PAST_LIMIT, DIGESTS_KEPT)
-    found = store.digests(limit=limit, before_id=call.query.get("before_id"),
-                          exports=call.exports())  # fmt: skip
+    found = store.digests(
+        limit=limit, before_id=call.query.get("before_id"), exports=call.exports()
+    )
     return {"digests": found, "untrusted": True}
 
 
-@route("GET", "/digests/{id}", name="get_digest", gate="send", scope="read", tag="digests",
-       path_params={"id": PAST_ID}, summary="One summary kept, by its number",
-       response=DIGEST, example=DIGEST_EXAMPLE, refusals=("not_found",))  # fmt: skip
+@route(
+    "GET",
+    "/digests/{id}",
+    name="get_digest",
+    gate="send",
+    scope="read",
+    tag="digests",
+    path_params={"id": PAST_ID},
+    summary="One summary kept, by its number",
+    response=DIGEST,
+    example=DIGEST_EXAMPLE,
+    refusals=("not_found",),
+)
 def _past_one(call: Call) -> Any:
     from wavescribe.web.digest import MISSING_SUMMARY, NO_PAST
 
@@ -183,12 +251,18 @@ def _past_one(call: Call) -> Any:
     return {**found, "untrusted": True}
 
 
-@route("POST", "/digest/speak", name="speak_digest", scope="control", tag="digests",
-       summary="Read aloud here a digest already made, by its id (this machine only)",
-       body=obj(["id"], additional=False, id=s(minLength=1, maxLength=64)),
-       response=obj(["id", "speech"], id=s(), speech=obj()),
-       example={"id": "2b9f0c1e-digest", "speech": {"started": True}},
-       refusals=("not_found", "no_speech", "here_only"))  # fmt: skip
+@route(
+    "POST",
+    "/digest/speak",
+    name="speak_digest",
+    scope="control",
+    tag="digests",
+    summary="Read aloud here a digest already made, by its id (this machine only)",
+    body=obj(["id"], additional=False, id=s(minLength=1, maxLength=64)),
+    response=obj(["id", "speech"], id=s(), speech=obj()),
+    example={"id": "2b9f0c1e-digest", "speech": {"started": True}},
+    refusals=("not_found", "no_speech", "here_only"),
+)
 def _speak(call: Call) -> Any:
     from wavescribe.web.digest import MISSING_KEPT, NO_SPEECH, NOT_KEPT
 
@@ -202,15 +276,21 @@ def _speak(call: Call) -> Any:
         raise Refused(409, "no_speech", NO_SPEECH, id=rid)
     speech: dict[str, Any] = hub.speaker.start(digest)
     if not speech.get("started"):
-        raise Refused(409, str(speech.get("code") or "no_speech"), str(speech.get("error")),
-                      id=rid)  # fmt: skip
+        raise Refused(409, str(speech.get("code") or "no_speech"), str(speech.get("error")), id=rid)
     return {"id": rid, "speech": speech}
 
 
-@route("POST", "/digest/speech/stop", name="stop_digest_speech", scope="control", tag="digests",
-       summary="Stop reading a digest aloud (this machine only)",
-       response=obj(["stopped"], stopped=b()), example={"stopped": True},
-       refusals=("here_only",))  # fmt: skip
+@route(
+    "POST",
+    "/digest/speech/stop",
+    name="stop_digest_speech",
+    scope="control",
+    tag="digests",
+    summary="Stop reading a digest aloud (this machine only)",
+    response=obj(["stopped"], stopped=b()),
+    example={"stopped": True},
+    refusals=("here_only",),
+)
 def _stop_speech(call: Call) -> Any:
     _speaking(call)
     speaker = call.hub.speaker

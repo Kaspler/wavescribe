@@ -129,8 +129,12 @@ def parse_schedule(
         return None
 
     def refused(text: str, code: str, field: str | None, **extra: object) -> ConfigError:
-        return ConfigError(f"{where} [digest]: {text}" if where else text, code,
-                           **({"field": field} if field else {}), **extra)  # fmt: skip
+        return ConfigError(
+            f"{where} [digest]: {text}" if where else text,
+            code,
+            **({"field": field} if field else {}),
+            **extra,
+        )
 
     if not isinstance(raw, dict):
         raise refused("must be a table", "bad_schedule", None)
@@ -339,5 +343,9 @@ def known(asked: Iterable[str], stations: Iterable[str], where: str | None) -> N
     unknown = [sid for sid in asked if sid not in have]
     if unknown:
         text = f"no station {', '.join(map(repr, unknown))} is set up"
-        raise ConfigError(f"{where} [digest]: {text}" if where else text, "unknown_station",
-                          field="stations", stations=unknown)  # fmt: skip
+        raise ConfigError(
+            f"{where} [digest]: {text}" if where else text,
+            "unknown_station",
+            field="stations",
+            stations=unknown,
+        )

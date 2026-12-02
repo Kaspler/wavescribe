@@ -35,10 +35,19 @@ A = SdrDevice("a", "TEST0001", 98_300_000, 30.0)
 B = SdrDevice("b", "TEST0002", 145_250_000, 30.0)
 STREAM = Station("web", "Web", "nl-NL", ("de",), (), stream="http://example.test/web")
 FM = Station("fm", "FM", "nl-NL", ("de",), (), sdr=SdrTuning(A, 98_600_000))
-HAM = Station("ham", "Ham", "nl-NL", ("de",), (), privacy="amateur", band="2m",
-              sdr=SdrTuning(B, 145_500_000, mode="nfm"))  # fmt: skip
-REMOTE = Station("far", "Far", "nl-NL", ("de",), (), remote="http://node.test:8765",
-                 remote_station="fm")  # fmt: skip
+HAM = Station(
+    "ham",
+    "Ham",
+    "nl-NL",
+    ("de",),
+    (),
+    privacy="amateur",
+    band="2m",
+    sdr=SdrTuning(B, 145_500_000, mode="nfm"),
+)
+REMOTE = Station(
+    "far", "Far", "nl-NL", ("de",), (), remote="http://node.test:8765", remote_station="fm"
+)
 NEEDS_CONFIRMATION = [c for c in PRIVACY if DEFAULT_POLICIES[c].needs_ack]
 
 
@@ -59,8 +68,9 @@ def default_policies():
 
 
 def line(st: Station, t: float, text: str = "Goedemiddag allemaal", **translations: str) -> Result:
-    u = Utterance(st.id, 1, np.zeros(1600, dtype=np.float32), t_start=t, t_end=t + 1,
-                  ready_at=t + 1.5)  # fmt: skip
+    u = Utterance(
+        st.id, 1, np.zeros(1600, dtype=np.float32), t_start=t, t_end=t + 1, ready_at=t + 1.5
+    )
     r = Result(st, u, Transcript(text, st.language, "fake-asr"))
     if translations:
         r.translations.update(translations)
@@ -78,8 +88,12 @@ def store_line(store: Store, st: Station, t: float, **translations: str) -> int 
 
 def on(st: Station, privacy: str, device: SdrDevice = B) -> Station:
     """``st`` heard as ``privacy`` on ``device``."""
-    return replace(st, id=f"{st.id}-{privacy}-{device.id}", privacy=privacy,
-                   sdr=SdrTuning(device, 446_006_250, mode="nfm"))  # fmt: skip
+    return replace(
+        st,
+        id=f"{st.id}-{privacy}-{device.id}",
+        privacy=privacy,
+        sdr=SdrTuning(device, 446_006_250, mode="nfm"),
+    )
 
 
 def keep_everything() -> None:
@@ -94,12 +108,21 @@ def keep_everything() -> None:
 def test_the_six_in_their_order_in_plain_words() -> None:
     defs = achievements.definitions()
     assert [d.id for d in defs] == [
-        FIRST_WORDS, NAME_OFF_THE_AIR, TWO_RECEIVERS, AMATEURS_TALKING, FIRST_TRANSLATION,
+        FIRST_WORDS,
+        NAME_OFF_THE_AIR,
+        TWO_RECEIVERS,
+        AMATEURS_TALKING,
+        FIRST_TRANSLATION,
         UP_WITH_THE_BIRDS,
-    ]  # fmt: skip
-    assert [d.title for d in defs] == ["First words written", "A name off the air",
-                                       "Two receivers at once", "Amateurs talking",
-                                       "A first translation", "Up with the birds"]  # fmt: skip
+    ]
+    assert [d.title for d in defs] == [
+        "First words written",
+        "A name off the air",
+        "Two receivers at once",
+        "Amateurs talking",
+        "A first translation",
+        "Up with the birds",
+    ]
     for d in defs:
         assert d.takes.endswith(".") and "!" not in d.title + d.takes
         assert not re.search(r"congratulat|unlock|opens?\b", d.title + d.takes, re.I)
@@ -130,9 +153,11 @@ def test_radio_that_asks_first_sets_nothing_even_when_its_text_is_kept(
     store_line(store, a, DAWN, de="Goedemiddag")
     store_line(store, b, DAWN + 5, de="Goedemiddag")
     store.achievements.names_read([a, b], {a.id: {"rds": {"ps": "NAME"}}})
-    store.achievements.scan_named([
-        Signal(446_006_250, -30.0, 18.0, 9e3, privacy=privacy, rds={"ps": "NAME"}),
-    ])  # fmt: skip
+    store.achievements.scan_named(
+        [
+            Signal(446_006_250, -30.0, 18.0, 9e3, privacy=privacy, rds={"ps": "NAME"}),
+        ]
+    )
     # Kept as the user asked (a class this version doesn't know is kept as private): written,
     # translated, and still counted for nothing.
     assert store.counts()["segments"] == 2
@@ -223,11 +248,14 @@ def test_a_name_off_the_air_from_a_running_station_or_a_scan(tmp_path: Path) -> 
     store = Store(tmp_path / "w.db")
     store.achievements.names_read([FM], {FM.id: {"rds": {"ps": "        "}}})
     store.achievements.names_read([FM], {"other": {"rds": {"ps": "NAME"}}})
-    store.achievements.scan_named([
-        Signal(98_600_000, -30.0, 20.0, 150e3, privacy="broadcast", rds={"ps": "NAME"},
-               spur=True),
-        Signal(98_600_000, -30.0, 20.0, 150e3, privacy="broadcast", rds={"ps": None}),
-    ])  # fmt: skip
+    store.achievements.scan_named(
+        [
+            Signal(
+                98_600_000, -30.0, 20.0, 150e3, privacy="broadcast", rds={"ps": "NAME"}, spur=True
+            ),
+            Signal(98_600_000, -30.0, 20.0, 150e3, privacy="broadcast", rds={"ps": None}),
+        ]
+    )
     assert store.achievements_reached() == {}
     store.achievements.names_read([FM], {FM.id: {"rds": {"ps": "NAME"}}})
     assert set(store.achievements_reached()) == {NAME_OFF_THE_AIR}
@@ -378,8 +406,11 @@ def test_the_radio_tab_notes_a_name_read_off_the_air(
 
     try:
         # What private radio sends counts for nothing, read either way.
-        found[:] = [Signal(446_006_250, -30.0, 18.0, 9e3, band="pmr446", privacy="private",
-                           rds={"ps": "NAME"})]  # fmt: skip
+        found[:] = [
+            Signal(
+                446_006_250, -30.0, 18.0, 9e3, band="pmr446", privacy="private", rds={"ps": "NAME"}
+            )
+        ]
         scan()
         status["pmr"] = {"rds": {"ps": "NAME"}}
         app.radio.adopt_rds_names()
@@ -387,8 +418,17 @@ def test_the_radio_tab_notes_a_name_read_off_the_air(
 
         if read_by == "scan":
             status.clear()  # the private station isn't running: receiver B is free to scan
-            found[:] = [Signal(98_600_000, -30.0, 20.0, 150e3, band="fm", privacy="broadcast",
-                               rds={"ps": "NAME"})]  # fmt: skip
+            found[:] = [
+                Signal(
+                    98_600_000,
+                    -30.0,
+                    20.0,
+                    150e3,
+                    band="fm",
+                    privacy="broadcast",
+                    rds={"ps": "NAME"},
+                )
+            ]
             scan()
         else:  # Radio reads the running stations' names every few seconds
             status["fm"] = {"rds": {"ps": "NAME"}}
@@ -405,8 +445,14 @@ def test_only_the_engines_own_events_set_them() -> None:
     calls: dict[str, set[str]] = {}
     for p in src.rglob("*.py"):
         text = p.read_text("utf-8")
-        for name in ("_reach_achievement", "INTO achievements", "line_stored(",
-                     "translation_stored(", "names_read(", "scan_named("):  # fmt: skip
+        for name in (
+            "_reach_achievement",
+            "INTO achievements",
+            "line_stored(",
+            "translation_stored(",
+            "names_read(",
+            "scan_named(",
+        ):
             if name in text:
                 calls.setdefault(name, set()).add(p.relative_to(src).as_posix())
     assert calls.pop("_reach_achievement") == {"store.py"}

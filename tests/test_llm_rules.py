@@ -22,11 +22,14 @@ from wavescribe.rules.llm import (
 
 def test_page_keyword_rules_carry_their_own_terms_per_language(tmp_path: Path) -> None:
     page = [
-        {"id": "bridge", "severity": "high", "terms": {"pt-PT": ["ponte fechada"],
-                                                        "uk": ["міст закрито"]}},
+        {
+            "id": "bridge",
+            "severity": "high",
+            "terms": {"pt-PT": ["ponte fechada"], "uk": ["міст закрито"]},
+        },
         {"id": "water", "severity": "low", "terms": {"pt": ["torneira"]}},  # replaces the file's
         {"id": "only-b", "severity": "medium", "terms": {"pt": ["ponte"]}, "stations": ["b"]},
-    ]  # fmt: skip
+    ]
     rules = RuleSet.load(RULES, pack(tmp_path), page, disabled=("conflict",))
     assert [r.id for r in rules.rules] == ["bridge", "water", "only-b"]
     [hit] = rules.evaluate("A ponte fechada desde ontem.", "pt-PT", station="a")
@@ -77,18 +80,29 @@ def checker(llm: FakeLlm, rules: list[LlmRule], seen: list, clock=None):
         run(llm)
         return True
 
-    c = LlmRuleChecker(lambda: rules, submit, lambda r, hits: seen.append((r, hits)),
-                       interval_s=30, max_chars=200, clock=clock or (lambda: 0.0),
-                       timer=False)  # fmt: skip
+    c = LlmRuleChecker(
+        lambda: rules,
+        submit,
+        lambda r, hits: seen.append((r, hits)),
+        interval_s=30,
+        max_chars=200,
+        clock=clock or (lambda: 0.0),
+        timer=False,
+    )
     return c, jobs
 
 
 def test_llm_rules_read_a_stations_text_in_batches(tmp_path: Path) -> None:
-    rules = [LlmRule("evacuation", "they tell people to leave an area", "high"),
-             LlmRule("elsewhere", "anything", "low", stations=("zzz",))]  # fmt: skip
-    matches = [{"rule": "evacuation", "line": 2, "reason": "evacuation ordered"},
-               {"rule": "nope", "line": 1}, {"rule": "evacuation", "line": 9},
-               {"rule": "evacuation", "line": True}]  # true is not line 1  # fmt: skip
+    rules = [
+        LlmRule("evacuation", "they tell people to leave an area", "high"),
+        LlmRule("elsewhere", "anything", "low", stations=("zzz",)),
+    ]
+    matches = [
+        {"rule": "evacuation", "line": 2, "reason": "evacuation ordered"},
+        {"rule": "nope", "line": 1},
+        {"rule": "evacuation", "line": 9},
+        {"rule": "evacuation", "line": True},
+    ]  # true is not line 1
     reply = json.dumps(matches)
     llm, seen, now = FakeLlm(reply), [], [0.0]
     c, jobs = checker(llm, rules, seen, clock=lambda: now[0])
@@ -126,9 +140,13 @@ def test_a_full_batch_is_checked_at_once_and_a_non_llm_is_reported() -> None:
         model_id = "madlad"
 
     jobs: list = []
-    c = LlmRuleChecker(lambda: [LlmRule("x", "y", "high")],
-                       lambda run, name, prio, **_: (jobs.append(name), run(Madlad()), True)[2],
-                       lambda r, h: None, max_chars=20, timer=False)  # fmt: skip
+    c = LlmRuleChecker(
+        lambda: [LlmRule("x", "y", "high")],
+        lambda run, name, prio, **_: (jobs.append(name), run(Madlad()), True)[2],
+        lambda r, h: None,
+        max_chars=20,
+        timer=False,
+    )
     c.on_transcript(result("a", "Um texto bastante comprido para encher o lote.", 1.0))
     assert jobs == ["llm-rules"] and "need an LLM" in c.status()["error"]
 
@@ -152,8 +170,9 @@ def make_alerter(tmp_path: Path, page_rules: list, store=None):
 
 
 def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Path) -> None:
-    page = [{"id": "bridge", "severity": "high", "verify": True,
-             "terms": {"pt": ["ponte fechada"]}}]  # fmt: skip
+    page = [
+        {"id": "bridge", "severity": "high", "verify": True, "terms": {"pt": ["ponte fechada"]}}
+    ]
     alerter, actions, delivered = make_alerter(tmp_path, page)
     asked: list = []
     alerter.verify = lambda r, hit, rule: asked.append((r, hit, rule))
@@ -173,7 +192,8 @@ def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Pat
         settle(alerter)
     assert alert.severity == "high" and alert.mentions == 1  # same utterance, counted once
     assert alert.place == "own_computer" and alert.payload()["place_words"] == (
-        "on another computer of yours")  # kept as it was, for the record  # fmt: skip
+        "on another computer of yours"
+    )  # kept as it was, for the record
     assert [c[0] for c in actions.calls] == ["notify"]
     assert delivered[-1] == ("bridge", "high", "the bridge is closed")
     alerter.close()
@@ -198,17 +218,23 @@ def test_llm_rule_hits_become_alerts_with_their_reason(tmp_path: Path) -> None:
 def test_an_alert_keeps_the_reason_that_goes_with_its_quote(tmp_path: Path) -> None:
     from wavescribe.rules import Hit
 
-    page = [{"id": "evacuation", "kind": "llm", "prompt": "leave the area", "severity": "medium"},
-            {"id": "bridge", "severity": "high", "verify": True,
-             "terms": {"pt": ["ponte fechada"]}}]  # fmt: skip
+    page = [
+        {"id": "evacuation", "kind": "llm", "prompt": "leave the area", "severity": "medium"},
+        {"id": "bridge", "severity": "high", "verify": True, "terms": {"pt": ["ponte fechada"]}},
+    ]
     alerter, _actions, _delivered = make_alerter(tmp_path, page)
-    for text, reason in (("Saiam da zona.", "people told to leave"),
-                         ("A zona foi evacuada.", "the area was cleared")):  # fmt: skip
+    for text, reason in (
+        ("Saiam da zona.", "people told to leave"),
+        ("A zona foi evacuada.", "the area was cleared"),
+    ):
         hit = Hit("evacuation", "medium", [], [], [], kind="llm", reason=reason)
         alerter.on_hits(result("a", text, 100.0), [hit])
     alert = alerter._open["evacuation"]
     assert (alert.quote, alert.reason, alert.mentions) == (
-        "Saiam da zona.", "people told to leave", 2)  # fmt: skip
+        "Saiam da zona.",
+        "people told to leave",
+        2,
+    )
 
     # A verified keyword rule opens its alert before the LLM has answered: the reason arrives
     # afterwards and is kept, and a later mention's reason doesn't replace it either.
@@ -232,8 +258,16 @@ def marked(text: str, spans) -> list[str]:
 def test_a_rule_in_words_marks_the_exact_words_the_model_relied_on() -> None:
     text = "Bom dia. A Proteção Civil pede aos moradores que saiam da zona\n ribeirinha já."
     rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
-    reply = json.dumps([{"rule": "evacuation", "line": 1, "words": ["saiam da zona ribeirinha"],
-                         "reason": "people told to leave"}])  # fmt: skip
+    reply = json.dumps(
+        [
+            {
+                "rule": "evacuation",
+                "line": 1,
+                "words": ["saiam da zona ribeirinha"],
+                "reason": "people told to leave",
+            }
+        ]
+    )
     llm, seen = FakeLlm(reply), []
     c, _ = checker(llm, rules, seen)
     c.on_transcript(result("a", text, 100.0))
@@ -247,8 +281,18 @@ def test_a_rule_in_words_marks_the_exact_words_the_model_relied_on() -> None:
 def test_words_that_are_not_in_the_line_mark_nothing() -> None:
     rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
     text = "A Proteção Civil pede aos moradores que saiam da zona."
-    for words in ("abandonem as casas", "Saiam da zona", ["saiam  da  área"], "", "  ", None,
-                  123, {"a": 1}, "[1] 10:00 saiam da zona", ["...", "!"]):  # fmt: skip
+    for words in (
+        "abandonem as casas",
+        "Saiam da zona",
+        ["saiam  da  área"],
+        "",
+        "  ",
+        None,
+        123,
+        {"a": 1},
+        "[1] 10:00 saiam da zona",
+        ["...", "!"],
+    ):
         reply = json.dumps([{"rule": "evacuation", "line": 1, "words": words, "reason": "r"}])
         seen: list = []
         c, _ = checker(FakeLlm(reply), rules, seen)
@@ -270,14 +314,19 @@ def test_several_passages_each_found_or_dropped_on_its_own() -> None:
     assert marked(text, spans) == ["ponte fechada", "ponte fechada", "até sexta"]
     # Overlapping passages are merged into one mark.
     assert marked(text, quote_spans(text, ["ponte fechada desde", "desde ontem"])) == [
-        "ponte fechada desde ontem"]  # fmt: skip
+        "ponte fechada desde ontem"
+    ]
     # At most MAX_QUOTED passages count.
     many = ["A"] * MAX_QUOTED + ["sexta"]
     assert "sexta" not in marked(text, quote_spans(text, many))
     # The same match listed twice by the model: one hit, with the words of both.
     rules = [LlmRule("bridge", "a bridge is closed", "medium")]
-    reply = json.dumps([{"rule": "bridge", "line": 1, "words": "desde ontem", "reason": "r"},
-                        {"rule": "bridge", "line": 1, "words": ["até sexta"]}])  # fmt: skip
+    reply = json.dumps(
+        [
+            {"rule": "bridge", "line": 1, "words": "desde ontem", "reason": "r"},
+            {"rule": "bridge", "line": 1, "words": ["até sexta"]},
+        ]
+    )
     seen: list = []
     c, _ = checker(FakeLlm(reply), rules, seen)
     c.on_transcript(result("a", text, 100.0))
@@ -310,10 +359,15 @@ def test_an_alert_keeps_the_marks_of_its_quote(tmp_path: Path) -> None:
     alerter, _actions, _delivered = make_alerter(tmp_path, page, store=store)
     r = result("a", "Saiam da zona já.", 100.0)
     store.add_transcript(r)
-    alerter.on_hits(r, [Hit("evacuation", "medium", [], [], [(0, 13)], kind="llm", reason="x",
-                            exact_words=True),
-                        Hit("shelter", "medium", [], [], [], kind="llm", reason="y",
-                            exact_words=False)])  # fmt: skip
+    alerter.on_hits(
+        r,
+        [
+            Hit(
+                "evacuation", "medium", [], [], [(0, 13)], kind="llm", reason="x", exact_words=True
+            ),
+            Hit("shelter", "medium", [], [], [], kind="llm", reason="y", exact_words=False),
+        ],
+    )
     settle(alerter, 2)
     by_rule = {a["rule"]: a for a in store.alerts()}
     assert by_rule["evacuation"]["spans"] == [[0, 13]]

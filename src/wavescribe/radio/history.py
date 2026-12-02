@@ -124,11 +124,20 @@ class Span:
 
     def values(self) -> dict[str, Any]:
         return {
-            "kind": self.kind, "t_start": self.t_start, "t_end": self.t_end,
-            "freq_hz": self.freq_hz, "band": self.band, "privacy": self.privacy,
-            "receiver": self.receiver, "station_id": self.station, "how": self.how,
-            "lo_hz": self.lo_hz, "hi_hz": self.hi_hz, "level": self.level, "count": self.count,
-        }  # fmt: skip
+            "kind": self.kind,
+            "t_start": self.t_start,
+            "t_end": self.t_end,
+            "freq_hz": self.freq_hz,
+            "band": self.band,
+            "privacy": self.privacy,
+            "receiver": self.receiver,
+            "station_id": self.station,
+            "how": self.how,
+            "lo_hz": self.lo_hz,
+            "hi_hz": self.hi_hz,
+            "level": self.level,
+            "count": self.count,
+        }
 
 
 @dataclass(frozen=True)
@@ -144,8 +153,13 @@ class OnAir:
 
 
 class History:
-    def __init__(self, store: Store | None, region: Callable[[], str] | str = bandplan.AUTO,
-                 *, clock: Callable[[], float] = time.time) -> None:  # fmt: skip
+    def __init__(
+        self,
+        store: Store | None,
+        region: Callable[[], str] | str = bandplan.AUTO,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self.store = store
         self._region = region if callable(region) else (lambda: region)
         self._clock = clock
@@ -161,9 +175,17 @@ class History:
 
     # -- recording, from any thread: memory only ---------------------------------------------
 
-    def seen(self, t_start: float, freq_hz: float, width_hz: float, shape: str | None = None,
-             *, t_end: float | None = None, receiver: str | None = None,
-             transmission: bool = False) -> None:  # fmt: skip
+    def seen(
+        self,
+        t_start: float,
+        freq_hz: float,
+        width_hz: float,
+        shape: str | None = None,
+        *,
+        t_end: float | None = None,
+        receiver: str | None = None,
+        transmission: bool = False,
+    ) -> None:
         """Something a detector held (``receiver``) or a sweep found (none): ``seen`` where it
         is ``lit``, else ``said`` for a transmission on private radio (``transmission``: one
         that started and ended) and nothing for anything else on it. ``shape`` (wide, narrow,
@@ -179,8 +201,16 @@ class History:
         if shape is None:
             shape = WIDE if width_hz >= WIDE_HZ else AM if band and band.mode == "am" else NARROW
         place = snapped(freq_hz, band, shape)
-        span = Span(kind, t_start, t_end or t_start, place, band.id if band else None, privacy,
-                    receiver, how=shape)  # fmt: skip
+        span = Span(
+            kind,
+            t_start,
+            t_end or t_start,
+            place,
+            band.id if band else None,
+            privacy,
+            receiver,
+            how=shape,
+        )
         self._touch((kind, place, shape), span, counted=transmission or receiver is None)
 
     def caught(self, catch: Catch) -> None:
@@ -207,9 +237,17 @@ class History:
         t = self._clock()
         half = cfg.sample_rate / 2 - NARROW_MARGIN_HZ
         band = bandplan.lookup(cfg.center_hz, self._region())
-        span = Span("overload", t - LEVEL_S, t, int(cfg.center_hz), band.id if band else None,
-                    receiver=cfg.id, lo_hz=int(cfg.center_hz - half),
-                    hi_hz=int(cfg.center_hz + half), level=round(clipped_max, 4))  # fmt: skip
+        span = Span(
+            "overload",
+            t - LEVEL_S,
+            t,
+            int(cfg.center_hz),
+            band.id if band else None,
+            receiver=cfg.id,
+            lo_hz=int(cfg.center_hz - half),
+            hi_hz=int(cfg.center_hz + half),
+            level=round(clipped_max, 4),
+        )
         self._touch(("overload", cfg.id), span, gap="overload")
 
     def trouble(self, device: RtlSdrDevice) -> None:
@@ -227,18 +265,27 @@ class History:
                     old.t_end, old.dirty = max(old.t_end, t), True
                     self._done.append(old)
         if trouble in TROUBLES:
-            self._touch((trouble, receiver), Span(trouble, t, t, receiver=receiver),
-                        gap="trouble")  # fmt: skip
+            self._touch((trouble, receiver), Span(trouble, t, t, receiver=receiver), gap="trouble")
 
-    def beat(self, on_air: Iterable[OnAir], troubles: Mapping[str, str | None],
-             t: float | None = None) -> None:  # fmt: skip
+    def beat(
+        self, on_air: Iterable[OnAir], troubles: Mapping[str, str | None], t: float | None = None
+    ) -> None:
         """The stations on the air and each receiver's trouble now (``on_air``)."""
         t = self._clock() if t is None else t
         for s in on_air:
             if s.privacy == "digital":
                 continue
-            span = Span("writing", t, t, s.freq_hz, s.band, s.privacy, s.receiver, s.station,
-                        how="listen" if s.listen_only else "text")  # fmt: skip
+            span = Span(
+                "writing",
+                t,
+                t,
+                s.freq_hz,
+                s.band,
+                s.privacy,
+                s.receiver,
+                s.station,
+                how="listen" if s.listen_only else "text",
+            )
             with self._lock:
                 old = self._open.get(("writing", s.station))
                 if old is not None and old.receiver != s.receiver:  # written by another now
@@ -247,8 +294,9 @@ class History:
         for receiver, trouble in troubles.items():
             self.troubled(receiver, trouble, t)
 
-    def _touch(self, key: tuple, span: Span, *, gap: str | None = None,
-               counted: bool = False) -> None:  # fmt: skip
+    def _touch(
+        self, key: tuple, span: Span, *, gap: str | None = None, counted: bool = False
+    ) -> None:
         with self._lock:
             s = self._open.get(key)
             if s is not None and span.t_start - s.t_end <= GAP_S[gap or span.kind]:
@@ -270,8 +318,7 @@ class History:
 
     # -- writing -----------------------------------------------------------------------------
 
-    def start(self, source: Callable[[], tuple[Iterable[OnAir], Mapping[str, str | None]]]
-              ) -> None:  # fmt: skip
+    def start(self, source: Callable[[], tuple[Iterable[OnAir], Mapping[str, str | None]]]) -> None:
         """Beat from ``source`` every ``BEAT_S`` and write every ``FLUSH_S``, on a thread of
         its own, until ``close``."""
         self._source = source
@@ -360,8 +407,11 @@ class History:
             return d > 0 and t_end >= now - d * 86_400
 
         with self._lock:
-            mine = [replace(s) for s in [*self._open.values(), *self._done, *self._memory]
-                    if s.t_end >= since and s.t_start <= until]  # fmt: skip
+            mine = [
+                replace(s)
+                for s in [*self._open.values(), *self._done, *self._memory]
+                if s.t_end >= since and s.t_start <= until
+            ]
         rows = {s.row for s in mine if s.row is not None}
         events = [_event(s) for s in mine]
         if self.store is not None:
@@ -370,21 +420,37 @@ class History:
                     events.append(_event(_span(r)))
             for c in self.store.history_catches(since, until):
                 if lit(c["privacy"]) and kept(c["privacy"], c["t_end"]):
-                    events.append({
-                        "kind": "caught", "t_start": c["t_start"], "t_end": c["t_end"],
-                        "count": 1, "freq_hz": c["freq_hz"], "band": c["band"],
-                        "privacy": c["privacy"], "id": c["id"], "station": c["station_id"],
-                        "voice": None if c["voice"] is None else bool(c["voice"]),
-                    })  # fmt: skip
+                    events.append(
+                        {
+                            "kind": "caught",
+                            "t_start": c["t_start"],
+                            "t_end": c["t_end"],
+                            "count": 1,
+                            "freq_hz": c["freq_hz"],
+                            "band": c["band"],
+                            "privacy": c["privacy"],
+                            "id": c["id"],
+                            "station": c["station_id"],
+                            "voice": None if c["voice"] is None else bool(c["voice"]),
+                        }
+                    )
             for a in self.store.history_alerts(since, until):
                 if lit(a["privacy"]):
                     band = bandplan.lookup(a["freq_hz"], region)
-                    events.append({
-                        "kind": "alert", "t_start": a["first_at"], "t_end": a["last_at"],
-                        "count": 1, "freq_hz": a["freq_hz"], "band": band.id if band else None,
-                        "privacy": a["privacy"], "id": a["id"], "station": a["station_id"],
-                        "severity": a["severity"],
-                    })  # fmt: skip
+                    events.append(
+                        {
+                            "kind": "alert",
+                            "t_start": a["first_at"],
+                            "t_end": a["last_at"],
+                            "count": 1,
+                            "freq_hz": a["freq_hz"],
+                            "band": band.id if band else None,
+                            "privacy": a["privacy"],
+                            "id": a["id"],
+                            "station": a["station_id"],
+                            "severity": a["severity"],
+                        }
+                    )
         events = [e for e in events if e["kind"] in TROUBLES or e.get("freq_hz") is not None]
         span_s = until - since
         bucket = 0.0 if span_s <= 3_600 else 300.0 if span_s <= 86_400 else 3_600.0
@@ -396,10 +462,13 @@ class History:
         if truncated:
             merged = sorted(merged, key=lambda e: e["t_end"])[-EVENTS_MAX:]
         return {
-            "since": round(since, 1), "until": round(until, 1), "bucket_s": bucket,
-            **_grouped(merged, region), "truncated": truncated,
+            "since": round(since, 1),
+            "until": round(until, 1),
+            "bucket_s": bucket,
+            **_grouped(merged, region),
+            "truncated": truncated,
             "memory_only": sorted(c for c, d in days.items() if c and d <= 0),
-        }  # fmt: skip
+        }
 
 
 def on_air(app: App) -> tuple[list[OnAir], dict[str, str | None]]:
@@ -415,23 +484,51 @@ def on_air(app: App) -> tuple[list[OnAir], dict[str, str | None]]:
         st = status.get(s.id)
         if st is None or not st.get("connected") or st.get("stopping"):
             continue
-        out.append(OnAir(s.id, writing.get(s.id), s.sdr.freq_hz if s.sdr else None,
-                         bandplan.class_of(s), s.band, listen_only=not s.transcribe))  # fmt: skip
+        out.append(
+            OnAir(
+                s.id,
+                writing.get(s.id),
+                s.sdr.freq_hz if s.sdr else None,
+                bandplan.class_of(s),
+                s.band,
+                listen_only=not s.transcribe,
+            )
+        )
     troubles = {d.id: sdr.trouble_of(d.serial) for d in app.config.devices}
     return out, troubles
 
 
 def _span(r: Mapping[str, Any]) -> Span:
-    return Span(r["kind"], r["t_start"], r["t_end"], r["freq_hz"], r["band"], r["privacy"],
-                r["receiver"], r["station_id"], r["how"], r["lo_hz"], r["hi_hz"], r["level"],
-                r["count"], r["id"], dirty=False)  # fmt: skip
+    return Span(
+        r["kind"],
+        r["t_start"],
+        r["t_end"],
+        r["freq_hz"],
+        r["band"],
+        r["privacy"],
+        r["receiver"],
+        r["station_id"],
+        r["how"],
+        r["lo_hz"],
+        r["hi_hz"],
+        r["level"],
+        r["count"],
+        r["id"],
+        dirty=False,
+    )
 
 
 def _event(s: Span) -> dict[str, Any]:
     """A span as the page reads it: a ``said`` span has no words, voice or strength."""
-    e: dict[str, Any] = {"kind": s.kind, "t_start": s.t_start, "t_end": s.t_end,
-                         "count": s.count, "freq_hz": s.freq_hz, "band": s.band,
-                         "privacy": s.privacy}  # fmt: skip
+    e: dict[str, Any] = {
+        "kind": s.kind,
+        "t_start": s.t_start,
+        "t_end": s.t_end,
+        "count": s.count,
+        "freq_hz": s.freq_hz,
+        "band": s.band,
+        "privacy": s.privacy,
+    }
     if s.kind == "writing":
         e |= {"station": s.station, "receiver": s.receiver, "listen_only": s.how == "listen"}
     elif s.kind == "seen":
@@ -450,8 +547,13 @@ def _merged(events: list[dict[str, Any]], bucket_s: float) -> list[dict[str, Any
     one: counts summed, the highest severity, an id only where it is still one event."""
 
     def key(e: dict[str, Any]) -> tuple:
-        return (e["kind"], e.get("freq_hz") or 0, e.get("station") or "",
-                e.get("receiver") or "", e.get("shape") or "")  # fmt: skip
+        return (
+            e["kind"],
+            e.get("freq_hz") or 0,
+            e.get("station") or "",
+            e.get("receiver") or "",
+            e.get("shape") or "",
+        )
 
     out: list[dict[str, Any]] = []
     last: dict[tuple, dict[str, Any]] = {}
@@ -492,15 +594,25 @@ def _grouped(events: list[dict[str, Any]], region: str) -> dict[str, Any]:
         if band is None:
             elsewhere.append(e)
             continue
-        row = bands.setdefault(band.id, {
-            "band": band.id, "lo_hz": band.start_hz, "hi_hz": band.stop_hz,
-            "privacy": band.privacy, "counts": {}, "events": [],
-        })  # fmt: skip
+        row = bands.setdefault(
+            band.id,
+            {
+                "band": band.id,
+                "lo_hz": band.start_hz,
+                "hi_hz": band.stop_hz,
+                "privacy": band.privacy,
+                "counts": {},
+                "events": [],
+            },
+        )
         e["band"] = band.id
         row["events"].append(e)
         row["counts"][e["kind"]] = row["counts"].get(e["kind"], 0) + e.get("count", 1)
-    return {"bands": sorted(bands.values(), key=lambda b: (b["lo_hz"], b["hi_hz"])),
-            "receivers": receivers, "elsewhere": elsewhere}  # fmt: skip
+    return {
+        "bands": sorted(bands.values(), key=lambda b: (b["lo_hz"], b["hi_hz"])),
+        "receivers": receivers,
+        "elsewhere": elsewhere,
+    }
 
 
 def _band(band_id: str | None, region: str) -> bandplan.Band | None:

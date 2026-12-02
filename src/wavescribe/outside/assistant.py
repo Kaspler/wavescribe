@@ -79,10 +79,16 @@ class Unavailable(CantAnswer):
 class _Job:
     __slots__ = ("about", "given_up", "name", "no_model", "priority", "queued", "run", "station")
 
-    def __init__(self, run: Callable[[Any], None], name: str, priority: float,
-                 station: str | None, about: tuple[str, ...],
-                 given_up: Callable[[], None] | None,
-                 no_model: Callable[[str], None] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        run: Callable[[Any], None],
+        name: str,
+        priority: float,
+        station: str | None,
+        about: tuple[str, ...],
+        given_up: Callable[[], None] | None,
+        no_model: Callable[[str], None] | None = None,
+    ) -> None:
         self.run, self.name, self.priority, self.station = run, name, priority, station
         self.about, self.given_up, self.queued = about, given_up, time.monotonic()
         self.no_model = no_model
@@ -221,10 +227,19 @@ class Assistant:
                 event(log, "outside_kept_here", job=JOB, kind=name, station=station)
                 return False
         if here:
-            return bool(self._pipeline.request_llm(
-                run, name, priority, station, given_up, about=about, put_off_s=put_off_s,
-                urgent=urgent, no_model=no_model,
-            ))  # fmt: skip
+            return bool(
+                self._pipeline.request_llm(
+                    run,
+                    name,
+                    priority,
+                    station,
+                    given_up,
+                    about=about,
+                    put_off_s=put_off_s,
+                    urgent=urgent,
+                    no_model=no_model,
+                )
+            )
         job = _Job(run, name, priority, station, tuple(about), given_up, no_model)
         with self._lock:
             self._start()
@@ -247,8 +262,11 @@ class Assistant:
         with self._lock:
             mine = next(((s, j) for s, j in self._queued.items() if j.run is run), None)
             if mine is not None:
-                ahead = [j for s, j in self._queued.items()
-                         if (j.priority, s) < (mine[1].priority, mine[0])]  # fmt: skip
+                ahead = [
+                    j
+                    for s, j in self._queued.items()
+                    if (j.priority, s) < (mine[1].priority, mine[0])
+                ]
                 kinds = [_kind(j.name) for j in ahead]
                 if self._doing is not None:
                     kinds.append(_kind(self._doing.name))
@@ -289,8 +307,15 @@ class Assistant:
             try:
                 job.run(model)
             except CantAnswer as e:  # said, never a traceback: the same as a model not loaded
-                event(log, "assistant_unanswered", level=logging.WARNING, job=JOB,
-                      kind=job.name, station=job.station, why=str(e))  # fmt: skip
+                event(
+                    log,
+                    "assistant_unanswered",
+                    level=logging.WARNING,
+                    job=JOB,
+                    kind=job.name,
+                    station=job.station,
+                    why=str(e),
+                )
                 if job.name == "llm-rules" and not e.counted:
                     self._pipeline.lost_rule_check(job.station)
                 if job.no_model is not None:
@@ -300,8 +325,9 @@ class Assistant:
             finally:
                 with self._lock:
                     self._doing = None
-                    self._spent.append((self._clock(), self._clock() - t0, _kind(job.name),
-                                        job.about))  # fmt: skip
+                    self._spent.append(
+                        (self._clock(), self._clock() - t0, _kind(job.name), job.about)
+                    )
                 self._local.job = None
 
     def close(self) -> None:
@@ -309,9 +335,13 @@ class Assistant:
 
     # -- one call ------------------------------------------------------------------------------
 
-    def complete(self, messages: list[dict[str, str]], max_tokens: int,
-                 on_text: Callable[[str], None] | None,
-                 gate: Gate | None = None) -> tuple[str, dict[str, Any]]:  # fmt: skip
+    def complete(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        on_text: Callable[[str], None] | None,
+        gate: Gate | None = None,
+    ) -> tuple[str, dict[str, Any]]:
         """One call: outside unless it failed less than ``retry_s`` ago, else (or when it fails)
         on the built-in model where the job allows it. ``gate``: the one its prompt was made
         under; one that no longer holds keeps it here (``_hold``)."""
@@ -326,8 +356,15 @@ class Assistant:
                 self.held += 1
                 if not self._has_built_in() and job is not None and job.name in STATION_KINDS:
                     self.kept_here += 1
-            event(log, "outside_held", job=JOB, kind=job.name if job else None,
-                  station=job.station if job else None, where=src.where, why=held)  # fmt: skip
+            event(
+                log,
+                "outside_held",
+                job=JOB,
+                kind=job.name if job else None,
+                station=job.station if job else None,
+                where=src.where,
+                why=held,
+            )
             if self._has_built_in():
                 return self._built_in(messages, max_tokens, on_text)
             raise Unavailable(f"not sent to {src.host}: {held}")
@@ -350,8 +387,12 @@ class Assistant:
         try:
             key = self.keys.get(JOB, src.host)
             client = self._client(src.address, key=key, program=programs.program(src.program))
-            text, stats = client.chat(messages, model=src.model, max_tokens=max_tokens,
-                                      on_text=shown if on_text is not None else None)  # fmt: skip
+            text, stats = client.chat(
+                messages,
+                model=src.model,
+                max_tokens=max_tokens,
+                on_text=shown if on_text is not None else None,
+            )
         except (OutsideError, OSError, ValueError) as e:
             why = str(e) if isinstance(e, OutsideError) else f"{src.host}: {type(e).__name__}"
             self._failed(src, why)
@@ -365,12 +406,30 @@ class Assistant:
         with self._lock:
             self.state, self.why, self.since = "ready", None, None
             self.answered += 1
-            self.last = {"at": time.time(), "ms": ms, "model": src.model, "where": src.where,
-                         "place": place_of(src)}  # fmt: skip
-        event(log, "outside_answer", job=JOB, where=src.where, host=src.host, model=src.model,
-              ms=ms, **{k: v for k, v in stats.items() if isinstance(v, int)})  # fmt: skip
-        return text, {"model": src.model, "where": src.where, "place": place_of(src), "ms": ms,
-                      **stats}  # fmt: skip
+            self.last = {
+                "at": time.time(),
+                "ms": ms,
+                "model": src.model,
+                "where": src.where,
+                "place": place_of(src),
+            }
+        event(
+            log,
+            "outside_answer",
+            job=JOB,
+            where=src.where,
+            host=src.host,
+            model=src.model,
+            ms=ms,
+            **{k: v for k, v in stats.items() if isinstance(v, int)},
+        )
+        return text, {
+            "model": src.model,
+            "where": src.where,
+            "place": place_of(src),
+            "ms": ms,
+            **stats,
+        }
 
     def _may_fall_back(self, src: JobSource) -> bool:
         return src.fallback == "built_in" and self._has_built_in()
@@ -382,26 +441,47 @@ class Assistant:
             self.state = "on_built_in" if self._may_fall_back(src) else "not_running"
             self.why = why
             self.since = self.since or time.time()
-        event(log, "outside_failed", level=logging.WARNING, job=JOB, where=src.where,
-              host=src.host, model=src.model, why=why, state=self.state)  # fmt: skip
+        event(
+            log,
+            "outside_failed",
+            level=logging.WARNING,
+            job=JOB,
+            where=src.where,
+            host=src.host,
+            model=src.model,
+            why=why,
+            state=self.state,
+        )
 
-    def _built_in(self, messages: list[dict[str, str]], max_tokens: int,
-                  on_text: Callable[[str], None] | None) -> tuple[str, dict[str, Any]]:  # fmt: skip
+    def _built_in(
+        self, messages: list[dict[str, str]], max_tokens: int, on_text: Callable[[str], None] | None
+    ) -> tuple[str, dict[str, Any]]:
         """The same call on the built-in model, on the translation thread, waited for."""
         if not self._has_built_in():
-            raise Unavailable("no built-in model can answer: install one, or set where the "
-                              "assistant runs")  # fmt: skip
+            raise Unavailable(
+                "no built-in model can answer: install one, or set where the assistant runs"
+            )
         job: _Job | None = getattr(self._local, "job", None)
         box: queue.Queue = queue.Queue(1)
 
         def run(llm: Any) -> None:
             try:
                 if not hasattr(llm, "complete"):
-                    raise Unavailable(f"this run translates with {llm.model_id}, which can't "
-                                      "answer")  # fmt: skip
+                    raise Unavailable(
+                        f"this run translates with {llm.model_id}, which can't answer"
+                    )
                 text = llm.complete(messages, max_tokens=max_tokens, on_text=on_text)
-                box.put((text, {"model": llm.model_id, "where": "built_in", "place": "built_in",
-                                **dict(getattr(llm, "last_stats", {}) or {})}))  # fmt: skip
+                box.put(
+                    (
+                        text,
+                        {
+                            "model": llm.model_id,
+                            "where": "built_in",
+                            "place": "built_in",
+                            **dict(getattr(llm, "last_stats", {}) or {}),
+                        },
+                    )
+                )
             except BaseException as e:
                 box.put(e)
 
@@ -409,9 +489,13 @@ class Assistant:
             box.put(Unavailable(why, anywhere=True, counted=True))  # the pipeline counted it
 
         queued = self._pipeline.request_llm(
-            run, job.name if job else "llm", job.priority if job else 0.5,
-            job.station if job else None, about=job.about if job else (), no_model=no_model,
-        )  # fmt: skip
+            run,
+            job.name if job else "llm",
+            job.priority if job else 0.5,
+            job.station if job else None,
+            about=job.about if job else (),
+            no_model=no_model,
+        )
         if not queued:
             raise Unavailable("the built-in model can't take it now (its queue is full)")
         try:
@@ -481,8 +565,9 @@ class Assistant:
         with self._lock:
             self._remote[k] = (state, self._clock())
         if state != "local":
-            event(log, "outside_remote_model", job=JOB, program=prog.id, model=src.model,
-                  state=state)  # fmt: skip
+            event(
+                log, "outside_remote_model", job=JOB, program=prog.id, model=src.model, state=state
+            )
         if seen is not None and seen[0] == "local" and state != "local":
             self.changed()
         return self.source()
@@ -534,8 +619,15 @@ class Assistant:
         src = self.source()
         with self._lock:
             state = "built_in" if src.where == "built_in" else self.state
-        return {JOB: {"where": src.where, "online": src.online, "leaves": src.leaves,
-                      "state": state, "model": src.model or None}}  # fmt: skip
+        return {
+            JOB: {
+                "where": src.where,
+                "online": src.online,
+                "leaves": src.leaves,
+                "state": state,
+                "model": src.model or None,
+            }
+        }
 
     def test(self) -> dict[str, Any]:
         """One small request, holding no radio text: whether the source answers, with the key it
@@ -544,20 +636,28 @@ class Assistant:
         if src.where == "built_in":
             return {"ok": self._has_built_in(), "where": "built_in"}
         src = self._check_remote(force=True)
-        out: dict[str, Any] = {"where": src.where, "host": src.host, "model": src.model,
-                               "remote": src.remote}  # fmt: skip
+        out: dict[str, Any] = {
+            "where": src.where,
+            "host": src.host,
+            "model": src.model,
+            "remote": src.remote,
+        }
         held = _terms_hold(src)
         if held is not None:
             return {**out, "ok": False, "error": held, "code": "terms"}
         t0 = self._clock()
         try:
-            client = self._client(src.address, key=self.keys.get(JOB, src.host),
-                                  program=programs.program(src.program))  # fmt: skip
+            client = self._client(
+                src.address, key=self.keys.get(JOB, src.host), program=programs.program(src.program)
+            )
             models = client.models()
             out["models"] = len(models)
             out["model_listed"] = src.model in models
-            text, _ = client.chat([{"role": "user", "content": "Reply with the word OK."}],
-                                  model=src.model, max_tokens=8)  # fmt: skip
+            text, _ = client.chat(
+                [{"role": "user", "content": "Reply with the word OK."}],
+                model=src.model,
+                max_tokens=8,
+            )
             out.update(ok=True, answer=text[:40], ms=round((self._clock() - t0) * 1000))
         except (OutsideError, OSError, ValueError) as e:
             out.update(ok=False, error=str(e) if isinstance(e, OutsideError) else type(e).__name__)
@@ -584,8 +684,13 @@ class OutsideLlm:
         bound._gate = gate
         return bound
 
-    def complete(self, messages: list[dict[str, str]], *, max_tokens: int = 512,
-                 on_text: Callable[[str], None] | None = None) -> str:  # fmt: skip
+    def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int = 512,
+        on_text: Callable[[str], None] | None = None,
+    ) -> str:
         text, stats = self._assistant.complete(messages, max_tokens, on_text, self._gate)
         self.model_id = str(stats.pop("model", self.model_id))
         self.where = str(stats.pop("where", self.where))
@@ -598,8 +703,12 @@ class OutsideLlm:
 def _confirmable(src: JobSource) -> bool:
     """A program on this Mac that says in its own list where it runs a model, set without a
     name that already marks it as running elsewhere."""
-    return (src.source == "program" and src.loopback and not src.remote
-            and bool(programs.program(src.program).remote_list))  # fmt: skip
+    return (
+        src.source == "program"
+        and src.loopback
+        and not src.remote
+        and bool(programs.program(src.program).remote_list)
+    )
 
 
 def _terms_hold(src: JobSource) -> str | None:

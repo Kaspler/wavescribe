@@ -49,8 +49,11 @@ def _vowel(n: int, rng: np.random.Generator) -> np.ndarray:
     phase = np.cumsum(pitch) / AUDIO
     pulses = np.diff(np.floor(phase), prepend=0.0)  # one pulse each time the pitch comes round
     y = np.zeros(n)
-    for centre, width in ((rng.uniform(300, 850), 90), (rng.uniform(900, 2300), 120),
-                          (rng.uniform(2400, 3000), 160)):  # fmt: skip
+    for centre, width in (
+        (rng.uniform(300, 850), 90),
+        (rng.uniform(900, 2300), 120),
+        (rng.uniform(2400, 3000), 160),
+    ):
         r = np.exp(-np.pi * width / AUDIO)
         a = [1.0, -2 * r * np.cos(2 * np.pi * centre / AUDIO), r * r]
         y += lfilter([1.0], a, pulses)

@@ -212,25 +212,66 @@ def api_station(uuid: str, name: str, **fields: Any) -> dict[str, Any]:
 
 
 STATIONS = [
-    api_station("a1", "Rádio Aurora", language="portuguese", languagecodes="pt",
-                country="Portugal", countrycode="PT", tags="news,talk", votes=50, clickcount=10),
-    api_station("a2", "Aurora Jazz", language="english", languagecodes="en",
-                countrycode="US", tags="jazz,smooth jazz", votes=900),
+    api_station(
+        "a1",
+        "Rádio Aurora",
+        language="portuguese",
+        languagecodes="pt",
+        country="Portugal",
+        countrycode="PT",
+        tags="news,talk",
+        votes=50,
+        clickcount=10,
+    ),
+    api_station(
+        "a2",
+        "Aurora Jazz",
+        language="english",
+        languagecodes="en",
+        countrycode="US",
+        tags="jazz,smooth jazz",
+        votes=900,
+    ),
     api_station("a3", "Jazz", countrycode="FR", tags="jazz", votes=3),
-    api_station("a4", "Blue Lantern", language="english", countrycode="GB",
-                tags="jazz,blues", votes=500),
-    api_station("a5", "Rádio Farol", language="brazilian portuguese,portuguese",
-                languagecodes="pt", countrycode="BR", votes=2000),
-    api_station("a6", "Hvylia FM", language="ukrainian", languagecodes="uk", countrycode="UA",
-                tags="news", votes=40, lastcheckok=0),
-    api_station("a7", "Hvylia News", language="ukrainian", languagecodes="uk", countrycode="UA",
-                votes=10),
-    api_station("a8", "Kestrel Talk", language="english", languagecodes="en", countrycode="GB",
-                url="https://cdn.example.org/kestrel/index.m3u8", hls=1, codec="AAC", votes=100),
+    api_station(
+        "a4", "Blue Lantern", language="english", countrycode="GB", tags="jazz,blues", votes=500
+    ),
+    api_station(
+        "a5",
+        "Rádio Farol",
+        language="brazilian portuguese,portuguese",
+        languagecodes="pt",
+        countrycode="BR",
+        votes=2000,
+    ),
+    api_station(
+        "a6",
+        "Hvylia FM",
+        language="ukrainian",
+        languagecodes="uk",
+        countrycode="UA",
+        tags="news",
+        votes=40,
+        lastcheckok=0,
+    ),
+    api_station(
+        "a7", "Hvylia News", language="ukrainian", languagecodes="uk", countrycode="UA", votes=10
+    ),
+    api_station(
+        "a8",
+        "Kestrel Talk",
+        language="english",
+        languagecodes="en",
+        countrycode="GB",
+        url="https://cdn.example.org/kestrel/index.m3u8",
+        hls=1,
+        codec="AAC",
+        votes=100,
+    ),
     api_station("a9", "Harbour English", language="english", countrycode="PT", votes=5),
     api_station("a1", "Rádio Aurora (duplicate row)"),  # same uuid on a later page
     api_station("a10", "No Stream", url=""),
-]  # fmt: skip
+]
 
 
 class FakeApi:
@@ -575,22 +616,35 @@ def test_fetch_playlist_refuses_other_schemes() -> None:
 
 ICY_PROBE = {
     "streams": [
-        {"index": 0, "codec_name": "mp3", "codec_type": "audio", "sample_rate": "22050",
-         "channels": 2, "bit_rate": "64604"}
+        {
+            "index": 0,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "sample_rate": "22050",
+            "channels": 2,
+            "bit_rate": "64604",
+        }
     ],
     "format": {
         "format_name": "mp3",
         "bit_rate": "64604",
         "tags": {"icy-br": "64", "icy-name": " Rádio Aurora ", "StreamTitle": "a song"},
     },
-}  # fmt: skip
+}
 HLS_PROBE = {
     "streams": [
-        {"index": 0, "codec_name": "aac", "profile": "HE-AAC", "codec_type": "audio",
-         "sample_rate": "48000", "channels": 2, "tags": {"variant_bitrate": "0"}}
+        {
+            "index": 0,
+            "codec_name": "aac",
+            "profile": "HE-AAC",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2,
+            "tags": {"variant_bitrate": "0"},
+        }
     ],
     "format": {"format_name": "hls", "size": "622"},
-}  # fmt: skip
+}
 
 
 def test_parse_ffprobe_icy_stream() -> None:

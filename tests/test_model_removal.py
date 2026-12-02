@@ -32,9 +32,22 @@ def four_models(root: Path) -> ModelRegistry:
     one file in models/<id>/."""
     entries = []
     for mid, size in SIZES.items():
-        entries.append(ModelEntry(mid, JOBS[mid], "fake", f"url:https://models.example/{mid}.bin",
-                                  "u", "MIT", "u", "default", False, ("*",), "",
-                                  size_gb=size / 1e9))  # fmt: skip
+        entries.append(
+            ModelEntry(
+                mid,
+                JOBS[mid],
+                "fake",
+                f"url:https://models.example/{mid}.bin",
+                "u",
+                "MIT",
+                "u",
+                "default",
+                False,
+                ("*",),
+                "",
+                size_gb=size / 1e9,
+            )
+        )
         (root / "models" / mid).mkdir(parents=True)
         (root / "models" / mid / f"{mid}.bin").write_bytes(b"x" * size)
     chains = {"vad": ["vad"], "asr": ["speech", "speech-2"], "translate": ["translator"]}
@@ -194,8 +207,19 @@ def test_a_models_folder_that_holds_the_hugging_face_cache_is_never_removed_whol
     (cache / "models--org--speech" / "blobs").mkdir(parents=True)
     (cache / "models--org--speech" / "blobs" / "abc").write_bytes(b"w")
     monkeypatch.setenv("HF_HUB_CACHE", str(cache))
-    odd = ModelEntry("hf", "asr", "fake", "url:https://models.example/hf.bin", "u", "MIT", "u",
-                     "default", False, ("*",), "")  # fmt: skip
+    odd = ModelEntry(
+        "hf",
+        "asr",
+        "fake",
+        "url:https://models.example/hf.bin",
+        "u",
+        "MIT",
+        "u",
+        "default",
+        False,
+        ("*",),
+        "",
+    )
     reg = ModelRegistry([odd], {"asr": ["hf"]}, models_dir=tmp_path / "models")
     assert modelremove.plan(reg, odd) is None  # nothing of its own there: refused, not removed
     assert (cache / "models--org--speech" / "blobs" / "abc").exists()

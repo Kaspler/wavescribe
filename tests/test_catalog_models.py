@@ -74,9 +74,15 @@ ASR_RESULTS = [
     model(
         "example-org/parakeet-tdt-0.6b-v3-mlx-a",
         9000,
-        {"license": "cc-by-4.0", "base_model": "example-up/parakeet-tdt-0.6b-v3",
-         "language": LANGS},
-        "config.json", "model.safetensors", "tokenizer.model", "vocab.txt",
+        {
+            "license": "cc-by-4.0",
+            "base_model": "example-up/parakeet-tdt-0.6b-v3",
+            "language": LANGS,
+        },
+        "config.json",
+        "model.safetensors",
+        "tokenizer.model",
+        "vocab.txt",
     ),
     # mlx-whisper layout, no licence on the card
     model("example-org/whisper-small-mlx-b", 8000, {}, "config.json", "weights.npz", config={}),
@@ -84,26 +90,41 @@ ASR_RESULTS = [
     model(
         "example-org/whisper-large-v3-turbo-asr-fp16-c",
         7000,
-        {"license": "apache-2.0", "base_model": ["example-up/whisper-large-v3-turbo"],
-         "library_name": "mlx-audio", "language": LANGS},
-        "config.json", "model.safetensors", "preprocessor_config.json", "tokenizer.json",
+        {
+            "license": "apache-2.0",
+            "base_model": ["example-up/whisper-large-v3-turbo"],
+            "library_name": "mlx-audio",
+            "language": LANGS,
+        },
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "tokenizer.json",
         config={"model_type": "whisper"},
     ),
     # A stale licence on the conversion, upstream relicensed to OpenMDW; gated
     model(
         "example-org/nemotron-asr-streaming-d",
         6000,
-        {"license": "other", "license_name": "nvidia-open-model-license",
-         "base_model": "example-up/nemotron-asr-streaming", "library_name": "mlx-audio"},
-        "config.json", "model.safetensors", "tokenizer.model",
-        config={"model_type": "nemotron_asr"}, gated="manual",
+        {
+            "license": "other",
+            "license_name": "nvidia-open-model-license",
+            "base_model": "example-up/nemotron-asr-streaming",
+            "library_name": "mlx-audio",
+        },
+        "config.json",
+        "model.safetensors",
+        "tokenizer.model",
+        config={"model_type": "nemotron_asr"},
+        gated="manual",
     ),
     # Non-commercial, a family our transcriber hasn't run
     model(
         "example-org/mms-asr-e",
         5000,
         {"license": "cc-by-nc-4.0", "library_name": "mlx-audio"},
-        "config.json", "model.safetensors",
+        "config.json",
+        "model.safetensors",
         config={"model_type": "mms"},
     ),
     # Several quantisations in subfolders
@@ -111,21 +132,26 @@ ASR_RESULTS = [
         "example-org/qwen3-asr-variants-f",
         4000,
         {"license": "apache-2.0"},
-        "MLX/4bit/config.json", "MLX/4bit/model.safetensors",
+        "MLX/4bit/config.json",
+        "MLX/4bit/model.safetensors",
         config={"model_type": "qwen3_asr"},
     ),
-]  # fmt: skip
+]
 
 REVISIONS = {  # GET /api/models/<repo>/revision/<sha>?blobs=true -> siblings with sizes
-    sha("a"): [{"rfilename": "config.json", "size": 900},
-               {"rfilename": "model.safetensors", "size": 2_508_208_664}],
+    sha("a"): [
+        {"rfilename": "config.json", "size": 900},
+        {"rfilename": "model.safetensors", "size": 2_508_208_664},
+    ],
     sha("b"): [{"rfilename": "weights.npz", "size": 483_000_000}],
-    sha("c"): [{"rfilename": "model.safetensors", "size": 1_617_859_712},
-               {"rfilename": "model.safetensors.index.json", "size": 30_000}],
+    sha("c"): [
+        {"rfilename": "model.safetensors", "size": 1_617_859_712},
+        {"rfilename": "model.safetensors.index.json", "size": 30_000},
+    ],
     sha("d"): [{"rfilename": "model.safetensors", "size": 1_276_000_000}],
     sha("e"): [{"rfilename": "model.safetensors", "size": 1_000_000_000}],
     sha("f"): [{"rfilename": "MLX/4bit/model.safetensors", "size": 1_200_000_000}],
-}  # fmt: skip
+}
 
 BASES = {  # GET /api/models/<base>?expand[]=cardData&expand[]=sha&expand[]=siblings
     "example-up/parakeet-tdt-0.6b-v3": {
@@ -155,29 +181,55 @@ BASES = {  # GET /api/models/<base>?expand[]=cardData&expand[]=sha&expand[]=sibl
 
 TRANSLATE_RESULTS = {
     "text-generation": [
-        model("example-org/Llama-3.2-3B-Instruct-4bit-g", 3000,
-              {"license": "llama3.2", "pipeline_tag": "text-generation"},
-              "config.json", "model.safetensors", "tokenizer.json"),
-        model("example-org/custom-terms-lm-h", 2000,
-              {"license": "other", "pipeline_tag": "text-generation"},
-              "config.json", "model.safetensors"),
+        model(
+            "example-org/Llama-3.2-3B-Instruct-4bit-g",
+            3000,
+            {"license": "llama3.2", "pipeline_tag": "text-generation"},
+            "config.json",
+            "model.safetensors",
+            "tokenizer.json",
+        ),
+        model(
+            "example-org/custom-terms-lm-h",
+            2000,
+            {"license": "other", "pipeline_tag": "text-generation"},
+            "config.json",
+            "model.safetensors",
+        ),
     ],
     "translation": [
-        model("example-org/plamo-translate-mlx-i", 500,
-              {"license": "other", "license_name": "plamo-community-license",
-               "pipeline_tag": "translation"},
-              "config.json", "model.safetensors"),
+        model(
+            "example-org/plamo-translate-mlx-i",
+            500,
+            {
+                "license": "other",
+                "license_name": "plamo-community-license",
+                "pipeline_tag": "translation",
+            },
+            "config.json",
+            "model.safetensors",
+        ),
     ],
     "image-text-to-text": [
-        model("example-org/Qwen3.5-9B-MLX-4bit-j", 10000,
-              {"license": "apache-2.0", "pipeline_tag": "image-text-to-text"},
-              "config.json", "model.safetensors", "tokenizer.json",
-              config={"model_type": "qwen3_5"}),
-        model("example-org/llava-mlx-k", 2500,
-              {"license": "apache-2.0", "pipeline_tag": "image-text-to-text"},
-              "config.json", "model.safetensors", config={"model_type": "llava"}),
+        model(
+            "example-org/Qwen3.5-9B-MLX-4bit-j",
+            10000,
+            {"license": "apache-2.0", "pipeline_tag": "image-text-to-text"},
+            "config.json",
+            "model.safetensors",
+            "tokenizer.json",
+            config={"model_type": "qwen3_5"},
+        ),
+        model(
+            "example-org/llava-mlx-k",
+            2500,
+            {"license": "apache-2.0", "pipeline_tag": "image-text-to-text"},
+            "config.json",
+            "model.safetensors",
+            config={"model_type": "llava"},
+        ),
     ],
-}  # fmt: skip
+}
 
 
 class FakeHub:
@@ -267,9 +319,15 @@ def test_every_listed_licence_has_a_valid_tier_and_an_https_text() -> None:
 
 @pytest.mark.parametrize(
     ("index", "backend"),
-    [(0, "parakeet-mlx"), (1, None), (2, "mlx-audio"), (3, "mlx-audio"), (4, "mlx-audio"),
-     (5, None)],
-)  # fmt: skip
+    [
+        (0, "parakeet-mlx"),
+        (1, None),
+        (2, "mlx-audio"),
+        (3, "mlx-audio"),
+        (4, "mlx-audio"),
+        (5, None),
+    ],
+)
 def test_asr_backend_inference(index: int, backend: str | None) -> None:
     assert infer_backend(ASR_RESULTS[index], "asr")[0] == backend
 
@@ -460,9 +518,11 @@ def test_adding_a_model_reads_its_licence_again_at_its_commit(
     # A search result as the control centre gets it back, with a licence the model doesn't have.
     found = {m.repo: m for m in search_hf("", "asr")}["example-org/mms-asr-e"]
     claimed = dataclasses.asdict(found) | {
-        "license": "apache-2.0", "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-        "tier": "default", "languages": ["pt"],
-    }  # fmt: skip
+        "license": "apache-2.0",
+        "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "tier": "default",
+        "languages": ["pt"],
+    }
     hub.requests.clear()
     added = admin.add_catalog_model(app, claimed, "asr")
     entry = registry.get(added["id"])
@@ -491,11 +551,20 @@ def test_adding_a_model_reads_its_licence_again_at_its_commit(
 
 def test_registry_entry_for_an_opt_in_model_needs_acceptance(tmp_path: Path) -> None:
     llama = CatalogModel(
-        repo="example-org/Llama-3.2-3B-Instruct-4bit", sha=sha("9"), license="llama3.2",
-        license_url="https://www.llama.com/llama3_2/license/", tier="opt-in", downloads=1,
-        likes=0, last_modified=None, weights_gb=1.8, gated=False, backend="mlx-lm",
-        languages=("en", "de"), offered=True,
-    )  # fmt: skip
+        repo="example-org/Llama-3.2-3B-Instruct-4bit",
+        sha=sha("9"),
+        license="llama3.2",
+        license_url="https://www.llama.com/llama3_2/license/",
+        tier="opt-in",
+        downloads=1,
+        likes=0,
+        last_modified=None,
+        weights_gb=1.8,
+        gated=False,
+        backend="mlx-lm",
+        languages=("en", "de"),
+        offered=True,
+    )
     entry = _parse_entry(to_registry_entry(llama, "translate"))
     registry = ModelRegistry([entry], {}, tmp_path, Licenses(tmp_path / "accepted.json"))
     assert not registry.licenses.accepted(entry)
@@ -505,13 +574,21 @@ def test_registry_entry_for_an_opt_in_model_needs_acceptance(tmp_path: Path) -> 
 def test_a_conversion_of_an_unlicensed_upstream_is_not_offered() -> None:
     # The converter's card says MIT, but it can't license what the upstream never did.
     raw = model(
-        "example-org/whisper-tiny-mlx-z", 100,
+        "example-org/whisper-tiny-mlx-z",
+        100,
         {"license": "mit", "base_model": "example-up/unlicensed", "library_name": "mlx-audio"},
-        "config.json", "model.safetensors", "preprocessor_config.json", "tokenizer.json",
+        "config.json",
+        "model.safetensors",
+        "preprocessor_config.json",
+        "tokenizer.json",
         config={"model_type": "whisper"},
-    )  # fmt: skip
-    base = {"id": "example-up/unlicensed", "sha": sha("4"), "cardData": {},
-            "siblings": files("README.md")}  # fmt: skip
+    )
+    base = {
+        "id": "example-up/unlicensed",
+        "sha": sha("4"),
+        "cardData": {},
+        "siblings": files("README.md"),
+    }
     m = catalog._catalog_model(raw, "asr", None, base)
     assert not m.offered and (m.tier, m.license) == ("byo", None)
     assert "example-up/unlicensed, has no licence" in m.reason
@@ -520,15 +597,27 @@ def test_a_conversion_of_an_unlicensed_upstream_is_not_offered() -> None:
 
 @pytest.mark.parametrize(
     "extra",
-    [{"config": {"model_type": "qwen3_asr", "auto_map": {"AutoTokenizer": "tok.Tok"}}},
-     {"config": {"model_type": "qwen3_asr",
-                 "tokenizer_config": {"auto_map": {"AutoTokenizer": ["tok.Tok", None]}}}},
-     {"config": {"model_type": "qwen3_asr"}, "tags": ["mlx", "custom_code"]}],
-)  # fmt: skip
+    [
+        {"config": {"model_type": "qwen3_asr", "auto_map": {"AutoTokenizer": "tok.Tok"}}},
+        {
+            "config": {
+                "model_type": "qwen3_asr",
+                "tokenizer_config": {"auto_map": {"AutoTokenizer": ["tok.Tok", None]}},
+            }
+        },
+        {"config": {"model_type": "qwen3_asr"}, "tags": ["mlx", "custom_code"]},
+    ],
+)
 def test_a_repo_that_brings_code_of_its_own_to_run_is_not_offered(extra: dict) -> None:
-    raw = model("example-org/qwen3-asr-own-code-y", 100,
-                {"license": "apache-2.0", "library_name": "mlx-audio"},
-                "config.json", "model.safetensors", "tok.py", **extra)  # fmt: skip
+    raw = model(
+        "example-org/qwen3-asr-own-code-y",
+        100,
+        {"license": "apache-2.0", "library_name": "mlx-audio"},
+        "config.json",
+        "model.safetensors",
+        "tok.py",
+        **extra,
+    )
     m = catalog._catalog_model(raw, "asr")
     assert m.backend == "mlx-audio" and m.tier == "default"
     assert not m.offered and catalog.OWN_CODE in m.reason
@@ -536,21 +625,35 @@ def test_a_repo_that_brings_code_of_its_own_to_run_is_not_offered(extra: dict) -
     with pytest.raises(ValueError, match="isn't offered: it asks to run a program of its own"):
         to_registry_entry(m, "asr")
     # Without it, the same repo is offered: its code files are simply never downloaded.
-    plain = model("example-org/qwen3-asr-own-code-y", 100,
-                  {"license": "apache-2.0", "library_name": "mlx-audio"},
-                  "config.json", "model.safetensors", "tok.py",
-                  config={"model_type": "qwen3_asr"})  # fmt: skip
+    plain = model(
+        "example-org/qwen3-asr-own-code-y",
+        100,
+        {"license": "apache-2.0", "library_name": "mlx-audio"},
+        "config.json",
+        "model.safetensors",
+        "tok.py",
+        config={"model_type": "qwen3_asr"},
+    )
     assert catalog._catalog_model(plain, "asr").offered
 
 
 def test_a_registry_entry_takes_its_tier_from_the_licence_not_the_caller() -> None:
     # The page sends a search result back to be added; its tier and "offered" are its say-so.
     claimed = CatalogModel(
-        repo="example-org/mms-asr", sha=sha("8"), license="cc-by-nc-4.0",
-        license_url="https://creativecommons.org/licenses/by-nc/4.0/", tier="default",
-        downloads=1, likes=0, last_modified=None, weights_gb=1.0, gated=False,
-        backend="mlx-audio", languages=(), offered=True,
-    )  # fmt: skip
+        repo="example-org/mms-asr",
+        sha=sha("8"),
+        license="cc-by-nc-4.0",
+        license_url="https://creativecommons.org/licenses/by-nc/4.0/",
+        tier="default",
+        downloads=1,
+        likes=0,
+        last_modified=None,
+        weights_gb=1.0,
+        gated=False,
+        backend="mlx-audio",
+        languages=(),
+        offered=True,
+    )
     assert _parse_entry(to_registry_entry(claimed, "asr")).tier == "restricted"
     with pytest.raises(ValueError, match="isn't offered: its licence is 'other'"):
         to_registry_entry(dataclasses.replace(claimed, license="other"), "asr")
@@ -603,10 +706,17 @@ def test_speed_hint_is_a_bandwidth_bound_for_llms_only() -> None:
 
 @pytest.mark.parametrize(
     ("chip", "cores", "gbs"),
-    [("Apple M1", 8, 68), ("Apple M1 Max", 10, 400), ("Apple M3 Max", 14, 300),
-     ("Apple M3 Max", 16, 400), ("Apple M4 Max", 14, 410), ("Apple M4 Max", 16, 546),
-     ("Apple M4 Pro", 12, 273), ("Apple M9", 8, None)],
-)  # fmt: skip
+    [
+        ("Apple M1", 8, 68),
+        ("Apple M1 Max", 10, 400),
+        ("Apple M3 Max", 14, 300),
+        ("Apple M3 Max", 16, 400),
+        ("Apple M4 Max", 14, 410),
+        ("Apple M4 Max", 16, 546),
+        ("Apple M4 Pro", 12, 273),
+        ("Apple M9", 8, None),
+    ],
+)
 def test_bandwidth_table(chip: str, cores: int, gbs: float | None) -> None:
     assert catalog.chip_bandwidth_gbs(chip, cores) == gbs
 
@@ -642,14 +752,29 @@ def test_listing_size_skips_files_without_sizes() -> None:
 # -- Recommendations --------------------------------------------------------------------------
 
 
-def entry(mid: str, languages: tuple[str, ...], *, capability: str = "asr",
-          backend: str = "mlx-audio", **kw) -> ModelEntry:  # fmt: skip
+def entry(
+    mid: str,
+    languages: tuple[str, ...],
+    *,
+    capability: str = "asr",
+    backend: str = "mlx-audio",
+    **kw,
+) -> ModelEntry:
     return ModelEntry(
-        id=mid, capability=capability, backend=backend, source=f"hf:example-org/{mid}",
-        upstream="u", license=kw.pop("license", "MIT"), license_url="https://x",
-        tier=kw.pop("tier", "default"), gated=False, languages=languages, attribution="",
-        revision="r", **kw,
-    )  # fmt: skip
+        id=mid,
+        capability=capability,
+        backend=backend,
+        source=f"hf:example-org/{mid}",
+        upstream="u",
+        license=kw.pop("license", "MIT"),
+        license_url="https://x",
+        tier=kw.pop("tier", "default"),
+        gated=False,
+        languages=languages,
+        attribution="",
+        revision="r",
+        **kw,
+    )
 
 
 def test_a_16_gb_mac_skips_a_model_that_wont_fit() -> None:
@@ -668,18 +793,30 @@ def test_a_16_gb_mac_skips_a_model_that_wont_fit() -> None:
 def test_recommend_flags_tight_unknown_licence_and_unsafe_targets() -> None:
     chain = [
         entry("qwen", ("*",), capability="translate", backend="mlx-lm"),
-        entry("gemma", ("*",), capability="translate", backend="mlx-lm", tier="opt-in",
-              license="LicenseRef-Gemma"),
-        entry("madlad", ("*",), capability="translate", backend="ctranslate2-madlad",
-              unsafe_targets=("uk",)),
-    ]  # fmt: skip
+        entry(
+            "gemma",
+            ("*",),
+            capability="translate",
+            backend="mlx-lm",
+            tier="opt-in",
+            license="LicenseRef-Gemma",
+        ),
+        entry(
+            "madlad",
+            ("*",),
+            capability="translate",
+            backend="ctranslate2-madlad",
+            unsafe_targets=("uk",),
+        ),
+    ]
     picks = dict(recommend("translate", "uk", chain, M1_16, {"qwen": 5.54, "madlad": 2.75}))
     assert picks["qwen"].startswith("first choice for uk; tight:")
     assert "size unknown" in picks["gemma"] and "needs your acceptance" in picks["gemma"]
     assert "never used for alerts" in picks["madlad"]
     # Next to Parakeet on 16 GB, Qwen3.5-9B no longer fits by this estimate.
-    beside = recommend("translate", "en", chain, M1_16, {"qwen": 5.54, "madlad": 2.75},
-                       other_loaded_gb=2.34 * 1.2)  # fmt: skip
+    beside = recommend(
+        "translate", "en", chain, M1_16, {"qwen": 5.54, "madlad": 2.75}, other_loaded_gb=2.34 * 1.2
+    )
     assert [mid for mid, _ in beside] == ["gemma", "madlad"]
 
 

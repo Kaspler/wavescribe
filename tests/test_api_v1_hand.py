@@ -23,8 +23,9 @@ def test_tuning_by_hand_waits_for_its_kind_and_tells_activity_only_to_who_may_kn
     node: Running,  # noqa: F811
 ) -> None:
     control, admin = token(node, "control"), token(node, "admin")
-    status, data, _ = call(node, "POST", "/radio/hand/x", control,
-                           body={"mhz": PMR, "acknowledge": True})  # fmt: skip
+    status, data, _ = call(
+        node, "POST", "/radio/hand/x", control, body={"mhz": PMR, "acknowledge": True}
+    )
     assert status == 409 and data["code"] == "acknowledge"  # acknowledge confirms nothing here
     assert data["confirm"].startswith("POST /api/v1/radio/confirmations/private/listen")
     assert not node.app.live.is_open("x")
@@ -52,12 +53,15 @@ def test_a_scan_by_hand_skips_a_channel_and_ends_on_the_one_it_is_on(
 ) -> None:
     control, admin = token(node, "control"), token(node, "admin")
     assert call(node, "POST", "/radio/confirmations/private/listen", admin)[0] == 200
-    assert call(node, "POST", "/radio/hand/x/scan", control,
-                body={"freqs_mhz": [PMR]})[1]["code"] == "closed"  # fmt: skip
+    assert (
+        call(node, "POST", "/radio/hand/x/scan", control, body={"freqs_mhz": [PMR]})[1]["code"]
+        == "closed"
+    )
     assert call(node, "POST", "/radio/hand/x", control, body={"mhz": PMR})[0] == 200
     both = [PMR, 446.09375]
-    status, st, _ = call(node, "POST", "/radio/hand/x/scan", control,
-                         body={"freqs_mhz": both, "mode": "nfm"})  # fmt: skip
+    status, st, _ = call(
+        node, "POST", "/radio/hand/x/scan", control, body={"freqs_mhz": both, "mode": "nfm"}
+    )
     assert status == 200 and st["scan"]["freqs_mhz"] == both
     assert "hits" not in st["scan"]  # which channel talks: not for a token reading what leaves
     status, st, _ = call(node, "POST", "/radio/hand/x/lockout", control, body={"mhz": both[1]})

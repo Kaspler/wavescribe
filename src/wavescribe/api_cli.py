@@ -111,47 +111,80 @@ def operation_parser(route: Any) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog=f"{typed('api')} {command_name(route.name)}",
         description="\n\n".join(x for x in lines if x).replace("%", "%%"),
-        epilog=" ".join(epilog), formatter_class=argparse.RawDescriptionHelpFormatter,
-    )  # fmt: skip
+        epilog=" ".join(epilog),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     taken = {"help", "json", "body"}
     for name in _path_names(route):
-        p.add_argument(name, metavar=name.upper(), type=str,
-                       help=_help(route.path_schema(name), f"the {name}"))  # fmt: skip
+        p.add_argument(
+            name, metavar=name.upper(), type=str, help=_help(route.path_schema(name), f"the {name}")
+        )
         taken.add(name)
     for q in route.params:
         taken.add(q.name)
         if _kinds(q.schema) == {"boolean"}:
-            p.add_argument(_option(q.name), dest=f"q_{q.name}", action="store_true",
-                           help=_help(q.schema, q.description))  # fmt: skip
+            p.add_argument(
+                _option(q.name),
+                dest=f"q_{q.name}",
+                action="store_true",
+                help=_help(q.schema, q.description),
+            )
         else:
-            p.add_argument(_option(q.name), dest=f"q_{q.name}", required=q.required,
-                           metavar=q.name.upper(), choices=q.schema.get("enum"),
-                           type=str if "enum" in q.schema or _kinds(q.schema) == {"array"}
-                           else _value(q.schema),
-                           help=_help(q.schema, q.description))  # fmt: skip
+            p.add_argument(
+                _option(q.name),
+                dest=f"q_{q.name}",
+                required=q.required,
+                metavar=q.name.upper(),
+                choices=q.schema.get("enum"),
+                type=str
+                if "enum" in q.schema or _kinds(q.schema) == {"array"}
+                else _value(q.schema),
+                help=_help(q.schema, q.description),
+            )
     body = route.body or {}
     for name, schema in (body.get("properties") or {}).items():
         if name in taken or schema.get("writeOnly"):
             continue  # a key: only in --body - (from stdin), never on the command line
         if _kinds(schema) == {"boolean"}:
-            p.add_argument(_option(name), dest=f"b_{name}", action=argparse.BooleanOptionalAction,
-                           default=None, help=_help(schema))  # fmt: skip
+            p.add_argument(
+                _option(name),
+                dest=f"b_{name}",
+                action=argparse.BooleanOptionalAction,
+                default=None,
+                help=_help(schema),
+            )
         elif _kinds(schema) - {"null"} == {"array"} and _kinds(schema.get("items", {})) == {
             "string"
         }:
-            p.add_argument(_option(name), dest=f"b_{name}", nargs="*", metavar="VALUE",
-                           default=None, help=_help(schema))  # fmt: skip
+            p.add_argument(
+                _option(name),
+                dest=f"b_{name}",
+                nargs="*",
+                metavar="VALUE",
+                default=None,
+                help=_help(schema),
+            )
         else:
-            p.add_argument(_option(name), dest=f"b_{name}", metavar="VALUE", default=None,
-                           type=_value(schema), help=_help(schema))  # fmt: skip
+            p.add_argument(
+                _option(name),
+                dest=f"b_{name}",
+                metavar="VALUE",
+                default=None,
+                type=_value(schema),
+                help=_help(schema),
+            )
     if route.body is not None:
         secret = [k for k, v in (body.get("properties") or {}).items() if v.get("writeOnly")]
-        p.add_argument("--body", metavar="JSON",
-                       help="the whole body as JSON (- reads it from stdin); the options above "
-                       "change its fields" + (f"; {', '.join(secret)} only this way, from stdin"
-                                              if secret else ""))  # fmt: skip
-    p.add_argument("--json", action="store_true",
-                   help="the answer as one line of JSON (default: indented)")  # fmt: skip
+        p.add_argument(
+            "--body",
+            metavar="JSON",
+            help="the whole body as JSON (- reads it from stdin); the options above "
+            "change its fields"
+            + (f"; {', '.join(secret)} only this way, from stdin" if secret else ""),
+        )
+    p.add_argument(
+        "--json", action="store_true", help="the answer as one line of JSON (default: indented)"
+    )
     return p
 
 
@@ -185,16 +218,27 @@ def request_for(route: Any, ns: argparse.Namespace) -> tuple[str, Any]:
         try:
             body = json.loads(text)
         except ValueError as e:
-            raise Failed(USAGE, f"--body isn't JSON ({e}): give an object, such as "
-                         "--body '{\"name\": \"…\"}'") from None  # fmt: skip
+            raise Failed(
+                USAGE,
+                f'--body isn\'t JSON ({e}): give an object, such as --body \'{{"name": "…"}}\'',
+            ) from None
         if not isinstance(body, dict):
-            raise Failed(USAGE, "--body takes a JSON object, such as --body '{\"name\": \"…\"}', "
-                         "not a list or a single value")  # fmt: skip
-        secret = [k for k, v in (route.body.get("properties") or {}).items()
-                  if v.get("writeOnly") and k in body]  # fmt: skip
+            raise Failed(
+                USAGE,
+                '--body takes a JSON object, such as --body \'{"name": "…"}\', '
+                "not a list or a single value",
+            )
+        secret = [
+            k
+            for k, v in (route.body.get("properties") or {}).items()
+            if v.get("writeOnly") and k in body
+        ]
         if secret and raw != "-":  # the command line is seen by other users' `ps`
-            raise Failed(USAGE, f"{', '.join(secret)} is given with --body - (from stdin), "
-                         "never on the command line")  # fmt: skip
+            raise Failed(
+                USAGE,
+                f"{', '.join(secret)} is given with --body - (from stdin), "
+                "never on the command line",
+            )
     for name in route.body.get("properties") or {}:
         v = getattr(ns, f"b_{name}", None)
         if v is not None:
@@ -218,15 +262,21 @@ def read_token(path: str | None) -> str | None:
     except OSError as e:
         raise Failed(USAGE, f"can't read the token file {f}: {e.strerror or e}") from None
     if mode & (stat.S_IRGRP | stat.S_IROTH):
-        print(f"wavescribe: warning: other users can read {f}: `chmod 600 {f}`",
-              file=sys.stderr)  # fmt: skip
+        print(f"wavescribe: warning: other users can read {f}: `chmod 600 {f}`", file=sys.stderr)
     if not token:
         raise Failed(USAGE, f"the token file {f} is empty")
     return token
 
 
-def send(url: str, method: str, path: str, token: str | None, body: Any,
-         stream: str | None = None, out: Any = None) -> Any:  # fmt: skip
+def send(
+    url: str,
+    method: str,
+    path: str,
+    token: str | None,
+    body: Any,
+    stream: str | None = None,
+    out: Any = None,
+) -> Any:
     """Send one request to ``url``'s ``/api/v1``; the answer's JSON, or ``Failed``. A stream
     (``stream``: its media type) is written to ``out`` line by line as NDJSON until it ends.
     No proxy and no redirect: the token goes to ``url`` and nowhere else (``httpclient``)."""
@@ -242,8 +292,9 @@ def send(url: str, method: str, path: str, token: str | None, body: Any,
     return json.loads(raw) if raw else None
 
 
-def open_request(url: str, method: str, path: str, token: str | None, body: Any = None, *,
-                 stream: bool = False) -> Any:  # fmt: skip
+def open_request(
+    url: str, method: str, path: str, token: str | None, body: Any = None, *, stream: bool = False
+) -> Any:
     """The response to one request to ``url``'s ``/api/v1``, for the caller to read and close;
     ``Failed`` with the server's refusal, or when nothing answers."""
     import http.client
@@ -264,26 +315,37 @@ def open_request(url: str, method: str, path: str, token: str | None, body: Any 
     try:
         return opener.open(req, timeout=None if stream else TIMEOUT_S)
     except httpclient.Redirected as e:
-        raise Failed(NOT_FOUND, f"{url} answered with a redirect ({e}); give the address it "
-                     "serves on, with --url") from None  # fmt: skip
+        raise Failed(
+            NOT_FOUND,
+            f"{url} answered with a redirect ({e}); give the address it serves on, with --url",
+        ) from None
     except urllib.error.HTTPError as e:
         moved = httpclient.redirected(e)
         if moved:
-            raise Failed(NOT_FOUND, f"{url} answered with a redirect ({moved}); give the "
-                         "address it serves on, with --url") from None  # fmt: skip
+            raise Failed(
+                NOT_FOUND,
+                f"{url} answered with a redirect ({moved}); give the "
+                "address it serves on, with --url",
+            ) from None
         raw = e.read()
         try:
             answer = json.loads(raw)
         except ValueError:  # a page, a proxy's answer: not Wavescribe's API
             said = (raw.decode("utf-8", "replace").strip().splitlines() or [str(e.reason)])[0]
-            answer = {"error": f"what answers at {url} isn't Wavescribe's API (HTTP {e.code}: "
-                      f"{said[:120]}); give its address with --url", "code": None}  # fmt: skip
+            answer = {
+                "error": f"what answers at {url} isn't Wavescribe's API (HTTP {e.code}: "
+                f"{said[:120]}); give its address with --url",
+                "code": None,
+            }
         message = answer.get("error") if isinstance(answer, dict) else str(answer)
         raise Failed(exit_code(e.code), str(message), answer) from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", e)
-        raise Failed(NOT_RUNNING, f"no Wavescribe answers at {url} ({reason}): start it with "
-                     f"`{typed('serve')}`, or give --url") from None  # fmt: skip
+        raise Failed(
+            NOT_RUNNING,
+            f"no Wavescribe answers at {url} ({reason}): start it with "
+            f"`{typed('serve')}`, or give --url",
+        ) from None
 
 
 # -- the command ------------------------------------------------------------------------------
@@ -298,9 +360,19 @@ def _routes() -> dict[str, Any]:
 def list_operations(routes: dict[str, Any], as_json: bool) -> int:
     if as_json:
         for cmd, r in routes.items():
-            print(json.dumps({"command": cmd, "operation": r.name, "method": r.method,
-                              "path": f"/api/v1{r.path}", "scope": r.scope,
-                              "summary": r.summary}, ensure_ascii=False))  # fmt: skip
+            print(
+                json.dumps(
+                    {
+                        "command": cmd,
+                        "operation": r.name,
+                        "method": r.method,
+                        "path": f"/api/v1{r.path}",
+                        "scope": r.scope,
+                        "summary": r.summary,
+                    },
+                    ensure_ascii=False,
+                )
+            )
         return OK
     width = max(map(len, routes))
     tag = None
@@ -330,8 +402,11 @@ def cmd_api(args: argparse.Namespace) -> int:
         token = read_token(args.token_file)
         if token is None and route.scope is not None:
             make = typed(f"token make --scope {route.scope} --out FILE")
-            raise Failed(NOT_PERMITTED, f"no token: make one on the Wavescribe machine with "
-                         f"`{make}`, then give --token-file FILE or ${TOKEN_ENV}")  # fmt: skip
+            raise Failed(
+                NOT_PERMITTED,
+                f"no token: make one on the Wavescribe machine with "
+                f"`{make}`, then give --token-file FILE or ${TOKEN_ENV}",
+            )
         url = args.url
         if url is None:
             from wavescribe.agent.home_cli import own_url
@@ -354,19 +429,27 @@ def cmd_api(args: argparse.Namespace) -> int:
 
 def add_parser(sub: Any) -> None:
     p = sub.add_parser(
-        "api", help="do anything the API can, from the route table (docs/API.md)",
+        "api",
+        help="do anything the API can, from the route table (docs/API.md)",
         description="Every route of the API for programs (/api/v1) as a command: `api` lists "
         "them, `api OPERATION --help` says what one takes. It asks the Wavescribe running in "
         "this home (or --url) with a token read from a file. Exit codes: 0 done, 1 nothing "
         "found or Wavescribe failed, 2 the request doesn't fit, 3 no Wavescribe answers, "
         "4 refused as things stand, 5 the token isn't allowed.",
-    )  # fmt: skip
+    )
     p.add_argument("--url", help="the Wavescribe to ask (default: the one running in this home)")
-    p.add_argument("--token-file", metavar="FILE",
-                   help=f"the file holding the token (default: ${TOKEN_ENV}); "
-                   "`token make --out FILE` writes one")  # fmt: skip
+    p.add_argument(
+        "--token-file",
+        metavar="FILE",
+        help=f"the file holding the token (default: ${TOKEN_ENV}); "
+        "`token make --out FILE` writes one",
+    )
     p.add_argument("--json", action="store_true", help="answers, and the list, as JSON lines")
-    p.add_argument("operation", nargs="?", metavar="OPERATION",
-                   help="what to do, e.g. list-stations (none: list them)")  # fmt: skip
+    p.add_argument(
+        "operation",
+        nargs="?",
+        metavar="OPERATION",
+        help="what to do, e.g. list-stations (none: list them)",
+    )
     p.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_api)

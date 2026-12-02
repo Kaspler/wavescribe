@@ -142,9 +142,14 @@ def suggest(
             per[lang] = _entry([], TIMEOUT)
             stop = TIMEOUT
     count = sum(len(e["words"]) for e in per.values())
-    event(log, "suggest", languages=len(per), count=count,
-          why=",".join(sorted({e["why"] for e in per.values() if e["why"]})) or None,
-          ms=round((clock() - started) * 1000))  # fmt: skip
+    event(
+        log,
+        "suggest",
+        languages=len(per),
+        count=count,
+        why=",".join(sorted({e["why"] for e in per.values() if e["why"]})) or None,
+        ms=round((clock() - started) * 1000),
+    )
     return {
         "terms": {lang: list(e["words"]) for lang, e in per.items()},
         "languages": per,
@@ -186,8 +191,11 @@ def read_words(reply: str, lang: str = "") -> tuple[list[str] | None, bool]:
             continue
         if isinstance(data, dict):  # {"de": [...]}: the list for this language, or the only one
             lists = [v for v in data.values() if isinstance(v, list)]
-            data = data.get(lang) if isinstance(data.get(lang), list) else (
-                lists[0] if len(lists) == 1 else None)  # fmt: skip
+            data = (
+                data.get(lang)
+                if isinstance(data.get(lang), list)
+                else (lists[0] if len(lists) == 1 else None)
+            )
         if isinstance(data, list):
             return [w for w in data if isinstance(w, str)], True
     if start < 0:
@@ -283,11 +291,18 @@ def _scripts(lang: str) -> frozenset[str]:
 
         locale = Locale.parse(lang, sep="-")
         likely = get_global("likely_subtags")
-        variants = [locale] if locale.script else [
-            locale,
-            *(Locale.parse(i) for i in locale_identifiers()
-              if re.fullmatch(rf"{locale.language}_[A-Z][a-z]{{3}}", i)),
-        ]  # fmt: skip
+        variants = (
+            [locale]
+            if locale.script
+            else [
+                locale,
+                *(
+                    Locale.parse(i)
+                    for i in locale_identifiers()
+                    if re.fullmatch(rf"{locale.language}_[A-Z][a-z]{{3}}", i)
+                ),
+            ]
+        )
     except (ImportError, ValueError, UnknownLocaleError):
         return frozenset()
     found: set[str] = set()

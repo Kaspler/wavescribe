@@ -22,8 +22,9 @@ STATIONS = (
 
 
 def line(**s) -> str:
-    return radio_cli._signal_line({"mhz": 122.4, "snr_db": 12.0, "mode": "am",
-                                   "privacy": "utility", **s})  # fmt: skip
+    return radio_cli._signal_line(
+        {"mhz": 122.4, "snr_db": 12.0, "mode": "am", "privacy": "utility", **s}
+    )
 
 
 def test_marked_lines_say_whose_they_probably_are() -> None:
@@ -67,11 +68,14 @@ def test_a_scan_from_the_command_line_is_saved_with_its_receiver_and_what_was_sc
     monkeypatch.setattr("wavescribe.sources.sdr.list_dongles", no_dongles)
     monkeypatch.setattr("wavescribe.radio.scan.scan", lambda *_a, **_k: (None, []))
     saved = []
-    monkeypatch.setattr("wavescribe.radio.catalog.Catalog.record",
-                        lambda _self, _signals, **kw: saved.append(kw))  # fmt: skip
+    monkeypatch.setattr(
+        "wavescribe.radio.catalog.Catalog.record", lambda _self, _signals, **kw: saved.append(kw)
+    )
     assert main(["radio", "scan", "a", "144:146", "--config", "stations.toml"]) == 0
-    assert main(["radio", "scan", "00001234", "fm", "--region", "cept",
-                 "--config", "stations.toml"]) == 0  # fmt: skip
+    assert (
+        main(["radio", "scan", "00001234", "fm", "--region", "cept", "--config", "stations.toml"])
+        == 0
+    )
     assert [(kw["serial"], kw["device"], kw["what"]) for kw in saved] == [
         ("00001234", "a", "144 to 146 MHz"),
         ("00001234", "a", "FM broadcast"),
@@ -100,13 +104,19 @@ def test_a_scan_shows_the_sweeps_warnings_and_flags_old_spurs(
     ("found", "said"),
     [
         ([], "# 0 signals in 0 s; kept in data/radio/heard.json"),
-        (["clock"] * 4, "# 0 signals in 0 s, and 4 lines that are probably another receiver's "
-                        "clock; kept in data/radio/heard.json"),
-        (["real", "clock", "spur", "spur"], "# 1 signal in 0 s, and 1 line that is probably "
-         "another receiver's clock and 2 of the receiver's own spurs; kept in "
-         "data/radio/heard.json"),
+        (
+            ["clock"] * 4,
+            "# 0 signals in 0 s, and 4 lines that are probably another receiver's "
+            "clock; kept in data/radio/heard.json",
+        ),
+        (
+            ["real", "clock", "spur", "spur"],
+            "# 1 signal in 0 s, and 1 line that is probably "
+            "another receiver's clock and 2 of the receiver's own spurs; kept in "
+            "data/radio/heard.json",
+        ),
     ],
-)  # fmt: skip
+)
 def test_a_scan_counts_clock_lines_and_spurs_apart_from_signals(
     found: list[str], said: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
@@ -116,10 +126,17 @@ def test_a_scan_counts_clock_lines_and_spurs_apart_from_signals(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(radio_cli, "resolve_receiver", lambda *_a: RX)
     signals = [
-        Signal(122_400_000 + i * 2_400_000, -30.0, 12.0, 2_000.0, mode="am",
-               spur=kind != "real", clock_hz=2_400_029 if kind == "clock" else None)
+        Signal(
+            122_400_000 + i * 2_400_000,
+            -30.0,
+            12.0,
+            2_000.0,
+            mode="am",
+            spur=kind != "real",
+            clock_hz=2_400_029 if kind == "clock" else None,
+        )
         for i, kind in enumerate(found)
-    ]  # fmt: skip
+    ]
     monkeypatch.setattr("wavescribe.radio.scan.scan", lambda *_a, **_k: (None, signals))
     monkeypatch.setattr("wavescribe.radio.catalog.Catalog.record", lambda *_a, **_k: None)
     monkeypatch.setattr(radio_cli.time, "time", lambda: 1_000.0)
@@ -151,11 +168,23 @@ def test_no_output_names_a_dongle_by_its_serial(
     monkeypatch.chdir(tmp_path)
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "stations.toml").write_text(STATIONS)
-    heard = Signal(freq_hz=99_000_000, level_db=-40.0, snr_db=20.0, width_hz=1e5, band="fm",
-                   label="FM", mode="wfm", privacy="broadcast")  # fmt: skip
+    heard = Signal(
+        freq_hz=99_000_000,
+        level_db=-40.0,
+        snr_db=20.0,
+        width_hz=1e5,
+        band="fm",
+        label="FM",
+        mode="wfm",
+        privacy="broadcast",
+    )
     Catalog().record([heard], serial="00001234", start_hz=88e6, stop_hz=108e6)
-    Catalog().record([dataclasses.replace(heard, freq_hz=101_000_000)], serial="00009876",
-                     start_hz=100e6, stop_hz=102e6)  # fmt: skip
+    Catalog().record(
+        [dataclasses.replace(heard, freq_hz=101_000_000)],
+        serial="00009876",
+        start_hz=100e6,
+        stop_hz=102e6,
+    )
     assert main(["radio", "heard", "--json"]) == 0
     rows = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
     assert [r.get("device") for r in rows] == ["a", "…9876"]  # no receiver uses it any more
@@ -179,31 +208,50 @@ def test_no_output_names_a_dongle_by_its_serial(
     assert radio_cli.resolve_receiver("00004321", None).name == "the dongle …4321"
 
 
-SERVE_HOLDS = {"pid": 4001, "program": "rtl_sdr", "other_wavescribe": True,
-               "wavescribe_pid": 4000, "serve": True}  # fmt: skip
+SERVE_HOLDS = {
+    "pid": 4001,
+    "program": "rtl_sdr",
+    "other_wavescribe": True,
+    "wavescribe_pid": 4000,
+    "serve": True,
+}
 
 
 @pytest.mark.parametrize(
     ("held", "said"),
     [
-        (SERVE_HOLDS,
-         "receiver A is busy: Wavescribe itself has it open (serve, process 4000). "
-         "Do it from the page instead: Radio → Look around, which uses the receivers that "
-         "write no station. Or stop serve, or use another receiver"),
-        ({**SERVE_HOLDS, "serve": False},
-         "receiver A is busy: another Wavescribe command has it open (process 4000). Wait for "
-         "it to end or stop it, or use another receiver"),
-        ({"pid": 3001, "program": "sdrpp", "other_wavescribe": False, "wavescribe_pid": None,
-          "serve": False},
-         "receiver A is busy: sdrpp (process 3001) has it open. Close it, or use another "
-         "receiver"),
+        (
+            SERVE_HOLDS,
+            "receiver A is busy: Wavescribe itself has it open (serve, process 4000). "
+            "Do it from the page instead: Radio → Look around, which uses the receivers that "
+            "write no station. Or stop serve, or use another receiver",
+        ),
+        (
+            {**SERVE_HOLDS, "serve": False},
+            "receiver A is busy: another Wavescribe command has it open (process 4000). Wait for "
+            "it to end or stop it, or use another receiver",
+        ),
+        (
+            {
+                "pid": 3001,
+                "program": "sdrpp",
+                "other_wavescribe": False,
+                "wavescribe_pid": None,
+                "serve": False,
+            },
+            "receiver A is busy: sdrpp (process 3001) has it open. Close it, or use another "
+            "receiver",
+        ),
         # Not known for sure (not macOS, or the registry didn't say): nothing is named.
-        (None, "receiver A is busy: another program has it open (Wavescribe's serve, an SDR "
-               "program, or another rtl_ tool). Close it, or use another receiver; if it is "
-               "serve, do it from the page instead: Radio → Look around, which uses the "
-               "receivers that write no station"),
+        (
+            None,
+            "receiver A is busy: another program has it open (Wavescribe's serve, an SDR "
+            "program, or another rtl_ tool). Close it, or use another receiver; if it is "
+            "serve, do it from the page instead: Radio → Look around, which uses the "
+            "receivers that write no station",
+        ),
     ],
-)  # fmt: skip
+)
 def test_a_busy_receiver_names_what_holds_it_and_only_that(
     held, said, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:

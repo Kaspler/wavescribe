@@ -81,8 +81,12 @@ def radio_app(tmp_path: Path, raw: dict, start: list[str], **pipeline: object) -
     root.mkdir(exist_ok=True)  # a test may lay the page's settings there first
     (root / "alerts.toml").write_text(ALERTS)
     app = App(
-        parse_stations(raw, root / "stations.toml"), Settings(root / "ui.toml"), registry(root),
-        store=Store(root / "w.db"), alerts_path=root / "alerts.toml", keywords_dir=pack(root),
+        parse_stations(raw, root / "stations.toml"),
+        Settings(root / "ui.toml"),
+        registry(root),
+        store=Store(root / "w.db"),
+        alerts_path=root / "alerts.toml",
+        keywords_dir=pack(root),
         start=start,
         pipeline_kwargs={  # the sources are the real ones: rtl_sdr and the demodulators
             "vad_factory": lambda _p: EnergyVad(),
@@ -90,7 +94,7 @@ def radio_app(tmp_path: Path, raw: dict, start: list[str], **pipeline: object) -
             "translator_factory": lambda _e, _p: FakeTranslator(),
             **pipeline,
         },
-    )  # fmt: skip
+    )
     r = Running(app)
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     return r
@@ -190,8 +194,9 @@ def test_a_move_hands_over_what_it_leaves_to_a_receiver_that_hears_it(
     try:
         wait_for(lambda: view(r, "valley")["written_by"] == "a")
         status, moved = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
-        assert status == 200 and moved["handed"] == [{"id": "valley", "name": "Valley",
-                                                      "to": "b"}], moved  # fmt: skip
+        assert status == 200 and moved["handed"] == [
+            {"id": "valley", "name": "Valley", "to": "b"}
+        ], moved
         assert moved["stopped"] == [] and moved["failed"] == []
         wait_for(lambda: view(r, "valley")["written_by"] == "b")
     finally:
@@ -271,13 +276,19 @@ def test_an_unconfirmed_station_takes_any_change_but_being_switched_on(
     walkie = {"id": "walkie", "name": "Walkie", "mhz": 446.00625}  # in the file
     r = radio_app(tmp_path, stations(walkie), ["valley"])
     try:
-        status, added = r.call("POST", "/api/manage/stations", {
-            "id": "pmr", "name": "Handheld", "language": "de-DE", "mhz": [446.00625]})  # fmt: skip
+        status, added = r.call(
+            "POST",
+            "/api/manage/stations",
+            {"id": "pmr", "name": "Handheld", "language": "de-DE", "mhz": [446.00625]},
+        )
         assert status == 200 and added["kind"] == "sdr", added
         for sid in ("walkie", "pmr"):
             assert r.app.unavailable[sid] == UNCONFIRMED and sid not in r.app.config_errors
-            status, changed = r.call("POST", f"/api/manage/stations/{sid}",
-                                     {"name": f"{sid} renamed", "language": "es-ES"})  # fmt: skip
+            status, changed = r.call(
+                "POST",
+                f"/api/manage/stations/{sid}",
+                {"name": f"{sid} renamed", "language": "es-ES"},
+            )
             assert status == 200 and changed["name"] == f"{sid} renamed", changed
             assert r.app.unavailable[sid] == UNCONFIRMED  # still off
             status, err = r.call("POST", f"/api/manage/stations/{sid}", {"disabled": False})
@@ -319,8 +330,15 @@ def test_a_stream_started_on_the_page_that_becomes_radio_is_still_on(
 
     r = radio_app(tmp_path, stations(), [], source_factory=source)
     try:
-        r.app.add_station({"id": "web", "name": "Web", "language": "de-DE",
-                           "stream": "http://example.invalid/web"}, start=True)  # fmt: skip
+        r.app.add_station(
+            {
+                "id": "web",
+                "name": "Web",
+                "language": "de-DE",
+                "stream": "http://example.invalid/web",
+            },
+            start=True,
+        )
         wait_for(lambda: r.app.running() == {"web"})
         r.app.update_station("web", {"stream": None, "fm_mhz": [92.4]})
         wait_for(lambda: view(r, "web")["written_by"] == "a", 20)
@@ -344,8 +362,9 @@ def test_a_pinned_station_keeps_its_receiver_unless_moved_anyway(sky: Path, tmp_
         assert r.app.config.devices[0].center_hz == 92_000_000
         assert r.app.running() == {"lake", "hill"}
 
-        status, moved = r.call("POST", "/api/manage/receivers/a/move",
-                               {"center_mhz": 98.0, "force": True})  # fmt: skip
+        status, moved = r.call(
+            "POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0, "force": True}
+        )
         assert status == 200 and ids(moved["stopped"]) == ["hill", "lake"]
         wait_for(lambda: r.app.running() == set())
         assert view(r, "lake")["kept"] and view(r, "lake")["waiting"] == "no_receiver"

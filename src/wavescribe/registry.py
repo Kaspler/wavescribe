@@ -55,8 +55,12 @@ CATALOG_MODELS_PATH = Path("config/models.catalog.toml")
 # files, and with such settings refused (refuse_own_code), there is nothing for them to run.
 CATALOG_FILES = ("*.safetensors", "*.npz", "*.json", "*.txt", "*.model", "*.tiktoken", "*.jinja")
 # The settings in which a repo can name code of its own for the loading library (``auto_map``).
-CODE_SETTINGS = ("config.json", "tokenizer_config.json", "preprocessor_config.json",
-                 "processor_config.json")  # fmt: skip
+CODE_SETTINGS = (
+    "config.json",
+    "tokenizer_config.json",
+    "preprocessor_config.json",
+    "processor_config.json",
+)
 LEDGER_PATH = Path("data/licenses-accepted.json")
 PART_SUFFIX = partfiles.SUFFIX  # a download that the next one continues (partfiles.py)
 # A download that nothing continues: the library's own, and a URL model's without a checksum.
@@ -192,10 +196,13 @@ class Licenses:
         except FileNotFoundError:
             return {}
         except (ValueError, UnicodeDecodeError) as e:  # the cautious side: none accepted
-            damaged.set_aside(self.path, e, "no model's licence counts as accepted: each is "
-                              "asked again before it is used",
-                              name="the list of accepted licences",
-                              asks_again=("licences",))  # fmt: skip
+            damaged.set_aside(
+                self.path,
+                e,
+                "no model's licence counts as accepted: each is asked again before it is used",
+                name="the list of accepted licences",
+                asks_again=("licences",),
+            )
             return {}
         return data if isinstance(data, dict) else {}
 
@@ -298,8 +305,9 @@ class ModelRegistry:
             if (mc.write_max is None) == (mc.write_at_least is None):
                 raise ModelError("measured_capacity needs write_max or write_at_least, not both")
             if mc.translate_max is not None and mc.translate_at_least is not None:
-                raise ModelError("measured_capacity has translate_max or translate_at_least, "
-                                 "not both")  # fmt: skip
+                raise ModelError(
+                    "measured_capacity has translate_max or translate_at_least, not both"
+                )
 
     @classmethod
     def load(
@@ -319,9 +327,12 @@ class ModelRegistry:
             try:
                 found = tomllib.loads(catalog.read_text(encoding="utf-8")).get("model", [])
             except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:  # Wavescribe writes it
-                damaged.set_aside(catalog, e, "the models added from a search are left out "
-                                  "until they are added again",
-                                  name="the list of models added from a search")  # fmt: skip
+                damaged.set_aside(
+                    catalog,
+                    e,
+                    "the models added from a search are left out until they are added again",
+                    name="the list of models added from a search",
+                )
                 found = []
             for m in found:
                 try:
@@ -349,26 +360,43 @@ class ModelRegistry:
                 if byo.id in ids:
                     raise ModelError(f"{local}: {byo.id!r} is already in the registry")
                 entries.append(byo)
-        measured = [MeasuredSet(tuple(r["models"]), float(r["peak_gb"]),
-                                None if r.get("steady_gb") is None else float(r["steady_gb"]),
-                                str(r.get("measured", "")), str(r.get("chip", "")))
-                    for r in raw.get("measured_memory", [])]  # fmt: skip
+        measured = [
+            MeasuredSet(
+                tuple(r["models"]),
+                float(r["peak_gb"]),
+                None if r.get("steady_gb") is None else float(r["steady_gb"]),
+                str(r.get("measured", "")),
+                str(r.get("chip", "")),
+            )
+            for r in raw.get("measured_memory", [])
+        ]
 
         def count(r: dict[str, Any], key: str) -> int | None:
             return None if r.get(key) is None else int(r[key])
 
-        capacity = [MeasuredCapacity(str(r["chip"]), float(r["memory_gb"]), tuple(r["models"]),
-                                     count(r, "write_max"), count(r, "translate_max"),
-                                     str(r.get("measured", "")), count(r, "write_at_least"),
-                                     count(r, "translate_at_least"))
-                    for r in raw.get("measured_capacity", [])]  # fmt: skip
+        capacity = [
+            MeasuredCapacity(
+                str(r["chip"]),
+                float(r["memory_gb"]),
+                tuple(r["models"]),
+                count(r, "write_max"),
+                count(r, "translate_max"),
+                str(r.get("measured", "")),
+                count(r, "write_at_least"),
+                count(r, "translate_at_least"),
+            )
+            for r in raw.get("measured_capacity", [])
+        ]
         return cls(entries, chains, models_dir, Licenses(ledger), measured, capacity)
 
     def capacity_for(self, chip: str, memory_gb: float) -> MeasuredCapacity | None:
         """The measurement of this kind of Mac: the same chip, with no more memory than this one
         has (the most measured that fits); None when it wasn't measured."""
-        fits = [mc for mc in self.measured_capacity
-                if mc.chip == chip and mc.memory_gb <= round(memory_gb) + 0.5]  # fmt: skip
+        fits = [
+            mc
+            for mc in self.measured_capacity
+            if mc.chip == chip and mc.memory_gb <= round(memory_gb) + 0.5
+        ]
         return max(fits, key=lambda mc: mc.memory_gb, default=None)
 
     def entries(self) -> list[ModelEntry]:
@@ -551,8 +579,9 @@ class ModelRegistry:
         from huggingface_hub.errors import LocalEntryNotFoundError
 
         try:
-            path = Path(snapshot_download(entry.location, revision=entry.revision,
-                                          local_files_only=True))  # fmt: skip
+            path = Path(
+                snapshot_download(entry.location, revision=entry.revision, local_files_only=True)
+            )
         except LocalEntryNotFoundError:
             return
         if dropped := modelfiles.drop_damaged(path, entry.files, self._record(entry)):
@@ -593,13 +622,26 @@ class ModelRegistry:
                 if have > f.size:  # not this file's beginning: start again
                     out.truncate(0)
                     have = 0
-                http_get(meta.location, out, resume_size=have, headers=headers,
-                         expected_size=f.size, displayed_filename=f.path)  # fmt: skip
+                http_get(
+                    meta.location,
+                    out,
+                    resume_size=have,
+                    headers=headers,
+                    expected_size=f.size,
+                    displayed_filename=f.path,
+                )
                 _install(entry, out, part, blob, f.lfs.sha256, meta.location)
 
 
-def fetch_pinned(entry: ModelEntry, url: str, sha256: str, target: Path, *, what: str = "the model",
-                 schemes: tuple[str, ...] | None = None) -> Path:  # fmt: skip
+def fetch_pinned(
+    entry: ModelEntry,
+    url: str,
+    sha256: str,
+    target: Path,
+    *,
+    what: str = "the model",
+    schemes: tuple[str, ...] | None = None,
+) -> Path:
     """One file pinned by its ``sha256`` from ``url`` to ``target``, as a model from a URL is
     downloaded: into a part-file the next download continues, put in place only once its
     checksum matches (``what`` names it in the sentence when it doesn't). A part-file of the
@@ -607,8 +649,11 @@ def fetch_pinned(entry: ModelEntry, url: str, sha256: str, target: Path, *, what
     download may use, redirects included (guide_videos.py: https), with a plain client name."""
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(f"{target.name}.{sha256[:16]}{PART_SUFFIX}")
-    partfiles.remove(p for p in partfiles.found(target.parent)
-                     if p != part and p.name.startswith(f"{target.name}."))  # fmt: skip
+    partfiles.remove(
+        p
+        for p in partfiles.found(target.parent)
+        if p != part and p.name.startswith(f"{target.name}.")
+    )
     with _held(entry, part) as out:
         _download(url, out, schemes=schemes)
         _install(entry, out, part, target, sha256, url, what=what)
@@ -624,8 +669,9 @@ class _OnlySchemes(urllib.request.HTTPRedirectHandler):
     def __init__(self, schemes: tuple[str, ...]) -> None:
         self.schemes = schemes
 
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
-                         newurl: str) -> Any:  # fmt: skip
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
         scheme = urllib.parse.urlsplit(newurl).scheme
         if scheme not in self.schemes:
             raise urllib.error.URLError(f"a redirect to {scheme or 'no scheme'} was refused")
@@ -686,8 +732,16 @@ def _download(url: str, out: BinaryIO, *, schemes: tuple[str, ...] | None = None
             out.write(block)
 
 
-def _install(entry: ModelEntry, out: BinaryIO, part: Path, target: Path, sha256: str,
-             source: str, *, what: str = "the model") -> None:  # fmt: skip
+def _install(
+    entry: ModelEntry,
+    out: BinaryIO,
+    part: Path,
+    target: Path,
+    sha256: str,
+    source: str,
+    *,
+    what: str = "the model",
+) -> None:
     """Put a whole part-file in its place once its checksum matches; one that doesn't is
     removed (the next download starts from the beginning)."""
     out.flush()
@@ -709,15 +763,21 @@ CREDITS_PATH = Path("data/THIRD_PARTY_MODELS.md")
 
 def credits_markdown(registry: ModelRegistry) -> str:
     """Attribution for every installed model (CC-BY and friends require it)."""
-    lines = ["# Third-party models", "",
-             f"Models installed by `{typed('models fetch')}`, downloaded from their rights "
-             "holders.", ""]  # fmt: skip
+    lines = [
+        "# Third-party models",
+        "",
+        f"Models installed by `{typed('models fetch')}`, downloaded from their rights holders.",
+        "",
+    ]
     for e in registry.entries():
         if registry.local_path(e) is None:
             continue
         lines.append(f"- **{e.id}** ({e.capability}): {e.attribution or e.upstream}  ")
-        lines.append(f"  Licence: {e.license}" + (f" <{e.license_url}>" if e.license_url else "")
-                     + (f"; source {e.upstream}" if e.upstream else ""))  # fmt: skip
+        lines.append(
+            f"  Licence: {e.license}"
+            + (f" <{e.license_url}>" if e.license_url else "")
+            + (f"; source {e.upstream}" if e.upstream else "")
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -733,8 +793,9 @@ def write_credits(registry: ModelRegistry, *, only_if_there: bool = False) -> Pa
 
 def _parse_local_entry(raw: dict[str, Any], path: Path) -> ModelEntry:
     """A bring-your-own entry from ``config/models.local.toml``: fewer rules, all on the user."""
-    missing = [k for k in ("id", "capability", "backend", "source", "languages", "license")
-               if k not in raw]  # fmt: skip
+    missing = [
+        k for k in ("id", "capability", "backend", "source", "languages", "license") if k not in raw
+    ]
     if missing:
         raise ModelError(f"{path}: entry {raw.get('id', '?')} is missing {missing}")
     if raw["source"].startswith("hf:") and not raw.get("revision"):

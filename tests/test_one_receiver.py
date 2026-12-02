@@ -73,11 +73,13 @@ def test_adding_what_no_receiver_hears_saves_it_and_it_starts_once_one_is_there(
         assert page["receiver"] is None and page["waiting_why"] == FAR and not page["running"]
         assert page["id"] in r.app.keeper.on and saved(r) == 92_000_000  # nothing moved
         control = token(r, "control")
-        status, v1, _ = call(r, "POST", "/stations", control,
-                             {**far, "name": "Far too", "start": True})  # fmt: skip
+        status, v1, _ = call(
+            r, "POST", "/stations", control, {**far, "name": "Far too", "start": True}
+        )
         assert status == 200 and v1["receiver"] is None and v1["waiting_why"] == FAR, v1
-        status, tuned, _ = call(r, "POST", "/radio/tune", control,
-                                {"device": "any", "mhz": 104.0, "name": "Far three"})  # fmt: skip
+        status, tuned, _ = call(
+            r, "POST", "/radio/tune", control, {"device": "any", "mhz": 104.0, "name": "Far three"}
+        )
         assert status == 200 and tuned["receiver"] is None, tuned
         assert tuned["waiting_why"] == FAR and tuned["loan_kept"] is None
         # Stopped, it stays saved and asks nothing more.
@@ -106,8 +108,9 @@ def test_adding_where_a_lent_receiver_hears_keeps_the_loan_as_its_place(
         assert status == 200, added
         assert added["receiver"] == {"id": "a", "center_mhz": 98.0, "moved": True}
         kept = added["loan_kept"]
-        assert kept["words"] == ("Receiver A stays at 98 MHz. Valley stops until a receiver "
-                                 "hears it again.")  # fmt: skip
+        assert kept["words"] == (
+            "Receiver A stays at 98 MHz. Valley stops until a receiver hears it again."
+        )
         assert kept["stopped"] == ["Valley"] and kept["moved"]["undo"] == {"center_mhz": 92.0}
         assert kept["moved"]["stopped"] == [{"id": "valley", "name": "Valley"}]
         assert saved(r) == 98_000_000 and loan(r) is None and r.app.keeper.held_by("a") is None
@@ -176,8 +179,9 @@ def test_a_lent_receivers_place_cant_be_changed_on_the_receivers_page(tmp_path: 
         lend(r, "look")
         status, err = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 100.0})
         assert (status, err["code"], err["holder"]) == (409, "held", ears.LOOK_BY), err
-        assert err["error"] == ("Receiver A is used by a look there just now: move it once that "
-                                "is over or stopped.")  # fmt: skip
+        assert err["error"] == (
+            "Receiver A is used by a look there just now: move it once that is over or stopped."
+        )
         assert saved(r) == 92_000_000 and loan(r) is not None
     finally:
         r.close()

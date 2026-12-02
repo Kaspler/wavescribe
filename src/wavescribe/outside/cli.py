@@ -66,9 +66,13 @@ class _Policies:
         for act in confirmations.wanted(cls, changes):
             confirmations.needs(cls, act)
         self.settings.update(
-            lambda d: d.setdefault("radio", {}).setdefault("policy", {}).setdefault(cls, {})
-            .update(changes)
-        )  # fmt: skip
+            lambda d: (
+                d.setdefault("radio", {})
+                .setdefault("policy", {})
+                .setdefault(cls, {})
+                .update(changes)
+            )
+        )
 
 
 def _client(args: argparse.Namespace) -> Any | None:
@@ -85,8 +89,11 @@ def _client(args: argparse.Namespace) -> Any | None:
         return None
     except Refused as e:
         if e.status in (404, 405):  # a Wavescribe from before jobs could run elsewhere
-            raise Refused(e.status, f"the Wavescribe at {client.url} can't run jobs "
-                          "elsewhere; update it and restart it") from None  # fmt: skip
+            raise Refused(
+                e.status,
+                f"the Wavescribe at {client.url} can't run jobs "
+                "elsewhere; update it and restart it",
+            ) from None
         raise
     return client
 
@@ -119,31 +126,55 @@ def cmd_jobs(args: argparse.Namespace) -> int:
         if action == "show":
             out = _do(args, lambda c: c.manage(PATH), manage.view)
         elif action == "look":
-            out = _do(args, lambda c: c.post("/api/manage/programs/look", {}),
-                      lambda app: manage.look())  # fmt: skip
+            out = _do(
+                args, lambda c: c.post("/api/manage/programs/look", {}), lambda app: manage.look()
+            )
         elif action == "set":
-            body = {k: v for k, v in {
-                "source": args.source, "address": args.address, "model": args.model,
-                "program": args.program, "mine": args.mine, "plain_http": args.plain_http,
-                "fallback": args.fallback,
-            }.items() if v is not None}  # fmt: skip
-            out = _do(args, lambda c: c.post(f"{PATH}/{job}", body),
-                      lambda app: manage.set_job(app, job, body))  # fmt: skip
+            body = {
+                k: v
+                for k, v in {
+                    "source": args.source,
+                    "address": args.address,
+                    "model": args.model,
+                    "program": args.program,
+                    "mine": args.mine,
+                    "plain_http": args.plain_http,
+                    "fallback": args.fallback,
+                }.items()
+                if v is not None
+            }
+            out = _do(
+                args,
+                lambda c: c.post(f"{PATH}/{job}", body),
+                lambda app: manage.set_job(app, job, body),
+            )
         elif action == "key":
             if args.forget:
-                out = _do(args, lambda c: c.change("DELETE", f"{PATH}/{job}/key"),
-                          lambda app: manage.forget_key(app, job))  # fmt: skip
+                out = _do(
+                    args,
+                    lambda c: c.change("DELETE", f"{PATH}/{job}/key"),
+                    lambda app: manage.forget_key(app, job),
+                )
             else:
                 key = {"key": _key_from_input()}
-                out = _do(args, lambda c: c.post(f"{PATH}/{job}/key", key),
-                          lambda app: manage.set_key(app, job, key))  # fmt: skip
+                out = _do(
+                    args,
+                    lambda c: c.post(f"{PATH}/{job}/key", key),
+                    lambda app: manage.set_key(app, job, key),
+                )
         elif action == "test":
-            out = _do(args, lambda c: c.post(f"{PATH}/{job}/test", {}),
-                      lambda app: manage.test(app, job))  # fmt: skip
+            out = _do(
+                args, lambda c: c.post(f"{PATH}/{job}/test", {}), lambda app: manage.test(app, job)
+            )
         elif action == "online" and args.state is None:  # how each kind stands, as the page shows
             seen = _do(args, lambda c: c.manage(PATH), manage.view)
-            out = {"classes": {c: row for c, row in (seen.get("classes") or {}).items()
-                               if args.cls in (None, c)}}  # fmt: skip
+            out = {
+                "classes": {
+                    c: row
+                    for c, row in (seen.get("classes") or {}).items()
+                    if args.cls in (None, c)
+                }
+            }
             if "running" in seen:
                 out["running"] = seen["running"]
             action = "kinds"
@@ -152,8 +183,11 @@ def cmd_jobs(args: argparse.Namespace) -> int:
             warning = manage.online_warning(args.cls) if on["on"] else None
             if warning:  # said before it takes effect, as the page shows it beside the switch
                 print(f"wavescribe: {warning}", file=sys.stderr)
-            out = _do(args, lambda c: c.post(f"/api/manage/online/{args.cls}", on),
-                      lambda app: manage.set_online(app, args.cls, on["on"]))  # fmt: skip
+            out = _do(
+                args,
+                lambda c: c.post(f"/api/manage/online/{args.cls}", on),
+                lambda app: manage.set_online(app, args.cls, on["on"]),
+            )
         else:  # argparse allows no other
             raise AssertionError(action)
     except (Unreachable, Refused, manage.JobError, ValueError) as e:
@@ -162,8 +196,11 @@ def cmd_jobs(args: argparse.Namespace) -> int:
             from wavescribe.invocation import typed
             from wavescribe.radio.confirmations import says
 
-            print(f"wavescribe: it waits until you confirm \"{says(args.cls, 'send_out')}\": "
-                  f"{typed(f'radio confirm {args.cls} send-out')}", file=sys.stderr)  # fmt: skip
+            print(
+                f'wavescribe: it waits until you confirm "{says(args.cls, "send_out")}": '
+                f"{typed(f'radio confirm {args.cls} send-out')}",
+                file=sys.stderr,
+            )
         return 1
     if args.json:
         print(json.dumps(out, ensure_ascii=False))  # one line, as every --json prints
@@ -182,8 +219,10 @@ def render(action: str, out: dict[str, Any]) -> str:
         for job, st in (out.get("jobs") or {}).items():
             lines += _job_lines(job, st)
         allowed = [c for c, v in (out.get("classes") or {}).items() if v.get("online")]
-        lines.append(f"Sent online when a job runs there: {', '.join(allowed) or 'nothing'}"
-                     " radio; every other kind stays here until you turn it on.")  # fmt: skip
+        lines.append(
+            f"Sent online when a job runs there: {', '.join(allowed) or 'nothing'}"
+            " radio; every other kind stays here until you turn it on."
+        )
         if set(allowed) - {"broadcast"} and out.get("online_warning"):
             lines.append(str(out["online_warning"]))
     elif action == "look":
@@ -193,8 +232,9 @@ def render(action: str, out: dict[str, Any]) -> str:
         for p in found:
             models = ", ".join(p.get("models") or []) or "no model loaded"
             version = f" {p['version']}" if p.get("version") else ""
-            lines.append(f"{p['name']}{version} at {p['address']}: {models} (not tested by "
-                         "Wavescribe)")  # fmt: skip
+            lines.append(
+                f"{p['name']}{version} at {p['address']}: {models} (not tested by Wavescribe)"
+            )
             if p.get("note"):
                 lines.append(f"  {p['note']}")
     elif action == "set":
@@ -205,8 +245,7 @@ def render(action: str, out: dict[str, Any]) -> str:
     elif action == "test":
         if out.get("ok"):
             listed = "" if out.get("model_listed", True) else " (the model isn't in its list)"
-            lines.append(f"It answers: {out.get('answer', '')!r} in {out.get('ms', 0)} ms"
-                         f"{listed}.")  # fmt: skip
+            lines.append(f"It answers: {out.get('answer', '')!r} in {out.get('ms', 0)} ms{listed}.")
         else:
             lines.append(f"It doesn't answer: {out.get('error', 'no built-in model')}.")
     elif action == "online":
@@ -233,8 +272,10 @@ def _kind_lines(classes: dict[str, dict[str, Any]]) -> list[str]:
         elif row.get("online"):
             lines.append(f"{name}: sent online when a job runs there.")
         elif row.get("waits"):
-            lines.append(f"{name}: turned on, and it waits until you confirm you may pass it on: "
-                         f"{typed(f'radio confirm {cls} send-out')}")  # fmt: skip
+            lines.append(
+                f"{name}: turned on, and it waits until you confirm you may pass it on: "
+                f"{typed(f'radio confirm {cls} send-out')}"
+            )
         else:
             waits = (
                 ""
@@ -252,8 +293,11 @@ def _kind_lines(classes: dict[str, dict[str, Any]]) -> list[str]:
 def _key_words(key: dict[str, Any] | None) -> str:
     if not key:
         return "no key"
-    where = {"keychain": "in the Keychain", "file": "in config/keys",
-             "environment": "from the environment"}.get(str(key.get("where")), "")  # fmt: skip
+    where = {
+        "keychain": "in the Keychain",
+        "file": "in config/keys",
+        "environment": "from the environment",
+    }.get(str(key.get("where")), "")
     ends = f", ending {key['ends']}" if key.get("ends") else ""
     return f"key {where}{ends}".strip()
 
@@ -263,8 +307,10 @@ def _job_lines(job: str, st: dict[str, Any]) -> list[str]:
     if where == "built_in":
         return [f"{job}: the built-in model."]
     kind = "online" if st.get("online") else "a model program you run"
-    out = [f"{job}: {st.get('model')} at {st.get('address')}, {kind}; {_key_words(st.get('key'))}"
-           "; not tested by Wavescribe."]  # fmt: skip
+    out = [
+        f"{job}: {st.get('model')} at {st.get('address')}, {kind}; {_key_words(st.get('key'))}"
+        "; not tested by Wavescribe."
+    ]
     state = st.get("state")
     if state == "on_built_in":
         out.append(f"  On the built-in model for now: {st.get('why')}")
@@ -289,8 +335,11 @@ def add_parser(sub: Any) -> None:
         "your own key. Through the running Wavescribe when one answers, else on this home's "
         "files. See docs/MODELS.md.",
     )
-    p.add_argument("--url", type=server_url, help="the running `wavescribe serve` "
-                   "(default: the one running in this home)")  # fmt: skip
+    p.add_argument(
+        "--url",
+        type=server_url,
+        help="the running `wavescribe serve` (default: the one running in this home)",
+    )
     p.add_argument("--token", help="a token, for a Wavescribe on another machine")
     p.add_argument("--json", action="store_true", help="print what the server answers, as JSON")
     acts = p.add_subparsers(dest="action")
@@ -298,32 +347,59 @@ def add_parser(sub: Any) -> None:
     acts.add_parser("look", help="look for model programs answering on this Mac now")
     s = acts.add_parser("set", help="set where a job runs")
     s.add_argument("job", choices=JOBS, help="the job: assistant")
-    s.add_argument("--source", choices=SOURCES, required=True,
-                   help="built_in (the default model), program (a model program you run) or "
-                   "online (a service, with your key)")  # fmt: skip
+    s.add_argument(
+        "--source",
+        choices=SOURCES,
+        required=True,
+        help="built_in (the default model), program (a model program you run) or "
+        "online (a service, with your key)",
+    )
     s.add_argument("--address", help="where it answers, like http://127.0.0.1:11434/v1")
     s.add_argument("--model", help="the model, as the program or service names it")
     s.add_argument("--program", help="which program it is (from `jobs show`), or generic")
-    s.add_argument("--mine", action="store_true", default=None,
-                   help="another computer of yours, at an address on your own network: only "
-                   "how it is named; it gets only what may go online")  # fmt: skip
-    s.add_argument("--plain-http", action="store_true", default=None,
-                   help="plain http to another computer at an address on your own network; "
-                   "no key is sent with it")  # fmt: skip
-    s.add_argument("--fallback", choices=FALLBACKS,
-                   help="when it fails: the built-in model (default), or none")  # fmt: skip
+    s.add_argument(
+        "--mine",
+        action="store_true",
+        default=None,
+        help="another computer of yours, at an address on your own network: only "
+        "how it is named; it gets only what may go online",
+    )
+    s.add_argument(
+        "--plain-http",
+        action="store_true",
+        default=None,
+        help="plain http to another computer at an address on your own network; "
+        "no key is sent with it",
+    )
+    s.add_argument(
+        "--fallback", choices=FALLBACKS, help="when it fails: the built-in model (default), or none"
+    )
     k = acts.add_parser("key", help="keep a job's key (read without showing it), or --forget")
     k.add_argument("job", choices=JOBS, help="the job: assistant")
     k.add_argument("--forget", action="store_true", help="forget the key kept for it")
     t = acts.add_parser("test", help="one small request, holding no radio text")
     t.add_argument("job", choices=JOBS, help="the job: assistant")
-    o = acts.add_parser("online", help="whether a kind of radio may go to a model online; "
-                        "with no kind, how each stands")  # fmt: skip
-    o.add_argument("cls", nargs="?", metavar="kind",
-                   choices=("broadcast", "amateur", "utility", "private", "digital"),
-                   help="broadcast, amateur, utility, private or digital")  # fmt: skip
-    o.add_argument("state", nargs="?", choices=("on", "off"),
-                   help="turn it on or off; without it, how that kind stands")  # fmt: skip
-    o.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                   help="print what the server answers, as JSON")  # fmt: skip
+    o = acts.add_parser(
+        "online",
+        help="whether a kind of radio may go to a model online; with no kind, how each stands",
+    )
+    o.add_argument(
+        "cls",
+        nargs="?",
+        metavar="kind",
+        choices=("broadcast", "amateur", "utility", "private", "digital"),
+        help="broadcast, amateur, utility, private or digital",
+    )
+    o.add_argument(
+        "state",
+        nargs="?",
+        choices=("on", "off"),
+        help="turn it on or off; without it, how that kind stands",
+    )
+    o.add_argument(
+        "--json",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="print what the server answers, as JSON",
+    )
     p.set_defaults(func=cmd_jobs, job="assistant")

@@ -93,18 +93,28 @@ def test_offline_with_an_address_in_the_librarys_text(entry: ModelEntry) -> None
         (socket.gaierror(8, "nodename nor servname provided, or not known"), REACH),
         (ConnectTimeout("timed out connecting to https://huggingface.co/x"), REACH),
         (ConnectionRefusedError(61, "Connection refused"), REACH),
-        (ConnectError("All connection attempts failed for https://huggingface.co/api/x?a=1"),
-         REACH),
-        (ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] at /etc/ssl/x"),
-         "this Mac doesn't trust x's certificate"),
-        (RemoteProtocolError("peer closed connection without sending complete message body "
-                             "(received 1 bytes, expected 9)"),
-         "the download from x was cut off"),
+        (
+            ConnectError("All connection attempts failed for https://huggingface.co/api/x?a=1"),
+            REACH,
+        ),
+        (
+            ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] at /etc/ssl/x"),
+            "this Mac doesn't trust x's certificate",
+        ),
+        (
+            RemoteProtocolError(
+                "peer closed connection without sending complete message body "
+                "(received 1 bytes, expected 9)"
+            ),
+            "the download from x was cut off",
+        ),
         (OSError(errno.ENOSPC, "No space left on device"), "the disk is full"),
-        (ValueError("bad thing at /Users/someone/models and https://example.com/x"),
-         modelfetch.UNEXPECTED),
+        (
+            ValueError("bad thing at /Users/someone/models and https://example.com/x"),
+            modelfetch.UNEXPECTED,
+        ),
     ],
-)  # fmt: skip
+)
 def test_each_cause_in_a_few_plain_words(entry: ModelEntry, error, cause) -> None:
     import urllib.error
 
@@ -119,8 +129,9 @@ def test_each_cause_in_a_few_plain_words(entry: ModelEntry, error, cause) -> Non
     assert "/Users/" not in said and "example.com" not in said and "_ssl" not in said
 
 
-def test_the_page_shows_the_sentence_and_logs_the_librarys_text(tmp_path: Path, monkeypatch,
-                                                                 caplog) -> None:  # fmt: skip
+def test_the_page_shows_the_sentence_and_logs_the_librarys_text(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
     reg = registry(tmp_path)
     error = chained(LocalEntryNotFoundError("x"), OfflineModeIsEnabled(URLISH))
     sentence = modelfetch.explain(reg.get("m"), error)
@@ -129,22 +140,31 @@ def test_the_page_shows_the_sentence_and_logs_the_librarys_text(tmp_path: Path, 
         "if os.environ.get(sys.argv[1]): print('detail: ' + sys.argv[2], file=sys.stderr)\n"
         "print('wavescribe: ' + sys.argv[3], file=sys.stderr); sys.exit(1)\n"
     )
-    failing = [sys.executable, "-c", code, modelfetch.DETAIL_ENV, modelfetch.detail(error),
-               sentence]  # fmt: skip
+    failing = [
+        sys.executable,
+        "-c",
+        code,
+        modelfetch.DETAIL_ENV,
+        modelfetch.detail(error),
+        sentence,
+    ]
     monkeypatch.setattr(downloads, "fetch_command", lambda _model: failing)
     fetching = downloads.Downloads(reg)
     with caplog.at_level(logging.WARNING, logger="wavescribe.downloads"):
         fetching.start("m")
         wait_for(lambda: fetching.status()["m"]["state"] == "failed")
     shown = fetching.status()["m"]["error"]
-    assert shown == sentence.replace(modelfetch.RETRY_ON_PAGE.replace("start the download",
-                                     "run the same command"), modelfetch.RETRY_ON_PAGE)  # fmt: skip
+    assert shown == sentence.replace(
+        modelfetch.RETRY_ON_PAGE.replace("start the download", "run the same command"),
+        modelfetch.RETRY_ON_PAGE,
+    )
     assert "://" not in shown and "recursive" not in shown
     assert any(URLISH in r.getMessage() for r in caplog.records)  # the log has it, whole
 
 
-def test_a_download_that_crashed_reads_as_something_unexpected(tmp_path: Path, monkeypatch,
-                                                               caplog) -> None:  # fmt: skip
+def test_a_download_that_crashed_reads_as_something_unexpected(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
     code = (
         "import sys; print('Traceback (most recent call last):', file=sys.stderr); "
         "print('KeyError: https://example.com/secret', file=sys.stderr); sys.exit(1)"
@@ -164,9 +184,21 @@ def test_a_download_that_crashed_reads_as_something_unexpected(tmp_path: Path, m
 
 def two_models(tmp_path: Path) -> ModelRegistry:
     def big(mid: str) -> ModelEntry:
-        return ModelEntry(mid, "asr", "fake", f"url:https://models.example/{mid}.bin", "u", "MIT",
-                          "u", "default", False, ("*",), "", sha256="0" * 64,
-                          size_gb=0.6)  # fmt: skip
+        return ModelEntry(
+            mid,
+            "asr",
+            "fake",
+            f"url:https://models.example/{mid}.bin",
+            "u",
+            "MIT",
+            "u",
+            "default",
+            False,
+            ("*",),
+            "",
+            sha256="0" * 64,
+            size_gb=0.6,
+        )
 
     return ModelRegistry([big("one"), big("two")], {"asr": ["one", "two"]}, tmp_path / "models")
 
@@ -181,8 +213,10 @@ def test_the_room_check_counts_the_downloads_already_running(tmp_path: Path, mon
         with pytest.raises(ModelError) as refused:
             fetching.start("two")  # 0.6 GB more while 0.6 GB still comes for "one"
         said = str(refused.value)
-        assert said.startswith("Not enough room on the disk: 1.2 GB to download with the "
-                               "download already running and 1.0 GB free at ")  # fmt: skip
+        assert said.startswith(
+            "Not enough room on the disk: 1.2 GB to download with the "
+            "download already running and 1.0 GB free at "
+        )
         assert said.endswith("start the download again.")
         assert "two" not in fetching.status()  # nothing started
         fetching.stop("one")

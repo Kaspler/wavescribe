@@ -21,10 +21,14 @@ ON_A = {"id": "x", "name": "X", "fm_mhz": 92.4, "device": "a"}
 @pytest.fixture(autouse=True)
 def _no_usb_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)
-    monkeypatch.setattr(sdr, "list_dongles", lambda *a, **k: [
-        {"index": "0", "serial": "SIM00001", "name": "RTL"},
-        {"index": "1", "serial": "NEW00009", "name": "RTL"},
-    ])  # fmt: skip
+    monkeypatch.setattr(
+        sdr,
+        "list_dongles",
+        lambda *a, **k: [
+            {"index": "0", "serial": "SIM00001", "name": "RTL"},
+            {"index": "1", "serial": "NEW00009", "name": "RTL"},
+        ],
+    )
 
 
 def test_a_lone_receiver_does_both(tmp_path: Path) -> None:
@@ -65,7 +69,10 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
 
         rows = {x["id"]: x for x in r.app.radio.receivers()}
         assert (rows["b"]["role"], rows["b"]["role_default"], rows["b"]["colour_order"]) == (
-            "both", True, 1)  # fmt: skip
+            "both",
+            True,
+            1,
+        )
     finally:
         r.close()
 

@@ -72,9 +72,18 @@ def test_a_watch_catches_again_once_its_dongle_is_back(
     monkeypatch.setenv("FAKE_RTL_STATIONS", "-900000:1000")
     vanishes(monkeypatch, after_s=6.0)
     device = SdrDevice("a", SERIAL, BELOW, 30.0)
-    station = build_station({"id": "walkies", "language": "auto", "device": "a",
-                             "watch": "pmr446", "acknowledge": True},
-                            "test", {"a": device}, "cept")  # fmt: skip
+    station = build_station(
+        {
+            "id": "walkies",
+            "language": "auto",
+            "device": "a",
+            "watch": "pmr446",
+            "acknowledge": True,
+        },
+        "test",
+        {"a": device},
+        "cept",
+    )
     dev = sdr.shared_device(device, **FAST)
     source = open_source(station)  # as the pipeline opens it: on the same shared dongle
     starts: list[tuple[float, int | None]] = []  # when each catch's audio began, and where

@@ -223,8 +223,13 @@ def test_a_line_whisper_hears_in_the_stations_language_is_replaced(tmp_path: Pat
     assert "whisper:2:pt-PT" in run.calls.log and "recheck_ms" in final.timings
     # The line in the station's language needed no second opinion.
     assert run.final(3).flags == () and "lid:3" not in run.calls.log
-    assert run.status["rechecks"] == {"on": True, "waiting": 0, "replaced": 1, "kept": 0,
-                                      "skipped": 0}  # fmt: skip
+    assert run.status["rechecks"] == {
+        "on": True,
+        "waiting": 0,
+        "replaced": 1,
+        "kept": 0,
+        "skipped": 0,
+    }
 
 
 def test_a_line_whisper_hears_in_another_language_is_kept_as_it_was(tmp_path: Path) -> None:
@@ -409,15 +414,27 @@ def test_the_feed_streams_a_line_that_finished_after_a_later_one(tmp_path: Path)
 # Synthetic speech for the real models (macOS `say`), and how the station's model is made to
 # fail the way Parakeet does now and then: it answers a Portuguese line in English.
 SPEECH = {
-    "pt": ("Joana", "A proteção civil pede às populações da zona ribeirinha que abandonem as "
-           "suas casas e se dirijam aos pontos de encontro."),
-    "en": ("Daniel", "Civil protection asks residents of the riverside area to leave their homes "
-           "and go to the assembly points."),
-    "de": ("Anna", "Der Katastrophenschutz bittet die Anwohner am Fluss, ihre Häuser zu "
-           "verlassen und die Sammelpunkte aufzusuchen."),
-    "uk": ("Lesya", "Цивільний захист просить мешканців прибережної зони залишити свої домівки "
-           "та прямувати до пунктів збору."),
-}  # fmt: skip
+    "pt": (
+        "Joana",
+        "A proteção civil pede às populações da zona ribeirinha que abandonem as "
+        "suas casas e se dirijam aos pontos de encontro.",
+    ),
+    "en": (
+        "Daniel",
+        "Civil protection asks residents of the riverside area to leave their homes "
+        "and go to the assembly points.",
+    ),
+    "de": (
+        "Anna",
+        "Der Katastrophenschutz bittet die Anwohner am Fluss, ihre Häuser zu "
+        "verlassen und die Sammelpunkte aufzusuchen.",
+    ),
+    "uk": (
+        "Lesya",
+        "Цивільний захист просить мешканців прибережної зони залишити свої домівки "
+        "та прямувати до пунктів збору.",
+    ),
+}
 MISRENDERED = "Civil protection asks the people of the riverside to leave their houses now."
 
 
@@ -490,9 +507,14 @@ def test_real_models_recheck_and_cost(tmp_path: Path) -> None:
         pytest.skip(unavailable[st.id])
     results: list[Result] = []
     rechecked: list[Result] = []
-    pipeline = Pipeline([st], plan, results.append, on_rechecked=rechecked.append,
-                        source_factory=lambda s: ListSource(s.id, audio),
-                        transcriber_factory=load)  # fmt: skip
+    pipeline = Pipeline(
+        [st],
+        plan,
+        results.append,
+        on_rechecked=rechecked.append,
+        source_factory=lambda s: ListSource(s.id, audio),
+        transcriber_factory=load,
+    )
     t0 = time.perf_counter()
     pipeline.run(duration=300)
     wall = time.perf_counter() - t0

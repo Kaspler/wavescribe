@@ -19,8 +19,12 @@ from wavescribe.web.server import WebHub, WebServer
 class FeedStream:
     """A client of /feed/v1/events, reading utterance events with their ids."""
 
-    def __init__(self, server: WebServer, headers: dict[str, str] | None = None,
-                 path: str = "/feed/v1/events?events=utterance") -> None:  # fmt: skip
+    def __init__(
+        self,
+        server: WebServer,
+        headers: dict[str, str] | None = None,
+        path: str = "/feed/v1/events?events=utterance",
+    ) -> None:
         self.conn = http.client.HTTPConnection(*server.server_address, timeout=10)
         self.conn.request("GET", path, headers=headers or {})
         self.resp = self.conn.getresponse()
@@ -99,9 +103,10 @@ def test_lines_that_finish_out_of_order_all_go_out_live_once(tmp_path: Path) -> 
         # The id stays below the line still in flight and lists those sent past it.
         low = um.segment_id - 1
         assert [i for i, _ in got] == [
-            f"{low},{dois.segment_id}", f"{low},{dois.segment_id},{tres.segment_id}",
+            f"{low},{dois.segment_id}",
+            f"{low},{dois.segment_id},{tres.segment_id}",
             str(tres.segment_id),
-        ]  # fmt: skip
+        ]
     finally:
         hub.close()
         server.shutdown()
@@ -176,7 +181,10 @@ def test_a_client_stopped_in_the_middle_of_a_replay_resumes_where_it_was(tmp_pat
         ids = [late.next()[0] for _ in range(3)]  # quatro, cinco, sete
         late.close()
         assert [resume_point(i)[0] for i in ids] == [
-            lines[3].segment_id, lines[4].segment_id, seis.segment_id - 1]  # fmt: skip
+            lines[3].segment_id,
+            lines[4].segment_id,
+            seis.segment_id - 1,
+        ]
         assert sete.segment_id in resume_point(ids[-1])[1]
     finally:
         hub.close()
@@ -192,11 +200,21 @@ def open_stream(server: WebServer, path: str, headers: dict[str, str] | None = N
     return resp, conn
 
 
-PAGE_READS = ["/api/state", "/api/history?station=a", "/api/history?station=a&around_id=1",
-              "/api/search?q=x", "/api/alerts", "/api/alerts/1", "/api/alerts/1.cap",
-              "/api/catches", "/api/catches?mhz=100&hours=1", "/api/segments/1/audio.wav",
-              "/api/segments/1/audio.pcm", "/audio/a.pcm",
-              "/api/a-read-yet-to-be-added"]  # fmt: skip
+PAGE_READS = [
+    "/api/state",
+    "/api/history?station=a",
+    "/api/history?station=a&around_id=1",
+    "/api/search?q=x",
+    "/api/alerts",
+    "/api/alerts/1",
+    "/api/alerts/1.cap",
+    "/api/catches",
+    "/api/catches?mhz=100&hours=1",
+    "/api/segments/1/audio.wav",
+    "/api/segments/1/audio.pcm",
+    "/audio/a.pcm",
+    "/api/a-read-yet-to-be-added",
+]
 
 
 def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatch) -> None:
@@ -276,8 +294,9 @@ def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, mon
         node.close()
 
 
-def test_revoking_a_token_ends_its_streams_and_voids_its_tickets(tmp_path: Path,
-                                                                 monkeypatch) -> None:  # fmt: skip
+def test_revoking_a_token_ends_its_streams_and_voids_its_tickets(
+    tmp_path: Path, monkeypatch
+) -> None:
     import numpy as np
 
     from tests.test_app import Running, make_app
@@ -411,14 +430,16 @@ def http_get(server: WebServer, path: str) -> bytes:
 def test_parameters_that_arent_numbers_get_a_400_as_feed_md_says(tmp_path: Path) -> None:
     server, hub, store = feed_server(tmp_path)
     try:
-        for path, named in [("/feed/v1/utterances?limit=ten", "limit"),
-                            ("/feed/v1/utterances?since=today", "since"),
-                            ("/feed/v1/utterances?since=1&until=later", "until"),
-                            ("/feed/v1/utterances?since_id=7&until=later", "until"),
-                            ("/feed/v1/utterances?since_id=x", "since_id"),
-                            ("/feed/v1/alerts?since=today", "since"),
-                            ("/feed/v1/events?since=today", "since"),
-                            ("/feed/v1/events?since_id=x", "since_id")]:  # fmt: skip
+        for path, named in [
+            ("/feed/v1/utterances?limit=ten", "limit"),
+            ("/feed/v1/utterances?since=today", "since"),
+            ("/feed/v1/utterances?since=1&until=later", "until"),
+            ("/feed/v1/utterances?since_id=7&until=later", "until"),
+            ("/feed/v1/utterances?since_id=x", "since_id"),
+            ("/feed/v1/alerts?since=today", "since"),
+            ("/feed/v1/events?since=today", "since"),
+            ("/feed/v1/events?since_id=x", "since_id"),
+        ]:
             conn = http.client.HTTPConnection(*server.server_address, timeout=10)
             conn.request("GET", path)
             resp = conn.getresponse()

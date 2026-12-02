@@ -587,8 +587,9 @@ def test_a_point_naming_a_name_or_a_number_its_lines_dont_say_is_left_out(tmp_pa
         "- The new centre cost 2,300 euros a square metre [3].\n"  # untranslated: 2.300
     )
     radio = dataclasses.replace(station("a"), name="Rádio Norte 7")
-    d = digester(store, FakeLlm(reply, "- Rádio Norte 7 says 120 jobs go at Velmora [1]."),
-                 stations=[radio])  # fmt: skip
+    d = digester(
+        store, FakeLlm(reply, "- Rádio Norte 7 says 120 jobs go at Velmora [1]."), stations=[radio]
+    )
     out = d.run(d.request({"minutes": 60, "language": "en"})).payload()
     assert [p["text"] for p in out["points"]] == [
         "Velmora will cut 120 jobs in Ostrel.",
@@ -780,8 +781,11 @@ def test_the_log_counts_the_points_a_call_dropped_by_why(tmp_path: Path, caplog)
     (call,) = [r.fields for r in records if r.getMessage() == "digest_call"]
     assert call["stage"] == "part 1 of 1" and (call["given"], call["kept"]) == (6, 1)
     assert {k: call[k] for k in ("uncited", "no_word", "no_name", "no_number")} == {
-        "uncited": 1, "no_word": 1, "no_name": 1, "no_number": 1,
-    }  # fmt: skip
+        "uncited": 1,
+        "no_word": 1,
+        "no_name": 1,
+        "no_number": 1,
+    }
     assert call["same_sources"] == 1 and call["over"] == 0 and call["none"] is False
     assert call["cited_since"] == call["cited_until"] == round(NOW - 50 * MIN)
     assert digest.uncited == 4
@@ -840,8 +844,15 @@ def test_a_window_of_only_music_says_so(tmp_path: Path) -> None:
     def music() -> dict[str, float]:
         return played
 
-    d = Digester(store, lambda: STATIONS, lambda run, given_up: True, home=lambda: "en",
-                 clock=lambda: NOW, music=music, started=NOW - 60 * MIN)  # fmt: skip
+    d = Digester(
+        store,
+        lambda: STATIONS,
+        lambda run, given_up: True,
+        home=lambda: "en",
+        clock=lambda: NOW,
+        music=music,
+        started=NOW - 60 * MIN,
+    )
     out = d.run(d.request({"kind": "now", "stations": ["a"], "minutes": 2})).payload()
     assert out["outcome"] == "nothing_said"
     assert out["text"] == (
@@ -870,9 +881,13 @@ def talk(store: Store, sid: str, since: float, until: float, every: float = 2 * 
 def started(store: Store, llm: FakeLlm, at: float | None) -> Digester:
     """A digester of a run that started at ``at``."""
     return Digester(
-        store, lambda: STATIONS, lambda run, given_up: run(llm) or True, home=lambda: "en",
-        clock=lambda: NOW, started=at,
-    )  # fmt: skip
+        store,
+        lambda: STATIONS,
+        lambda run, given_up: run(llm) or True,
+        home=lambda: "en",
+        clock=lambda: NOW,
+        started=at,
+    )
 
 
 WRITTEN = "it can miss things or get them wrong."

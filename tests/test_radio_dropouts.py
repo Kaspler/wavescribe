@@ -93,12 +93,18 @@ def test_unplugged_with_no_receiver_to_take_over_they_wait_and_come_back(
             tries = spawns(plug.spawns, "SIM00001") - before
             assert 2 <= tries <= 7
         # Said once, not at each try (a busy machine may also stall it first: said apart).
-        said = [rec for rec in caplog.records if rec.getMessage() == "receiver_trouble"
-                and rec.fields["trouble"] == "unplugged"]  # type: ignore[attr-defined]  # fmt: skip
+        said = [
+            rec
+            for rec in caplog.records
+            if rec.getMessage() == "receiver_trouble" and rec.fields["trouble"] == "unplugged"
+        ]  # type: ignore[attr-defined]
         assert len(said) == 1 and said[0].levelno == logging.WARNING
         since = caplog.records[caplog.records.index(said[0]) :]  # this spell of trouble
-        loud = [rec for rec in since if rec.levelno >= logging.WARNING
-                and rec.getMessage() == "source_reconnect"]  # fmt: skip
+        loud = [
+            rec
+            for rec in since
+            if rec.levelno >= logging.WARNING and rec.getMessage() == "source_reconnect"
+        ]
         assert len(loud) <= 1
 
         plug("SIM00001", "")  # plugged in again (by its serial: any port)
@@ -127,9 +133,13 @@ def ends(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
 
 @pytest.mark.parametrize(("what", "trouble"), [("missing", "unplugged"), ("busy", "busy")])
 def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_each_try(
-    plug, what: str, trouble: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    plug,
+    what: str,
+    trouble: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-) -> None:  # fmt: skip
+) -> None:
     """Unplugged while it runs, or held by another program from the start: its stations wait
     while the dongle is tried about once a second here (every 10 s for real), and an hour is
     3 s. rtl_sdr's words are copied once, the same words at the next tries only counted; no try
@@ -149,16 +159,25 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
         if what == "missing":
             wait_for(lambda: heard(r, "valley") == "VALLEY", 60)
             # A first run's words are said: the dongles found, and which tuner it has.
-            wait_for(lambda: "Found 2 device(s):" in rtl_words(caplog.records)
-                     and logged(caplog.records, "sdr_tuner"), 60)  # fmt: skip
+            wait_for(
+                lambda: (
+                    "Found 2 device(s):" in rtl_words(caplog.records)
+                    and logged(caplog.records, "sdr_tuner")
+                ),
+                60,
+            )
             caplog.clear()
             began = time.monotonic()
             plug("SIM00001", what)
         wait_for(lambda: r.app.running() == set() and view(r, "valley")["waiting"], 60)
         before, start = spawns(plug.spawns, "SIM00001"), time.monotonic()
         # Seven seconds of waiting and five tries at least: longer where the machine is slow.
-        wait_for(lambda: time.monotonic() - start >= 7.0
-                 and spawns(plug.spawns, "SIM00001") - before >= 5, 120)  # fmt: skip
+        wait_for(
+            lambda: (
+                time.monotonic() - start >= 7.0 and spawns(plug.spawns, "SIM00001") - before >= 5
+            ),
+            120,
+        )
         tries = spawns(plug.spawns, "SIM00001") - before
         # Every one of those tries has said its end before the log is read.
         wait_for(lambda: len(ends(caplog.records)) > tries, 60)
@@ -172,8 +191,9 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
         # Each of rtl_sdr's lines once at most, however many tries said it; the rest counted.
         words = rtl_words(out)
         assert len(words) == len(set(words)) and len(words) <= 8, words
-        quiet = [rec for rec in out if rec.getMessage() == "rtl_sdr"
-                 and rec.levelno == logging.DEBUG]  # fmt: skip
+        quiet = [
+            rec for rec in out if rec.getMessage() == "rtl_sdr" and rec.levelno == logging.DEBUG
+        ]
         assert len(quiet) >= 3 * tries
         # Only a run that sent samples is said to end (the one unplugged); no try connects.
         assert logged(out, "source_connect") == []
@@ -201,8 +221,7 @@ def test_a_long_wait_is_logged_when_it_starts_hourly_and_when_it_ends_not_at_eac
 
 def listed_under(r, sid: str) -> list[str]:
     """The receivers Radio lists station ``sid`` under."""
-    return [d["id"] for d in r.app.radio.receivers()
-            if any(s["id"] == sid for s in d["stations"])]  # fmt: skip
+    return [d["id"] for d in r.app.radio.receivers() if any(s["id"] == sid for s in d["stations"])]
 
 
 def test_a_station_waiting_on_two_receivers_is_named_alike_everywhere(plug, tmp_path: Path) -> None:
@@ -294,11 +313,17 @@ def test_a_receiver_stations_wait_for_isnt_opened_while_the_registry_says_it_can
             assert trouble(r, "a") == "busy"
             time.sleep(2.5)
             assert spawns(plug.spawns, "SIM00001") == tried
-        said = [(rec.fields["trouble"], rec.fields.get("seen"))  # type: ignore[attr-defined]
-                for rec in caplog.records if rec.getMessage() == "receiver_trouble"]  # fmt: skip
+        said = [
+            (rec.fields["trouble"], rec.fields.get("seen"))  # type: ignore[attr-defined]
+            for rec in caplog.records
+            if rec.getMessage() == "receiver_trouble"
+        ]
         assert said[-2:] == [("unplugged", None), ("busy", "usb")], said  # by rtl_sdr, then usb
-        still = [rec.fields for rec in caplog.records  # type: ignore[attr-defined]
-                 if rec.getMessage() == "receiver_still"]  # fmt: skip
+        still = [
+            rec.fields
+            for rec in caplog.records  # type: ignore[attr-defined]
+            if rec.getMessage() == "receiver_still"
+        ]
         assert still and still[-1]["trouble"] == "busy" and still[-1]["tries"] == 0
         assert still[-1]["looks"] >= 1
         plug("SIM00001", "")
@@ -344,9 +369,11 @@ def test_a_stalled_pipe_is_restarted_and_said_once(
             wait_for(lambda: spawns(plug.spawns, "SIM00001") > stalled + 1, 15)  # restarted
             # Said once while it stays stalled, however often its pipe is restarted (a busy
             # machine may stall it for a moment before: that spell ended with "back").
-            said = [rec.fields.get("trouble", "back")  # type: ignore[attr-defined]
-                    for rec in caplog.records
-                    if rec.getMessage() in ("receiver_trouble", "receiver_back")]  # fmt: skip
+            said = [
+                rec.fields.get("trouble", "back")  # type: ignore[attr-defined]
+                for rec in caplog.records
+                if rec.getMessage() in ("receiver_trouble", "receiver_back")
+            ]
             spell = said[len(said) - said[::-1].index("back") :] if "back" in said else said
             assert spell == ["stalled"], said
             plug("SIM00001", "")
@@ -481,8 +508,11 @@ def covering(r, device_id: str) -> dict | None:
 
 
 def returned(caplog: pytest.LogCaptureFixture) -> list[dict]:
-    return [rec.fields for rec in caplog.records  # type: ignore[attr-defined]
-            if rec.getMessage() == "kept_returned"]  # fmt: skip
+    return [
+        rec.fields
+        for rec in caplog.records  # type: ignore[attr-defined]
+        if rec.getMessage() == "kept_returned"
+    ]
 
 
 def written_by(r, device_id: str, *sids: str) -> bool:
@@ -598,9 +628,13 @@ def test_an_idle_receiver_another_program_holds_is_never_sent_to_cover(
 
 @pytest.mark.parametrize("by", ["the hand tuner", "a scan"])
 def test_stations_our_own_hand_tuner_or_scan_pauses_are_not_covered(
-    plug, usb: dict, tmp_path: Path, caplog: pytest.LogCaptureFixture,
-    request: pytest.FixtureRequest, by: str,
-) -> None:  # fmt: skip
+    plug,
+    usb: dict,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    request: pytest.FixtureRequest,
+    by: str,
+) -> None:
     """Taking A elsewhere by hand, or scanning with it, pauses its stations on purpose and
     briefly: they wait for A, B stays where it is, and they come back to A after."""
     if by == "a scan":
@@ -801,8 +835,11 @@ def saved_cover(tmp_path: Path) -> None:
 def started_at(path: Path, serial: str) -> list[int]:
     """Where rtl_sdr was tuned each time it was started on the dongle ``serial`` (Hz)."""
     lines = path.read_text().splitlines() if path.exists() else []
-    return [int(re.search(r"-f (\d+)", line).group(1))  # type: ignore[union-attr]
-            for line in lines if f"-d {serial} " in line]  # fmt: skip
+    return [
+        int(re.search(r"-f (\d+)", line).group(1))  # type: ignore[union-attr]
+        for line in lines
+        if f"-d {serial} " in line
+    ]
 
 
 def taken_over(caplog: pytest.LogCaptureFixture) -> list:

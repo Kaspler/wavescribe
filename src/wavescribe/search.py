@@ -133,8 +133,7 @@ def _phrase_end(words: tuple[Term, ...], folded: str, at: int) -> int | None:
         start = next((p for p in range(at, gap + 1) if folded.startswith(word.folded, p)), None)
         if start is None:
             return None
-        inside = 0 < start < len(folded) and _is_word(folded[start - 1]) and _is_word(
-            folded[start])  # fmt: skip
+        inside = 0 < start < len(folded) and _is_word(folded[start - 1]) and _is_word(folded[start])
         if inside and not word.anywhere:
             return None
         at = start + len(word.folded)

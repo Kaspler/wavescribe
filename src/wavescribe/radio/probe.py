@@ -175,8 +175,9 @@ class Prober:
     where it isn't on this Mac (then only FM's names are learnt); ``scorer``: makes the gate's
     scorer from it (``YamnetGate``), once."""
 
-    def __init__(self, gate_path: Callable[[], Path | None],
-                 scorer: Callable[[Path], Scorer] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self, gate_path: Callable[[], Path | None], scorer: Callable[[Path], Scorer] | None = None
+    ) -> None:
         self._gate_path = gate_path
         self._make = scorer or _yamnet
         self._scorer: Scorer | None = None
@@ -234,16 +235,26 @@ class Prober:
         with self._lock:
             self.now.pop(receiver, None)
             f = target.freq_hz
-            at = min((x for x in self._refusals if abs(x - f) <= near),
-                     key=lambda x: abs(x - f), default=f)  # fmt: skip
+            at = min(
+                (x for x in self._refusals if abs(x - f) <= near),
+                key=lambda x: abs(x - f),
+                default=f,
+            )
             tries, last = self._refusals.pop(at, (0, t))
             if tries >= TRIES and t - last >= AGAIN_S:
                 tries = 0  # a new round
             self._refusals[at] = (tries + 1, t)
             while len(self._refusals) > PLACES:
                 del self._refusals[next(iter(self._refusals))]
-        event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
-              outcome="refused", mode=target.mode, tries=tries + 1)  # fmt: skip
+        event(
+            log,
+            "probe_ended",
+            receiver=receiver,
+            freq_mhz=target.freq_hz / 1e6,
+            outcome="refused",
+            mode=target.mode,
+            tries=tries + 1,
+        )
 
     def _refused_now(self, freq_hz: float, near: float, now: float) -> bool:
         """Whether the place at ``freq_hz`` was refused ``TRIES`` times less than ``AGAIN_S``
@@ -269,33 +280,51 @@ class Prober:
             if strength_db < got.weak_db + RISE_DB:
                 return True
             self._learnt.pop(got.freq_hz, None)
-        event(log, "probe_stronger", freq_mhz=got.freq_hz / 1e6, was_db=got.weak_db,
-              now_db=round(strength_db, 1))  # fmt: skip
+        event(
+            log,
+            "probe_stronger",
+            freq_mhz=got.freq_hz / 1e6,
+            was_db=got.weak_db,
+            now_db=round(strength_db, 1),
+        )
         return False
 
     def forget_weak(self, lo_hz: float, hi_hz: float) -> None:
         """A receiver landed on ``lo_hz``..``hi_hz`` (moved there, as Stay here does): what was
         too weak there is heard afresh."""
         with self._lock:
-            for f in [f for f, g in self._learnt.items()
-                      if lo_hz <= f <= hi_hz and g.weak_db is not None]:  # fmt: skip
+            for f in [
+                f for f, g in self._learnt.items() if lo_hz <= f <= hi_hz and g.weak_db is not None
+            ]:
                 del self._learnt[f]
 
     def started(self, receiver: str, target: Target) -> None:
         with self._lock:
             self.now[receiver] = target
             got = self._learnt.get(target.freq_hz)
-        event(log, "probe_started", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
-              mode=target.mode, tries=got.tries if got is not None else 0)  # fmt: skip
+        event(
+            log,
+            "probe_started",
+            receiver=receiver,
+            freq_mhz=target.freq_hz / 1e6,
+            mode=target.mode,
+            tries=got.tries if got is not None else 0,
+        )
 
-    def done(self, receiver: str, target: Target, probe: Probe | None, t: float,
-             near: float) -> None:  # fmt: skip
+    def done(
+        self, receiver: str, target: Target, probe: Probe | None, t: float, near: float
+    ) -> None:
         """A probe ended (``probe``) or was stopped (None: nothing learnt, nothing counted)."""
         with self._lock:
             self.now.pop(receiver, None)
         if probe is None:  # the receiver was needed, moved or fell behind
-            event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
-                  outcome="stopped")  # fmt: skip
+            event(
+                log,
+                "probe_ended",
+                receiver=receiver,
+                freq_mhz=target.freq_hz / 1e6,
+                outcome="stopped",
+            )
             return
         self.probes += 1
         self.spent += probe.spent
@@ -317,10 +346,18 @@ class Prober:
                 if info.pty is not None:
                     got.pty, got.pty_name = info.pty, info.to_dict().get("pty_name")
         heard = probe.audio[: probe.heard].copy()
-        event(log, "probe_ended", receiver=receiver, freq_mhz=target.freq_hz / 1e6,
-              outcome="listened", mode=target.mode, heard_s=round(len(heard) / AUDIO_RATE, 1),
-              cpu_ms=round(probe.spent * 1e3), named=bool(got.name),
-              tries=got.tries)  # fmt: skip
+        event(
+            log,
+            "probe_ended",
+            receiver=receiver,
+            freq_mhz=target.freq_hz / 1e6,
+            outcome="listened",
+            mode=target.mode,
+            heard_s=round(len(heard) / AUDIO_RATE, 1),
+            cpu_ms=round(probe.spent * 1e3),
+            named=bool(got.name),
+            tries=got.tries,
+        )
         if len(heard) == 0 or not self.can_hear():
             with self._lock:
                 got.heard_s += len(heard) / AUDIO_RATE
@@ -338,8 +375,12 @@ class Prober:
 
     def view(self) -> dict[str, Any]:
         """How much probing cost this run, for the log and the measurement."""
-        return {"probes": self.probes, "cpu_s": round(self.spent, 3), "dropped": self.dropped,
-                "places": len(self._learnt)}  # fmt: skip
+        return {
+            "probes": self.probes,
+            "cpu_s": round(self.spent, 3),
+            "dropped": self.dropped,
+            "places": len(self._learnt),
+        }
 
     def _start(self) -> None:
         if self._worker is None or not self._worker.is_alive():
@@ -366,14 +407,22 @@ class Prober:
                 got.speech = got.speech or talk
                 got.music = got.music or tune
                 said = (got.speech, got.music, ladder.sounds_like(got.languages))
-            event(log, "probe_heard", freq_mhz=target.freq_hz / 1e6, speech=talk, music=tune,
-                  gate_ms=round((time.perf_counter() - began) * 1e3))  # fmt: skip
+            event(
+                log,
+                "probe_heard",
+                freq_mhz=target.freq_hz / 1e6,
+                speech=talk,
+                music=tune,
+                gate_ms=round((time.perf_counter() - began) * 1e3),
+            )
             self._tell(target, said)
             if talk and self.identify is not None:
                 try:
-                    self.identify(target, audio,
-                                  lambda probs, got=got, target=target:
-                                  self._identified(got, target, probs))  # fmt: skip
+                    self.identify(
+                        target,
+                        audio,
+                        lambda probs, got=got, target=target: self._identified(got, target, probs),
+                    )
                 except Exception:
                     log.exception("telling the language a probe heard failed")
 
@@ -395,8 +444,13 @@ class Prober:
                 got.languages = dict(probs)
             said = (got.speech, got.music, ladder.sounds_like(got.languages))
         best = max(probs, key=probs.__getitem__)
-        event(log, "probe_language", freq_mhz=target.freq_hz / 1e6,
-              language=best if p >= ladder.SOUNDS_P else "unsure", p=round(p, 2))  # fmt: skip
+        event(
+            log,
+            "probe_language",
+            freq_mhz=target.freq_hz / 1e6,
+            language=best if p >= ladder.SOUNDS_P else "unsure",
+            p=round(p, 2),
+        )
         self._tell(target, said)
 
 

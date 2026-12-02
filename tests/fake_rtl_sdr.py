@@ -95,8 +95,11 @@ def main() -> int:
     if os.environ.get("FAKE_RTL_BUSY") or then == "busy" or plug == "busy":
         listed = on_usb(args.d)
         index = search(listed, args.d)
-        print(f"Using device {index}: Generic RTL2832U OEM\nusb_claim_interface error -6\n"
-              f"Failed to open rtlsdr device #{index}.", file=sys.stderr)  # fmt: skip
+        print(
+            f"Using device {index}: Generic RTL2832U OEM\nusb_claim_interface error -6\n"
+            f"Failed to open rtlsdr device #{index}.",
+            file=sys.stderr,
+        )
         return 1
     index = search(on_usb(args.d), args.d)
     print(f"Using device {index}: Generic RTL2832U OEM", file=sys.stderr)

@@ -73,8 +73,11 @@ def test_letting_the_hand_tuner_go_starts_what_waited_for_the_receiver(tmp_path:
         status, tuned = r.call("POST", "/api/manage/live/a", {"mhz": 145.5})
         assert status == 200 and tuned["center_mhz"] != 92.0, tuned
         # My setup puts A where River is meanwhile (it is the tuner's to move now).
-        r.app.settings.update(lambda d: d.setdefault("device_overrides", {}).setdefault(
-            "a", {}).update(center_mhz=98.0))  # fmt: skip
+        r.app.settings.update(
+            lambda d: (
+                d.setdefault("device_overrides", {}).setdefault("a", {}).update(center_mhz=98.0)
+            )
+        )
         r.app._reload()
         assert r.app.running() == set() and view(r, "river")["waiting"] == "held"
         assert r.call("DELETE", "/api/manage/live/a")[0] == 200  # nothing was paused for it
@@ -99,8 +102,9 @@ def moving(r, center_mhz: float) -> tuple[threading.Thread, threading.Event, thr
         return join(ids, timeout)
 
     r.app.pipeline.join_sources = held
-    t = threading.Thread(target=admin.move_receiver, args=(r.app, "a", center_mhz),
-                         name="mover", daemon=True)  # fmt: skip
+    t = threading.Thread(
+        target=admin.move_receiver, args=(r.app, "a", center_mhz), name="mover", daemon=True
+    )
     t.start()
     assert waiting.wait(10)
     return t, waiting, go
@@ -147,8 +151,7 @@ def test_a_pause_during_a_move_lets_go_of_what_it_starts(tmp_path: Path) -> None
 
 
 @pytest.fixture
-def power(request: pytest.FixtureRequest, tmp_path: Path,
-          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+def power(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The stand-in rtl_power beside the stand-in rtl_sdr, hanging once open, as a long scan
     does: the scan runs until it is cancelled."""
     request.getfixturevalue("sky")
@@ -200,8 +203,9 @@ def test_the_hand_tuner_taking_a_receiver_during_a_move_is_not_undone_by_it(
             return opened(*args)
 
         live._open = slow_open
-        tuner = threading.Thread(target=live.tune, args=("a", {"mhz": 145.5, "pause": True}),
-                                 daemon=True)  # fmt: skip
+        tuner = threading.Thread(
+            target=live.tune, args=("a", {"mhz": 145.5, "pause": True}), daemon=True
+        )
         tuner.start()
         assert at_open.wait(10)
         go.set()  # the move goes on while the hand tuner is about to take the dongle

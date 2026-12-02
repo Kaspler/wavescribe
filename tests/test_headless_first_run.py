@@ -66,8 +66,20 @@ def make_tokens(home: Path, url: str, folder: Path) -> dict[str, Path]:
     tokens = {}
     for scope in ("read", "control", "admin"):
         tokens[scope] = folder / f"{scope}.token"
-        made = main(["--home", str(home), "token", "make", "--url", url, "--scope", scope,
-                     "--out", str(tokens[scope])])  # fmt: skip
+        made = main(
+            [
+                "--home",
+                str(home),
+                "token",
+                "make",
+                "--url",
+                url,
+                "--scope",
+                scope,
+                "--out",
+                str(tokens[scope]),
+            ]
+        )
         assert made == 0
     return tokens
 
@@ -80,8 +92,11 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Home]:
     power_on_path(tmp_path, monkeypatch)
     monkeypatch.setenv("FAKE_POWER_SIGNALS", ON_AIR)
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
-    monkeypatch.setattr(sdr, "list_dongles", lambda: [
-        {"index": "0", "vendor": "V", "product": "P", "serial": SERIAL}])  # fmt: skip
+    monkeypatch.setattr(
+        sdr,
+        "list_dongles",
+        lambda: [{"index": "0", "vendor": "V", "product": "P", "serial": SERIAL}],
+    )
     monkeypatch.setattr(terms, "ENFORCED", True)  # as shipped
     monkeypatch.delenv(terms.ENV, raising=False)  # nobody accepts through the environment
     app = make_app(tmp_path, stations={})
@@ -97,8 +112,11 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Home]:
         r.close()
 
 
-FAKES = {"rtl_test": "fake_rtl_test.py", "rtl_sdr": "fake_rtl_sdr.py",
-         "rtl_power": "fake_rtl_power.py"}  # fmt: skip
+FAKES = {
+    "rtl_test": "fake_rtl_test.py",
+    "rtl_sdr": "fake_rtl_sdr.py",
+    "rtl_power": "fake_rtl_power.py",
+}
 
 
 @pytest.fixture
@@ -163,9 +181,16 @@ class Cli:
         return Answer(code == 0, json.loads(out.out) if out.out.strip() else None, out.err)
 
     def __call__(self, who: str, op: str, **args: Any) -> Answer:
-        return self._run("api", "--url", self.home.url, "--token-file",
-                         str(self.home.tokens[who]), op.replace("_", "-"), *flags(op, args),
-                         "--json")  # fmt: skip
+        return self._run(
+            "api",
+            "--url",
+            self.home.url,
+            "--token-file",
+            str(self.home.tokens[who]),
+            op.replace("_", "-"),
+            *flags(op, args),
+            "--json",
+        )
 
     def accept_terms(self, shown: dict[str, Any]) -> Answer:
         return self._run("terms", "accept", "--version", shown["version"], "--json")
@@ -187,8 +212,14 @@ class Agent:
     def _mcp(self, who: str) -> tuple[Mcp, set[str]]:
         if who not in self.started:
             mcp = Mcp(self.home.url, "--token-file", str(self.home.tokens[who]), cwd=self.cwd)
-            mcp.request("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
-                                       "clientInfo": {"name": "test", "version": "1"}})  # fmt: skip
+            mcp.request(
+                "initialize",
+                {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            )
             mcp.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
             tools = {t["name"] for t in mcp.request("tools/list")["result"]["tools"]}
             self.started[who] = (mcp, tools)
@@ -275,8 +306,13 @@ def first_run(d: Cli | Agent, *, models: bool = True) -> None:
     assert d("control", "set_receiver_role", id="a", role="both").data["role"] == "both"
     assert d("read", "get_setup_ready").ok
     if models:  # a stream by its address (the catalogue is empty until fetched online)
-        st = d("control", "add_station", name="Evening news", stream="http://example.test/news",
-               language=LANGUAGE).data  # fmt: skip
+        st = d(
+            "control",
+            "add_station",
+            name="Evening news",
+            stream="http://example.test/news",
+            language=LANGUAGE,
+        ).data
     for step in ("intro", "where", "goals", "languages", "kinds", "equipment", "stations"):
         assert d("control", "set_setup_step", id=step, state="done").ok
     terms = d("control", "set_setup_step", id="terms", state="done")  # only accepting does it
@@ -298,8 +334,13 @@ def first_run(d: Cli | Agent, *, models: bool = True) -> None:
     until(lambda: d("control", "get_look").data["look"]["phase"] in ("done", "error"), 60)
     p = d("control", "get_radio_plan").data["plan"]
     assert len(p["now"]) == 3, p
-    kept = d("control", "follow_radio_plan", finds=p["now"], plan=p["id"],
-             languages={f: LANGUAGE for f in p["now"]}).data  # fmt: skip
+    kept = d(
+        "control",
+        "follow_radio_plan",
+        finds=p["now"],
+        plan=p["id"],
+        languages={f: LANGUAGE for f in p["now"]},
+    ).data
     assert kept["refused"] == [] and len(kept["started"]) + len(kept["waiting"]) == 3, kept
     # Kept as stations on the receiver; one still starting when the answer came says "waiting".
     made = {row["station"] for row in kept["started"] + kept["waiting"]}
@@ -314,24 +355,29 @@ def first_run(d: Cli | Agent, *, models: bool = True) -> None:
     needs(d("control", "confirm_radio_kind", kind="utility", act="listen"), "admin")
     by_itself(d, accepted=True)
     given = d("admin", "confirm_radio_kind", kind="utility", act="listen").data
-    assert given["given"] is True and given["kinds"]["utility"]["acts"]["listen"]["by"] \
-        .startswith("token ")  # fmt: skip
+    assert given["given"] is True and given["kinds"]["utility"]["acts"]["listen"]["by"].startswith(
+        "token "
+    )
     by_itself(d, accepted=True, confirmed=frozenset({("utility", "listen")}))
 
 
 @pytest.mark.parametrize("driver", ["command line", "mcp"])
 def test_a_first_run_with_no_screen_from_the_terms_to_following_the_radio_plan(
-    driver: str, home: Home, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    driver: str,
+    home: Home,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
-) -> None:  # fmt: skip
+) -> None:
     d = Cli(home, capsys) if driver == "command line" else Agent(home, tmp_path)
     try:
         with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
             first_run(d)
     finally:
         d.close()
-    acts = {m.group(1) for rec in caplog.records
-            if (m := re.search(r"\bact=(\w+)", rec.getMessage()))}  # fmt: skip
+    acts = {
+        m.group(1) for rec in caplog.records if (m := re.search(r"\bact=(\w+)", rec.getMessage()))
+    }
     # The country, the terms when the agent's admin token accepted them, the one confirmation.
     assert acts == ({"region", "confirm"} if d.via == "cli" else {"region", "terms", "confirm"})
 
@@ -349,8 +395,11 @@ def test_an_agent_refused_for_its_token_is_told_what_it_needs_and_who_makes_one(
                 error, data = mcp.call("accept_terms", **args)
             else:
                 error, data = mcp.call("call_operation", operation="accept_terms", arguments=args)
-            assert error and data == {"error": "this needs an admin token; this one is read",
-                                      "code": "scope", "needs": "admin"}  # fmt: skip
+            assert error and data == {
+                "error": "this needs an admin token; this one is read",
+                "code": "scope",
+                "needs": "admin",
+            }
             assert mcp.content[1]["text"] == SCOPE and "`token make --scope <needs>`" in SCOPE
         a = agent("read", "list_utterances")
         assert not a.ok and a.data["code"] == "terms" and a.said == TERMS

@@ -273,15 +273,19 @@ def survey(registry: ModelRegistry, entries: list[ModelEntry]) -> list[Item]:
     return items
 
 
-def no_room_on_page(registry: ModelRegistry, entry: ModelEntry,
-                    running: list[ModelEntry] | None = None) -> str | None:  # fmt: skip
+def no_room_on_page(
+    registry: ModelRegistry, entry: ModelEntry, running: list[ModelEntry] | None = None
+) -> str | None:
     """``no_room`` for one model the page is about to download, in the page's words, counting
     what the downloads already ``running`` still have to write on the same disk."""
     if entry.kind == "local" or registry.local_path(entry) is not None:
         return None
     items = [Item(entry, target_dir(registry, entry), None, to_download(registry, entry))]
-    items += [Item(e, target_dir(registry, e), None, to_download(registry, e))
-              for e in running or () if e.id != entry.id]  # fmt: skip
+    items += [
+        Item(e, target_dir(registry, e), None, to_download(registry, e))
+        for e in running or ()
+        if e.id != entry.id
+    ]
     refusal = no_room(items, also=sum(1 for i in items[1:] if i.left))
     return refusal.replace(RETRY, RETRY_ON_PAGE) if refusal else None
 
@@ -296,8 +300,13 @@ def no_room(items: list[Item], *, also: int = 0) -> str | None:
         place = _existing(item.folder)
         device = place.stat().st_dev
         needed[device] = (needed.get(device, (0, place))[0] + item.left, place)
-    running = ("" if not also else " with the download already running" if also == 1
-               else f" with the {also} downloads already running")  # fmt: skip
+    running = (
+        ""
+        if not also
+        else " with the download already running"
+        if also == 1
+        else f" with the {also} downloads already running"
+    )
     for need, place in needed.values():
         free = free_bytes(place)
         if free < need:
@@ -339,11 +348,27 @@ def _host(entry: ModelEntry) -> str:
 
 # Class names, not classes: the Hugging Face library's HTTP client is its own dependency, and
 # its errors are told apart here without importing it.
-_NO_CONNECTION = {"ConnectError", "ConnectTimeout", "ProxyError", "ConnectionRefusedError",
-                  "gaierror", "OfflineModeIsEnabled"}  # fmt: skip
-_BROKE_OFF = {"ReadTimeout", "ReadError", "RemoteProtocolError", "IncompleteRead", "TimeoutError",
-              "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError", "SSLError",
-              "TimeoutException", "NetworkError"}  # fmt: skip
+_NO_CONNECTION = {
+    "ConnectError",
+    "ConnectTimeout",
+    "ProxyError",
+    "ConnectionRefusedError",
+    "gaierror",
+    "OfflineModeIsEnabled",
+}
+_BROKE_OFF = {
+    "ReadTimeout",
+    "ReadError",
+    "RemoteProtocolError",
+    "IncompleteRead",
+    "TimeoutError",
+    "ConnectionResetError",
+    "ConnectionAbortedError",
+    "BrokenPipeError",
+    "SSLError",
+    "TimeoutException",
+    "NetworkError",
+}
 
 
 def _status(e: BaseException) -> int | None:
@@ -417,10 +442,13 @@ def explain(entry: ModelEntry, exc: BaseException, *, folder: Path | None = None
     for e in chain:
         if _names(e) & _NO_CONNECTION or type(e) is urllib.error.URLError:
             if any("OfflineModeIsEnabled" in _names(x) for x in chain):
-                return said("downloads are switched off here (HF_HUB_OFFLINE is set)",
-                            "Run it without HF_HUB_OFFLINE")  # fmt: skip
-            return said(f"this Mac couldn't reach {host}, as when it is offline",
-                        "Check the internet")  # fmt: skip
+                return said(
+                    "downloads are switched off here (HF_HUB_OFFLINE is set)",
+                    "Run it without HF_HUB_OFFLINE",
+                )
+            return said(
+                f"this Mac couldn't reach {host}, as when it is offline", "Check the internet"
+            )
     for e in chain:
         if _names(e) & _BROKE_OFF or isinstance(e, http.client.HTTPException):
             return said(f"the download from {host} was cut off", None)
@@ -448,8 +476,12 @@ class _Calm(logging.Filter):
     warning and every error from the library still shows.
     """
 
-    _RETRY = ("thrown while requesting", "Retrying in", "Trying to resume download",
-              "Max retries exceeded")  # fmt: skip
+    _RETRY = (
+        "thrown while requesting",
+        "Retrying in",
+        "Trying to resume download",
+        "Max retries exceeded",
+    )
 
     def __init__(self) -> None:
         super().__init__()

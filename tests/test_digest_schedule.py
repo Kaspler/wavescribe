@@ -295,9 +295,14 @@ def test_scheduled_digests_cover_the_time_between_them_whatever_was_skipped(tmp_
     looks = itertools.count()
     waits = {"timer": lambda: next(looks) / 100, "timeout_s": 1.0, "poll_s": 0.001}
     run = scheduled(
-        store, llm, Schedule(60, "en"), actions,
-        clock=lambda: clock[0], submit=submit, digester=waits,
-    )  # fmt: skip
+        store,
+        llm,
+        Schedule(60, "en"),
+        actions,
+        clock=lambda: clock[0],
+        submit=submit,
+        digester=waits,
+    )
     assert run.tick().request.since == NOW - 60 * MIN
     clock[0] += 60 * MIN
     queue_full[0] = True
@@ -413,12 +418,17 @@ def test_the_page_sets_the_schedule_in_place_of_the_files_at_once(
 
         # What a form can't send is refused with a code, and the field where there is one.
         assert node.call("POST", SCHEDULE, ["every_minutes"]) == (
-            400, {"error": "expected a JSON object", "code": "bad_body"})  # fmt: skip
+            400,
+            {"error": "expected a JSON object", "code": "bad_body"},
+        )
         status, err = node.call("POST", SCHEDULE, {**body, "enabled": "yes"})
         assert status == 400 and (err["code"], err["field"]) == ("bad_enabled", "enabled")
         status, err = node.call("POST", SCHEDULE, {**body, "evry": 15})
         assert status == 400 and (err["code"], err["field"], err["keys"]) == (
-            "unknown_keys", "evry", ["evry"])  # fmt: skip
+            "unknown_keys",
+            "evry",
+            ["evry"],
+        )
         # Another machine: never, not even to look.
         status, _ = node.call("GET", SCHEDULE, headers={"X-Forwarded-For": "192.168.1.20"})
         assert status == 403

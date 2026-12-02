@@ -29,9 +29,16 @@ def table() -> dict[str, Program]:
     raw = tomllib.loads(resources.files("wavescribe.outside").joinpath("programs.toml").read_text())
     out = {}
     for p in raw.get("program", []):
-        out[p["id"]] = Program(p["id"], p["name"], tuple(p.get("ports", ())), p.get("version"),
-                               bool(p.get("transcribes", False)), dict(p.get("extra", {})),
-                               p.get("context"), p.get("remote_list"))  # fmt: skip
+        out[p["id"]] = Program(
+            p["id"],
+            p["name"],
+            tuple(p.get("ports", ())),
+            p.get("version"),
+            bool(p.get("transcribes", False)),
+            dict(p.get("extra", {})),
+            p.get("context"),
+            p.get("remote_list"),
+        )
     out.setdefault("generic", GENERIC)
     return out
 
@@ -66,9 +73,16 @@ def probe(host: str, port: int, limits: Limits | None = None) -> dict[str, Any] 
         models = client.models(timeout=limits.look_s)
     except OutsideError:
         return None
-    found: dict[str, Any] = {"address": base, "port": port, "program": guess.id,
-                             "name": guess.name, "models": models, "version": None,
-                             "transcribes": guess.transcribes, "tested": False}  # fmt: skip
+    found: dict[str, Any] = {
+        "address": base,
+        "port": port,
+        "program": guess.id,
+        "name": guess.name,
+        "models": models,
+        "version": None,
+        "transcribes": guess.transcribes,
+        "tested": False,
+    }
     if guess.version:
         found["version"] = _version(host, port, guess.version, limits.look_s)
     if guess.context:
@@ -80,8 +94,9 @@ def _version(host: str, port: int, path: str, timeout: float) -> str | None:
     url = base_url(host, port).removesuffix("/v1") + path
     opener = httpclient.opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(urllib.request.Request(url, headers={"User-Agent": "Wavescribe"}),
-                         timeout=timeout) as resp:  # fmt: skip
+        with opener.open(
+            urllib.request.Request(url, headers={"User-Agent": "Wavescribe"}), timeout=timeout
+        ) as resp:
             v = json.loads(resp.read(4000)).get("version")
     except Exception:
         return None

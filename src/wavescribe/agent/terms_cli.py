@@ -134,14 +134,18 @@ def _terms(args: argparse.Namespace) -> int:
     client = _client()
     view = _view(client)
     if not view.get("available"):
-        print("wavescribe: this install has no terms of use: install Wavescribe again",
-              file=sys.stderr)  # fmt: skip
+        print(
+            "wavescribe: this install has no terms of use: install Wavescribe again",
+            file=sys.stderr,
+        )
         return 1
     if args.terms_command == "accept":
         if args.version != view["version"]:
-            print(f"wavescribe: the terms of use here are version {view['version']}, not "
-                  f"{args.version}: read them with \"{typed('terms')}\" first",
-                  file=sys.stderr)  # fmt: skip
+            print(
+                f"wavescribe: the terms of use here are version {view['version']}, not "
+                f'{args.version}: read them with "{typed("terms")}" first',
+                file=sys.stderr,
+            )
             return 1
         view = _accept(client, view, "cli")
         if args.json:
@@ -158,10 +162,13 @@ def _terms(args: argparse.Namespace) -> int:
         print(f"Version {view['version']}: accepted.")
     else:
         if view["changed"]:
-            print(f"They changed since you accepted version "
-                  f"{view['accepted_previous']['version']}.")  # fmt: skip
-        print(f"Version {view['version']}, not accepted: "
-              f"\"{typed(f'terms accept --version {view["version"]}')}\" accepts it.")  # fmt: skip
+            print(
+                f"They changed since you accepted version {view['accepted_previous']['version']}."
+            )
+        print(
+            f"Version {view['version']}, not accepted: "
+            f'"{typed(f"terms accept --version {view['version']}")}" accepts it.'
+        )
     return 0
 
 
@@ -187,7 +194,11 @@ def add_parser(sub: Any) -> None:
     p.set_defaults(func=cmd_terms, terms_command="show")
     actions = p.add_subparsers(dest="terms_command", metavar="ACTION")
     a = actions.add_parser("accept", help="accept the version printed, as on the page")
-    a.add_argument("--version", required=True, metavar="N",
-                   help="the version you read, as `wavescribe terms` prints it")  # fmt: skip
+    a.add_argument(
+        "--version",
+        required=True,
+        metavar="N",
+        help="the version you read, as `wavescribe terms` prints it",
+    )
     a.add_argument("--json", action="store_true", help="the state after, as JSON")
     a.set_defaults(func=cmd_terms)

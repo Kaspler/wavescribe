@@ -25,37 +25,55 @@ from wavescribe.store import Store
 
 HARBOUR = {"id": "c", "serial": "SIM00003", "center_mhz": 156.5, "gain_db": 20}
 # Marine VHF (utility radio), on receiver C, as an earlier version saved it on the page.
-HARBOUR_STATION = {"id": "harbour", "name": "Harbour", "mhz": [156.8], "mode": "nfm",
-                   "device": "c", "language": "de-DE", "acknowledge": "utility"}  # fmt: skip
+HARBOUR_STATION = {
+    "id": "harbour",
+    "name": "Harbour",
+    "mhz": [156.8],
+    "mode": "nfm",
+    "device": "c",
+    "language": "de-DE",
+    "acknowledge": "utility",
+}
 
 
 def test_what_asks_and_its_one_sentence() -> None:
-    asks = {k: [a for a in confirmations.ACTS if confirmations.asks(k, a)]
-            for k in bandplan.STRICTNESS}  # fmt: skip
-    assert asks == {"broadcast": [], "amateur": ["keep_more", "send_out"],
-                    "utility": ["listen", "keep_more", "send_out"],
-                    "private": ["listen", "keep_more", "send_out"],
-                    "digital": ["send_out"]}  # nothing of it to keep more of  # fmt: skip
+    asks = {
+        k: [a for a in confirmations.ACTS if confirmations.asks(k, a)] for k in bandplan.STRICTNESS
+    }
+    assert asks == {
+        "broadcast": [],
+        "amateur": ["keep_more", "send_out"],
+        "utility": ["listen", "keep_more", "send_out"],
+        "private": ["listen", "keep_more", "send_out"],
+        "digital": ["send_out"],
+    }  # nothing of it to keep more of
     # Listening says what is then kept by default, its days read from the defaults: one
     # sentence for what happens. Each opens with why Wavescribe asks: a safeguard, not a proof.
     assert confirmations.says("utility", "listen") == (
         "Some countries restrict this, so Wavescribe asks: I confirm I may listen to aircraft "
         "and ship radio where I am and keep its transcript on this Mac for "
         f"{bandplan.DEFAULT_POLICIES['utility'].text_days:g} days, and I take responsibility "
-        "for it.")  # fmt: skip
+        "for it."
+    )
     assert confirmations.says("private", "listen") == (  # nothing of it kept by default
         "Some countries restrict this, so Wavescribe asks: I confirm I may listen to "
         "walkie-talkies, business radio and unlisted frequencies where I am, and I take "
-        "responsibility for it.")  # fmt: skip
+        "responsibility for it."
+    )
     assert "walkie-talkies, business radio and unlisted frequencies" in confirmations.says(
-        "private", "send_out")  # fmt: skip
+        "private", "send_out"
+    )
     assert confirmations.says("digital", "send_out") == (
         "Some countries restrict this, so Wavescribe asks: I confirm I may let the frequencies "
         "and times at which Wavescribe found digital radio leave this Mac, to the people and "
-        "programs I send them to, and I take responsibility for it.")  # fmt: skip
-    assert all(confirmations.says(k, a).startswith(confirmations.ASKS_BECAUSE)
-               for k in bandplan.STRICTNESS for a in confirmations.ACTS
-               if confirmations.asks(k, a))  # fmt: skip
+        "programs I send them to, and I take responsibility for it."
+    )
+    assert all(
+        confirmations.says(k, a).startswith(confirmations.ASKS_BECAUSE)
+        for k in bandplan.STRICTNESS
+        for a in confirmations.ACTS
+        if confirmations.asks(k, a)
+    )
 
 
 def test_a_new_wording_keeps_every_confirmation_given() -> None:
@@ -99,9 +117,10 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
     assert confirmations.wanted("private", {"export": True}) == ["send_out"]
     assert confirmations.wanted("broadcast", {"export": True, "audio": True}) == []
 
-    base = parse_stations({"radio": {"policy": {"utility": {"text_days": 30, "audio": True,
-                                                            "export": True}}}},
-                          Path("stations.toml"))  # fmt: skip
+    base = parse_stations(
+        {"radio": {"policy": {"utility": {"text_days": 30, "audio": True, "export": True}}}},
+        Path("stations.toml"),
+    )
     now = {"version": confirmations.VERSION}  # this version's settings: no upgrade to hold for
     apply_radio_policies(base, {"radio": {"confirmed": now}})
     assert (
@@ -110,9 +129,20 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
         POLICIES["utility"].export,
     ) == (3, False, False)  # clamped: nothing confirmed
     assert confirmations.held("utility") == {"text_days": 30, "audio": True, "export": True}
-    apply_radio_policies(base, {"radio": {"confirmed": {**now,
-        "utility": {"keep_more": {"at": 1.0, "by": "page"},
-                    "send_out": {"at": 1.0, "by": "page"}}}}})  # fmt: skip
+    apply_radio_policies(
+        base,
+        {
+            "radio": {
+                "confirmed": {
+                    **now,
+                    "utility": {
+                        "keep_more": {"at": 1.0, "by": "page"},
+                        "send_out": {"at": 1.0, "by": "page"},
+                    },
+                }
+            }
+        },
+    )
     assert (
         POLICIES["utility"].text_days,
         POLICIES["utility"].audio,
@@ -136,8 +166,13 @@ def test_an_alert_heard_on_broadcast_too_leaves_without_naming_what_stays_here()
     from tests.test_pipeline import station
 
     news, harbour = station("news"), replace(station("harbour"), privacy="utility")
-    mixed = {"rule": "fire", "stations": ["harbour", "news"], "privacy": ["utility", "broadcast"],
-             "quote": "fire", "terms": ["fire"]}  # fmt: skip
+    mixed = {
+        "rule": "fire",
+        "stations": ["harbour", "news"],
+        "privacy": ["utility", "broadcast"],
+        "quote": "fire",
+        "terms": ["fire"],
+    }
     shown = bandplan.exports([news, harbour]).alert(mixed)
     assert shown is not None and shown["quote"] == "" and shown["terms"] == []
     assert shown["stations"] == ["news"] and shown["privacy"] == ["broadcast"]
@@ -150,8 +185,7 @@ def test_an_alert_heard_on_broadcast_too_leaves_without_naming_what_stays_here()
 
 
 def test_the_stations_file_may_confirm_and_only_it_takes_that_back() -> None:
-    base = parse_stations({"radio": {"confirmed": {"utility": ["listen"]}}},
-                          Path("stations.toml"))  # fmt: skip
+    base = parse_stations({"radio": {"confirmed": {"utility": ["listen"]}}}, Path("stations.toml"))
     apply_radio_policies(base, {})
     assert confirmations.CONFIRMED["utility"]["listen"].by == "stations file"
     with pytest.raises(confirmations.Refusal) as e:
@@ -315,8 +349,9 @@ def test_choosing_where_to_look_around_asks_nothing(tmp_path: Path) -> None:
 
 def test_an_old_file_s_quote_in_alerts_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, logger="wavescribe.radio.bandplan"):
-        out = bandplan.check_policies({"utility": {"quote_in_alerts": True, "text_days": 1}},
-                                      "an old file")  # fmt: skip
+        out = bandplan.check_policies(
+            {"utility": {"quote_in_alerts": True, "text_days": 1}}, "an old file"
+        )
     assert out == {"utility": {"text_days": 1}}
     assert "quote_in_alerts is no longer used" in caplog.text
 
@@ -337,9 +372,11 @@ def test_the_command_confirms_and_takes_back_through_the_running_serve(
             code, out, _ = run(capsys, h, "radio", "confirm", "utility", "listen")
             assert out.startswith("Confirmed already: ")
             code, out, _ = run(capsys, h, "radio", "confirm", "utility", "listen", "--withdraw")
-            assert out.splitlines() == [f'Taken back: "{confirmations.says("utility", "listen")}"',
-                                        "Nothing of it was playing.",
-                                        confirmations.taking_back("utility", "listen")]  # fmt: skip
+            assert out.splitlines() == [
+                f'Taken back: "{confirmations.says("utility", "listen")}"',
+                "Nothing of it was playing.",
+                confirmations.taking_back("utility", "listen"),
+            ]
             code, out, _ = run(capsys, h, "radio", "confirm", "private", "send-out", "--json")
             answer = json.loads(out)
             assert code == 0 and answer["kinds"]["private"]["acts"]["send_out"]["by"] == "cli"
@@ -358,28 +395,39 @@ def test_each_kind_of_radio_has_one_name_everywhere(tmp_path: Path) -> None:
     names = kinds.view()
     assert list(names) == ["broadcast", "amateur", "utility", "digital", "private"]
     assert {k: n["label"] for k, n in names.items()} == {
-        "broadcast": "Broadcast radio", "amateur": "Radio amateurs",
-        "utility": "Aircraft and ship radio", "digital": "Digital radio",
-        "private": "Private radio"}  # fmt: skip
+        "broadcast": "Broadcast radio",
+        "amateur": "Radio amateurs",
+        "utility": "Aircraft and ship radio",
+        "digital": "Digital radio",
+        "private": "Private radio",
+    }
     assert names["broadcast"]["name"] == "broadcast radio"
     # The sentences keep their words: the names in them are the table's, unchanged.
     assert confirmations.NAMES == {
-        "amateur": "radio amateurs", "utility": "aircraft and ship radio",
+        "amateur": "radio amateurs",
+        "utility": "aircraft and ship radio",
         "private": "walkie-talkies, business radio and unlisted frequencies",
-        "digital": "digital radio"}  # fmt: skip
+        "digital": "digital radio",
+    }
     assert [(k.id, k.name, k.words) for k in setup.KINDS] == [
-        (k, n["label"], n["words"]) for k, n in names.items()]  # fmt: skip
+        (k, n["label"], n["words"]) for k, n in names.items()
+    ]
     assert (kinds.name("utility"), kinds.label("private")) == (
-        "aircraft and ship radio", "Private radio")  # fmt: skip
+        "aircraft and ship radio",
+        "Private radio",
+    )
     assert kinds.name("no-such-kind") == kinds.label("no-such-kind") == "no-such-kind"
     # No server sentence makes a kind's name from its id ("utility radio"): they take the table's.
     import re
 
     made = re.compile(r"\{[^{}]*(cls|privacy|kind)[^{}]*\}[ -]radio\b")
     src = Path(kinds.__file__).parents[1]
-    found = [f"{f.relative_to(src)}:{n}" for f in sorted(src.rglob("*.py"))
-             for n, line in enumerate(f.read_text().splitlines(), 1)
-             if made.search(line)]  # fmt: skip
+    found = [
+        f"{f.relative_to(src)}:{n}"
+        for f in sorted(src.rglob("*.py"))
+        for n, line in enumerate(f.read_text().splitlines(), 1)
+        if made.search(line)
+    ]
     assert found == []
     r = radio_app(tmp_path, stations(), [])
     try:

@@ -144,9 +144,11 @@ def test_the_page_closing_stops_the_answer_and_frees_its_place(tmp_path: Path) -
     body = json.dumps({"question": "water?"}).encode()
     try:
         with socket.create_connection(server.server_address, timeout=10) as s:
-            s.sendall(b"POST /api/ask HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wavescribe: 1\r\n"
-                      b"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
-                      % (len(body), body))  # fmt: skip
+            s.sendall(
+                b"POST /api/ask HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Wavescribe: 1\r\n"
+                b"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
+                % (len(body), body)
+            )
             got = b""
             while b"event: text" not in got:
                 got += s.recv(4096)
@@ -245,8 +247,9 @@ def stuck():
     model.alive_at = 0.0  # type: ignore[attr-defined]
     llm = dataclasses.replace(ENTRY, name="Test LLM")
     plan = dataclasses.replace(PIPELINE_PLAN, asr={"a": PIPELINE_PLAN.asr["a"]}, mt=(llm, Path()))
-    made = fake_pipeline([station("a")], plan, lambda r: None, held,
-                         translator_factory=lambda _e, _p: model)  # fmt: skip
+    made = fake_pipeline(
+        [station("a")], plan, lambda r: None, held, translator_factory=lambda _e, _p: model
+    )
     pipeline = started(made, station("a"))
     clock = Clock()
     pipeline._monotonic = clock
@@ -267,11 +270,17 @@ def test_a_model_without_a_word_for_five_minutes_is_said_to_be_stuck(stuck) -> N
     assert p.stuck() is None  # a long answer, not yet a stuck one
     clock.t += 61
     said = modelload.stuck("Test LLM", STUCK_S + 60)
-    assert p.status()["models"]["stuck"] == {"id": ENTRY.id, "name": "Test LLM", "for_s": 360,
-                                             "says": said}  # fmt: skip
-    assert said == ("Test LLM hasn't answered for 6 minutes, so translations, questions and "
-                    "summaries wait for it. Listening and keyword alerts go on. Restart "
-                    "Wavescribe to get it going again.")  # fmt: skip
+    assert p.status()["models"]["stuck"] == {
+        "id": ENTRY.id,
+        "name": "Test LLM",
+        "for_s": 360,
+        "says": said,
+    }
+    assert said == (
+        "Test LLM hasn't answered for 6 minutes, so translations, questions and "
+        "summaries wait for it. Listening and keyword alerts go on. Restart "
+        "Wavescribe to get it going again."
+    )
     stuck.model.alive_at = clock.t  # a word: it is writing, slowly
     assert p.stuck() is None
     clock.t += STUCK_S
@@ -283,8 +292,12 @@ def test_a_model_without_a_word_for_five_minutes_is_said_to_be_stuck(stuck) -> N
 def test_the_header_and_ask_say_a_stuck_model(node, monkeypatch) -> None:
     hub = node.app.hub
     says = modelload.stuck("Test LLM", 400)
-    status = {"ready": True, "paused": False, "stations": {},
-              "models": {"retry": {}, "stuck": {"says": says}}}  # fmt: skip
+    status = {
+        "ready": True,
+        "paused": False,
+        "stations": {},
+        "models": {"retry": {}, "stuck": {"says": says}},
+    }
     assert hub.condition_now(status=status) == ("problem", says)
     assert web_server.stuck_model(status, here=False) == (
         "The Wavescribe machine's language model isn't answering"

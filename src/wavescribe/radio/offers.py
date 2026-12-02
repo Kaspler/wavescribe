@@ -36,8 +36,10 @@ from typing import Any
 from wavescribe.radio import bandplan, confirmations
 
 DIGITAL_FACT = "Wavescribe doesn't decode digital radio: it shows that a signal is there."
-NOTHING_TO_KEEP = (f"{DIGITAL_FACT} It gives no words or sound to keep: only the frequency and "
-                   "time of each find, for as many days as you set.")  # fmt: skip
+NOTHING_TO_KEEP = (
+    f"{DIGITAL_FACT} It gives no words or sound to keep: only the frequency and "
+    "time of each find, for as many days as you set."
+)
 OFFERS = ("add", "hear", "scan", "watch", "ear", "caught")
 # Only "seen" on the dial until listening to them is confirmed: a kind people use to talk to
 # people they know stays quiet there until then. The default, not a ban.
@@ -45,8 +47,9 @@ QUIET_UNTIL_CONFIRMED = ("private",)
 WORDS_NOT_KEPT = "Its words aren't kept now: set how long under What's kept."
 
 
-def _offer(now: bool, after: str | None = None, fact: str | None = None,
-           setting: str | None = None) -> dict[str, Any]:  # fmt: skip
+def _offer(
+    now: bool, after: str | None = None, fact: str | None = None, setting: str | None = None
+) -> dict[str, Any]:
     return {"now": now, "after": after, "fact": fact, "setting": setting}
 
 
@@ -138,10 +141,14 @@ def kind_rules() -> dict[str, dict[str, Any]]:
             continue
         out[kind] = {
             "offers": {act: offer(kind, act) for act in OFFERS},
-            "kept": {"line": kept_line(kind), "found_line": found_line(kind),
-                     "days": bandplan.days_out(policy.text_days), "sound": policy.audio,
-                     "leaves": policy.export},
+            "kept": {
+                "line": kept_line(kind),
+                "found_line": found_line(kind),
+                "days": bandplan.days_out(policy.text_days),
+                "sound": policy.audio,
+                "leaves": policy.export,
+            },
             "fact": DIGITAL_FACT if kind == "digital" else None,
             "marks_quiet": marks_quiet(kind),
-        }  # fmt: skip
+        }
     return out

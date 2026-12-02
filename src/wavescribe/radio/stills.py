@@ -31,16 +31,22 @@ def crop(scan: dict[str, Any], lo_mhz: float, hi_mhz: float) -> dict[str, Any] |
     i0, i1 = inside[0], inside[-1] + 1
     return {
         # The receiver by its id, never its serial: what the page gets may be shown or pasted.
-        "t": scan.get("t"), "device": scan.get("device"), "what": scan.get("what"),
+        "t": scan.get("t"),
+        "device": scan.get("device"),
+        "what": scan.get("what"),
         "seconds": scan.get("seconds"),
-        "spectrum": {"start_mhz": round(a + i0 * step, 6), "stop_mhz": round(a + i1 * step, 6),
-                     "db": db[i0:i1]},
+        "spectrum": {
+            "start_mhz": round(a + i0 * step, 6),
+            "stop_mhz": round(a + i1 * step, 6),
+            "db": db[i0:i1],
+        },
         "signals": [s for s in scan.get("signals") or [] if lo_mhz <= s.get("mhz", 0) <= hi_mhz],
-    }  # fmt: skip
+    }
 
 
-def still(scans: Path, lo_mhz: float, hi_mhz: float,
-          held: Iterable[tuple[str, dict[str, Any]]] = ()) -> dict[str, Any] | None:  # fmt: skip
+def still(
+    scans: Path, lo_mhz: float, hi_mhz: float, held: Iterable[tuple[str, dict[str, Any]]] = ()
+) -> dict[str, Any] | None:
     """The newest saved scan that shows the stretch in enough detail, cut to it; failing that,
     the one that shows it in the most detail; None when no scan reached it. ``held``: scans by
     file name held whole in memory (``Catalog.recent_scans``), taken over the file of the same

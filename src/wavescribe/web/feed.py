@@ -209,9 +209,11 @@ def token_of(h: Handler, query: dict[str, str]) -> str | None:
     token = query.get("token")
     if token and time.monotonic() - _url_token_warned[0] >= URL_TOKEN_WARN_S:
         _url_token_warned[0] = time.monotonic()
-        log.warning("a feed token came in a URL (?token=), which logs keep, here and on the way: "
-                    "send it as Authorization: Bearer, or get a one-time ticket from "
-                    "POST /feed/v1/ticket for ?ticket= (docs/FEED.md)")  # fmt: skip
+        log.warning(
+            "a feed token came in a URL (?token=), which logs keep, here and on the way: "
+            "send it as Authorization: Bearer, or get a one-time ticket from "
+            "POST /feed/v1/ticket for ?ticket= (docs/FEED.md)"
+        )
     return token
 
 
@@ -274,8 +276,10 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
     if path == "/healthz":
         hub = h.server.hub
         ready = bool(hub.pipeline and hub.pipeline.ready)
-        h._json({"ok": ready, "version": __version__},
-                HTTPStatus.OK if ready else HTTPStatus.SERVICE_UNAVAILABLE)  # fmt: skip
+        h._json(
+            {"ok": ready, "version": __version__},
+            HTTPStatus.OK if ready else HTTPStatus.SERVICE_UNAVAILABLE,
+        )
         return True
     if path != "/metrics" and not path.startswith("/feed/v1/"):
         return False
@@ -305,8 +309,9 @@ def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:
 
 
 # What a feed token is answered with that was said here: it leaves this computer.
-CONTENT = frozenset({"/feed/v1/events", "/feed/v1/utterances", "/feed/v1/alerts",
-                     "/feed/v1/catches"})  # fmt: skip
+CONTENT = frozenset(
+    {"/feed/v1/events", "/feed/v1/utterances", "/feed/v1/alerts", "/feed/v1/catches"}
+)
 
 
 def _terms_refused(h: Handler) -> bool:
@@ -343,8 +348,10 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
         return True
     ctype = (h.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     if ctype != "application/json":  # a page can't send this cross-site without asking first
-        h._json({"error": "send JSON (Content-Type: application/json)"},
-                HTTPStatus.UNSUPPORTED_MEDIA_TYPE)  # fmt: skip
+        h._json(
+            {"error": "send JSON (Content-Type: application/json)"},
+            HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+        )
         return True
     try:
         length = int(h.headers.get("Content-Length") or 0)
@@ -426,17 +433,23 @@ def stations(h: Handler, leaving: Any = _REQUEST) -> list[dict[str, Any]]:
     running = status.get("stations", {})
     lag = status.get("lag", {})
     heard = hub.store.last_heard() if hub.store is not None else {}
-    return [{
-        "id": s.id, "name": s.name, "language": None if s.language == AUTO else s.language,
-        "translate_to": list(s.translation_targets),
-        "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
-        "running": s.id in running,
-        "connected": running.get(s.id, {}).get("connected"),
-        "last_heard": heard.get(s.id),
-        "lag": lag.get(s.id),
-        # What an FM station on a radio receiver sends about itself (dsp/rds.py), else null.
-        "rds": running.get(s.id, {}).get("rds"),
-    } for s in hub.config.stations if ok is None or s.id in ok]  # fmt: skip
+    return [
+        {
+            "id": s.id,
+            "name": s.name,
+            "language": None if s.language == AUTO else s.language,
+            "translate_to": list(s.translation_targets),
+            "kind": "remote" if s.remote else "sdr" if s.sdr else "stream",
+            "running": s.id in running,
+            "connected": running.get(s.id, {}).get("connected"),
+            "last_heard": heard.get(s.id),
+            "lag": lag.get(s.id),
+            # What an FM station on a radio receiver sends about itself (dsp/rds.py), else null.
+            "rds": running.get(s.id, {}).get("rds"),
+        }
+        for s in hub.config.stations
+        if ok is None or s.id in ok
+    ]
 
 
 def _select(h: Handler, query: dict[str, str], leaving: Any = _REQUEST) -> list[dict[str, Any]]:
@@ -463,8 +476,7 @@ def _select(h: Handler, query: dict[str, str], leaving: Any = _REQUEST) -> list[
         if start is None:
             raise ValueError("since_id must be a segment id or an event id")
         until = _epoch(query, "until")
-        rows = hub.store.after(start[0], station_ids=ids, until=until, limit=limit,
-                               exports=leaving)  # fmt: skip
+        rows = hub.store.after(start[0], station_ids=ids, until=until, limit=limit, exports=leaving)
         return [r for r in rows if r["id"] not in start[1]]
     now = time.time()
     since = _epoch(query, "since") or now - 3600
@@ -481,8 +493,9 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
     stations_, node_ = _context(h)
     langs = _list(query.get("langs"))
     via = _via(h)
-    events_ = [utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
-               for r in rows]  # fmt: skip
+    events_ = [
+        utterance_event(r, stations_, node_, languages=langs, via=via(r["station"])) for r in rows
+    ]
     fmt = query.get("format", "json")
     if fmt == "ndjson":
         body = "".join(to_json(e) + "\n" for e in events_)
@@ -491,12 +504,29 @@ def utterances(h: Handler, query: dict[str, str]) -> None:
         out = io.StringIO()
         cols = langs or sorted({k for e in events_ for k in e["translations"]})
         w = csv.writer(out)
-        w.writerow(["id", "time", "station", "station_name", "language", "duration", "text",
-                    *[f"text_{c}" for c in cols]])  # fmt: skip
+        w.writerow(
+            [
+                "id",
+                "time",
+                "station",
+                "station_name",
+                "language",
+                "duration",
+                "text",
+                *[f"text_{c}" for c in cols],
+            ]
+        )
         for e in events_:
-            row = [e["id"], e["time"], e["station"]["id"], e["station"]["name"],
-                   e["language"], e["duration"], e["text"],
-                   *[e["translations"].get(c, "") for c in cols]]  # fmt: skip
+            row = [
+                e["id"],
+                e["time"],
+                e["station"]["id"],
+                e["station"]["name"],
+                e["language"],
+                e["duration"],
+                e["text"],
+                *[e["translations"].get(c, "") for c in cols],
+            ]
             w.writerow([_cell(v) for v in row])
         h.send_response(HTTPStatus.OK)
         body = out.getvalue().encode()
@@ -523,8 +553,12 @@ def alerts(h: Handler, query: dict[str, str]) -> None:
     found = hub.alerts(leaving, ALERTS_SINCE_MAX) if since else hub.alerts(leaving)
     rows = [a for a in found if (a.get("last_at") or 0) >= since]
     langs = _list(query.get("langs"))
-    h._json([alert_event(a, stations_, node_, languages=langs,
-                         context=_before(hub, a, leaving)) for a in rows])  # fmt: skip
+    h._json(
+        [
+            alert_event(a, stations_, node_, languages=langs, context=_before(hub, a, leaving))
+            for a in rows
+        ]
+    )
 
 
 def catch_filter(query: dict[str, str]) -> dict[str, Any]:
@@ -575,9 +609,15 @@ def _before(hub: Any, alert: dict[str, Any], leaving: Any) -> list[dict[str, Any
     return [r for r in rows if r["id"] != seg]
 
 
-def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | None = None,
-           extra: dict[str, Any] | None = None, lines: bool = False,
-           scans: Callable[[Any], dict[str, Any]] | None = None) -> None:  # fmt: skip
+def events(
+    h: Handler,
+    query: dict[str, str],
+    *,
+    leaving: Callable[[], Any] | None = None,
+    extra: dict[str, Any] | None = None,
+    lines: bool = False,
+    scans: Callable[[Any], dict[str, Any]] | None = None,
+) -> None:
     """Live events. Subscribes first, then reads where things stand (``WebHub.mark``) and
     replays what the client missed: the utterances final by then, up to that mark. Those still
     in flight, and everything after the mark, come live, each once (docs/FEED.md, Resuming).
@@ -629,18 +669,26 @@ def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | No
         if "utterance" in want and hub.store is not None and (start or since is not None):
             ids = sorted(only) or None
             if start is not None:
-                rows = hub.store.after(start[0], station_ids=ids, limit=REPLAY_MAX,
-                                       exports=leaving_)  # fmt: skip
+                rows = hub.store.after(
+                    start[0], station_ids=ids, limit=REPLAY_MAX, exports=leaving_
+                )
             else:
                 assert since is not None
-                rows = hub.store.between(since, time.time() + 60, station_ids=ids,
-                                         limit=REPLAY_MAX, exports=leaving_)  # fmt: skip
+                rows = hub.store.between(
+                    since, time.time() + 60, station_ids=ids, limit=REPLAY_MAX, exports=leaving_
+                )
             if len(rows) >= REPLAY_MAX:
                 cursor.cap = rows[-1]["id"]  # the rest is replayed on the next resume
             have = start[1] if start else frozenset()
             # Final ones only: one in flight would go out unfinished, and comes live when done.
-            replay = [r for r in rows if r["id"] <= mark.highest and r["id"] not in waiting
-                      and r["id"] not in have and r.get("text")]  # fmt: skip
+            replay = [
+                r
+                for r in rows
+                if r["id"] <= mark.highest
+                and r["id"] not in waiting
+                and r["id"] not in have
+                and r.get("text")
+            ]
         h.send_response(HTTPStatus.OK)
         h.send_header("Content-Type", NDJSON if lines else "text/event-stream")
         h.send_header("Cache-Control", "no-store")
@@ -655,9 +703,17 @@ def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | No
         replay = [row for row in replay if leaving_ is None or leaving_.utterance(row)]
         more = extra or {}
         for row, then in zip(replay, [*replay[1:], None], strict=False):  # then: the next
-            write(h, "utterance", {**utterance_event(row, stations_, node_, languages=langs,
-                                                     via=_via(h)(row["station"])), **more},
-                  cursor.sent(row["id"], mark, then["id"] if then else None))  # fmt: skip
+            write(
+                h,
+                "utterance",
+                {
+                    **utterance_event(
+                        row, stations_, node_, languages=langs, via=_via(h)(row["station"])
+                    ),
+                    **more,
+                },
+                cursor.sent(row["id"], mark, then["id"] if then else None),
+            )
         h.wfile.flush()
         next_status = next_scan = wrote = time.monotonic()
         said: tuple[Any, ...] | None = None  # as the last status event said it (_turns)
@@ -674,9 +730,15 @@ def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | No
                 if not local:
                     downloads = lan_downloads(downloads)
                 listed = stations(h) if leaving is None else stations(h, leaving_)
-                said_status = {"type": "status", "stations": listed, "time": time.time(),
-                               "paused": now_status["paused"], "state": state,
-                               "problem": problem, "downloads": downloads}  # fmt: skip
+                said_status = {
+                    "type": "status",
+                    "stations": listed,
+                    "time": time.time(),
+                    "paused": now_status["paused"],
+                    "state": state,
+                    "problem": problem,
+                    "downloads": downloads,
+                }
                 if local:  # who shows notifications: this machine's business only
                     said_status["notifier"] = now_status.get("notifier", "server")
                 write(h, "status", said_status)
@@ -725,9 +787,17 @@ def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | No
                 if type(seg) is int and seg <= mark.highest and seg not in waiting:
                     continue  # final before this stream began: replayed, or not asked for
                 stations_, node_ = _context(h)
-                write(h, "utterance", {**utterance_event(data, stations_, node_, languages=langs,
-                                                         via=_via(h)(data["station"])), **more},
-                      cursor.sent(seg, queued_at) if type(seg) is int else None)  # fmt: skip
+                write(
+                    h,
+                    "utterance",
+                    {
+                        **utterance_event(
+                            data, stations_, node_, languages=langs, via=_via(h)(data["station"])
+                        ),
+                        **more,
+                    },
+                    cursor.sent(seg, queued_at) if type(seg) is int else None,
+                )
             elif name == "alert" and "alert" in want:
                 data = json.loads(text)
                 if only and not only & set(data.get("stations") or []):
@@ -740,8 +810,14 @@ def events(h: Handler, query: dict[str, str], *, leaving: Callable[[], Any] | No
                     data = shown
                 stations_, node_ = _context(h)
                 before = _before(hub, data, leaving_)
-                write(h, "alert", {**alert_event(data, stations_, node_, languages=langs,
-                                                 context=before), **more})  # fmt: skip
+                write(
+                    h,
+                    "alert",
+                    {
+                        **alert_event(data, stations_, node_, languages=langs, context=before),
+                        **more,
+                    },
+                )
             elif name == "rds" and "rds" in want:
                 data = json.loads(text)
                 if only and data.get("station") not in only:
@@ -783,8 +859,9 @@ def _hung_up(h: Handler) -> bool:
 
 
 NOTIFY_HEADER = "X-Wavescribe-Notify"  # "refused": the person turned the app's notifications off
-NOTIFY_HERE_ONLY = ("only a program on this machine takes the notifications over, with the "
-                    "header X-Wavescribe: 1")  # fmt: skip
+NOTIFY_HERE_ONLY = (
+    "only a program on this machine takes the notifications over, with the header X-Wavescribe: 1"
+)
 
 
 def notify_allowed(h: Handler) -> bool:
@@ -835,49 +912,91 @@ def metrics(h: Handler) -> str:
             if value is None:
                 continue
             lab = ",".join(f'{k}="{v}"' for k, v in labels.items())
-            lines.append(f"wavescribe_{name}{{{lab}}} {float(value):g}" if lab
-                         else f"wavescribe_{name} {float(value):g}")  # fmt: skip
+            lines.append(
+                f"wavescribe_{name}{{{lab}}} {float(value):g}"
+                if lab
+                else f"wavescribe_{name} {float(value):g}"
+            )
 
     st = shown(status.get("stations", {}))
     metric("ready", "gauge", "1 once the models are loaded", [({}, int(bool(status.get("ready"))))])
     metric("station_running", "gauge", "Stations running", [({"station": s}, 1) for s in st])
-    metric("station_connected", "gauge", "Source connected",
-           [({"station": s}, int(bool(v.get("connected")))) for s, v in st.items()])  # fmt: skip
-    metric("station_reconnects_total", "counter", "Source reconnects",
-           [({"station": s}, v.get("reconnects")) for s, v in st.items()])  # fmt: skip
-    metric("utterances_total", "counter", "Utterances transcribed since start",
-           [({"station": s}, n) for s, n in shown(hub.counts).items()])  # fmt: skip
-    metric("queue_depth", "gauge", "Jobs waiting",
-           [({"stage": "asr"}, status.get("asr_queue")),
-            ({"stage": "mt"}, status.get("mt_queue"))])  # fmt: skip
-    metric("dropped_total", "counter", "Work dropped (queue full or filtered)",
-           [({"stage": k}, v) for k, v in (status.get("dropped") or {}).items()])  # fmt: skip
-    metric("busy_ratio", "gauge", "Share of the last minute each model was busy",
-           [({"stage": "asr"}, status.get("asr_busy")),
-            ({"stage": "mt"}, status.get("mt_busy"))])  # fmt: skip
+    metric(
+        "station_connected",
+        "gauge",
+        "Source connected",
+        [({"station": s}, int(bool(v.get("connected")))) for s, v in st.items()],
+    )
+    metric(
+        "station_reconnects_total",
+        "counter",
+        "Source reconnects",
+        [({"station": s}, v.get("reconnects")) for s, v in st.items()],
+    )
+    metric(
+        "utterances_total",
+        "counter",
+        "Utterances transcribed since start",
+        [({"station": s}, n) for s, n in shown(hub.counts).items()],
+    )
+    metric(
+        "queue_depth",
+        "gauge",
+        "Jobs waiting",
+        [({"stage": "asr"}, status.get("asr_queue")), ({"stage": "mt"}, status.get("mt_queue"))],
+    )
+    metric(
+        "dropped_total",
+        "counter",
+        "Work dropped (queue full or filtered)",
+        [({"stage": k}, v) for k, v in (status.get("dropped") or {}).items()],
+    )
+    metric(
+        "busy_ratio",
+        "gauge",
+        "Share of the last minute each model was busy",
+        [({"stage": "asr"}, status.get("asr_busy")), ({"stage": "mt"}, status.get("mt_busy"))],
+    )
     lag_samples = []
     for s, v in shown(status.get("lag") or {}).items():
         for stage in ("text", "translated"):
             for qn in ("50", "95"):
-                lag_samples.append(({"station": s, "stage": stage, "quantile": f"0.{qn}"},
-                                    v.get(f"{stage}_p{qn}")))  # fmt: skip
-    metric("lag_seconds", "gauge", "End of speech to text / translation, last 10 min",
-           lag_samples)  # fmt: skip
+                lag_samples.append(
+                    ({"station": s, "stage": stage, "quantile": f"0.{qn}"}, v.get(f"{stage}_p{qn}"))
+                )
+    metric("lag_seconds", "gauge", "End of speech to text / translation, last 10 min", lag_samples)
     app = hub.app
     if app is not None:
         outs = app.outputs.status()
-        metric("output_sent_total", "counter", "Output requests delivered",
-               [({"output": k}, v["sent"]) for k, v in outs.items()])  # fmt: skip
-        metric("output_failed_total", "counter", "Output requests that failed after retries",
-               [({"output": k}, v["failed"]) for k, v in outs.items()])  # fmt: skip
+        metric(
+            "output_sent_total",
+            "counter",
+            "Output requests delivered",
+            [({"output": k}, v["sent"]) for k, v in outs.items()],
+        )
+        metric(
+            "output_failed_total",
+            "counter",
+            "Output requests that failed after retries",
+            [({"output": k}, v["failed"]) for k, v in outs.items()],
+        )
         snap = app._last_snapshot or {}
         proc, disk = snap.get("process") or {}, snap.get("disk") or {}
         power = snap.get("power") or {}
         footprint = proc["footprint_mb"] * 2**20 if proc.get("footprint_mb") else None
-        metric("process_footprint_bytes", "gauge", "Memory footprint (Activity Monitor)",
-               [({}, footprint)])  # fmt: skip
-        metric("disk_free_bytes", "gauge", "Free space on the data disk",
-               [({}, disk["free_gb"] * 1e9 if disk.get("free_gb") else None)])  # fmt: skip
-        metric("system_watts", "gauge", "Whole-machine power draw",
-               [({}, power.get("system_watts"))])  # fmt: skip
+        metric(
+            "process_footprint_bytes",
+            "gauge",
+            "Memory footprint (Activity Monitor)",
+            [({}, footprint)],
+        )
+        metric(
+            "disk_free_bytes",
+            "gauge",
+            "Free space on the data disk",
+            [({}, disk["free_gb"] * 1e9 if disk.get("free_gb") else None)],
+        )
+        metric(
+            "system_watts", "gauge", "Whole-machine power draw", [({}, power.get("system_watts"))]
+        )
     return "\n".join(lines) + "\n"

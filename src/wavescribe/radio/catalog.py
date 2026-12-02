@@ -84,8 +84,10 @@ def _read_json(path: Path, what: str) -> Any:
 
 HEARD_AFRESH = "what the radio heard starts afresh"
 SPURS_AFRESH = "each receiver's own signals are learnt again"
-FILE_NAMES = {HEARD_AFRESH: "the list of what the radio heard",
-              SPURS_AFRESH: "the list of each receiver's own signals"}  # fmt: skip
+FILE_NAMES = {
+    HEARD_AFRESH: "the list of what the radio heard",
+    SPURS_AFRESH: "the list of each receiver's own signals",
+}
 
 
 class Catalog:
@@ -154,17 +156,30 @@ class Catalog:
                 if here is entries and was is not None and not keeps(was.get("privacy")):
                     was = None
                 e = here.get(key) or was or {"freq_hz": s.freq_hz, "first_heard": now, "times": 0}
-                e.update({
-                    "mhz": round(s.mhz, 5), "band": s.band, "label": s.label, "mode": s.mode,
-                    "privacy": s.privacy, "level_db": s.level_db, "snr_db": s.snr_db,
-                    "last_heard": now, "times": e.get("times", 0) + 1, "serial": serial,
-                    "seen": s.seen, "passes": s.passes,
-                })  # fmt: skip
+                e.update(
+                    {
+                        "mhz": round(s.mhz, 5),
+                        "band": s.band,
+                        "label": s.label,
+                        "mode": s.mode,
+                        "privacy": s.privacy,
+                        "level_db": s.level_db,
+                        "snr_db": s.snr_db,
+                        "last_heard": now,
+                        "times": e.get("times", 0) + 1,
+                        "serial": serial,
+                        "seen": s.seen,
+                        "passes": s.passes,
+                    }
+                )
                 if s.rds and s.privacy == "broadcast":
                     # What a station is, not what it said at that moment (its clock, when each
                     # field was confirmed).
-                    rds = {k: v for k, v in s.rds.items()
-                           if v not in (None, [], "", {}) and k not in VOLATILE_RDS}  # fmt: skip
+                    rds = {
+                        k: v
+                        for k, v in s.rds.items()
+                        if v not in (None, [], "", {}) and k not in VOLATILE_RDS
+                    }
                     e["rds"] = {**e.get("rds", {}), **rds}
                     if rds.get("ps"):
                         e["name"] = rds["ps"]
@@ -178,9 +193,15 @@ class Catalog:
             self._bound_unkept()
             # How many it found, as written: never a count of a kind that isn't kept.
             found = sum(keeps(s.privacy) for s in signals)
-            data["last_scan"] = {"t": now, "serial": serial, "device": device, "what": what,
-                                 "start_hz": start_hz, "stop_hz": stop_hz,
-                                 "found": found}  # fmt: skip
+            data["last_scan"] = {
+                "t": now,
+                "serial": serial,
+                "device": device,
+                "what": what,
+                "start_hz": start_hz,
+                "stop_hz": stop_hz,
+                "found": found,
+            }
             self._write(data)
         if sweep is not None:
             self.save_scan(now, serial, sweep, signals, device, what, region=region)
@@ -289,9 +310,17 @@ class Catalog:
                 self._unkept.pop(str(freq_hz), None)
             self._write(data)
 
-    def save_scan(self, now: float, serial: str, sweep: Sweep, signals: list[Signal],
-                  device: str | None, what: str | None, part: int | None = None,
-                  region: str = bandplan.AUTO) -> None:  # fmt: skip
+    def save_scan(
+        self,
+        now: float,
+        serial: str,
+        sweep: Sweep,
+        signals: list[Signal],
+        device: str | None,
+        what: str | None,
+        part: int | None = None,
+        region: str = bandplan.AUTO,
+    ) -> None:
         """Keep a scan's spectrum and signals (the last ``KEEP_SCANS``); ``part`` numbers the
         runs of a look around, one file each. While private radio isn't kept, the file leaves
         it out (``left_out``: its signals, and its spectrum where private radio is under
@@ -300,15 +329,21 @@ class Catalog:
         name = time.strftime("%Y%m%d-%H%M%S", time.localtime(now)) + f"-{serial}"
         name += f"-{part + 1:02d}.json" if part is not None else ".json"
         scan = {
-            "t": now, "serial": serial, "device": device, "what": what,
+            "t": now,
+            "serial": serial,
+            "device": device,
+            "what": what,
             "seconds": round(sweep.seconds, 1),
-            "spectrum": sweep.downsampled(), "signals": [s.to_dict() for s in signals],
-        }  # fmt: skip
+            "spectrum": sweep.downsampled(),
+            "signals": [s.to_dict() for s in signals],
+        }
         with self._lock:
             written = scan
             if not keeps("digital"):  # its finds' frequencies and times aren't kept
-                written = {**scan, "signals": [s for s in scan["signals"]
-                                               if s.get("privacy") != "digital"]}  # fmt: skip
+                written = {
+                    **scan,
+                    "signals": [s for s in scan["signals"] if s.get("privacy") != "digital"],
+                }
             if not keeps_private():
                 cleaned = left_out(written, region)
                 if cleaned is not None:
@@ -346,8 +381,15 @@ class Catalog:
 
     # -- what is kept of private radio, as its rules change and its days pass -----------------
 
-    def prune(self, days: float | None, region: str = bandplan.AUTO, *, now: float | None = None,
-              carry: bool = True, kind: str = "private") -> None:  # fmt: skip
+    def prune(
+        self,
+        days: float | None,
+        region: str = bandplan.AUTO,
+        *,
+        now: float | None = None,
+        carry: bool = True,
+        kind: str = "private",
+    ) -> None:
         """Bring what is written of private radio (or digital radio, ``kind``: its finds'
         frequencies and times, without the saved spectra's flattening, which is private radio's
         alone) in line with how long it is kept: ``days``
@@ -382,8 +424,11 @@ class Catalog:
                     if key not in entries and (cutoff is None or e.get("last_heard", 0) >= cutoff):
                         entries[key] = self._unkept.pop(key)
                         changed = True
-                past = [k for k, e in entries.items() if ours(e)
-                        and cutoff is not None and e.get("last_heard", 0) < cutoff]  # fmt: skip
+                past = [
+                    k
+                    for k, e in entries.items()
+                    if ours(e) and cutoff is not None and e.get("last_heard", 0) < cutoff
+                ]
                 for key in past:
                     del entries[key]
                     changed = True
@@ -402,15 +447,17 @@ class Catalog:
             try:
                 scan = json.loads(path.read_text("utf-8"))
                 signals = scan.get("signals") or []
-                kept = [s for s in signals if not (isinstance(s, dict)
-                                                   and s.get("privacy") == kind)]  # fmt: skip
+                kept = [
+                    s for s in signals if not (isinstance(s, dict) and s.get("privacy") == kind)
+                ]
             except (OSError, ValueError, TypeError, AttributeError):
                 continue  # one written by hand, or broken: the others are still seen to
             if len(kept) != len(signals):
                 self._write_scan(path.name, {**scan, "signals": kept})
 
-    def _prune_scans(self, days: float | None, cutoff: float | None, region: str,
-                     carry: bool) -> None:  # fmt: skip
+    def _prune_scans(
+        self, days: float | None, cutoff: float | None, region: str, carry: bool
+    ) -> None:
         """``prune`` for the saved scans, under the lock."""
         d = self._scans()
         if days != 0:  # kept: what memory held whole is written whole, within its days
@@ -448,17 +495,29 @@ class Catalog:
     def spur_info(self) -> dict[str, Any]:
         data = _read_json(self.root / "spurs.json", SPURS_AFRESH) or {}
         # No bin_hz: learnt by an earlier version, at about 87 kHz, blind to narrow lines.
-        return {k: {"t": v.get("t"), "count": len(v.get("freqs_hz", [])),
-                    "bin_hz": v.get("bin_hz")} for k, v in data.items()}  # fmt: skip
+        return {
+            k: {"t": v.get("t"), "count": len(v.get("freqs_hz", [])), "bin_hz": v.get("bin_hz")}
+            for k, v in data.items()
+        }
 
-    def save_spurs(self, serial: str, freqs_hz: list[int], start_hz: float, stop_hz: float,
-                   now: float | None = None) -> None:  # fmt: skip
+    def save_spurs(
+        self,
+        serial: str,
+        freqs_hz: list[int],
+        start_hz: float,
+        stop_hz: float,
+        now: float | None = None,
+    ) -> None:
         path = self.root / "spurs.json"
         with self._lock:
             data = _read_json(path, SPURS_AFRESH) or {}
-            data[serial] = {"t": now or time.time(), "start_hz": start_hz, "stop_hz": stop_hz,
-                            "bin_hz": SPUR_BIN_HZ,  # what learn_spurs sweeps at
-                            "freqs_hz": sorted(int(f) for f in freqs_hz)}  # fmt: skip
+            data[serial] = {
+                "t": now or time.time(),
+                "start_hz": start_hz,
+                "stop_hz": stop_hz,
+                "bin_hz": SPUR_BIN_HZ,  # what learn_spurs sweeps at
+                "freqs_hz": sorted(int(f) for f in freqs_hz),
+            }
             self.root.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=1), "utf-8")
@@ -508,8 +567,9 @@ def left_out(scan: dict[str, Any], region: str) -> dict[str, Any] | None:
     spectrum: Any = sp
     if isinstance(sp, dict) and sp.get("db"):
         db = list(sp["db"])
-        mask = private_points(float(sp["start_mhz"]) * 1e6, float(sp["stop_mhz"]) * 1e6,
-                              len(db), region)  # fmt: skip
+        mask = private_points(
+            float(sp["start_mhz"]) * 1e6, float(sp["stop_mhz"]) * 1e6, len(db), region
+        )
         rest = [x for x, p in zip(db, mask, strict=True) if not p]
         if any(mask):
             if not rest:
@@ -529,11 +589,13 @@ def private_points(start_hz: float, stop_hz: float, n: int, region: str) -> list
     if n <= 0 or stop_hz <= start_hz:
         return [False] * max(n, 0)
     # Between two band edges every frequency is in the same bands: one look at its middle does.
-    edges = {e for b in bandplan.bands() for e in (b.start_hz, b.stop_hz)
-             if start_hz < e < stop_hz}  # fmt: skip
+    edges = {e for b in bandplan.bands() for e in (b.start_hz, b.stop_hz) if start_hz < e < stop_hz}
     cuts = sorted({start_hz, stop_hz} | edges)
-    private = [(a, b) for a, b in pairwise(cuts)
-               if bandplan.privacy_of((a + b) / 2, region, 1.0) == "private"]  # fmt: skip
+    private = [
+        (a, b)
+        for a, b in pairwise(cuts)
+        if bandplan.privacy_of((a + b) / 2, region, 1.0) == "private"
+    ]
     step = (stop_hz - start_hz) / n
     out, k = [], 0
     for i in range(n):

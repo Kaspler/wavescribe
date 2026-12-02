@@ -92,8 +92,9 @@ def test_the_log_file_masks_serials_as_the_terminal_does(tmp_path: Path) -> None
         "event(log, 'receiver_trouble', serial='SIM00002', trouble='busy', seen='usb'); "
         "log.warning('rtl_sdr said SN: SIM00003', extra={'fields': {'stations': ['SN: SIM00004']}})"
     )
-    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True,
-                          text=True, timeout=60)  # fmt: skip
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=60
+    )
     assert done.returncode == 0, done.stderr
     text = (tmp_path / "wavescribe.jsonl").read_text(encoding="utf-8")
     assert "SIM0000" not in text and "SIM0000" not in done.stderr
@@ -105,5 +106,4 @@ def test_the_log_file_masks_serials_as_the_terminal_does(tmp_path: Path) -> None
     assert alone["serial"] == "…0002" and alone["seen"] == "usb"
     assert said["msg"] == "rtl_sdr said SN: …0003" and said["stations"] == ["SN: …0004"]
     shown = [line.split(": ", 1)[1] for line in done.stderr.splitlines()]  # the terminal
-    assert shown[0] == ("receiver_trouble device=a trouble=unplugged said=0:  Blog V4, "
-                        "SN: …0001")  # fmt: skip
+    assert shown[0] == ("receiver_trouble device=a trouble=unplugged said=0:  Blog V4, SN: …0001")

@@ -91,11 +91,13 @@ def test_the_journey_shows_steps_by_goal_and_skipping_changes_nothing_else(node:
     assert [g["id"] for g in j["goals"] if g["chosen"]] == ["air_sea", "alerts"]  # choices kept
     assert ok(node, "POST", "/goals", {"goals": []})["first_screen"] is None
 
-    for path, body, code in (("/steps/nope", {"state": "done"}, "unknown_step"),
-                             ("/steps/intro", {"state": "maybe"}, "bad_state"),
-                             ("/goals", {"goals": "fm_radio"}, "bad_goals"),
-                             ("/goals", {"goals": ["private_radio"]}, "unknown_goal"),
-                             ("/steps/terms", {"state": "skipped"}, "terms_step")):  # fmt: skip
+    for path, body, code in (
+        ("/steps/nope", {"state": "done"}, "unknown_step"),
+        ("/steps/intro", {"state": "maybe"}, "bad_state"),
+        ("/goals", {"goals": "fm_radio"}, "bad_goals"),
+        ("/goals", {"goals": ["private_radio"]}, "unknown_goal"),
+        ("/steps/terms", {"state": "skipped"}, "terms_step"),
+    ):
         status, out = node.call("POST", "/api/manage/setup" + path, body)
         assert (status, out.get("code")) == (400, code), (path, out)
 
@@ -105,11 +107,17 @@ def test_the_country_is_chosen_never_detected_and_sets_the_band_plan(
 ) -> None:
     w = ok(node, "GET", "/where")
     assert w["country"] is None
-    assert w["suggestion"] == {"country": "DE", "name": "Germany",
-                               "from": "this Mac's region setting"}  # fmt: skip
+    assert w["suggestion"] == {
+        "country": "DE",
+        "name": "Germany",
+        "from": "this Mac's region setting",
+    }
     assert w["suggestions"] == [w["suggestion"]]
-    assert w["notes"] == {"have": False, "guide": "radio#the-law-where-you-are",
-                          "words": setup.NO_NOTES}  # fmt: skip
+    assert w["notes"] == {
+        "have": False,
+        "guide": "radio#the-law-where-you-are",
+        "words": setup.NO_NOTES,
+    }
     assert setup.NO_NOTES == "We have no notes for this country: the general ones apply."
     codes = {c["code"] for c in w["countries"]}
     assert {"NZ", "PT", "JP", "BR"} <= codes and not {"EU", "ZZ", "UN", "001"} & codes
@@ -133,8 +141,13 @@ def test_the_country_is_chosen_never_detected_and_sets_the_band_plan(
 
 def test_each_kind_of_radio_says_its_rule_and_nothing_confirms_one(node: Running) -> None:
     k = ok(node, "GET", "/kinds")
-    assert [x["id"] for x in k["kinds"]] == ["broadcast", "amateur", "utility", "digital",
-                                             "private"]  # private radio last  # fmt: skip
+    assert [x["id"] for x in k["kinds"]] == [
+        "broadcast",
+        "amateur",
+        "utility",
+        "digital",
+        "private",
+    ]  # private radio last
     kinds = by_id(k["kinds"])
     rules = [kinds[c]["rule"] for c in ("broadcast", "amateur", "utility", "digital", "private")]
     assert rules == ["open", "open", "asks_first", "cant_be_read", "asks_first"]
@@ -175,12 +188,14 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
         "the speech model for Spanish"
     )
     assert goals["fm_radio"]["verdict"] == "needs_receiver"
-    assert goals["fm_radio"]["words"].startswith("FM and medium-wave radio near you: needs a "
-                                                 "receiver, and 1.0 GB more")  # fmt: skip
+    assert goals["fm_radio"]["words"].startswith(
+        "FM and medium-wave radio near you: needs a receiver, and 1.0 GB more"
+    )
     # No language to read in is chosen for the person: the goal asks for one.
     assert goals["translate"]["verdict"] == "needs_choice"
-    assert goals["translate"]["words"] == ("Translated into your languages: choose the languages "
-                                           "you read first")  # fmt: skip
+    assert goals["translate"]["words"] == (
+        "Translated into your languages: choose the languages you read first"
+    )
     assert [(o["id"], o["batch"], o["unlocks"]) for o in r["order"]] == [
         ("vad-x", 0, []),
         ("gate-x", 0, []),
@@ -189,8 +204,10 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
     assert r["order"][2]["why"] == "turns speech into text for Spanish"
     first = r["first"]
     assert first["ids"] == ["vad-x", "gate-x", "speech-x"] and first["time"] is None
-    assert first["words"] == ("The first 1.0 GB makes this work: Internet radio as text. With a "
-                              "receiver, also: FM and medium-wave radio near you.")  # fmt: skip
+    assert first["words"] == (
+        "The first 1.0 GB makes this work: Internet radio as text. With a "
+        "receiver, also: FM and medium-wave radio near you."
+    )
     assert [n["what"] for n in r["needs_internet"]] == ["internet_stations", "downloads"]
     assert r["receivers"] == {"set_up": [], "found": 0}
 
@@ -207,8 +224,14 @@ def test_ready_says_per_goal_what_is_missing_and_orders_the_downloads(
     # A dongle plugged in, not set up yet, is said; a time only at a measured speed.
     sdr._listed = None
     monkeypatch.setattr(sdr, "list_dongles", lambda *a, **k: [{"serial": "77", "name": "x"}])
-    fake = {"speech-x": {"state": "running", "bytes": 500_000_000, "total_bytes": 1_000_000_000,
-                         "speed": 2_000_000}}  # fmt: skip
+    fake = {
+        "speech-x": {
+            "state": "running",
+            "bytes": 500_000_000,
+            "total_bytes": 1_000_000_000,
+            "speed": 2_000_000,
+        }
+    }
     monkeypatch.setattr(node.app.downloads, "status", lambda: fake)
     r = ok(node, "GET", "/ready")
     assert by_id(r["goals"])["fm_radio"]["words"].startswith(
@@ -226,8 +249,9 @@ def test_ready_offline_and_online_once_the_models_are_here(tmp_path: Path) -> No
         ok(r, "POST", "/goals", {"goals": ["internet_stations", "alerts", "air_sea"]})
         out = ok(r, "GET", "/ready")
         goals = by_id(out["goals"])
-        assert goals["internet_stations"]["words"] == ("Internet radio as text: ready while the "
-                                                       "internet is up")  # fmt: skip
+        assert goals["internet_stations"]["words"] == (
+            "Internet radio as text: ready while the internet is up"
+        )
         assert goals["alerts"]["verdict"] == "ready" and goals["air_sea"]["asks_first"] is True
         assert out["order"] == [] and out["first"] is None and out["nothing_installed"] is False
         status, body = r.call("POST", "/api/manage/setup/downloads", {})
@@ -279,8 +303,9 @@ def test_the_queue_downloads_one_batch_after_another(monkeypatch) -> None:
     d.end("gate-x", "failed")
     wait_for(lambda: d.started[-1:] == ["speech-x"])
     s = q.status()
-    assert s["refused"] == [{"model": "opt-in-x", "error": "opt-in-x needs its licence accepted "
-                                                           "first"}]  # fmt: skip
+    assert s["refused"] == [
+        {"model": "opt-in-x", "error": "opt-in-x needs its licence accepted first"}
+    ]
     assert s["done"] == ["vad-x"] and s["failed"][0]["model"] == "gate-x"
     assert s["current"] == ["speech-x"]
     s = q.stop()
@@ -319,8 +344,13 @@ def test_what_the_page_ticks_is_what_the_server_downloads(node: Running, monkeyp
     ok(node, "POST", "/languages", {"on_air": ["es"]})
     ok(node, "POST", "/goals", {"goals": ["internet_stations"]})
     jobs = ok(node, "GET", "/ready")["jobs"]
-    ticked = {m["id"] for j in jobs if not j["declined"] for m in j["models"]
-              if m["recommended"] and not m["installed"] and m["accepted"]}  # fmt: skip
+    ticked = {
+        m["id"]
+        for j in jobs
+        if not j["declined"]
+        for m in j["models"]
+        if m["recommended"] and not m["installed"] and m["accepted"]
+    }
     speech = next(j for j in jobs if j["id"] == "speech:es")
     assert [m["id"] for m in speech["models"] if m["recommended"]] == ["speech-x"]  # one of three
     batches = ok(node, "POST", "/downloads", {})["batches"]
@@ -398,8 +428,12 @@ def test_the_time_zone_says_where_the_mac_is_before_its_region_setting(
 
     # They agree: one.
     mac_set_to(monkeypatch, "FR", "FR")
-    assert where() == ([locale | {"from": "this Mac's time zone"}],
-                       locale | {"from": "this Mac's time zone"}, "cept", "zone")  # fmt: skip
+    assert where() == (
+        [locale | {"from": "this Mac's time zone"}],
+        locale | {"from": "this Mac's time zone"},
+        "cept",
+        "zone",
+    )
     # Only one is known: that one, from where it came.
     mac_set_to(monkeypatch, None, "FR")
     assert where() == ([locale], locale, "cept", "locale")
@@ -457,14 +491,19 @@ def test_a_job_declined_knowingly_is_said_and_left_out_of_the_downloads(
     assert {j["source"] for j in r["jobs"]} == {"built_in"}
     # Only what works here: the assistant's jobs may run in a model program or online too.
     assert {j["id"]: j["sources"] for j in r["jobs"]} == {
-        "listening": ["built_in"], "speech:es": ["built_in"], "translation": ["built_in"],
+        "listening": ["built_in"],
+        "speech:es": ["built_in"],
+        "translation": ["built_in"],
         "rules_in_words": ["built_in", "program", "online"],
-        "summaries": ["built_in", "program", "online"]}  # fmt: skip
+        "summaries": ["built_in", "program", "online"],
+    }
     assert [j["declinable"] for j in r["jobs"]] == [False, False, True, True, True]
     tr = jobs["translation"]
     assert tr["state"] == "needs_download" and tr["words"].startswith("Translation: needs 5.5 GB")
-    assert [(m["id"], m["recommended"]) for m in tr["models"]] == [("writer-x", True),
-                                                                   ("words-x", False)]  # fmt: skip
+    assert [(m["id"], m["recommended"]) for m in tr["models"]] == [
+        ("writer-x", True),
+        ("words-x", False),
+    ]
     assert [o["id"] for o in r["order"]] == ["vad-x", "gate-x", "speech-x", "writer-x"]
 
     j = ok(node, "POST", "/jobs/summaries", {"declined": True})
@@ -482,9 +521,13 @@ def test_a_job_declined_knowingly_is_said_and_left_out_of_the_downloads(
     assert [o["id"] for o in r["order"]] == ["vad-x", "gate-x", "speech-x"]
     assert by_id(r["goals"])["translate"]["verdict"] == "declined"
     assert ok(node, "POST", "/jobs/translation", {"declined": False})["declined"] == [
-        "rules_in_words", "summaries"]  # fmt: skip
-    for path, body, code in (("/jobs/speech", {"declined": True}, "not_declinable"),
-                             ("/jobs/summaries", {"declined": "yes"}, "bad_body")):  # fmt: skip
+        "rules_in_words",
+        "summaries",
+    ]
+    for path, body, code in (
+        ("/jobs/speech", {"declined": True}, "not_declinable"),
+        ("/jobs/summaries", {"declined": "yes"}, "bad_body"),
+    ):
         status, out = node.call("POST", "/api/manage/setup" + path, body)
         assert (status, out["code"]) == (400, code)
 
@@ -501,8 +544,10 @@ def test_a_model_always_needed_of_a_kind_the_words_dont_know_is_named_as_it_is()
     from types import SimpleNamespace
 
     reg = SimpleNamespace(get=lambda _id: SimpleNamespace(capability="x"))
-    plan = {"always": [{"id": "fake", "name": "Fake", "installed": True, "size_gb": 0.1}],
-            "jobs": {"speech": [], "translation": None, "assistant": None}}  # fmt: skip
+    plan = {
+        "always": [{"id": "fake", "name": "Fake", "installed": True, "size_gb": 0.1}],
+        "jobs": {"speech": [], "translation": None, "assistant": None},
+    }
     [need] = setup._needs(plan, [], reg)["base"]
     assert (need.job, need.noun, need.installed) == ("x", "Fake", True)
 

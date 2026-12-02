@@ -259,7 +259,7 @@ BAD_CATCH_QUERIES = [  # and what the page and the feed say to each
     ("limit=2.5", f"{LIMIT}, not '2.5'"),
     ("hours=-1", "hours must be a number from 0 up (0: everything kept), not '-1'"),
     ("width_khz=-5", "width_khz must be a number of kHz from 0 up, not '-5'"),
-]  # fmt: skip
+]
 
 
 @pytest.mark.parametrize(("query", "said"), BAD_CATCH_QUERIES)
@@ -320,10 +320,12 @@ def test_radio_watch_plans_the_window_and_writes_nothing_down_for_private_radio(
     with pytest.raises(ValueError, match="Pass --acknowledge to confirm") as e:
         args.func(args)
     assert "acknowledge = true" not in str(e.value)  # the stations file's key, not this
-    assert str(e.value).endswith('Passing --acknowledge says: "Some countries restrict this, so '
-                                 "Wavescribe asks: I confirm I may listen to walkie-talkies, "
-                                 "business radio and unlisted frequencies where I am, and I "
-                                 'take responsibility for it."')  # fmt: skip
+    assert str(e.value).endswith(
+        'Passing --acknowledge says: "Some countries restrict this, so '
+        "Wavescribe asks: I confirm I may listen to walkie-talkies, "
+        "business radio and unlisted frequencies where I am, and I "
+        'take responsibility for it."'
+    )
     args = build_parser().parse_args([*argv, "--acknowledge", "--languages", "pt-PT", "es"])
     assert args.func(args) == 0
     # Kept for the kind, as the page keeps it: asked once (radio/confirmations.py).
@@ -392,13 +394,25 @@ def test_radio_watch_says_what_to_do_when_a_walkie_talkie_overloads_the_receiver
     from wavescribe.radio.watch_cli import CatchPrinter
 
     printer = CatchPrinter(receiver="receiver A")
-    said = ("A very strong signal nearby overloaded receiver A. Move the radio further away, "
-            "or lower the gain with --gain.")  # fmt: skip
+    said = (
+        "A very strong signal nearby overloaded receiver A. Move the radio further away, "
+        "or lower the gain with --gain."
+    )
 
     def caught(t: float) -> Catch:
         audio = np.zeros(16_000, dtype=np.float32)
-        return Catch(446_006_250, "nfm", t, t + 2.0, t - 0.3, audio, 66.0, reason="overload",
-                     label="PMR446 walkie-talkies, channel 1", voice=True)  # fmt: skip
+        return Catch(
+            446_006_250,
+            "nfm",
+            t,
+            t + 2.0,
+            t - 0.3,
+            audio,
+            66.0,
+            reason="overload",
+            label="PMR446 walkie-talkies, channel 1",
+            voice=True,
+        )
 
     printer(caught(1_000.0))  # too short to be said as deafness: said with its catch
     out, err = capsys.readouterr()
@@ -411,10 +425,19 @@ def test_radio_watch_says_what_to_do_when_a_walkie_talkie_overloads_the_receiver
     err = capsys.readouterr().err
     assert err.count(said) == 1 and "] hearing again after 4 s\n" in err
     # On none of the channels: where it was, and that nothing was caught.
-    where = ("It was at about 445.906 MHz, not on one of the channels of PMR446 walkie-talkies "
-             "(446.00625 to 446.19375 MHz), so nothing was caught.")  # fmt: skip
-    printer.hearing(Hearing("watch", 1_020.0, overloaded("Receiver A", also=where),
-                            reason="overload", off_channels=where))  # fmt: skip
+    where = (
+        "It was at about 445.906 MHz, not on one of the channels of PMR446 walkie-talkies "
+        "(446.00625 to 446.19375 MHz), so nothing was caught."
+    )
+    printer.hearing(
+        Hearing(
+            "watch",
+            1_020.0,
+            overloaded("Receiver A", also=where),
+            reason="overload",
+            off_channels=where,
+        )
+    )
     assert capsys.readouterr().err.endswith(
         "] A very strong signal nearby overloaded receiver A. It was at about 445.906 MHz, not on "
         "one of the channels of PMR446 walkie-talkies (446.00625 to 446.19375 MHz), so nothing "
@@ -476,8 +499,9 @@ def test_catch_routes_give_other_machines_only_what_may_leave(
         assert request(server, "GET", "/api/catches?mhz=1e303")[0] == 400  # past any tuner
         status, body = request(server, "GET", "/api/catches?mhz=9999")
         assert (status, json.loads(body)) == (
-            400, {"error": "mhz: the receiver tunes 24 to 1766 MHz, no higher"}
-        )  # fmt: skip
+            400,
+            {"error": "mhz: the receiver tunes 24 to 1766 MHz, no higher"},
+        )
         # The feed is what leaves this machine, also for a program on it, and has no notes.
         status, body = request(server, "GET", "/feed/v1/catches")
         [fed] = json.loads(body)
@@ -530,17 +554,24 @@ def test_notes_are_set_through_the_control_centre(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("argv", "said"),
     [
-        (["note", "99999", "--name", "x"],
-         "argument mhz: 99999 looks like kHz; frequencies are in MHz: 99.999"),
+        (
+            ["note", "99999", "--name", "x"],
+            "argument mhz: 99999 looks like kHz; frequencies are in MHz: 99.999",
+        ),
         (["note", "5000"], "argument mhz: the receiver tunes 24 to 1766 MHz, no higher"),
-        (["catches", "--mhz", "9999"],
-         "argument --mhz: the receiver tunes 24 to 1766 MHz, no higher"),
+        (
+            ["catches", "--mhz", "9999"],
+            "argument --mhz: the receiver tunes 24 to 1766 MHz, no higher",
+        ),
     ],
-)  # fmt: skip
+)
 def test_the_command_line_refuses_a_frequency_no_receiver_tunes(
-    argv: list[str], said: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    said: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
+) -> None:
     from wavescribe import cli
 
     monkeypatch.chdir(tmp_path)

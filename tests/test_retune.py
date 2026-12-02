@@ -133,8 +133,10 @@ def test_starting_a_station_its_receiver_doesnt_hear_moves_it_and_asks_first(
         assert r.app.unavailable == {"far": r.app.config.get("far").out_of_reach}
         status, ask = r.call("POST", "/api/manage/stations/far/start")
         assert status == 400 and ask["code"] == "retune", ask
-        assert ask["unfit"] == [{"id": "ham2m", "name": "Two metres", "running": False},
-                                {"id": "rpt", "name": "Repeater", "running": False}]  # fmt: skip
+        assert ask["unfit"] == [
+            {"id": "ham2m", "name": "Two metres", "running": False},
+            {"id": "rpt", "name": "Repeater", "running": False},
+        ]
         assert ask["holders"] == [] and ask["center_mhz"] == 432.25
         assert ask["error"] == (
             "Receiver A moves to 432.25 MHz to hear Far, where it no longer hears Two metres or "
@@ -229,8 +231,10 @@ def test_the_receivers_page_asks_the_same_question(tmp_path: Path) -> None:
     try:
         status, ask = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 98.0})
         assert status == 400 and ask["code"] == "retune", ask
-        assert ask["unfit"] == [{"id": "ham2m", "name": "Two metres", "running": False},
-                                {"id": "rpt", "name": "Repeater", "running": True}]  # fmt: skip
+        assert ask["unfit"] == [
+            {"id": "ham2m", "name": "Two metres", "running": False},
+            {"id": "rpt", "name": "Repeater", "running": True},
+        ]
         assert ask["holders"] == ["Repeater"] and ask["center_mhz"] == 98.0
         assert ask["error"] == (
             "Receiver A moves to 98 MHz, where it no longer hears Two metres or Repeater. "
@@ -244,7 +248,9 @@ def test_the_receivers_page_asks_the_same_question(tmp_path: Path) -> None:
         status, rx = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 98.0, "retune": True})
         assert status == 200, rx
         assert {s["id"]: s["out_of_reach"] is not None for s in rx["stations"]} == {
-            "ham2m": True, "rpt": True}  # fmt: skip
+            "ham2m": True,
+            "rpt": True,
+        }
         run = (r.app.settings.get("run") or {}).get("stations", [])
         assert "rpt" not in run  # stopped, and not to start again with the next serve
     finally:
@@ -295,8 +301,10 @@ watch = "2m"
 def hand_tuned(tmp_path: Path) -> Running:
     """A receiver ``x`` on 445.85 MHz. Its stations' test audio ends at once: they are held as
     running from their start until they are stopped, as a live channel would be."""
-    raw = {"defaults": {"language": "fr-FR", "translate_to": ["en"]},
-           "station": [{"id": "s", "stream": "http://example.test/s"}]}  # fmt: skip
+    raw = {
+        "defaults": {"language": "fr-FR", "translate_to": ["en"]},
+        "station": [{"id": "s", "stream": "http://example.test/s"}],
+    }
     r = running(tmp_path, raw)
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
@@ -367,12 +375,16 @@ def test_keep_it_as_a_station_under_listen_asks_without_letting_go(tmp_path: Pat
         pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
         r.call("POST", "/api/manage/radio/tune", pmr)
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen", "pause": True})
-        status, ask = r.call("POST", "/api/manage/live/x/station",
-                             {"does": "listen", "language": "fr-FR"})  # fmt: skip
+        status, ask = r.call(
+            "POST", "/api/manage/live/x/station", {"does": "listen", "language": "fr-FR"}
+        )
         assert status == 400 and ask["code"] == "retune", ask
         assert r.app.live.is_open("x")
-        status, added = r.call("POST", "/api/manage/live/x/station",
-                               {"does": "listen", "language": "fr-FR", "retune": True})  # fmt: skip
+        status, added = r.call(
+            "POST",
+            "/api/manage/live/x/station",
+            {"does": "listen", "language": "fr-FR", "retune": True},
+        )
         assert status == 200 and added["live_closed"] is True and added["transcribe"] is False
         wait_for(lambda: not r.app.live.is_open("x"))
     finally:
@@ -399,8 +411,9 @@ def test_a_station_kept_or_added_keeps_the_languages_asked_for_none_included(
         assert added["translate_to"] == []  # asked for none: the home's, None for now
 
         r.call("POST", "/api/manage/home-language", {"translate_to": ["sw"]})
-        langs = {s["id"]: s["translate_to"]
-                 for s in r.call("GET", "/api/manage/stations")[1]["stations"]}  # fmt: skip
+        langs = {
+            s["id"]: s["translate_to"] for s in r.call("GET", "/api/manage/stations")[1]["stations"]
+        }
         assert langs[kept["id"]] == [] and langs[added["id"]] == ["sw"]
         assert langs["s"] == ["sw"]  # the file's station: the page's choice over [defaults]
     finally:
@@ -424,12 +437,14 @@ def test_the_languages_of_a_station_in_language_auto_are_kept_and_can_be_changed
         path = f"/api/manage/stations/{added['id']}"
         status, changed = r.call("POST", path, {"languages": ["fr-FR"]})
         assert status == 200 and changed["languages"] == ["fr-FR"], changed
-        status, changed = r.call("POST", "/api/manage/stations/s",
-                                 {"language": "auto", "languages": ["fr-FR", "de-DE"]})  # fmt: skip
+        status, changed = r.call(
+            "POST", "/api/manage/stations/s", {"language": "auto", "languages": ["fr-FR", "de-DE"]}
+        )
         assert status == 200 and changed["languages"] == ["fr-FR", "de-DE"], changed
         assert changed["overridden"] == ["language", "languages"]
-        status, back = r.call("POST", "/api/manage/stations/s",
-                              {"language": "fr-FR", "languages": []})  # fmt: skip
+        status, back = r.call(
+            "POST", "/api/manage/stations/s", {"language": "fr-FR", "languages": []}
+        )
         assert status == 200 and back["language"] == "fr-FR" and back["languages"] is None, back
         # They narrow language auto only: a station in one language refuses them, as ever.
         status, err = r.call("POST", "/api/manage/stations/s", {"languages": ["de-DE"]})

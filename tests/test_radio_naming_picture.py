@@ -30,10 +30,12 @@ from wavescribe.radio.catalog import Catalog
 RATE = S.NAMING_RATE
 FAKE_POWER = Path(__file__).with_name("fake_rtl_power.py")
 FAKE_SDR = Path(__file__).with_name("fake_rtl_sdr.py")
-WORLD = {"transmitters": [
-    {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
-    {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
-]}  # fmt: skip
+WORLD = {
+    "transmitters": [
+        {"kind": "wfm", "mhz": 92.4, "ps": "VALLEY"},
+        {"kind": "wfm", "mhz": 98.3, "ps": "RIVER"},
+    ]
+}
 LOOK = "/api/manage/radio/look"
 CHUNK = RATE // 4  # a quarter second of IQ, as naming reads it
 
@@ -117,8 +119,12 @@ def sdr_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def signals() -> list[S.Signal]:
-    return [S.Signal(f, level_db=-20.0, snr_db=30.0, width_hz=150_000.0, mode="wfm",
-                     privacy="broadcast") for f in (92_400_000, 98_300_000)]  # fmt: skip
+    return [
+        S.Signal(
+            f, level_db=-20.0, snr_db=30.0, width_hz=150_000.0, mode="wfm", privacy="broadcast"
+        )
+        for f in (92_400_000, 98_300_000)
+    ]
 
 
 def test_naming_finds_the_same_names_from_the_same_iq_with_its_picture(
@@ -126,8 +132,9 @@ def test_naming_finds_the_same_names_from_the_same_iq_with_its_picture(
 ) -> None:
     command = sdr_command(tmp_path, monkeypatch)
     said: list[float] = []  # each cluster's seconds of IQ read, as ``scan_rds`` says them
-    monkeypatch.setattr(S, "event", lambda log, name, **f: name == "scan_rds"
-                        and said.append(f["seconds"]))  # fmt: skip
+    monkeypatch.setattr(
+        S, "event", lambda log, name, **f: name == "scan_rds" and said.append(f["seconds"])
+    )
     plain, drawn = signals(), signals()
     S.name_fm("SN0042", plain, command=command)
     read_plain, said[:] = list(said), []
@@ -195,8 +202,7 @@ def held_naming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def rows(answer: dict) -> tuple[list[float], list[bytes]]:
-    return ([t for t, _ in answer["rows"]],
-            [base64.b64decode(line) for _, line in answer["rows"]])  # fmt: skip
+    return ([t for t, _ in answer["rows"]], [base64.b64decode(line) for _, line in answer["rows"]])
 
 
 def test_while_a_look_names_stations_its_waterfall_draws_the_iq_they_are_read_from(

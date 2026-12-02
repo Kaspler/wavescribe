@@ -66,12 +66,39 @@ _CHARS = (
 )
 
 PTY_RDS = (
-    "None", "News", "Current affairs", "Information", "Sport", "Education", "Drama", "Culture",
-    "Science", "Varied", "Pop music", "Rock music", "Easy listening", "Light classical",
-    "Serious classical", "Other music", "Weather", "Finance", "Children's programmes",
-    "Social affairs", "Religion", "Phone-in", "Travel", "Leisure", "Jazz music", "Country music",
-    "National music", "Oldies music", "Folk music", "Documentary", "Alarm test", "Alarm",
-)  # fmt: skip
+    "None",
+    "News",
+    "Current affairs",
+    "Information",
+    "Sport",
+    "Education",
+    "Drama",
+    "Culture",
+    "Science",
+    "Varied",
+    "Pop music",
+    "Rock music",
+    "Easy listening",
+    "Light classical",
+    "Serious classical",
+    "Other music",
+    "Weather",
+    "Finance",
+    "Children's programmes",
+    "Social affairs",
+    "Religion",
+    "Phone-in",
+    "Travel",
+    "Leisure",
+    "Jazz music",
+    "Country music",
+    "National music",
+    "Oldies music",
+    "Folk music",
+    "Documentary",
+    "Alarm test",
+    "Alarm",
+)
 # North America (RBDS) numbers the programme types differently; its names aren't applied: the
 # number is always given.
 
@@ -79,23 +106,88 @@ PTY_RDS = (
 # radiotext is, by its content type. 0 is no tag; 54 to 58 are unassigned or private.
 RT_PLUS_AID = 0x4BD7
 RT_PLUS_TYPES = (
-    None, "item.title", "item.album", "item.tracknumber", "item.artist", "item.composition",
-    "item.movement", "item.conductor", "item.composer", "item.band", "item.comment",
-    "item.genre", "info.news", "info.news.local", "info.stockmarket", "info.sport",
-    "info.lottery", "info.horoscope", "info.daily_diversion", "info.health", "info.event",
-    "info.scene", "info.cinema", "info.stupidity_machine", "info.date_time", "info.weather",
-    "info.traffic", "info.alarm", "info.advertisement", "info.url", "info.other",
-    "stationname.short", "stationname.long", "programme.now", "programme.next",
-    "programme.part", "programme.host", "programme.editorial_staff", "programme.frequency",
-    "programme.homepage", "programme.subchannel", "phone.hotline", "phone.studio",
-    "phone.other", "sms.studio", "sms.other", "email.hotline", "email.studio", "email.other",
-    "mms.other", "chat", "chat.centre", "vote.question", "vote.centre", None, None, None, None,
-    None, "place", "appointment", "identifier", "purchase", "get_data",
-)  # fmt: skip
+    None,
+    "item.title",
+    "item.album",
+    "item.tracknumber",
+    "item.artist",
+    "item.composition",
+    "item.movement",
+    "item.conductor",
+    "item.composer",
+    "item.band",
+    "item.comment",
+    "item.genre",
+    "info.news",
+    "info.news.local",
+    "info.stockmarket",
+    "info.sport",
+    "info.lottery",
+    "info.horoscope",
+    "info.daily_diversion",
+    "info.health",
+    "info.event",
+    "info.scene",
+    "info.cinema",
+    "info.stupidity_machine",
+    "info.date_time",
+    "info.weather",
+    "info.traffic",
+    "info.alarm",
+    "info.advertisement",
+    "info.url",
+    "info.other",
+    "stationname.short",
+    "stationname.long",
+    "programme.now",
+    "programme.next",
+    "programme.part",
+    "programme.host",
+    "programme.editorial_staff",
+    "programme.frequency",
+    "programme.homepage",
+    "programme.subchannel",
+    "phone.hotline",
+    "phone.studio",
+    "phone.other",
+    "sms.studio",
+    "sms.other",
+    "email.hotline",
+    "email.studio",
+    "email.other",
+    "mms.other",
+    "chat",
+    "chat.centre",
+    "vote.question",
+    "vote.centre",
+    None,
+    None,
+    None,
+    None,
+    None,
+    "place",
+    "appointment",
+    "identifier",
+    "purchase",
+    "get_data",
+)
 # Groups this decoder reads itself: an open data application announced on one of them is not
 # taken (a broken announcement mustn't turn the name's groups into tags).
-OWN_GROUPS = {(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1), (3, 0), (4, 0), (10, 0), (14, 0),
-              (14, 1), (15, 0), (15, 1)}  # fmt: skip
+OWN_GROUPS = {
+    (0, 0),
+    (0, 1),
+    (1, 0),
+    (1, 1),
+    (2, 0),
+    (2, 1),
+    (3, 0),
+    (4, 0),
+    (10, 0),
+    (14, 0),
+    (14, 1),
+    (15, 0),
+    (15, 1),
+}
 MJD_EPOCH = date(1858, 11, 17)  # day 0 of the Modified Julian Date the clock groups count in
 
 
@@ -447,8 +539,9 @@ class RdsDecoder:
                 if votes[pair] > 30:  # let a changed name take over in time
                     for k in list(votes):
                         votes[k] //= 2
-                tops = [max(v.items(), key=lambda kv: kv[1]) if v else ("", 0)
-                        for v in self._ps_votes]  # fmt: skip
+                tops = [
+                    max(v.items(), key=lambda kv: kv[1]) if v else ("", 0) for v in self._ps_votes
+                ]
                 if all(n >= 2 for _, n in tops):
                     info.voted = "".join(t for t, _ in tops).strip() or None
                 if seg == 3 and self._ps_seen == 0b1111:

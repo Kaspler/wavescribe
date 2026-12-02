@@ -106,8 +106,12 @@ def test_the_key_goes_to_this_machine_only(tmp_path: Path) -> None:
     key = load_key(tmp_path, create=True)
     for url in ("http://localhost:8765", "http://127.0.0.1:8790/", "http://[::1]:8765"):
         assert headers_for(url, tmp_path) == {KEY_HEADER: key}, url
-    for url in ("http://192.0.2.7:8765", "http://localhost.example.org:8765",
-                "http://127.0.0.1@example.org/", "https://kitchen-mac.local:8765"):  # fmt: skip
+    for url in (
+        "http://192.0.2.7:8765",
+        "http://localhost.example.org:8765",
+        "http://127.0.0.1@example.org/",
+        "https://kitchen-mac.local:8765",
+    ):
         assert headers_for(url, tmp_path) == {}, url
     assert headers_for("http://localhost:8765", tmp_path / "elsewhere") == {}
 

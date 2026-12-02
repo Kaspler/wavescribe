@@ -20,14 +20,17 @@ from wavescribe.settings import effective_config
 
 
 def test_switches_parse_and_switch_translation_off(tmp_path: Path) -> None:
-    cfg = parse_stations({
-        "defaults": {"language": "de-DE", "translate_to": ["en"]},
-        "station": [
-            {"id": "a", "stream": "http://x.test/a", "transcribe": False},
-            {"id": "b", "stream": "http://x.test/b", "translate": False},
-            {"id": "c", "stream": "http://x.test/c"},
-        ],
-    }, tmp_path / "s.toml")  # fmt: skip
+    cfg = parse_stations(
+        {
+            "defaults": {"language": "de-DE", "translate_to": ["en"]},
+            "station": [
+                {"id": "a", "stream": "http://x.test/a", "transcribe": False},
+                {"id": "b", "stream": "http://x.test/b", "translate": False},
+                {"id": "c", "stream": "http://x.test/c"},
+            ],
+        },
+        tmp_path / "s.toml",
+    )
     a, b, c = cfg.stations
     assert not a.transcribe and a.translation_targets == ()
     assert b.transcribe and not b.translate and b.translation_targets == ()
@@ -35,24 +38,56 @@ def test_switches_parse_and_switch_translation_off(tmp_path: Path) -> None:
     assert c.transcribe and c.translate and c.translation_targets == ("en",)
     with pytest.raises(ConfigError, match="channel_khz"):
         dongle = {"id": "d", "serial": "SN0042", "center_mhz": 446.0, "gain_db": 30}
-        parse_stations({"device": [dongle],
-                        "station": [{"id": "x", "language": "es", "device": "d", "mhz": 446.1,
-                                     "acknowledge": True, "channel_khz": 60}]},
-                       tmp_path / "s.toml")  # fmt: skip
+        parse_stations(
+            {
+                "device": [dongle],
+                "station": [
+                    {
+                        "id": "x",
+                        "language": "es",
+                        "device": "d",
+                        "mhz": 446.1,
+                        "acknowledge": True,
+                        "channel_khz": 60,
+                    }
+                ],
+            },
+            tmp_path / "s.toml",
+        )
     with pytest.raises(ConfigError, match="true or false"):
-        parse_stations({"station": [{"id": "x", "language": "es", "stream": "http://x.test",
-                                     "transcribe": "no"}]}, tmp_path / "s.toml")  # fmt: skip
+        parse_stations(
+            {
+                "station": [
+                    {"id": "x", "language": "es", "stream": "http://x.test", "transcribe": "no"}
+                ]
+            },
+            tmp_path / "s.toml",
+        )
 
 
 def test_page_stations_keep_their_model_choices(tmp_path: Path) -> None:
-    base = parse_stations({"defaults": {"language": "es", "translate_to": ["en"]},
-                           "station": [{"id": "f", "stream": "http://x.test/f"}]},
-                          tmp_path / "s.toml")  # fmt: skip
-    config, errors = effective_config(base, {
-        "station": [{"id": "p", "stream": "http://x.test/p", "asr_model": "whisper",
-                     "mt_model": "madlad", "transcribe": False}],
-        "overrides": {"f": {"mt_model": "madlad", "translate": False}},
-    })  # fmt: skip
+    base = parse_stations(
+        {
+            "defaults": {"language": "es", "translate_to": ["en"]},
+            "station": [{"id": "f", "stream": "http://x.test/f"}],
+        },
+        tmp_path / "s.toml",
+    )
+    config, errors = effective_config(
+        base,
+        {
+            "station": [
+                {
+                    "id": "p",
+                    "stream": "http://x.test/p",
+                    "asr_model": "whisper",
+                    "mt_model": "madlad",
+                    "transcribe": False,
+                }
+            ],
+            "overrides": {"f": {"mt_model": "madlad", "translate": False}},
+        },
+    )
     assert not errors
     p, f = config.get("p"), config.get("f")
     assert (p.asr_model, p.mt_model, p.transcribe) == ("whisper", "madlad", False)
@@ -60,14 +95,16 @@ def test_page_stations_keep_their_model_choices(tmp_path: Path) -> None:
 
 
 def registry_without_vad(tmp_path: Path) -> ModelRegistry:
-    return ModelRegistry([ENTRY], {"vad": ["m"], "asr": ["m"], "translate": ["m"]},
-                         models_dir=tmp_path)  # fmt: skip
+    return ModelRegistry(
+        [ENTRY], {"vad": ["m"], "asr": ["m"], "translate": ["m"]}, models_dir=tmp_path
+    )
 
 
 def test_listening_needs_no_model_at_all(tmp_path: Path) -> None:
     listen = dataclasses.replace(station("listen"), transcribe=False)
-    plan, unavailable = plan_available(registry_without_vad(tmp_path),
-                                       [listen, station("talk")], translate=True)  # fmt: skip
+    plan, unavailable = plan_available(
+        registry_without_vad(tmp_path), [listen, station("talk")], translate=True
+    )
     assert plan.vad is None and plan.asr == {}
     assert unavailable == {"talk": NO_VAD}  # listen isn't held back by the missing models
 
@@ -79,11 +116,15 @@ def test_listening_needs_no_model_at_all(tmp_path: Path) -> None:
         raise AssertionError("a listen-only station loaded a model")
 
     pipeline = Pipeline(
-        [listen], plan, results.append,
+        [listen],
+        plan,
+        results.append,
         on_audio=lambda sid, chunk: heard.append(len(chunk.samples)),
         source_factory=lambda st: ListSource(st.id, audio),
-        vad_factory=no_models, transcriber_factory=no_models, translator_factory=no_models,
-    )  # fmt: skip
+        vad_factory=no_models,
+        transcriber_factory=no_models,
+        translator_factory=no_models,
+    )
     pipeline.run(duration=10)
     assert sum(heard) == len(audio)  # every sample reached the page's audio
     assert results == []
@@ -111,11 +152,14 @@ def test_transcription_switches_on_and_off_without_restarting_the_audio() -> Non
         return sources[-1]
 
     pipeline = Pipeline(
-        [listen], dataclasses.replace(PLAN, asr={"a": (ENTRY, Path())}), results.append,
-        source_factory=source, vad_factory=lambda _p: EnergyVad(),
+        [listen],
+        dataclasses.replace(PLAN, asr={"a": (ENTRY, Path())}),
+        results.append,
+        source_factory=source,
+        vad_factory=lambda _p: EnergyVad(),
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=lambda _e, _p: FakeTranslator(),
-    )  # fmt: skip
+    )
     threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True).start()
     assert wait_for_true(lambda: pipeline.status()["stations"].get("a"))
     pipeline.update_station(station("a"))  # transcribe on, in place
@@ -149,11 +193,14 @@ def test_a_station_only_listened_to_loads_no_speech_model() -> None:
     listen_a = dataclasses.replace(station("a"), transcribe=False)
     listen_b = dataclasses.replace(station("b"), transcribe=False)
     pipeline = Pipeline(
-        [listen_a], dataclasses.replace(PLAN, asr={"a": (ENTRY, Path()), "b": (ENTRY, Path())}),
-        lambda _r: None, source_factory=lambda st: SlowSource(st.id, audio),
-        vad_factory=lambda _p: EnergyVad(), transcriber_factory=transcriber,
+        [listen_a],
+        dataclasses.replace(PLAN, asr={"a": (ENTRY, Path()), "b": (ENTRY, Path())}),
+        lambda _r: None,
+        source_factory=lambda st: SlowSource(st.id, audio),
+        vad_factory=lambda _p: EnergyVad(),
+        transcriber_factory=transcriber,
         translator_factory=lambda _e, _p: FakeTranslator(),
-    )  # fmt: skip
+    )
     threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True).start()
     try:
         assert wait_for_true(lambda: pipeline.status()["stations"].get("a"))
@@ -202,17 +249,23 @@ def test_a_station_can_have_its_own_translator() -> None:
         loads.append(entry.id)
         return Named(entry.id)
 
-    plan = Plan(vad=PLAN.vad, asr={"a": (ENTRY, Path()), "b": (ENTRY, Path())},
-                mt=(ENTRY, Path()), mt_station={"b": (madlad, Path())})  # fmt: skip
+    plan = Plan(
+        vad=PLAN.vad,
+        asr={"a": (ENTRY, Path()), "b": (ENTRY, Path())},
+        mt=(ENTRY, Path()),
+        mt_station={"b": (madlad, Path())},
+    )
     results: list[Result] = []
     audio = np.concatenate([tone(2), silence(1)])
     pipeline = Pipeline(
-        [station("a"), station("b")], plan, results.append,
+        [station("a"), station("b")],
+        plan,
+        results.append,
         source_factory=lambda st: ListSource(st.id, audio),
         vad_factory=lambda _p: EnergyVad(),
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=translator,
-    )  # fmt: skip
+    )
     pipeline.run(duration=20)
     by = {r.station.id: r for r in results}
     assert by["a"].translations == {"en": "m:2s"} and by["a"].translations_model == "m"
@@ -233,8 +286,9 @@ def test_the_page_switches_a_running_station_to_listen_only(tmp_path: Path) -> N
         assert view["asr_model"] is None and "a" not in app.unavailable
         assert "a" in app.running()  # still playing, just not written down
 
-        status, view = node.call("POST", "/api/manage/stations/a",
-                                 {"transcribe": True, "translate": False})  # fmt: skip
+        status, view = node.call(
+            "POST", "/api/manage/stations/a", {"transcribe": True, "translate": False}
+        )
         assert status == 200 and view["transcribe"] and not view["translate"]
         assert view["asr_model"] == "m" and view["mt_model"] == "m"
 
@@ -270,7 +324,9 @@ def test_a_station_started_listen_only_keeps_its_saved_mode(tmp_path: Path) -> N
 
     try:
         assert node.call("POST", "/api/manage/stations/a/start", {"listen_only": True}) == (
-            200, {"ok": True})  # fmt: skip
+            200,
+            {"ok": True},
+        )
         assert app.pipeline._live["a"].station.transcribe is False
         assert view()["transcribe"] and view()["listen_only_run"] and view()["running"]
         assert app.config.get("a").transcribe and not app.settings.get("overrides")
@@ -349,8 +405,10 @@ def test_a_translation_language_the_translator_lacks_is_named_and_the_station_ru
     """MADLAD has a fixed list of languages. A station asking for one it lacks still runs, is
     written down and alerts on its own words; it is translated into the rest, and its reason
     names what is missing, from startup on and after every change on the page."""
-    monkeypatch.setattr("wavescribe.app.unsupported_targets",
-                        lambda _e, _p, targets: [t for t in targets if t == "uk"])  # fmt: skip
+    monkeypatch.setattr(
+        "wavescribe.app.unsupported_targets",
+        lambda _e, _p, targets: [t for t in targets if t == "uk"],
+    )
     page = {"overrides": {"b": {"translate_to": ["en", "uk"]}}}
     app = make_app(tmp_path, page=page, start=["b"])
     try:
@@ -360,8 +418,14 @@ def test_a_translation_language_the_translator_lacks_is_named_and_the_station_ru
         assert app._startable("b") and "b" not in app.unavailable
 
         with caplog.at_level("WARNING", logger="wavescribe.app"):
-            view = app.add_station({"name": "Nova", "stream": "http://example.test/nova",
-                                    "translate_to": ["en", "uk"]}, start=True)  # fmt: skip
+            view = app.add_station(
+                {
+                    "name": "Nova",
+                    "stream": "http://example.test/nova",
+                    "translate_to": ["en", "uk"],
+                },
+                start=True,
+            )
         assert view["available"] and view["translate_to_missing"] == ["uk"] and view["reason"]
         assert "station nova: Not translated into Ukrainian" in caplog.text
         view = app.update_station("nova", {"translate_to": ["en"]})
@@ -378,8 +442,11 @@ def registry_with_writer(tmp_path: Path) -> ModelRegistry:
     "m" and "mt" downloaded."""
     llm = dataclasses.replace(ENTRY, id="llm", capability="translate", backend="mlx-lm")
     mt = dataclasses.replace(ENTRY, id="mt", capability="translate", backend="ctranslate2")
-    reg = ModelRegistry([ENTRY, llm, mt], {"vad": ["m"], "asr": ["m"], "translate": ["llm", "mt"]},
-                        models_dir=tmp_path / "models")  # fmt: skip
+    reg = ModelRegistry(
+        [ENTRY, llm, mt],
+        {"vad": ["m"], "asr": ["m"], "translate": ["llm", "mt"]},
+        models_dir=tmp_path / "models",
+    )
     for mid in ("m", "mt"):
         (tmp_path / "models" / mid).mkdir(parents=True)
         (tmp_path / "models" / mid / "x").write_bytes(b"")

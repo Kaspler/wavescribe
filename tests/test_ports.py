@@ -154,8 +154,7 @@ def test_twenty_ports_then_one_the_system_picks(monkeypatch: pytest.MonkeyPatch)
 
 def test_auto_reads_the_table_once_for_its_whole_range(monkeypatch: pytest.MonkeyPatch) -> None:
     reads: list[int] = []
-    monkeypatch.setattr(ports, "listening",
-                        lambda: reads.append(1) or Counter(range(LOW, LOW + 4)))  # fmt: skip
+    monkeypatch.setattr(ports, "listening", lambda: reads.append(1) or Counter(range(LOW, LOW + 4)))
     assert ports.choose("127.0.0.1", AutoPort(LOW)) == LOW + 4 and reads == [1]
 
 
@@ -266,10 +265,23 @@ def serve_env() -> dict[str, str]:
 def test_serve_on_a_fixed_port_beside_a_wildcard_listener_exits_4(tmp_path: Path) -> None:
     with listening("0.0.0.0", LOW + 5):
         p = subprocess.run(
-            [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"),
-             "--port", str(LOW + 5), "--no-store", "--no-alerts"],
-            capture_output=True, text=True, env=serve_env(), timeout=60,
-        )  # fmt: skip
+            [
+                sys.executable,
+                "-m",
+                "wavescribe",
+                "serve",
+                "--home",
+                str(tmp_path / "h"),
+                "--port",
+                str(LOW + 5),
+                "--no-store",
+                "--no-alerts",
+            ],
+            capture_output=True,
+            text=True,
+            env=serve_env(),
+            timeout=60,
+        )
     assert p.returncode == 4, p.stderr
     assert f"wavescribe: port {LOW + 5} is already in use on 127.0.0.1" in p.stderr
     assert not (tmp_path / "h" / "data" / "control.key").exists()  # nothing was loaded
@@ -281,10 +293,23 @@ def test_serve_auto_skips_the_taken_port_and_says_where_it_runs(tmp_path: Path) 
     with listening("0.0.0.0", LOW):
         log = (tmp_path / "serve.log").open("w+")
         p = subprocess.Popen(
-            [sys.executable, "-m", "wavescribe", "serve", "--home", str(tmp_path / "h"),
-             "--port", f"auto:{LOW}", "--no-store", "--no-alerts"],
-            stdout=log, stderr=subprocess.STDOUT, env=serve_env(), text=True,
-        )  # fmt: skip
+            [
+                sys.executable,
+                "-m",
+                "wavescribe",
+                "serve",
+                "--home",
+                str(tmp_path / "h"),
+                "--port",
+                f"auto:{LOW}",
+                "--no-store",
+                "--no-alerts",
+            ],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=serve_env(),
+            text=True,
+        )
         try:
             deadline = time.monotonic() + 60
             while "running at" not in (text := (tmp_path / "serve.log").read_text()):

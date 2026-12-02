@@ -83,9 +83,11 @@ def halts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def test_its_stations_are_covered_and_come_back_once_it_is_taken_back(
-    started: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture,
+    started: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:  # fmt: skip
+) -> None:
     ended = halts(monkeypatch)
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"])
     try:
@@ -96,7 +98,12 @@ def test_its_stations_are_covered_and_come_back_once_it_is_taken_back(
             assert out["stopped"] == ["station"]
             rx = out["receiver"]
             assert (rx["id"], rx["state"], rx["trouble"], rx["busy_code"], rx["busy"]) == (
-                "a", "set_aside", None, None, [])  # fmt: skip
+                "a",
+                "set_aside",
+                None,
+                None,
+                [],
+            )
             assert r.app.settings.get("device_overrides")["a"]["set_aside"] is True
             assert sdr.find_device("SIM00001") is None  # let go, rtl_sdr ended
             wait_for(lambda: written_by(r, "b", "valley", "hill"), 20)
@@ -206,8 +213,9 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
 ) -> None:
     """The ear plays on B, opened for it. Set aside, B stops it (``set_aside``) and is let go;
     Hear, Hear whoever talks, the hand tuner, a scan, a move and Look around refuse it."""
-    monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": [*SKY["transmitters"],
-                                                                      TALKING]}))  # fmt: skip
+    monkeypatch.setenv(
+        "FAKE_RTL_WORLD", json.dumps({"transmitters": [*SKY["transmitters"], TALKING]})
+    )
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
@@ -232,8 +240,11 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
         refused("POST", "/api/manage/live/b", {"mhz": 145.5})
         refused("POST", "/api/manage/radio/scan", {"device": "b", "band": "fm"})
         refused("POST", "/api/manage/receivers/b/move", {"center_mhz": 100.0})
-        refused("POST", "/api/manage/receivers/b/move",
-                {"center_mhz": 100.0, "look": True, "take": True})  # nor lent to look  # fmt: skip
+        refused(
+            "POST",
+            "/api/manage/receivers/b/move",
+            {"center_mhz": 100.0, "look": True, "take": True},
+        )  # nor lent to look
         refused("POST", "/api/manage/radio/receivers/b/check")  # Check my setup
         err = refused("POST", LOOK, {})  # A writes Valley: B would have been the free one
         assert err["receivers"] == ["b"] and "receiver B is set aside" in err["error"]
@@ -244,8 +255,14 @@ def test_the_ear_on_it_stops_and_says_why_and_everything_refuses_it_after(
 
 
 def test_a_band_watch_on_it_stops(started: Path, tmp_path: Path) -> None:
-    walkies = {"id": "walkies", "name": "Walkies", "language": "en", "device": "b",
-               "watch": "pmr446", "acknowledge": True}  # fmt: skip
+    walkies = {
+        "id": "walkies",
+        "name": "Walkies",
+        "language": "en",
+        "device": "b",
+        "watch": "pmr446",
+        "acknowledge": True,
+    }
     b = {**B, "center_mhz": 445.75625}  # where it watches PMR446
     r = radio_app(tmp_path, stations(walkies, devices=(A, b)), ["valley", "walkies"])
     try:
@@ -274,8 +291,12 @@ def test_a_look_hands_the_stretch_of_a_receiver_set_aside_on_and_goes_on(
 
     monkeypatch.setattr(S, "scan_runs", held_open)
     assert two.call("POST", LOOK, {"groups": ["amateur"], "rds": False})[0] == 200
-    wait_for(lambda: any(p["receiver"] == "x" and p["state"] == "sweeping"
-                         for p in two.call("GET", LOOK)[1]["look"]["runs"]))  # fmt: skip
+    wait_for(
+        lambda: any(
+            p["receiver"] == "x" and p["state"] == "sweeping"
+            for p in two.call("GET", LOOK)[1]["look"]["runs"]
+        )
+    )
     out = set_aside(two, "x")
     assert out["stopped"] == ["look"] and out["receiver"]["state"] == "set_aside"
     job = done(two)
@@ -306,9 +327,11 @@ def test_the_dongle_layer_never_opens_one_set_aside() -> None:
 
 
 def test_rtl_sdr_is_ended_by_force_only_when_it_doesnt_let_go(
-    started: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture,
+    started: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:  # fmt: skip
+) -> None:
     ended = halts(monkeypatch)
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"])
     try:
@@ -332,9 +355,11 @@ def test_taken_back_its_dongle_forgets_the_trouble_it_had_while_set_aside() -> N
     from types import SimpleNamespace
 
     device = SdrDevice("z", "SIM00009", 100_000_000, 20.0, 2_400_000)
-    app = SimpleNamespace(settings=Settings(device_overrides={"z": {"set_aside": True}}),
-                          config=SimpleNamespace(devices=[device]),
-                          _lock=threading.RLock())  # fmt: skip
+    app = SimpleNamespace(
+        settings=Settings(device_overrides={"z": {"set_aside": True}}),
+        config=SimpleNamespace(devices=[device]),
+        _lock=threading.RLock(),
+    )
     k = keeper.Keeper(app)  # type: ignore[arg-type]
     try:
         k.guard()
@@ -349,9 +374,11 @@ def test_taken_back_its_dongle_forgets_the_trouble_it_had_while_set_aside() -> N
 
 
 def test_the_command_sets_it_aside_and_takes_it_back_through_the_running_serve(
-    started: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    started: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
+) -> None:
     from tests.test_running_commands import held, run
 
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"])
@@ -369,8 +396,10 @@ def test_the_command_sets_it_aside_and_takes_it_back_through_the_running_serve(
             assert code == 0 and answer["receiver"]["state"] == "set_aside"
             assert answer["stopped"] == []  # set aside already
             code, out, _ = run(capsys, h, "radio", "set-aside", "a", "--off")
-            assert (code, out) == (0, "Receiver A is Wavescribe's again: its stations come "
-                                      "back to it.\n")  # fmt: skip
+            assert (code, out) == (
+                0,
+                "Receiver A is Wavescribe's again: its stations come back to it.\n",
+            )
             assert r.app.keeper.held_by("a") is None
             code, out, err = run(capsys, h, "radio", "set-aside", "z")
             assert (code, out) == (1, "") and "There is no receiver 'z'." in err

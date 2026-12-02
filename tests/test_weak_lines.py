@@ -141,8 +141,12 @@ def test_a_weak_lines_alert_is_low_says_why_and_is_never_announced(tmp_path: Pat
 
 def test_an_llm_rules_match_on_a_weak_line_is_capped_and_keeps_its_reason(tmp_path) -> None:
     rules = [LlmRule("evacuation", "they tell people to leave an area", "high")]
-    reply = json.dumps([{"rule": "evacuation", "line": 1, "reason": "leave the area"},
-                        {"rule": "evacuation", "line": 2, "reason": "leave now"}])  # fmt: skip
+    reply = json.dumps(
+        [
+            {"rule": "evacuation", "line": 1, "reason": "leave the area"},
+            {"rule": "evacuation", "line": 2, "reason": "leave now"},
+        ]
+    )
     seen: list = []
     c, _ = checker(RulesLlm(reply), rules, seen)
     weak = result("a", "Os moradores devem sair da zona ribeirinha.", 100.0)
@@ -184,8 +188,9 @@ def test_a_recheck_that_replaces_the_text_keeps_the_weak_flag(tmp_path: Path) ->
     st = Station("a", "a", "pt-PT", (), ())
     samples = tone(2)
     u = Utterance("a", 1, samples, t_start=1000.0, t_end=1002.0, ready_at=1002.5)
-    r = Result(st, u, Transcript("They said it in English.", "pt-PT", "first-asr"),
-               flags=("lang:en", WEAK))  # fmt: skip
+    r = Result(
+        st, u, Transcript("They said it in English.", "pt-PT", "first-asr"), flags=("lang:en", WEAK)
+    )
     rechecker._run(r, (WHISPER, Path()), lambda e, p: whisper, 0.0)
     assert r.transcript.text == WHISPER_PT[2]
     assert r.flags == (WEAK, FLAG)
@@ -196,14 +201,36 @@ def test_a_recheck_that_replaces_the_text_keeps_the_weak_flag(tmp_path: Path) ->
 
 def test_a_digest_leaves_weak_lines_out_and_says_how_many(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
-    add(store, "a", "Corte de água amanhã no centro da vila", NOW - 50 * MIN,
-        en="Water cut tomorrow in the town centre")  # fmt: skip
-    add(store, "a", "Na prisão a companhia de água surpreendeu", NOW - 40 * MIN,
-        en="In the prison the water company surprised", flags=(WEAK,))  # fmt: skip
-    add(store, "b", "Previsão de chuva forte para a tarde", NOW - 30 * MIN,
-        en="Heavy rain forecast for the afternoon")  # fmt: skip
-    add(store, "b", "O teste do prémio vai ser gravado amanhã", NOW - 20 * MIN,
-        en="The prize test will be recorded tomorrow", flags=(WEAK,))  # fmt: skip
+    add(
+        store,
+        "a",
+        "Corte de água amanhã no centro da vila",
+        NOW - 50 * MIN,
+        en="Water cut tomorrow in the town centre",
+    )
+    add(
+        store,
+        "a",
+        "Na prisão a companhia de água surpreendeu",
+        NOW - 40 * MIN,
+        en="In the prison the water company surprised",
+        flags=(WEAK,),
+    )
+    add(
+        store,
+        "b",
+        "Previsão de chuva forte para a tarde",
+        NOW - 30 * MIN,
+        en="Heavy rain forecast for the afternoon",
+    )
+    add(
+        store,
+        "b",
+        "O teste do prémio vai ser gravado amanhã",
+        NOW - 20 * MIN,
+        en="The prize test will be recorded tomorrow",
+        flags=(WEAK,),
+    )
     llm = FakeLlm("NONE: Nothing of substance.")
     d = digester(store, llm)
     picked = d.select(d.request({"minutes": 60, "language": "en"}))
@@ -223,8 +250,13 @@ def test_a_digest_leaves_weak_lines_out_and_says_how_many(tmp_path: Path) -> Non
 def test_a_digest_of_only_weak_lines_reads_nothing_and_says_so(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     for i in range(3):
-        add(store, "a", f"Frase ouvida com ruído número {i} sobre a cidade", NOW - (30 - i) * MIN,
-            flags=(WEAK,))  # fmt: skip
+        add(
+            store,
+            "a",
+            f"Frase ouvida com ruído número {i} sobre a cidade",
+            NOW - (30 - i) * MIN,
+            flags=(WEAK,),
+        )
     llm = FakeLlm("- invented [1].")
     d = digester(store, llm)
     out = d.run(d.request({"minutes": 60, "stations": ["a"]})).payload()
@@ -245,8 +277,13 @@ def test_ask_leaves_weak_lines_out_and_its_plan_says_how_many(tmp_path: Path) ->
         r = result("a", text, t)
         r.flags = flags
         store.add_transcript(r)
-    plan = {"stations": [], "from": "2026-03-04 00:00", "to": "2026-03-04 12:00",
-            "terms": ["água"], "overview": False}  # fmt: skip
+    plan = {
+        "stations": [],
+        "from": "2026-03-04 00:00",
+        "to": "2026-03-04 12:00",
+        "terms": ["água"],
+        "overview": False,
+    }
     events: list = []
     asker = make_asker(store, AskLlm(plan))
     assert asker.ask("A água voltou?", [], lambda name, data: events.append((name, data)))
@@ -259,8 +296,14 @@ def test_ask_leaves_weak_lines_out_and_its_plan_says_how_many(tmp_path: Path) ->
 @pytest.mark.parametrize("flags", [(), ("lang:en",)])
 def test_lines_heard_clearly_are_never_left_out(tmp_path: Path, flags: tuple[str, ...]) -> None:
     store = Store(tmp_path / "w.db")
-    add(store, "a", "Corte de água amanhã no centro da vila", NOW - 50 * MIN,
-        en="Water cut tomorrow in the town centre", flags=flags)  # fmt: skip
+    add(
+        store,
+        "a",
+        "Corte de água amanhã no centro da vila",
+        NOW - 50 * MIN,
+        en="Water cut tomorrow in the town centre",
+        flags=flags,
+    )
     d = digester(store)
     picked = d.select(d.request({"minutes": 60, "language": "en"}))
     assert picked.weak == 0 and picked.said == {"a": 1}

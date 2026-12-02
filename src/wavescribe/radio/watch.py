@@ -109,10 +109,15 @@ def plan_window(
             f"{watch.label} is {span / 1e6:.2f} MHz wide, and a watch covers what one receiver "
             f"hears at once, about {usable_mhz(rate):g} MHz: watch a slice of it, "
             f"e.g. {a:.3f}:{b:.3f} ({n} channels)."
-            + (f" Part of it is another kind of radio: {others}. A watch is kept as the "
-               "strictest kind of radio in it." if others else ""),
-            "too_wide", slice_mhz=[a, b],
-        )  # fmt: skip
+            + (
+                f" Part of it is another kind of radio: {others}. A watch is kept as the "
+                "strictest kind of radio in it."
+                if others
+                else ""
+            ),
+            "too_wide",
+            slice_mhz=[a, b],
+        )
     return watch, planned, width
 
 
@@ -252,8 +257,9 @@ def _plan(
             )
         lo, hi = round(spec[0] * 1e6), round(spec[1] * 1e6)
         if lo >= hi:
-            raise WatchError(f"{spec[0]}-{spec[1]} MHz: the start must be below the stop",
-                             "bad_window")  # fmt: skip
+            raise WatchError(
+                f"{spec[0]}-{spec[1]} MHz: the start must be below the stop", "bad_window"
+            )
         band = lookup((lo + hi) / 2, region)
         label = f"{mhz_text(lo / 1e6)}-{mhz_text(hi / 1e6)} MHz"
         key = (float(spec[0]), float(spec[1]))
@@ -274,8 +280,7 @@ def _plan(
         first, last = math.ceil((lo - start) / step - 1e-9), math.floor((hi - start) / step + 1e-9)
         channels = [round(start + n * step) for n in range(first, last + 1)]
     if not channels:
-        raise WatchError(f"{label} has no channel on the {step / 1e3:g} kHz raster",
-                         "no_channels")  # fmt: skip
+        raise WatchError(f"{label} has no channel on the {step / 1e3:g} kHz raster", "no_channels")
     watch = Watch(key, tuple(channels), step, threshold_db, region, label, lo, hi)
     return watch, mode, float(width)
 
@@ -400,8 +405,12 @@ def overload_report(
     hand); whether that was one of the watch's channels (``on_channel``: true, false, or None
     listening by hand, and where no one channel stood out though the strongest signal was on
     one); and what to do (``message``), with ``also`` said in it (``off_channels``)."""
-    return {"t": round(t, 2), "freq_hz": freq_hz, "on_channel": on_channel,
-            "message": overloaded(receiver, also=also)}  # fmt: skip
+    return {
+        "t": round(t, 2),
+        "freq_hz": freq_hz,
+        "on_channel": on_channel,
+        "message": overloaded(receiver, also=also),
+    }
 
 
 GAIN_WHERE = "in Radio → My setup, under the receiver's Details"  # where the page sets the gain
@@ -412,8 +421,10 @@ def overloaded(receiver: str, where: str = GAIN_WHERE, also: str = "") -> str:
     the sentence names it ("Receiver A"), ``where`` its gain is set, and ``also`` a sentence
     said before what to do (``off_channels``)."""
     also = f"{also} " if also else ""
-    return (f"A very strong signal nearby overloaded {receiver}. {also}Move the radio further "
-            f"away, or lower the gain {where}.")  # fmt: skip
+    return (
+        f"A very strong signal nearby overloaded {receiver}. {also}Move the radio further "
+        f"away, or lower the gain {where}."
+    )
 
 
 def off_channels(watch: Watch, freq_hz: int | None) -> str:

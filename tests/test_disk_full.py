@@ -129,8 +129,12 @@ def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
             hello, health = r.call("GET", "/api/hello")[1], r.call("GET", "/api/manage/status")[1]
             status, v1, _ = call(r, "GET", "/status", reader)
             assert status == 200, v1
-            return ((hello["state"], hello["problem"]), (health["state"], health["problem"]),
-                    (v1["state"], v1["problem"]), health["store"]["cant_keep"])  # fmt: skip
+            return (
+                (hello["state"], hello["problem"]),
+                (health["state"], health["problem"]),
+                (v1["state"], v1["problem"]),
+                health["store"]["cant_keep"],
+            )
 
         store = r.app.store
         fill(store)

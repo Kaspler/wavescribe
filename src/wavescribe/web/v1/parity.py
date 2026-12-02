@@ -43,12 +43,20 @@ def problems() -> list[str]:
 
     page = set(manage_routes())
     covered = {key: r.key for r in ROUTES for key in r.covers}
-    out = [f"{k}: no /api/v1 route covers it and it isn't listed in parity.EXEMPT"
-           for k in sorted(page - set(covered) - set(EXEMPT))]  # fmt: skip
-    out += [f"{k}: covered by {covered[k]} and listed in parity.EXEMPT"
-            for k in sorted(set(covered) & set(EXEMPT))]  # fmt: skip
-    out += [f"{k}: listed in parity.EXEMPT, but the page has no such route"
-            for k in sorted(set(EXEMPT) - page)]  # fmt: skip
-    out += [f"{k}: {covered[k]} covers it, but the page has no such route"
-            for k in sorted(set(covered) - page)]  # fmt: skip
+    out = [
+        f"{k}: no /api/v1 route covers it and it isn't listed in parity.EXEMPT"
+        for k in sorted(page - set(covered) - set(EXEMPT))
+    ]
+    out += [
+        f"{k}: covered by {covered[k]} and listed in parity.EXEMPT"
+        for k in sorted(set(covered) & set(EXEMPT))
+    ]
+    out += [
+        f"{k}: listed in parity.EXEMPT, but the page has no such route"
+        for k in sorted(set(EXEMPT) - page)
+    ]
+    out += [
+        f"{k}: {covered[k]} covers it, but the page has no such route"
+        for k in sorted(set(covered) - page)
+    ]
     return out

@@ -77,9 +77,15 @@ class Limits:
 
 
 class Client:
-    def __init__(self, base: str, *, key: str | None = None, program: Program = GENERIC,
-                 limits: Limits | None = None, sleep: Callable[[float], None] = time.sleep,
-                 ) -> None:  # fmt: skip
+    def __init__(
+        self,
+        base: str,
+        *,
+        key: str | None = None,
+        program: Program = GENERIC,
+        limits: Limits | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         self.base = base.rstrip("/")
         self.program = program
         self.limits = limits or Limits()
@@ -105,8 +111,11 @@ class Client:
         items = data.get("data") if isinstance(data, dict) else None
         if not isinstance(items, list):
             raise Refused(f"{self.host} answered /models with something that isn't a model list")
-        ids = [str(m.get("id"))[:200] for m in items[:MAX_MODELS]
-               if isinstance(m, dict) and isinstance(m.get("id"), str)]  # fmt: skip
+        ids = [
+            str(m.get("id"))[:200]
+            for m in items[:MAX_MODELS]
+            if isinstance(m, dict) and isinstance(m.get("id"), str)
+        ]
         return ids
 
     def remote(self, model: str) -> bool | None:
@@ -116,8 +125,12 @@ class Client:
         if not self.program.remote_list:
             return None
         parts = urllib.parse.urlsplit(self.base)
-        root = Client(f"{parts.scheme}://{parts.netloc}", program=self.program, limits=self.limits,
-                      sleep=self._sleep)  # fmt: skip
+        root = Client(
+            f"{parts.scheme}://{parts.netloc}",
+            program=self.program,
+            limits=self.limits,
+            sleep=self._sleep,
+        )
         data = root._json("GET", self.program.remote_list, None, self.limits.look_s * 5)
         rows = data.get("models") if isinstance(data, dict) else None
         if not isinstance(rows, list):
@@ -181,8 +194,9 @@ class Client:
             try:
                 return self._opener.open(self._request(method, path, body), timeout=timeout)
             except httpclient.Redirected as e:
-                raise Refused(f"{self.host} answered with a redirect, which isn't followed "
-                              f"(HTTP {e.status})") from None  # fmt: skip
+                raise Refused(
+                    f"{self.host} answered with a redirect, which isn't followed (HTTP {e.status})"
+                ) from None
             except urllib.error.HTTPError as e:
                 err = _http_error(e, self.host, self._key)
                 if not isinstance(err, Unreachable) or tries >= self.limits.retries:
@@ -200,8 +214,9 @@ class Client:
         size = 0
         while True:
             if time.monotonic() > deadline:
-                raise Unreachable(f"{self.host} took longer than {self.limits.answer_s:.0f} s "
-                                  "to answer")  # fmt: skip
+                raise Unreachable(
+                    f"{self.host} took longer than {self.limits.answer_s:.0f} s to answer"
+                )
             try:
                 piece = resp.read1(READ_BYTES)
             except (TimeoutError, OSError) as e:
@@ -221,8 +236,9 @@ class Client:
             *lines, held = held.split(b"\n")
             yield from lines
             if len(held) > self.limits.max_line:
-                raise Refused(f"{self.host} answered with a line longer than "
-                              f"{self.limits.max_line} bytes")  # fmt: skip
+                raise Refused(
+                    f"{self.host} answered with a line longer than {self.limits.max_line} bytes"
+                )
         if held:
             yield held
 
@@ -292,8 +308,10 @@ def _answer(data: Any, host: str) -> tuple[str, dict[str, Any]]:
 
 def _usage(usage: dict[str, Any]) -> dict[str, int]:
     out = {}
-    for ours, theirs in (("prompt_tokens", "prompt_tokens"),
-                         ("generation_tokens", "completion_tokens")):  # fmt: skip
+    for ours, theirs in (
+        ("prompt_tokens", "prompt_tokens"),
+        ("generation_tokens", "completion_tokens"),
+    ):
         v = usage.get(theirs)
         if isinstance(v, int) and not isinstance(v, bool):
             out[ours] = v

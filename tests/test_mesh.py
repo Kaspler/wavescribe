@@ -46,20 +46,37 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def mesh_outputs(raw: dict, store=None, **kw) -> Outputs:
     config = {"id": "pocket", "kind": "mesh", "node": POCKET, **raw}
-    return Outputs([OutputConfig.from_dict(config)], store=store, stations=lambda: STATIONS,
-                   node=lambda: NODE, sleep=lambda s: None, **kw)  # fmt: skip
+    return Outputs(
+        [OutputConfig.from_dict(config)],
+        store=store,
+        stations=lambda: STATIONS,
+        node=lambda: NODE,
+        sleep=lambda s: None,
+        **kw,
+    )
 
 
 # -- the program ----------------------------------------------------------------------------------
 
 
 def test_a_direct_message_to_one_node_with_an_acknowledgement(fake_cli: str, tmp_path: Path):
-    sent = mesh.send("14:03 a [HIGH] water: Corte de água", POCKET, device="/dev/cu.usbserial-01",
-                     command=fake_cli)  # fmt: skip
+    sent = mesh.send(
+        "14:03 a [HIGH] water: Corte de água",
+        POCKET,
+        device="/dev/cu.usbserial-01",
+        command=fake_cli,
+    )
     assert sent == mesh.Sent(acked=True, on_air=True, retry=False, error=None)
     [run] = runs(tmp_path)
-    assert run["argv"] == ["--port", "/dev/cu.usbserial-01", "--dest", POCKET, "--sendtext",
-                           "14:03 a [HIGH] water: Corte de água", "--ack"]  # fmt: skip
+    assert run["argv"] == [
+        "--port",
+        "/dev/cu.usbserial-01",
+        "--dest",
+        POCKET,
+        "--sendtext",
+        "14:03 a [HIGH] water: Corte de água",
+        "--ack",
+    ]
     assert run["ch_index"] is None  # never a channel
     mesh.send("x", POCKET, device="meshnode.local", command=fake_cli)
     mesh.send("-x", POCKET, command=fake_cli)  # a leading dash isn't read as an option
@@ -96,8 +113,12 @@ def test_no_acknowledgement_in_time_stops_the_program(fake_cli, monkeypatch, tmp
     t0 = time.monotonic()
     sent = mesh.send("hello", POCKET, command=fake_cli, timeout_s=0.6)
     assert time.monotonic() - t0 < 5
-    assert sent == mesh.Sent(False, True, True, "sent to !1a2b3c4d, not acknowledged within 0.6 s: "
-                                                "it may or may not have arrived")  # fmt: skip
+    assert sent == mesh.Sent(
+        False,
+        True,
+        True,
+        "sent to !1a2b3c4d, not acknowledged within 0.6 s: it may or may not have arrived",
+    )
 
 
 def test_without_the_program_nothing_is_sent(tmp_path: Path) -> None:
@@ -212,8 +233,9 @@ def test_the_floor_and_the_daily_cap_hold_messages_back(caplog, monkeypatch) -> 
         sent.append((clock.t, text))
         return mesh.Sent(True, True, False, None)
 
-    outs = mesh_outputs({"min_gap_s": 120, "daily_cap": 3, "alert_max_age_hours": 48},
-                        clock=clock, mesh_send=node)  # fmt: skip
+    outs = mesh_outputs(
+        {"min_gap_s": 120, "daily_cap": 3, "alert_max_age_hours": 48}, clock=clock, mesh_send=node
+    )
     try:
         for i in range(5):
             outs.on_alert({**ALERT, "id": i}, "high", f"aviso {i}", {})
@@ -324,16 +346,24 @@ def test_the_page_saves_a_mesh_output_and_an_edit_keeps_what_it_has_no_field_for
         assert saved["kind"] == "mesh" and saved["node"] == POCKET and "url" not in saved
         assert saved["timeout_s"] == 120 and saved["min_gap_s"] == 120 and saved["daily_cap"] == 20
         app.settings.update(lambda d: d["output"][0].update(command="/opt/mesh/bin/meshtastic"))
-        app.save_output({"id": "pocket", "name": "pocket", "kind": "mesh", "node": POCKET,
-                         "daily_cap": 10})  # fmt: skip
+        app.save_output(
+            {"id": "pocket", "name": "pocket", "kind": "mesh", "node": POCKET, "daily_cap": 10}
+        )
         saved = app.settings.get("output")[0]
         assert saved["command"] == "/opt/mesh/bin/meshtastic" and saved["daily_cap"] == 10
         view = app.outputs_view()["outputs"][0]
         assert view["status"]["mesh"]["daily_cap"] == 10 and view["node"] == POCKET
         # Another program, from the API or written into the settings file, is never taken.
         with pytest.raises(ChangeError, match="only the Meshtastic program is run"):
-            app.save_output({"id": "pocket", "name": "pocket", "kind": "mesh", "node": POCKET,
-                             "command": "/bin/sh"})  # fmt: skip
+            app.save_output(
+                {
+                    "id": "pocket",
+                    "name": "pocket",
+                    "kind": "mesh",
+                    "node": POCKET,
+                    "command": "/bin/sh",
+                }
+            )
         app.settings.update(lambda d: d["output"][0].update(command="/usr/bin/osascript"))
         assert app.outputs_view()["outputs"] == []  # skipped, and the log says why
         # The page's form has no field for it: saving there mends it with the default.

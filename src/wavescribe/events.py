@@ -245,8 +245,11 @@ def alert_event(
     return out
 
 
-CHANGE_NOTE = {"escalated": " (more serious now)", "reminder": " (still being mentioned)",
-               "ended": " (over)"}  # fmt: skip
+CHANGE_NOTE = {
+    "escalated": " (more serious now)",
+    "reminder": " (still being mentioned)",
+    "ended": " (over)",
+}
 LINE_BYTES = 200  # the one-line form's default length, in bytes of UTF-8
 LINE_BYTES_MIN = 40
 ELLIPSIS = "…"

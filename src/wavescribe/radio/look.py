@@ -125,11 +125,19 @@ class Part:
         return self.seconds + self.naming_s if self.state == "waiting" else 0.0
 
     def view(self) -> dict[str, Any]:
-        return {"lo_mhz": self.run.lo_hz / 1e6, "hi_mhz": self.run.hi_hz / 1e6,
-                "bands": [b.id for b in self.run.bands], "state": self.state,
-                "receiver": self.receiver, "heard_nothing": self.empty,
-                "naming": ({"done": self.naming[0], "total": self.naming[1]}
-                           if self.state == "naming" and self.naming else None)}  # fmt: skip
+        return {
+            "lo_mhz": self.run.lo_hz / 1e6,
+            "hi_mhz": self.run.hi_hz / 1e6,
+            "bands": [b.id for b in self.run.bands],
+            "state": self.state,
+            "receiver": self.receiver,
+            "heard_nothing": self.empty,
+            "naming": (
+                {"done": self.naming[0], "total": self.naming[1]}
+                if self.state == "naming" and self.naming
+                else None
+            ),
+        }
 
 
 @dataclass
@@ -163,8 +171,11 @@ def hears(found: Iterable[scanner.Signal]) -> bool:
     """Whether a sweep of FM broadcast heard it: ``HEARS_MIN`` stations or more, or the names
     of ``HEARS_NAMED`` stations, distinct by PI (one without a PI by its frequency)."""
     fm = stations(found)
-    named = {(s.rds or {}).get("pi") or s.freq_hz for s in fm
-             if isinstance(n := (s.rds or {}).get("ps"), str) and n.strip()}  # fmt: skip
+    named = {
+        (s.rds or {}).get("pi") or s.freq_hz
+        for s in fm
+        if isinstance(n := (s.rds or {}).get("ps"), str) and n.strip()
+    }
     return len(fm) >= HEARS_MIN or len(named) >= HEARS_NAMED
 
 
@@ -174,8 +185,15 @@ def _row(rid: str, w: Worker) -> dict[str, Any]:
     look cancelled), until ``rtl_power`` has let the dongle go."""
     p = w.part
     if p is None or w.released or w.cancel.is_set():
-        return {"id": rid, "lo_mhz": None, "hi_mhz": None, "bands": [], "state": None,
-                "receiver": rid, "phase": "letting_go"}  # fmt: skip
+        return {
+            "id": rid,
+            "lo_mhz": None,
+            "hi_mhz": None,
+            "bands": [],
+            "state": None,
+            "receiver": rid,
+            "phase": "letting_go",
+        }
     return {"id": rid, **p.view(), "phase": "rds" if p.state == "naming" else "sweep"}
 
 
@@ -197,10 +215,19 @@ UNCOUNTED = ("left_out", "handed_on")
 
 
 class Look:
-    def __init__(self, service: RadioService, plan: LookPlan, region: str, *, rds: bool,
-                 estimate: tuple[float, str] | None, tunes: dict[str, Tunes],
-                 only: list[str] | None = None, walk: bool = False,
-                 places: list[tuple[int, int]] | None = None) -> None:  # fmt: skip
+    def __init__(
+        self,
+        service: RadioService,
+        plan: LookPlan,
+        region: str,
+        *,
+        rds: bool,
+        estimate: tuple[float, str] | None,
+        tunes: dict[str, Tunes],
+        only: list[str] | None = None,
+        walk: bool = False,
+        places: list[tuple[int, int]] | None = None,
+    ) -> None:
         self.svc = service
         self.only = set(only) if only else None  # the receivers chosen for it, if any
         # After the quick pass, its receivers' own sessions carried window by window over what
@@ -217,8 +244,9 @@ class Look:
         self.rds = rds
         # As said before it started: seconds, and "about" or "at_most" (``look_estimate``).
         self.estimate_s, self.estimate_kind = estimate or (None, None)
-        self.parts = [] if places is not None else [self._part(k, r)
-                                                    for k, r in enumerate(plan.runs)]  # fmt: skip
+        self.parts = (
+            [] if places is not None else [self._part(k, r) for k, r in enumerate(plan.runs)]
+        )
         for p in self.parts:  # no receiver here reaches it: said, never waited for
             if not any(fits(p, t) for t in tunes.values()):
                 p.state = "left_out"
@@ -301,8 +329,16 @@ class Look:
                 p.state, p.signals = "handed_on", []
                 k = max(q.k for q in self.parts) + 1
                 # Not barred from it: taken back, it may sweep the stretch after all.
-                again = Part(k, p.run, p.seconds, p.total, barred=p.barred, after=p.after,
-                             naming_s=p.naming_s, naming_most=p.naming_most)  # fmt: skip
+                again = Part(
+                    k,
+                    p.run,
+                    p.seconds,
+                    p.total,
+                    barred=p.barred,
+                    after=p.after,
+                    naming_s=p.naming_s,
+                    naming_most=p.naming_most,
+                )
                 self.parts = sorted([*self.parts, again], key=lambda q: (q.run.lo_hz, q.k))
                 lo, hi = p.run.lo_hz / 1e6, p.run.hi_hz / 1e6
             else:
@@ -351,8 +387,11 @@ class Look:
         failed = self._failed_listed()
         counted = [p for p in parts if p.state not in UNCOUNTED]
         held = len(looking)
-        left_s = (round(schedule([p.left_s() for p in counted], held), 1)
-                  if self.running and held else None)  # fmt: skip
+        left_s = (
+            round(schedule([p.left_s() for p in counted], held), 1)
+            if self.running and held
+            else None
+        )
         total = sum(p.total for p in counted) or 1
         done = sum(p.total if p.state == "done" else p.done for p in counted)
         signals = sorted((s for p in parts for s in p.signals), key=lambda s: s.freq_hz)
@@ -362,17 +401,22 @@ class Look:
             if g is not None:
                 found[g] = found.get(g, 0) + 1
         return {
-            "phase": self.phase, "error": self.error, "what": self.plan.what,
-            "looked": list(self.looked), "not_looked": list(self.not_looked),
+            "phase": self.phase,
+            "error": self.error,
+            "what": self.plan.what,
+            "looked": list(self.looked),
+            "not_looked": list(self.not_looked),
             "started": self.started,
             "seconds": round((self.ended or time.time()) - self.started),
-            "estimate_s": self.estimate_s, "estimate_kind": self.estimate_kind,
+            "estimate_s": self.estimate_s,
+            "estimate_kind": self.estimate_kind,
             # What is left of it now, as the look learns it (naming once its listens are
             # counted, a stretch handed on to another receiver): null while none is held.
             "left_s": left_s,
             # "at_most" while a stretch whose stations no one has counted yet is to be named.
-            "left_kind": "at_most" if any(p.naming_most and p.state in ("waiting", "sweeping")
-                                          for p in counted) else "about",
+            "left_kind": "at_most"
+            if any(p.naming_most and p.state in ("waiting", "sweeping") for p in counted)
+            else "about",
             "swept": round(min(done / total, 1.0), 3),
             "runs_done": sum(p.state == "done" for p in parts),
             "runs_total": len(counted),
@@ -392,11 +436,13 @@ class Look:
             "gave_up": gave_up,
             # The receivers that couldn't look around, each with why (``FAILED``'s codes) in a
             # sentence that says what to do.
-            "failed": [{"receiver": rid, "code": code, "said": failed_words([rid], code)}
-                       for rid, code in failed],
+            "failed": [
+                {"receiver": rid, "code": code, "said": failed_words([rid], code)}
+                for rid, code in failed
+            ],
             "note": self.note,
             "fallback": self.fallback,
-        }  # fmt: skip
+        }
 
     # -- inside --------------------------------------------------------------------------------
 
@@ -405,8 +451,14 @@ class Look:
         named (``RadioService.naming_guess``): what is left of it counts that until naming
         starts (``Part.left_s``)."""
         naming_s, most = self.svc.naming_guess(run) if self.rds else (0.0, False)
-        return Part(k, run, scanner.run_seconds(run), scanner.run_hops(run),
-                    naming_s=naming_s, naming_most=most)  # fmt: skip
+        return Part(
+            k,
+            run,
+            scanner.run_seconds(run),
+            scanner.run_hops(run),
+            naming_s=naming_s,
+            naming_most=most,
+        )
 
     def _supervise(self) -> None:
         try:
@@ -466,8 +518,7 @@ class Look:
                     continue
                 if not any(fits(p, t) for t in tunes.values()):
                     p.state = "left_out"
-                    event(log, "look_left_out", lo_mhz=p.run.lo_hz / 1e6,
-                          hi_mhz=p.run.hi_hz / 1e6)  # fmt: skip
+                    event(log, "look_left_out", lo_mhz=p.run.lo_hz / 1e6, hi_mhz=p.run.hi_hz / 1e6)
                 elif p.after is not None and not any(
                     fits(p, tunes[i]) for i in could - set(p.barred) if i in tunes
                 ):
@@ -510,20 +561,29 @@ class Look:
         if heard_nothing := self._heard_nothing_words():
             said.append(heard_nothing)
         if self.stopped_waiting:
-            unswept = dict.fromkeys(b.name for p in self.parts if p.state == "unswept"
-                                    for b in p.run.bands)  # fmt: skip
+            unswept = dict.fromkeys(
+                b.name for p in self.parts if p.state == "unswept" for b in p.run.bands
+            )
             lead = "" if self.stopped_failed else "Stopped waiting: no receiver came free. "
             if unswept or not self.stopped_failed:
                 said.append(f"{lead}Not looked at: {', '.join(unswept)}.")
         if self.gave_up:
             said.append(self._gave_up_words())
         if left:
-            said.append(f"{len(left)} of its stretches no receiver here tunes: "
-                        f"{', '.join(_names(p.run) for p in left)}.")  # fmt: skip
+            said.append(
+                f"{len(left)} of its stretches no receiver here tunes: "
+                f"{', '.join(_names(p.run) for p in left)}."
+            )
         self.note = " ".join(said)
         self.phase = "done"
-        event(log, "look_done", runs=len(self.parts), signals=len(signals),
-              seconds=round(time.time() - self.started, 1), gave_up=len(self.gave_up))  # fmt: skip
+        event(
+            log,
+            "look_done",
+            runs=len(self.parts),
+            signals=len(signals),
+            seconds=round(time.time() - self.started, 1),
+            gave_up=len(self.gave_up),
+        )
 
     def _only_failed_reach(self) -> bool:
         """Whether every receiver here that reaches a run still waiting couldn't sweep in this
@@ -535,9 +595,11 @@ class Look:
                 return False
             waiting = [p for p in self.parts if p.state == "waiting"]
             return bool(waiting) and all(
-                i in self.failed for p in waiting for i, t in tunes.items()
+                i in self.failed
+                for p in waiting
+                for i, t in tunes.items()
                 if fits(p, t) and i not in p.barred
-            )  # fmt: skip
+            )
 
     def _stop_waiting(self) -> None:
         """Waited long enough with nothing swept: the stretches still waiting are left
@@ -556,8 +618,12 @@ class Look:
             self.looked = [g for g in self.looked if g not in gone]
             self.not_looked = sorted({*self.not_looked, *gone}, key=_order)
             self.stopped_waiting = True
-        event(log, "look_stopped_waiting", unswept=sum(p.state == "unswept" for p in self.parts),
-              not_looked=gone)  # fmt: skip
+        event(
+            log,
+            "look_stopped_waiting",
+            unswept=sum(p.state == "unswept" for p in self.parts),
+            not_looked=gone,
+        )
         for kept in keep:
             if kept:
                 self._keep(*kept)
@@ -584,8 +650,9 @@ class Look:
 
         tunes = self.svc.tunes(d.id)
         with self._lock:
-            if not any(p.state == "waiting" and fits(p, tunes) and d.id not in p.barred
-                       for p in self.parts):  # fmt: skip
+            if not any(
+                p.state == "waiting" and fits(p, tunes) and d.id not in p.barred for p in self.parts
+            ):
                 return
         with claiming(self.app, d.id, BY):
             if d.id not in {x.id for x in self.svc.free_for_look(claimed=d.id)}:
@@ -602,8 +669,9 @@ class Look:
                     return
                 self.workers[d.id] = w
                 self.given.pop(d.id, None)
-                w.thread = threading.Thread(target=self._work, args=(w, first), daemon=True,
-                                            name=f"radio-look-{d.id}")  # fmt: skip
+                w.thread = threading.Thread(
+                    target=self._work, args=(w, first), daemon=True, name=f"radio-look-{d.id}"
+                )
                 self._threads.append(w.thread)
         w.thread.start()
 
@@ -613,8 +681,9 @@ class Look:
         if w.cancel.is_set() or self.cancelled.is_set():
             return None
         me = w.device.id
-        fit = [p for p in self.parts
-               if p.state == "waiting" and fits(p, tunes) and me not in p.barred]  # fmt: skip
+        fit = [
+            p for p in self.parts if p.state == "waiting" and fits(p, tunes) and me not in p.barred
+        ]
         if not fit:
             return None
         p = self._first(fit, me)
@@ -682,8 +751,16 @@ class Look:
             if dropped:
                 self._freed()
 
-    def _keep(self, d: Any, plan: LookPlan, k: int, run: Run, sw: Any,
-              found: list[scanner.Signal], now: float) -> None:  # fmt: skip
+    def _keep(
+        self,
+        d: Any,
+        plan: LookPlan,
+        k: int,
+        run: Run,
+        sw: Any,
+        found: list[scanner.Signal],
+        now: float,
+    ) -> None:
         try:
             self.svc.keep_finds(d, plan, k, run, sw, found, now)
         except Exception:
@@ -724,10 +801,17 @@ class Look:
                 self.lines[d.id] = lines
         try:
             [(sw, found)] = scanner.scan_runs(
-                d.serial, [p.run], self.region, gain_db=d.gain_db, ppm=d.ppm, rds=self.rds,
-                spurs=self.svc.catalog.spurs(d.serial), on_progress=progress, cancel=p.stop,
+                d.serial,
+                [p.run],
+                self.region,
+                gain_db=d.gain_db,
+                ppm=d.ppm,
+                rds=self.rds,
+                spurs=self.svc.catalog.spurs(d.serial),
+                on_progress=progress,
+                cancel=p.stop,
                 on_iq=lines.feed if lines is not None else None,
-            )  # fmt: skip
+            )
         except scanner.Cancelled:
             if w.cancel.is_set():  # given up, or the look cancelled: this receiver is done
                 self._back(p)
@@ -765,8 +849,13 @@ class Look:
         if fits(p, self.svc.tunes(w.device.id)):
             return False
         self._back(p)
-        event(log, "look_beyond_tuner", receiver=w.device.id, lo_mhz=p.run.lo_hz / 1e6,
-              hi_mhz=p.run.hi_hz / 1e6)  # fmt: skip
+        event(
+            log,
+            "look_beyond_tuner",
+            receiver=w.device.id,
+            lo_mhz=p.run.lo_hz / 1e6,
+            hi_mhz=p.run.hi_hz / 1e6,
+        )
         self._wake.set()
         return True
 
@@ -785,9 +874,11 @@ class Look:
             p.aside, p.done = (w.device, sw, found, now), p.total
             self.progressed = time.monotonic()
             barred = (*p.barred, rid)
-            others = [] if hears(found) else sorted(
-                i for i in could if i not in barred and fits(p, tunes[i])
-            )  # fmt: skip
+            others = (
+                []
+                if hears(found)
+                else sorted(i for i in could if i not in barred and fits(p, tunes[i]))
+            )
             if not others:
                 kept = self._settle(p)
                 if kept:
@@ -795,11 +886,26 @@ class Look:
                 return kept or ()
             p.state, p.signals = "handed_on", []
             k = max(q.k for q in self.parts) + 1
-            again = Part(k, p.run, p.seconds, p.total, barred=barred, after=p,
-                         naming_s=p.naming_s, naming_most=p.naming_most)  # fmt: skip
+            again = Part(
+                k,
+                p.run,
+                p.seconds,
+                p.total,
+                barred=barred,
+                after=p,
+                naming_s=p.naming_s,
+                naming_most=p.naming_most,
+            )
             self.parts = sorted([*self.parts, again], key=lambda q: (q.run.lo_hz, q.k))
-        event(log, "look_handed_on", receiver=rid, lo_mhz=p.run.lo_hz / 1e6,
-              hi_mhz=p.run.hi_hz / 1e6, found=len(stations(found)), handed_to=others)  # fmt: skip
+        event(
+            log,
+            "look_handed_on",
+            receiver=rid,
+            lo_mhz=p.run.lo_hz / 1e6,
+            hi_mhz=p.run.hi_hz / 1e6,
+            found=len(stations(found)),
+            handed_to=others,
+        )
         self._wake.set()
         return ()
 
@@ -831,9 +937,15 @@ class Look:
             q.instead = not q.empty and any(o.empty and more(a, b) for o, b in swept[:i])
             q.state, q.signals, q.spectrum = "handed_on", [], None
         heard = [(q, a) for q, a in swept if not q.empty]
-        event(log, "look_fm_settled", lo_mhz=last.run.lo_hz / 1e6, hi_mhz=last.run.hi_hz / 1e6,
-              swept=[q.receiver for q, _ in swept], named=[q.receiver for q, _ in swept if q.empty],
-              found=[len(stations(a[2])) for _, a in swept])  # fmt: skip
+        event(
+            log,
+            "look_fm_settled",
+            lo_mhz=last.run.lo_hz / 1e6,
+            hi_mhz=last.run.hi_hz / 1e6,
+            swept=[q.receiver for q, _ in swept],
+            named=[q.receiver for q, _ in swept if q.empty],
+            found=[len(stations(a[2])) for _, a in swept],
+        )
         for q, _ in swept:
             q.aside = None
         if not heard:
@@ -848,8 +960,11 @@ class Look:
         found = list(found)
         for _, a in heard:
             if a is not best:
-                found += [s for s in stations(a[2]) if all(
-                    abs(s.freq_hz - t.freq_hz) >= SAME_STATION_HZ for t in found)]  # fmt: skip
+                found += [
+                    s
+                    for s in stations(a[2])
+                    if all(abs(s.freq_hz - t.freq_hz) >= SAME_STATION_HZ for t in found)
+                ]
         found.sort(key=lambda s: s.freq_hz)
         top.state, top.signals, top.spectrum = "done", found, sw.downsampled()
         return (d, self.plan, top.k, top.run, sw, found, now)
@@ -861,17 +976,24 @@ class Look:
         (radio/walk.py), each held by the look meanwhile; let go after."""
         from wavescribe.radio import walk as W
 
-        stretches = [(p.k, p.run.lo_hz, p.run.hi_hz,
-                      [s.freq_hz for s in p.signals if not s.spur])
-                     for p in self.parts if p.state == "done"]  # fmt: skip
-        free = [d for d in self.svc.free_for_look(prefer=self.only is None)
-                if (self.only is None or d.id in self.only)
-                and d.id not in self.failed]  # fmt: skip
+        stretches = [
+            (p.k, p.run.lo_hz, p.run.hi_hz, [s.freq_hz for s in p.signals if not s.spur])
+            for p in self.parts
+            if p.state == "done"
+        ]
+        free = [
+            d
+            for d in self.svc.free_for_look(prefer=self.only is None)
+            if (self.only is None or d.id in self.only) and d.id not in self.failed
+        ]
         if (not stretches and self.places is None) or not free:
             return
         span = W.span_hz(free[0].sample_rate)
-        ws = (W.at_places([f for f, _ in self.places], span) if self.places is not None
-              else W.plan(stretches, span))  # fmt: skip
+        ws = (
+            W.at_places([f for f, _ in self.places], span)
+            if self.places is not None
+            else W.plan(stretches, span)
+        )
         walkers = [w for d in free if (w := self._walker(d)) is not None]
         if not ws or not walkers:
             for w in walkers:
@@ -881,15 +1003,25 @@ class Look:
         with self._lock:
             self.walk = walk
         self.phase = "walking"
-        event(log, "walk_start", windows=walk.total, receivers=len(walkers),
-              expected_s=walk.expected_s)  # fmt: skip
+        event(
+            log,
+            "walk_start",
+            windows=walk.total,
+            receivers=len(walkers),
+            expected_s=walk.expected_s,
+        )
         try:
             walk.run()
         finally:
             for w in walkers:
                 self._let_walker_go(w)
-        event(log, "walk_done", windows=sum(w.done for w in walkers), skipped=walk.skipped,
-              seconds=round(time.time() - walk.started, 1))  # fmt: skip
+        event(
+            log,
+            "walk_done",
+            windows=sum(w.done for w in walkers),
+            skipped=walk.skipped,
+            seconds=round(time.time() - walk.started, 1),
+        )
 
     def _walker(self, d: Any) -> Any:
         """Take free receiver ``d`` to walk with, its session drawing (a monitor holds it)."""
@@ -942,9 +1074,14 @@ class Look:
         for m in marking.view(c - half, c + half)["marks"]:
             rungs = (m.get("ladder") or {}).get("rungs") or []
             waits = rungs[2].get("waits") if len(rungs) > 2 else None
-            out.append({"mhz": m["freq_hz"] / 1e6, "rung": m["rung"],
-                        "waits": waits["reason"] if waits else None,
-                        "last_seen": m.get("last_seen")})  # fmt: skip
+            out.append(
+                {
+                    "mhz": m["freq_hz"] / 1e6,
+                    "rung": m["rung"],
+                    "waits": waits["reason"] if waits else None,
+                    "last_seen": m.get("last_seen"),
+                }
+            )
         return out
 
     def _back(self, p: Part) -> None:
@@ -973,20 +1110,28 @@ class Look:
         if not tried:
             return ""
         deaf = sorted({p.receiver for p in tried if p.receiver})
-        heard = sorted({p.receiver for p in self.parts
-                        if p.instead and p.receiver and p.receiver not in deaf})  # fmt: skip
+        heard = sorted(
+            {p.receiver for p in self.parts if p.instead and p.receiver and p.receiver not in deaf}
+        )
         who = _receivers(deaf)
-        said = (f"{who[0].upper()}{who[1:]} heard nothing on FM radio, where stations are always "
-                f"on: check {'its antenna' if len(deaf) == 1 else 'their antennas'}.")  # fmt: skip
+        said = (
+            f"{who[0].upper()}{who[1:]} heard nothing on FM radio, where stations are always "
+            f"on: check {'its antenna' if len(deaf) == 1 else 'their antennas'}."
+        )
         if heard:
             instead = _receivers(heard)
             return f"{said} {instead[0].upper()}{instead[1:]} looked there instead."
-        reach = {d.id for d in self.app.config.devices
-                 if any(fits(p, self.svc.tunes(d.id)) for p in tried)}  # fmt: skip
+        reach = {
+            d.id
+            for d in self.app.config.devices
+            if any(fits(p, self.svc.tunes(d.id)) for p in tried)
+        }
         found = any(p.signals for p in self.parts if on_air(p.run))
         if len(deaf) > 1 and reach <= set(deaf) and not found:
-            return ("No receiver heard anything on FM radio, where stations are always on: "
-                    "check the antennas.")  # fmt: skip
+            return (
+                "No receiver heard anything on FM radio, where stations are always on: "
+                "check the antennas."
+            )
         return said
 
     def _failed_listed(self) -> list[tuple[str, str]]:
@@ -1009,9 +1154,11 @@ class Look:
     def _gave_up_words(self) -> str:
         g = self.gave_up[-1]
         names = self.svc.station_names(g["for"])
-        return (f"Receiver {receiver_name(g['receiver'])} stopped looking around to write "
-                f"{joined(names) or 'one of your stations'}: your stations come "
-                "first.")  # fmt: skip
+        return (
+            f"Receiver {receiver_name(g['receiver'])} stopped looking around to write "
+            f"{joined(names) or 'one of your stations'}: your stations come "
+            "first."
+        )
 
 
 def _group(band_id: str | None) -> str | None:
@@ -1040,15 +1187,21 @@ def _receivers(ids: list[str]) -> str:
 
 # Why a receiver couldn't look around, and what to do, for one receiver and for more.
 FAILED = {
-    "unplugged": ("{Who} isn't plugged in: plug it in, then look around again.",
-                  "{Who} aren't plugged in: plug them in, then look around again."),
-    "busy": ("Another program has {who} open: close it, then look around again.",
-             "Other programs have {who} open: close them, then look around again."),
-    "failed": ("{Who} couldn't look around: unplug it, wait a few seconds and plug it in "
-               "again, then look around again.",
-               "{Who} couldn't look around: unplug them, wait a few seconds and plug them in "
-               "again, then look around again."),
-}  # fmt: skip
+    "unplugged": (
+        "{Who} isn't plugged in: plug it in, then look around again.",
+        "{Who} aren't plugged in: plug them in, then look around again.",
+    ),
+    "busy": (
+        "Another program has {who} open: close it, then look around again.",
+        "Other programs have {who} open: close them, then look around again.",
+    ),
+    "failed": (
+        "{Who} couldn't look around: unplug it, wait a few seconds and plug it in "
+        "again, then look around again.",
+        "{Who} couldn't look around: unplug them, wait a few seconds and plug them in "
+        "again, then look around again.",
+    ),
+}
 
 
 def failed_code(e: Exception) -> str:

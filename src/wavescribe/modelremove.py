@@ -74,8 +74,9 @@ def _own_folder(registry: ModelRegistry, entry: ModelEntry) -> Path | None:
 def _matches(name: str, patterns: tuple[str, ...]) -> bool:
     """A file of the snapshot (its path inside it) that ``files`` asks for, as the library
     matches allow_patterns."""
-    return any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(name, p.rstrip("/") + "/*")
-               for p in patterns)  # fmt: skip
+    return any(
+        fnmatch.fnmatch(name, p) or fnmatch.fnmatch(name, p.rstrip("/") + "/*") for p in patterns
+    )
 
 
 def _hub_plan(entry: ModelEntry, cache: Path) -> tuple[Any, list[Path], int, int] | None:
@@ -87,13 +88,13 @@ def _hub_plan(entry: ModelEntry, cache: Path) -> tuple[Any, list[Path], int, int
     from huggingface_hub import scan_cache_dir
 
     info = scan_cache_dir(cache)
-    repo = next((r for r in info.repos
-                 if r.repo_type == "model" and r.repo_id == entry.location), None)  # fmt: skip
+    repo = next(
+        (r for r in info.repos if r.repo_type == "model" and r.repo_id == entry.location), None
+    )
     if repo is None:
         return None
     revision = entry.revision or "main"  # one of your own may follow a branch, as fetch does
-    pinned = [r for r in repo.revisions
-              if r.commit_hash == revision or revision in r.refs]  # fmt: skip
+    pinned = [r for r in repo.revisions if r.commit_hash == revision or revision in r.refs]
     if not pinned:
         return None
     only = replace(info, repos=frozenset({repo}))  # every other repository is out of reach
@@ -108,8 +109,10 @@ def _hub_plan(entry: ModelEntry, cache: Path) -> tuple[Any, list[Path], int, int
         ]
     if len(ours) < len(files):  # someone else's files in the same revision stay
         if not hasattr(only, "delete_files"):
-            raise ModelError(f"{entry.id}: this version of huggingface-hub can't remove only "
-                             "some files of a revision; nothing of it was removed")  # fmt: skip
+            raise ModelError(
+                f"{entry.id}: this version of huggingface-hub can't remove only "
+                "some files of a revision; nothing of it was removed"
+            )
         plan = only.delete_files(*ours)
         places = [f.file_path for f in ours]
     else:
@@ -132,8 +135,7 @@ def _unlinked(folder: Path) -> list[Path]:
         for p in (folder / "snapshots").rglob("*")
         if p.is_symlink()
     }
-    return sorted(p for p in blobs.iterdir()
-                  if _BLOB.fullmatch(p.name) and p not in linked)  # fmt: skip
+    return sorted(p for p in blobs.iterdir() if _BLOB.fullmatch(p.name) and p not in linked)
 
 
 def plan(registry: ModelRegistry, entry: ModelEntry) -> Removal | None:
@@ -151,8 +153,11 @@ def plan(registry: ModelRegistry, entry: ModelEntry) -> Removal | None:
             removal.places += places
         removal.parts = partfiles.found(hub_cache() / repo_folder(entry))
         removal.unlinked = _unlinked(hub_cache() / repo_folder(entry))
-        removal.places += [p for p in (*removal.parts, *removal.unlinked)
-                           if not any(p.is_relative_to(q) for q in removal.places)]  # fmt: skip
+        removal.places += [
+            p
+            for p in (*removal.parts, *removal.unlinked)
+            if not any(p.is_relative_to(q) for q in removal.places)
+        ]
         removal.size += partfiles.size(removal.parts)
         removal.size += sum(p.stat().st_size for p in removal.unlinked if not p.is_symlink())
     folder = _own_folder(registry, entry)

@@ -47,12 +47,14 @@ class Speech:
         return SimpleNamespace(identify_language=lambda audio: dict(self.probs))
 
 
-def with_speech(k: marking.MarkKeeper, tmp_path: Path, loaded: set[str],
-                probs: dict[str, float]) -> Speech:  # fmt: skip
+def with_speech(
+    k: marking.MarkKeeper, tmp_path: Path, loaded: set[str], probs: dict[str, float]
+) -> Speech:
     speech = Speech(loaded, probs)
     k.app.pipeline = speech
-    k.app.registry = SimpleNamespace(entries=lambda: [PARAKEET, WHISPER],
-                                     local_path=lambda e: tmp_path / e.id)  # fmt: skip
+    k.app.registry = SimpleNamespace(
+        entries=lambda: [PARAKEET, WHISPER], local_path=lambda e: tmp_path / e.id
+    )
     return speech
 
 
@@ -79,9 +81,13 @@ def test_a_probe_s_speech_sounds_like_a_language_only_when_the_model_is_sure(
     quiet.identify = lambda *a: asked.append(a) or True
     run_probe(quiet, target)
     assert asked == []
-    words = ladder.view(place=ladder.place(145_500_000, "cept"), band_name="2 m",
-                        looks_like="narrow_fm", covered=True,
-                        heard=ladder.Heard(speech=True, sounds_like="fr"))  # fmt: skip
+    words = ladder.view(
+        place=ladder.place(145_500_000, "cept"),
+        band_name="2 m",
+        looks_like="narrow_fm",
+        covered=True,
+        heard=ladder.Heard(speech=True, sounds_like="fr"),
+    )
     assert words["short"] == "speech, sounds like French"
     assert words["rungs"][2]["says"] == "Speech; it sounds like French."
 
@@ -120,8 +126,11 @@ def test_never_on_digital_radio_nor_a_kind_not_confirmed_for_listening(
     k = keeper(tmp_path, monkeypatch)
     speech = with_speech(k, tmp_path, {"whisper-large-v3-turbo"}, {"fr": 0.9})
     audio = np.zeros(16_000, np.float32)
-    for freq, privacy in ((446_006_250, "private"), (156_800_000, "utility"),
-                          (220_352_000, "digital")):  # fmt: skip
+    for freq, privacy in (
+        (446_006_250, "private"),
+        (156_800_000, "utility"),
+        (220_352_000, "digital"),
+    ):
         k.marks.between = lambda lo, hi, privacy=privacy, freq=freq, **_: [  # type: ignore
             mark(freq, privacy)
         ]
@@ -138,8 +147,17 @@ def test_the_language_is_kept_with_its_find_and_said_after_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     k = keeper(tmp_path, monkeypatch)
-    m = Mark(id=1, freq_hz=145_500_000, kind="narrow", width_hz=12_500, privacy="amateur",
-             band="2m", first_seen=0.0, last_seen=time.time(), first_snr_db=20.0)  # fmt: skip
+    m = Mark(
+        id=1,
+        freq_hz=145_500_000,
+        kind="narrow",
+        width_hz=12_500,
+        privacy="amateur",
+        band="2m",
+        first_seen=0.0,
+        last_seen=time.time(),
+        first_snr_db=20.0,
+    )
     k.marks.marks[m.id] = m
     k._heard(Target(145_500_000, "nfm"), True, False, "fr")
     assert m.sound == ladder.Sound("speech", "fr")
@@ -151,7 +169,8 @@ def test_the_language_is_kept_with_its_find_and_said_after_a_restart(
     v = k._ladder(m.freq_hz, False, again.marks[m.id], None, [], k._facts())
     assert v["short"] == "speech, sounds like French"
     assert Marks.restore([{**row, "sound": "music:fr"}], region="cept").marks[m.id].sound == (
-        ladder.Sound("music"))  # fmt: skip
+        ladder.Sound("music")
+    )
 
 
 def test_a_receiver_writing_stations_lends_its_window_to_a_probe_and_no_other_busy_one(

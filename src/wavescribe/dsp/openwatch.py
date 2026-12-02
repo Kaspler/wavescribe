@@ -335,8 +335,9 @@ class OpenWatch:
             (float(b), float(s)) for b, s in zip(self._ch_bins[busy], snr_db[busy], strict=True)
         ]
         for t in list(self._tracks):
-            out += self._update(t, power, floor, excess, ratio, taken, rivals, start, end, deaf,
-                                top, overloading)  # fmt: skip
+            out += self._update(
+                t, power, floor, excess, ratio, taken, rivals, start, end, deaf, top, overloading
+            )
         if deaf and top is not None:
             self._overloading_track(top, taken, excess, ratio, power, start, end)
         elif not deaf:
@@ -624,9 +625,20 @@ class OpenWatch:
             t.state = "pending"
             return []
         if t.state == "pending":
-            return self._pending(t, c, excess, ratio, power, moved, steady and not moved
-                                 and wander < STILL * self._wander, above, holding, allowed,
-                                 overloading, end)  # fmt: skip
+            return self._pending(
+                t,
+                c,
+                excess,
+                ratio,
+                power,
+                moved,
+                steady and not moved and wander < STILL * self._wander,
+                above,
+                holding,
+                allowed,
+                overloading,
+                end,
+            )
         t.overload |= overloading
         if moved:
             t.spoke = end
@@ -699,17 +711,35 @@ class OpenWatch:
             self._lines = [ln for ln in self._lines if all(ln is not o for o in mine)]
             self._remask()
         return Activity(
-            "start", None, t.freq_hz, t.first, None, t.snr_db, t.power_db, None, t.overload,
-            t.id, width,
-        )  # fmt: skip
+            "start",
+            None,
+            t.freq_hz,
+            t.first,
+            None,
+            t.snr_db,
+            t.power_db,
+            None,
+            t.overload,
+            t.id,
+            width,
+        )
 
     def _end(self, t: _Track, reason: str | None = None) -> Activity:
         kind = "short" if t.last - t.first < self._min and reason != "carrier" else "end"
         _, width = estimate(t.profile, self.bin_hz, t.anchor - self._ap)
         return Activity(
-            kind, None, t.freq_hz, t.first, t.last, t.snr_db, t.power_db, reason, t.overload,
-            t.id, width,
-        )  # fmt: skip
+            kind,
+            None,
+            t.freq_hz,
+            t.first,
+            t.last,
+            t.snr_db,
+            t.power_db,
+            reason,
+            t.overload,
+            t.id,
+            width,
+        )
 
     def _shadowed(self, t: _Track, ratio: np.ndarray, rivals: list[tuple[float, float]]) -> bool:
         """The shadow of a stronger signal: its splatter within three channels (on a track,
@@ -854,8 +884,12 @@ class OpenWatch:
             elif not moved:
                 ln.calm = max(ln.calm - 1, 0)
             spoken = sum(ln.moved) >= MOVED_OF[0] and (ln.calm >= self._calm or ln.landed)
-            if (spoken and not any(ln.ranged) and self._deaf_since is None
-                    and not self._lines_only[ln.pos]):  # fmt: skip
+            if (
+                spoken
+                and not any(ln.ranged)
+                and self._deaf_since is None
+                and not self._lines_only[ln.pos]
+            ):
                 self._lines.remove(ln)
                 changed = True
                 out += self._spoken(ln, power, around, end)
@@ -872,8 +906,17 @@ class OpenWatch:
             return []
         self._tracks = [t for t in self._tracks if all(t is not o for o in near)]
         pos = ln.fine if ln.fine is not None and abs(ln.fine - ln.pos) <= 1 else float(ln.pos)
-        t = _Track(self._ids(), pos, ln.pos, np.zeros(2 * self._ap + 1), "busy",
-                   ln.since, end, line=True, spoke=end)  # fmt: skip
+        t = _Track(
+            self._ids(),
+            pos,
+            ln.pos,
+            np.zeros(2 * self._ap + 1),
+            "busy",
+            ln.since,
+            end,
+            line=True,
+            spoke=end,
+        )
         first = t.anchor - self._ap
         t.profile += np.maximum(power[first : t.anchor + self._ap + 1] - around, 0.0)
         t.freq_hz = self._freq(t.pos)
@@ -882,8 +925,19 @@ class OpenWatch:
         t.power_db = 10 * float(np.log10(power[lo:hi].sum() + 1e-20))
         self._tracks.append(t)
         _, width = estimate(t.profile, self.bin_hz, first)
-        return [Activity("start", None, t.freq_hz, t.first, None, t.snr_db, t.power_db,
-                         track=t.id, width_hz=width)]  # fmt: skip
+        return [
+            Activity(
+                "start",
+                None,
+                t.freq_hz,
+                t.first,
+                None,
+                t.snr_db,
+                t.power_db,
+                track=t.id,
+                width_hz=width,
+            )
+        ]
 
     def _first_lines(self, first: int, start: int) -> None:
         """What was there when the floors were learnt. Wide signals (a broadcast station) are
@@ -1029,15 +1083,31 @@ class OpenWatch:
     def _activity(self, kind: str, t: _Track, end: int) -> Activity:
         _, width = estimate(t.profile, self.bin_hz)
         return Activity(
-            kind, None, t.freq_hz, t.first, end, t.snr_db, t.power_db, None, t.overload,
-            t.id, width,
-        )  # fmt: skip
+            kind,
+            None,
+            t.freq_hz,
+            t.first,
+            end,
+            t.snr_db,
+            t.power_db,
+            None,
+            t.overload,
+            t.id,
+            width,
+        )
 
     def _wide_activity(self, kind: str, w: Wide, end: int | None) -> Activity:
         return Activity(
-            kind, None, w.freq_hz, w.first, end, w.snr_db, w.power_db, track=w.id,
+            kind,
+            None,
+            w.freq_hz,
+            w.first,
+            end,
+            w.snr_db,
+            w.power_db,
+            track=w.id,
             width_hz=w.width_hz,
-        )  # fmt: skip
+        )
 
     def flush(self) -> list[Activity]:
         """End every transmission still running off the channels."""

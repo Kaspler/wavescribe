@@ -72,12 +72,21 @@ def test_the_way_api_md_writes_routes_is_read() -> None:
         "| `GET /api/v1/radio/scans?lo=…&hi=…` | says `GET /api/v1/elsewhere` |\n"
     )
     assert named_routes(row) == {
-        "GET /radio/antennas", "POST /radio/antennas", "POST /radio/antennas/{}",
-        "DELETE /radio/antennas/{}", "GET /outputs", "POST /outputs",
-        "POST /receivers/{}/move", "POST /receivers/{}/undo", "POST /radio/ear/scan",
-        "DELETE /radio/ear/scan", "POST /radio/ear/scan/lockout", "POST /models/{}/fetch",
-        "POST /models/{}/stop", "GET /radio/scans",
-    }  # fmt: skip
+        "GET /radio/antennas",
+        "POST /radio/antennas",
+        "POST /radio/antennas/{}",
+        "DELETE /radio/antennas/{}",
+        "GET /outputs",
+        "POST /outputs",
+        "POST /receivers/{}/move",
+        "POST /receivers/{}/undo",
+        "POST /radio/ear/scan",
+        "DELETE /radio/ear/scan",
+        "POST /radio/ear/scan/lockout",
+        "POST /models/{}/fetch",
+        "POST /models/{}/stop",
+        "GET /radio/scans",
+    }
 
 
 def test_every_api_route_is_named_in_the_api_guide_and_nothing_else_is() -> None:
@@ -120,7 +129,7 @@ def test_every_screen_names_the_guide_section_that_describes_it() -> None:
     kinds = set(re.findall(r'kind: "([a-z]+)"', route_type.group(1)))
     described = _table(router, "DESCRIBED")
     assert set(described) == kinds, "DESCRIBED in router.ts names each kind of screen once"
-    pages = set(re.findall(r'^\s*\["([a-z]+)", "', SETTINGS.read_text(encoding="utf-8"), re.M))
+    pages = set(re.findall(r'^\s*\[\s*"([a-z]+)",\s*"', SETTINGS.read_text(encoding="utf-8"), re.M))
     settings = _table(router, "SETTINGS_DESCRIBED")
     assert pages and set(settings) == pages, "SETTINGS_DESCRIBED names each of Settings' pages"
     wrong = {k: v for k, v in {**described, **settings}.items() if not _section_exists(v)}

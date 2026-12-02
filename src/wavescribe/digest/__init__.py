@@ -438,8 +438,10 @@ def model_of(pipeline: Any) -> dict[str, Any]:
 
 # A digest that failed for any reason but a model that couldn't answer: the same words here and
 # on another machine.
-FAILED = ("the digest couldn't be made: something unexpected went wrong, and the log on the "
-          "Wavescribe machine says what; ask for it again")  # fmt: skip
+FAILED = (
+    "the digest couldn't be made: something unexpected went wrong, and the log on the "
+    "Wavescribe machine says what; ask for it again"
+)
 
 
 def not_made(why: str) -> str:
@@ -1477,8 +1479,12 @@ class _Job:
             left = max(self.put_off_s - self.waited_s, BETWEEN_S) - (now - self._queued_at)
             left = max(0.0, left)
             self.due_at = now + left
-            call = Call(lambda llm: self._step(llm, n), left, (self.request.id,),
-                        lambda why: self._no_model(n, why))  # fmt: skip
+            call = Call(
+                lambda llm: self._step(llm, n),
+                left,
+                (self.request.id,),
+                lambda why: self._no_model(n, why),
+            )
             self.call = call
             self._unqueued = False
             queued = self._submit(call, lambda: self._given_up(n))

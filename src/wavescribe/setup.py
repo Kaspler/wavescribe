@@ -72,36 +72,80 @@ class Goal:
 
 
 GOALS = (
-    Goal("internet_stations", "Internet radio as text",
-         "Stations from the internet, written down as they speak. They need the internet: when "
-         "it is down, they stop.", False, True, "read"),
-    Goal("fm_radio", "FM and medium-wave radio near you",
-         "Local stations from your own receiver, written down, with no internet at all.",
-         True, False, "read"),
-    Goal("amateurs", "Radio amateurs",
-         "Licensed amateurs talking to each other, open to listeners, from your own receiver.",
-         True, False, "read"),
-    Goal("air_sea", "Aircraft and boats",
-         "Pilots and air traffic control, ships and harbours, from your own receiver. It asks you "
-         "first, when you tune one, whether you may receive it where you are.",
-         True, False, "read"),
-    Goal("translate", "Translated into your languages",
-         "What is said, translated into the languages you read.", False, False, "translate"),
-    Goal("alerts", "Alerts on words you choose",
-         "A notification when words you choose are said. A help, never the only warning: an "
-         "alert can be missed, late or wrong.", False, False, "read"),
-    Goal("summaries", "Summaries and questions",
-         "Summaries of what was said, and answers to your questions about it.",
-         False, False, "assist"),
-)  # fmt: skip
+    Goal(
+        "internet_stations",
+        "Internet radio as text",
+        "Stations from the internet, written down as they speak. They need the internet: when "
+        "it is down, they stop.",
+        False,
+        True,
+        "read",
+    ),
+    Goal(
+        "fm_radio",
+        "FM and medium-wave radio near you",
+        "Local stations from your own receiver, written down, with no internet at all.",
+        True,
+        False,
+        "read",
+    ),
+    Goal(
+        "amateurs",
+        "Radio amateurs",
+        "Licensed amateurs talking to each other, open to listeners, from your own receiver.",
+        True,
+        False,
+        "read",
+    ),
+    Goal(
+        "air_sea",
+        "Aircraft and boats",
+        "Pilots and air traffic control, ships and harbours, from your own receiver. It asks you "
+        "first, when you tune one, whether you may receive it where you are.",
+        True,
+        False,
+        "read",
+    ),
+    Goal(
+        "translate",
+        "Translated into your languages",
+        "What is said, translated into the languages you read.",
+        False,
+        False,
+        "translate",
+    ),
+    Goal(
+        "alerts",
+        "Alerts on words you choose",
+        "A notification when words you choose are said. A help, never the only warning: an "
+        "alert can be missed, late or wrong.",
+        False,
+        False,
+        "read",
+    ),
+    Goal(
+        "summaries",
+        "Summaries and questions",
+        "Summaries of what was said, and answers to your questions about it.",
+        False,
+        False,
+        "assist",
+    ),
+)
 GOAL_IDS = tuple(g.id for g in GOALS)
 BY_GOAL = {g.id: g for g in GOALS}
 RECEIVER_GOALS = frozenset(g.id for g in GOALS if g.receiver)
 # The screen to open first: the first chosen goal of this list decides. Radio first, since a
 # receiver's stations are found there; Read for the rest; Alerts when they are all there is.
-FIRST_SCREEN = (("fm_radio", "radio"), ("amateurs", "radio"), ("air_sea", "radio"),
-                ("internet_stations", "read"), ("translate", "read"), ("summaries", "read"),
-                ("alerts", "alerts"))  # fmt: skip
+FIRST_SCREEN = (
+    ("fm_radio", "radio"),
+    ("amateurs", "radio"),
+    ("air_sea", "radio"),
+    ("internet_stations", "read"),
+    ("translate", "read"),
+    ("summaries", "read"),
+    ("alerts", "alerts"),
+)
 
 
 @dataclass(frozen=True)
@@ -149,8 +193,9 @@ def mac_languages() -> list[str]:
     from wavescribe.config import _BCP47
 
     try:
-        done = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True,
-                              text=True, timeout=2)  # fmt: skip
+        done = subprocess.run(
+            ["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=2
+        )
         found = re.findall(r'"?([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)"?\s*[,)]', done.stdout)
     except (OSError, subprocess.TimeoutExpired):
         found = []
@@ -168,16 +213,22 @@ def countries(lang: str | None = None) -> dict[str, str]:
         locale = Locale.parse((lang or "en").replace("-", "_"))
     except (UnknownLocaleError, ValueError, TypeError):
         locale = Locale.parse("en")
-    return {code: name for code, name in locale.territories.items()
-            if len(code) == 2 and code.isalpha() and code not in NOT_COUNTRIES}  # fmt: skip
+    return {
+        code: name
+        for code, name in locale.territories.items()
+        if len(code) == 2 and code.isalpha() and code not in NOT_COUNTRIES
+    }
 
 
 def country_suggestions(names: dict[str, str]) -> list[dict[str, Any]]:
     """The countries this Mac's settings suggest, and from which: its time zone first (where it
     is), then its region setting (which stays after a move); one when they agree. Only
     suggestions: never applied."""
-    return [{"country": code, "name": names[code], "from": bandplan.COUNTRY_FROM[source]}
-            for code, source in bandplan.assumed_countries() if code in names]  # fmt: skip
+    return [
+        {"country": code, "name": names[code], "from": bandplan.COUNTRY_FROM[source]}
+        for code, source in bandplan.assumed_countries()
+        if code in names
+    ]
 
 
 # -- the journey ------------------------------------------------------------------------------
@@ -209,8 +260,9 @@ def first_screen(goals: Iterable[str]) -> str | None:
 
 
 DETECT = "detect"  # "I don't know yet": the speech model tells the languages apart by itself
-DETECT_WORDS = ("Told apart by itself: choosing the languages later makes it faster and more "
-                "accurate.")  # fmt: skip
+DETECT_WORDS = (
+    "Told apart by itself: choosing the languages later makes it faster and more accurate."
+)
 
 
 def on_air(app: App) -> dict[str, Any]:
@@ -240,15 +292,26 @@ def journey(app: App) -> dict[str, Any]:
     agreed = terms.state(app.settings)
     if agreed["accepted"]:
         states["terms"] = "done"
-    steps = [{"id": s.id, "shown": shown(s, goals), "state": states.get(s.id),
-              "skippable": s.skippable} for s in STEPS]  # fmt: skip
+    steps = [
+        {"id": s.id, "shown": shown(s, goals), "state": states.get(s.id), "skippable": s.skippable}
+        for s in STEPS
+    ]
     table = _table(app)
     finished = table.get("finished")
     return {
         "steps": steps,
         "next": next((s["id"] for s in steps if s["shown"] and s["state"] is None), None),
-        "goals": [{"id": g.id, "name": g.name, "words": g.words, "receiver": g.receiver,
-                   "internet": g.internet, "chosen": g.id in goals} for g in GOALS],
+        "goals": [
+            {
+                "id": g.id,
+                "name": g.name,
+                "words": g.words,
+                "receiver": g.receiver,
+                "internet": g.internet,
+                "chosen": g.id in goals,
+            }
+            for g in GOALS
+        ],
         "country": table.get("country") if isinstance(table.get("country"), str) else None,
         "on_air": on_air(app),
         "declined": declined(app),
@@ -256,7 +319,7 @@ def journey(app: App) -> dict[str, Any]:
         "finished": finished if isinstance(finished, int | float) else None,
         "in_use": _in_use(app),
         "terms": agreed,
-    }  # fmt: skip
+    }
 
 
 def _finish_if_done(d: dict[str, Any]) -> None:
@@ -274,12 +337,15 @@ def _finish_if_done(d: dict[str, Any]) -> None:
 def set_step(app: App, step_id: str, state: str | None) -> dict[str, Any]:
     """``done``, ``skipped``, or None (to do again) for one step."""
     if step_id not in STEP_IDS:
-        raise SetupError(f"There is no step {step_id!r}: the steps are {', '.join(STEP_IDS)}.",
-                         "unknown_step")  # fmt: skip
+        raise SetupError(
+            f"There is no step {step_id!r}: the steps are {', '.join(STEP_IDS)}.", "unknown_step"
+        )
     if step_id not in SKIPPABLE:
-        raise SetupError("The terms of use are never marked done or skipped: read them, then "
-                         "accept them on the page or with `terms accept` on the command line.",
-                         "terms_step")  # fmt: skip
+        raise SetupError(
+            "The terms of use are never marked done or skipped: read them, then "
+            "accept them on the page or with `terms accept` on the command line.",
+            "terms_step",
+        )
     if state is not None and state not in STATES:
         raise SetupError("A step is done, skipped, or null to do it again.", "bad_state")
 
@@ -328,11 +394,11 @@ def restart(app: App) -> dict[str, Any]:
 def set_goals(app: App, goals: object) -> dict[str, Any]:
     """Choose the goals: a list of goal ids, several allowed, [] for none."""
     if not isinstance(goals, list) or not all(isinstance(g, str) for g in goals):
-        raise SetupError("Say the goals as a list of their ids, such as [\"fm_radio\"].",
-                         "bad_goals")  # fmt: skip
+        raise SetupError('Say the goals as a list of their ids, such as ["fm_radio"].', "bad_goals")
     if unknown := [g for g in goals if g not in GOAL_IDS]:
-        raise SetupError(f"There is no goal {unknown[0]!r}: the goals are "
-                         f"{', '.join(GOAL_IDS)}.", "unknown_goal")  # fmt: skip
+        raise SetupError(
+            f"There is no goal {unknown[0]!r}: the goals are {', '.join(GOAL_IDS)}.", "unknown_goal"
+        )
     keep = [g for g in GOAL_IDS if g in goals]
 
     def mutate(d: dict[str, Any]) -> None:
@@ -349,8 +415,14 @@ def set_goals(app: App, goals: object) -> dict[str, Any]:
 
 
 def _band(b: bandplan.Band) -> dict[str, Any]:
-    return {"id": b.id, "name": b.name, "start_mhz": b.start_hz / 1e6, "stop_mhz": b.stop_hz / 1e6,
-            "class": b.privacy, "group": b.group}  # fmt: skip
+    return {
+        "id": b.id,
+        "name": b.name,
+        "start_mhz": b.start_hz / 1e6,
+        "stop_mhz": b.stop_hz / 1e6,
+        "class": b.privacy,
+        "group": b.group,
+    }
 
 
 def where_view(app: App, lang: str | None = None) -> dict[str, Any]:
@@ -385,8 +457,9 @@ def set_country(app: App, country: object) -> dict[str, Any]:
     names = countries()
     if country is not None:
         if not isinstance(country, str) or country.upper() not in names:
-            raise SetupError("Choose a country by its two-letter code, such as \"NZ\".",
-                             "bad_country")  # fmt: skip
+            raise SetupError(
+                'Choose a country by its two-letter code, such as "NZ".', "bad_country"
+            )
         country = country.upper()
 
     def mutate(d: dict[str, Any]) -> None:
@@ -416,8 +489,10 @@ def languages_view(app: App) -> dict[str, Any]:
     mac = mac_languages()
     suggestion = None
     if mac:
-        suggestion = {"languages": [{"tag": t, "name": language_name(t)} for t in mac],
-                      "from": "on this Mac"}  # fmt: skip
+        suggestion = {
+            "languages": [{"tag": t, "name": language_name(t)} for t in mac],
+            "from": "on this Mac",
+        }
     return {
         "on_air": on_air(app),
         "stations_speak": list(dict.fromkeys(named)),
@@ -472,8 +547,10 @@ def declined(app: App) -> list[str]:
 def set_declined(app: App, job: str, value: object) -> dict[str, Any]:
     """Decline a job knowingly, or take it back (``POST /api/manage/setup/jobs/<job>``)."""
     if job not in DECLINABLE:
-        raise SetupError(f"{job!r} can't be declined: the jobs that can are "
-                         f"{', '.join(DECLINABLE)}.", "not_declinable")  # fmt: skip
+        raise SetupError(
+            f"{job!r} can't be declined: the jobs that can are {', '.join(DECLINABLE)}.",
+            "not_declinable",
+        )
     if not isinstance(value, bool):
         raise SetupError('Say {"declined": true} or false.', "bad_body")
     keep = [j for j in DECLINABLE if (j == job and value) or (j != job and j in declined(app))]
@@ -532,21 +609,37 @@ def kinds_view(app: App) -> dict[str, Any]:
         p = bandplan.POLICIES[k.id]
         confirmable = rule == "asks_first"
         stations = [s.name for s in app.config.stations if s.sdr is not None and s.privacy == k.id]
-        out.append({
-            "id": k.id, "name": k.name, "words": k.words, "rule": rule, "rule_words": rule_words,
-            "bands": [_band(b) for b in mine],
-            "groups": list(dict.fromkeys(b.group for b in mine)),
-            "kept": {"text_days": bandplan.days_out(p.text_days), "audio": p.audio,
-                     "export": p.export},
-            "confirmable": confirmable,
-            "confirmed": ({"listen": confirmations.confirmed(k.id, "listen"),
-                           "stations": stations} if confirmable else None),
-            "asks": [a for a in confirmations.ACTS if confirmations.asks(k.id, a)],
-            "law": k.law,
-        })  # fmt: skip
-    return {"region": region, "region_name": bandplan.REGION_NAMES.get(region, region),
-            "kinds": out, "words": CHECKS_NOTHING,
-            "notes": {"have": False, "words": NO_NOTES, "guide": LAW_GUIDE}}  # fmt: skip
+        out.append(
+            {
+                "id": k.id,
+                "name": k.name,
+                "words": k.words,
+                "rule": rule,
+                "rule_words": rule_words,
+                "bands": [_band(b) for b in mine],
+                "groups": list(dict.fromkeys(b.group for b in mine)),
+                "kept": {
+                    "text_days": bandplan.days_out(p.text_days),
+                    "audio": p.audio,
+                    "export": p.export,
+                },
+                "confirmable": confirmable,
+                "confirmed": (
+                    {"listen": confirmations.confirmed(k.id, "listen"), "stations": stations}
+                    if confirmable
+                    else None
+                ),
+                "asks": [a for a in confirmations.ACTS if confirmations.asks(k.id, a)],
+                "law": k.law,
+            }
+        )
+    return {
+        "region": region,
+        "region_name": bandplan.REGION_NAMES.get(region, region),
+        "kinds": out,
+        "words": CHECKS_NOTHING,
+        "notes": {"have": False, "words": NO_NOTES, "guide": LAW_GUIDE},
+    }
 
 
 # -- ready for offline ------------------------------------------------------------------------
@@ -613,15 +706,25 @@ def _needs(plan: dict[str, Any], into: list[str], reg: Any) -> dict[str, list[_N
     tr = plan["jobs"]["translation"]
     if tr is not None:
         into_words = joined([language_name(t) for t in into])
-        needs["translation"].append(_job_need("translation", tr, "the translator",
-                                              f"translates into {into_words}"))  # fmt: skip
+        needs["translation"].append(
+            _job_need("translation", tr, "the translator", f"translates into {into_words}")
+        )
     a = plan["jobs"]["assistant"]
     if a is not None:
         why = "writes summaries, answers questions and reads rules in your words"
         if a.get("same_as"):
-            needs["assistant"] = [_Need("assistant", n.pick, n.installed, n.noun,
-                                        f"{n.why}; it also {why}", n.cannot, n.picks)
-                                  for n in needs["translation"]]  # fmt: skip
+            needs["assistant"] = [
+                _Need(
+                    "assistant",
+                    n.pick,
+                    n.installed,
+                    n.noun,
+                    f"{n.why}; it also {why}",
+                    n.cannot,
+                    n.picks,
+                )
+                for n in needs["translation"]
+            ]
         else:
             needs["assistant"].append(_job_need("assistant", a, "the model that writes", why))
     return needs
@@ -701,16 +804,25 @@ def receivers_view(app: App) -> dict[str, Any]:
         r = rows[d.id]
         dev = sdr.find_device(d.serial)
         a = antennas.of(d.id)
-        out.append({
-            "id": d.id, "serial": d.serial, "colour_order": r["colour_order"],
-            "plugged_in": d.serial in plugged or (dev is not None and dev.connected),
-            "free": d.id in free, "busy": r["busy"], "busy_code": r["busy_code"],
-            "trouble": r["trouble"], "set_aside": r["state"] == "set_aside",
-            "antenna": None if a is None else {"id": a.id, "name": a.name, "kind": a.kind,
-                                               "place": a.place},
-            "role": r["role"], "role_default": r["role_default"],
-            "stations": [s["name"] for s in r["stations"]],
-        })  # fmt: skip
+        out.append(
+            {
+                "id": d.id,
+                "serial": d.serial,
+                "colour_order": r["colour_order"],
+                "plugged_in": d.serial in plugged or (dev is not None and dev.connected),
+                "free": d.id in free,
+                "busy": r["busy"],
+                "busy_code": r["busy_code"],
+                "trouble": r["trouble"],
+                "set_aside": r["state"] == "set_aside",
+                "antenna": None
+                if a is None
+                else {"id": a.id, "name": a.name, "kind": a.kind, "place": a.place},
+                "role": r["role"],
+                "role_default": r["role_default"],
+                "stations": [s["name"] for s in r["stations"]],
+            }
+        )
     known = {d.serial for d in app.config.devices}
     return {
         "receivers": out,
@@ -720,8 +832,14 @@ def receivers_view(app: App) -> dict[str, Any]:
     }
 
 
-def _verdict(goal: Goal, needs: list[_Need], receivers: dict[str, Any], home_state: str,
-             downloading: set[str], off: list[str]) -> dict[str, Any]:  # fmt: skip
+def _verdict(
+    goal: Goal,
+    needs: list[_Need],
+    receivers: dict[str, Any],
+    home_state: str,
+    downloading: set[str],
+    off: list[str],
+) -> dict[str, Any]:
     from wavescribe.radio.words import joined
 
     missing: list[dict[str, Any]] = []
@@ -736,9 +854,16 @@ def _verdict(goal: Goal, needs: list[_Need], receivers: dict[str, Any], home_sta
     if no_receiver:
         missing.append({"kind": "receiver", "found": receivers["found"]})
     for n in models:
-        missing.append({"kind": "model", "id": n.pick["id"], "name": n.pick["name"],
-                        "size_gb": n.pick["size_gb"], "noun": n.noun,
-                        "downloading": n.pick["id"] in downloading})  # fmt: skip
+        missing.append(
+            {
+                "kind": "model",
+                "id": n.pick["id"],
+                "name": n.pick["name"],
+                "size_gb": n.pick["size_gb"],
+                "noun": n.noun,
+                "downloading": n.pick["id"] in downloading,
+            }
+        )
     gb, unknown = _gb(n.pick["size_gb"] for n in models)
     if DECLINED_GOAL.get(goal.id) in off:
         verdict, words = "declined", f"{goal.name}: switched off by you"
@@ -754,8 +879,11 @@ def _verdict(goal: Goal, needs: list[_Need], receivers: dict[str, Any], home_sta
             words = f"{goal.name}: you chose the original words only; choose languages to read in"
     elif no_receiver:
         verdict = "needs_receiver"
-        words = (f"{goal.name}: a receiver is plugged in; set it up" if receivers["found"]
-                 else f"{goal.name}: needs a receiver")  # fmt: skip
+        words = (
+            f"{goal.name}: a receiver is plugged in; set it up"
+            if receivers["found"]
+            else f"{goal.name}: needs a receiver"
+        )
         if models:
             words += f", and {_gb_words(gb, unknown)} more: {joined([n.noun for n in models])}"
     elif models:
@@ -767,15 +895,28 @@ def _verdict(goal: Goal, needs: list[_Need], receivers: dict[str, Any], home_sta
         verdict, words = "ready_online", f"{goal.name}: ready while the internet is up"
     else:
         verdict, words = "ready", f"{goal.name}: ready"
-    return {"id": goal.id, "name": goal.name, "verdict": verdict, "words": words,
-            "missing": missing, "needs_gb": gb, "size_unknown": unknown,
-            "internet": goal.internet,
-            "asks_first": goal.id == "air_sea"}  # fmt: skip
+    return {
+        "id": goal.id,
+        "name": goal.name,
+        "verdict": verdict,
+        "words": words,
+        "missing": missing,
+        "needs_gb": gb,
+        "size_unknown": unknown,
+        "internet": goal.internet,
+        "asks_first": goal.id == "air_sea",
+    }
 
 
-def _order(seq: list[_Need], goals: list[Goal], needs: dict[str, list[_Need]],
-           states: dict[str, dict[str, Any]], reg: Any, blocked: set[str],
-           queued: list[str]) -> list[dict[str, Any]]:  # fmt: skip
+def _order(
+    seq: list[_Need],
+    goals: list[Goal],
+    needs: dict[str, list[_Need]],
+    states: dict[str, dict[str, Any]],
+    reg: Any,
+    blocked: set[str],
+    queued: list[str],
+) -> list[dict[str, Any]]:
     """The models to download, smallest useful set first: the speech detector and the music
     filter together (batch 0), then the speech models, the translator and the model that writes,
     each on its own (``seq``, recommended). ``unlocks``: the goals whose last missing model it
@@ -783,14 +924,18 @@ def _order(seq: list[_Need], goals: list[Goal], needs: dict[str, list[_Need]],
     in a batch of its own, ``recommended`` false."""
     # A goal this Mac can't run, waiting for a choice (the languages to read in) or switched off
     # by the person is unlocked by no download.
-    pending = {g.id: {n.pick["id"] for n in _goal_needs(g, needs) if n.pick and not n.installed}
-               for g in goals if g.id not in blocked}  # fmt: skip
+    pending = {
+        g.id: {n.pick["id"] for n in _goal_needs(g, needs) if n.pick and not n.installed}
+        for g in goals
+        if g.id not in blocked
+    }
     picks = {p["id"]: (p, n) for group in needs.values() for n in group for p in n.picks}
     extras = [i for i in queued if i not in {n.pick["id"] for n in seq if n.pick}]
     out, cumulative, batch = [], 0.0, 0
     rows = [(n.pick, n, True) for n in seq] + [
         (picks[i][0] if i in picks else None, picks[i][1] if i in picks else None, False)
-        for i in extras]  # fmt: skip
+        for i in extras
+    ]
     for k, (pick, n, recommended) in enumerate(rows):
         pid = pick["id"] if pick else extras[k - len(seq)]
         entry = reg.get(pid)
@@ -805,16 +950,32 @@ def _order(seq: list[_Need], goals: list[Goal], needs: dict[str, list[_Need]],
         size = pick["size_gb"] if pick else entry.size_gb
         cumulative += size or 0.0
         job = states.get(pid) or {}
-        state = ("downloading" if job.get("state") in ("running", "stopping") else
-                 "failed" if job.get("state") == "failed" else "missing")  # fmt: skip
-        out.append({"id": pid, "name": pick["name"] if pick else entry.name, "size_gb": size,
-                    "why": n.why if n else entry.summary, "batch": batch, "unlocks": unlocks,
-                    "recommended": recommended, "state": state,
-                    "bytes": job.get("bytes"), "total_bytes": job.get("total_bytes"),
-                    "error": job.get("error") if state == "failed" else None,
-                    "cumulative_gb": round(cumulative, 2), "tier": entry.tier,
-                    "license": entry.license,
-                    "accepted": pick["accepted"] if pick else None})  # fmt: skip
+        state = (
+            "downloading"
+            if job.get("state") in ("running", "stopping")
+            else "failed"
+            if job.get("state") == "failed"
+            else "missing"
+        )
+        out.append(
+            {
+                "id": pid,
+                "name": pick["name"] if pick else entry.name,
+                "size_gb": size,
+                "why": n.why if n else entry.summary,
+                "batch": batch,
+                "unlocks": unlocks,
+                "recommended": recommended,
+                "state": state,
+                "bytes": job.get("bytes"),
+                "total_bytes": job.get("total_bytes"),
+                "error": job.get("error") if state == "failed" else None,
+                "cumulative_gb": round(cumulative, 2),
+                "tier": entry.tier,
+                "license": entry.license,
+                "accepted": pick["accepted"] if pick else None,
+            }
+        )
     return out
 
 
@@ -841,9 +1002,12 @@ def _sequence(goals: list[Goal], needs: dict[str, list[_Need]], off: list[str]) 
     return seq
 
 
-JOB_NAMES = {"listening": "Finding speech, skipping songs", "translation": "Translation",
-             "rules_in_words": "Alerts described in your words",
-             "summaries": "Summaries and questions"}  # fmt: skip
+JOB_NAMES = {
+    "listening": "Finding speech, skipping songs",
+    "translation": "Translation",
+    "rules_in_words": "Alerts described in your words",
+    "summaries": "Summaries and questions",
+}
 
 
 # The jobs the assistant does (outside/): they may also run in a model program the person runs,
@@ -860,8 +1024,9 @@ def job_sources(job: str) -> tuple[str, ...]:
     return SOURCES if job in ASSISTANT_JOBS else ("built_in",)
 
 
-def _jobs(goals: list[str], needs: dict[str, list[_Need]], home_state: str,
-          off: list[str]) -> list[dict[str, Any]]:  # fmt: skip
+def _jobs(
+    goals: list[str], needs: dict[str, list[_Need]], home_state: str, off: list[str]
+) -> list[dict[str, Any]]:
     """Each job of the downloads step: what it is, whether it is declined, ready, waits for a
     download or a choice, or can't run here, and the models that can do it (the recommended
     first). ``source`` is where it runs: ``built_in`` (a model on this Mac)."""
@@ -875,8 +1040,11 @@ def _jobs(goals: list[str], needs: dict[str, list[_Need]], home_state: str,
     for n in needs["base"]:
         if n.job.startswith("speech:"):
             lang = n.job.split(":", 1)[1]
-            name = ("Speech to text, languages told apart" if lang == "auto"
-                    else f"Speech to text: {language_name(lang)}")  # fmt: skip
+            name = (
+                "Speech to text, languages told apart"
+                if lang == "auto"
+                else f"Speech to text: {language_name(lang)}"
+            )
             jobs.append((n.job, name, [n]))
     if every or "translate" in goals:
         jobs.append(("translation", JOB_NAMES["translation"], needs["translation"]))
@@ -907,20 +1075,38 @@ def _jobs(goals: list[str], needs: dict[str, list[_Need]], home_state: str,
         for n in ns:
             for p in n.picks:
                 if all(m["id"] != p["id"] for m in models):
-                    models.append({"id": p["id"], "name": p["name"], "size_gb": p["size_gb"],
-                                   "installed": p["installed"],
-                                   "recommended": p.get("role", "recommended") == "recommended",
-                                   "tier": p["tier"], "accepted": p["accepted"]})  # fmt: skip
-        out.append({"id": jid, "name": name, "declinable": jid in DECLINABLE,
-                    "declined": jid in off, "state": state, "words": words, "needs_gb": gb,
-                    "models": models, "source": "built_in",
-                    "sources": list(job_sources(jid))})  # fmt: skip
+                    models.append(
+                        {
+                            "id": p["id"],
+                            "name": p["name"],
+                            "size_gb": p["size_gb"],
+                            "installed": p["installed"],
+                            "recommended": p.get("role", "recommended") == "recommended",
+                            "tier": p["tier"],
+                            "accepted": p["accepted"],
+                        }
+                    )
+        out.append(
+            {
+                "id": jid,
+                "name": name,
+                "declinable": jid in DECLINABLE,
+                "declined": jid in off,
+                "state": state,
+                "words": words,
+                "needs_gb": gb,
+                "models": models,
+                "source": "built_in",
+                "sources": list(job_sources(jid)),
+            }
+        )
     del home_state
     return out
 
 
-def _first(order: list[dict[str, Any]], states: dict[str, dict[str, Any]],
-           waiting: dict[str, str]) -> dict[str, Any] | None:  # fmt: skip
+def _first(
+    order: list[dict[str, Any]], states: dict[str, dict[str, Any]], waiting: dict[str, str]
+) -> dict[str, Any] | None:
     """The first set that makes something work: the order up to the first batch that unlocks a
     goal; and how long it takes, only at a speed a running download has measured."""
     from wavescribe.radio.words import joined
@@ -941,8 +1127,9 @@ def _first(order: list[dict[str, Any]], states: dict[str, dict[str, Any]],
         words = f"The first {size}: {joined([o['why'] for o in items])}."
     if later:
         words += " With a receiver, also: " + "; ".join(later) + "."
-    speed = sum(j.get("speed") or 0 for j in states.values()
-                if j.get("state") in ("running", "stopping"))  # fmt: skip
+    speed = sum(
+        j.get("speed") or 0 for j in states.values() if j.get("state") in ("running", "stopping")
+    )
     timing = None
     if speed and not unknown:
         left = 0
@@ -950,9 +1137,11 @@ def _first(order: list[dict[str, Any]], states: dict[str, dict[str, Any]],
             total = o["total_bytes"] or int((o["size_gb"] or 0) * 1e9)
             left += max(0, total - (o["bytes"] or 0))
         seconds = round(left / speed)
-        timing = {"seconds": seconds, "speed_bytes_s": int(speed),
-                  "words": f"about {_duration(seconds)} at the {speed / 1e6:.1f} MB/s measured "
-                           "now"}  # fmt: skip
+        timing = {
+            "seconds": seconds,
+            "speed_bytes_s": int(speed),
+            "words": f"about {_duration(seconds)} at the {speed / 1e6:.1f} MB/s measured now",
+        }
     return {
         "ids": [o["id"] for o in items],
         "gb": gb,
@@ -984,16 +1173,29 @@ def ready_view(app: App) -> dict[str, Any]:
     want, langs, into, home_state = _plan_inputs(app, goals or list(GOAL_IDS))
     from wavescribe.asr.recheck import wanted
 
-    plan = admin.models_plan(app.registry, want, ",".join(langs), ",".join(into) or None,
-                             recheck=wanted({"asr": app.settings.get("asr")}))  # fmt: skip
+    plan = admin.models_plan(
+        app.registry,
+        want,
+        ",".join(langs),
+        ",".join(into) or None,
+        recheck=wanted({"asr": app.settings.get("asr")}),
+    )
     needs = _needs(plan, into, app.registry)
     states = app.downloads.status()
     downloading = {k for k, j in states.items() if j["state"] in ("running", "stopping")}
     receivers = _receivers(app)
-    verdicts = [{**_verdict(g, _goal_needs(g, needs), receivers, home_state, downloading, off),
-                 "chosen": g.id in goals} for g in GOALS]  # fmt: skip
-    waiting = {v["id"]: v["verdict"] for v in verdicts
-               if v["verdict"] in ("needs_receiver", "needs_choice")}  # fmt: skip
+    verdicts = [
+        {
+            **_verdict(g, _goal_needs(g, needs), receivers, home_state, downloading, off),
+            "chosen": g.id in goals,
+        }
+        for g in GOALS
+    ]
+    waiting = {
+        v["id"]: v["verdict"]
+        for v in verdicts
+        if v["verdict"] in ("needs_receiver", "needs_choice")
+    }
     # The order follows the goals chosen; with none, what any text needs.
     ordered_goals = [BY_GOAL[g] for g in goals] or [BY_GOAL["internet_stations"]]
     blocked = {v["id"] for v in verdicts if v["verdict"] in ("cant", "needs_choice", "declined")}
@@ -1006,8 +1208,11 @@ def ready_view(app: App) -> dict[str, Any]:
     nothing = not any(reg.local_path(e) is not None for e in reg.entries())
     region, _ = app.radio.region()
     region_name = bandplan.REGION_NAMES.get(region)  # None while no region is chosen ("auto")
-    plans = (f"The band plan for {region_name} is on this Mac." if region_name
-             else "The band plans for every region are on this Mac.")  # fmt: skip
+    plans = (
+        f"The band plan for {region_name} is on this Mac."
+        if region_name
+        else "The band plans for every region are on this Mac."
+    )
     return {
         "goals": verdicts,
         "jobs": _jobs(goals, needs, home_state, off),
@@ -1049,8 +1254,14 @@ class DownloadQueue:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._state: dict[str, Any] = {"state": "idle", "batches": [], "current": [],
-                                       "done": [], "failed": [], "refused": []}  # fmt: skip
+        self._state: dict[str, Any] = {
+            "state": "idle",
+            "batches": [],
+            "current": [],
+            "done": [],
+            "failed": [],
+            "refused": [],
+        }
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -1060,16 +1271,26 @@ class DownloadQueue:
         batches = [b for b in batches if b]
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
-                raise SetupError("The downloads are already going: stop them first to change the "
-                                 "list.", "downloads_running")  # fmt: skip
+                raise SetupError(
+                    "The downloads are already going: stop them first to change the list.",
+                    "downloads_running",
+                )
             if not batches:
-                raise SetupError("Nothing to download: every model chosen is on this Mac.",
-                                 "nothing_to_download")  # fmt: skip
+                raise SetupError(
+                    "Nothing to download: every model chosen is on this Mac.", "nothing_to_download"
+                )
             self._stop.clear()
-            self._state = {"state": "running", "batches": batches, "current": [], "done": [],
-                           "failed": [], "refused": []}  # fmt: skip
-            self._thread = threading.Thread(target=self._run, args=(batches,), daemon=True,
-                                            name="setup-downloads")  # fmt: skip
+            self._state = {
+                "state": "running",
+                "batches": batches,
+                "current": [],
+                "done": [],
+                "failed": [],
+                "refused": [],
+            }
+            self._thread = threading.Thread(
+                target=self._run, args=(batches,), daemon=True, name="setup-downloads"
+            )
             self._thread.start()
         event(log, "setup_downloads", batches=batches)
         return self.status()
@@ -1092,8 +1313,9 @@ class DownloadQueue:
                 self._state["current"] = list(started)
             while started and not self._stop.wait(self.POLL_S):
                 jobs = self.downloads.status()
-                if all(jobs.get(m, {}).get("state") not in ("running", "stopping")
-                       for m in started):  # fmt: skip
+                if all(
+                    jobs.get(m, {}).get("state") not in ("running", "stopping") for m in started
+                ):
                     break
             jobs = self.downloads.status()
             with self._lock:
@@ -1102,15 +1324,17 @@ class DownloadQueue:
                     if job.get("state") == "done":
                         self._state["done"].append(m)
                     elif job.get("state") in ("failed", "stopped"):
-                        self._state["failed"].append({"model": m, "state": job["state"],
-                                                      "error": job.get("error")})  # fmt: skip
+                        self._state["failed"].append(
+                            {"model": m, "state": job["state"], "error": job.get("error")}
+                        )
                 self._state["current"] = []
         with self._lock:
             self._state["state"] = "stopped" if self._stop.is_set() else "done"
             ended = dict(self._state)
         refused = [r["model"] for r in ended["refused"]]
-        event(log, "setup_downloads_ended", state=ended["state"], done=ended["done"],
-              refused=refused)  # fmt: skip
+        event(
+            log, "setup_downloads_ended", state=ended["state"], done=ended["done"], refused=refused
+        )
 
     def stop(self) -> dict[str, Any]:
         """Stop the queue, and the downloads of its batch now running (what they kept stays,
@@ -1142,8 +1366,9 @@ def queue_batches(app: App, ids: object) -> list[list[str]]:
             app.registry.get(i)  # ModelError for one that isn't a model
         wanted = list(dict.fromkeys(ids))
     else:
-        raise SetupError("Say the models as a list of ids, or nothing for the ready order's.",
-                         "bad_ids")  # fmt: skip
+        raise SetupError(
+            "Say the models as a list of ids, or nothing for the ready order's.", "bad_ids"
+        )
     batches: dict[int, list[str]] = {}
     for o in order:
         if o["id"] in wanted:

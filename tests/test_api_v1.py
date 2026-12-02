@@ -39,8 +39,15 @@ def heard(tmp_path: Path):
     r.close()
 
 
-def call(node: Running, method: str, path: str, token: str | None = None, body=None,
-         headers: dict[str, str] | None = None, raw: bytes | None = None):  # fmt: skip
+def call(
+    node: Running,
+    method: str,
+    path: str,
+    token: str | None = None,
+    body=None,
+    headers: dict[str, str] | None = None,
+    raw: bytes | None = None,
+):
     """A request to /api/v1 without the page's header: (status, JSON, headers)."""
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
     h = dict(headers or {})
@@ -64,7 +71,11 @@ def test_each_scope_grants_what_docs_say(node: Running) -> None:
     app = node.app
     read, control, admin, push = (token(node, s) for s in ("read", "control", "admin", "push"))
     assert [app.check_token(read, s) for s in ("read", "control", "admin", "push")] == [
-        True, False, False, False]  # fmt: skip
+        True,
+        False,
+        False,
+        False,
+    ]
     assert [app.check_token(control, s) for s in ("read", "control", "admin")] == [
         True,
         True,
@@ -151,8 +162,9 @@ def test_unknown_routes_methods_parameters_and_bad_bodies(node: Running) -> None
     assert status == 400 and data["code"] == "bad_json"
     status, data, _ = call(node, "POST", "/stations/a/start", control, body={"listen_only": "yes"})
     assert status == 400 and data["fields"] == ["body.listen_only must be boolean"]
-    status, data, _ = call(node, "POST", "/stations/a/start", control,
-                           raw=b"[" + b" " * MAX_BODY + b"]")  # fmt: skip
+    status, data, _ = call(
+        node, "POST", "/stations/a/start", control, raw=b"[" + b" " * MAX_BODY + b"]"
+    )
     assert status == 413 and data["code"] == "too_large"
 
 
@@ -247,8 +259,9 @@ def test_opening_a_stream_whose_certificate_cant_be_checked_needs_an_admin_token
         status, data, _ = call(node, "POST", path, control, body=body)
         assert status == 403 and data["needs"] == "admin"
     assert call(node, "POST", "/stations/a", admin, body=allow)[0] == 200
-    taken_back = call(node, "POST", "/stations/a", control,
-                      body={"accept_invalid_certificate": False})  # fmt: skip
+    taken_back = call(
+        node, "POST", "/stations/a", control, body={"accept_invalid_certificate": False}
+    )
     assert taken_back[0] == 200
 
 
@@ -290,8 +303,7 @@ def test_every_route_is_declared_whole_and_its_example_fits() -> None:
             *r.path_params.values(),
         ):
             for sub in walk(schema):
-                validate(None, {k: v for k, v in sub.items() if k not in ("type", "enum",
-                                                                           "const")})  # fmt: skip
+                validate(None, {k: v for k, v in sub.items() if k not in ("type", "enum", "const")})
         assert validate(r.example, r.response) == [], r.key
 
 
@@ -413,8 +425,9 @@ def test_asking_answers_whole_with_its_sources_and_a_limit(
     assert all(call(node, "POST", "/ask", read, body={"question": q})[0] == 200 for q in "ab")
     status, data, headers = call(node, "POST", "/ask", read, body={"question": "c"})
     assert status == 429 and data["code"] == "slow_down" and "Retry-After" in headers
-    status, data, _ = call(node, "POST", "/ask", token(node), body={"question": "c"},
-                           headers=ELSEWHERE)  # fmt: skip
+    status, data, _ = call(
+        node, "POST", "/ask", token(node), body={"question": "c"}, headers=ELSEWHERE
+    )
     assert status == 403 and data["code"] == "remote_ask_off"
 
 
@@ -531,8 +544,9 @@ def test_a_token_makes_and_revokes_tokens_only_within_what_it_may_do_itself(
         status, data, _ = call(node, "POST", "/tokens", admin, more)
         assert (status, data["code"]) == (403, "scope")
     full = token(node, "admin", remote=True, all_kept=True)
-    status, wide, _ = call(node, "POST", "/tokens", full, {"scopes": ["control"], "remote": True,
-                                                           "all_kept": True})  # fmt: skip
+    status, wide, _ = call(
+        node, "POST", "/tokens", full, {"scopes": ["control"], "remote": True, "all_kept": True}
+    )
     assert status == 201 and wide["remote"] and wide["all_kept"]
     status, data, _ = call(node, "DELETE", f"/tokens/{wide['id']}", admin)
     assert (status, data["code"]) == (403, "scope")  # wider than itself
@@ -629,8 +643,11 @@ def test_rds_now_and_as_it_changed_marked_untrusted_and_as_the_token_may_read(
 
 def test_a_change_in_rds_comes_as_a_live_event(node: Running) -> None:
     conn = http.client.HTTPConnection(*node.server.server_address, timeout=15)
-    conn.request("GET", "/api/v1/events?events=rds&format=ndjson",
-                 headers={"Authorization": f"Bearer {token(node)}"})  # fmt: skip
+    conn.request(
+        "GET",
+        "/api/v1/events?events=rds&format=ndjson",
+        headers={"Authorization": f"Bearer {token(node)}"},
+    )
     resp = conn.getresponse()
     assert resp.status == 200 and resp.readline() == b"\n"  # subscribed
     node.app.hub.on_rds({"id": 7, "station": "a", "time": 1.0, "changed": {"ta": True}})
@@ -639,7 +656,11 @@ def test_a_change_in_rds_comes_as_a_live_event(node: Running) -> None:
         line = resp.readline()
     event = json.loads(line)
     assert (event["event"], event["type"], event["station"], event["changed"]) == (
-        "rds", "rds", "a", {"ta": True})  # fmt: skip
+        "rds",
+        "rds",
+        "a",
+        {"ta": True},
+    )
     assert event["untrusted"] is True
     resp.close()
     conn.close()
@@ -672,8 +693,9 @@ def test_until_the_terms_are_accepted_what_was_said_and_starts_wait_and_an_admin
     assert status == 200 and shown["accepted"] is False and shown["required"] is True
     body = {"version": shown["version"], "sha256": shown["sha256"]}
     assert call(node, "POST", "/terms/accept", control, body=body)[1]["code"] == "scope"
-    status, data, _ = call(node, "POST", "/terms/accept", admin["token"],
-                           body={**body, "sha256": "0" * 64})  # fmt: skip
+    status, data, _ = call(
+        node, "POST", "/terms/accept", admin["token"], body={**body, "sha256": "0" * 64}
+    )
     assert (status, data["code"], data["sha256"]) == (409, "terms_changed", shown["sha256"])
 
     with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
@@ -702,8 +724,9 @@ def test_stored_lines_are_translated_later_by_a_control_token_and_each_refusal_h
     assert call(node, "POST", "/stations/a/translate-later", read, body={})[1]["code"] == "scope"
     status, data, _ = call(node, "POST", "/stations/nope/translate-later", control, body={})
     assert (status, data["code"]) == (404, "not_found")
-    status, data, _ = call(node, "POST", "/stations/a/translate-later", control,
-                           body={"limit": 501})  # fmt: skip
+    status, data, _ = call(
+        node, "POST", "/stations/a/translate-later", control, body={"limit": 501}
+    )
     assert (status, data["code"]) == (400, "bad_request")  # the schema's, before the app
     status, data, _ = call(node, "POST", "/stations/a/translate-later", control, body={})
     declared = next(r for r in ROUTES if r.name == "translate_later").refusals
@@ -738,8 +761,10 @@ def test_the_first_run_is_walked_with_a_control_token_and_accepts_nothing_by_its
         status, _, _ = call(node, "POST", "/setup/where", admin, body={"country": "NZ"})
         wait_for(lambda: any("/setup/where 200" in r.getMessage() for r in caplog.records))
     assert status == 200
-    assert any("/setup/where 200" in r.getMessage() and "act=region" in r.getMessage()
-               for r in caplog.records)  # fmt: skip
+    assert any(
+        "/setup/where 200" in r.getMessage() and "act=region" in r.getMessage()
+        for r in caplog.records
+    )
 
     assert call(node, "GET", "/setup/receivers", read)[1]["code"] == "scope"  # serials
     assert call(node, "GET", "/setup/receivers", control)[0] == 200

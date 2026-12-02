@@ -72,50 +72,102 @@ sys.path[:] = [str(SP)] + [p for p in sys.path if "site-packages" not in p]
 
 # Whole distributions nothing imports while Wavescribe runs: installed only as other packages'
 # requirements for parts of them Wavescribe doesn't use.
-drop(["scikit-learn", "narwhals", "threadpoolctl"],
-     "scikit-learn, narwhals, threadpoolctl (librosa.segment and .decompose only)")  # fmt: skip
-drop(["typer", "rich", "pygments", "markdown-it-py", "mdurl", "shellingham", "click", "pydantic",
-      "pydantic-core", "annotated-types", "annotated-doc", "typing-inspection"],
-     "typer, rich, click, pydantic and theirs (other packages' command lines)")  # fmt: skip
-drop(["requests", "urllib3", "charset-normalizer"],
-     "requests, urllib3, charset-normalizer (pooch's downloader)")  # fmt: skip
+drop(
+    ["scikit-learn", "narwhals", "threadpoolctl"],
+    "scikit-learn, narwhals, threadpoolctl (librosa.segment and .decompose only)",
+)
+drop(
+    [
+        "typer",
+        "rich",
+        "pygments",
+        "markdown-it-py",
+        "mdurl",
+        "shellingham",
+        "click",
+        "pydantic",
+        "pydantic-core",
+        "annotated-types",
+        "annotated-doc",
+        "typing-inspection",
+    ],
+    "typer, rich, click, pydantic and theirs (other packages' command lines)",
+)
+drop(
+    ["requests", "urllib3", "charset-normalizer"],
+    "requests, urllib3, charset-normalizer (pooch's downloader)",
+)
 drop(["sounddevice"], "sounddevice with PortAudio (playing audio from Python)")
 
 # Inside packages that stay.
 tm = SP / "transformers/models"
-remove([f for f in tm.rglob("*.py") if f.name.startswith(("modeling_", "modular_"))
-        and f.parent.name != "auto"],
-       "transformers: each model's PyTorch code (needs torch, which isn't installed)")  # fmt: skip
+remove(
+    [
+        f
+        for f in tm.rglob("*.py")
+        if f.name.startswith(("modeling_", "modular_")) and f.parent.name != "auto"
+    ],
+    "transformers: each model's PyTorch code (needs torch, which isn't installed)",
+)
 ort = SP / "onnxruntime"
-remove([ort / "transformers", ort / "quantization", ort / "tools", ort / "datasets",
-        ort / "backend"],
-       "onnxruntime: optimisation and quantisation tools, sample data")  # fmt: skip
-remove(list((ort / "capi").glob("libonnxruntime.*.dylib")),
-       "onnxruntime: the C API library (the Python binding doesn't link it)")  # fmt: skip
+remove(
+    [ort / "transformers", ort / "quantization", ort / "tools", ort / "datasets", ort / "backend"],
+    "onnxruntime: optimisation and quantisation tools, sample data",
+)
+remove(
+    list((ort / "capi").glob("libonnxruntime.*.dylib")),
+    "onnxruntime: the C API library (the Python binding doesn't link it)",
+)
 lt = SP / "ai_edge_litert"
-remove([lt / "libLiteRt.dylib", lt / "libLiteRtMetalAccelerator.dylib", lt / "aot", lt / "tools"],
-       "ai_edge_litert: the CompiledModel runtime, Metal accelerator, AOT compiler and tools "
-       "(the Interpreter loads none of them)")  # fmt: skip
-remove([SP / "mlx/include", SP / "mlx/share", SP / "mlx/lib/libjaccl.dylib"],
-       "mlx: C++ headers, CMake files, the distributed backend")  # fmt: skip
+remove(
+    [lt / "libLiteRt.dylib", lt / "libLiteRtMetalAccelerator.dylib", lt / "aot", lt / "tools"],
+    "ai_edge_litert: the CompiledModel runtime, Metal accelerator, AOT compiler and tools "
+    "(the Interpreter loads none of them)",
+)
+remove(
+    [SP / "mlx/include", SP / "mlx/share", SP / "mlx/lib/libjaccl.dylib"],
+    "mlx: C++ headers, CMake files, the distributed backend",
+)
 ma = SP / "mlx_audio"
 # mlx_audio.stt.models.wav2vec (and mms through it) imports mlx_audio.tts.utils, which stays.
-remove([ma / "tts/models", ma / "tts/audio_player.py", ma / "tts/generate.py",
-        ma / "tts/continuous.py", ma / "sts", ma / "codec", ma / "music"],
-       "mlx_audio: speech synthesis models, speech-to-speech, codecs, music")  # fmt: skip
+remove(
+    [
+        ma / "tts/models",
+        ma / "tts/audio_player.py",
+        ma / "tts/generate.py",
+        ma / "tts/continuous.py",
+        ma / "sts",
+        ma / "codec",
+        ma / "music",
+    ],
+    "mlx_audio: speech synthesis models, speech-to-speech, codecs, music",
+)
 remove(
     [PY / "lib/libpython3.12.dylib", PY / "lib/pkgconfig"],
     "libpython3.12.dylib (the python3.12 program has Python built in; nothing links it)",
 )
 # librosa's lazy_loader reads its __init__.pyi files when imported: those stay.
-remove([f for f in SP.rglob("*") if f.is_file()
-        and f.suffix in (".pyi", ".h", ".hpp", ".pxd", ".pyx", ".pxi", ".tp", ".c", ".cpp", ".cu",
-                         ".cuh", ".a")
-        and not (f.suffix == ".pyi" and f.relative_to(SP).parts[0] == "librosa")],
-       "type stubs, C and C++ headers and sources, Cython sources, static libraries")  # fmt: skip
-remove([d for d in SP.rglob("*") if d.is_dir() and d.name in ("test", "testing_data")
-        and "numpy" not in d.relative_to(SP).parts],
-       "the remaining test folders")  # fmt: skip
+remove(
+    [
+        f
+        for f in SP.rglob("*")
+        if f.is_file()
+        and f.suffix
+        in (".pyi", ".h", ".hpp", ".pxd", ".pyx", ".pxi", ".tp", ".c", ".cpp", ".cu", ".cuh", ".a")
+        and not (f.suffix == ".pyi" and f.relative_to(SP).parts[0] == "librosa")
+    ],
+    "type stubs, C and C++ headers and sources, Cython sources, static libraries",
+)
+remove(
+    [
+        d
+        for d in SP.rglob("*")
+        if d.is_dir()
+        and d.name in ("test", "testing_data")
+        and "numpy" not in d.relative_to(SP).parts
+    ],
+    "the remaining test folders",
+)
 remove(
     [PY / "lib/python3.12/lib2to3", PY / "lib/python3.12/pydoc_data"],
     "the standard library's lib2to3 and pydoc's help topics",
@@ -124,22 +176,48 @@ remove(
 # Babel's CLDR files keep only the display names Wavescribe reads (``language_name``).
 babel = SP / "babel/locale-data"
 before = size(babel)
-KEEP = {"languages", "territories", "scripts", "variants", "locale_display_names",
-        "locale_display_pattern", "locale_separator", "parent_exceptions", "_version"}  # fmt: skip
+KEEP = {
+    "languages",
+    "territories",
+    "scripts",
+    "variants",
+    "locale_display_names",
+    "locale_display_pattern",
+    "locale_separator",
+    "parent_exceptions",
+    "_version",
+}
 for f in sorted(babel.glob("*.dat")):
     data = pickle.loads(f.read_bytes())
     f.write_bytes(pickle.dumps({k: v for k, v in data.items() if k in KEEP}, protocol=4))
-saved.append(("babel: only the display names of languages, territories and scripts",
-              before - size(babel)))  # fmt: skip
+saved.append(
+    ("babel: only the display names of languages, territories and scripts", before - size(babel))
+)
 
 # Nothing left may link a library that was left out.
-machos = sorted(f for f in PY.rglob("*") if f.is_file() and not f.is_symlink()
-                and (f.suffix in (".so", ".dylib") or f == PY / "bin/python3.12"))  # fmt: skip
-gone = ("libonnxruntime.", "libLiteRt.dylib", "libLiteRtMetalAccelerator", "libjaccl",
-        "libpython3.12.dylib", "libportaudio")  # fmt: skip
+machos = sorted(
+    f
+    for f in PY.rglob("*")
+    if f.is_file()
+    and not f.is_symlink()
+    and (f.suffix in (".so", ".dylib") or f == PY / "bin/python3.12")
+)
+gone = (
+    "libonnxruntime.",
+    "libLiteRt.dylib",
+    "libLiteRtMetalAccelerator",
+    "libjaccl",
+    "libpython3.12.dylib",
+    "libportaudio",
+)
 links = subprocess.run(["otool", "-L", *map(str, machos)], capture_output=True, text=True).stdout
-bad = sorted({line.split()[0] for line in links.splitlines()
-              if line.startswith("\t") and any(g in line for g in gone)})  # fmt: skip
+bad = sorted(
+    {
+        line.split()[0]
+        for line in links.splitlines()
+        if line.startswith("\t") and any(g in line for g in gone)
+    }
+)
 if bad:
     sys.exit("a library still links one that was left out: " + ", ".join(bad))
 

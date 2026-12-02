@@ -68,8 +68,13 @@ def dispatch(app: App, method: str, path: str, query: dict[str, str], body: Any)
             # A receiver a scan or the tuner has; something that waits for the person's
             # confirmation, or one the stations file gives (radio/confirmations.py); a plan the
             # receivers changed under.
-            status = (409 if e.code in ("held", "unconfirmed", "in_file", "changed")
-                      else 404 if e.code == "not_found" else 400)  # fmt: skip
+            status = (
+                409
+                if e.code in ("held", "unconfirmed", "in_file", "changed")
+                else 404
+                if e.code == "not_found"
+                else 400
+            )
             return status, {"error": str(e), "code": e.code, **e.extra}
         except RoleError as e:
             return (404 if e.code == "unknown_receiver" else 400), {"error": str(e), "code": e.code}
@@ -105,9 +110,14 @@ def _status(app: App, m, q, b) -> Any:
 
 @route("GET", "/node")
 def _node(app: App, m, q, b) -> Any:
-    return {**app.node(), "settings": app.settings.get("node") or {},
-            "lan": app.host not in ("127.0.0.1", "::1", "localhost"), "port": app.port,
-            "tokens_required": app.tokens_required(), "mac_app": mac_app()}  # fmt: skip
+    return {
+        **app.node(),
+        "settings": app.settings.get("node") or {},
+        "lan": app.host not in ("127.0.0.1", "::1", "localhost"),
+        "port": app.port,
+        "tokens_required": app.tokens_required(),
+        "mac_app": mac_app(),
+    }
 
 
 @route("POST", "/node")
@@ -126,9 +136,12 @@ def _retention(app: App, m, q, b) -> Any:
 
 @route("GET", "/stations")
 def _stations(app: App, m, q, b) -> Any:
-    return {"stations": app.stations_view(), "errors": app.config_errors,
-            "devices": [d.id for d in app.config.devices],
-            "defaults": app.defaults_view()}  # fmt: skip
+    return {
+        "stations": app.stations_view(),
+        "errors": app.config_errors,
+        "devices": [d.id for d in app.config.devices],
+        "defaults": app.defaults_view(),
+    }
 
 
 @route("GET", "/home-language")
@@ -352,8 +365,9 @@ def _playlist(app: App, m, q, b) -> Any:
 
 @route("GET", "/catalog/stations")
 def _catalog_stations(app: App, m, q, b) -> Any:
-    return admin.station_catalog(q.get("q", ""), q.get("language") or None,
-                                 q.get("country") or None, q.get("online") == "1")  # fmt: skip
+    return admin.station_catalog(
+        q.get("q", ""), q.get("language") or None, q.get("country") or None, q.get("online") == "1"
+    )
 
 
 @route("POST", "/catalog/stations/refresh")
@@ -444,8 +458,13 @@ def _models_plan(app: App, m, q, b) -> Any:
     ``languages``, ``into``; ``admin.models_plan``). Reads only: nothing is downloaded."""
     from wavescribe.asr.recheck import wanted
 
-    return admin.models_plan(app.registry, q.get("want"), q.get("languages"), q.get("into"),
-                             recheck=wanted({"asr": app.settings.get("asr")}))  # fmt: skip
+    return admin.models_plan(
+        app.registry,
+        q.get("want"),
+        q.get("languages"),
+        q.get("into"),
+        recheck=wanted({"asr": app.settings.get("asr")}),
+    )
 
 
 @route("POST", "/models/chain")
@@ -530,8 +549,9 @@ def _mute_rule(app: App, m, q, b) -> Any:
     switches it back on (alerts/mute.py)."""
     b = _body(b)
     if "for" not in b:  # an empty body must not switch a mute off unasked
-        raise ChangeError('expected {"for": "hour", "tomorrow", "until_unmuted" or null}',
-                          "bad_body")  # fmt: skip
+        raise ChangeError(
+            'expected {"for": "hour", "tomorrow", "until_unmuted" or null}', "bad_body"
+        )
     app.mute_rule(m["id"], None if b["for"] is None else str(b["for"]))
     return app.rules_view()
 
@@ -542,16 +562,20 @@ def _try_rules(app: App, m, q, b) -> Any:
     b = _body(b)
     language = b.get("language")
     if not isinstance(language, str) or not language:
-        raise ChangeError("language is needed: the language the text is in, as a BCP-47 tag, "
-                          "e.g. fr or pt-BR", "no_language", field="language")  # fmt: skip
+        raise ChangeError(
+            "language is needed: the language the text is in, as a BCP-47 tag, e.g. fr or pt-BR",
+            "no_language",
+            field="language",
+        )
     return {"hits": app.try_rules(str(b.get("text", "")), language, b.get("station"))}
 
 
 @route("POST", "/rules/suggest")
 def _suggest(app: App, m, q, b) -> Any:
     b = _body(b)
-    return suggest_terms(app, [str(t) for t in b.get("terms", [])],
-                         [str(x) for x in b.get("languages", [])])  # fmt: skip
+    return suggest_terms(
+        app, [str(t) for t in b.get("terms", [])], [str(x) for x in b.get("languages", [])]
+    )
 
 
 @route("POST", "/alerts/settings")
@@ -686,8 +710,9 @@ def _move_receiver(app: App, m, q, b) -> Any:
         if not isinstance(v, bool):
             raise ChangeError(f"{k} must be true or false")
     if flags["look"]:
-        return app.ear.look_there(m["id"], b.get("center_mhz"), take=flags["take"],
-                                  stop_look=flags["stop_look"])  # fmt: skip
+        return app.ear.look_there(
+            m["id"], b.get("center_mhz"), take=flags["take"], stop_look=flags["stop_look"]
+        )
     return admin.move_receiver(app, m["id"], b.get("center_mhz"), force=flags["force"])
 
 
@@ -807,8 +832,9 @@ def _events(app: App, m, q, b) -> Any:
         since = float(q["since"]) if q.get("since") not in (None, "") else None
         hours = float(q.get("hours") or 1)
     except ValueError:
-        raise ChangeError("hours is a number of hours; since and until are times in seconds"
-                          ) from None  # fmt: skip
+        raise ChangeError(
+            "hours is a number of hours; since and until are times in seconds"
+        ) from None
     if since is None:
         if not 0 < hours <= week:
             raise ChangeError(f"hours: more than 0 and at most {week:g} (a week)")
@@ -1263,8 +1289,9 @@ def suggest_terms(app: App, terms: list[str], languages: list[str]) -> dict[str,
     if not app.assistant.available():
         using = f"; this run translates with {mt[0].id}" if mt else ""
         raise ChangeError(f"suggestions need an LLM{using}", suggest.NO_LLM)
-    out = suggest.suggest(lambda run, **how: app.assistant.request_llm(run, "suggest", 0.4, **how),
-                          terms, langs)  # fmt: skip
+    out = suggest.suggest(
+        lambda run, **how: app.assistant.request_llm(run, "suggest", 0.4, **how), terms, langs
+    )
     out["note"] = json.dumps(terms, ensure_ascii=False)
     out["at"] = time.time()
     if not out["count"]:

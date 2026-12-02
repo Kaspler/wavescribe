@@ -72,9 +72,18 @@ def test_the_limit_is_set_once_at_1_gb(fresh, monkeypatch: pytest.MonkeyPatch) -
 
 @pytest.mark.parametrize(
     ("value", "limits"),
-    [("2.5", [int(2.5 * GB)]), ("0", [0]), (" 0.5 ", [GB // 2]), ("default", []),
-     ("DEFAULT", []), ("lots", [GB]), ("-1", [GB]), ("nan", [GB]), ("", [GB])],
-)  # fmt: skip
+    [
+        ("2.5", [int(2.5 * GB)]),
+        ("0", [0]),
+        (" 0.5 ", [GB // 2]),
+        ("default", []),
+        ("DEFAULT", []),
+        ("lots", [GB]),
+        ("-1", [GB]),
+        ("nan", [GB]),
+        ("", [GB]),
+    ],
+)
 def test_the_environment_sets_the_limit_or_keeps_mlx_s_own(
     fresh, monkeypatch: pytest.MonkeyPatch, value: str, limits: list[int]
 ) -> None:
@@ -159,8 +168,13 @@ def test_a_model_load_clears_the_cache_before_and_after(monkeypatch: pytest.Monk
 
         return factory
 
-    pipeline = Pipeline([], PLAN, lambda _r: None, transcriber_factory=made(FakeTranscriber()),
-                        translator_factory=made(FakeTranslator()))  # fmt: skip
+    pipeline = Pipeline(
+        [],
+        PLAN,
+        lambda _r: None,
+        transcriber_factory=made(FakeTranscriber()),
+        translator_factory=made(FakeTranslator()),
+    )
     loaded: dict = {}
     pipeline._load_asr(loaded, ENTRY, Path())
     assert (at_load, core.cleared) == ([1], 2)
@@ -176,8 +190,9 @@ def test_a_failed_load_was_cleared_only_before_it(monkeypatch: pytest.MonkeyPatc
     def fails(_e, _p):
         raise RuntimeError("no such model")
 
-    pipeline = Pipeline([], PLAN, lambda _r: None, transcriber_factory=fails,
-                        translator_factory=fails)  # fmt: skip
+    pipeline = Pipeline(
+        [], PLAN, lambda _r: None, transcriber_factory=fails, translator_factory=fails
+    )
     with pytest.raises(RuntimeError):
         pipeline._load_asr({}, ENTRY, Path())
     # The same model failed a moment ago: tried again only once due (modelload.Backoff), so
@@ -211,24 +226,35 @@ def mac_16(monkeypatch: pytest.MonkeyPatch) -> None:
     from wavescribe.catalog import models as catalog
 
     monkeypatch.setattr(system, "IS_MAC", True)
-    monkeypatch.setattr(catalog, "machine",
-                        lambda: catalog.Machine("Apple M1", 16.0, 8, 4, 4, None, 68))  # fmt: skip
+    monkeypatch.setattr(
+        catalog, "machine", lambda: catalog.Machine("Apple M1", 16.0, 8, 4, 4, None, 68)
+    )
 
 
 def test_health_s_memory_from_the_snapshot_and_mlx(mac_16, monkeypatch) -> None:
     install(monkeypatch, FakeCore())
     mac = {"footprint_mb": 6860.0, "peak_footprint_mb": 11_264.0, "peak_rss_mb": 410.0}
-    assert process_memory(mac) == {"footprint_gb": 6.7, "peak_footprint_gb": 11.0,
-                                   "mlx_active_gb": 4.9, "mlx_cache_gb": 0.8,
-                                   "mlx_peak_gb": 10.0, "budget_gb": 10.0,
-                                   "over_budget": False}  # fmt: skip
+    assert process_memory(mac) == {
+        "footprint_gb": 6.7,
+        "peak_footprint_gb": 11.0,
+        "mlx_active_gb": 4.9,
+        "mlx_cache_gb": 0.8,
+        "mlx_peak_gb": 10.0,
+        "budget_gb": 10.0,
+        "over_budget": False,
+    }
     monkeypatch.setattr(system, "IS_MAC", False)
     monkeypatch.delitem(sys.modules, "mlx.core")
     elsewhere = {"footprint_mb": None, "peak_footprint_mb": None, "peak_rss_mb": 1229.0}
-    assert process_memory(elsewhere) == {"footprint_gb": None, "peak_footprint_gb": 1.2,
-                                         "mlx_active_gb": None, "mlx_cache_gb": None,
-                                         "mlx_peak_gb": None, "budget_gb": 10.0,
-                                         "over_budget": None}  # fmt: skip
+    assert process_memory(elsewhere) == {
+        "footprint_gb": None,
+        "peak_footprint_gb": 1.2,
+        "mlx_active_gb": None,
+        "mlx_cache_gb": None,
+        "mlx_peak_gb": None,
+        "budget_gb": 10.0,
+        "over_budget": None,
+    }
     assert process_memory({})["peak_footprint_gb"] is None  # the snapshot failed
 
 

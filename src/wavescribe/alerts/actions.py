@@ -90,8 +90,11 @@ class MacActions:
             system = self.DEFAULT_SOUND
         # Text goes in as arguments, never spliced into the script, so quotes can't break it.
         shown = "display notification (item 2 of argv) with title (item 1 of argv)"
-        script = ["on run argv", shown + (" sound name (item 3 of argv)" if system else ""),
-                  "end run"]  # fmt: skip
+        script = [
+            "on run argv",
+            shown + (" sound name (item 3 of argv)" if system else ""),
+            "end run",
+        ]
         argv = [title, body[:1000], *([system] if system else [])]
         cmd = ["osascript"] + [a for line in script for a in ("-e", line)] + argv
         done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
@@ -104,9 +107,12 @@ class MacActions:
     def speak(self, voice: str, text: str) -> None:
         # `say` reads stdin when no text is given, so text starting with "-" is safe.
         done = subprocess.run(
-            ["say", "-v", voice], input=_plain(text), capture_output=True, text=True,
+            ["say", "-v", voice],
+            input=_plain(text),
+            capture_output=True,
+            text=True,
             timeout=SAY_TIMEOUT_S,
-        )  # fmt: skip
+        )
         if done.returncode != 0:
             raise ActionError(done.stderr.strip() or f"say exited {done.returncode}")
 
@@ -167,14 +173,18 @@ def play(path: Path) -> bool:
     """Plays a sound file to its end through macOS's ``afplay``. A sound that can't be played
     (no ``afplay``, no audio device) is logged and passed over: the notification is shown."""
     try:
-        done = subprocess.run(["afplay", str(path)], capture_output=True, text=True,
-                              timeout=PLAY_TIMEOUT_S)  # fmt: skip
+        done = subprocess.run(
+            ["afplay", str(path)], capture_output=True, text=True, timeout=PLAY_TIMEOUT_S
+        )
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("the alert sound %s didn't play: %s", path.name, e)
         return False
     if done.returncode != 0:
-        log.warning("the alert sound %s didn't play: %s", path.name,
-                    done.stderr.strip() or f"afplay exited {done.returncode}")  # fmt: skip
+        log.warning(
+            "the alert sound %s didn't play: %s",
+            path.name,
+            done.stderr.strip() or f"afplay exited {done.returncode}",
+        )
         return False
     return True
 

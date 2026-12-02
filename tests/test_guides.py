@@ -27,8 +27,7 @@ TRACKED = [g for g in GUIDES if g.tracked]
 FILES = {g.file for g in TRACKED}  # the guides in docs/
 # Docs for the people who work on Wavescribe: never shipped or served. Nor is any file of docs/
 # that git doesn't track (``untracked_docs``), such as notes kept only on one machine.
-NOT_GUIDES = {"ARCHITECTURE.md", "DESIGN.md", "PRODUCT.md", "MEASUREMENTS.md",
-              "PYTHON_PACKAGES.md"}  # fmt: skip
+NOT_GUIDES = {"ARCHITECTURE.md", "DESIGN.md", "PRODUCT.md", "MEASUREMENTS.md", "PYTHON_PACKAGES.md"}
 
 
 def force_include() -> dict[str, str]:
@@ -37,15 +36,21 @@ def force_include() -> dict[str, str]:
 
 
 def tracked(*paths: str) -> set[str]:
-    out = subprocess.run(["git", "ls-files", "--", *paths], cwd=ROOT, capture_output=True,
-                         text=True, check=True).stdout  # fmt: skip
+    out = subprocess.run(
+        ["git", "ls-files", "--", *paths], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout
     return set(out.split())
 
 
 def untracked_docs() -> list[str]:
     """Every file in docs/ that git doesn't track, ignored ones included, relative to docs/."""
-    out = subprocess.run(["git", "ls-files", "--others", "-z", "--", "docs"], cwd=ROOT,
-                         capture_output=True, text=True, check=True).stdout  # fmt: skip
+    out = subprocess.run(
+        ["git", "ls-files", "--others", "-z", "--", "docs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
     return [p.removeprefix("docs/") for p in out.split("\0") if p]
 
 
@@ -60,9 +65,20 @@ def guide_images() -> dict[str, list[str]]:
 
 
 def test_the_guides_are_listed_once_in_order_each_for_an_audience() -> None:
-    assert [g.id for g in GUIDES] == ["mac-app", "getting-started", "features", "hardware",
-                                      "radio", "terms", "feed", "commands", "models", "licensing",
-                                      "agent-tools", "api"]  # fmt: skip
+    assert [g.id for g in GUIDES] == [
+        "mac-app",
+        "getting-started",
+        "features",
+        "hardware",
+        "radio",
+        "terms",
+        "feed",
+        "commands",
+        "models",
+        "licensing",
+        "agent-tools",
+        "api",
+    ]
     assert len({g.file for g in GUIDES}) == len(GUIDES)
     starting = {g.id for g in GUIDES if g.audience == "starting"}
     assert starting == {"mac-app", "getting-started", "features", "hardware", "radio", "terms"}
@@ -81,8 +97,12 @@ def test_every_guide_is_tracked_and_the_wheel_carries_it_under_wavescribe_guides
 
 
 def test_the_wheel_carries_no_other_doc() -> None:
-    images = {f"docs/{r}" for found in guide_images().values() for s in found
-              if (r := guides.relative(s)) is not None}  # fmt: skip
+    images = {
+        f"docs/{r}"
+        for found in guide_images().values()
+        for s in found
+        if (r := guides.relative(s)) is not None
+    }
     allowed = {f"docs/{f}" for f in FILES} | images
     docs = {k for k in force_include() if not k.startswith("config/")}
     assert docs <= allowed, f"shipped but not a guide: {sorted(docs - allowed)}"
@@ -104,14 +124,23 @@ def test_every_image_a_guide_shows_is_relative_tracked_and_shipped() -> None:
 
 
 def test_images_are_found_in_markdown_and_html_and_only_inside_the_folder_count() -> None:
-    text = ("![a](img/wave.png) and ![b](<img/my wave.png> \"title\")\n"
-            '<img alt="c" src="pic.svg"> `![nor](span.png)`\n```\n![not shown](code.png)\n```\n'
-            "![d](https://example.org/x.png) ![e](../up.png) ![f](/abs.png)"
-            " ![g](notes.md)\n")  # fmt: skip
+    text = (
+        '![a](img/wave.png) and ![b](<img/my wave.png> "title")\n'
+        '<img alt="c" src="pic.svg"> `![nor](span.png)`\n```\n![not shown](code.png)\n```\n'
+        "![d](https://example.org/x.png) ![e](../up.png) ![f](/abs.png)"
+        " ![g](notes.md)\n"
+    )
     found = guides.images(text)
     assert "code.png" not in found and "span.png" not in found
     assert [guides.relative(s) for s in found] == [
-        "img/wave.png", "img/my wave.png", "pic.svg", None, None, None, None]  # fmt: skip
+        "img/wave.png",
+        "img/my wave.png",
+        "pic.svg",
+        None,
+        None,
+        None,
+        None,
+    ]
     assert guides.relative("img/a%20b.png") == "img/a b.png"
     assert guides.relative("%2e%2e/x.png") is None
     assert guides.relative("./img/./a.PNG") == "img/a.PNG"
@@ -174,8 +203,10 @@ def test_every_doc_a_sentence_of_the_program_names_is_shipped() -> None:
 # Real headings of the guides, and the anchor GitHub gives each (read off github.com's rendering
 # of the published guides).
 GITHUB = [
-    ("## Will it fit? (Settings → Languages and models)",
-     "will-it-fit-settings--languages-and-models"),
+    (
+        "## Will it fit? (Settings → Languages and models)",
+        "will-it-fit-settings--languages-and-models",
+    ),
     ("### 2. The command line: `--json` and `follow`", "2-the-command-line---json-and-follow"),
     ("## Pull: `/feed/v1`", "pull-feedv1"),
     ("### Model registry rules (`models.toml`)", "model-registry-rules-modelstoml"),
@@ -187,7 +218,7 @@ GITHUB = [
     ("## Event format (version 1)", "event-format-version-1"),
     ("## Connecting it: the SMA trap", "connecting-it-the-sma-trap"),
     ("## Listen only, transcribe, or translate", "listen-only-transcribe-or-translate"),
-]  # fmt: skip
+]
 
 
 @pytest.mark.parametrize(("heading", "anchor"), GITHUB)
@@ -197,22 +228,31 @@ def test_a_heading_gets_the_anchor_github_gives_it(heading: str, anchor: str) ->
 
 
 def test_anchors_drop_punctuation_keep_letters_of_any_script_and_count_repeats() -> None:
-    text = ("# Questions\n\n## Questions\n\n## Q&A & more\n\n### Été — résumé\n\n"
-            "## Questions\n\n## See [the radio guide](RADIO.md) ##\n\n## snake_case *and* \\#1\n"
-            "\n## Новини та оголошення\n")  # fmt: skip
+    text = (
+        "# Questions\n\n## Questions\n\n## Q&A & more\n\n### Été — résumé\n\n"
+        "## Questions\n\n## See [the radio guide](RADIO.md) ##\n\n## snake_case *and* \\#1\n"
+        "\n## Новини та оголошення\n"
+    )
     title, sections = guides.outline(text)
     assert title == "Questions"
     assert [(s["anchor"], s["level"]) for s in sections] == [
-        ("questions-1", 2), ("qa--more", 2), ("été--résumé", 3), ("questions-2", 2),
-        ("see-the-radio-guide", 2), ("snake_case-and-1", 2),
-        ("новини-та-оголошення", 2)]  # fmt: skip
+        ("questions-1", 2),
+        ("qa--more", 2),
+        ("été--résumé", 3),
+        ("questions-2", 2),
+        ("see-the-radio-guide", 2),
+        ("snake_case-and-1", 2),
+        ("новини-та-оголошення", 2),
+    ]
     assert sections[1]["title"] == "Q&A & more"
     assert sections[4]["title"] == "See the radio guide"
 
 
 def test_headings_inside_fenced_code_are_not_sections() -> None:
-    text = ("```toml\n# mode = \"nfm\"\n## not a heading\n```\n# Real title\n"
-            "~~~~\n## nor this\n```\n~~~~\n## A section\n    ## indented code\n")  # fmt: skip
+    text = (
+        '```toml\n# mode = "nfm"\n## not a heading\n```\n# Real title\n'
+        "~~~~\n## nor this\n```\n~~~~\n## A section\n    ## indented code\n"
+    )
     title, sections = guides.outline(text)
     assert title == "Real title"
     assert [s["title"] for s in sections] == ["A section"]
@@ -304,7 +344,8 @@ def test_the_index_and_one_guide_as_shipped() -> None:
         assert json.loads(get(server, "/api/guides/feed")[2])["audience"] == "developers"
         api = json.loads(get(server, "/api/guides/api")[2])  # what the strings name: docs/API.md
         assert api["audience"] == "developers" and "tokens-that-make-tokens" in {
-            s["anchor"] for s in api["sections"]}  # fmt: skip
+            s["anchor"] for s in api["sections"]
+        }
 
         status, kind, body = get(server, "/api/guides/architecture")
         assert status == 404 and kind.startswith("application/json")
@@ -376,15 +417,19 @@ def test_images_a_guide_shows_are_served_and_nothing_else(tmp_path: Path, monkey
         assert [g["id"] for g in listed] == ["getting-started"]  # only what is there
         assert get(server, "/api/guides/getting-started/img/wave.png") == (200, "image/png", PNG)
         assert get(server, "/api/guides/getting-started/pic.svg") == (200, "image/svg+xml", SVG)
-        for path in ("/api/guides/getting-started/../outside.png",
-                     "/api/guides/getting-started/%2e%2e/outside.png",
-                     "/api/guides/getting-started//etc/hosts.png",
-                     "/api/guides/getting-started/LOCAL_NOTES.md",
-                     "/api/guides/getting-started/drafts/notes.png",  # not shown by the guide
-                     "/api/guides/getting-started/img/link.png",  # points out of the folder
-                     "/api/guides/hardware/img/wave.png",  # a guide that isn't there
-                     "/api/guides/local-notes", "/api/guides/LOCAL_NOTES",
-                     "/api/guides/LOCAL_NOTES.md", "/api/guides/hardware"):  # fmt: skip
+        for path in (
+            "/api/guides/getting-started/../outside.png",
+            "/api/guides/getting-started/%2e%2e/outside.png",
+            "/api/guides/getting-started//etc/hosts.png",
+            "/api/guides/getting-started/LOCAL_NOTES.md",
+            "/api/guides/getting-started/drafts/notes.png",  # not shown by the guide
+            "/api/guides/getting-started/img/link.png",  # points out of the folder
+            "/api/guides/hardware/img/wave.png",  # a guide that isn't there
+            "/api/guides/local-notes",
+            "/api/guides/LOCAL_NOTES",
+            "/api/guides/LOCAL_NOTES.md",
+            "/api/guides/hardware",
+        ):
             status, kind, body = get(server, path)
             assert status == 404 and kind.startswith("application/json"), path
             assert b"Private" not in body and b"Local only" not in body
@@ -402,8 +447,13 @@ def test_the_built_wheel_carries_the_guides_and_reads_them_there(tmp_path: Path)
     package does. Skipped where uv is missing or can't build without the network."""
     if shutil.which("uv") is None:
         pytest.skip("needs uv")
-    built = subprocess.run(["uv", "build", "--wheel", "--offline", "--out-dir", str(tmp_path)],
-                           cwd=ROOT, capture_output=True, text=True, timeout=180)  # fmt: skip
+    built = subprocess.run(
+        ["uv", "build", "--wheel", "--offline", "--out-dir", str(tmp_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
     if built.returncode != 0:
         if re.search(r"offline|network|cache", built.stderr, re.IGNORECASE):
             pytest.skip("the wheel can't be built offline here: " + built.stderr[-300:])
@@ -423,8 +473,13 @@ def test_the_built_wheel_carries_the_guides_and_reads_them_there(tmp_path: Path)
         "print(json.dumps([guides.__file__, str(guides.locate('RADIO.md')[1]), "
         "[g['id'] for g in guides.index()]]))"
     )
-    ran = subprocess.run([sys.executable, "-I", "-c", code, str(tmp_path / "site")],
-                         capture_output=True, text=True, check=True, timeout=60)  # fmt: skip
+    ran = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(tmp_path / "site")],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
     module, radio, ids = json.loads(ran.stdout)
     site = (tmp_path / "site").resolve()
     assert Path(module).resolve() == site / "wavescribe" / "guides.py"

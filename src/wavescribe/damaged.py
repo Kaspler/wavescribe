@@ -63,14 +63,17 @@ def by_hand(path: Path, e: BaseException, what: str, *, name: str) -> str:
     file in words (``name``). It asks nothing again: it is left as it is."""
     line, words = mistake(e, path)
     where = f"Line {line} of {path}" if line else str(path)
-    said = (f"{where} can't be read ({words}), so {what}. The file is left as it is: correct "
-            f"it, then start Wavescribe again.")  # fmt: skip
+    said = (
+        f"{where} can't be read ({words}), so {what}. The file is left as it is: correct "
+        f"it, then start Wavescribe again."
+    )
     note(path, said, by_hand=True, name=name)
     return said
 
 
-def set_aside(path: Path, e: BaseException, what: str, *, name: str,
-              asks_again: tuple[str, ...] = ()) -> Path | None:  # fmt: skip
+def set_aside(
+    path: Path, e: BaseException, what: str, *, name: str, asks_again: tuple[str, ...] = ()
+) -> Path | None:
     """A file Wavescribe writes that couldn't be read, moved aside as a dated copy beside it
     (None: it couldn't be moved, and is left; it is written afresh all the same). Noted, with
     the file in words (``name``) and what starting it afresh asks again (``asks_again``, from
@@ -89,20 +92,38 @@ def set_aside(path: Path, e: BaseException, what: str, *, name: str,
     return copy
 
 
-def note(path: Path, said: str, copy: Path | None = None, *, by_hand: bool, name: str,
-         asks_again: tuple[str, ...] = ()) -> None:  # fmt: skip
+def note(
+    path: Path,
+    said: str,
+    copy: Path | None = None,
+    *,
+    by_hand: bool,
+    name: str,
+    asks_again: tuple[str, ...] = (),
+) -> None:
     unknown = set(asks_again) - set(ASKS)
     if unknown:
         raise ValueError(f"asks_again: {sorted(unknown)} isn't one of {ASKS}")
     with _lock:
         if (NOTED.get(str(path)) or {}).get("said") == said:
             return  # read again (a page change re-reads alerts.toml): said once
-        NOTED[str(path)] = {"file": str(path), "name": name, "said": said, "by_hand": by_hand,
-                            "copy": str(copy) if copy else None,
-                            "asks_again": [a for a in ASKS if a in asks_again],
-                            "at": time.time()}  # fmt: skip
-    event(log, "file_damaged", level=logging.WARNING, file=str(path),
-          copy=str(copy) if copy else None, said=said)  # fmt: skip
+        NOTED[str(path)] = {
+            "file": str(path),
+            "name": name,
+            "said": said,
+            "by_hand": by_hand,
+            "copy": str(copy) if copy else None,
+            "asks_again": [a for a in ASKS if a in asks_again],
+            "at": time.time(),
+        }
+    event(
+        log,
+        "file_damaged",
+        level=logging.WARNING,
+        file=str(path),
+        copy=str(copy) if copy else None,
+        said=said,
+    )
 
 
 def view() -> list[dict[str, Any]]:

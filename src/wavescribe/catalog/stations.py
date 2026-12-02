@@ -67,19 +67,39 @@ _MAX_STATIONS = 500_000  # ten times the directory; a server that keeps sending 
 
 # What the snapshot keeps of each station. "url" is Radio Browser's url_resolved, else its url.
 SNAPSHOT_FIELDS = (
-    "stationuuid", "name", "url", "homepage", "country", "countrycode", "language",
-    "languagecodes", "tags", "codec", "bitrate", "hls", "lastcheckok", "votes", "clickcount",
+    "stationuuid",
+    "name",
+    "url",
+    "homepage",
+    "country",
+    "countrycode",
+    "language",
+    "languagecodes",
+    "tags",
+    "codec",
+    "bitrate",
+    "hls",
+    "lastcheckok",
+    "votes",
+    "clickcount",
     "favicon",
-)  # fmt: skip
+)
 _INT_FIELDS = frozenset({"bitrate", "hls", "lastcheckok", "votes", "clickcount"})
 _SNAPSHOT_FORMAT = 1
 
 _WEB_SCHEMES = ("http", "https")
 _MAX_PLAYLIST_BYTES = 1 << 20  # station lists are a few KB; anything bigger isn't a playlist
-_PLAYLIST_TYPES = frozenset({
-    "audio/x-mpegurl", "audio/mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl",
-    "audio/x-scpls", "audio/scpls", "application/pls+xml",
-})  # fmt: skip
+_PLAYLIST_TYPES = frozenset(
+    {
+        "audio/x-mpegurl",
+        "audio/mpegurl",
+        "application/x-mpegurl",
+        "application/vnd.apple.mpegurl",
+        "audio/x-scpls",
+        "audio/scpls",
+        "application/pls+xml",
+    }
+)
 _MAX_ID_LENGTH = 24
 
 

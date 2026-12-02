@@ -105,9 +105,12 @@ class Rechecker:
 
     @classmethod
     def plan(
-        cls, registry: ModelRegistry, stations: Iterable[Any], asr: dict[str, Model],
+        cls,
+        registry: ModelRegistry,
+        stations: Iterable[Any],
+        asr: dict[str, Model],
         on: bool = True,
-    ) -> Rechecker:  # fmt: skip
+    ) -> Rechecker:
         """The re-checker for a run, switched ``on`` or off. When it is on and no Whisper covers
         any station that could use one, say once which model would."""
         rechecker = cls(registry)
@@ -115,15 +118,20 @@ class Rechecker:
         wanting = [s for s in stations if s.id in asr and not is_whisper(asr[s.id][0])]
         if not on:
             if wanting:
-                log.info("lines heard in another language than their station's aren't checked "
-                         "again: the re-check is switched off")  # fmt: skip
+                log.info(
+                    "lines heard in another language than their station's aren't checked "
+                    "again: the re-check is switched off"
+                )
             return rechecker
         if wanting and not any(rechecker.model_for(s, asr[s.id][0]) for s in wanting):
             known = next((e for s in wanting for e in rechecker._candidates(s.language)), None)
             if known is not None:
-                log.info("lines heard in another language than their station's aren't checked "
-                         "again: that needs %s (%s)", known.id,
-                         typed("models fetch " + known.id))  # fmt: skip
+                log.info(
+                    "lines heard in another language than their station's aren't checked "
+                    "again: that needs %s (%s)",
+                    known.id,
+                    typed("models fetch " + known.id),
+                )
         return rechecker
 
     def _candidates(self, language: str) -> list[ModelEntry]:
@@ -179,8 +187,7 @@ class Rechecker:
             try:
                 load(*model)
             except Exception:
-                log.exception("loading %s to re-check lines failed; they stay flagged",
-                              model[0].id)  # fmt: skip
+                log.exception("loading %s to re-check lines failed; they stay flagged", model[0].id)
                 self._broken.add(model[0].id)
 
     def offer(
@@ -247,8 +254,15 @@ class Rechecker:
 
     def _skipped(self, result: Any, reason: str, **fields: Any) -> None:
         self.counts["skipped"] += 1
-        event(log, "recheck_skipped", level=logging.WARNING, station=result.station.id,
-              reason=reason, flags=",".join(result.flags), **fields)  # fmt: skip
+        event(
+            log,
+            "recheck_skipped",
+            level=logging.WARNING,
+            station=result.station.id,
+            reason=reason,
+            flags=",".join(result.flags),
+            **fields,
+        )
 
     def _run(self, result: Any, model: Model, get: GetModel, waited_s: float) -> None:
         station, utt = result.station, result.utterance
@@ -269,9 +283,13 @@ class Rechecker:
             self._skipped(result, "no_language_id", model=entry.id)
             return
         heard = max(probs, key=probs.__getitem__)
-        fields: dict[str, Any] = {"station": station.id, "model": entry.id, "heard": heard,
-                                  "p": round(probs[heard], 3),
-                                  "flagged": other_language(result.flags)}  # fmt: skip
+        fields: dict[str, Any] = {
+            "station": station.id,
+            "model": entry.id,
+            "heard": heard,
+            "p": round(probs[heard], 3),
+            "flagged": other_language(result.flags),
+        }
         verdict = "kept"
         if same_language(heard, station.language):
             redo = whisper.transcribe(utt.samples, station.language)
@@ -292,5 +310,12 @@ class Rechecker:
         ms = (time.perf_counter() - t0) * 1000
         result.timings["recheck_ms"] = ms
         self.counts[verdict] += 1
-        event(log, "recheck", verdict=verdict, ms=round(ms, 1), s=round(utt.duration, 1),
-              text=logged_text(station, result.transcript.text, 80), **fields)  # fmt: skip
+        event(
+            log,
+            "recheck",
+            verdict=verdict,
+            ms=round(ms, 1),
+            s=round(utt.duration, 1),
+            text=logged_text(station, result.transcript.text, 80),
+            **fields,
+        )

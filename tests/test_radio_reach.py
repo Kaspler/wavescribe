@@ -25,13 +25,25 @@ def levels(raw: dict) -> dict[str, str]:
 def at(raw: dict, mhz: float, cls: str = "medium") -> dict:
     """How likely a band of class ``cls`` 1 % wide around ``mhz`` is with that antenna."""
     a = build({"id": "x", **raw})
-    return reach.band_reach(a.shape, mhz * 0.995, mhz * 1.005, cls, None, a.place,
-                            a.coated_glass, (reach.SCALE,), a.words)  # fmt: skip
+    return reach.band_reach(
+        a.shape,
+        mhz * 0.995,
+        mhz * 1.005,
+        cls,
+        None,
+        a.place,
+        a.coated_glass,
+        (reach.SCALE,),
+        a.words,
+    )
 
 
 def tuned(raw: dict) -> list[tuple[float, float]]:
-    return [(x["lo"], x["hi"]) for x in build({"id": "x", **raw}).view()["tuned_mhz"]
-            if x["fit"] == "tuned"]  # fmt: skip
+    return [
+        (x["lo"], x["hi"])
+        for x in build({"id": "x", **raw}).view()["tuned_mhz"]
+        if x["fit"] == "tuned"
+    ]
 
 
 def covers(ranges: list[tuple[float, float]], mhz: float) -> bool:
@@ -160,8 +172,10 @@ def test_a_length_not_said_is_judged_at_every_length_and_likely_only_if_the_wors
     shape = reach.Shape(element="monopole", lengths=(15, 150, 1))
     words = reach.Words("", reach.NO_LENGTH)
     rows = antennas.band_reach(shape, words, BANDS, "window", False, (reach.SCALE,))
-    each = [row(build({"id": "x", "kind": "rod", "size_cm": cm, "place": "window"}).reach(BANDS),
-                "fm") for cm in range(15, 151)]  # fmt: skip
+    each = [
+        row(build({"id": "x", "kind": "rod", "size_cm": cm, "place": "window"}).reach(BANDS), "fm")
+        for cm in range(15, 151)
+    ]
     fm = row(rows, "fm")
     assert fm["level"] == LIKELY and fm["fit"] == "unknown"
     assert fm["score"] == min(x["score"] for x in each)  # the worst length's
@@ -171,18 +185,24 @@ def test_a_length_not_said_is_judged_at_every_length_and_likely_only_if_the_wors
     assert (two["level"], two["score"], two["why"]) == (POSSIBLE, None, reach.SOME_LENGTHS)
     assert antennas.tuned_line(kinds()["rod"], shape, words, rows, BANDS) == (
         "Strong stations such as FM radio are likely on a telescopic rod of any usual length. "
-        "Give its length to see which other bands it suits.")  # fmt: skip
+        "Give its length to see which other bands it suits."
+    )
 
 
 def whip_fm(place: str, cm: int | None = None) -> dict:
-    return row(build({"id": "x", "kind": "whip", "place": place,
-                      **({"size_cm": cm} if cm else {})}).reach(BANDS), "fm")  # fmt: skip
+    return row(
+        build({"id": "x", "kind": "whip", "place": place, **({"size_cm": cm} if cm else {})}).reach(
+            BANDS
+        ),
+        "fm",
+    )
 
 
 def test_a_whip_with_no_length_is_judged_over_the_lengths_whips_are_sold_in() -> None:
     assert kinds()["whip"].size.sold_from_cm == 10 and kinds()["whip"].size.min_cm == 5
-    assert all(k.size.sold_from_cm is None for key, k in kinds().items()
-               if k.size and key != "whip")  # fmt: skip
+    assert all(
+        k.size.sold_from_cm is None for key, k in kinds().items() if k.size and key != "whip"
+    )
     # By a window: likely at the worst of 10 to 150 cm, and said so.
     window = build({"id": "x", "kind": "whip", "place": "window"})
     rows = window.reach(BANDS)
@@ -191,7 +211,8 @@ def test_a_whip_with_no_length_is_judged_over_the_lengths_whips_are_sold_in() ->
     assert fm["score"] == min(whip_fm("window", cm)["score"] for cm in range(10, 151))
     assert window.texts(rows, BANDS)["tuned"] == (
         "Strong stations such as FM radio are likely on a magnetic whip of any usual length. "
-        "Give its length to see which other bands it suits.")  # fmt: skip
+        "Give its length to see which other bands it suits."
+    )
     assert row(rows, "airband")["level"] == POSSIBLE  # some lengths are tuned for it
     assert row(rows, "airband")["why"] == reach.SOME_LENGTHS
     # Indoors the shortest usual whips leave FM possible, and the line says the length decides.
@@ -247,8 +268,9 @@ def test_building_losses_by_place_and_frequency() -> None:
 
 def test_inside_takes_a_band_with_little_to_spare_down_a_level_and_leaves_fm_alone() -> None:
     rod = {"kind": "rod", "size_cm": 52}
-    outside, window, inside = (levels({**rod, "place": p}) for p in ("outdoors", "window",
-                                                                      "indoors"))  # fmt: skip
+    outside, window, inside = (
+        levels({**rod, "place": p}) for p in ("outdoors", "window", "indoors")
+    )
     assert outside["2m"] == window["2m"] == LIKELY and inside["2m"] == POSSIBLE
     assert outside["fm"] == inside["fm"] == LIKELY
     row = at({**rod, "place": "indoors"}, 145)
@@ -267,8 +289,14 @@ def test_the_lines_follow_the_place_and_those_said_alike_are_the_catalogues() ->
     alike = catalogue("cept")["texts"]
     assert alike["strong"] == "Strong stations such as FM come in on almost any antenna."
     assert "Height" in alike["height"] and alike["places"]["indoors"] == t["place"]
-    said = [*t.values(), alike["strong"], alike["height"], alike["note"], alike["coated"],
-            *alike["places"].values()]  # fmt: skip
+    said = [
+        *t.values(),
+        alike["strong"],
+        alike["height"],
+        alike["note"],
+        alike["coated"],
+        *alike["places"].values(),
+    ]
     assert not any("should" in x or "will " in x for x in said)  # no promises
     coated = build({"id": "x", "kind": "dipole", "place": "window", "coated_glass": True})
     assert coated.texts()["place"] == alike["coated"]

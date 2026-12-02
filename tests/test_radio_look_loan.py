@@ -46,8 +46,12 @@ def lent(r: Running) -> None:
     """Receiver A, which runs Valley, lent to be looked at at 145 MHz: Valley paused."""
     wait_for(lambda: r.app.running() == {"valley"})
     got = look(r, take=True)
-    assert got["loan"] == {"was_mhz": 92.0, "center_mhz": 145.0, "paused": ["Valley"],
-                           "for": "look"}  # fmt: skip
+    assert got["loan"] == {
+        "was_mhz": 92.0,
+        "center_mhz": 145.0,
+        "paused": ["Valley"],
+        "for": "look",
+    }
     assert r.app.running() == set() and centre() == 145_000_000
 
 
@@ -67,7 +71,8 @@ def test_looking_elsewhere_asks_first_then_lends_and_sends_back(tmp_path: Path) 
         assert err["error"] == (
             "Looking at 145 MHz with receiver A stops Valley while you look, and no alert can go "
             "off on them meanwhile. It starts again when you send it back. Take the receiver, or "
-            "look where it is now.")  # fmt: skip
+            "look where it is now."
+        )
         assert r.app.running() == {"valley"} and centre() == 92_000_000
         assert look(r, 3000.0, status=400)["code"] == "out_of_reach"
         lent(r)
@@ -88,8 +93,9 @@ def test_a_receiver_that_runs_nothing_is_lent_without_asking(tmp_path: Path) -> 
     r = radio_app(tmp_path, stations(devices=(A, B)), ["valley"])
     try:
         wait_for(lambda: r.app.running() == {"valley"})
-        status, got = r.call("POST", "/api/manage/receivers/b/move",
-                             {"center_mhz": 430.0, "look": True})  # fmt: skip
+        status, got = r.call(
+            "POST", "/api/manage/receivers/b/move", {"center_mhz": 430.0, "look": True}
+        )
         assert status == 200 and got["loan"]["paused"] == [] and centre("SIM00002") == 430_000_000
         assert r.call("DELETE", "/api/manage/receivers/b/loan")[0] == 200
         wait_for(lambda: sdr.find_device("SIM00002") is None)
@@ -180,8 +186,7 @@ def test_one_receiver_looks_then_hears_by_the_same_loan(tmp_path: Path) -> None:
         assert loan(r)["for"] == "look"
         status, got = r.call("POST", EAR, {"mhz": 98.3})  # elsewhere: the loan carried on
         assert status == 200 and got["ear"]["loan"]["paused"] == ["Valley"], got
-        assert loan(r) == {"was_mhz": 92.0, "center_mhz": 98.0, "paused": ["Valley"],
-                           "for": "ear"}  # fmt: skip
+        assert loan(r) == {"was_mhz": 92.0, "center_mhz": 98.0, "paused": ["Valley"], "for": "ear"}
         # And looking again while it plays: Hear it stops, the loan carried back.
         assert look(r, 146.0)["loan"]["paused"] == ["Valley"]
         assert r.call("GET", EAR)[1]["ear"]["stopped"] == "replaced"
@@ -208,13 +213,23 @@ def test_an_agent_and_the_command_line_follow_the_same_rules(
 
     monkeypatch.setattr(home_cli, "ask", ask)
     monkeypatch.setattr(home_cli, "server", lambda: None)
-    move = argparse.Namespace(receiver="a", mhz=145.0, look=True, take=False, stop_look=False,
-                              force=False, back=False, keep=False, json=False)  # fmt: skip
+    move = argparse.Namespace(
+        receiver="a",
+        mhz=145.0,
+        look=True,
+        take=False,
+        stop_look=False,
+        force=False,
+        back=False,
+        keep=False,
+        json=False,
+    )
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         control = token(r, "control")
-        status, err, _ = call(r, "POST", "/receivers/a/move", control,
-                              {"center_mhz": 145.0, "look": True})  # fmt: skip
+        status, err, _ = call(
+            r, "POST", "/receivers/a/move", control, {"center_mhz": 145.0, "look": True}
+        )
         assert (status, err["code"], err["stations"]) == (409, "would_stop", ["Valley"])
         assert radio_cli.cmd_move(move) == 1
         assert "--look --take" in capsys.readouterr().err
@@ -238,17 +253,22 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
             return [round(mhz - half, 6), round(mhz + half, 6)]
 
         def views() -> list[dict]:
-            return [next(x for x in r.app.radio.receivers() if x["id"] == "a"),
-                    r.call("GET", "/api/manage/radio")[1]["receivers"][0],
-                    r.call("GET", "/api/manage/receivers")[1]["devices"][0],
-                    call(r, "GET", "/receivers/a", control)[1]]  # fmt: skip
+            return [
+                next(x for x in r.app.radio.receivers() if x["id"] == "a"),
+                r.call("GET", "/api/manage/radio")[1]["receivers"][0],
+                r.call("GET", "/api/manage/receivers")[1]["devices"][0],
+                call(r, "GET", "/receivers/a", control)[1],
+            ]
 
         for v in views():
             assert v["span_mhz"] == v["saved_span_mhz"] == window(92.0), v
         lent(r)
         for v in views():  # the page draws and judges it where it is: the saved place apart
             assert (v["span_mhz"], v["saved_span_mhz"], v["center_mhz"]) == (
-                window(145.0), window(92.0), 92.0), v  # fmt: skip
+                window(145.0),
+                window(92.0),
+                92.0,
+            ), v
         r.call("DELETE", LOAN)
         back(r)
         for v in views():

@@ -45,11 +45,22 @@ def _bindable(port: int) -> bool:
 def make_tone(path: Path, seconds: float, *, rate: int = 44_100, channels: int = 2) -> Path:
     """A synthetic test signal (sine tone) rendered by ffmpeg; never real broadcast audio."""
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi",
-         "-i", f"sine=frequency=440:sample_rate={rate}:duration={seconds}",
-         "-ac", str(channels), str(path)],
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:sample_rate={rate}:duration={seconds}",
+            "-ac",
+            str(channels),
+            str(path),
+        ],
         check=True,
-    )  # fmt: skip
+    )
     return path
 
 
@@ -59,10 +70,24 @@ def say_to_pcm(path: Path, text: str, voice: str | None = None) -> np.ndarray:
     cmd = ["say", "-o", str(aiff)] + (["-v", voice] if voice else []) + [text]
     subprocess.run(cmd, check=True)
     raw = subprocess.run(
-        ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(aiff),
-         "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
-        check=True, capture_output=True,
-    ).stdout  # fmt: skip
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-i",
+            str(aiff),
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "s16le",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
 
 

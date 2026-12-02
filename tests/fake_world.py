@@ -105,8 +105,9 @@ class World:
         }
         return Untruths(**values)
 
-    def tune(self, center_hz: float, rate: int, serial: str | None = None,
-             ppm_corrected: float = 0.0) -> Tuned:  # fmt: skip
+    def tune(
+        self, center_hz: float, rate: int, serial: str | None = None, ppm_corrected: float = 0.0
+    ) -> Tuned:
         """What a dongle tuned to ``center_hz`` hears, one block at a time."""
         if self.spec.get("clock", "start") == "wall":
             t0 = time.time() - float(self.spec.get("epoch", 0))
@@ -118,8 +119,15 @@ class World:
 class Tuned:
     """One start of the stand-in: the world as heard from one place, block after block."""
 
-    def __init__(self, world: World, center_hz: float, rate: int, untruths: Untruths,
-                 ppm_corrected: float, t0: float) -> None:  # fmt: skip
+    def __init__(
+        self,
+        world: World,
+        center_hz: float,
+        rate: int,
+        untruths: Untruths,
+        ppm_corrected: float,
+        t0: float,
+    ) -> None:
         self.rate = rate
         self.up = max(1, round(rate / MPX_RATE))
         self.mpx_rate = rate / self.up
@@ -201,8 +209,9 @@ class _Transmitter:
 
     def carrier(self, n: int) -> np.ndarray:
         phase = self._phase + 2 * np.pi * self.offset * np.arange(n) / self.tuned.rate
-        self._phase = float((self._phase + 2 * np.pi * self.offset * n / self.tuned.rate)
-                            % (2 * np.pi))  # fmt: skip
+        self._phase = float(
+            (self._phase + 2 * np.pi * self.offset * n / self.tuned.rate) % (2 * np.pi)
+        )
         return phase
 
     def block(self, k: int, t: np.ndarray) -> np.ndarray | None:
@@ -260,8 +269,15 @@ class _Sound:
 
 
 class _Fm(_Transmitter):
-    def __init__(self, spec: dict[str, Any], base: Path, tuned: Tuned, offset: float,
-                 deviation: float, preemphasis: bool) -> None:  # fmt: skip
+    def __init__(
+        self,
+        spec: dict[str, Any],
+        base: Path,
+        tuned: Tuned,
+        offset: float,
+        deviation: float,
+        preemphasis: bool,
+    ) -> None:
         super().__init__(spec, tuned, offset)
         self.sound = _Sound(spec, base, tuned.mpx_rate, preemphasis)
         self.deviation = deviation

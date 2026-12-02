@@ -34,9 +34,15 @@ class FakeLaunchd:
         self.calls.append(("print", label))
         if self.loaded is None:
             return None
-        lines = [f"gui/501/{label} = {{", f"\tpath = {self.loaded}", "\ttype = LaunchAgent",
-                 f"\tstate = {'running' if self.pid else 'not running'}", "",
-                 "\tprogram = /usr/bin/caffeinate", f"\truns = {self.runs}"]  # fmt: skip
+        lines = [
+            f"gui/501/{label} = {{",
+            f"\tpath = {self.loaded}",
+            "\ttype = LaunchAgent",
+            f"\tstate = {'running' if self.pid else 'not running'}",
+            "",
+            "\tprogram = /usr/bin/caffeinate",
+            f"\truns = {self.runs}",
+        ]
         if self.pid:
             lines.append(f"\tpid = {self.pid}")
         lines.append(f"\tlast exit code = {self.last_exit or '(never exited)'}")
@@ -87,8 +93,17 @@ def test_the_plist_runs_serve_from_the_project_environment_and_keeps_it_going(
 ) -> None:
     p = service.build_plist(job(tmp_path, "--lan", "--port", "8780"))
     assert p["Label"] == service.LABEL == "io.github.kaspler.wavescribe"
-    assert p["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", PY, "-m", "wavescribe",
-                                     "serve", "--lan", "--port", "8780"]  # fmt: skip
+    assert p["ProgramArguments"] == [
+        "/usr/bin/caffeinate",
+        "-i",
+        PY,
+        "-m",
+        "wavescribe",
+        "serve",
+        "--lan",
+        "--port",
+        "8780",
+    ]
     assert p["WorkingDirectory"] == str(tmp_path)
     assert p["RunAtLoad"] is True
     assert p["KeepAlive"] == {"SuccessfulExit": False}  # restarted after any failure
@@ -96,8 +111,11 @@ def test_the_plist_runs_serve_from_the_project_environment_and_keeps_it_going(
     assert p["ProcessType"] == "Interactive"  # no background CPU and I/O limits
     log = str(tmp_path / "data" / "logs" / "service.log")
     assert p["StandardOutPath"] == p["StandardErrorPath"] == log
-    assert p["EnvironmentVariables"] == {"PYTHONUNBUFFERED": "1", "PATH": "/usr/bin",
-                                         "WAVESCRIBE_HOME": str(tmp_path)}  # fmt: skip
+    assert p["EnvironmentVariables"] == {
+        "PYTHONUNBUFFERED": "1",
+        "PATH": "/usr/bin",
+        "WAVESCRIBE_HOME": str(tmp_path),
+    }
     assert plistlib.loads(plistlib.dumps(p)) == p
     no_caffeinate = service.Job(tmp_path, PY, (), {}, keep_awake=False)
     assert service.build_plist(no_caffeinate)["ProgramArguments"][0] == PY
@@ -108,8 +126,9 @@ def test_the_agent_finds_homebrew_tools_and_keeps_locale_and_model_folders() -> 
     dirs = path.split(":")
     assert dirs[0] == "/tools/bin" and "/usr/bin" in dirs and "/usr/sbin" in dirs
     assert len(dirs) == len(set(dirs))
-    env = service.job_env({"LANG": "es_ES.UTF-8", "HF_HOME": "/models", "API_KEY": "x"},
-                          which=lambda _t: None)  # fmt: skip
+    env = service.job_env(
+        {"LANG": "es_ES.UTF-8", "HF_HOME": "/models", "API_KEY": "x"}, which=lambda _t: None
+    )
     assert env["LANG"] == "es_ES.UTF-8" and env["HF_HOME"] == "/models"
     assert "API_KEY" not in env and "PATH" in env
 
@@ -190,9 +209,13 @@ def test_status_reads_launchctl_print_and_reports_a_crash_loop(
         "\truns = 7\n\tlast exit code = 1: Operation not permitted\n"
         "\tlast terminating signal = Terminated: 15\n\tendpoints = {\n\t\tstate = active\n\t}\n}\n"
     )
-    assert service.parse_print(text) == {"state": "not running", "pid": None, "runs": 7,
-                                         "last_exit": "1: Operation not permitted",
-                                         "last_signal": "Terminated: 15"}  # fmt: skip
+    assert service.parse_print(text) == {
+        "state": "not running",
+        "pid": None,
+        "runs": 7,
+        "last_exit": "1: Operation not permitted",
+        "last_signal": "Terminated: 15",
+    }
     launchd = FakeLaunchd(starts=False)
     service.install(job(tmp_path), launchd, no_real_launchd, sleep=lambda _s: None)
     launchd.runs, launchd.last_exit = 5, "1"
@@ -226,14 +249,36 @@ def test_launchctl_is_called_in_the_users_gui_domain() -> None:
 
 
 def test_install_takes_serves_options_and_gives_them_back_as_serves_command_line() -> None:
-    ns = build_parser().parse_args(["service", "install", "--lan", "--port", "8780",
-                                    "--audio-days", "3", "--no-translate", "--config",
-                                    "config/x.toml", "uno", "dos"])  # fmt: skip
+    ns = build_parser().parse_args(
+        [
+            "service",
+            "install",
+            "--lan",
+            "--port",
+            "8780",
+            "--audio-days",
+            "3",
+            "--no-translate",
+            "--config",
+            "config/x.toml",
+            "uno",
+            "dos",
+        ]
+    )
     argv = service.serve_argv(ns.serve_parser, ns)
     assert argv[-2:] == ["uno", "dos"]
     back = service.check_serve_args(argv)
-    for key in ("lan", "port", "audio_days", "no_translate", "config", "stations", "host",
-                "settings", "text_days"):  # fmt: skip
+    for key in (
+        "lan",
+        "port",
+        "audio_days",
+        "no_translate",
+        "config",
+        "stations",
+        "host",
+        "settings",
+        "text_days",
+    ):
         assert getattr(back, key) == getattr(ns, key), key
     defaults = build_parser().parse_args(["service", "install"])
     assert service.serve_argv(defaults.serve_parser, defaults) == []
@@ -241,9 +286,13 @@ def test_install_takes_serves_options_and_gives_them_back_as_serves_command_line
 
 def write_folder(root: Path, stations: str | None = None) -> Path:
     (root / "config").mkdir(parents=True, exist_ok=True)
-    (root / "config" / "stations.toml").write_text(stations or (
-        '[defaults]\nlanguage = "es-ES"\n\n'
-        '[[station]]\nid = "uno"\nstream = "http://radio.test/uno"\n'))  # fmt: skip
+    (root / "config" / "stations.toml").write_text(
+        stations
+        or (
+            '[defaults]\nlanguage = "es-ES"\n\n'
+            '[[station]]\nid = "uno"\nstream = "http://radio.test/uno"\n'
+        )
+    )
     return root
 
 
@@ -273,7 +322,10 @@ def test_the_command_installs_reports_and_removes(
     # Installing again replaces the running one; its port isn't checked, as it holds it.
     assert main(["service", "install", "--lan"]) == 0
     assert probed == [("127.0.0.1", 8780)] and launchd.names()[-3:] == [
-        "bootout", "enable", "bootstrap"]  # fmt: skip
+        "bootout",
+        "enable",
+        "bootstrap",
+    ]
     capsys.readouterr()
     assert main(["service", "uninstall"]) == 0
     assert "Stopped and removed" in capsys.readouterr().out and not plist.exists()
@@ -321,8 +373,12 @@ def test_install_says_when_the_port_is_a_wavescribe_already_running(
         raise PortInUseError(f"port {port} is already in use on {host}")
 
     monkeypatch.setattr(service, "port_probe", busy)
-    serve = doctor.PortHolder(4000, 3999, "/ws/.venv/bin/python /ws/.venv/bin/wavescribe serve "
-                              "--port 8790", "127.0.0.1:8790")  # fmt: skip
+    serve = doctor.PortHolder(
+        4000,
+        3999,
+        "/ws/.venv/bin/python /ws/.venv/bin/wavescribe serve --port 8790",
+        "127.0.0.1:8790",
+    )
     monkeypatch.setattr(doctor, "port_holder", lambda *_a, **_k: serve)
     assert main(["service", "install", "--port", "8790"]) == 1
     assert capsys.readouterr().err == (
@@ -340,15 +396,21 @@ def test_the_service_runs_in_the_home_it_was_installed_with(
     monkeypatch.chdir(start)  # no config/ here, nor in the new home: --home names it anyway
     monkeypatch.setattr(service, "default_launchd", lambda: pytest.fail("reached launchd"))
     argv = ["service", "install", "--port", "8796", "--dry-run", "--config", "s.toml"]
-    (start / "s.toml").write_text('[[station]]\nid = "uno"\nlanguage = "es"\n'
-                                  'stream = "https://radio.test/uno"\n')  # fmt: skip
+    (start / "s.toml").write_text(
+        '[[station]]\nid = "uno"\nlanguage = "es"\nstream = "https://radio.test/uno"\n'
+    )
     assert main([*argv, "--home", str(h)]) == 0
     printed = plistlib.loads(capsys.readouterr().out.encode())
     assert printed["WorkingDirectory"] == str(h.resolve())
     assert printed["EnvironmentVariables"]["WAVESCRIBE_HOME"] == str(h.resolve())
     assert printed["StandardErrorPath"] == str(h.resolve() / "data" / "logs" / "service.log")
     assert printed["ProgramArguments"][-5:] == [  # the stations file absolute, from start/
-        "serve", "--config", str(start / "s.toml"), "--port", "8796"]  # fmt: skip
+        "serve",
+        "--config",
+        str(start / "s.toml"),
+        "--port",
+        "8796",
+    ]
     assert "--home" not in printed["ProgramArguments"]
     assert not (no_real_launchd / "Library").exists()
 

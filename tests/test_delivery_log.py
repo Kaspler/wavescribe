@@ -97,25 +97,43 @@ def test_nothing_listening_is_said_in_plain_words() -> None:
 @pytest.mark.parametrize(
     ("raised", "said"),
     [
-        (urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided, or not known")),
-         "No server by that name was found (the name doesn't resolve: nodename nor servname "
-         "provided, or not known)"),
+        (
+            urllib.error.URLError(
+                socket.gaierror(8, "nodename nor servname provided, or not known")
+            ),
+            "No server by that name was found (the name doesn't resolve: nodename nor servname "
+            "provided, or not known)",
+        ),
         (TimeoutError("timed out"), "No answer in time (timed out after 10 s)"),
-        (urllib.error.URLError(TimeoutError("timed out")),
-         "No answer in time (timed out after 10 s)"),
-        (urllib.error.URLError(ssl.SSLCertVerificationError(
-            1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed "
-               "certificate (_ssl.c:1006)")),
-         "The server's certificate wasn't accepted (certificate verify failed: self-signed "
-         "certificate)"),
-        (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
-         "Nothing answered at that address (connection refused)"),
-        (ConnectionResetError(54, "Connection reset by peer"),
-         "The other end closed the connection (connection reset by peer)"),
-        (urllib.error.URLError(OSError(65, "No route to host")),
-         "This machine can't reach that address (no route to host)"),
+        (
+            urllib.error.URLError(TimeoutError("timed out")),
+            "No answer in time (timed out after 10 s)",
+        ),
+        (
+            urllib.error.URLError(
+                ssl.SSLCertVerificationError(
+                    1,
+                    "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed "
+                    "certificate (_ssl.c:1006)",
+                )
+            ),
+            "The server's certificate wasn't accepted (certificate verify failed: self-signed "
+            "certificate)",
+        ),
+        (
+            urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+            "Nothing answered at that address (connection refused)",
+        ),
+        (
+            ConnectionResetError(54, "Connection reset by peer"),
+            "The other end closed the connection (connection reset by peer)",
+        ),
+        (
+            urllib.error.URLError(OSError(65, "No route to host")),
+            "This machine can't reach that address (no route to host)",
+        ),
     ],
-)  # fmt: skip
+)
 def test_common_failures_in_plain_words(raised: Exception, said: str) -> None:
     rec = Recorder([raised])
     outs = outputs([{"id": "hook", "url": "https://hook.example.org/x"}], rec)
@@ -128,22 +146,46 @@ def test_common_failures_in_plain_words(raised: Exception, said: str) -> None:
 @pytest.mark.parametrize(
     ("status", "body", "ctype", "said"),
     [
-        (400, "invalid_payload", "text/plain",
-         "The service refused the message (HTTP 400: invalid_payload)"),
-        (404, '{"message": "Unknown Webhook", "code": 10015}', "application/json",
-         "Nothing at that address on the server (HTTP 404: Unknown Webhook)"),
-        (400, '{"error": {"code": 400, "message": "Invalid JSON payload received.", '
-              '"status": "INVALID_ARGUMENT"}}', "application/json",
-         "The service refused the message (HTTP 400: Invalid JSON payload received.)"),
-        (403, '{"error": "unauthorized"}', "application/json",
-         "The service refused access (HTTP 403: unauthorized)"),
-        (404, "<html><body><h1>Not Found</h1></body></html>", "text/html",
-         "Nothing at that address on the server (HTTP 404)"),
+        (
+            400,
+            "invalid_payload",
+            "text/plain",
+            "The service refused the message (HTTP 400: invalid_payload)",
+        ),
+        (
+            404,
+            '{"message": "Unknown Webhook", "code": 10015}',
+            "application/json",
+            "Nothing at that address on the server (HTTP 404: Unknown Webhook)",
+        ),
+        (
+            400,
+            '{"error": {"code": 400, "message": "Invalid JSON payload received.", '
+            '"status": "INVALID_ARGUMENT"}}',
+            "application/json",
+            "The service refused the message (HTTP 400: Invalid JSON payload received.)",
+        ),
+        (
+            403,
+            '{"error": "unauthorized"}',
+            "application/json",
+            "The service refused access (HTTP 403: unauthorized)",
+        ),
+        (
+            404,
+            "<html><body><h1>Not Found</h1></body></html>",
+            "text/html",
+            "Nothing at that address on the server (HTTP 404)",
+        ),
         (418, "", "text/plain", "The service refused the message (HTTP 418)"),
-        (503, "busy\nretry later", "text/plain",
-         "The service is unavailable for now (HTTP 503: busy retry later)"),
+        (
+            503,
+            "busy\nretry later",
+            "text/plain",
+            "The service is unavailable for now (HTTP 503: busy retry later)",
+        ),
     ],
-)  # fmt: skip
+)
 def test_an_http_refusal_says_the_services_short_answer(status, body, ctype, said) -> None:
     hook = Refusing(status, body, ctype)
     outs = outputs([{"id": "hook", "url": hook.url}], urllib_transport)

@@ -32,9 +32,22 @@ CONFIG = b'{"model": "speech"}'
 
 def entry(mid: str, source: str, revision: str | None = None, files=None) -> ModelEntry:
     sha = "0" * 64 if source.startswith("url:") else None
-    return ModelEntry(mid, "asr", "fake", source, "u", "MIT", "https://licence.example",
-                      "default", False, ("*",), "", revision=revision, files=files,
-                      sha256=sha)  # fmt: skip
+    return ModelEntry(
+        mid,
+        "asr",
+        "fake",
+        source,
+        "u",
+        "MIT",
+        "https://licence.example",
+        "default",
+        False,
+        ("*",),
+        "",
+        revision=revision,
+        files=files,
+        sha256=sha,
+    )
 
 
 SPEECH = entry("speech", "hf:org/speech", OURS, ("config.json", "model.safetensors"))
@@ -43,8 +56,16 @@ VAD = entry("vad", "url:https://models.example/vad.onnx")
 MINE = entry("mine", "local:/somewhere/mine")
 
 
-def put(cache: Path, repo: str, revision: str, name: str, data: bytes, *, shared: bool = False,
-        ref: str | None = None) -> Path:  # fmt: skip
+def put(
+    cache: Path,
+    repo: str,
+    revision: str,
+    name: str,
+    data: bytes,
+    *,
+    shared: bool = False,
+    ref: str | None = None,
+) -> Path:
     """A file as the library caches it: a blob (or a link into the shared store, as for Xet
     files), and a link to it in the revision's snapshot."""
     folder = cache / ("models--" + repo.replace("/", "--"))
@@ -72,9 +93,11 @@ class Disk:
         self.cache = root / "home" / ".cache" / "huggingface" / "hub"
         self.models = root / "models"
         self.registry = ModelRegistry(
-            [SPEECH, WHISPER_MODEL, VAD, MINE], {"asr": ["speech", "whisper", "vad", "mine"]},
-            models_dir=self.models, licenses=Licenses(root / "accepted.json"),
-        )  # fmt: skip
+            [SPEECH, WHISPER_MODEL, VAD, MINE],
+            {"asr": ["speech", "whisper", "vad", "mine"]},
+            models_dir=self.models,
+            licenses=Licenses(root / "accepted.json"),
+        )
         # speech, at the pinned revision and at another one a program of its own fetched.
         put(self.cache, "org/speech", OURS, "config.json", CONFIG, ref="main")
         put(self.cache, "org/speech", OURS, "model.safetensors", WEIGHTS, shared=True)
@@ -238,8 +261,13 @@ def test_a_part_finished_download_goes_whole_with_remove(
     part.write_bytes(b"p" * MB)
     assert main(["models", "remove", "half", "--yes"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].split() == ["half", "3", "MB", modelremove.where(part) + ",",
-                              modelremove.where(finished)]  # fmt: skip
+    assert out[0].split() == [
+        "half",
+        "3",
+        "MB",
+        modelremove.where(part) + ",",
+        modelremove.where(finished),
+    ]
     assert out[1].startswith("Removed half: 3 MB freed.")
     assert not finished.exists() and not part.exists()
     # The files of a revision the registry doesn't pin are someone else's, linked or not.
@@ -314,8 +342,11 @@ def test_all_removes_every_installed_model_and_only_those(
     credits.write_text("# Third-party models\n\n- **vad** (asr): u\n")
     assert main(["models", "remove", "--all", "--yes"]) == 0
     out = capsys.readouterr().out
-    assert [line.split()[0] for line in out.splitlines()[:-1]
-            if not line.startswith(" ")] == ["speech", "whisper", "vad"]  # fmt: skip
+    assert [line.split()[0] for line in out.splitlines()[:-1] if not line.startswith(" ")] == [
+        "speech",
+        "whisper",
+        "vad",
+    ]
     assert "Removed speech, whisper and vad:" in out
     assert not disk.folder("org/whisper").exists() and not (disk.models / "vad").exists()
     assert disk.app.read_bytes() == WHISPER  # another program's

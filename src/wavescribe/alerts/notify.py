@@ -194,8 +194,13 @@ class Notifier:
         with self._lock:
             turned_off = self._claim is None and bool(self._refusing)
         if turned_off:
-            event(log, "notify_not_posted", kind=notice.kind, alert=notice.alert_id,
-                  why="turned off for Wavescribe")  # fmt: skip
+            event(
+                log,
+                "notify_not_posted",
+                kind=notice.kind,
+                alert=notice.alert_id,
+                why="turned off for Wavescribe",
+            )
             return NOBODY
         with self._lock:
             sent = False
@@ -275,8 +280,15 @@ class Notifier:
                 w.outcome = "closing"
                 self._settle(nid, SERVER)
         for nid, w in left:
-            event(log, "notify_fallback", level=logging.WARNING, id=nid, kind=w.notice.kind,
-                  alert=w.notice.alert_id, stopping=True)  # fmt: skip
+            event(
+                log,
+                "notify_fallback",
+                level=logging.WARNING,
+                id=nid,
+                kind=w.notice.kind,
+                alert=w.notice.alert_id,
+                stopping=True,
+            )
             try:
                 self.actions.notify(w.title, w.body, sound=w.sound, notice=w.notice)
             except Exception:

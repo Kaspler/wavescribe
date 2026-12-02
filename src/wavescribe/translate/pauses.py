@@ -62,8 +62,10 @@ def paused_reason(names: list[str]) -> str:
     many = len(names) > 1
     who = names[0] if not many else ", ".join(names[:-1]) + " and " + names[-1]
     whose = "Their" if many else "Its"
-    return (f"Translation paused on {who}: this {MACHINE} fell behind and is catching up. "
-            f"{whose} words are still written down as they are said")  # fmt: skip
+    return (
+        f"Translation paused on {who}: this {MACHINE} fell behind and is catching up. "
+        f"{whose} words are still written down as they are said"
+    )
 
 
 @dataclass(frozen=True)
@@ -128,8 +130,9 @@ class Pauses:
                 least = max(open_, key=lambda w: w.rank)
                 last = self._resumed.pop(least.station_id, None)
                 hold = HOLD_S if last is None else min(HOLD_MAX_S, 2 * last[1])
-                pause = Pause(least.station_id, least.name, least.rank, now, hold, worst,
-                              least.remote)  # fmt: skip
+                pause = Pause(
+                    least.station_id, least.name, least.rank, now, hold, worst, least.remote
+                )
                 self._paused[least.station_id] = pause
                 self._changed_at = now
                 return "pause", pause

@@ -52,8 +52,10 @@ def occupied_khz(iq: np.ndarray) -> list[int]:
     freqs = (np.arange(n) - n // 2) * RATE / n
     loud = 10 * np.log10(power / np.percentile(power, 10)) > 10
     edges = np.flatnonzero(np.diff(np.concatenate([[0], loud.astype(int), [0]])))
-    return [int(round((freqs[a] + freqs[b - 1]) / 2 / 100e3) * 100)
-            for a, b in zip(edges[0::2], edges[1::2], strict=True)]  # fmt: skip
+    return [
+        int(round((freqs[a] + freqs[b - 1]) / 2 / 100e3) * 100)
+        for a, b in zip(edges[0::2], edges[1::2], strict=True)
+    ]
 
 
 def dominant_hz(audio: np.ndarray) -> float:
@@ -71,7 +73,8 @@ def test_a_receiver_hears_what_lies_in_its_window_and_nothing_else() -> None:
 @pytest.fixture
 def fake_rtl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     exe = tmp_path / "rtl_sdr"
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{Path(fake_world.__file__).with_name("fake_rtl_sdr.py")}" "$@"\n')  # fmt: skip # noqa: E501
+    fake = Path(fake_world.__file__).with_name("fake_rtl_sdr.py")
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     (tmp_path / "world.json").write_text(json.dumps(FM))
     monkeypatch.setenv("FAKE_RTL_WORLD", str(tmp_path / "world.json"))
@@ -162,8 +165,11 @@ def test_a_digital_block_is_flat_with_steep_sides_and_only_its_inside_is_heard()
 
 
 def test_on_the_wall_clock_two_starts_share_one_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
-    world = {"clock": "wall", "epoch": 1000, "transmitters": [
-        {"kind": "line", "mhz": 446.1, "period_s": 10, "on_s": 5, "level": 0.1}]}  # fmt: skip
+    world = {
+        "clock": "wall",
+        "epoch": 1000,
+        "transmitters": [{"kind": "line", "mhz": 446.1, "period_s": 10, "on_s": 5, "level": 0.1}],
+    }
     monkeypatch.setattr(fake_world.time, "time", lambda: 1003.0)  # 3 s in: off until 5 s
     first = World(world).tune(PMR, RATE)
     monkeypatch.setattr(fake_world.time, "time", lambda: 1007.0)  # 7 s in: on until 10 s
@@ -267,8 +273,9 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         # Marks: what A's detector saw, A's stations among them, and A's latest look.
         deadline, got = time.monotonic() + 20, {}
         while time.monotonic() < deadline:
-            req = urllib.request.Request(f"{f.url}api/manage/radio/marks?lo=90&hi=94",
-                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            req = urllib.request.Request(
+                f"{f.url}api/manage/radio/marks?lo=90&hi=94", headers={"X-Wavescribe": "1"}
+            )
             got = json.load(urllib.request.urlopen(req, timeout=5))
             here = {m["freq_hz"] for m in got["marks"] if m["state"] == "here"}
             if {92_400_000, 92_900_000} <= here and got["looks"]:
@@ -280,8 +287,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
 
         # A and B share one antenna, C has none; each says its tuner once it is opened.
         def radio() -> dict:
-            req = urllib.request.Request(f.url + "api/manage/radio",
-                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            req = urllib.request.Request(f.url + "api/manage/radio", headers={"X-Wavescribe": "1"})
             view = json.load(urllib.request.urlopen(req, timeout=5))
             return {r["id"]: r for r in view["receivers"]} | {"": view["antennas"]}
 
@@ -292,8 +298,12 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         assert (rx["a"]["tuner"], rx["a"]["tuner_checked"]) == ("R828D", True)  # A runs
         assert (rx["c"]["tuner"], rx["c"]["tuner_checked"]) == (None, False)  # not opened yet
         sent = {"X-Wavescribe": "1", "Content-Type": "application/json"}
-        req = urllib.request.Request(f.url + "api/manage/receivers/c/monitor", method="POST",
-                                     data=b'{"on": true}', headers=sent)  # fmt: skip
+        req = urllib.request.Request(
+            f.url + "api/manage/receivers/c/monitor",
+            method="POST",
+            data=b'{"on": true}',
+            headers=sent,
+        )
         urllib.request.urlopen(req, timeout=5)
         deadline = time.monotonic() + 20
         while not radio()["c"]["tuner_checked"] and time.monotonic() < deadline:
@@ -302,14 +312,19 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         assert radio()["c"]["tunes_mhz"] == [[52, 1100], [1250, 2200]]  # the gap shows
 
         # Then C's dongle is pulled out: looking at it says so.
-        req = urllib.request.Request(f.url + "api/manage/receivers/c/monitor", method="POST",
-                                     data=b'{"on": false}', headers=sent)  # fmt: skip
+        req = urllib.request.Request(
+            f.url + "api/manage/receivers/c/monitor",
+            method="POST",
+            data=b'{"on": false}',
+            headers=sent,
+        )
         urllib.request.urlopen(req, timeout=5)
         (f.directory / "plug" / SERIALS[2]).write_text("missing")
         deadline, w = time.monotonic() + 20, {}
         while time.monotonic() < deadline:
-            req = urllib.request.Request(f"{f.url}api/manage/radio/receivers/c/waterfall",
-                                         headers={"X-Wavescribe": "1"})  # fmt: skip
+            req = urllib.request.Request(
+                f"{f.url}api/manage/radio/receivers/c/waterfall", headers={"X-Wavescribe": "1"}
+            )
             w = json.load(urllib.request.urlopen(req, timeout=5))
             if w["trouble"]:
                 break
@@ -344,9 +359,11 @@ def test_the_page_fixture_has_a_one_receiver_scene(tmp_path: Path) -> None:
     env = pf.prepare(tmp_path / "one", one=True)
     raw = tomllib.loads((tmp_path / "one" / "stations.toml").read_text())
     assert [(d["id"], d["serial"], d["center_mhz"]) for d in raw["device"]] == [
-        ("a", pf.SERIALS[0], pf.ONE_CENTRE_MHZ)]  # fmt: skip
+        ("a", pf.SERIALS[0], pf.ONE_CENTRE_MHZ)
+    ]
     assert [(s["id"], s["device"], s["mhz"]) for s in raw["station"]] == [
-        ("relay", "a", [pf.ONE_STATION_MHZ])]  # fmt: skip
+        ("relay", "a", [pf.ONE_STATION_MHZ])
+    ]
     assert env["FAKE_RTL_SERIALS"] == pf.SERIALS[0]  # one dongle on USB
     world = json.loads((tmp_path / "one" / "world.json").read_text())
     assert pf.ONE_TRANSMITTER in world["transmitters"]

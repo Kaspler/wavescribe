@@ -38,21 +38,38 @@ def _near(rows: Sequence[dict[str, Any]], freq_hz: int) -> dict[str, Any] | None
     return min(near, key=lambda r: abs(r["freq_hz"] - freq_hz)) if near else None
 
 
-def rows(marks: Iterable[Mapping[str, Any]], heard: Iterable[Mapping[str, Any]],
-         notes: Mapping[int, Mapping[str, Any]], region: str) -> list[dict[str, Any]]:  # fmt: skip
+def rows(
+    marks: Iterable[Mapping[str, Any]],
+    heard: Iterable[Mapping[str, Any]],
+    notes: Mapping[int, Mapping[str, Any]],
+    region: str,
+) -> list[dict[str, Any]]:
     """Every place found or saved, newest first: ``marks`` as the marks view gives them,
     ``heard`` the catalogue's entries, ``notes`` what the person noted (those with ``saved``
     are places saved by hand)."""
     out: list[dict[str, Any]] = []
     for m in marks:
-        out.append({
-            "id": int(m["freq_hz"]), "freq_hz": int(m["freq_hz"]), "band": m.get("band"),
-            "kind": m["kind"], "privacy": m.get("privacy"),
-            "words": (m.get("ladder") or {}).get("short") or m.get("name"), "name": m.get("name"),
-            "state": m["state"], "new": bool(m.get("new")), "first_seen": m["first_seen"],
-            "last_seen": m["last_seen"], "last_active": m.get("last_active"), "mark": m["id"],
-            "saved": None, "_width": m.get("width_hz") or 0.0, "_heard": None, "_saved": None,
-        })  # fmt: skip
+        out.append(
+            {
+                "id": int(m["freq_hz"]),
+                "freq_hz": int(m["freq_hz"]),
+                "band": m.get("band"),
+                "kind": m["kind"],
+                "privacy": m.get("privacy"),
+                "words": (m.get("ladder") or {}).get("short") or m.get("name"),
+                "name": m.get("name"),
+                "state": m["state"],
+                "new": bool(m.get("new")),
+                "first_seen": m["first_seen"],
+                "last_seen": m["last_seen"],
+                "last_active": m.get("last_active"),
+                "mark": m["id"],
+                "saved": None,
+                "_width": m.get("width_hz") or 0.0,
+                "_heard": None,
+                "_saved": None,
+            }
+        )
     for e in heard:
         f = int(e["freq_hz"])
         name = e.get("user_name") or e.get("name")
@@ -64,14 +81,27 @@ def rows(marks: Iterable[Mapping[str, Any]], heard: Iterable[Mapping[str, Any]],
             row["first_seen"] = min(row["first_seen"], float(e.get("first_heard") or 1e18))
             continue
         wide = e.get("mode") == "wfm"
-        out.append({
-            "id": f, "freq_hz": f, "band": e.get("band"), "kind": WIDE if wide else None,
-            "privacy": e.get("privacy"), "words": name, "name": name,
-            "state": "ghost" if e.get("missing") else "seen", "new": False,
-            "first_seen": float(e.get("first_heard") or e.get("last_heard") or 0.0),
-            "last_seen": float(e.get("last_heard") or 0.0), "last_active": None, "mark": None,
-            "saved": None, "_width": 200_000.0 if wide else 0.0, "_heard": f, "_saved": None,
-        })  # fmt: skip
+        out.append(
+            {
+                "id": f,
+                "freq_hz": f,
+                "band": e.get("band"),
+                "kind": WIDE if wide else None,
+                "privacy": e.get("privacy"),
+                "words": name,
+                "name": name,
+                "state": "ghost" if e.get("missing") else "seen",
+                "new": False,
+                "first_seen": float(e.get("first_heard") or e.get("last_heard") or 0.0),
+                "last_seen": float(e.get("last_heard") or 0.0),
+                "last_active": None,
+                "mark": None,
+                "saved": None,
+                "_width": 200_000.0 if wide else 0.0,
+                "_heard": f,
+                "_saved": None,
+            }
+        )
     for f, n in notes.items():
         if not n.get("saved"):
             continue
@@ -81,13 +111,27 @@ def rows(marks: Iterable[Mapping[str, Any]], heard: Iterable[Mapping[str, Any]],
             row["saved"], row["_saved"] = saved, int(f)
             continue
         band = bandplan.lookup(int(f), region)
-        out.append({
-            "id": int(f), "freq_hz": int(f), "band": band.id if band else None, "kind": None,
-            "privacy": (band.privacy if band and band.privacy else "private"),
-            "words": n.get("name"), "name": n.get("name"), "state": "saved", "new": False,
-            "first_seen": saved["t"], "last_seen": None, "last_active": None, "mark": None,
-            "saved": saved, "_width": 0.0, "_heard": None, "_saved": int(f),
-        })  # fmt: skip
+        out.append(
+            {
+                "id": int(f),
+                "freq_hz": int(f),
+                "band": band.id if band else None,
+                "kind": None,
+                "privacy": (band.privacy if band and band.privacy else "private"),
+                "words": n.get("name"),
+                "name": n.get("name"),
+                "state": "saved",
+                "new": False,
+                "first_seen": saved["t"],
+                "last_seen": None,
+                "last_active": None,
+                "mark": None,
+                "saved": saved,
+                "_width": 0.0,
+                "_heard": None,
+                "_saved": int(f),
+            }
+        )
     unique: dict[int, dict[str, Any]] = {}
     for r in out:
         unique.setdefault(r["id"], r)
@@ -99,15 +143,24 @@ def public(row: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if not k.startswith("_")}
 
 
-def page(found: Sequence[Mapping[str, Any]], *, band: str | None = None, limit: int = LIMIT,
-         offset: int = 0) -> dict[str, Any]:  # fmt: skip
+def page(
+    found: Sequence[Mapping[str, Any]],
+    *,
+    band: str | None = None,
+    limit: int = LIMIT,
+    offset: int = 0,
+) -> dict[str, Any]:
     """One page of ``found`` (of one band, with ``band``): ``found``, ``total`` (of that
     band), ``offset``, ``limit``."""
     limit = max(1, min(int(limit), LIMIT_MAX))
     offset = max(0, int(offset))
     chosen = [r for r in found if band is None or r["band"] == band]
-    return {"found": [public(r) for r in chosen[offset:offset + limit]], "total": len(chosen),
-            "offset": offset, "limit": limit}  # fmt: skip
+    return {
+        "found": [public(r) for r in chosen[offset : offset + limit]],
+        "total": len(chosen),
+        "offset": offset,
+        "limit": limit,
+    }
 
 
 def of_app(app: Any) -> list[dict[str, Any]]:
@@ -152,15 +205,21 @@ def forget(app: Any, row: Mapping[str, Any]) -> dict[str, Any]:
 
 def places(chosen: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The places to look at again, as ``RadioService.check_places`` takes them."""
-    return [{"mhz": r["freq_hz"] / 1e6,
-             **({"width_khz": float(r["_width"]) / 1e3} if r["kind"] == WIDE else {})}
-            for r in chosen]  # fmt: skip
+    return [
+        {
+            "mhz": r["freq_hz"] / 1e6,
+            **({"width_khz": float(r["_width"]) / 1e3} if r["kind"] == WIDE else {}),
+        }
+        for r in chosen
+    ]
 
 
-def check(app: Any, chosen: Sequence[Mapping[str, Any]],
-          receivers: Sequence[str] | None = None) -> Any:  # fmt: skip
+def check(
+    app: Any, chosen: Sequence[Mapping[str, Any]], receivers: Sequence[str] | None = None
+) -> Any:
     """Look at ``chosen`` places again, and only them (``RadioService.check_places``: a look
     with no sweep, over only the windows that hold them, each place answered in the look's
     ``walk.places``); refused as a look around is (``no_receiver`` where none is free)."""
-    return app.radio.check_places(places=places(chosen),
-                                  receivers=list(receivers) if receivers else None)  # fmt: skip
+    return app.radio.check_places(
+        places=places(chosen), receivers=list(receivers) if receivers else None
+    )

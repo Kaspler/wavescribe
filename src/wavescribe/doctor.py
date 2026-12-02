@@ -74,8 +74,10 @@ SETUP_STATUS = {"ok": OK, "problem": FAIL, "skipped": SKIP}
 SETUP_WARN = {"unlisted", "unsaid", "only_one"}
 SETUP_WAIT_S = 120.0  # a check through serve that hasn't ended in this long is left to run
 VOICES_WHERE = "System Settings → Accessibility → Spoken Content → System voice → Manage voices"
-ALLOW_ACCESSORY = ("allow it when macOS asks (System Settings → Privacy & Security → Allow "
-                   "accessories to connect), then unplug it and plug it in again")  # fmt: skip
+ALLOW_ACCESSORY = (
+    "allow it when macOS asks (System Settings → Privacy & Security → Allow "
+    "accessories to connect), then unplug it and plug it in again"
+)
 
 
 @dataclass
@@ -163,13 +165,20 @@ def parse_usb_dongles(text: str) -> list[dict[str, str]]:
             continue
         product = _unquote(n.get("USB Product Name") or n.get("kUSBProductString") or n["_name"])
         vendor = _unquote(n.get("USB Vendor Name") or n.get("kUSBVendorString") or "")
-        if (vid, pid) not in RTL_USB_IDS and not re.search(r"RTL28|RTL-?SDR", product + vendor,
-                                                           re.I):  # fmt: skip
+        if (vid, pid) not in RTL_USB_IDS and not re.search(
+            r"RTL28|RTL-?SDR", product + vendor, re.I
+        ):
             continue
         serial = _unquote(n.get("USB Serial Number") or n.get("kUSBSerialNumberString") or "")
-        out.append({"serial": serial, "product": product, "vendor": vendor,
-                    "name": display_name(vendor, product),
-                    "usb_id": f"{vid:04x}:{pid:04x}"})  # fmt: skip
+        out.append(
+            {
+                "serial": serial,
+                "product": product,
+                "vendor": vendor,
+                "name": display_name(vendor, product),
+                "usb_id": f"{vid:04x}:{pid:04x}",
+            }
+        )
     return out
 
 
@@ -251,8 +260,9 @@ def port_holder(port: int, host: Host | None = None) -> PortHolder | None:
     host = host or LocalHost()
     if host.platform != "darwin":
         return None
-    found = parse_lsof_listener(host.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN",
-                                          "-Fpn"], timeout=10))  # fmt: skip
+    found = parse_lsof_listener(
+        host.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpn"], timeout=10)
+    )
     if found is None:
         return None
     pid, address = found
@@ -272,8 +282,14 @@ def _service_pid(home: Path | None = None) -> int | None:
         return None
 
 
-def port_taken(port: int, bind: str, *, installing: bool = False, host: Host | None = None,
-               service_pid: Callable[[], int | None] | None = None) -> str:  # fmt: skip
+def port_taken(
+    port: int,
+    bind: str,
+    *,
+    installing: bool = False,
+    host: Host | None = None,
+    service_pid: Callable[[], int | None] | None = None,
+) -> str:
     """What ``serve`` (or ``service install``) says when ``port`` on ``bind`` is taken: that
     Wavescribe is already running there, with its page's address, when it is; that another
     program has it only when it is another program; else only that the port is in use."""
@@ -283,18 +299,26 @@ def port_taken(port: int, bind: str, *, installing: bool = False, host: Host | N
     if not holder.wavescribe:
         said = program(holder.command)[:60]
         who = f"another program, {said}" if said else "another program"
-        return (f"port {port} is already in use on {bind} by {who} (pid {holder.pid}); choose "
-                "another with --port, or stop that program")  # fmt: skip
+        return (
+            f"port {port} is already in use on {bind} by {who} (pid {holder.pid}); choose "
+            "another with --port, or stop that program"
+        )
     url = holder.url(port)
     if installing:
-        return (f"Wavescribe is already running at {url} (pid {holder.pid}); stop it first "
-                "(Ctrl-C in its Terminal), or install with another --port")  # fmt: skip
+        return (
+            f"Wavescribe is already running at {url} (pid {holder.pid}); stop it first "
+            "(Ctrl-C in its Terminal), or install with another --port"
+        )
     if (service_pid or _service_pid)() in (holder.pid, holder.ppid):
-        return (f"Wavescribe is already running at {url} as the background service (pid "
-                f"{holder.pid}); use its page, stop it first ({typed('service uninstall')}), "
-                "or start this one with another --port")  # fmt: skip
-    return (f"Wavescribe is already running at {url} (pid {holder.pid}); use its page, stop it "
-            "first, or start this one with another --port")  # fmt: skip
+        return (
+            f"Wavescribe is already running at {url} as the background service (pid "
+            f"{holder.pid}); use its page, stop it first ({typed('service uninstall')}), "
+            "or start this one with another --port"
+        )
+    return (
+        f"Wavescribe is already running at {url} (pid {holder.pid}); use its page, stop it "
+        "first, or start this one with another --port"
+    )
 
 
 # -- the checks ------------------------------------------------------------------------------
@@ -364,8 +388,9 @@ class Doctor:
         self.missing: dict[str, float] = {}  # models to download: id -> GB
         self._service: dict[str, Any] | bool | None = False  # False: not read yet
 
-    def add(self, group: str, name: str, status: str, summary: str, fix: str = "",
-            **details: Any) -> Check:  # fmt: skip
+    def add(
+        self, group: str, name: str, status: str, summary: str, fix: str = "", **details: Any
+    ) -> Check:
         check = Check(group, name, status, summary, fix, details)
         self.checks.append(check)
         return check
@@ -386,8 +411,13 @@ class Doctor:
                 try:
                     step()
                 except Exception as e:  # one broken check mustn't hide the others
-                    self.add(group, "doctor", FAIL, f"couldn't check this: {type(e).__name__}: "
-                             f"{e}", "please report it, with this line")  # fmt: skip
+                    self.add(
+                        group,
+                        "doctor",
+                        FAIL,
+                        f"couldn't check this: {type(e).__name__}: {e}",
+                        "please report it, with this line",
+                    )
             for message in logged:
                 self.add(group, "log", WARN, message)
         return self.checks
@@ -400,13 +430,22 @@ class Doctor:
         ver = f"{v.major}.{v.minor}.{v.micro}"
         own = (self.workdir / ".venv").resolve()
         if (v.major, v.minor) != (3, 12):
-            self.add(g, "python", WARN, f"Python {ver}: Wavescribe is built and tested on 3.12",
-                     "in the Wavescribe folder, `uv sync` installs 3.12 there; then run "
-                     "commands as `uv run wavescribe …`")  # fmt: skip
+            self.add(
+                g,
+                "python",
+                WARN,
+                f"Python {ver}: Wavescribe is built and tested on 3.12",
+                "in the Wavescribe folder, `uv sync` installs 3.12 there; then run "
+                "commands as `uv run wavescribe …`",
+            )
         elif sys.prefix == sys.base_prefix:
-            self.add(g, "python", WARN, f"Python {ver} outside a virtual environment "
-                     f"({sys.executable})", "run it from the Wavescribe folder as "
-                     "`uv run wavescribe doctor`")  # fmt: skip
+            self.add(
+                g,
+                "python",
+                WARN,
+                f"Python {ver} outside a virtual environment ({sys.executable})",
+                "run it from the Wavescribe folder as `uv run wavescribe doctor`",
+            )
         elif own.is_dir() and Path(sys.prefix).resolve() != own:
             self.add(
                 g,
@@ -416,27 +455,43 @@ class Doctor:
                 "run `uv run wavescribe doctor` inside the folder",
             )
         else:
-            self.add(g, "python", OK, f"Python {ver} in {short(sys.prefix)}",
-                     executable=sys.executable)  # fmt: skip
+            self.add(
+                g, "python", OK, f"Python {ver} in {short(sys.prefix)}", executable=sys.executable
+            )
 
         apple = self.host.platform == "darwin" and self.host.machine == "arm64"
         if apple:
             mac = platform.mac_ver()[0]
             self.add(g, "platform", OK, f"macOS {mac} on Apple Silicon".replace("  ", " "))
         elif self.host.platform == "darwin":
-            self.add(g, "platform", WARN, "an Intel Mac: transcription and translation run on "
-                     "Apple Silicon only (MLX)", "listening works; for text, use a Mac with "
-                     "Apple Silicon")  # fmt: skip
+            self.add(
+                g,
+                "platform",
+                WARN,
+                "an Intel Mac: transcription and translation run on Apple Silicon only (MLX)",
+                "listening works; for text, use a Mac with Apple Silicon",
+            )
         else:
-            self.add(g, "platform", WARN, f"{self.host.platform}: Wavescribe supports macOS on "
-                     "Apple Silicon for now; transcription, translation and spoken alerts "
-                     "won't work here", "use a Mac with Apple Silicon")  # fmt: skip
+            self.add(
+                g,
+                "platform",
+                WARN,
+                f"{self.host.platform}: Wavescribe supports macOS on "
+                "Apple Silicon for now; transcription, translation and spoken alerts "
+                "won't work here",
+                "use a Mac with Apple Silicon",
+            )
 
         try:
             requires = importlib.metadata.requires("wavescribe") or []
         except importlib.metadata.PackageNotFoundError:
-            self.add(g, "libraries", WARN, "Wavescribe isn't installed in this environment",
-                     "in the Wavescribe folder: uv sync")  # fmt: skip
+            self.add(
+                g,
+                "libraries",
+                WARN,
+                "Wavescribe isn't installed in this environment",
+                "in the Wavescribe folder: uv sync",
+            )
         else:
             missing, found = [], {}
             for line in requires:
@@ -453,8 +508,14 @@ class Doctor:
                 except importlib.metadata.PackageNotFoundError:
                     missing.append(name[0])
             if missing:
-                self.add(g, "libraries", FAIL, f"missing: {', '.join(missing)}",
-                         "in the Wavescribe folder: uv sync", installed=found)  # fmt: skip
+                self.add(
+                    g,
+                    "libraries",
+                    FAIL,
+                    f"missing: {', '.join(missing)}",
+                    "in the Wavescribe folder: uv sync",
+                    installed=found,
+                )
             else:
                 self.add(g, "libraries", OK, f"all {len(found)} installed", installed=found)
 
@@ -464,14 +525,25 @@ class Doctor:
         if (self.workdir / "config").is_dir():
             self.add(g, "folder", OK, f"home {where}: config/ and data/ are here", home=str(where))
         elif current().named:  # a new home, named by --home or WAVESCRIBE_HOME
-            self.add(g, "folder", OK, f"home {where}: no config/ yet, so no stations until you "
-                     "add some, and the example alert rules apply", home=str(where))  # fmt: skip
+            self.add(
+                g,
+                "folder",
+                OK,
+                f"home {where}: no config/ yet, so no stations until you "
+                "add some, and the example alert rules apply",
+                home=str(where),
+            )
         else:
-            self.add(g, "folder", WARN, f"no config/ folder in {where}: Wavescribe keeps its "
-                     "settings and data in its home, the folder it is started in unless --home "
-                     "or WAVESCRIBE_HOME names another",
-                     "cd into the Wavescribe folder, or give it with --home",
-                     home=str(where))  # fmt: skip
+            self.add(
+                g,
+                "folder",
+                WARN,
+                f"no config/ folder in {where}: Wavescribe keeps its "
+                "settings and data in its home, the folder it is started in unless --home "
+                "or WAVESCRIBE_HOME names another",
+                "cd into the Wavescribe folder, or give it with --home",
+                home=str(where),
+            )
 
     # -- configuration -------------------------------------------------------------------
 
@@ -502,8 +574,13 @@ class Doctor:
             from wavescribe.home import example
 
             copy = example(EXAMPLE_STATIONS_PATH.name) or EXAMPLE_STATIONS_PATH
-            self.add(g, "stations", FAIL, str(e), "correct it (serve stops with this message), "
-                     f"or start again from a copy of {copy}")  # fmt: skip
+            self.add(
+                g,
+                "stations",
+                FAIL,
+                str(e),
+                f"correct it (serve stops with this message), or start again from a copy of {copy}",
+            )
         else:
             n, d = len(base.stations), len(base.devices)
             summary = f"{path}: {n} station{'s' * (n != 1)}"
@@ -519,10 +596,15 @@ class Doctor:
             # The file is the person's, never rewritten: 0 still means never there.
             if kinds := old_never(base.radio_policies):
                 listed = ", ".join(f"[radio.policy.{k}]" for k in kinds)
-                self.add(g, "radio rules", OK,
-                         f'{path}: text_days = 0 under {listed} still means its text is never '
-                         'kept; it is written text_days = "never" now',
-                         'write text_days = "never" there', kinds=kinds)  # fmt: skip
+                self.add(
+                    g,
+                    "radio rules",
+                    OK,
+                    f"{path}: text_days = 0 under {listed} still means its text is never "
+                    'kept; it is written text_days = "never" now',
+                    'write text_days = "never" there',
+                    kinds=kinds,
+                )
 
         settings_path = Path(self.serve.settings)
         try:
@@ -548,9 +630,14 @@ class Doctor:
         if errors:
             listed = "; ".join(f"{k}: {v}" for k, v in list(errors.items())[:2])
             more = f" (and {len(errors) - 2} more)" if len(errors) > 2 else ""
-            self.add(g, "page changes", WARN, f"{len(errors)} not applied: {listed}{more}",
-                     f"change them again on the page, or remove them from {settings_path}",
-                     errors=errors)  # fmt: skip
+            self.add(
+                g,
+                "page changes",
+                WARN,
+                f"{len(errors)} not applied: {listed}{more}",
+                f"change them again on the page, or remove them from {settings_path}",
+                errors=errors,
+            )
         elif settings_path.exists():
             self.add(g, "page changes", OK, f"{settings_path}: they apply cleanly")
         else:
@@ -569,41 +656,69 @@ class Doctor:
                 config.get(sid)
             except ConfigError as e:
                 self.add(g, "station", FAIL, str(e), "correct the station id on the command line")
-        silent = [s.id for s in config.stations if not (s.remote or s.disabled or s.sdr
-                                                         or s.stream or s.stream_hls)]  # fmt: skip
+        silent = [
+            s.id
+            for s in config.stations
+            if not (s.remote or s.disabled or s.sdr or s.stream or s.stream_hls)
+        ]
         if silent:
-            self.add(g, "sources", WARN, f"no receiver or stream URL for: {', '.join(silent)}",
-                     "give each a stream URL, or a [[device]] that can hear its frequency "
-                     "(docs/RADIO.md)")  # fmt: skip
+            self.add(
+                g,
+                "sources",
+                WARN,
+                f"no receiver or stream URL for: {', '.join(silent)}",
+                "give each a stream URL, or a [[device]] that can hear its frequency "
+                "(docs/RADIO.md)",
+            )
         # Not a page change that failed: the station is kept, and serve lists it unavailable.
         unheard = [s for s in config.stations if s.out_of_reach and not s.disabled]
         if unheard:
             more = f" (and {len(unheard) - 1} more)" if len(unheard) > 1 else ""
-            self.add(g, "out of reach", WARN, f"{unheard[0].out_of_reach}{more}",
-                     "retune the receiver under Radio → My setup, or change its center_mhz; "
-                     "until then serve lists the station as unavailable",
-                     stations={s.id: s.out_of_reach for s in unheard})  # fmt: skip
+            self.add(
+                g,
+                "out of reach",
+                WARN,
+                f"{unheard[0].out_of_reach}{more}",
+                "retune the receiver under Radio → My setup, or change its center_mhz; "
+                "until then serve lists the station as unavailable",
+                stations={s.id: s.out_of_reach for s in unheard},
+            )
 
         if self.serve.no_alerts:
             self.add(g, "alerts", SKIP, "off (--no-alerts)")
             return
         apath = resolve_alerts_path(self.serve.alerts)
         if apath is None:
-            self.add(g, "alerts", SKIP, "off: there is no config/alerts.toml (copy "
-                     "config/alerts.example.toml to turn them on)")  # fmt: skip
+            self.add(
+                g,
+                "alerts",
+                SKIP,
+                "off: there is no config/alerts.toml (copy "
+                "config/alerts.example.toml to turn them on)",
+            )
             return
         try:
             raw, rules, disabled = merge_page(read_alerts(apath), settings.data.get("alerts") or {})
             alerts = parse_alerts(raw, apath, DEFAULT_KEYWORDS_DIR, rules, disabled)
         except (ConfigError, ValueError) as e:
-            self.add(g, "alerts", FAIL, str(e), f"correct {apath} (serve stops with this "
-                     "message), or run serve with --no-alerts")  # fmt: skip
+            self.add(
+                g,
+                "alerts",
+                FAIL,
+                str(e),
+                f"correct {apath} (serve stops with this message), or run serve with --no-alerts",
+            )
             return
         self.alert_config = alerts
         packs = ", ".join(sorted(alerts.rules.packs)) or "none"
-        self.add(g, "alerts", OK, f"{apath}: {len(alerts.rules.rules)} keyword, "
-                 f"{len(alerts.rules.llm_rules)} LLM and {len(alerts.rules.station_rules)} "
-                 f"station rules; keyword packs: {packs}")  # fmt: skip
+        self.add(
+            g,
+            "alerts",
+            OK,
+            f"{apath}: {len(alerts.rules.rules)} keyword, "
+            f"{len(alerts.rules.llm_rules)} LLM and {len(alerts.rules.station_rules)} "
+            f"station rules; keyword packs: {packs}",
+        )
         self._uncovered(alerts)
 
     def _uncovered(self, alerts: Any) -> None:
@@ -624,11 +739,17 @@ class Doctor:
         for code, ids in sorted(alerts.rules.uncovered(heard).items()):
             name = language_name(code)
             more = f", and {len(ids) - 1} more" if len(ids) > 1 else ""
-            self.add("config", "keyword words", WARN,
-                     f"No keyword rule matches {name} yet ({names.get(ids[0], ids[0])}{more})",
-                     f"add words in {name} (config/keywords/{code}.toml, or under Settings → "
-                     "Alerts), or use a rule in words; the \"station silent\" alert works there "
-                     "already", language=code, stations=ids)  # fmt: skip
+            self.add(
+                "config",
+                "keyword words",
+                WARN,
+                f"No keyword rule matches {name} yet ({names.get(ids[0], ids[0])}{more})",
+                f"add words in {name} (config/keywords/{code}.toml, or under Settings → "
+                'Alerts), or use a rule in words; the "station silent" alert works there '
+                "already",
+                language=code,
+                stations=ids,
+            )
 
     def _stations(self, *, transcribed: bool = False) -> list[Any]:
         if self.config is None:
@@ -642,8 +763,13 @@ class Doctor:
         g = "tools"
         ffmpeg = self.host.which("ffmpeg")
         if not ffmpeg:
-            self.add(g, "ffmpeg", FAIL, "not found: internet stations, the speech archive and "
-                     "replay need it", "brew install ffmpeg")  # fmt: skip
+            self.add(
+                g,
+                "ffmpeg",
+                FAIL,
+                "not found: internet stations, the speech archive and replay need it",
+                "brew install ffmpeg",
+            )
         else:
             out = self.host.run(["ffmpeg", "-hide_banner", "-version"], timeout=10)
             m = re.search(r"ffmpeg version (\S+)", out or "")
@@ -653,11 +779,14 @@ class Doctor:
                 self.add(g, "ffmpeg", OK, f"{m[1] if m else 'runs'} ({ffmpeg})")
                 tls = self.host.run(["ffmpeg", "-hide_banner", "-h", "protocol=tls"], timeout=10)
                 if tls_verify_default(tls or "") is False:
-                    self.add(g, "https certificates", WARN,
-                             f"ffmpeg {m[1] if m else ''} plays an https station even when its "
-                             "certificate isn't valid; ffmpeg 9 and later check it",
-                             "install ffmpeg 9 or later, or use the Mac app, which carries its "
-                             "own")  # fmt: skip
+                    self.add(
+                        g,
+                        "https certificates",
+                        WARN,
+                        f"ffmpeg {m[1] if m else ''} plays an https station even when its "
+                        "certificate isn't valid; ffmpeg 9 and later check it",
+                        "install ffmpeg 9 or later, or use the Mac app, which carries its own",
+                    )
 
         devices = self.config.devices if self.config is not None else ()
         on_air = any(s.sdr for s in self._stations())
@@ -668,23 +797,33 @@ class Doctor:
             path = self.host.which(name)
             if not path:
                 hint = "" if devices else ", only with a radio receiver"
-                self.add(g, name, missing, f"not installed: needed for {purpose}{hint}",
-                         "brew install librtlsdr")  # fmt: skip
+                self.add(
+                    g,
+                    name,
+                    missing,
+                    f"not installed: needed for {purpose}{hint}",
+                    "brew install librtlsdr",
+                )
                 continue
             real = os.path.realpath(path)
             if not os.path.isfile(real) or not os.access(real, os.X_OK):
-                self.add(g, name, FAIL, f"{path} is broken (it leads to {real})",
-                         "brew reinstall librtlsdr")  # fmt: skip
+                self.add(
+                    g,
+                    name,
+                    FAIL,
+                    f"{path} is broken (it leads to {real})",
+                    "brew reinstall librtlsdr",
+                )
                 continue
             m = re.search(r"/Cellar/([^/]+)/([^/]+)/", real)
             version = f"{m[1]} {m[2]}" if m else "installed"
-            self.add(g, name, OK, f"{version} ({path}); not started, as that would open a "
-                     "receiver")  # fmt: skip
+            self.add(g, name, OK, f"{version} ({path}); not started, as that would open a receiver")
 
     # -- models --------------------------------------------------------------------------
 
-    def _fix_for(self, registry: ModelRegistry, capability: str, language: str,
-                 chosen: str | None) -> str:  # fmt: skip
+    def _fix_for(
+        self, registry: ModelRegistry, capability: str, language: str, chosen: str | None
+    ) -> str:
         """The next step for a capability with nothing usable, and what it would download."""
         from wavescribe.registry import ModelError, accept_command
 
@@ -698,16 +837,19 @@ class Doctor:
         else:
             candidates = [e for e in registry.chain(capability) if e.supports(language)]
             if not candidates:
-                return (f"no registered model knows {language}: see docs/MODELS.md, or add one "
-                        "in config/models.local.toml")  # fmt: skip
+                return (
+                    f"no registered model knows {language}: see docs/MODELS.md, or add one "
+                    "in config/models.local.toml"
+                )
             accepted = [e for e in candidates if registry.licenses.accepted(e)]
             entry = (accepted or candidates)[0]
         if not registry.licenses.accepted(entry):
             return f"{accept_command(entry)}, then: {typed('models fetch ' + entry.id)}"
         self.missing[entry.id] = entry.size_gb or 0.0
         size = f" ({size_text(entry.size_gb * GB)})" if entry.size_gb else ""
-        return (f"{typed('models fetch ' + entry.id)}{size}, or download it under Settings → "
-                "Languages")  # fmt: skip
+        return (
+            f"{typed('models fetch ' + entry.id)}{size}, or download it under Settings → Languages"
+        )
 
     @staticmethod
     def _model(entry: ModelEntry) -> str:
@@ -725,8 +867,13 @@ class Doctor:
         try:
             registry = self.registry_factory()
         except (ModelError, OSError, ValueError) as e:
-            self.add(g, "registry", FAIL, f"the model registry doesn't load: {e}",
-                     "correct config/models.local.toml or config/models.catalog.toml")  # fmt: skip
+            self.add(
+                g,
+                "registry",
+                FAIL,
+                f"the model registry doesn't load: {e}",
+                "correct config/models.local.toml or config/models.catalog.toml",
+            )
             return
         for cap, ids in (self.settings.get("models") or {}).items():  # the page's model order
             known = [i for i in ids if any(e.id == i for e in registry.entries())]
@@ -738,8 +885,14 @@ class Doctor:
             from huggingface_hub import constants
 
             where.append(short(constants.HF_HUB_CACHE))
-        self.add(g, "installed", OK, f"{len(installed)} of {len(registry.entries())} registered "
-                 f"models, in {' and '.join(where)}", installed=installed)  # fmt: skip
+        self.add(
+            g,
+            "installed",
+            OK,
+            f"{len(installed)} of {len(registry.entries())} registered "
+            f"models, in {' and '.join(where)}",
+            installed=installed,
+        )
 
         transcribed = self._stations(transcribed=True)
         if not transcribed:
@@ -770,8 +923,7 @@ class Doctor:
             except ModelError as e:
                 fix = self._fix_for(registry, "asr", language, chosen)
                 said = f"{chosen} isn't usable" if chosen else "no speech model installed"
-                self.add(g, f"speech {language}", FAIL, f"{said} for {ids}",
-                         fix, error=str(e))  # fmt: skip
+                self.add(g, f"speech {language}", FAIL, f"{said} for {ids}", fix, error=str(e))
             else:
                 self.add(g, f"speech {language}", OK, f"{self._model(entry)} for {ids}")
 
@@ -785,34 +937,51 @@ class Doctor:
             entry, path = registry.installed(mt) if mt else registry.resolve("translate")
         except ModelError as e:
             fix = self._fix_for(registry, "translate", "*", self.serve.translator)
-            self.add(g, "translation", FAIL, f"no translator installed, for {', '.join(targets)}",
-                     fix, error=str(e))  # fmt: skip
+            self.add(
+                g,
+                "translation",
+                FAIL,
+                f"no translator installed, for {', '.join(targets)}",
+                fix,
+                error=str(e),
+            )
         else:
             self.add(g, "translation", OK, f"{self._model(entry)} into {', '.join(targets)}")
             unknown = unsupported_targets(entry, path, targets)
             if unknown:
-                self.add(g, "translation", WARN, f"{entry.id} can't translate into "
-                         f"{', '.join(unknown)}", "choose another translator, or correct "
-                         "translate_to")  # fmt: skip
+                self.add(
+                    g,
+                    "translation",
+                    WARN,
+                    f"{entry.id} can't translate into {', '.join(unknown)}",
+                    "choose another translator, or correct translate_to",
+                )
         for s in transcribed:
             if s.mt_model and not self.serve.translator:
                 try:
                     registry.installed(s.mt_model)
                 except ModelError as e:
-                    self.add(g, f"translation {s.id}", WARN, f"{s.id}'s own translator isn't "
-                             f"usable, so the shared one is used: {e}",
-                             self._fix_for(registry, "translate", "*", s.mt_model))  # fmt: skip
+                    self.add(
+                        g,
+                        f"translation {s.id}",
+                        WARN,
+                        f"{s.id}'s own translator isn't usable, so the shared one is used: {e}",
+                        self._fix_for(registry, "translate", "*", s.mt_model),
+                    )
 
     # -- receivers -----------------------------------------------------------------------
 
     def check_receivers(self) -> None:
         g = "receivers"
         devices = list(self.config.devices) if self.config is not None else []
-        users = {d.id: [s.id for s in self._stations() if s.sdr and s.sdr.device.id == d.id]
-                 for d in devices}  # fmt: skip
+        users = {
+            d.id: [s.id for s in self._stations() if s.sdr and s.sdr.device.id == d.id]
+            for d in devices
+        }
         if self.host.platform != "darwin":
-            self.add(g, "usb", SKIP, "can't list receivers without opening them here (macOS's "
-                     "ioreg can)")  # fmt: skip
+            self.add(
+                g, "usb", SKIP, "can't list receivers without opening them here (macOS's ioreg can)"
+            )
             return
         out = self.host.run(["ioreg", "-p", "IOUSB", "-l", "-w", "0"], timeout=10)
         if out is None:
@@ -823,11 +992,16 @@ class Doctor:
         configured = {d.serial for d in devices}
         if not dongles:
             if devices:
-                self.add(g, "usb", FAIL, "no RTL-SDR receiver on USB",
-                         f"plug it in; {ALLOW_ACCESSORY}")  # fmt: skip
+                self.add(
+                    g, "usb", FAIL, "no RTL-SDR receiver on USB", f"plug it in; {ALLOW_ACCESSORY}"
+                )
             else:
-                self.add(g, "usb", SKIP, "no RTL-SDR receiver on USB (only needed for radio "
-                         "without the internet)")  # fmt: skip
+                self.add(
+                    g,
+                    "usb",
+                    SKIP,
+                    "no RTL-SDR receiver on USB (only needed for radio without the internet)",
+                )
         else:
             listed = ", ".join(f"{d['serial'] or 'no serial'} ({d['name']})" for d in dongles)
             summary = f"{len(dongles)} RTL-SDR on USB: {listed}"
@@ -836,11 +1010,16 @@ class Doctor:
                 summary += f"; not used yet: {', '.join(spare)} (Radio → My setup adds it)"
             shared = sorted({s for s in serials if serials.count(s) > 1})
             if shared:
-                self.add(g, "usb", WARN, f"{summary}; {', '.join(shared)} is the serial of more "
-                         "than one, so Wavescribe can't tell them apart",
-                         "give each its own serial: with Wavescribe stopped and only that dongle "
-                         "plugged in, rtl_eeprom -s 00001234 (any 8 digits), then replug it",
-                         dongles=dongles)  # fmt: skip
+                self.add(
+                    g,
+                    "usb",
+                    WARN,
+                    f"{summary}; {', '.join(shared)} is the serial of more "
+                    "than one, so Wavescribe can't tell them apart",
+                    "give each its own serial: with Wavescribe stopped and only that dongle "
+                    "plugged in, rtl_eeprom -s 00001234 (any 8 digits), then replug it",
+                    dongles=dongles,
+                )
             else:
                 self.add(g, "usb", OK, summary, dongles=dongles)
         for d in devices:
@@ -850,13 +1029,17 @@ class Doctor:
                 self.add(g, f"receiver {d.id}", OK, f"serial {d.serial} is plugged in, {who}")
             else:
                 cost = f": {', '.join(used)} can't run" if used else ""
-                self.add(g, f"receiver {d.id}", FAIL if used else WARN,
-                         f"serial {d.serial} isn't on USB{cost}",
-                         f"plug it in and {ALLOW_ACCESSORY}; the usb line lists the serials "
-                         "macOS sees")  # fmt: skip
+                self.add(
+                    g,
+                    f"receiver {d.id}",
+                    FAIL if used else WARN,
+                    f"serial {d.serial} isn't on USB{cost}",
+                    f"plug it in and {ALLOW_ACCESSORY}; the usb line lists the serials macOS sees",
+                )
 
-    def check_setup(self, wanted: Sequence[str], *, client: Any = None,
-                    probe: Any = None) -> list[Check]:  # fmt: skip
+    def check_setup(
+        self, wanted: Sequence[str], *, client: Any = None, probe: Any = None
+    ) -> list[Check]:
         """``--receiver``: check these receivers' setup step by step (radio/check.py), ``all``
         for every one. The only check here that opens a receiver: a serve running on this
         machine does it (``client``), pausing that receiver's stations; when none answers, it
@@ -875,20 +1058,31 @@ class Doctor:
             d = next((x for x in devices if x.id == rid), None)
             if d is None:
                 known = ", ".join(x.id for x in devices) or "none"
-                self.add(g, rid, FAIL, f"there is no receiver {rid!r}",
-                         f"the receivers set up: {known}")  # fmt: skip
+                self.add(
+                    g, rid, FAIL, f"there is no receiver {rid!r}", f"the receivers set up: {known}"
+                )
                 continue
             try:
                 view = self._setup_via_serve(client, rid)
             except Unreachable:
                 view = self._setup_here(d, devices, heard, probe)
             except Refused as e:
-                self.add(g, rid, FAIL, f"the running Wavescribe can't check it now: {e.message}",
-                         "do what it says, then check again")  # fmt: skip
+                self.add(
+                    g,
+                    rid,
+                    FAIL,
+                    f"the running Wavescribe can't check it now: {e.message}",
+                    "do what it says, then check again",
+                )
                 continue
             if view is None:
-                self.add(g, rid, WARN, f"the check didn't end within {SETUP_WAIT_S:.0f} s",
-                         "see how it ended on the page")  # fmt: skip
+                self.add(
+                    g,
+                    rid,
+                    WARN,
+                    f"the check didn't end within {SETUP_WAIT_S:.0f} s",
+                    "see how it ended on the page",
+                )
                 continue
             self._setup_lines(rid, view)
             hears = next((s for s in view["steps"] if s["id"] == "hears"), {}).get("state")
@@ -919,8 +1113,9 @@ class Doctor:
             time.sleep(1.0)
         return None
 
-    def _setup_here(self, d: Any, devices: Sequence[Any], heard: dict[str, bool],
-                    probe: Any) -> dict[str, Any]:  # fmt: skip
+    def _setup_here(
+        self, d: Any, devices: Sequence[Any], heard: dict[str, bool], probe: Any
+    ) -> dict[str, Any]:
         """A receiver checked here, with no serve running: what radio/check.py needs, read
         from the stations file and the page's changes as serve would."""
         from wavescribe.radio import antennas
@@ -929,23 +1124,35 @@ class Doctor:
         from wavescribe.radio.check import Check, Subject
 
         radio = self.settings.get("radio") or {}
-        setup = antennas.setup(getattr(self.config, "antennas", ()),
-                               getattr(self.config, "antenna_links", {}),
-                               self.settings.get("antenna"), radio.get("receiver"))  # fmt: skip
+        setup = antennas.setup(
+            getattr(self.config, "antennas", ()),
+            getattr(self.config, "antenna_links", {}),
+            self.settings.get("antenna"),
+            radio.get("receiver"),
+        )
         others = tuple(x.id for x in devices if x.id != d.id)
         antenna = setup.of(d.id)
         catalog = Catalog(self.data_dir / "radio")
         info = catalog.spur_info().get(d.serial)
         subject = Subject(
-            id=d.id, serial=d.serial, gain_db=d.gain_db, ppm=d.ppm,
-            region=radio.get("region") or self.config.radio_region or AUTO, antenna=antenna,
+            id=d.id,
+            serial=d.serial,
+            gain_db=d.gain_db,
+            ppm=d.ppm,
+            region=radio.get("region") or self.config.radio_region or AUTO,
+            antenna=antenna,
             sharing=tuple(setup.fed(antenna.id, others)) if antenna is not None else (),
-            others=others, others_without_antenna=tuple(r for r in others if setup.of(r) is None),
-            kept=tuple((s.name, s.sdr.freq_hz) for s in self._stations()
-                       if s.sdr and s.sdr.device.id == d.id),
+            others=others,
+            others_without_antenna=tuple(r for r in others if setup.of(r) is None),
+            kept=tuple(
+                (s.name, s.sdr.freq_hz)
+                for s in self._stations()
+                if s.sdr and s.sdr.device.id == d.id
+            ),
             spurs=tuple(catalog.spurs(d.serial)),
-            spurs_learnt=None if info is None else int(info["count"]), heard_by=dict(heard),
-        )  # fmt: skip
+            spurs_learnt=None if info is None else int(info["count"]),
+            heard_by=dict(heard),
+        )
         check = Check(subject, probe)
         check.run()
         return check.view()
@@ -960,11 +1167,23 @@ class Doctor:
             if status == OK and step["finding"] in SETUP_WARN:
                 status = WARN
             summary, fix = say(step)
-            self.add("setup", f"{rid} {step['id']}", status, summary, fix,
-                     finding=step["finding"], numbers=step["numbers"])  # fmt: skip
+            self.add(
+                "setup",
+                f"{rid} {step['id']}",
+                status,
+                summary,
+                fix,
+                finding=step["finding"],
+                numbers=step["numbers"],
+            )
         if view.get("state") == "error" and view.get("error"):
-            self.add("setup", rid, FAIL, f"the check stopped: {view['error']}",
-                     "please report it, with this line")  # fmt: skip
+            self.add(
+                "setup",
+                rid,
+                FAIL,
+                f"the check stopped: {view['error']}",
+                "please report it, with this line",
+            )
 
     # -- disk ----------------------------------------------------------------------------
 
@@ -1003,15 +1222,21 @@ class Doctor:
         if audio_more:
             parts.append(f"speech audio {size_text(audio_more)}")
         if text_more:
-            parts.append(f"text ~{size_text(text_more)} over {text_days:g} days for "
-                         f"{stations} station{'s' * (stations != 1)}")  # fmt: skip
+            parts.append(
+                f"text ~{size_text(text_more)} over {text_days:g} days for "
+                f"{stations} station{'s' * (stations != 1)}"
+            )
         if models_more:
             parts.append(f"models to download {size_text(models_more)}")
         room = f"; up to {size_text(need_all - HEADROOM_GB * GB)} more by the limits ("
         room = room + ", ".join(parts) + ")" if parts else ""
-        details = {"free_gb": round(free / GB, 2), "audio_mb": round(audio_now / MB, 1),
-                   "db_mb": round(db_now / MB, 1), "text_days": text_days or "keep",
-                   "audio_max_gb": round(audio_cap / GB, 2) if audio_on else 0}  # fmt: skip
+        details = {
+            "free_gb": round(free / GB, 2),
+            "audio_mb": round(audio_now / MB, 1),
+            "db_mb": round(db_now / MB, 1),
+            "text_days": text_days or "keep",
+            "audio_max_gb": round(audio_cap / GB, 2) if audio_on else 0,
+        }
         head = f"{free / GB:.1f} GB free"
         if free < need_now:
             self.add(
@@ -1023,27 +1248,53 @@ class Doctor:
                 **details,
             )
         elif free < need_all:
-            self.add(g, "space", WARN, f"{head}, not enough for the limits{room}", "free some "
-                     "space, or lower the limits under Settings → Storage and privacy (How "
-                     "long it's kept)", **details)  # fmt: skip
+            self.add(
+                g,
+                "space",
+                WARN,
+                f"{head}, not enough for the limits{room}",
+                "free some "
+                "space, or lower the limits under Settings → Storage and privacy (How "
+                "long it's kept)",
+                **details,
+            )
         elif text_more is None:
-            self.add(g, "space", WARN, f"{head}; text is kept with no age limit (text days "
-                     '"keep"), so it grows without bound', "set how long text is kept under "
-                     "Settings → Storage and privacy", **details)  # fmt: skip
+            self.add(
+                g,
+                "space",
+                WARN,
+                f"{head}; text is kept with no age limit (text days "
+                '"keep"), so it grows without bound',
+                "set how long text is kept under Settings → Storage and privacy",
+                **details,
+            )
         else:
             self.add(g, "space", OK, head + room, **details)
 
-        bad = [p for p in (data, data / "logs", data / "audio", data / "wavescribe.db")
-               if p.exists() and not os.access(p, os.W_OK)]  # fmt: skip
+        bad = [
+            p
+            for p in (data, data / "logs", data / "audio", data / "wavescribe.db")
+            if p.exists() and not os.access(p, os.W_OK)
+        ]
         if not data.exists():
             parent_ok = os.access(data.parent, os.W_OK)
-            self.add(g, "data folder", OK if parent_ok else FAIL,
-                     f"{short(data)} will be created at the first start" if parent_ok else
-                     f"{short(data.parent)} isn't writable, so data/ can't be created",
-                     "" if parent_ok else "run Wavescribe from a folder you own")  # fmt: skip
+            self.add(
+                g,
+                "data folder",
+                OK if parent_ok else FAIL,
+                f"{short(data)} will be created at the first start"
+                if parent_ok
+                else f"{short(data.parent)} isn't writable, so data/ can't be created",
+                "" if parent_ok else "run Wavescribe from a folder you own",
+            )
         elif bad:
-            self.add(g, "data folder", FAIL, f"can't write to {', '.join(map(short, bad))}",
-                     f"they should be yours: ls -ld {short(bad[0])}")  # fmt: skip
+            self.add(
+                g,
+                "data folder",
+                FAIL,
+                f"can't write to {', '.join(map(short, bad))}",
+                f"they should be yours: ls -ld {short(bad[0])}",
+            )
         else:
             self.add(g, "data folder", OK, f"{short(data)} is writable")
 
@@ -1059,8 +1310,13 @@ class Doctor:
             try:
                 chosen = self.port_choice(host, port)
             except OSError as e:
-                self.add(g, "port", FAIL, f"--port {port}: no free port on {host} ({e})",
-                         "give a fixed --port")  # fmt: skip
+                self.add(
+                    g,
+                    "port",
+                    FAIL,
+                    f"--port {port}: no free port on {host} ({e})",
+                    "give a fixed --port",
+                )
             else:
                 taken = "" if chosen == port.start else f" ({port.start} is taken)"
                 self.add(g, "port", OK, f"--port {port}: serve would take {chosen}{taken}")
@@ -1071,27 +1327,50 @@ class Doctor:
             service = self.service_status()
             if owner.wavescribe:
                 if service and service.get("pid") in (pid, owner.ppid):
-                    self.add(g, "port", OK, f"{port}: the background service serves the page "
-                             f"at {owner.url(port)} (pid {pid})")  # fmt: skip
+                    self.add(
+                        g,
+                        "port",
+                        OK,
+                        f"{port}: the background service serves the page "
+                        f"at {owner.url(port)} (pid {pid})",
+                    )
                 else:
-                    self.add(g, "port", WARN, f"{port} is in use by another Wavescribe (pid "
-                             f"{pid}), so a second serve on it won't start", "that one is "
-                             f"already running: use its page at {owner.url(port)}, stop it, or "
-                             "start this one with another --port", pid=pid,
-                             command=command)  # fmt: skip
+                    self.add(
+                        g,
+                        "port",
+                        WARN,
+                        f"{port} is in use by another Wavescribe (pid "
+                        f"{pid}), so a second serve on it won't start",
+                        "that one is "
+                        f"already running: use its page at {owner.url(port)}, stop it, or "
+                        "start this one with another --port",
+                        pid=pid,
+                        command=command,
+                    )
             else:
                 said = program(command)[:60] or "another program"
-                self.add(g, "port", FAIL, f"{port} is in use by {said} (pid {pid}), so serve "
-                         "won't start", "choose another port with "
-                         "--port, or stop that program", pid=pid, command=command)  # fmt: skip
+                self.add(
+                    g,
+                    "port",
+                    FAIL,
+                    f"{port} is in use by {said} (pid {pid}), so serve won't start",
+                    "choose another port with --port, or stop that program",
+                    pid=pid,
+                    command=command,
+                )
             return
         try:
             self.port_probe(host, port)
         except PortInUseError as e:
             self.add(g, "port", FAIL, str(e), "choose another port with --port")
         except OSError as e:
-            self.add(g, "port", FAIL, f"can't use port {port} on {host}: {e}",
-                     "choose another port with --port")  # fmt: skip
+            self.add(
+                g,
+                "port",
+                FAIL,
+                f"can't use port {port} on {host}: {e}",
+                "choose another port with --port",
+            )
         else:
             where = " on every network interface (--lan)" if self.serve.lan else ""
             self.add(g, "port", OK, f"{port} is free{where}")
@@ -1105,14 +1384,27 @@ class Doctor:
             self.add(g, "voices", SKIP, "alerts are off or don't load")
             return
         if not alerts.voices:
-            self.add(g, "voices", SKIP, "no spoken alerts set up (Settings → Alerts, "
-                     "Voices for spoken alerts)")  # fmt: skip
+            self.add(
+                g,
+                "voices",
+                SKIP,
+                "no spoken alerts set up (Settings → Alerts, Voices for spoken alerts)",
+            )
             return
-        spoken = {a.split(":", 1)[1] for acts in alerts.actions.values() for a in acts
-                  if a.startswith("speak:")}  # fmt: skip
+        spoken = {
+            a.split(":", 1)[1]
+            for acts in alerts.actions.values()
+            for a in acts
+            if a.startswith("speak:")
+        }
         if self.host.platform != "darwin" or not self.host.which("say"):
-            self.add(g, "voices", WARN if spoken else SKIP, "spoken alerts need macOS's `say`",
-                     "use notifications or webhooks here instead" if spoken else "")  # fmt: skip
+            self.add(
+                g,
+                "voices",
+                WARN if spoken else SKIP,
+                "spoken alerts need macOS's `say`",
+                "use notifications or webhooks here instead" if spoken else "",
+            )
             return
         listing = self.host.run(["say", "-v", "?"], timeout=15)
         if not listing:
@@ -1125,13 +1417,19 @@ class Doctor:
                 self.add(g, f"voice {lang}", OK, f"{voice.voice} is installed{unused}")
                 continue
             primary = lang.split("-")[0].lower()
-            same = sorted({n for n, loc in voices.items()
-                           if loc.split("_")[0] == primary and "(" not in n})  # fmt: skip
+            same = sorted(
+                {n for n, loc in voices.items() if loc.split("_")[0] == primary and "(" not in n}
+            )
             hint = f"; installed for {lang}: {', '.join(same[:5])}" if same else ""
-            self.add(g, f"voice {lang}", FAIL if lang in spoken else WARN,
-                     f"{voice.voice!r} isn't installed, so spoken {lang} alerts would fail"
-                     f"{unused}{hint}", f"download it in {VOICES_WHERE}, or choose an installed "
-                     "voice under Settings → Alerts")  # fmt: skip
+            self.add(
+                g,
+                f"voice {lang}",
+                FAIL if lang in spoken else WARN,
+                f"{voice.voice!r} isn't installed, so spoken {lang} alerts would fail"
+                f"{unused}{hint}",
+                f"download it in {VOICES_WHERE}, or choose an installed "
+                "voice under Settings → Alerts",
+            )
 
     # -- running unattended --------------------------------------------------------------
 
@@ -1166,24 +1464,49 @@ class Doctor:
             args = " ".join(st["serve_args"] or [])
             runs = st["runs"] or 0
             restarted = f", started {runs} times since it was loaded" if runs > 1 else ""
-            self.add(g, "service", OK, f"running (pid {st['pid']}){restarted}: serve {args}"
-                     .rstrip(), log=st["log"])  # fmt: skip
+            self.add(
+                g,
+                "service",
+                OK,
+                f"running (pid {st['pid']}){restarted}: serve {args}".rstrip(),
+                log=st["log"],
+            )
         elif st["loaded"]:
             last = st["last_exit"] or "unknown"
-            self.add(g, "service", FAIL, f"installed but not running (last exit {last})",
-                     f"read {short(st['log'])}, fix what it says, then run "
-                     f"`{typed('service install')}` again", log=st["log"])  # fmt: skip
+            self.add(
+                g,
+                "service",
+                FAIL,
+                f"installed but not running (last exit {last})",
+                f"read {short(st['log'])}, fix what it says, then run "
+                f"`{typed('service install')}` again",
+                log=st["log"],
+            )
         else:
-            self.add(g, "service", FAIL, "installed but not loaded, so it won't start",
-                     typed("service install"))  # fmt: skip
+            self.add(
+                g,
+                "service",
+                FAIL,
+                "installed but not loaded, so it won't start",
+                typed("service install"),
+            )
         if st and st["workdir"] and Path(st["workdir"]).resolve() != self.workdir.resolve():
-            self.add(g, "service folder", WARN, f"the service runs in {short(st['workdir'])}, "
-                     "not in this folder, so these checks are of another setup",
-                     f"run doctor in {short(st['workdir'])}")  # fmt: skip
+            self.add(
+                g,
+                "service folder",
+                WARN,
+                f"the service runs in {short(st['workdir'])}, "
+                "not in this folder, so these checks are of another setup",
+                f"run doctor in {short(st['workdir'])}",
+            )
         if st and (st["log_bytes"] or 0) > SERVICE_LOG_WARN_BYTES:
-            self.add(g, "service log", WARN, f"{short(st['log'])} is "
-                     f"{st['log_bytes'] / MB:.0f} MB", f"`{typed('service install')}` moves "
-                     "it aside")  # fmt: skip
+            self.add(
+                g,
+                "service log",
+                WARN,
+                f"{short(st['log'])} is {st['log_bytes'] / MB:.0f} MB",
+                f"`{typed('service install')}` moves it aside",
+            )
 
         if self.host.platform != "darwin":
             return
@@ -1191,13 +1514,22 @@ class Doctor:
         laptop = "InternalBattery" in (self.host.run(["pmset", "-g", "batt"]) or "")
         installed = bool(st and st["installed"])
         if re.search(r"^\s*SleepDisabled\s+1\b", settings, re.M):
-            self.add(g, "sleep", OK, "switched off (pmset disablesleep): the Mac stays on, even "
-                     "with the lid closed")  # fmt: skip
+            self.add(
+                g,
+                "sleep",
+                OK,
+                "switched off (pmset disablesleep): the Mac stays on, even with the lid closed",
+            )
         elif laptop and installed:
-            self.add(g, "sleep", WARN, "a closed lid puts this MacBook to sleep, and "
-                     "Wavescribe with it; the service only prevents idle sleep",
-                     "keep the lid open, or, for a Mac that is always on: sudo pmset -a "
-                     "disablesleep 1 (sudo pmset -a disablesleep 0 undoes it)")  # fmt: skip
+            self.add(
+                g,
+                "sleep",
+                WARN,
+                "a closed lid puts this MacBook to sleep, and "
+                "Wavescribe with it; the service only prevents idle sleep",
+                "keep the lid open, or, for a Mac that is always on: sudo pmset -a "
+                "disablesleep 1 (sudo pmset -a disablesleep 0 undoes it)",
+            )
         elif laptop:
             self.add(
                 g,
@@ -1207,8 +1539,9 @@ class Doctor:
                 "while it runs (by hand: caffeinate -i); a closed lid still sleeps",
             )
         else:
-            self.add(g, "sleep", OK, "the background service keeps the Mac from idle sleep "
-                     "while it runs")  # fmt: skip
+            self.add(
+                g, "sleep", OK, "the background service keeps the Mac from idle sleep while it runs"
+            )
 
 
 # -- output ----------------------------------------------------------------------------------
@@ -1243,18 +1576,20 @@ def render(checks: Sequence[Check], *, tty: bool = False) -> list[str]:
     if v["problems"]:
         warned = f", and {v['warnings']} warning{'s' * (v['warnings'] != 1)}"
         warned = warned if v["warnings"] else ""
-        lines.append(f"{v['problems']} problem{'s' * (v['problems'] != 1)} to fix (FAIL)"
-                     f"{warned}: each has its next step under it.")  # fmt: skip
+        lines.append(
+            f"{v['problems']} problem{'s' * (v['problems'] != 1)} to fix (FAIL)"
+            f"{warned}: each has its next step under it."
+        )
     elif v["warnings"]:
-        lines.append(f"Nothing broken; {v['warnings']} warning{'s' * (v['warnings'] != 1)} "
-                     "worth a look.")  # fmt: skip
+        lines.append(
+            f"Nothing broken; {v['warnings']} warning{'s' * (v['warnings'] != 1)} worth a look."
+        )
     else:
         lines.append("All good: nothing to fix.")
     return lines
 
 
-def options_to_check(args: argparse.Namespace, home: Path | None = None
-                     ) -> tuple[list[str], bool]:  # fmt: skip
+def options_to_check(args: argparse.Namespace, home: Path | None = None) -> tuple[list[str], bool]:
     """The serve options to check: those given, else the installed service's (when it runs in
     this home), else serve's defaults. Returns (options, whether they are the service's)."""
     from wavescribe import service
@@ -1278,8 +1613,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     try:
         serve = service.check_serve_args(options)
     except SystemExit:  # an installed service with options serve no longer takes
-        print(f"wavescribe: the background service's options don't parse: {' '.join(options)}",
-              file=sys.stderr)  # fmt: skip
+        print(
+            f"wavescribe: the background service's options don't parse: {' '.join(options)}",
+            file=sys.stderr,
+        )
         options, from_service = [], False
         serve = service.check_serve_args([])
     from wavescribe.home import current
@@ -1294,13 +1631,21 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         for c in checks:
             print(to_json(c.to_dict()))
-        print(to_json({**summary, "version": __version__, "folder": str(home),
-                       "options": options, "from_service": from_service}))  # fmt: skip
+        print(
+            to_json(
+                {
+                    **summary,
+                    "version": __version__,
+                    "folder": str(home),
+                    "options": options,
+                    "from_service": from_service,
+                }
+            )
+        )
     else:
         print(f"Wavescribe {__version__} doctor, home {home}")
         if from_service:
-            print(f"Checking the background service's options: serve {' '.join(options)}"
-                  .rstrip())  # fmt: skip
+            print(f"Checking the background service's options: serve {' '.join(options)}".rstrip())
         elif options:
             print(f"Checking: serve {' '.join(options)}")
         print("\n".join(render(checks, tty=sys.stdout.isatty())))
@@ -1312,19 +1657,25 @@ def add_parser(sub: Any) -> None:
     on ``sub``), to check what ``serve`` with them needs."""
     serve = sub.choices["serve"]
     p = sub.add_parser(
-        "doctor", parents=[serve], conflict_handler="resolve",
+        "doctor",
+        parents=[serve],
+        conflict_handler="resolve",
         help="check what Wavescribe needs, offline, and say what to fix",
         description="Check tools, Python, models, receivers, disk, configuration, the page's "
         "port, voices and the background service, offline and without opening any receiver "
         "(unless --receiver asks for one). Takes serve's options, to check what `serve` with "
         "them needs; with none, checks the options of the installed background service. Exit "
         "code 1 when something is broken.",
-    )  # fmt: skip
-    p.add_argument("--receiver", action="append", metavar="ID",
-                   help="also check this receiver's setup, from its USB cable to its antenna "
-                   "(repeat it, or 'all'). This opens it for about 15 seconds: a running "
-                   "serve does it, pausing that receiver's stations and starting them "
-                   "again")  # fmt: skip
+    )
+    p.add_argument(
+        "--receiver",
+        action="append",
+        metavar="ID",
+        help="also check this receiver's setup, from its USB cable to its antenna "
+        "(repeat it, or 'all'). This opens it for about 15 seconds: a running "
+        "serve does it, pausing that receiver's stations and starting them "
+        "again",
+    )
     from wavescribe.cli import add_json_arg  # cli is loaded: it is building its parser
 
     add_json_arg(p)  # a line per check, then a summary

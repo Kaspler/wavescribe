@@ -114,8 +114,9 @@ class Route:
 ROUTES: list[Route] = []
 
 
-def route(method: str, path: str, *, name: str, scope: str | None, summary: str,
-          **kw: Any) -> Callable[[Fn], Fn]:  # fmt: skip
+def route(
+    method: str, path: str, *, name: str, scope: str | None, summary: str, **kw: Any
+) -> Callable[[Fn], Fn]:
     """Declare a route of ``/api/v1`` (the module docstring says what each field is for)."""
     if scope is not None and scope not in SCOPES:
         raise ValueError(f"no scope {scope!r}")
@@ -125,9 +126,17 @@ def route(method: str, path: str, *, name: str, scope: str | None, summary: str,
 
     def add(fn: Fn) -> Fn:
         pattern = re.sub(r"\{(\w+)\}", lambda m: f"(?P<{m[1]}>[^/]+)", path)
-        made = Route(method, path, name, fn, scope, summary,
-                     description=kw.pop("description", None) or (fn.__doc__ or "").strip(),
-                     regex=re.compile(f"^{pattern}$"), **kw)  # fmt: skip
+        made = Route(
+            method,
+            path,
+            name,
+            fn,
+            scope,
+            summary,
+            description=kw.pop("description", None) or (fn.__doc__ or "").strip(),
+            regex=re.compile(f"^{pattern}$"),
+            **kw,
+        )
         if any(r.key == made.key or r.name == name for r in ROUTES):
             raise ValueError(f"{made.key} ({name}) is declared twice")
         ROUTES.append(made)
@@ -140,8 +149,15 @@ class Refused(Exception):
     """An answer other than 200: ``status``, ``code`` and the sentence, with ``extra`` fields
     beside them and ``headers``."""
 
-    def __init__(self, status: int, code: str, error: str, *,
-                 headers: dict[str, str] | None = None, **extra: Any) -> None:  # fmt: skip
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        error: str,
+        *,
+        headers: dict[str, str] | None = None,
+        **extra: Any,
+    ) -> None:
         super().__init__(error)
         self.status, self.code, self.extra = status, code, extra
         self.headers = headers or {}
@@ -218,8 +234,15 @@ class Limiter:
             else:
                 self._streams.pop(token, None)
 
-    def take(self, token: str, kind: str = "call", *, rate: float = RATE_PER_S,
-             burst: float = RATE_BURST, now: float | None = None) -> float:  # fmt: skip
+    def take(
+        self,
+        token: str,
+        kind: str = "call",
+        *,
+        rate: float = RATE_PER_S,
+        burst: float = RATE_BURST,
+        now: float | None = None,
+    ) -> float:
         now = time.monotonic() if now is None else now
         with self._lock:
             level, then = self._buckets.get((token, kind), (burst, now))
@@ -235,8 +258,13 @@ class Limiter:
 
 def limited(seconds: float, what: str = "requests") -> Refused:
     wait = max(1, round(seconds + 0.5))
-    return Refused(429, "slow_down", f"too many {what} with this token; try again in {wait} s",
-                   headers={"Retry-After": str(wait)}, retry_after=wait)  # fmt: skip
+    return Refused(
+        429,
+        "slow_down",
+        f"too many {what} with this token; try again in {wait} s",
+        headers={"Retry-After": str(wait)},
+        retry_after=wait,
+    )
 
 
 # -- serving ----------------------------------------------------------------------------------
@@ -277,21 +305,48 @@ def handle(h: Any, method: str) -> None:
             h.close_connection = True  # the body wasn't read
         _reply(h, e.status, e.body(), e.headers)
     finally:
-        _audit(method, f"{PREFIX}{found.path}" if found else "(no route)", status, token_id,
-               scope, "loopback" if h._here() else "other",
-               ",".join(call.acts) if call is not None else "")  # fmt: skip
+        _audit(
+            method,
+            f"{PREFIX}{found.path}" if found else "(no route)",
+            status,
+            token_id,
+            scope,
+            "loopback" if h._here() else "other",
+            ",".join(call.acts) if call is not None else "",
+        )
 
 
-def _audit(method: str, path: str, status: int, token: str | None, scope: str | None,
-           origin: str, acts: str) -> None:  # fmt: skip
+def _audit(
+    method: str,
+    path: str,
+    status: int,
+    token: str | None,
+    scope: str | None,
+    origin: str,
+    acts: str,
+) -> None:
     """One line per request, in the text log and as fields in the JSON log: the route's path as
     declared (never the request's), never a query or a body."""
-    fields = {"method": method, "route": path, "status": status, "token": token or "-",
-              "scope": scope or "-", "origin": origin,
-              **({"act": acts} if acts else {})}  # fmt: skip
-    audit.info("api %s %s %d token=%s scope=%s from=%s%s", method, path, status, token or "-",
-               scope or "-", origin, f" act={acts}" if acts else "",
-               extra={"fields": fields})  # fmt: skip
+    fields = {
+        "method": method,
+        "route": path,
+        "status": status,
+        "token": token or "-",
+        "scope": scope or "-",
+        "origin": origin,
+        **({"act": acts} if acts else {}),
+    }
+    audit.info(
+        "api %s %s %d token=%s scope=%s from=%s%s",
+        method,
+        path,
+        status,
+        token or "-",
+        scope or "-",
+        origin,
+        f" act={acts}" if acts else "",
+        extra={"fields": fields},
+    )
 
 
 def no_station(sid: str) -> Refused:
@@ -313,10 +368,15 @@ def _find(method: str, path: str) -> tuple[Route, dict[str, str]]:
             return r, m.groupdict()
         allowed.append(r.method)
     if allowed:
-        raise Refused(405, "method_not_allowed", f"{path} takes {', '.join(sorted(allowed))}",
-                      headers={"Allow": ", ".join(sorted(allowed))})  # fmt: skip
-    raise Refused(404, "no_route", f"no route {path} in {PREFIX}: GET {PREFIX}/openapi.json "
-                  "lists them")  # fmt: skip
+        raise Refused(
+            405,
+            "method_not_allowed",
+            f"{path} takes {', '.join(sorted(allowed))}",
+            headers={"Allow": ", ".join(sorted(allowed))},
+        )
+    raise Refused(
+        404, "no_route", f"no route {path} in {PREFIX}: GET {PREFIX}/openapi.json lists them"
+    )
 
 
 def bearer(h: Any) -> str | None:
@@ -338,26 +398,46 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
     challenge = {"WWW-Authenticate": "Bearer"}
     given = bearer(h)
     if given is None:
-        raise Refused(401, "token_required", "this needs a token, sent as Authorization: Bearer "
-                      "<token> (docs/API.md says how to make one)", headers=challenge)  # fmt: skip
+        raise Refused(
+            401,
+            "token_required",
+            "this needs a token, sent as Authorization: Bearer "
+            "<token> (docs/API.md says how to make one)",
+            headers=challenge,
+        )
     entry = app.token_entry(given)
     if entry is None:
-        raise Refused(401, "bad_token", "no such token: it was revoked, or isn't whole. Copy "
-                      "it whole, or make another on the Wavescribe machine: "
-                      f"`{typed('token make')}`", headers=challenge)  # fmt: skip
+        raise Refused(
+            401,
+            "bad_token",
+            "no such token: it was revoked, or isn't whole. Copy "
+            "it whole, or make another on the Wavescribe machine: "
+            f"`{typed('token make')}`",
+            headers=challenge,
+        )
     if not h._here() and not app.token_reaches(entry["id"]):
-        make = typed(" ".join(["token make", *(f"--scope {x}" for x in entry.get("scopes", [])),
-                               "--remote"]))  # fmt: skip
-        raise Refused(403, "remote_off", "this token is for programs on the Wavescribe machine "
-                      "itself: a control or admin token is used from elsewhere only when it was "
-                      f"made for that. On the Wavescribe machine, make one that is: `{make}` "
-                      "(docs/API.md)")  # fmt: skip
+        make = typed(
+            " ".join(["token make", *(f"--scope {x}" for x in entry.get("scopes", [])), "--remote"])
+        )
+        raise Refused(
+            403,
+            "remote_off",
+            "this token is for programs on the Wavescribe machine "
+            "itself: a control or admin token is used from elsewhere only when it was "
+            f"made for that. On the Wavescribe machine, make one that is: `{make}` "
+            "(docs/API.md)",
+        )
     if r.scope not in token_grants(entry):
         away = "" if h._here() or r.scope not in ("control", "admin") else " --remote"
         make = typed(f"token make --scope {r.scope}{away}")
-        raise Refused(403, "scope", f"this needs {_a(r.scope)} token; this one is "
-                      f"{', '.join(entry.get('scopes', [])) or 'none'}. On the Wavescribe "
-                      f"machine, make one that may: `{make}`", needs=r.scope)  # fmt: skip
+        raise Refused(
+            403,
+            "scope",
+            f"this needs {_a(r.scope)} token; this one is "
+            f"{', '.join(entry.get('scopes', [])) or 'none'}. On the Wavescribe "
+            f"machine, make one that may: `{make}`",
+            needs=r.scope,
+        )
     return entry
 
 
@@ -379,8 +459,12 @@ def _query(r: Route, raw: str) -> dict[str, Any]:
     known = {p.name: p for p in r.params}
     unknown = sorted(set(given) - set(known))
     if unknown:
-        raise Refused(400, "bad_request", f"{r.path} takes no parameter {unknown[0]!r}",
-                      fields=[f"{k} isn't known here" for k in unknown])  # fmt: skip
+        raise Refused(
+            400,
+            "bad_request",
+            f"{r.path} takes no parameter {unknown[0]!r}",
+            fields=[f"{k} isn't known here" for k in unknown],
+        )
     out: dict[str, Any] = {}
     errors: list[str] = []
     for p in r.params:
@@ -423,8 +507,9 @@ def _body(h: Any, r: Route) -> Any:
         raise Refused(400, "bad_request", "Content-Length isn't a number")
     length = int(size)
     if length > MAX_BODY:
-        raise Refused(413, "too_large", f"a request body may have at most {MAX_BODY} bytes",
-                      limit=MAX_BODY)  # fmt: skip
+        raise Refused(
+            413, "too_large", f"a request body may have at most {MAX_BODY} bytes", limit=MAX_BODY
+        )
     raw = h.rfile.read(length) if length else b""
     if r.body is None:
         return None  # a body is read and set aside where the route takes none
@@ -446,8 +531,9 @@ def confirm_route(kind: str, act: str) -> str:
 def terms_refused(error: str) -> Refused:
     """409 ``terms``: what the request asks waits for the terms of use, with the routes that read
     them and accept them (the person's own decision, an admin token's call)."""
-    return Refused(409, "terms", error, read=f"GET {PREFIX}/terms",
-                   accept=f"POST {PREFIX}/terms/accept")  # fmt: skip
+    return Refused(
+        409, "terms", error, read=f"GET {PREFIX}/terms", accept=f"POST {PREFIX}/terms/accept"
+    )
 
 
 def _run(r: Route, call: Call) -> Any:
@@ -480,8 +566,11 @@ def _run(r: Route, call: Call) -> Any:
 
 
 def _fields(e: refusal.Refusal) -> dict[str, Any]:
-    return {k: v for k, v in {**refusal.fields(e), **getattr(e, "extra", {})}.items()
-            if k not in ("error", "code")}  # fmt: skip
+    return {
+        k: v
+        for k, v in {**refusal.fields(e), **getattr(e, "extra", {})}.items()
+        if k not in ("error", "code")
+    }
 
 
 def _reply(h: Any, status: int, data: Any, headers: dict[str, str] | None = None) -> None:
@@ -515,8 +604,13 @@ def _text(value: Any) -> str:
     return str(value)
 
 
-def obj(required: Iterable[str] = (), additional: bool | dict[str, Any] = True, *,
-        description: str = "", **properties: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+def obj(
+    required: Iterable[str] = (),
+    additional: bool | dict[str, Any] = True,
+    *,
+    description: str = "",
+    **properties: dict[str, Any],
+) -> dict[str, Any]:
     """An object schema: its ``properties`` as keywords (none may be called ``description``,
     which describes the object)."""
     out: dict[str, Any] = {"type": "object", "properties": properties}

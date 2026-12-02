@@ -22,10 +22,21 @@ _spec.loader.exec_module(capacity)
 
 
 def row(load: str = "ok", **kw: Any) -> dict[str, Any]:
-    return {"load": load, "dropped_asr": 0, "dropped_mt": 0, "lost_asr": 0, "lost_mt": 0,
-            "dropped_why": "", "text_p95_max": 12.0, "wait_p95_max": 0.8,
-            "translated_p95_max": 20.0, "asr_queue": 0, "mt_queue": 0, "paused": 0,
-            **kw}  # fmt: skip
+    return {
+        "load": load,
+        "dropped_asr": 0,
+        "dropped_mt": 0,
+        "lost_asr": 0,
+        "lost_mt": 0,
+        "dropped_why": "",
+        "text_p95_max": 12.0,
+        "wait_p95_max": 0.8,
+        "translated_p95_max": 20.0,
+        "asr_queue": 0,
+        "mt_queue": 0,
+        "paused": 0,
+        **kw,
+    }
 
 
 def judge(rows: list[dict[str, Any]], translating: bool = False) -> list[str]:
@@ -42,7 +53,8 @@ def test_a_step_keeps_up_only_when_nothing_is_lost_to_load_late_or_growing() -> 
     # From the end of speech is recorded only: long speech waits for a pause at any load.
     assert judge([row(), row(text_p95_max=22.0)]) == []
     assert judge([row(), row(wait_p95_max=6.2)]) == [
-        "text came 6.2 s after the speech was handed over, at the 95th percentile"]  # fmt: skip
+        "text came 6.2 s after the speech was handed over, at the 95th percentile"
+    ]
     assert judge([row(asr_queue=q) for q in range(12)]) == ["the speech queue kept growing"]
     assert judge([]) == ["no sample was taken"]
     gone = {**dict.fromkeys(capacity.FIELDS[4:]), "load": "unreachable", "speaking": 0}
@@ -53,14 +65,16 @@ def test_a_step_keeps_up_only_when_nothing_is_lost_to_load_late_or_growing() -> 
     late = [row(), row(lost_mt=2, dropped_mt=3, paused=1, translated_p95_max=90.0)]
     assert judge(late) == []
     assert judge(late, translating=True) == [
-        "2 lines lost to load (untranslated)", "a station's translation gave way",
-        "translations came 90.0 s after speech at the 95th percentile"]  # fmt: skip
+        "2 lines lost to load (untranslated)",
+        "a station's translation gave way",
+        "translations came 90.0 s after speech at the 95th percentile",
+    ]
     declined = [row(), row(dropped_mt=1, dropped_why="mt:declined=1")]
     assert judge(declined, translating=True) == []
     assert capacity.dropped(declined) == {"mt:declined": 1}  # said, on its own
-    assert capacity.dropped([row(dropped_why="mt:declined=1"),
-                             row(dropped_why="asr:full=2;mt:declined=2")]) == {
-        "asr:full": 2, "mt:declined": 1}  # fmt: skip
+    assert capacity.dropped(
+        [row(dropped_why="mt:declined=1"), row(dropped_why="asr:full=2;mt:declined=2")]
+    ) == {"asr:full": 2, "mt:declined": 1}
 
 
 class Sky:
@@ -74,8 +88,15 @@ class Sky:
         self.ids = ids
 
     def stations(self) -> dict[str, dict[str, Any]]:
-        return {i: {"id": i, "language": "en" if i == "e" else "fr", "running": False,
-                    "translate_to": self.into[i]} for i in self.ids}  # fmt: skip
+        return {
+            i: {
+                "id": i,
+                "language": "en" if i == "e" else "fr",
+                "running": False,
+                "translate_to": self.into[i],
+            }
+            for i in self.ids
+        }
 
     def run(self, sid: str, on: bool) -> None:
         (self.on.add if on else self.on.discard)(sid)
@@ -87,20 +108,42 @@ class Sky:
         live = [i for i in self.on if i != self.dead]
         k = sum(1 for i in live if self.into[i])
         ok = len(live) <= self.write and k <= self.translate_max
-        return {"status": {
-            "load": {"state": "ok" if ok else "overloaded"}, "asr_busy": 0.1 * len(live),
-            "asr_queue": 0, "mt_queue": 0, "dropped": {}, "dropped_why": {}, "lag": {},
-            "stations": {i: {"connected": True} for i in live},
-            "models": {"asr": ["parakeet-tdt-0.6b-v3"], "mt": "qwen3.5-9b"}}}  # fmt: skip
+        return {
+            "status": {
+                "load": {"state": "ok" if ok else "overloaded"},
+                "asr_busy": 0.1 * len(live),
+                "asr_queue": 0,
+                "mt_queue": 0,
+                "dropped": {},
+                "dropped_why": {},
+                "lag": {},
+                "stations": {i: {"connected": True} for i in live},
+                "models": {"asr": ["parakeet-tdt-0.6b-v3"], "mt": "qwen3.5-9b"},
+            }
+        }
 
 
 def run_of(sky: Sky, tmp: Path, **kw: Any) -> Any:
     t = [0.0]
-    args = argparse.Namespace(**{"start": 2, "step": 2, "warm": 60.0, "hold": 120.0,
-                                 "every": 15.0, "wait_p95": 5.0, "translated_p95": 60.0,
-                                 "pid": None, "into": "en", "no_translate": False, "out": tmp,
-                                 "write_at_least": None, "write_max": None,
-                                 "translate_from": 1, **kw})  # fmt: skip
+    args = argparse.Namespace(
+        **{
+            "start": 2,
+            "step": 2,
+            "warm": 60.0,
+            "hold": 120.0,
+            "every": 15.0,
+            "wait_p95": 5.0,
+            "translated_p95": 60.0,
+            "pid": None,
+            "into": "en",
+            "no_translate": False,
+            "out": tmp,
+            "write_at_least": None,
+            "write_max": None,
+            "translate_from": 1,
+            **kw,
+        }
+    )
 
     def sleep(s: float) -> None:
         t[0] += s
@@ -117,8 +160,11 @@ def test_the_steps_stop_at_the_first_that_doesnt_keep_up_and_write_the_block(
     assert run.measure(ids, {i: s["language"] for i, s in sky.stations().items()}) == 0
     writes = [(s.n, s.kept_up, s.stations) for s in run.steps if s.phase == "write"]
     # c never connects: it is left out and d taken in its place.
-    assert writes == [(2, True, ["a", "b"]), (4, True, ["a", "b", "d", "e"]),
-                      (6, False, ["a", "b", "d", "e", "f", "g"])]  # fmt: skip
+    assert writes == [
+        (2, True, ["a", "b"]),
+        (4, True, ["a", "b", "d", "e"]),
+        (6, False, ["a", "b", "d", "e", "f", "g"]),
+    ]
     trans = [(s.k, s.kept_up) for s in run.steps if s.phase == "translate"]
     assert trans == [(1, True), (2, True), (3, False)]  # e, in English already, passed over
     assert sky.into["e"] == []
@@ -169,8 +215,9 @@ def test_an_earlier_runs_writing_is_carried_and_translating_starts_where_asked(
 def test_the_block_reads_as_the_registry_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
     from wavescribe import registry
 
-    block = capacity.capacity_toml("Apple M9", 16, ["parakeet-tdt-0.6b-v3", "qwen3.5-9b"], 3,
-                                   1, "2026-01-01: stepped by 2")  # fmt: skip
+    block = capacity.capacity_toml(
+        "Apple M9", 16, ["parakeet-tdt-0.6b-v3", "qwen3.5-9b"], 3, 1, "2026-01-01: stepped by 2"
+    )
     text = registry.resources.files("wavescribe").joinpath("models.toml").read_text()
 
     class Package:
@@ -184,11 +231,19 @@ def test_the_block_reads_as_the_registry_reads_it(monkeypatch: pytest.MonkeyPatc
     got = registry.ModelRegistry.load(local=None, catalog=None).capacity_for("Apple M9", 16.0)
     assert got is not None
     assert (got.write_max, got.translate_max, got.models) == (
-        3, 1, ("parakeet-tdt-0.6b-v3", "qwen3.5-9b"))  # fmt: skip
+        3,
+        1,
+        ("parakeet-tdt-0.6b-v3", "qwen3.5-9b"),
+    )
     assert got.measured == "2026-01-01: stepped by 2"
-    block = capacity.capacity_toml("Apple M9", 16, ["parakeet-tdt-0.6b-v3"], 14, 3, "floors",
-                                   True, True)  # fmt: skip
+    block = capacity.capacity_toml(
+        "Apple M9", 16, ["parakeet-tdt-0.6b-v3"], 14, 3, "floors", True, True
+    )
     got = registry.ModelRegistry.load(local=None, catalog=None).capacity_for("Apple M9", 16.0)
     assert got is not None
     assert (got.write_max, got.write_at_least, got.translate_max, got.translate_at_least) == (
-        None, 14, None, 3)  # fmt: skip
+        None,
+        14,
+        None,
+        3,
+    )

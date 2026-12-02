@@ -36,8 +36,9 @@ DEFAULT_PATH = Path("data") / "serve.json"
 POLL_S = 1.0  # where the system can't say when a process ends: how often to look
 
 
-def fields(*, host: str, port: int, started: float, home: Path, pid: int | None = None
-           ) -> dict[str, Any]:  # fmt: skip
+def fields(
+    *, host: str, port: int, started: float, home: Path, pid: int | None = None
+) -> dict[str, Any]:
     """The ready file's fields, in its order: ``url`` is this machine's loopback address, also
     under ``--lan``."""
     return {
@@ -109,9 +110,12 @@ def remove(path: Path, pid: int | None = None) -> None:
 
 
 def _kqueue_event(pid: int) -> Any:
-    return select.kevent(pid, filter=select.KQ_FILTER_PROC,  # type: ignore[attr-defined]
-                         flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,  # type: ignore[attr-defined]
-                         fflags=select.KQ_NOTE_EXIT)  # type: ignore[attr-defined]  # fmt: skip
+    return select.kevent(
+        pid,
+        filter=select.KQ_FILTER_PROC,  # type: ignore[attr-defined]
+        flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,  # type: ignore[attr-defined]
+        fflags=select.KQ_NOTE_EXIT,
+    )  # type: ignore[attr-defined]
 
 
 def has_kqueue() -> bool:
@@ -143,8 +147,9 @@ def alive(pid: int) -> bool:
     return stat.rsplit(")", 1)[-1].split()[:1] != ["Z"]
 
 
-def watch_parent(pid: int, on_exit: Callable[[], None], *, poll_s: float = POLL_S
-                 ) -> threading.Thread:  # fmt: skip
+def watch_parent(
+    pid: int, on_exit: Callable[[], None], *, poll_s: float = POLL_S
+) -> threading.Thread:
     """Calls ``on_exit`` once, from a thread of its own, when process ``pid`` ends (at once
     when it has ended already)."""
 

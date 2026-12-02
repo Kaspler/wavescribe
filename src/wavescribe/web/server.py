@@ -99,18 +99,22 @@ NO_HEADER = {"error": f"missing {CONTROL_HEADER} header", "code": "no_header"}
 # On every response. The page has no inline script or style, so the policy needs no exceptions;
 # frame-ancestors and X-Frame-Options stop another site from framing the control centre.
 SECURITY_HEADERS = (
-    ("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; "
-     "form-action 'none'; frame-ancestors 'none'"),
+    (
+        "Content-Security-Policy",
+        "default-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'none'; frame-ancestors 'none'",
+    ),
     ("X-Frame-Options", "DENY"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
-)  # fmt: skip
+)
 
 # The screen videos (guide_videos.py). A <video> can't send a header, and its token must never
 # travel in its address, where proxies, browsers and logs keep it: refused there, said so.
 VIDEO_PREFIX = "/api/guides/video/"
-VIDEO_NO_URL_TOKEN = ("a token never goes in a video's address: read the video with it in the "
-                      "Authorization header")  # fmt: skip
+VIDEO_NO_URL_TOKEN = (
+    "a token never goes in a video's address: read the video with it in the Authorization header"
+)
 # What the request log leaves out of a request line: a token's or a ticket's value, and the
 # whole query of a screen video's address.
 _SECRET_VALUES = re.compile(r"((?:^|[?&])(?:token|ticket)=)[^&\s]*")
@@ -127,16 +131,24 @@ def _without_secrets(line: str) -> str:
 PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Via")
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 ASK_TIMEOUT_S = 180.0  # a question waits at most this long for its answer
-REMOTE_ASK_OFF = ("asking from another machine is off: it spends this machine's model, so the "
-                  "Wavescribe machine turns it on with serve --allow-remote-ask")  # fmt: skip
+REMOTE_ASK_OFF = (
+    "asking from another machine is off: it spends this machine's model, so the "
+    "Wavescribe machine turns it on with serve --allow-remote-ask"
+)
 ASK_NO_STORE = "asking needs the store (this run was started with --no-store)"
-ASK_NO_LLM = ("asking needs the translation model, and none is running: download it under "
-              "Settings → Languages on the Wavescribe machine")  # fmt: skip
+ASK_NO_LLM = (
+    "asking needs the translation model, and none is running: download it under "
+    "Settings → Languages on the Wavescribe machine"
+)
 ASK_NOT_SET_UP = "asking isn't set up in this run"
 # Why Ask is off, as a code beside its sentence in /api/state (ask_code), so the page needn't
 # read the words; "unavailable" for a reason this list doesn't know.
-ASK_CODES = {ASK_NO_STORE: "no_store", ASK_NO_LLM: "no_llm", ASK_NOT_SET_UP: "not_set_up",
-             REMOTE_ASK_OFF: "remote_off"}  # fmt: skip
+ASK_CODES = {
+    ASK_NO_STORE: "no_store",
+    ASK_NO_LLM: "no_llm",
+    ASK_NOT_SET_UP: "not_set_up",
+    REMOTE_ASK_OFF: "remote_off",
+}
 # The page's own reads: every GET under these (what was said, alerts, catches, audio, the live
 # events), so a new one is covered without being listed. Through a proxy they need a feed token,
 # as /feed/v1 does (feed.page_grant). /api/manage/ is this machine's alone, before this.
@@ -145,10 +157,18 @@ MAX_ASKS = 3  # questions queued or being answered at once
 ASK_LOOK_S = 2.0  # until its answer begins, a question looks this often at what it waits for
 # A question refused for now (``busy``), and which limit it met (``limit``): too many questions
 # already waiting for the model, or the model's own line too full to take one.
-ASK_WAITING = {"error": f"Several questions are already waiting for the model, {MAX_ASKS} at "
-               "most. Ask again in a minute.", "code": "busy", "limit": "questions"}  # fmt: skip
-ASK_MODEL_FULL = {"error": "The model has too much other work waiting to take a question now. "
-                  "Ask again in a minute.", "code": "busy", "limit": "model"}  # fmt: skip
+ASK_WAITING = {
+    "error": f"Several questions are already waiting for the model, {MAX_ASKS} at "
+    "most. Ask again in a minute.",
+    "code": "busy",
+    "limit": "questions",
+}
+ASK_MODEL_FULL = {
+    "error": "The model has too much other work waiting to take a question now. "
+    "Ask again in a minute.",
+    "code": "busy",
+    "limit": "model",
+}
 
 
 def ask_code(reason: str) -> str:
@@ -162,10 +182,14 @@ def ask_time_up(started: bool) -> str:
     stopped there; one never begun waited for a model busy with other work all that time."""
     limit = f"{round(ASK_TIMEOUT_S / 60)} minutes"
     if started:
-        return (f"The answer took longer than {limit}, so it was stopped there and the model went "
-                "back to its other work. Ask again, or ask something narrower.")  # fmt: skip
-    return (f"No answer in {limit}: the model was busy with other work all that time, so the "
-            "question was dropped. Ask again in a few minutes.")  # fmt: skip
+        return (
+            f"The answer took longer than {limit}, so it was stopped there and the model went "
+            "back to its other work. Ask again, or ask something narrower."
+        )
+    return (
+        f"No answer in {limit}: the model was busy with other work all that time, so the "
+        "question was dropped. Ask again in a few minutes."
+    )
 
 
 MAX_BODY = 16_384
@@ -317,14 +341,16 @@ class WebHub:
         For another machine, only what ``exports`` lets leave."""
         if self.store is not None:
             kept = [s.id for s in self.config.stations]
-            rows = self.store.caught(kept, before_id=before_id, around_id=around_id, at=at,
-                                     limit=limit, exports=exports)  # fmt: skip
+            rows = self.store.caught(
+                kept, before_id=before_id, around_id=around_id, at=at, limit=limit, exports=exports
+            )
             return [{**u, "caught": True} for u in self.labelled(rows)]
         if before_id is not None or around_id is not None or at is not None:
             return []  # nothing older to page to, nor ids or times to look around
         with self._lock:
-            lines = [u for recent in self._recent.values() for u in recent.values()
-                     if u.get("caught")]  # fmt: skip
+            lines = [
+                u for recent in self._recent.values() for u in recent.values() if u.get("caught")
+            ]
         lines = [u for u in lines if self.caught_line(u)]  # kept as a station since
         lines = [u for u in lines if exports is None or exports.utterance(u)]
         lines.sort(key=lambda u: u["t_start"])
@@ -557,15 +583,21 @@ class WebHub:
         if isinstance(out.get("stations"), dict):
             # Where a followed station's text comes from, and why that connection failed, stay
             # here: the address can carry a name or credentials of a private network.
-            out["stations"] = {k: {f: v for f, v in s.items() if f not in ("remote", "error")}
-                               if isinstance(s, dict) else s
-                               for k, s in out["stations"].items()}  # fmt: skip
+            out["stations"] = {
+                k: {f: v for f, v in s.items() if f not in ("remote", "error")}
+                if isinstance(s, dict)
+                else s
+                for k, s in out["stations"].items()
+            }
         out.pop("notifier", None)  # who shows notifications here is this machine's business
         if isinstance(out.get("digests"), list):
             # A digest's id cancels it: another machine sees those other machines asked for,
             # without their ids, and nothing of this machine's.
-            out["digests"] = [{k: v for k, v in d.items() if k != "id"}
-                              for d in out["digests"] if not d.get("here")]  # fmt: skip
+            out["digests"] = [
+                {k: v for k, v in d.items() if k != "id"}
+                for d in out["digests"]
+                if not d.get("here")
+            ]
         return out
 
     def tap(self, station_id: str) -> AudioTap:
@@ -636,8 +668,9 @@ class WebHub:
             "kind_rules": offers.kind_rules(),  # what may be done with each now (radio/offers.py)
         }
 
-    def condition(self, exports: Exports | None = None, status: dict[str, Any] | None = None
-                  ) -> tuple[str, str | None]:  # fmt: skip
+    def condition(
+        self, exports: Exports | None = None, status: dict[str, Any] | None = None
+    ) -> tuple[str, str | None]:
         """How listening stands (``condition_now``), held so that what heals by itself isn't
         said: a problem is said once it has lasted ``PROBLEM_AFTER_S`` (a handover between
         receivers, a stream's first reconnect), and then stays, its sentence as it is now,
@@ -663,8 +696,9 @@ class WebHub:
             self._held.pop(exports, None)
             return state, said
 
-    def condition_now(self, exports: Exports | None = None,
-                      status: dict[str, Any] | None = None) -> tuple[str, str | None]:  # fmt: skip
+    def condition_now(
+        self, exports: Exports | None = None, status: dict[str, Any] | None = None
+    ) -> tuple[str, str | None]:
         """How listening stands now, in one word, with a short text for ``problem``:
         ``paused``; ``loading`` until the models are loaded (``/healthz``); ``problem`` while
         the disk is too full to keep what is heard (``Store.cant_keep``), while a station that
@@ -738,8 +772,9 @@ class WebHub:
         app = self.app
         host, port = (app.host, app.port) if app is not None else address[:2]
         started = app.started_at if app is not None else time.time()
-        out: dict[str, Any] = ready.fields(host=host, port=port, started=started,
-                                           home=current().path)  # fmt: skip
+        out: dict[str, Any] = ready.fields(
+            host=host, port=port, started=started, home=current().path
+        )
         status = self.status()
         state, problem = self.condition(exports, status)
         running = [
@@ -748,10 +783,17 @@ class WebHub:
             if not st.get("pushed") and (exports is None or sid in exports.stations)
         ]
         kept = [s for s in self.config.stations if exports is None or s.id in exports.stations]
-        out.update(paused=status["paused"], stations=len(kept), listening=len(running),
-                   ready=bool(status.get("ready")), state=state, problem=problem,
-                   downloads=status["downloads"], mac_app=ready.mac_app(),
-                   notifier=status["notifier"])  # fmt: skip
+        out.update(
+            paused=status["paused"],
+            stations=len(kept),
+            listening=len(running),
+            ready=bool(status.get("ready")),
+            state=state,
+            problem=problem,
+            downloads=status["downloads"],
+            mac_app=ready.mac_app(),
+            notifier=status["notifier"],
+        )
         if exports is not None:
             del out["pid"], out["home"], out["notifier"]
             out["downloads"] = lan_downloads(out["downloads"])
@@ -813,8 +855,9 @@ class WebHub:
         since 1970, ``Store.near``). ``CAUGHT`` is Caught on the air (``caught``). For another
         machine, only what ``exports`` lets leave."""
         if station_id == CAUGHT:
-            return self.caught(before_id=before_id, around_id=around_id, at=at, limit=limit,
-                               exports=exports)  # fmt: skip
+            return self.caught(
+                before_id=before_id, around_id=around_id, at=at, limit=limit, exports=exports
+            )
         ids = [station_id] if station_id else [s.id for s in self.config.stations]
         if self.store is not None:
             if around_id is not None and station_id:
@@ -823,11 +866,15 @@ class WebHub:
             if at is not None and station_id:
                 rows = self.store.near(station_id, at, limit=limit, exports=exports)
                 return self.labelled(rows)
-            return self.labelled([
-                u
-                for sid in ids
-                for u in self.store.recent(sid, limit=limit, before_id=before_id, exports=exports)
-            ])  # fmt: skip
+            return self.labelled(
+                [
+                    u
+                    for sid in ids
+                    for u in self.store.recent(
+                        sid, limit=limit, before_id=before_id, exports=exports
+                    )
+                ]
+            )
         with self._lock:
             return [
                 u
@@ -923,10 +970,14 @@ def test_notification(hub: WebHub) -> dict[str, str]:
 
     assert hub.notifier is not None
     alerter = getattr(hub.app, "alerter", None)
-    chosen = alerter.config.sound_for("high") if alerter is not None else (
-        sound.for_severity(sound.DEFAULT, "high"))  # fmt: skip
-    by = hub.notifier.notify("Wavescribe test", "Alerts can reach this screen.", sound=chosen,
-                             notice=Notice("test"))  # fmt: skip
+    chosen = (
+        alerter.config.sound_for("high")
+        if alerter is not None
+        else (sound.for_severity(sound.DEFAULT, "high"))
+    )
+    by = hub.notifier.notify(
+        "Wavescribe test", "Alerts can reach this screen.", sound=chosen, notice=Notice("test")
+    )
     if by == NOBODY:
         return {"shown_by": by, "why": TURNED_OFF}
     if by == SERVER and not getattr(hub.notifier.actions, "shows", True):
@@ -1076,10 +1127,18 @@ PAGE_TYPES = {
     "woff2": "font/woff2",
 }
 # The built page's files at its root (frontend/public/): icons, the web manifest, licences.
-PAGE_ROOT_FILES = frozenset({
-    "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png",
-    "/icon-maskable-512.png", "/manifest.webmanifest", "/licenses.txt",
-})  # fmt: skip
+PAGE_ROOT_FILES = frozenset(
+    {
+        "/favicon.svg",
+        "/favicon.ico",
+        "/apple-touch-icon.png",
+        "/icon-192.png",
+        "/icon-512.png",
+        "/icon-maskable-512.png",
+        "/manifest.webmanifest",
+        "/licenses.txt",
+    }
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1221,8 +1280,16 @@ class Handler(BaseHTTPRequestHandler):
             default = AROUND_DEFAULT if near else RECENT_PER_STATION
             limit = min(_row_id(query.get("limit", "")) or default, RECENT_PER_STATION)
             hub = self.server.hub
-            self._json(hub.history(query["station"], before_id=before_id, around_id=around_id,
-                                   at=at, limit=limit, exports=self._exports()))  # fmt: skip
+            self._json(
+                hub.history(
+                    query["station"],
+                    before_id=before_id,
+                    around_id=around_id,
+                    at=at,
+                    limit=limit,
+                    exports=self._exports(),
+                )
+            )
         elif path == "/api/search":
             self._search(query.get("q", ""), query.get("station"))
         elif path.startswith("/api/segments/") and path.endswith("/audio.pcm"):
@@ -1238,8 +1305,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/catches":
             self._catches(query)
         elif path == digest.PAST_PATH:
-            digest.past(self, limit=_row_id(query.get("limit", "")),
-                        before_id=_row_id(query.get("before_id", "")))  # fmt: skip
+            digest.past(
+                self,
+                limit=_row_id(query.get("limit", "")),
+                before_id=_row_id(query.get("before_id", "")),
+            )
         elif (past := digest.past_id(path)) is not None:
             digest.past_one(self, past)
         elif path.startswith("/api/alerts/") and path.endswith(".cap"):
@@ -1395,8 +1465,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "no such notification", "code": "unknown"}, HTTPStatus.NOT_FOUND)
             return
         except Late as e:
-            self._json({"error": f"too late: it was shown by the {e.by}", "code": "late",
-                        "shown_by": e.by}, HTTPStatus.CONFLICT)  # fmt: skip
+            self._json(
+                {
+                    "error": f"too late: it was shown by the {e.by}",
+                    "code": "late",
+                    "shown_by": e.by,
+                },
+                HTTPStatus.CONFLICT,
+            )
             return
         self.send_response(HTTPStatus.NO_CONTENT)
         self.send_header("Cache-Control", "no-store")
@@ -1407,8 +1483,10 @@ class Handler(BaseHTTPRequestHandler):
         shows days: in ``tz``, the reader's time zone by its name, else this machine's."""
         station = query.get("station", "")
         if not station or station == CAUGHT:
-            self._json({"error": "days are listed for one station: station=<id>",
-                        "code": "bad_station"}, HTTPStatus.BAD_REQUEST)  # fmt: skip
+            self._json(
+                {"error": "days are listed for one station: station=<id>", "code": "bad_station"},
+                HTTPStatus.BAD_REQUEST,
+            )
             return
         name = query.get("tz") or None
         zone = _zone(name) if name is not None else None
@@ -1495,8 +1573,10 @@ class Handler(BaseHTTPRequestHandler):
     def _controls_off(self) -> str:
         """Why this request may not change anything, as true for a proxy as for the LAN."""
         if self._proxied():
-            return ("through a proxy the page's controls are off, also on the Wavescribe machine; "
-                    f"there, `{typed('token')}` and the agent tools still reach them")  # fmt: skip
+            return (
+                "through a proxy the page's controls are off, also on the Wavescribe machine; "
+                f"there, `{typed('token')}` and the agent tools still reach them"
+            )
         return "read-only from the LAN: change things on the Wavescribe machine"
 
     def _holds_key(self) -> bool:
@@ -1536,8 +1616,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         found = guides.image(guide_id, src)
         if found is None:
-            self._json({"error": "no such image in this guide", "code": "not_found"},
-                       HTTPStatus.NOT_FOUND)  # fmt: skip
+            self._json(
+                {"error": "no such image in this guide", "code": "not_found"}, HTTPStatus.NOT_FOUND
+            )
             return
         self._send(HTTPStatus.OK, *found)
 
@@ -1551,8 +1632,9 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.hub.app
         opened = guide_videos.open_file(app.videos.data_dir, name) if app is not None else None
         if opened is None:
-            self._json({"error": "no such video on this Mac", "code": "not_found"},
-                       HTTPStatus.NOT_FOUND)  # fmt: skip
+            self._json(
+                {"error": "no such video on this Mac", "code": "not_found"}, HTTPStatus.NOT_FOUND
+            )
             return
         fd, size, kind = opened
         with os.fdopen(fd, "rb") as f:
@@ -1586,16 +1668,19 @@ class Handler(BaseHTTPRequestHandler):
         from wavescribe.alerts import sound
 
         if not self._is_local():
-            self._json({"error": "the alert sounds play on the Wavescribe machine only"},
-                       HTTPStatus.FORBIDDEN)  # fmt: skip
+            self._json(
+                {"error": "the alert sounds play on the Wavescribe machine only"},
+                HTTPStatus.FORBIDDEN,
+            )
             return
         found = re.fullmatch(r"/api/sounds/([a-z-]+)\.wav", path)
         file = sound.wav(found[1]) if found and found[1] in sound.NAMES else None
         if file is None:
             self._json({"error": "no such sound"}, HTTPStatus.NOT_FOUND)
             return
-        self._send(HTTPStatus.OK, file.read_bytes(), "audio/wav",
-                   "public, max-age=31536000, immutable")  # fmt: skip
+        self._send(
+            HTTPStatus.OK, file.read_bytes(), "audio/wav", "public, max-age=31536000, immutable"
+        )
 
     def _send(
         self, status: HTTPStatus, body: bytes, content_type: str, cache: str = "no-store"
@@ -1818,9 +1903,14 @@ class Handler(BaseHTTPRequestHandler):
         pcm = self._decoded(segment)
         if pcm is None:
             return
-        header = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack(
-            "<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16
-        ) + b"data" + struct.pack("<I", len(pcm))  # fmt: skip
+        header = (
+            b"RIFF"
+            + struct.pack("<I", 36 + len(pcm))
+            + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, 1, SAMPLE_RATE, SAMPLE_RATE * 2, 2, 16)
+            + b"data"
+            + struct.pack("<I", len(pcm))
+        )
         self._send(HTTPStatus.OK, header + pcm, "audio/wav")
 
     def _refuse_audio(self, status: HTTPStatus, said: str) -> None:
@@ -1869,9 +1959,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         remote = next((s for s in hub.config.stations if s.id == station_id and s.remote), None)
         if remote is not None:
-            self._refuse_audio(HTTPStatus.CONFLICT,
-                               f"{remote.name} comes as text from another machine: its sound "
-                               "stays there.")  # fmt: skip
+            self._refuse_audio(
+                HTTPStatus.CONFLICT,
+                f"{remote.name} comes as text from another machine: its sound stays there.",
+            )
             return
         if not live and station_id not in hub.status().get("stations", {}):
             log.info("audio %s refused: station not running (%s)", station_id, agent)
@@ -1879,9 +1970,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         tap = trial_tap if trial_tap is not None else hub.tap(station_id)
         if tap.listeners >= MAX_LISTENERS:
-            self._refuse_audio(HTTPStatus.SERVICE_UNAVAILABLE,
-                               "It is playing on too many pages already: close one of them, "
-                               "then play it here again.")  # fmt: skip
+            self._refuse_audio(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "It is playing on too many pages already: close one of them, "
+                "then play it here again.",
+            )
             return
         q = tap.add_listener()
         token = self.token_id
@@ -2104,8 +2197,14 @@ def serve(
     ``app.port`` is the page's port once it listens."""
 
     def make(at: int) -> WebServer:
-        return WebServer((host, at), app.hub, behind_proxy, public_read=public_read,
-                         remote_ask=remote_ask, control_key=control_key)  # fmt: skip
+        return WebServer(
+            (host, at),
+            app.hub,
+            behind_proxy,
+            public_read=public_read,
+            remote_ask=remote_ask,
+            control_key=control_key,
+        )
 
     server = bind(make, host, port, auto)
     app.port = port = server.server_address[1]
