@@ -1362,8 +1362,9 @@ what taking it back would do now:
   removed) and **Leave it**. To keep less from now on without removing what is there,
   change **Kept for** or **Audio kept** under *What's kept* instead: a shorter time removes only
   what is older than it;
-- taking back letting it leave stops it leaving, its alerts included, and going online with it;
-  nothing is removed, and what has already left can't be called back.
+- taking back letting it leave stops it leaving, its alerts included (amateur radio's still
+  leave without their words, as they do by default), and going online with it; nothing is
+  removed, and what has already left can't be called back.
 
 A confirmation written in the stations file is taken back by taking it out of that file.
 
@@ -2255,8 +2256,9 @@ the frequencies and times at which it was found leave this Mac.
   which stay listed and switched off until you confirm again, and Hear it or the hand tuner if
   they were playing it. For `keep_more`, it is what will be deleted within a minute (`removes`,
   below) and how many days the kind's transcripts are kept from now on (`text_days`). For
-  `send_out`, nothing of that kind leaves this Mac any more, its alerts included, and none of it
-  goes to the assistant's model online. Taking back listening or sending out deletes nothing.
+  `send_out`, nothing of that kind leaves this Mac any more, its alerts included (amateur
+  radio's still leave without their words, as they do by default), and none of it goes to the
+  assistant's model online. Taking back listening or sending out deletes nothing.
 - **What taking one back does** is shown beside each confirmation before you take it back. The
   API gives that sentence as `taking_back`, and the number in it as `taking_back_count`.
   - Listening: the kind's stations and band watches stay listed but switched off, and Hear it
@@ -2272,8 +2274,9 @@ the frequencies and times at which it was found leave this Mac.
     beyond the default now." To keep less without taking the confirmation back, change **Kept
     for** or **Audio kept** under *What's kept* instead: a shorter time deletes only what is
     older than it.
-  - Sending out: what is heard on that kind stops leaving this Mac, its alerts included, and
-    the assistant's model online stops reading it. For digital radio, the frequency and time of
+  - Sending out: what is heard on that kind stops leaving this Mac, its alerts included
+    (amateur radio's still leave without their words, as they do by default), and the
+    assistant's model online stops reading it. For digital radio, the frequency and time of
     its finds stop leaving. Nothing is deleted, and what has already left can't be called back.
   - A confirmation given in the stations file says "Confirmed in the stations file: take it out
     of that file to take it back."

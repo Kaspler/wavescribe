@@ -15,34 +15,53 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   control-centre request needs the `X-Wavescribe` header (against cross-site forms and images).
   Every response forbids framing and sets a Content-Security-Policy. Anyone who can run programs
   on the machine can control Wavescribe.
-- **The local network, read-only, with `serve --lan`.** The page is plain HTTP with no login.
-  Other machines can read the transcripts of broadcast radio and streams, never change anything,
-  and never see radio whose privacy class keeps it on this machine
-  ([docs/RADIO.md](docs/RADIO.md)). Use `--lan` only on a network you trust. Requests from the
-  LAN must name the machine too (address, `.local` name or the public URL's host). Other machines
-  together get 64 connections, of which at most 32 may follow live events (the page's or `/feed/v1/events`), and 4
-  audio decodes at a time; a connection that sends or takes nothing for 30 s is closed. Text of
-  stations no longer configured is not given to other machines, and their alerts reach them
-  without the words.
-- **Feed tokens.** Every push to `/feed/v1/ingest` needs a token, from this machine too. Tokens
-  are made on the Wavescribe machine only: on the page (Settings → Connections → *For other
-  programs*) or with `wavescribe token make`. Reading `/feed/v1` from another machine needs one as soon as the first token
-  exists; until then, under `--lan`, the LAN reads the feed as it reads the page
+- **The local network, read-only without a token.** `serve` listens on this machine only;
+  `serve --lan`, or `--host` with an address other machines reach, opens the page to the
+  network. The page is plain HTTP with no login. Without a token, other machines can read the
+  transcripts of broadcast radio and streams, never change anything, and never see radio whose
+  privacy class keeps it on this machine ([docs/RADIO.md](docs/RADIO.md)); a token can let them
+  do more (below), and with `serve --allow-remote-ask` they may ask this machine's model
+  questions and have it write digests. Use `--lan` only on a network you trust. A request from
+  the LAN that names a host must name one a rebinding attack can't use: an IP address, a
+  `.local` name, this machine's own name or the public URL's host. Other machines together get
+  64 connections, of which at most 32 may follow live events (the page's or `/feed/v1/events`),
+  and 4 audio decodes at a time; a connection that sends or takes nothing for 30 s is closed.
+  Text of stations no longer configured is not given to other machines, and their alerts reach
+  them without the words.
+- **Tokens.** A token has scopes: `read`, `push`, `control` or `admin`
+  ([docs/API.md](docs/API.md)). A `control` or `admin` token works only from this machine unless
+  it was made with `wavescribe token make --remote`; one made that way lets the program holding
+  it change things through `/api/v1` from another machine (with an `admin` one, settings and
+  tokens too). The page (Settings → Connections → *For other programs*) makes `read` and `push`
+  tokens; `wavescribe token make` on the Wavescribe machine makes any. An `admin` token is made
+  only on the Wavescribe machine; it can make narrower tokens through `POST /api/v1/tokens`,
+  from another machine too if it was made with `--remote`. Requests to `/api/v1` are
+  rate-limited per token, and each leaves an audit line with the route and the token, never
+  what was sent. Every push to `/feed/v1/ingest` needs a token, from this machine too. Reading
+  `/feed/v1` from another machine needs one as soon as a token exists that other machines can
+  use (any `read` or `push` token, or a `control` or `admin` one made with `--remote`); until
+  then, under `--lan`, the LAN reads the feed as it reads the page
   ([docs/FEED.md](docs/FEED.md)). Only the tokens' hashes are stored. A push token can add text
-  only to stations that pushes created (25 per sender, 100 in all), and every value it sends is
+  only to stations that pushes created (100 in all), and every value it sends is
   checked before it is stored.
 - **Behind a proxy or tunnel:** a proxy on the same machine makes its visitors look local. Start
-  Wavescribe with `serve --behind-proxy` so every request counts as another machine's and the
-  feed always needs a token, set the proxy's public name as the *Public URL* (Settings → Connections → *For other programs*),
-  and put TLS and authentication on the proxy: Wavescribe has none of its own beyond the feed
-  tokens. Requests that carry `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated
-  as another machine's even without the option.
+  Wavescribe with `serve --behind-proxy` so every request counts as another machine's: the feed
+  and the page's reads then need a `read` token (`--public-read` lets anyone through the proxy
+  read the page without one). A command on this machine that sends the control key
+  (`data/control.key`, which only its user can read) still counts as this machine's, so
+  `wavescribe token` and the agent tools keep working. Set the proxy's public name as the
+  *Public URL* (Settings → Connections → *For other programs*), and put TLS and authentication
+  on the proxy: Wavescribe has none of its own beyond its tokens. Requests that carry
+  `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated as another machine's even
+  without the option.
 - **Another place for a model.** Every model runs on this machine unless the person chooses
   another place for the assistant (docs/MODELS.md, "Run a job somewhere else"). A key for it is
   kept in the macOS Keychain (or an owner-only file where there is none), for the host it was
   entered for; it is never written to a settings file, a log or an API answer, and never sent
   over plain `http://` to another computer. That place gets only the lines of kinds of radio
-  that may go online.
+  that may go online, unless it is a program on this Mac running the model here, which gets
+  what the built-in model gets (a model that its name or its program says runs elsewhere counts
+  as online).
 - **Models from the online search.** A model added from the Hugging Face search downloads only
   its weights, settings, tokenizer and vocabulary files, never code, and one whose settings ask
   to run code of its own is neither offered nor loaded. A model added by hand to
