@@ -149,7 +149,7 @@ e5d15c2b853a5424c2ed91691b6ccb905c116c79 frontend/src/radio/BandGuide.tsx
 dab73db24030a8de9680bcae55d824d5f2964e25 frontend/src/radio/CaughtList.tsx
 a994adc8f50432f63d17da47ac7336934fe139e1 frontend/src/radio/CtxMenu.tsx
 65d18ac0ca844a71ed78fcf9f1fad8ab728d2910 frontend/src/radio/EarTakeSetting.tsx
-a9359fe5fed778fe70d7ee2da57f00091ad706d4 frontend/src/radio/Events.tsx
+bd0a09a450d48953c384a6339664bf552c6753b7 frontend/src/radio/Events.tsx
 4c90785895f78ede2632d3719a69e80bf441568d frontend/src/radio/FindLadder.tsx
 c23b81dbae102bee770682c4e6fcb49217b2b3d7 frontend/src/radio/FirstNotes.tsx
 e240410413e76ee5dfcbff1cedbe50af84833eb2 frontend/src/radio/FoundList.tsx
@@ -158,10 +158,10 @@ e240410413e76ee5dfcbff1cedbe50af84833eb2 frontend/src/radio/FoundList.tsx
 4b59fc7b166da64213c85dcc02a2500ebbeaad45 frontend/src/radio/Hear.tsx
 762377979c8efbb8784f5a96425c20558bd893f4 frontend/src/radio/HearAskDialog.tsx
 3505cb4cc546fc645d1749a7f2d97400eca0f1a0 frontend/src/radio/HearDetails.tsx
-e24590a61f7fac9ae9e9c0d41140c4807e530aa1 frontend/src/radio/Lane.tsx
+95dd71b0bfdd88433bcd5a3a2c70ea7c38a5685f frontend/src/radio/Lane.tsx
 f4a5ff0bf695a76fc03086fd852910d8a1befa75 frontend/src/radio/List.tsx
 7124a8cf1b420ad326a4c895096172c83f5a06ec frontend/src/radio/LookAround.tsx
-416184e0a2aa875aa5e02885b1bac48c79d961a5 frontend/src/radio/Map.tsx
+47597b49e0f807e7256b547bbe59e318129b3893 frontend/src/radio/Map.tsx
 52de5feea10e666681129737bdd27e5705fc5b7d frontend/src/radio/NoReceiver.tsx
 105f43c1cd4312c86efc0a24dec6d79cd215db7d frontend/src/radio/Panel.tsx
 25ae1f6622c94093bfaf363897669beb04008c12 frontend/src/radio/PlanSheet.tsx
@@ -229,7 +229,7 @@ abc9fd27da7fec6ef8faec5531d34754a98c6617 frontend/src/radio/goto.ts
 ffe1f69628d4605df9bf44b14a41eee2e2aa4163 frontend/src/radio/guide.ts
 1a1d7d7cd93972f8526e2ff291279e17e3f3ce38 frontend/src/radio/hearAsk.ts
 57ac8b38a44cc345d0317ba47b998f141047d8b5 frontend/src/radio/history.ts
-77fb99d6982a65780157e3fce37e6a571b5021ed frontend/src/radio/hooks.ts
+73f70def6da30f15335e0de12aae0f52d47a4132 frontend/src/radio/hooks.ts
 8d1912069e725b4c1fe1011a2ddda9a9142b828a frontend/src/radio/keepMark.ts
 1c97cb09cff3a175f90b1987fb78ba84f73e596d frontend/src/radio/keptMove.ts
 4caa51fbc267405d4ace5da50eab6db4adc03dfd frontend/src/radio/links.ts
@@ -238,7 +238,7 @@ f9f5fd75fe7292983376f647892912d6129e9531 frontend/src/radio/look.ts
 23d3dbcd98ef6bc99a337e8439550a4af10206c2 frontend/src/radio/marks.ts
 24faa3d17434a83e6aeffc26f3967c2b01a9901e frontend/src/radio/moved.ts
 ed288ffee33b51f63fa1a27d70affc0ea5a46e90 frontend/src/radio/need.tsx
-5efa3e112a494a706c3397ed200f795de95f2fb1 frontend/src/radio/news.ts
+c5755700d1913640bf452a482b2ca94b9ff0707d frontend/src/radio/news.ts
 4880506efc65994f7af4e16ea33cc0b4f0d3e520 frontend/src/radio/none.ts
 05407da44bc9a1897fd44e9147f8d1a0ec05dc15 frontend/src/radio/offers.ts
 ce180f96285c8dbefbaffcadea1e24b428b4e3f1 frontend/src/radio/plan.ts
@@ -463,12 +463,13 @@ d012a19f6238a962c7b43e7da309cceeca0c85ee frontend/tests/radioLook.test.mjs
 7c7c2d6e9a3babdc0894db6b6e33547e5a06b3e5 frontend/tests/radioMarks.test.mjs
 60c8c174f91fef7a5bab338f4813527a505ba862 frontend/tests/radioMove.test.mjs
 35ce585f0079ebe5ce83ef985819cfa650f5dd2d frontend/tests/radioNeeds.test.mjs
-6286697c241870b421f28311910cb2549f5265e2 frontend/tests/radioNews.test.mjs
+00790341ac7d8155b693709edf76320ec4af9668 frontend/tests/radioNews.test.mjs
 918842484399887c6e543314d8d62ecbba8e7bc3 frontend/tests/radioNone.test.mjs
 22d0336b66412205f8e3958ef2462e37ef4335dd frontend/tests/radioNowPlaying.test.mjs
 209651ce2efba409b676fa1cee43ad387df80b4e frontend/tests/radioParity.test.mjs
 a27202e06b0e39b29333893d889887f89d10f372 frontend/tests/radioPlan.test.mjs
 308441b33c272da2232dd85868649091da030e81 frontend/tests/radioPointHear.test.mjs
+44bf1c7df2d15ada3abecd2e3b39409c359cfa0d frontend/tests/radioPoll.test.mjs
 d8952c73edea441c9ee582739094cb1b0ba31b28 frontend/tests/radioReach.test.mjs
 d3bc75a1c5a3a9e9997d6c461283362d43cd546c frontend/tests/radioRxMenu.test.mjs
 b9ec4f1201e5c2e75e213611dc74746ace679857 frontend/tests/radioScale.test.mjs

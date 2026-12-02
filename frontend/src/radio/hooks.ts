@@ -24,7 +24,9 @@ export function focusSoon(sel: string, fallback?: string, frames = 60) {
 /** Loads with `fn`, then again every `ms` while the page is visible (straight away when it shows
  * again); never two at once. Keeps the last good answer; `error` is the last failure's message,
  * cleared by the next success. An answer `same` as the last keeps the last one, so nothing that
- * reads it draws again. `reload()` asks now. */
+ * reads it draws again. `reload()` asks now and settles once an answer asked for after the call
+ * is in: one already on its way may have left before a change, so one more follows it, a single
+ * one however many reloads are asked meanwhile. */
 export function usePoll<T>(
   fn: () => Promise<T>,
   ms: number,
@@ -38,8 +40,10 @@ export function usePoll<T>(
   const alike = useRef(same);
   alike.current = same;
   const busy = useRef<Promise<void> | null>(null);
+  const after = useRef<Promise<void> | null>(null);
   const alive = useRef(true);
-  const reload = useCallback(() => {
+  // the timer's and the wake's ask: an answer already on its way is as fresh as they need
+  const poll = useCallback(() => {
     if (busy.current) return busy.current;
     busy.current = (async () => {
       try {
@@ -56,18 +60,27 @@ export function usePoll<T>(
     })();
     return busy.current;
   }, []);
+  const reload = useCallback(() => {
+    const flying = busy.current;
+    if (!flying) return poll();
+    after.current ??= flying.then(() => {
+      after.current = null;
+      return poll();
+    });
+    return after.current;
+  }, [poll]);
   useEffect(() => {
     alive.current = true;
     if (!on)
       return () => {
         alive.current = false;
       };
-    reload();
+    poll();
     const id = setInterval(() => {
-      if (!document.hidden) reload();
+      if (!document.hidden) poll();
     }, ms);
     const wake = () => {
-      if (!document.hidden) reload();
+      if (!document.hidden) poll();
     };
     document.addEventListener("visibilitychange", wake);
     return () => {
@@ -75,7 +88,7 @@ export function usePoll<T>(
       clearInterval(id);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [ms, on, reload]);
+  }, [ms, on, poll]);
   return { data, error, reload };
 }
 

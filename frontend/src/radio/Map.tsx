@@ -4,9 +4,9 @@
 // beside it the reach light (one receiver's, in its colour; the others as thin marks) and the band
 // names, fading with it.
 // The ruler zooms (− whole +, the keys + − 0, Ctrl and the wheel, a pinch) and, zoomed in,
-// scrolls (the wheel, or dragging it): that changes the view only.
-// Clicking only shows (on the right); dragging a handle or a lane, the keys on a focused window,
-// or the wheel over a lane, move a receiver.
+// scrolls (the wheel over it or over a lane, or dragging either): that changes the view only.
+// Clicking only shows (on the right); dragging a handle, or the keys on a focused window, move a
+// receiver.
 // In Events (Events.tsx), what happened takes the place of the lanes, the funnels and the
 // receivers' windows: a row per band at its height on the scale; the scale, its zoom and its
 // light stay as they are.
@@ -396,8 +396,8 @@ export function Dial(p: DialProps) {
   const lzTop = () => lzRef.current?.getBoundingClientRect().top ?? 0;
 
   // Ctrl and the wheel, or a pinch (Ctrl and the wheel in most browsers, a gesture in Safari),
-  // zoom around the frequency under the pointer; zoomed in, the wheel over the scale, its names or
-  // the funnels scrolls along it. Over a lane the wheel is that lane's (it moves its receiver).
+  // zoom around the frequency under the pointer; zoomed in, the wheel over the scale, its names,
+  // the funnels or a lane scrolls along it.
   const live = useRef({
     zoomed,
     idle,

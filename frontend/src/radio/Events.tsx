@@ -114,7 +114,7 @@ export function useEvents({
       first.current = false;
       return;
     }
-    if (on && !none) void srv.reload().then(() => srv.reload());
+    if (on && !none) void srv.reload();
   }, [hours]);
   const ans =
     srv.data && Math.abs(srv.data.until - srv.data.since - hours * 3600) < 600 ? srv.data : null;

@@ -3,7 +3,8 @@
 // "Not seen just now: Hill Country, looking again (1 of 3)", "Checked: 5 still on the air"), told
 // to a screen reader too, and the look's own counts ("found 3 · still there 5 · not seen 1").
 // A kind of radio that stays quiet until hearing it is confirmed (walkie-talkies, by default) is
-// never named here: it only counts as still there. Plain functions, so they can be tested.
+// never named here: found or seen again, it only counts as still there. Plain functions, so they
+// can be tested.
 import type { Mark } from "./marks";
 
 /** One entry of the marks' `news`: what one sweep (or a look's stretch) found in its window. */
@@ -80,7 +81,7 @@ const more = (n: number) => (n > 0 ? ` and ${n} more` : "");
 
 /** The one line an entry says under its receiver's lane, the most telling first: new places, then
  * ones back on the air, ones not seen just now, and last how many are still there; null where it
- * found nothing to say. `quiet`: a kind never named (it counts as still there). */
+ * found nothing to say. `quiet`: a kind never named (counted as still there when it was seen). */
 export function laneNews(
   n: MarkNews,
   byId: (id: number) => Mark | undefined,
@@ -92,9 +93,8 @@ export function laneNews(
   const fresh = named(n.new),
     back = named(n.back),
     gone = named(n.not_seen);
-  const hushed = [...n.new, ...n.back, ...n.not_seen]
-    .map(byId)
-    .filter((m) => !!m && quiet(m)).length;
+  // one not seen this time isn't on the air: it isn't counted at all
+  const hushed = [...n.new, ...n.back].map(byId).filter((m) => !!m && quiet(m)).length;
   const still = n.still.length + hushed;
   const line = (kind: NewsKind, text: string): LaneNews => ({
     receiver: n.receiver,

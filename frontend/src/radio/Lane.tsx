@@ -343,7 +343,6 @@ export function Lane(p: LaneProps) {
     };
   }, []);
 
-  // The wheel steps the window; the page doesn't scroll under it.
   const host = useRef<HTMLDivElement>(null);
   // its name, top left: a secondary click there opens the receiver's menu (the overlay it sits in
   // lets every click through, so the point is checked against where the name is drawn)

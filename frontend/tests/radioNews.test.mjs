@@ -148,6 +148,16 @@ test("one line under the lane, the most telling first: new, back on the air, not
   assert.equal(NEWS_HOLD_MS, 7000);
 });
 
+test("a quiet kind not seen just now is neither named nor counted as still on the air", () => {
+  const line = laneNews(entry({ not_seen: [4], still: [1] }), byId, fmt, 3, quiet);
+  assert.equal(line.kind, "still");
+  assert.match(line.text, /\b1 still on the air/);
+  assert.doesNotMatch(line.text, /446/);
+  assert.equal(laneNews(entry({ not_seen: [4] }), byId, fmt, 3, quiet), null);
+  // seen again, or back, it counts as still there, still unnamed
+  assert.match(laneNews(entry({ back: [4], still: [1] }), byId, fmt, 3, quiet).text, /\b2 still/);
+});
+
 test("the look's line counts what its sweeps found since it started, stretch by stretch", () => {
   const runs = [{ lo_hz: 96_800_000, hi_hz: 99_200_000 }];
   const news = [
