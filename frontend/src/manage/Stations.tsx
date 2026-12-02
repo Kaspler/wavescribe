@@ -19,17 +19,9 @@ import {
   cx,
 } from "../components/ui";
 import { spoken } from "../reading/Column";
-import {
-  type Any,
-  docUrl,
-  del,
-  get,
-  knownLangs,
-  post,
-  readerLang,
-  refreshPage,
-  useLoad,
-} from "./api";
+import { type Any, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { docUrl, knownLangs, readerLang, refreshPage } from "./api";
 import { changedFields } from "./drafts";
 import { watchListensWords } from "./bands";
 import MoveThere from "./MoveThere";
@@ -46,9 +38,9 @@ import { intoOthers, missingTag } from "./translationsMissing";
 import { SpokenField } from "./SpokenField";
 
 export function Stations() {
-  const { data, error, reload: load } = useLoad(() => get("/stations"));
+  const { data, error, reload: load } = usePoll(() => get("/stations"), null);
   // The band plan, for the band a watch is written with.
-  const { data: radio } = useLoad(() => get("/radio").catch(() => null));
+  const { data: radio } = usePoll(() => get("/radio").catch(() => null), null);
   if (!data)
     return (
       <p className="m-loading">{error ? `Couldn't load the stations: ${error}` : "Loading…"}</p>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CAUGHT, caughtFeed } from "../lib/caught";
 import { pick, shownLang } from "../lib/lang";
 import { placeRows } from "../lib/hold";
-import { S, paused, post, running, startThere } from "../lib/live";
+import { S, paused, postAction, running, startThere } from "../lib/live";
 import { noteRunning, readLive, waits as waitsResume } from "./pause";
 import { P, visible } from "../lib/prefs";
 import { go, setCols } from "../lib/router";
@@ -172,7 +172,7 @@ function Row({ st }: { st: Station }) {
           aria-disabled={!ready() || undefined}
           onClick={whenReady(() => {
             hold(st.id);
-            if (!there) post(`/api/stations/${st.id}/start`);
+            if (!there) postAction(`/api/stations/${st.id}/start`);
             else {
               startThere(st.id);
               setCols([st.id]);

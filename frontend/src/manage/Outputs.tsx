@@ -20,19 +20,9 @@ import {
   act,
   toast,
 } from "../components/ui";
-import {
-  type Any,
-  ApiError,
-  SEVERITIES,
-  SEV_WORD,
-  del,
-  docUrl,
-  get,
-  knownLangs,
-  post,
-  useEvery,
-  useLoad,
-} from "./api";
+import { type Any, ApiError, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { SEVERITIES, SEV_WORD, docUrl, knownLangs } from "./api";
 import {
   type Kind,
   bearer,
@@ -54,15 +44,14 @@ export function Outputs() {
     data: v,
     error,
     reload,
-  } = useLoad(async () => {
+  } = usePoll(async () => {
     const [o, st, rules] = await Promise.all([
       get("/outputs"),
       get("/stations"),
       get("/rules").catch(() => ({ rules: [] })),
     ]);
     return { ...o, stations: st.stations as Any[], rules: rules.rules as Any[] };
-  });
-  useEvery(5000, reload);
+  }, 5000);
   const [editing, setEditing] = useState<Any | null>(null);
   const [log, setLog] = useState<"failed" | "all">("failed");
   if (!v)

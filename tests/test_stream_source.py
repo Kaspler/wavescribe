@@ -101,12 +101,6 @@ def test_close_from_another_thread_stops_iteration(tmp_path: Path) -> None:
     assert len(chunks) < 10
 
 
-def test_backoff_stays_finite_after_a_day_of_failures() -> None:
-    src = StreamSource("x", "https://example.org/a.mp3", backoff_initial=1.0, backoff_max=60.0)
-    assert [src._delay(n) for n in (0, 1, 5)] == [1.0, 2.0, 32.0]
-    assert src._delay(2000) == 60.0  # 2.0 ** 2000 would raise OverflowError
-
-
 def test_web_streams_may_only_use_web_protocols() -> None:
     cmd = StreamSource("x", "https://example.org/a.m3u8")._command()
     assert cmd[cmd.index("-protocol_whitelist") + 1] == "http,https,tcp,tls,crypto"

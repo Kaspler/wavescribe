@@ -31,8 +31,8 @@ fallback for languages Parakeet doesn't cover (Hebrew in the world stations).
 The order rests on that one language; the models weren't compared on any other.
 To compare them on another: `uv run wavescribe record <station id> --minutes 15` saves a clip of an internet
 station under `data/bakeoff/` (broadcast audio is copyrighted: keep it to yourself), and
-`uv run wavescribe bakeoff data/bakeoff/*.wav --models parakeet-tdt-0.6b-v3,whisper-large-v3-turbo
---language es-ES` runs each model over the same utterances and reports their speed and how far
+`uv run python scripts/bakeoff.py data/bakeoff/*.wav --models parakeet-tdt-0.6b-v3,whisper-large-v3-turbo
+--language es-ES`, from a source checkout, runs each model over the same utterances and reports their speed and how far
 they agree, and the word error rate once a speaker of the language has corrected the reference
 file it writes.
 

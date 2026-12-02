@@ -13,7 +13,6 @@ import http.client
 import json
 import os
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -26,8 +25,10 @@ from wavescribe import __version__, httpclient
 from wavescribe.agent import DEFAULT_URL
 from wavescribe.digest import TIMEOUT_S as DIGEST_WAIT_S
 from wavescribe.events import Seen, resume_point, to_json
+from wavescribe.files import write_atomic
 from wavescribe.invocation import typed
 from wavescribe.remote import feed_lines, sse_events
+from wavescribe.retry import Backoff
 from wavescribe.web.server import CONTROL_HEADER
 
 REQUEST_TIMEOUT_S = 30.0  # also between two pieces of a streamed answer: the server sends
@@ -141,10 +142,10 @@ class Client:
                 "POST", "/api/digest", body=body, control=True, timeout=DIGEST_TIMEOUT_S
             )
         except Refused as e:
-            if e.status != 404:  # the route never answers 404: a Wavescribe from before it
+            if e.status != 404:  # every Wavescribe has this route: what answers 404 isn't one
                 raise
             raise Refused(
-                404, f"the Wavescribe at {self.url} makes no digests; update it and restart it"
+                404, f"what answers at {self.url} isn't Wavescribe; give its address with --url"
             ) from None
         with resp:
             try:
@@ -212,16 +213,7 @@ class ResumeFile:
         return point
 
     def write(self, point: str) -> None:
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.name}-")
-        try:
-            with os.fdopen(fd, "w", encoding="ascii") as f:
-                f.write(point + "\n")
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        write_atomic(self.path, point + "\n")
 
 
 class _Unkept(Exception):
@@ -229,7 +221,7 @@ class _Unkept(Exception):
     which would read as a lost connection."""
 
 
-def follow(
+def follow(  # noqa: C901 - the feed's loop: reconnect, resume, filter and write, in one place
     client: Client,
     query: dict[str, str],
     out: IO[str],
@@ -261,7 +253,7 @@ def follow(
     err = err or sys.stderr
     last_id = since_id  # the resume point after the last utterance written
     seen = Seen()
-    backoff, connected = 1.0, False
+    backoff, connected = Backoff(1.0, MAX_BACKOFF_S), False
     query = {**query, "events": live(query.get("events") or "utterance,alert")}
 
     def stopped(code: int) -> int:
@@ -304,7 +296,7 @@ def follow(
                             if name != "utterance" or not isinstance(ev, dict):
                                 out.write(to_json(ev) + "\n")
                                 out.flush()
-                                backoff = 1.0
+                                backoff.worked()
                                 continue
                             # Only a resume point goes back as Last-Event-ID: a header the
                             # HTTP client refuses would fail every reconnect from then on.
@@ -312,7 +304,7 @@ def follow(
                             if seen.first(ev):  # else sent again on a resume
                                 out.write(to_json({**ev, "resume": point}) + "\n")
                                 out.flush()
-                                backoff = 1.0
+                                backoff.worked()
                             # Moved on only once the line is out: stopped in between, the
                             # point kept and said is the one before, and the line comes twice.
                             if point is not None and point != last_id:
@@ -329,9 +321,9 @@ def follow(
                     return stopped(1)
                 except (OSError, ValueError, http.client.HTTPException) as e:
                     why = str(e) or type(e).__name__
-            print(f"wavescribe: lost the feed ({why}); trying again in {backoff:g} s", file=err)
-            sleep(backoff)
-            backoff = min(MAX_BACKOFF_S, backoff * 2)
+            wait = backoff.failed()
+            print(f"wavescribe: lost the feed ({why}); trying again in {wait:g} s", file=err)
+            sleep(wait)
     except (KeyboardInterrupt, SystemExit):  # Ctrl-C; SIGTERM exits through SystemExit
         stopped(0)
         raise

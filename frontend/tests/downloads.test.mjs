@@ -10,10 +10,10 @@ import {
   progressText,
   roomForAll,
   roomText,
-  sizeText,
   speedText,
   timeLeft,
 } from "../src/lib/models.ts";
+import { sizeText } from "../src/lib/words.ts";
 
 test("a running download says nothing of its speed until it is measured", () => {
   const j = { model: "m", state: "running", bytes: 1_200_000_000, total_bytes: 5_500_000_000 };

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.helpers import requires_ffmpeg
+from tests.support.wait import wait_for
 from tests.test_pipeline import (
     PLAN,
     EnergyVad,
@@ -134,15 +135,11 @@ def test_the_page_state_of_internet_stations_loads_no_radio_numerics() -> None:
 
 
 def wait_for_finals(hub: WebHub, n: int, timeout: float = 15) -> list[dict]:
-    import time
+    def finals() -> list[dict]:
+        done = [u for u in hub.state()["recent"] if u["final"] and u["translations"]]
+        return done if len(done) >= n else []
 
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        finals = [u for u in hub.state()["recent"] if u["final"] and u["translations"]]
-        if len(finals) >= n:
-            return finals
-        time.sleep(0.05)
-    raise AssertionError(f"fewer than {n} finished utterances")
+    return wait_for(finals, timeout, f"fewer than {n} finished utterances")
 
 
 @requires_ffmpeg
@@ -167,11 +164,7 @@ def test_store_backs_history_search_and_replay(tmp_path: Path) -> None:
         hits = json.loads(request(server, "GET", "/api/search?q=en%3A3s")[1])
         assert [h["text"] for h in hits] == ["3s"] and hits[0]["field"] == "translation"
 
-        import time
-
-        deadline = time.time() + 15
-        while store.counts()["audio_segments"] < 2 and time.time() < deadline:
-            time.sleep(0.1)
+        wait_for(lambda: store.counts()["audio_segments"] >= 2, 15)
         status, pcm = request(server, "GET", f"/api/segments/{finals[0]['id']}/audio.pcm")
         assert status == 200 and abs(len(pcm) / 2 / 16000 - 2.0) < 0.6
         assert request(server, "GET", "/api/segments/999/audio.pcm")[0] == 404
@@ -243,11 +236,11 @@ def test_alerts_feed_and_cap_export(tmp_path: Path) -> None:
     from tests.test_store import result
 
     store = Store(tmp_path / "w.db")
-    alerter, *_ = make(tmp_path, {"en": "Water cut tomorrow in Vila Nova."}, store=store)
+    alerter, _, _, _, seen = make(tmp_path, {"en": "Water cut tomorrow in Vila Nova."}, store=store)
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     store.add_transcript(r)
     alerter.on_transcript(r)
-    settle(alerter)
+    settle(seen)
     server, hub, pipeline = start_server(np.zeros(1, dtype=np.float32), store)
     try:
         status, body = request(server, "GET", "/api/alerts")
@@ -380,19 +373,16 @@ def test_other_machines_get_only_so_many_connections(monkeypatch) -> None:
             request(server, "GET", "/api/state")
         for conn in (*held, turned_away):
             conn.close()
+
         # Until the server has noticed those closes it still counts them, and a request may be
         # refused (503) or turned away unanswered, as above: both mean "not yet".
-        deadline = time.time() + 10
-
         def answered() -> bool:
             try:
                 return request(server, "GET", "/api/state")[0] == 200
             except (ConnectionError, TimeoutError):
                 return False
 
-        while not answered():
-            assert time.time() < deadline
-            time.sleep(0.05)
+        wait_for(answered)
 
         held = [socket.create_connection(own.server_address) for _ in range(4)]
         assert request(own, "GET", "/api/state")[0] == 200  # this machine is never counted
@@ -553,10 +543,7 @@ def test_why_a_model_did_not_load_stays_on_this_machine(monkeypatch) -> None:
     server, hub, pipeline = start_server(audio, transcriber=unloadable)
     try:
         assert request(server, "POST", "/api/stations/a/start")[0] == 200
-        deadline = time.time() + 15
-        while not hub.status()["models"]["errors"]:
-            assert time.time() < deadline
-            time.sleep(0.05)
+        wait_for(lambda: hub.status()["models"]["errors"], 15)
         here = json.loads(request(server, "GET", "/api/state")[1])["status"]["models"]["errors"]
         [(model, why)] = here.items()
         assert "/home/owner" in why

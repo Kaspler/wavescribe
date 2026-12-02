@@ -7,7 +7,6 @@ import {
   groupCatches,
   hasSpeech,
   talksNowAndThen,
-  voiceWord,
   windowWords,
 } from "../src/manage/catches.ts";
 
@@ -89,7 +88,6 @@ test("speech is words written down or speech found; not checked isn't speech", (
     ),
     false,
   );
-  assert.deepEqual([true, false, null].map(voiceWord), ["voice", "no voice", "not checked"]);
 });
 
 test("bands come from the catches, once each", () => {

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import socket
 import ssl
 import urllib.parse
 import urllib.request
@@ -58,6 +59,28 @@ def opener(*handlers: Any) -> urllib.request.OpenerDirector:
     """An opener like urllib's own (with ``handlers`` added), except that it raises
     ``Redirected`` on 301, 302, 303, 307 and 308 instead of following them."""
     return urllib.request.build_opener(*handlers, _NoRedirects)
+
+
+def interrupt(resp: Any) -> None:
+    """End a read another thread is in on the response ``resp``, at once: its connection is shut
+    down, and the read returns as though the other side had closed it. Closing ``resp`` instead
+    waits for that read (its buffered reader closes under the lock the reading thread holds),
+    and on a stream that read ends only with the next line the other side sends.
+
+    The connection is shut down through a copy of its file descriptor, a socket of the same
+    family and type (read from the descriptor), which is closed again; ``resp`` itself is left
+    for its own thread to close. That thread mustn't close it while this runs, or the
+    descriptor could already belong to another connection. A response with no socket behind
+    it is left as it is."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):  # closed, or not a socket
+        fd = os.dup(resp.fileno())
+        try:
+            copy = socket.socket(fileno=fd)
+        except OSError:
+            os.close(fd)
+            raise
+        with copy:
+            copy.shutdown(socket.SHUT_RDWR)
 
 
 def redirected(e: Any) -> Redirected | None:

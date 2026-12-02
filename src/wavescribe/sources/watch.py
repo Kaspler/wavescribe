@@ -443,7 +443,7 @@ class WatchSource:
                     caught = self._catcher.stop()
                     self._catcher = self._new_catcher()
                 caught += self._catcher.feed(iq, t_end)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - raised again in the station's own thread
             # Raised again in the station's own thread, so the watch is restarted like any
             # failed source while the device and its other stations go on.
             self._error = e

@@ -33,13 +33,13 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from wavescribe import __version__, jsonsafe
 from wavescribe.httpclient import trust_store
+from wavescribe.units import GB, GIB, MIB
 
 if TYPE_CHECKING:
     from wavescribe.registry import ModelEntry, ModelRegistry
 
 log = logging.getLogger(__name__)
 
-GB = 2**30
 
 # -- This machine ---------------------------------------------------------------------------
 
@@ -154,17 +154,17 @@ def _this_machine() -> Machine:
     eff = _int(s.get("hw.perflevel1.physicalcpu"))
     limit = _measured_gpu_limit()
     if limit is None and (wired_mb := _int(s.get("iogpu.wired_limit_mb"))):
-        limit = wired_mb * 2**20  # the user changed the GPU's wired limit with sysctl
+        limit = wired_mb * MIB  # the user changed the GPU's wired limit with sysctl
     cores = perf + eff if perf is not None and eff is not None else None
     return Machine(
         chip=chip,
-        memory_gb=memory / GB if memory else _physical_memory() / GB,
+        memory_gb=memory / GIB if memory else _physical_memory() / GIB,
         gpu_cores=_gpu_cores(),
         performance_cores=perf,
         efficiency_cores=eff,
         macos=s.get("kern.osproductversion") or platform.mac_ver()[0] or None,
         bandwidth_gbs=chip_bandwidth_gbs(chip, cores),
-        gpu_limit_measured_gb=limit / GB if limit else None,
+        gpu_limit_measured_gb=limit / GIB if limit else None,
     )
 
 
@@ -172,7 +172,7 @@ def _portable_machine() -> Machine:
     """Elsewhere: memory and cores only. The GPU estimate then just keeps the budget cautious."""
     return Machine(
         chip=platform.processor() or platform.machine() or "unknown",
-        memory_gb=_physical_memory() / GB,
+        memory_gb=_physical_memory() / GIB,
         gpu_cores=None,
         performance_cores=os.cpu_count(),
         efficiency_cores=None,
@@ -214,7 +214,7 @@ def _measured_gpu_limit() -> int | None:
 
         info = mx.device_info() if hasattr(mx, "device_info") else mx.metal.device_info()
         return int(info["max_recommended_working_set_size"])
-    except Exception:  # no MLX, or no Metal device
+    except Exception:  # noqa: BLE001 - no MLX, or no Metal device
         return None
 
 
@@ -275,8 +275,8 @@ def is_llm(capability: str, backend: str | None = None) -> bool:
 
 def kv_cache_gb(weights_gb: float, tokens: int = CONTEXT_TOKENS) -> float:
     """An estimate of an LLM's KV cache for ``tokens`` of context (see the constants above)."""
-    billions = weights_gb * GB / BYTES_PER_PARAM_4BIT / 1e9
-    return billions * KV_BYTES_PER_TOKEN_PER_BILLION * tokens / GB
+    billions = weights_gb * GIB / BYTES_PER_PARAM_4BIT / 1e9
+    return billions * KV_BYTES_PER_TOKEN_PER_BILLION * tokens / GIB
 
 
 def need_gb(capability: str, weights_gb: float, *, backend: str | None = None) -> float:
@@ -322,7 +322,7 @@ def speed_hint(
     """
     if not is_llm(capability, backend) or not weights_gb or m.bandwidth_gbs is None:
         return None
-    tokens = m.bandwidth_gbs * 1e9 / (weights_gb * GB)
+    tokens = m.bandwidth_gbs * GB / (weights_gb * GIB)
     return (
         f"at most ~{tokens:.0f} tokens/s ({m.bandwidth_gbs:.0f} GB/s memory bandwidth / "
         f"{weights_gb:.1f} GB of weights; real decoding is slower)"
@@ -345,7 +345,7 @@ def _weights_bytes(files: Iterable[tuple[str, int]]) -> int | None:
 def installed_size_gb(path: Path) -> float:
     """The weights on disk: a model file itself, or the weight files under a model directory."""
     if path.is_file():
-        return path.stat().st_size / GB
+        return path.stat().st_size / GIB
     seen: set[Path] = set()
     files = []
     for p in path.rglob("*"):
@@ -353,7 +353,7 @@ def installed_size_gb(path: Path) -> float:
         if real.is_file() and real not in seen:
             seen.add(real)
             files.append((p.name, real.stat().st_size))
-    return (_weights_bytes(files) or 0) / GB
+    return (_weights_bytes(files) or 0) / GIB
 
 
 def installed_sizes(registry: ModelRegistry) -> dict[str, float | None]:
@@ -369,7 +369,7 @@ def listing_size_gb(siblings: list[dict[str, Any]]) -> float | None:
     """Weights size from a Hugging Face file listing with sizes (``?blobs=true``)."""
     files = [(s["rfilename"], s["size"]) for s in siblings if isinstance(s.get("size"), int)]
     size = _weights_bytes(files)
-    return size / GB if size else None
+    return size / GIB if size else None
 
 
 # -- Licences -------------------------------------------------------------------------------
@@ -669,12 +669,6 @@ def model_at(repo: str, sha: str, capability: str, *, timeout: float = 15) -> Ca
         except (OSError, ValueError) as e:  # then it is added with the caveat a search shows
             log.debug("Hugging Face card for %s failed: %s", upstream, e)
     return _catalog_model(raw, capability, raw, base)
-
-
-def hf_weights_gb(repo: str, revision: str = "main", *, timeout: float = 15) -> float | None:
-    """Weights size of a repo at a revision, from its file listing. Online."""
-    url = f"{_endpoint()}/api/models/{_quote(repo)}/revision/{_quote(revision)}?blobs=true"
-    return listing_size_gb(_get_json(url, timeout).get("siblings") or [])
 
 
 def to_registry_entry(m: CatalogModel, capability: str) -> dict[str, Any]:

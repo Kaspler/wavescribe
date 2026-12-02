@@ -26,6 +26,7 @@ import numpy as np
 
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.log import event
+from wavescribe.retry import Backoff
 from wavescribe.sources import SourceHealth
 
 # What ffmpeg may open for a web stream. A playlist may name other protocols (file:, concat:, a
@@ -293,13 +294,14 @@ class StreamSource:
             from wavescribe.ready import tool_missing
 
             raise RuntimeError(tool_missing(self._ffmpeg, "ffmpeg"))
-        failures = 0  # consecutive connections that ended without a steady run of audio
+        # Counts the connections in a row that ended without a steady run of audio.
+        backoff = Backoff(self._backoff_initial, self._backoff_max)
         while not self._closed.is_set():
             heard = 0  # samples from this connection
             for chunk in self._run_once():
                 heard += len(chunk.samples)
                 if heard >= STEADY_AUDIO_S * SAMPLE_RATE:
-                    failures = 0
+                    backoff.worked()
                 yield chunk
             self._health.connected = False
             if self._closed.is_set():
@@ -309,8 +311,7 @@ class StreamSource:
                 continue
             if self._max_reconnects is not None and self._health.reconnects >= self._max_reconnects:
                 break
-            delay = self._delay(failures)
-            failures += 1
+            delay = backoff.failed()
             self._health.reconnects += 1
             self._health.retry_at = time.monotonic() + delay
             event(  # the one warning per attempt: ffmpeg's lines are in it, and at debug level
@@ -329,11 +330,6 @@ class StreamSource:
     def error(self) -> str | None:
         """Why the stream is down, while it is: ffmpeg's own words for it, and what to check."""
         return self._health.error
-
-    def _delay(self, failures: int) -> float:
-        """Seconds before the next try. The exponent is capped: a station down for a day makes
-        thousands of tries, and 2.0 ** 1024 overflows."""
-        return min(self._backoff_max, self._backoff_initial * 2 ** min(failures, 16))
 
     def _command(self) -> list[str]:
         cmd = [self._ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error"]

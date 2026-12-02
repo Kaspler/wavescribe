@@ -361,7 +361,7 @@ test("the lane as written: the arrow by default, the hand on a mark, the drag cu
 });
 
 test("the step is chosen in one place: the band's own until picked, then the one picked there", async () => {
-  const { chooseStep, forgetSteps, stepNow, stepped } = await import("../src/radio/steps.ts");
+  const { chooseStep, stepNow, stepped } = await import("../src/radio/steps.ts");
   const fm = {
     id: "fm",
     start_mhz: 87.5,
@@ -371,7 +371,6 @@ test("the step is chosen in one place: the band's own until picked, then the one
     channel_khz: null,
     channels_mhz: null,
   };
-  forgetSteps();
   assert.equal(stepNow(fm, "wfm"), 100);
   assert.equal(stepped(98.3, 1, fm, "wfm"), 98.4);
   chooseStep(fm, "wfm", 50);
@@ -379,7 +378,6 @@ test("the step is chosen in one place: the band's own until picked, then the one
   assert.equal(stepped(98.3, 10, fm, "wfm"), 98.8);
   // another band keeps its own
   assert.equal(stepNow({ ...fm, id: "other" }, "wfm"), 100);
-  forgetSteps();
 });
 
 test("the bar is the tuner: the frequency typed over, the step chosen there, ↑ ↓ and Shift for ten, Escape or ⌘. stop; the fold has no step", () => {

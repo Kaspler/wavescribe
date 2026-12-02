@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from tests.fake_world import World
+from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, Station, StationsConfig
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator, iq_from_u8
 from wavescribe.radio import confirmations, ladder, probe
@@ -299,9 +300,7 @@ def run_probe(
     )
     prober.started("a", target)
     prober.done("a", target, p, time.time(), 6_000)  # type: ignore[arg-type]
-    deadline = time.time() + 5
-    while not prober._q.empty() and time.time() < deadline:
-        time.sleep(0.01)
+    wait_for(prober._q.empty)
     time.sleep(0.05)
     got = prober.learnt(target.freq_hz, 6_000)
     assert got is not None
@@ -529,9 +528,7 @@ def listen_once(k: MarkKeeper, t: list[float]) -> int | None:
     )
     t[0] += probe.PROBE_S
     k._probed("a", target, p, t[0])
-    deadline = time.time() + 5
-    while not k.probes._q.empty() and time.time() < deadline:
-        time.sleep(0.01)
+    wait_for(k.probes._q.empty)
     time.sleep(0.05)
     t[0] += probe.GAP_S
     return target.freq_hz

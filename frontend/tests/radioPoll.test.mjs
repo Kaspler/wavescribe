@@ -32,22 +32,23 @@ function server(state) {
   };
 }
 
-/** The hook reading `usePoll(srv.ask, ms)`: what it shows now, and its reload. */
-async function drawn(srv, ms = 60_000) {
-  const seen = { data: undefined, reload: null, close: null };
+/** The hook reading `usePoll(srv.ask, ms)` for test `t`: what it shows now, and its reload. It
+ * is taken away once the test ends, failed or not, since its timer would keep the run going. */
+async function drawn(t, srv, ms = 60_000) {
+  const seen = { data: undefined, reload: null };
   const Probe = () => {
     const p = usePoll(srv.ask, ms);
     seen.data = p.data;
     seen.reload = p.reload;
     return null;
   };
-  seen.close = (await mount(Probe)).unmount;
+  t.after((await mount(Probe)).unmount);
   return seen;
 }
 
-test("a reload after a change shows it, though a request left before the change", async () => {
+test("a reload after a change shows it, though a request left before the change", async (t) => {
   const srv = server("before");
-  const p = await drawn(srv);
+  const p = await drawn(t, srv);
   assert.equal(srv.waiting, 1); // the first load, on its way
   srv.set("after");
   let settled = false;
@@ -59,12 +60,11 @@ test("a reload after a change shows it, though a request left before the change"
   await settle(srv.answer);
   assert.equal(settled, true);
   assert.equal(p.data, "after");
-  await p.close();
 });
 
-test("reloads asked while a request is on its way send one more, never two at once", async () => {
+test("reloads asked while a request is on its way send one more, never two at once", async (t) => {
   const srv = server("before");
-  const p = await drawn(srv);
+  const p = await drawn(t, srv);
   srv.set("after");
   await settle(() => {
     p.reload();
@@ -78,12 +78,11 @@ test("reloads asked while a request is on its way send one more, never two at on
   assert.equal(srv.waiting, 0);
   assert.equal(srv.asked, 2);
   assert.equal(p.data, "after");
-  await p.close();
 });
 
-test("with nothing on its way, a reload asks at once and settles with that answer", async () => {
+test("with nothing on its way, a reload asks at once and settles with that answer", async (t) => {
   const srv = server("before");
-  const p = await drawn(srv);
+  const p = await drawn(t, srv);
   await settle(srv.answer);
   srv.set("after");
   let settled = false;
@@ -93,14 +92,13 @@ test("with nothing on its way, a reload asks at once and settles with that answe
   assert.equal(settled, true);
   assert.equal(srv.asked, 2);
   assert.equal(p.data, "after");
-  await p.close();
 });
 
-test("the poll's own timer asks nothing more while an answer is on its way", async () => {
+test("the poll's own timer asks nothing more while an answer is on its way", async (t) => {
   mock.timers.enable({ apis: ["setInterval"] });
   try {
     const srv = server("same");
-    const p = await drawn(srv, 1000);
+    const p = await drawn(t, srv, 1000);
     await settle(() => mock.timers.tick(5000));
     assert.equal(srv.asked, 1);
     await settle(srv.answer);
@@ -108,7 +106,6 @@ test("the poll's own timer asks nothing more while an answer is on its way", asy
     assert.equal(srv.asked, 2);
     await settle(srv.answer);
     assert.equal(p.data, "same");
-    await p.close();
   } finally {
     mock.timers.reset();
   }

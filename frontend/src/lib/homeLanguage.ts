@@ -32,11 +32,10 @@ const tagsOf = (v: unknown): string[] | null =>
       ]
     : null;
 
-/** The home's language from the route's answer, or null when there is no such route (a server
- * from before it answers 404) or the answer can't be read: the page then does what it did
- * before. */
-export function homeFrom(status: number, body: unknown): Home | null {
-  if (status < 200 || status >= 300 || !body || typeof body !== "object") return null;
+/** The home's language from the route's answer, or null when it can't be read: the page then does
+ * as it would with none. */
+export function homeFrom(body: unknown): Home | null {
+  if (!body || typeof body !== "object") return null;
   const b = body as {
     state?: unknown;
     translate_to?: unknown;

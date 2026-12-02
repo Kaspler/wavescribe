@@ -21,7 +21,7 @@ import {
   linesAround,
   loadEarlier,
   paused,
-  post,
+  postAction,
   running,
   setNotice,
   startStation,
@@ -293,7 +293,7 @@ function ColumnHead({
                 variant="secondary"
                 icon="power"
                 title={T.onResumeHint}
-                onClick={() => post(`/api/stations/${st.id}/start`)}
+                onClick={() => postAction(`/api/stations/${st.id}/start`)}
                 aria-label={`${T.startStation(st.name)}: ${T.onResumeHint}`}
               >
                 {T.onResume}
@@ -319,7 +319,7 @@ function ColumnHead({
                 icon="power"
                 aria-disabled={!ready() || undefined}
                 title={ready() ? undefined : T.stillStarting}
-                onClick={whenReady(() => post(`/api/stations/${st.id}/start`))}
+                onClick={whenReady(() => postAction(`/api/stations/${st.id}/start`))}
               >
                 {T.start}
               </Button>

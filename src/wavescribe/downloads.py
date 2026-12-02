@@ -44,7 +44,8 @@ from wavescribe.modelfetch import (
     stopped_on_page,
     target_dir,
 )
-from wavescribe.registry import RETRY, ModelEntry, ModelError, ModelRegistry
+from wavescribe.registry import RETRY, ModelEntry, ModelRefusal, ModelRegistry
+from wavescribe.units import GB
 
 log = logging.getLogger(__name__)
 
@@ -138,8 +139,9 @@ class Downloads:
 
     def start(self, model_id: str) -> dict[str, Any]:
         """Start downloading a model, after its licence and the room on its disk are settled:
-        a refusal is a ``ModelError`` with the sentence, before a byte is fetched; until the
-        terms of use are accepted, ``terms.TermsNeeded``."""
+        a refusal is a ``ModelError`` with the sentence (``ModelRefusal`` with code ``no_room``
+        when the disk can't take it), before a byte is fetched; until the terms of use are
+        accepted, ``terms.TermsNeeded``."""
         from wavescribe import terms
 
         terms.check("download")
@@ -157,7 +159,7 @@ class Downloads:
             ]
         refusal = no_room_on_page(self.registry, entry, running)
         if refusal:
-            raise ModelError(refusal)
+            raise ModelRefusal(refusal, "no_room")
         with self._lock:
             job = self._jobs.get(model_id)
             if job is not None and job["state"] in ("running", "stopping"):
@@ -170,7 +172,7 @@ class Downloads:
                 "started": time.time(),
                 "error": None,
                 "note": None,
-                "total_bytes": int(entry.size_gb * 1e9) if entry.size_gb else None,
+                "total_bytes": int(entry.size_gb * GB) if entry.size_gb else None,
             }
             self._jobs[model_id] = job
             self._before[model_id] = library_parts(target)
@@ -255,7 +257,10 @@ class Downloads:
         with self._lock:
             job = self._jobs.get(model_id)
             if job is None:
-                raise ModelError(f"{model_id} isn't being downloaded: there is nothing to stop")
+                raise ModelRefusal(
+                    f"{model_id} isn't being downloaded: there is nothing to stop",
+                    "not_downloading",
+                )
             if job["state"] == "running":
                 job["state"] = "stopping"
             proc = self._procs.get(model_id)

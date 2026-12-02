@@ -6,7 +6,7 @@ never the exception's text: that stays in the log and in the status's ``errors``
 Settings → Health shows.
 
 A model that failed is not tried again for every line or utterance that wants it (each try can
-read gigabytes, and out of memory makes things worse): ``Backoff`` says when it is tried next,
+read gigabytes, and out of memory makes things worse): ``LoadRetry`` says when it is tried next,
 RETRY_S after its first failure, longer after each one in a row, and at once when what made
 it fail can have changed: its files on disk (downloaded again), a setting (``forget``), or
 memory (a station stopped, a model let go, or a gigabyte more free than when it failed)."""
@@ -21,8 +21,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from wavescribe.units import GIB
+
 RETRY_S = (60.0, 300.0, 900.0)  # after the 1st, 2nd and every later failure in a row
-MEMORY_FREED_B = 1024**3  # this much more free memory than at the failure: worth a try
+MEMORY_FREED_B = GIB  # this much more free memory than at the failure: worth a try
 MEMORY_LOOK_S = 15.0  # free memory is looked at no more often than this, per model
 
 MEMORY = "memory"
@@ -176,7 +178,7 @@ def about(seconds: float) -> str:
     return "in about a minute" if minutes == 1 else f"in about {minutes} minutes"
 
 
-class Backoff:
+class LoadRetry:
     """When a model that failed to load is tried again (see the module's docstring)."""
 
     def __init__(

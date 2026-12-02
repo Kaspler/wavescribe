@@ -21,7 +21,7 @@ const { jobOf, jobsOf, keptState } = await import("../src/radio/words.ts");
 const { seenTrouble, troublesOf } = await import("../src/radio/trouble.ts");
 const { rxMenuItems } = await import("../src/radio/rxitems.ts");
 const { refusedBar } = await import("../src/radio/moved.ts");
-const { busyWith, hearView, laneHears } = await import("../src/radio/ear.ts");
+const { busyWith, hearView } = await import("../src/radio/ear.ts");
 const { barRefusalWords, stoppedWords } = await import("../src/components/playingBar.ts");
 const { startWords } = await import("../src/radio/look.ts");
 
@@ -84,25 +84,13 @@ test("set aside: its state is read before another program holding it; not a trou
     jobOf(rx({ state: "set_aside" }), live).aside.next,
     /^Another program can use it now\. Use it again/,
   );
-  // Hear on it waits until it is used again, and a click in its lane doesn't hear
+  // Hear on it waits until it is used again
   const busy = busyWith(job);
   assert.deepEqual(busy, {
     sentence: "Receiver B is set aside for another program.",
     back: false,
     until: "in use again",
   });
-  assert.equal(
-    laneHears({
-      ear: true,
-      paused: false,
-      moving: false,
-      busy,
-      cls: "broadcast",
-      ghost: false,
-      policies: {},
-    }),
-    false,
-  );
   // its kept station waits, in the server's words
   const k = {
     id: "s1",
@@ -341,7 +329,7 @@ test("look around: the receivers it skips, set aside, are said", () => {
   );
   assert.match(
     src("radio/LookAround.tsx"),
-    /e instanceof Refused && e\.code === "set_aside"\s+\? asideRefusal\(e\.message\)/,
+    /e instanceof ApiError && e\.code === "set_aside"\s+\? asideRefusal\(e\.message\)/,
   );
 });
 
@@ -385,7 +373,7 @@ test("on the screen: the line beside the receivers while it works and after; chi
   );
   assert.match(
     src("radio/data.ts"),
-    /manage<\{ stopped\?: unknown \}>\(\s*"POST",\s+`\/receivers\/\$\{encodeURIComponent\(id\)\}\/set-aside`,\s+\{ on \},?\s*\)/,
+    /api<\{ stopped\?: unknown \}>\(\s*"POST",\s+`\/receivers\/\$\{encodeURIComponent\(id\)\}\/set-aside`,\s+\{ on \},?\s*\)/,
   );
   assert.match(src("radio/Guard.tsx"), /aria-label=\{bar\.label \?\? "What the last move did"\}/);
   for (const f of ["radio/aside.ts"]) assert.doesNotMatch(src(f), /encrypt|\.play\(/i);

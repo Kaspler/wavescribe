@@ -20,9 +20,9 @@ import {
   waits,
 } from "../src/lib/homeLanguage.ts";
 
-const unset = homeFrom(200, { state: "unset", translate_to: [], source: null });
-const none = homeFrom(200, { state: "none", translate_to: [], source: "page" });
-const set = homeFrom(200, { state: "set", translate_to: ["fr", "de"], source: "file" });
+const unset = homeFrom({ state: "unset", translate_to: [], source: null });
+const none = homeFrom({ state: "none", translate_to: [], source: "page" });
+const set = homeFrom({ state: "set", translate_to: ["fr", "de"], source: "file" });
 
 test("the three states are read as the server says them", () => {
   assert.deepEqual(unset, { state: "unset", translate_to: [], source: null, following: [] });
@@ -35,20 +35,18 @@ test("the three states are read as the server says them", () => {
   });
 });
 
-test("a server without the route, or an answer that can't be read, leaves the page as it was", () => {
-  assert.equal(homeFrom(404, { error: "not found" }), null);
-  assert.equal(homeFrom(500, null), null);
-  assert.equal(homeFrom(200, null), null);
-  assert.equal(homeFrom(200, "<html>"), null);
-  assert.equal(homeFrom(200, { state: "maybe", translate_to: [] }), null);
+test("an answer that can't be read leaves the page as it was", () => {
+  assert.equal(homeFrom(null), null);
+  assert.equal(homeFrom("<html>"), null);
+  assert.equal(homeFrom({ state: "maybe", translate_to: [] }), null);
   assert.equal(
-    homeFrom(200, { state: "set", translate_to: [] }),
+    homeFrom({ state: "set", translate_to: [] }),
     null,
     "set with no language isn't set",
   );
-  assert.equal(homeFrom(200, { state: "set", translate_to: "fr" }), null);
+  assert.equal(homeFrom({ state: "set", translate_to: "fr" }), null);
   assert.deepEqual(
-    homeFrom(200, { state: "set", translate_to: ["fr", " fr ", "", 3, "de"] })?.translate_to,
+    homeFrom({ state: "set", translate_to: ["fr", " fr ", "", 3, "de"] })?.translate_to,
     ["fr", "de"],
   );
 });
@@ -165,14 +163,10 @@ test("the answer given while adding becomes the home's, once, and None is an ans
 
 test("who a change takes along: read from the route, said by count, nothing from an older server", () => {
   assert.deepEqual(
-    homeFrom(200, { state: "set", translate_to: ["fr"], following: ["Uno", "", 3, "Dos"] })
-      ?.following,
+    homeFrom({ state: "set", translate_to: ["fr"], following: ["Uno", "", 3, "Dos"] })?.following,
     ["Uno", "Dos"],
   );
-  assert.deepEqual(
-    homeFrom(200, { state: "none", translate_to: [], following: "Uno" })?.following,
-    [],
-  );
+  assert.deepEqual(homeFrom({ state: "none", translate_to: [], following: "Uno" })?.following, []);
   assert.deepEqual(set.following, [], "a server that doesn't say");
   assert.equal(followLine([]), null);
   assert.equal(followLine(["Uno"]), "Uno follows this.");

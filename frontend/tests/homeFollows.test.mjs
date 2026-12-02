@@ -14,9 +14,9 @@ import {
   shownMode,
 } from "../src/lib/homeLanguage.ts";
 
-const unset = homeFrom(200, { state: "unset", translate_to: [] });
-const none = homeFrom(200, { state: "none", translate_to: [] });
-const set = homeFrom(200, { state: "set", translate_to: ["fr", "de"] });
+const unset = homeFrom({ state: "unset", translate_to: [] });
+const none = homeFrom({ state: "none", translate_to: [] });
+const set = homeFrom({ state: "set", translate_to: ["fr", "de"] });
 const C = (langs, n = false) => ({ langs, none: n });
 
 test("the same as the home: its languages in order, None as transcribing, listening always", () => {

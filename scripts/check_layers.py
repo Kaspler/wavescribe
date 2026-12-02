@@ -63,7 +63,6 @@ PLACES = {
     "pipeline": "flow",
     "remote": "flow",
     "ask": "flow",
-    "bakeoff": "flow",
     "outputs": "flow",
     "mesh": "flow",
     "alerts": "flow",

@@ -9,6 +9,7 @@ import { Blocks, type DocCtx } from "../help/Doc";
 import { parseMarkdown } from "../help/markdown";
 import { go } from "../lib/router";
 import { useTopics } from "../lib/store";
+import { useDocumentTitle } from "../lib/title";
 import { TS, acceptTerms, canQuit, loadTerms, quitApp, saveCopy, skip } from "./state";
 import { W, acceptedLine, changedLead, textBlocks } from "./words";
 import { AskedAgain } from "../manage/AskedAgain";
@@ -67,12 +68,7 @@ export default function TermsPage({ mode }: { mode: TermsMode }) {
       : mode === "changed"
         ? v?.heading || W.changed
         : W.read;
-  useEffect(() => {
-    document.title = `${heading} · Wavescribe`;
-    return () => {
-      document.title = "Wavescribe";
-    };
-  }, [heading]);
+  useDocumentTitle(heading);
   const blocks = useMemo(() => textBlocks(parseMarkdown(v?.markdown || "")), [v?.markdown]);
 
   const accept = async () => {

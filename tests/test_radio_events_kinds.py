@@ -8,15 +8,22 @@ out private bands alone would give it away. A receiver's troubles have no freque
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from tests.support.fakes.clock import FakeClock
+from tests.test_pipeline import station
+from wavescribe.alerts import Alert
+from wavescribe.asr import Transcript
+from wavescribe.pipeline import Result
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.radio.history import History
 from wavescribe.radio.watch import Catch
+from wavescribe.segment import Utterance
 from wavescribe.store import Store
 
 NOW = float(int(time.time()))  # the store prunes by the real clock
@@ -38,14 +45,6 @@ def _private_kept(monkeypatch: pytest.MonkeyPatch) -> None:
     bandplan.apply_policies({"private": {"text_days": 3}})
 
 
-class Clock:
-    def __init__(self, t: float) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
-
-
 def caught(store: Store, freq_hz: int, privacy: str, band: str) -> None:
     audio = np.zeros(16, np.float32)
     store.add_catch(
@@ -54,18 +53,15 @@ def caught(store: Store, freq_hz: int, privacy: str, band: str) -> None:
 
 
 def alerted(store: Store, freq_hz: int, privacy: str) -> None:
-    with store._tx() as db:
-        seg = db.execute(
-            "INSERT INTO segments (station_id, t_start, t_end, privacy, freq_hz) "
-            "VALUES ('s', ?, ?, ?, ?)",
-            (NOW + 1, NOW + 5, privacy, freq_hz),
-        ).lastrowid
-        db.execute(
-            "INSERT INTO alerts (rule_id, severity, first_at, last_at, stations, language, "
-            "quote, terms, segment_id, privacy) VALUES ('r', 'high', ?, ?, 's', 'de', "
-            "'a quote', '[]', ?, ?)",
-            (NOW + 1, NOW + 5, seg, privacy),
-        )
+    """An alert on a line of ``privacy`` radio heard at ``freq_hz``, kept as serve keeps one."""
+    st = replace(station("s", language="de"), privacy=privacy)
+    u = Utterance("s", 1, np.zeros(16_000, np.float32), NOW + 1, NOW + 2, NOW + 2, freq_hz)
+    segment = store.add_transcript(Result(st, u, Transcript("a quote", "de", "asr")))
+    assert segment is not None
+    when = (NOW + 1, NOW + 5)
+    store.add_alert(
+        Alert("r", "high", ["s"], "de", "a quote", [], *when, [segment], privacy=[privacy])
+    )
 
 
 def events(view: dict) -> list[dict]:
@@ -76,7 +72,7 @@ def test_events_of_a_kind_the_caller_may_not_have_are_left_out_wherever_they_fal
     tmp_path: Path,
 ) -> None:
     store = Store(tmp_path / "w.db")
-    h = History(store, "cept", clock=Clock(NOW + 60))
+    h = History(store, "cept", clock=FakeClock(now=NOW + 60))
     caught(store, BETWEEN, "private", "marine")  # a marine band watch caught it
     caught(store, TWO_M, "amateur", "2m")
     alerted(store, PMR, "private")
@@ -115,15 +111,11 @@ def test_an_event_with_a_frequency_and_no_kind_counts_as_private_or_by_where_it_
     as a frequency nobody listed is. Only a receiver's troubles, which have no frequency, stay
     for everyone."""
     store = Store(tmp_path / "w.db")
-    h = History(store, "cept", clock=Clock(NOW + 60))
+    h = History(store, "cept", clock=FakeClock(now=NOW + 60))
     overloaded(h, PMR, "a")  # tuned among the walkie-talkies
     overloaded(h, 98_000_000, "b")  # tuned to broadcast FM
-    with store._tx() as db:  # a find whose kind wasn't written
-        db.execute(
-            "INSERT INTO radio_events (kind, t_start, t_end, freq_hz, how) "
-            "VALUES ('seen', ?, ?, ?, 'narrow')",
-            (NOW, NOW + 4, BETWEEN),
-        )
+    find = {"kind": "seen", "t_start": NOW, "t_end": NOW + 4, "freq_hz": BETWEEN, "how": "narrow"}
+    store.save_history([(None, find)])  # a find whose kind wasn't written
     h.troubled("c", "unplugged", NOW + 10)
 
     whole = h.view(NOW - 60, NOW + 60)

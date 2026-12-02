@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from tests.support.app import BASE, Running, make_app, registry
+from tests.support.fakes.pipeline import PROMPT_S
 from tests.support.wait import wait_for
 from tests.test_outputs import Recorder
 from tests.test_pipeline import FakeTranscriber
@@ -525,7 +526,7 @@ def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> 
 def test_malformed_bodies_get_a_400_not_a_traceback(node: Running) -> None:
     # A field of the wrong type (a number where a name goes).
     status, answer = node.call("POST", "/api/manage/radio/heard/100000000", {"name": 5})
-    assert status == 400 and "bad request" in answer["error"]
+    assert status == 400 and answer["code"] == "bad_name" and "attribute" not in answer["error"]
     # Pushed JSON nested deeply enough to exhaust the parser's recursion (ingest takes 2 MiB;
     # the page's API takes 16 KiB, too little to nest that deep).
     status, tok = node.call("POST", "/api/manage/tokens", {"label": "c", "scopes": ["push"]})
@@ -1232,29 +1233,25 @@ def test_pushed_stations_are_capped_and_saved_once_a_batch(central: App, monkeyp
     assert push(central, [heard("two")]) == {"accepted": 1, "rejected": 0}
 
 
-def test_the_cap_per_sender_counts_what_its_token_made_whatever_it_calls_itself(
+def test_a_station_pushed_before_senders_were_kept_counts_by_its_machine_and_takes_any_token(
     central: App, monkeypatch
 ) -> None:
+    """Only a direct call makes one now (the feed always says whose token it is): the feed's
+    own tests drive the per-token cap and the station one token made (test_feed_push_sender)."""
     monkeypatch.setattr("wavescribe.app.MAX_PUSH_STATIONS_PER_NODE", 2)
 
     def push_as(token: str | None, node: str, *ids: str) -> dict:
         batch = {"type": "batch", "node": {"name": node}, "events": [heard(i) for i in ids]}
         return central.ingest(batch, sender=token)
 
-    assert push_as("tok1", "north", "one", "two") == {"accepted": 2, "rejected": 0}
-    assert push_as("tok1", "south", "three") == {"accepted": 0, "rejected": 1}  # renamed: full
-    assert push_as("tok2", "north", "four") == {"accepted": 1, "rejected": 0}  # its own cap
-    assert central.settings.get("pushed_by") == {
-        "north-one": "tok1",
-        "north-two": "tok1",
-        "north-four": "tok2",
-    }
-    # One made before senders were kept counts for the machine whose name it carries.
     assert push_as(None, "east", "x") == {"accepted": 1, "rejected": 0}
+    assert "east-x" not in (central.settings.get("pushed_by") or {})
+    # It counts toward the cap of a token whose batches carry its machine's name.
     assert push_as("tok3", "east", "y") == {"accepted": 1, "rejected": 0}
     assert push_as("tok3", "east", "z") == {"accepted": 0, "rejected": 1}
-    central.delete_station("north-one")
-    assert "north-one" not in central.settings.get("pushed_by")
+    assert push_as("tok4", "east", "x") == {"accepted": 1, "rejected": 0}  # any token writes in
+    central.delete_station("east-y")  # a station deleted takes its sender with it
+    assert "east-y" not in (central.settings.get("pushed_by") or {})
 
 
 def test_pushed_values_are_checked_before_anything_is_kept(central: App) -> None:
@@ -1810,3 +1807,38 @@ def test_a_spectrum_left_from_before_a_pause_in_asking_is_not_handed_out(monkeyp
     assert admin.spectrum(app, "a") is None
     dev.spectrum = {"t": time.time() - 0.3, "db": [0.0]}
     assert admin.spectrum(app, "a") == dev.spectrum
+
+
+def test_a_running_app_stops_before_its_store_closes(tmp_path: Path) -> None:
+    """The harness stops an app as serve does: the app first, then its store, so nothing of one
+    test's app goes on into the next."""
+    r = Running(make_app(tmp_path))
+    app, runner = r.app, r.runner
+    stop, close_store = app.close, app.store.close
+    order: list[str] = []
+    go_on = threading.Event()
+
+    def app_close() -> None:  # the app's stop, held until it is waited for or the store closes
+        assert go_on.wait(PROMPT_S)
+        stop()
+        order.append("app")
+
+    def store_close() -> None:
+        order.append("store")
+        go_on.set()
+        close_store()
+
+    class Waited:  # the app's thread, going on once it is waited for
+        def join(self, timeout: float | None = None) -> None:
+            go_on.set()
+            runner.join(timeout)
+
+        def is_alive(self) -> bool:
+            return runner.is_alive()
+
+    app.close = app_close  # type: ignore[method-assign]
+    app.store.close = store_close  # type: ignore[method-assign]
+    r.runner = Waited()  # type: ignore[assignment]
+    r.close()
+    runner.join(PROMPT_S)
+    assert order == ["app", "store"]

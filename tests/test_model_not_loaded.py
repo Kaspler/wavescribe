@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_ask import llm_server, post_question, stocked_store
 from tests.test_digest import NOW, STATIONS, talk
@@ -33,13 +34,6 @@ from wavescribe.store import Store
 LLM = dataclasses.replace(ENTRY, name="Test LLM")
 OOM = "[metal::malloc] Attempting to allocate 9000000000 bytes which is greater than the maximum"
 SAYS = "there wasn't enough free memory to load Test LLM"
-
-
-def until(done, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not done():
-        assert time.monotonic() < deadline, "not in time"
-        time.sleep(0.01)
 
 
 @pytest.fixture
@@ -72,7 +66,7 @@ def test_a_question_ends_at_once_saying_why_the_model_isnt_there(tmp_path: Path,
     asker = Asker(store, list(STATIONS), broken.request_llm)
     began = time.monotonic()
     assert asker.ask("water?", [], lambda name, data: events.append((name, data)))
-    until(lambda: events)
+    wait_for(lambda: events)
     assert time.monotonic() - began < 5  # not the 180 s a question may wait
     name, data = events[0]
     assert name == "error" and data["code"] == "no_model"
@@ -131,7 +125,7 @@ def test_a_rule_in_words_that_couldnt_be_checked_is_a_possibly_missed_alert(brok
     )
     checker.on_transcript(result("a", "Os moradores devem sair da zona.", 100.0))
     checker.flush("a")
-    until(lambda: checker.status()["error"])
+    wait_for(lambda: checker.status()["error"])
     assert checker.status()["error"].startswith(f"rules in words couldn't be checked: {SAYS}")
     status = broken.status()
     assert status["stations"]["a"]["dropped"]["rules"] == 1  # counted against the station
@@ -152,7 +146,7 @@ def test_a_keyword_hits_check_is_unanswered_at_once_with_why(broken) -> None:
     checker.verify(
         result("a", "El puente cerrado desde ayer.", 1.0, "es-ES"), hit, keyword_rule("announce")
     )
-    until(lambda: handed)
+    wait_for(lambda: handed)
     assert checker.status()["verify"]["not_run"]["no_model"] == 1
     assert checker.status()["verify"]["not_run"]["timeout"] == 0
     assert handed[0].reason.startswith(f"not checked by the LLM: {SAYS}")

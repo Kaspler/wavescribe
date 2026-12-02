@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
-from tests.test_outputs import ALERT, Recorder, outputs, wait_for
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, Recorder, outputs
 from wavescribe import failures
 from wavescribe.outputs import TEST_REF, urllib_transport
 from wavescribe.store import Store

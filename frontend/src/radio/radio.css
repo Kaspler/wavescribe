@@ -268,16 +268,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.rd-steady {
-  margin-left: auto;
-  color: var(--ink-3);
-  font-size: var(--t-sm);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-/* My setup: a quiet link at the bar's right end, after the steady-carriers line when there is one */
+/* My setup: a quiet link at the bar's right end */
 .rd-setup {
   flex: none;
   margin-left: auto;
@@ -304,16 +295,6 @@
   margin: 0;
   padding: 0 9px;
   font-size: var(--t-sm);
-}
-.rd-steady + .rd-setup,
-.rd-steady + .rd-steady {
-  margin-left: var(--s2);
-}
-/* the marks let go, after what is ignored: the two quiet lines apart by a dot no one hears */
-.rd-steady + .rd-steady::before {
-  content: "·";
-  content: "·" / "";
-  margin-right: var(--s4);
 }
 /* the line after a move: it keeps its place in the row (the rest of the row's width, the chips'
    height); a longer one lies over the top of the dial, floating, rather than pushing it down */
@@ -3043,10 +3024,6 @@ button.rd-link {
   color: var(--ink-3);
   font-size: var(--t-sm);
   text-wrap: pretty;
-}
-.rd-la-note {
-  margin: var(--s5) 0 0;
-  max-width: 62ch;
 }
 .rd-la-go {
   display: flex;

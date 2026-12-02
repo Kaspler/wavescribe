@@ -60,6 +60,7 @@ test("the length as shown and as said", () => {
   assert.equal(spokenLength(38), "38 seconds");
   assert.equal(spokenLength(60), "1 minute");
   assert.equal(spokenLength(61), "1 minute 1 second");
+  assert.equal(mbWords(3000), "3.0 GB", "decimal, as the server counts them");
   assert.equal(mbWords(46), "46 MB");
 });
 

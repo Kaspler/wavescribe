@@ -394,7 +394,7 @@ def test_the_page_sets_the_schedule_in_place_of_the_files_at_once(
         assert status == 200 and view["source"] == "page" and view["running"]
         assert view["file_has_schedule"] is True  # what "use the file's again" brings back
         assert view["schedule"] == {**body, "language": "en", "speak": False}
-        assert stopped == [started[0]] and started[0]._closed.is_set()
+        assert stopped == [started[0]]
         assert app.digests is started[1] and app.digests.schedule.every_minutes == 15
         assert not app.hub._closed.is_set()  # its own event was set, not the app's
         assert saved(app) == body

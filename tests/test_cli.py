@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 
 import pytest
 
 from wavescribe import __version__
 from wavescribe.cli import main
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -13,6 +17,12 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
         main(["--version"])
     assert exc.value.code == 0
     assert __version__ in capsys.readouterr().out
+
+
+def test_the_version_is_pyprojects() -> None:
+    """pyproject.toml holds the version alone: the package says the one installed from it."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert __version__ == project["version"]
 
 
 def test_a_test_build_says_its_own_version_not_the_releases() -> None:

@@ -11,6 +11,7 @@ import pytest
 
 from tests.fake_rtl_power import layout as power_layout
 from tests.fake_rtl_power import rows as power_rows
+from tests.support.fakes.clock import FakeClock
 from wavescribe.radio import scan as S
 
 FAKE = Path(__file__).with_name("fake_rtl_power.py")
@@ -39,22 +40,6 @@ def spectrum(
     for c, w, level in sigs:
         db = np.maximum(db, -40 + level * np.exp(-0.5 * ((f - c) / max(w / 2.355, step / 2)) ** 2))
     return S.Sweep(int(start), int(stop), step, f, db, 1.0)
-
-
-class FakeClock:
-    """Time that passes only when the test says: however often the scanner looks at it, a sweep
-    takes as long as the test makes it take."""
-
-    def __init__(self) -> None:
-        self.now = 1_800_000_000.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-    perf_counter = time = monotonic
-
-    def sleep(self, seconds: float) -> None:
-        self.now += max(0.0, seconds)
 
 
 def test_fm_stations_are_found_snapped_and_classified() -> None:
@@ -117,7 +102,7 @@ def test_a_clock_line_marked_in_any_sweep_of_a_watch_stays_marked(
     clock = FakeClock()
 
     def sweep(*_args: object, **_kw: object) -> S.Sweep:
-        clock.sleep(10.0)  # each sweep takes 10 s
+        clock.advance(10.0)  # each sweep takes 10 s
         return spectrum(121e6, 126e6, 2_500, next(calls))
 
     monkeypatch.setattr(S, "sweep", sweep)
@@ -325,6 +310,29 @@ def test_a_pll_that_didnt_lock_somewhere_marks_the_sweep(
     assert "didn't lock 2 times" in w and "from 87.4 to 108.1 MHz" in w and sw.gaps == []
 
 
+def test_a_sweep_s_warnings_say_where_in_the_log_only_of_a_kind_whose_text_is_kept(
+    fake_power: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each warning says the range it speaks of. The page and the command line show it; the
+    log, as every line that places something, only for a kind of radio whose text is kept: not
+    for CB radio, private by default."""
+    monkeypatch.setenv("FAKE_RTL_TUNERS", "SN0042=Elonics E4000")  # below its 52 MHz: gaps
+
+    def logged() -> list[dict]:
+        return [r.fields for r in caplog.records if r.getMessage() == "scan_warning"]  # type: ignore[attr-defined]
+
+    with caplog.at_level("INFO", logger="wavescribe.radio.scan"):
+        sw = S.sweep("SN0042", 26.96e6, 27.41e6, region="cept", command=fake_power)
+    assert sw.warnings and all(" MHz" in w for w in sw.warnings)
+    assert logged() == [{"serial": "SN0042"}] * len(sw.warnings)
+    caplog.clear()
+    monkeypatch.setenv("FAKE_POWER_PLL", "startup,sweep,sweep")
+    with caplog.at_level("INFO", logger="wavescribe.radio.scan"):
+        sw = S.sweep("000001", 88e6, 107e6, bin_hz=10_000, region="cept", command=fake_power)
+    [w] = sw.warnings  # broadcast FM: said
+    assert logged() == [{"serial": "000001", "warning": w}]
+
+
 def _gone(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -418,7 +426,7 @@ def test_watching_counts_how_often_each_channel_was_busy(monkeypatch: pytest.Mon
     clock = FakeClock()
 
     def sweep(*_args: object, **_kw: object) -> S.Sweep:
-        clock.sleep(10.0)  # each sweep takes 10 s
+        clock.advance(10.0)  # each sweep takes 10 s
         return spectrum(445.99e6, 446.21e6, 2_500, next(calls))
 
     monkeypatch.setattr(S, "sweep", sweep)

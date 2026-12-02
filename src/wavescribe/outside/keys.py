@@ -18,13 +18,14 @@ is set, where, and its last four characters when it is long enough to spare them
 from __future__ import annotations
 
 import os
-import secrets
 import stat
 import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Protocol
+
+from wavescribe.files import write_atomic
 
 SERVICE = "Wavescribe model key"
 STORE_ENV = "WAVESCRIBE_KEY_STORE"
@@ -142,20 +143,11 @@ class KeyFile:
         return lines[1].strip() or None
 
     def set(self, job: str, host: str, key: str) -> None:
-        """Written to a new owner-only file that no link can stand in for (``O_EXCL`` and
-        ``O_NOFOLLOW``: a file or link already there is refused), then moved over the old."""
+        """Written whole to an owner-only file in an owner-only folder (``write_atomic``: no
+        link put where the new file goes is written through)."""
         self.folder.mkdir(parents=True, exist_ok=True)
         os.chmod(self.folder, 0o700)
-        p = self.path(job)
-        tmp = p.with_name(f".{p.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(f"{host}\n{key}\n")
-            os.replace(tmp, p)
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
+        write_atomic(self.path(job), f"{host}\n{key}\n")
 
     def forget(self, job: str, host: str) -> None:
         self.path(job).unlink(missing_ok=True)

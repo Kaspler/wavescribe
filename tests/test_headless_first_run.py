@@ -19,8 +19,7 @@ import re
 import signal
 import stat
 import sys
-import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,10 +28,10 @@ import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.fakes import FAKES_DIR
+from tests.support.wait import wait_for
 from tests.test_agent import Mcp
 from tests.test_radio_look import power_on_path
-from tests.test_ready import start_serve
-from tests.test_ready import wait_for as ready_file
+from tests.test_ready import ready_file, start_serve
 from tests.test_running_commands import held
 from wavescribe import control, setup, terms
 from wavescribe.agent.mcp import SCOPE, TERMS
@@ -240,15 +239,6 @@ class Agent:
             mcp.close()
 
 
-def until(get: Callable[[], Any], timeout: float = 30) -> Any:
-    """What ``get`` returns once it is something, asked twice a second."""
-    deadline = time.monotonic() + timeout
-    while not (got := get()):
-        assert time.monotonic() < deadline, "timed out"
-        time.sleep(0.5)
-    return got
-
-
 def by_itself(d: Cli | Agent, accepted: bool, confirmed: frozenset = frozenset()) -> None:
     """Nothing accepted or confirmed but by its own call, as the API says: the terms as said,
     and of what each kind of radio asks once, only ``confirmed`` (kind, act)."""
@@ -323,14 +313,16 @@ def first_run(d: Cli | Agent, *, models: bool = True) -> None:
 
     if models:  # what the station says, read with a read token
         assert d("control", "start_station", id=st["id"]).ok
-        lines = until(lambda: d("read", "list_utterances").data["utterances"])
+        lines = wait_for(lambda: d("read", "list_utterances").data["utterances"], 30, every=0.5)
         assert lines[0]["station"]["id"] == st["id"]
 
     # The radio plan, after a look around with the receiver on the stand-in's air.
     needs(d("read", "get_radio_plan"), "control")
     assert d("control", "choose_look_around", groups=["broadcast"]).ok
     assert d("control", "start_look", rds=False).ok
-    until(lambda: d("control", "get_look").data["look"]["phase"] in ("done", "error"), 60)
+    wait_for(
+        lambda: d("control", "get_look").data["look"]["phase"] in ("done", "error"), 60, every=0.5
+    )
     p = d("control", "get_radio_plan").data["plan"]
     assert len(p["now"]) == 3, p
     kept = d(

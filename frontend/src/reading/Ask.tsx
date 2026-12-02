@@ -1,5 +1,5 @@
 // Questions answered from what the stations said, with the excerpts the answer cites.
-import { TERMS_WAIT, isTermsRefusal } from "../terms/words";
+import { TERMS_WAIT, isTermsRefusal } from "../lib/http";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { playReplay } from "../lib/audio";
 import { fetchRead } from "../lib/auth";

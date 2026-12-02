@@ -96,8 +96,6 @@ MUTED = "muted"  # the status of an alert its muted rule kept without announcing
 # then twice as long each time, up to RETRY_MAX_S.
 RETRY_S = 300.0
 RETRY_MAX_S = 3600.0
-# What an event about an alert is (``change``): announced (the first four) or not.
-ANNOUNCED = ("new", "escalated", "reminder", "ended")
 # Station alerts are worded by Wavescribe, in the language of its page; delivery translates
 # them like a quote, for the notification and the voices.
 STATION_TEXT_LANGUAGE = "en"
@@ -242,7 +240,7 @@ def merge_page(raw: dict[str, Any], page: dict[str, Any]) -> tuple[dict[str, Any
     return out, list(page.get("rule", [])), tuple(page.get("disabled_rules", ()))
 
 
-def parse_alerts(
+def parse_alerts(  # noqa: C901 - the alerts file read key by key, each with its own message
     raw: dict[str, Any],
     path: Path | None,
     keywords_dir: Path,
@@ -406,8 +404,8 @@ class Alert:
     announced_at: float | None = None
 
     def payload(self, change: str = "update") -> dict[str, Any]:
-        """The alert as observers get it; ``change`` says what this event is (``ANNOUNCED``,
-        or ``update``)."""
+        """The alert as observers get it; ``change`` says what this event is: one announced
+        (``new``, ``escalated``, ``reminder`` or ``ended``), or ``update``."""
         return {
             "change": change,
             "id": self.id,
@@ -1116,7 +1114,7 @@ class Alerter:
         """Wait until every queued delivery is done (replays and tests)."""
         self._deliveries.join()
 
-    def _deliver(
+    def _deliver(  # noqa: C901 - every kind of delivery (announce, reminder, back, muted) in one order
         self,
         alert: Alert,
         severity: str,
@@ -1179,7 +1177,7 @@ class Alerter:
                         text=words[:200],
                     )
                 return "ok"
-            except Exception as e:  # ActionError, OSError, subprocess timeouts, ...
+            except Exception as e:  # noqa: BLE001 - a failed action (ActionError, OSError, a timeout) is logged, and the others still run
                 event(
                     log,
                     "alert_action_failed",
@@ -1316,7 +1314,7 @@ class Alerter:
                         stations=",".join(alert.station_ids),
                         text=words[:200],
                     )
-            except Exception as e:  # as for an announcement: a failed action is logged
+            except Exception as e:  # noqa: BLE001 - as for an announcement: a failed action is logged
                 failed.append(action)
                 event(
                     log,

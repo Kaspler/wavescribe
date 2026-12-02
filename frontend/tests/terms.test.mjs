@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseMarkdown } from "../src/help/markdown.ts";
+import { isTermsRefusal } from "../src/lib/http.ts";
 import {
   W,
   acceptedLine,
   changedLead,
-  isTermsRefusal,
   screenFor,
   textBlocks,
   whatFor,
@@ -189,18 +189,52 @@ test("Quit only through the Mac app's bridge; Save a copy saves TERMS.md", () =>
   assert.match(state, /a\.download = "TERMS\.md"/);
 });
 
-test("every refusal with code terms reaches the one panel; a station start doesn't also say it", () => {
-  const state = src("terms/state.ts");
-  assert.match(state, /window\.fetch = async/, "watches every answer");
-  assert.match(state, /r\.clone\(\)\s*\.json\(\)/, "the answer goes on to its caller unchanged");
-  assert.match(src("main.tsx"), /watchTerms\(\);/);
+test("every refusal with code terms reaches the one panel; a station start doesn't also say it", async () => {
+  globalThis.location = { hash: "#/radio" };
+  const answers = [];
+  globalThis.fetch = async () => answers.shift();
+  const answer = (status, body) => answers.push(new Response(JSON.stringify(body), { status }));
+  const { TS, watchTerms } = await import("../src/terms/state.ts");
+  const { ApiError, TERMS_WAIT, post } = await import("../src/lib/http.ts");
+  const { fetchRead } = await import("../src/lib/auth.ts");
+  const { S, postAction } = await import("../src/lib/live.ts");
+  watchTerms();
+  const TERMS = { error: "Run `terms accept` first.", code: "terms" };
+
+  answer(409, TERMS);
+  const e = await post("/stations/one/start").catch((x) => x);
+  assert.ok(e instanceof ApiError);
+  assert.equal(e.code, "terms");
+  assert.equal(e.message, TERMS_WAIT, "the page's words, never the Terminal's");
+  assert.deepEqual(TS.asked, { what: "hear or add a station", back: "#/radio" });
+
+  TS.asked = null;
+  answer(409, TERMS);
+  const r = await fetchRead("/api/ask", { method: "POST" });
+  assert.equal(r.status, 409, "the answer goes on to its caller");
+  assert.equal((await r.json()).code, "terms", "unread");
+  assert.equal(TS.asked?.what, "ask about what was said");
+
+  TS.asked = null;
+  answer(409, TERMS);
+  assert.equal(await postAction("/api/stations/one/start"), false);
+  assert.equal(S.notice, "", "the panel asks; the notice says nothing of it");
+  assert.equal(TS.asked?.what, "hear or add a station");
+
+  TS.asked = null;
+  answer(409, { error: "The receiver is busy.", code: "busy" });
+  assert.equal(await postAction("/api/stations/one/start"), false);
+  assert.equal(S.notice, "The receiver is busy.");
+  assert.equal(TS.asked, null, "another refusal is said where it happened");
+});
+
+test("the panel is in the app, the terms come first, and Settings has them", () => {
   assert.match(src("App.tsx"), /<TermsAsk \/>/);
   assert.match(
     src("App.tsx"),
     /const first = wanted\(\) \? null : screen\(\);/,
     "the terms come first while nothing is accepted",
   );
-  assert.match(src("lib/live.ts"), /if \(data\.code !== "terms"\) setNotice/);
   assert.match(
     src("manage/Manage.tsx"),
     /\["about", "About", "info", \(\) => <About \/>\]/,

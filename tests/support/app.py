@@ -23,6 +23,8 @@ from wavescribe.settings import Settings
 from wavescribe.store import Store
 from wavescribe.web.server import WebServer
 
+STOP_S = 30.0  # a running app stops within this (Running.close), its sources' wait included
+
 BASE = {
     "defaults": {"language": "pt-PT", "translate_to": ["en"]},
     "station": [
@@ -131,6 +133,12 @@ class Running:
             return resp.status, raw
 
     def close(self) -> None:
+        """Stopped as serve stops: the app (``App.close``, at the end of ``App.run``) before its
+        store closes, so nothing the app writes as it stops finds the store closed, and nothing
+        of this app goes on into the next test."""
         self.app.pipeline.stop()
         self.server.shutdown()
+        self.runner.join(STOP_S)
+        if self.runner.is_alive():
+            raise AssertionError(f"the app did not stop within {STOP_S:g} s")
         self.app.store.close()

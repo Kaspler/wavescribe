@@ -173,6 +173,11 @@ def test_a_scan_started_during_a_move_pauses_what_the_move_starts(
         meanwhile(r, 98.0, lambda: r.app.radio.start_scan(scan))
         job = r.app.radio.scan_status()
         assert job is not None and job["phase"] not in ("done", "error"), job
+        # What it paused is told by what it stopped, whichever station that is: to a caller
+        # given only another kind, none by name.
+        hidden = r.app.radio.scan_status(kinds=frozenset({"amateur"}))
+        assert hidden is not None and "_paused" not in hidden, hidden
+        assert hidden["paused"] == ["a station"] * bool(job["paused"]), (job, hidden)
         time.sleep(1.0)
         assert r.app.running() == set()  # nothing on the receiver the scan has
         assert view(r, "river")["waiting"] == "held"

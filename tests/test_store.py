@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg
+from tests.support.wait import wait_for
 from tests.test_pipeline import station
 from wavescribe.asr import Transcript
 from wavescribe.pipeline import Result
@@ -152,9 +153,7 @@ def test_audio_archive_saves_replays_and_prunes(tmp_path: Path) -> None:
         r = result("a", f"frase {i}", now - 10 + i)
         r.utterance.samples[:] = 0.1 * np.sin(np.arange(16000) / 5)
         ids.append(store.add_transcript(r))
-    deadline = time.time() + 20
-    while store.counts()["audio_segments"] < 3 and time.time() < deadline:
-        time.sleep(0.1)
+    wait_for(lambda: store.counts()["audio_segments"] >= 3, 20)
     assert store.counts()["audio_segments"] == 3
     path = store.audio_file(ids[0])
     assert path is not None and path.suffix == ".ogg"
@@ -221,15 +220,11 @@ def test_the_audio_archive_outlives_a_directory_it_cannot_create(tmp_path: Path,
     root.write_text("in the way")  # a file where the archive's directory belongs
     store = Store(tmp_path / "w.db", archive=AudioArchive(root))
     lost = store.add_transcript(result("a", "sem áudio", time.time() - 2))
-    deadline = time.time() + 20
-    while "could not archive audio" not in caplog.text and time.time() < deadline:
-        time.sleep(0.05)
-    assert "could not archive audio" in caplog.text
+    wait_for(lambda: "could not archive audio" in caplog.text, 20)
     root.unlink()
     kept = store.add_transcript(result("a", "com áudio", time.time() - 1))
-    while store.audio_file(kept) is None and time.time() < deadline:
-        time.sleep(0.05)
-    assert store.audio_file(kept) is not None and store.audio_file(lost) is None
+    wait_for(lambda: store.audio_file(kept) is not None, 20)
+    assert store.audio_file(lost) is None
     store.close()
 
 
@@ -307,12 +302,6 @@ def test_opens_a_version_8_database_and_adds_whether_an_alert_was_checked(tmp_pa
 
 
 def test_the_store_prunes_by_itself_while_nothing_is_written(tmp_path: Path) -> None:
-    def wait_for(cond) -> None:
-        deadline = time.time() + 10
-        while not cond() and time.time() < deadline:
-            time.sleep(0.02)
-        assert cond()
-
     now = time.time()
     store = Store(tmp_path / "w.db")  # an earlier run that kept everything
     older = store.add_transcript(result("a", "há dois meses", now - 60 * 86400))

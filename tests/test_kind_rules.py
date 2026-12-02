@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.support.v1 import call, token
+from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from tests.test_pipeline import ListSource
 from tests.test_radio_keeper import A, radio_app, sky, stations  # noqa: F401
@@ -216,9 +216,6 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
 
     def leaving() -> list[str]:
         status, got, _ = call(r, "GET", "/utterances", reader)
-        while status == 429:  # polled faster than a token may ask: as a client does, it waits
-            time.sleep(got["retry_after"])
-            status, got, _ = call(r, "GET", "/utterances", reader)
         assert status == 200, got
         got = got["utterances"]
         return [u["text"] for u in got if u["station"]["id"] == "walkie"]
@@ -266,7 +263,7 @@ def test_your_own_walkie_talkie_listened_to_kept_sent_out_and_each_taken_back(
             code, out, _ = run(capsys, h, "radio", "confirm", "private", "send-out")
         assert code == 0 and confirmations.says("private", "send_out") in out
         assert r.call("POST", "/api/manage/radio/policy/private", {"export": True})[0] == 200
-        wait_for(lambda: leaving(), 20)
+        wait_for(leaving, 20, every=TOKEN_EVERY_S)  # no faster than a token may ask
         assert rules(r, "private")["kept"]["leaves"] is True
         # Each taken back stops what it gave.
         assert call(r, "DELETE", "/radio/confirmations/private/send_out", admin)[0] == 200
@@ -350,7 +347,11 @@ def test_the_ear_offers_the_nearest_station_of_any_kind_it_may_hear(
     ]
     ear = Ear.__new__(Ear)
     ear.app = SimpleNamespace(
-        marks=SimpleNamespace(view=lambda lo, hi, rid: {"marks": on_air}),
+        marks=SimpleNamespace(
+            view=lambda lo, hi, rid, kinds=None: {
+                "marks": [m for m in on_air if bandplan.kind_given(kinds, m["privacy"])]
+            }
+        ),
         config=SimpleNamespace(stations=()),
     )
     dev = SimpleNamespace(config=SimpleNamespace(center_hz=445_500_000, sample_rate=2_400_000))
@@ -361,6 +362,11 @@ def test_the_ear_offers_the_nearest_station_of_any_kind_it_may_hear(
     assert ear._nearest_mark(t) == {"freq_hz": 445_000_000, "name": "Repeater"}
     monkeypatch.setattr(confirmations, "CONFIRMED", {"private": {"listen": None}})
     assert ear._nearest_mark(t) == {"freq_hz": 446_006_250, "name": "Our handhelds"}
+    # The marks a caller is given: one given amateur radio only is offered the repeater.
+    assert ear._nearest_mark(t, frozenset({"amateur"})) == {
+        "freq_hz": 445_000_000,
+        "name": "Repeater",
+    }
     # What the ear keeps is said alike for every kind: nothing, until it is added.
     assert ear._retention(None) == NOT_KEPT_LINE == "not kept until you add it"
 

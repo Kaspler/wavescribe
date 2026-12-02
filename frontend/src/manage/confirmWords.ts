@@ -1,9 +1,11 @@
 // What Wavescribe asks once per kind of radio (src/wavescribe/radio/confirmations.py), as the page
 // shows it. The sentence a person confirms is always the server's (`says`), never worded here;
 // this only reads a refusal for what it asks, and says who gave a confirmation and what taking
-// one back stopped. Pure: no imports at run time, so the node tests read it directly.
+// one back stopped. Pure, so the node tests read it directly.
 
 import type { KindNames, KindRules } from "../lib/kinds";
+import { andWords } from "../lib/words";
+
 export type Act = "listen" | "keep_more" | "send_out";
 /** What a refusal asks (code `unconfirmed` or `acknowledge`), or a waiting line's: the kind, the
  * act and the sentence to confirm. */
@@ -156,8 +158,6 @@ export function daysWords(d: number | "keep" | "never" | null | undefined): stri
 export const backLabel = (d: number | "keep" | "never" | null | undefined): string =>
   d == null ? "Back to the default" : `Back to ${daysWords(d)}`;
 
-const and = (xs: string[]) =>
-  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 const count = (n: number, one: string, many: string) =>
   `${n === 1 ? "1" : n} ${n === 1 ? one : many}`;
 
@@ -178,7 +178,7 @@ export function stoppedWords(
       tuned ? count(tuned, "receiver tuned by hand", "receivers tuned by hand") : "",
     ].filter(Boolean);
     return parts.length
-      ? `Stopped ${and(parts)}. ${stations ? (stations === 1 ? "It stays" : "They stay") + " off until you confirm again." : ""}`.trim()
+      ? `Stopped ${andWords(parts)}. ${stations ? (stations === 1 ? "It stays" : "They stay") + " off until you confirm again." : ""}`.trim()
       : "Taken back. Nothing of it was playing.";
   }
   if (act === "keep_more") {
@@ -224,7 +224,7 @@ export function stoppedWords(
       !gone.length && !alerts && s.removes && typeof s.removes === "object"
         ? " Nothing already kept is removed."
         : "";
-    return `Its sound is no longer kept.${gone.length ? ` Within a minute this removes ${and(gone)}.` : ""}${none}${alerts}${text}`;
+    return `Its sound is no longer kept.${gone.length ? ` Within a minute this removes ${andWords(gone)}.` : ""}${none}${alerts}${text}`;
   }
   // Whether its alerts stop leaving too depends on the kind (amateur radio's still leave, without
   // the words), so the server's sentence is said; without one, only what holds for every kind.

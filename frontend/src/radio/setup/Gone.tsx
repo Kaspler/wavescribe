@@ -2,7 +2,7 @@
 // sight and, before it is pressed, what Remove does to its stations (they go with it; what they
 // wrote down stays). Radio's lane for such a receiver leads here (at.ts), the one place to remove it.
 import { ConfirmButton, act } from "../../components/ui";
-import { type Any, del } from "../../manage/api";
+import { type Any, del } from "../../lib/http";
 import { goneWords, rxName } from "./receivers";
 
 export function GoneReceiver({ d, reload }: { d: Any; reload: () => Promise<void> }) {

@@ -50,14 +50,6 @@ def raise_severity(severity: str, steps: int = 1) -> str:
     return SEVERITIES[i]
 
 
-def config_file(path: Path) -> Path | None:
-    """The real config file, else its tracked ``.example`` twin, else None."""
-    if path.exists():
-        return path
-    example = path.with_name(path.stem + ".example" + path.suffix)
-    return example if example.exists() else None
-
-
 def _strings(value: Any, what: str) -> tuple[str, ...]:
     """A list of strings from a rule or a keyword pack. A bare string is refused rather than
     read letter by letter: ``terms = { pt = "fogo" }`` would match "o", which is in most

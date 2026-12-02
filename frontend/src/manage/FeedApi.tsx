@@ -15,17 +15,19 @@ import {
   act,
   toast,
 } from "../components/ui";
-import { type Any, del, docUrl, get, post, useLoad } from "./api";
+import { type Any, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { docUrl } from "./api";
 
 export function FeedApi() {
   const {
     data: v,
     error,
     reload,
-  } = useLoad(async () => {
+  } = usePoll(async () => {
     const [node, outs] = await Promise.all([get("/node"), get("/outputs")]);
     return { node, tokens: outs.tokens as Any[] };
-  });
+  }, null);
   if (!v) return <p className="m-loading">{error ? `Couldn't load: ${error}` : "Loading…"}</p>;
   return (
     <>

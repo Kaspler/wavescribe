@@ -968,6 +968,10 @@ def test_mcp_runs_stations_with_a_control_token_and_lets_a_wait_be_cancelled(
         assert mcp.call("stop_station", id="a")[0] is False and "a" not in running()
         failed, refused = mcp.call("start_station", id="nope")
         assert failed and refused["code"] == "not_found"
+        # A tune's languages reach the API, which says a wrong one is a bad request.
+        assert "languages" in tools["tune"]["inputSchema"]["properties"]
+        failed, refused = mcp.call("tune", mhz=98.0, device="any", languages=5)
+        assert failed and refused["code"] == "bad_request", refused
         admin = {o.tool_name for o in operations(document()) if o.scope == "admin"}
         assert admin and not set(tools) & admin  # never offered, nor sent: refused here
         set_node = {"name": "call_operation", "arguments": {"operation": "set_node"}}
@@ -1043,7 +1047,10 @@ def test_start_right_after_stop_starts_the_station_or_says_why_not(tmp_path, mon
         status, body = node.call("POST", "/api/manage/stations/a/start")
         assert (status, body) == (
             400,
-            {"error": "Rádio A is still stopping: try again in a few seconds"},
+            {
+                "error": "Rádio A is still stopping: it starts again by itself once it has",
+                "code": "stopping",
+            },
         )
     finally:
         node.close()

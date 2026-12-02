@@ -179,10 +179,7 @@ class LongSay(FakeActions):
 
     def speak_until(self, voice: str, text: str, stopped) -> bool:
         self.speaking.set()
-        deadline = time.monotonic() + 5
-        while not stopped():
-            assert time.monotonic() < deadline, "a digest's sentence was never stopped"
-            time.sleep(0.01)
+        wait_for(stopped, what="a digest's sentence was never stopped")
         self.calls.append(("cut", voice, text))
         return False
 

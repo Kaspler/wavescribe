@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { History } from "../src/radio/history.ts";
 import {
   MAX_ROWS,
+  NO_VALUE,
   RANGE_DB,
   RING_CHUNK,
   bytesOf,
@@ -118,9 +119,40 @@ test("a line becomes a row across the receiver's window, each level counted from
     rowFromLine(1, busy, 92e6, 90.8e6, 93.2e6, 0.5).level[500],
     Math.round((3 / RANGE_DB) * 255),
   );
-  // as strong as it shows, and no stronger
-  b[601] = 255;
+  // as strong as it shows, and no stronger (254 is the strongest byte a line holds)
+  b[601] = 254;
   assert.equal(rowFromLine(2000, b, 446.1e6, 444.9e6, 447.3e6, 0.5).level[601], 255);
+});
+
+test("a bin the server gives no value (byte 255) is drawn as nothing and counted in nothing", () => {
+  const withheld = (from) => {
+    const b = new Uint8Array(1024).fill(40);
+    b[100] = 80; // 20 dB over the floor
+    b.fill(NO_VALUE, from);
+    return Buffer.from(b).toString("base64");
+  };
+  // the upper half withheld: no value there, never the strongest level
+  const [half] = fallOf(answer({ rows: [[2000, withheld(512)]] })).rows;
+  const at = (i) => 444.9 + ((i + 0.5) / 1024) * 2.4;
+  assert.equal(levelAt(half, at(800)), null);
+  assert.equal(levelAt(half, at(511.25)), half.level[511]); // beside one: its own level, unblended
+  assert.equal(Math.round(levelAt(half, at(100))), Math.round((23 / RANGE_DB) * 255));
+  // drawn: the background where withheld (the top px), the row's colour below; no trace there
+  const bg = [1, 2, 3],
+    lut = makeLut((t) => [200, Math.round(t * 255), 50]);
+  const out = new Uint8ClampedArray(2 * 4);
+  paintColumn(half, 444.9, 447.3, 2, lut, bg, out);
+  assert.deepEqual([...out.slice(0, 4)], [1, 2, 3, 255]);
+  assert.deepEqual([...out.slice(4, 8)], [200, Math.round((3 / RANGE_DB) * 255), 50, 255]);
+  const tr = traceOf(half, 444.9, 447.3, 4, 40);
+  assert.deepEqual([tr[0], tr[1]], [null, null]);
+  assert.notEqual(tr[3], null);
+  // most of the line withheld: the floor is still the known bins', so the station still shows
+  const [most] = fallOf(answer({ rows: [[2000, withheld(124)]] })).rows;
+  assert.equal(most.level[0], Math.round((3 / RANGE_DB) * 255));
+  assert.equal(most.level[100], Math.round((23 / RANGE_DB) * 255));
+  // a line with a value everywhere carries no mark of none
+  assert.equal(fallOf(answer()).rows[0].none, undefined);
 });
 
 test("the same air reads the same through a waterfall line and through a spectrum", () => {

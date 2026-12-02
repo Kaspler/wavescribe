@@ -4,7 +4,8 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "lint": "cd .. && eslint --config lint/eslint.config.js"
+    "lint": "cd .. && eslint --config lint/eslint.config.js",
+    "report": "node report.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

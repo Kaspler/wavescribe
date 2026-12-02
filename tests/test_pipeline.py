@@ -9,6 +9,7 @@ import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
 from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
 from tests.test_segmenter import EnergyVad, silence, tone
 from wavescribe.asr import Transcript
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
@@ -145,10 +146,8 @@ def test_the_translator_loads_only_when_something_needs_it() -> None:
     )
     runner = threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True)
     runner.start()
-    deadline = time.monotonic() + 10
-    while not results and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert results and results[0].translations == {}
+    wait_for(lambda: results)
+    assert results[0].translations == {}
     assert loads == [] and pipeline.status()["models"]["mt"] is None  # English into English
 
     answered = threading.Event()
@@ -404,15 +403,6 @@ def test_a_translator_swapped_for_another_is_let_go_before_the_new_one_loads() -
     assert alive_at_load == [[], [False]]
 
 
-def wait_for(cond, timeout: float = 10.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if cond():
-            return True
-        time.sleep(0.05)
-    return False
-
-
 def test_stations_added_later_load_their_model_then_and_change_in_place() -> None:
     import dataclasses
     import threading
@@ -606,7 +596,7 @@ def run_in_background(pipeline: Pipeline) -> list[BaseException]:
     def run() -> None:
         try:
             pipeline.run(until_idle=False)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a crash is what the test looks for
             crashed.append(e)
 
     threading.Thread(target=run, daemon=True).start()
@@ -832,7 +822,7 @@ def test_a_station_that_takes_too_long_to_stop_says_so_when_started(monkeypatch)
     pipeline.start()
     assert wait_for(lambda: "a" in pipeline.status()["stations"])
     pipeline.remove_station("a")
-    with pytest.raises(StationStopping, match="a is still stopping: try again in a few seconds"):
+    with pytest.raises(StationStopping, match=r"^a is still stopping$"):
         pipeline.add_station(station("a"))
     pipeline.stop()
 
@@ -1124,10 +1114,8 @@ def test_a_worker_is_listed_only_once_it_has_started(monkeypatch) -> None:
     done = threading.Event()
     pipeline._spawn("worker", done.wait)
     monkeypatch.undo()
-    wait_listed = time.monotonic() + 5
-    while not seen and time.monotonic() < wait_listed:
-        time.sleep(0.01)
-    assert seen and all(t.ident is not None for t in seen[0])
+    wait_for(lambda: seen, 5, "nobody asked for the list")
+    assert all(t.ident is not None for t in seen[0])
     assert [t.name for t in pipeline._listed()] == ["worker"]
     done.set()
     for t in pipeline._listed():

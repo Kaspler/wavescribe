@@ -45,7 +45,6 @@ def test_phrases_match_word_by_word() -> None:
 
 
 def test_languages_without_a_stemmer_match_whole_folded_words() -> None:
-    assert Matcher("xx")._stem is None
     assert spans("Pëtrol", "petrol shortage", "xx") == ["petrol"]
     assert spans("petrol", "petrols", "xx") == []
 

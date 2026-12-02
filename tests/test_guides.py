@@ -5,15 +5,16 @@ the routes, and that every doc the page or a sentence of the program names is on
 
 import ast
 import http.client
+import importlib.util
 import json
 import re
 import shutil
 import socket
 import subprocess
 import sys
-import tomllib
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -30,9 +31,19 @@ FILES = {g.file for g in TRACKED}  # the guides in docs/
 NOT_GUIDES = {"ARCHITECTURE.md", "DESIGN.md", "PRODUCT.md", "MEASUREMENTS.md", "PYTHON_PACKAGES.md"}
 
 
+def build_hook() -> Any:
+    """hatch_build.py, the wheel's build hook, loaded as the build loads it."""
+    spec = importlib.util.spec_from_file_location("hatch_build", ROOT / "hatch_build.py")
+    assert spec is not None and spec.loader is not None
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    return hook
+
+
 def force_include() -> dict[str, str]:
-    shipped = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    return shipped["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    """What the wheel carries beside the package's code, as its build works it out
+    (hatch_build.py): {a file in the checkout: where the wheel carries it}."""
+    return build_hook().package_data(ROOT)
 
 
 def tracked(*paths: str) -> set[str]:

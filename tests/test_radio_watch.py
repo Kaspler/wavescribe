@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.support.wait import wait_for
 from tests.test_pipeline import ENTRY, FakeTranslator
 from tests.test_radio_watch_detect import BELOW, FS, PMR, T0, Burst, air, dominant_hz
 from tests.test_segmenter import EnergyVad
@@ -542,10 +543,7 @@ def test_the_page_hears_of_a_watchs_overload_in_its_status() -> None:
     runner = threading.Thread(target=pipeline.run, daemon=True)
     runner.start()
     try:
-        deadline = time.monotonic() + 20
-        while device.feeding is None and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert device.feeding is not None
+        wait_for(lambda: device.feeding is not None, 20)
         device.feeding.join(20)  # all of the air heard
         status = pipeline.status()["stations"][station.id]
     finally:
@@ -655,10 +653,7 @@ def test_what_was_being_caught_when_the_watch_stops_is_still_logged() -> None:
     reader = threading.Thread(target=lambda: list(chunks), daemon=True)
     reader.start()
     try:
-        deadline = time.monotonic() + 5
-        while getattr(source._device.feeding, "ident", None) is None:
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        wait_for(lambda: getattr(source._device.feeding, "ident", None) is not None)
         source._device.feeding.join(5)
         t0 = time.monotonic()
         source.close()
@@ -697,9 +692,7 @@ def test_each_catch_is_transcribed_on_its_own_in_the_language_heard() -> None:
     runner = threading.Thread(target=pipeline.run, daemon=True)  # until the watch is closed
     runner.start()
     try:
-        deadline = time.monotonic() + 20
-        while (len(caught) < 3 or len(results) < 2) and time.monotonic() < deadline:
-            time.sleep(0.05)
+        wait_for(lambda: len(caught) >= 3 and len(results) >= 2, 20)
     finally:
         pipeline.stop(drain=True)
         runner.join(10)
@@ -739,12 +732,13 @@ def test_a_silence_alert_takes_a_watchs_quiet_air_for_what_it_is() -> None:
     )
     runner = threading.Thread(target=pipeline.run, daemon=True)
     runner.start()
-    status: dict = {}
+
+    def fed() -> dict:
+        now = pipeline.status()["stations"].get(station.id, {})
+        return now if now.get("last_data_age") is not None else {}
+
     try:
-        deadline = time.monotonic() + 10
-        while status.get("last_data_age") is None and time.monotonic() < deadline:
-            time.sleep(0.05)
-            status = pipeline.status()["stations"].get(station.id, {})
+        status = wait_for(fed)
     finally:
         pipeline.stop(drain=True)
         runner.join(10)
@@ -772,9 +766,7 @@ def test_a_watch_only_listened_to_says_its_catches_werent_checked() -> None:
     runner = threading.Thread(target=pipeline.run, daemon=True)
     runner.start()
     try:
-        deadline = time.monotonic() + 10
-        while not caught and time.monotonic() < deadline:
-            time.sleep(0.05)
+        wait_for(lambda: caught)
     finally:
         pipeline.stop(drain=True)
         runner.join(10)

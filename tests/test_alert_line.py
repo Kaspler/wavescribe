@@ -6,7 +6,8 @@ import unicodedata
 
 import pytest
 
-from tests.test_outputs import ALERT, NODE, STATIONS, Recorder, outputs, wait_for
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, NODE, STATIONS, Recorder, outputs
 from wavescribe.events import alert_event, as_line, fit_bytes
 from wavescribe.outputs import OutputConfig, OutputError
 

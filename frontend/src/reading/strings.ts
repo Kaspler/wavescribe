@@ -1,8 +1,7 @@
 // Everything the reading view says, in one place, so the reader's language can be added
 // as a translation of this table rather than a change to every component.
-/** "A", "A and B", "A, B and C". */
-const and = (xs: string[]) =>
-  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? "");
+import { andWords } from "../lib/words";
+
 /** ", about 1.5 GB", ", a few megabytes", or nothing while the size isn't known. */
 const about = (gb: number | null) =>
   gb == null ? "" : gb >= 0.1 ? `, about ${gb.toFixed(1)} GB` : ", a few megabytes";
@@ -66,7 +65,7 @@ export const T = {
   // for (rulesNote.ts). `lists`: the languages that have one, if any.
   alertsNoWordList: (langs: string[], lists: string[]) =>
     `The rules that listen for topics can't match on the stations running now: they need a word list in the station's language, and there is none for ${T.oneOf(langs)}` +
-    `${lists.length ? ` (only for ${and(lists)})` : ""}.`,
+    `${lists.length ? ` (only for ${andWords(lists)})` : ""}.`,
   alertsAnyLanguage:
     "Two kinds of rule work in any language: one with your own words, and one that describes in plain language what to listen for.",
   alertsAddUnder: "Add one under",
@@ -153,7 +152,7 @@ export const T = {
     "heard: Hear it.",
   // Only some stations wait: they are named (counted past three), with the model they wait for.
   firstRunSome: (names: string[]) =>
-    `No text yet for ${names.length > 3 ? `${names.length} stations` : and(names)}`,
+    `No text yet for ${names.length > 3 ? `${names.length} stations` : andWords(names)}`,
   // While the models download, and when a download failed (lib/models.ts awaitedDownload).
   downloadingTitle: "No text yet: the models are downloading",
   downloadingBody: (models: string, amount: string, pace: string) =>
@@ -161,9 +160,10 @@ export const T = {
   downloadFailed: (id: string) => `the download of ${id} failed`, // when it doesn't say why
   seeDownload: "See the download",
   retry: "Retry",
-  speechModelFor: (langs: string[], id: string) => `the speech model for ${and(langs)} (${id})`,
+  speechModelFor: (langs: string[], id: string) =>
+    `the speech model for ${andWords(langs)} (${id})`,
   firstRunSomeBody: (waiting: number, models: string[], gb: number | null, ready: number) =>
-    `${waiting === 1 ? "It waits" : "They wait"} for ${models.length ? and(models) : waiting === 1 ? "its speech model" : "their speech models"}` +
+    `${waiting === 1 ? "It waits" : "They wait"} for ${models.length ? andWords(models) : waiting === 1 ? "its speech model" : "their speech models"}` +
     `, downloaded once${about(gb)}; meanwhile ${waiting === 1 ? "it" : "they"} can be heard. ` +
     `The other ${ready === 1 ? "station is" : `${ready} stations are`} ready.`,
   stationOff: "This station is stopped.",
@@ -263,15 +263,13 @@ export const T = {
   /** Caught's empty line from the server's kind_rules: `now`, the kinds whose catches come here, in
    * words; `after`, those a confirmation opens, each with its label and the act. */
   caughtNoneFor: (now: string[], after: { label: string; act: "listen" | "keep_more" }[]) => {
-    const and = (l: string[]) =>
-      l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
     const opens = after
       .map(
         (a) =>
           `${a.label} too, once you confirm you may ${a.act === "listen" ? "listen to it" : "keep its words"}.`,
       )
       .join(" ");
-    return `Nothing caught yet. What a watch or a scan writes down without being added as a station comes here${now.length ? `: ${and(now)}.` : "."}${opens ? ` ${opens}` : ""}`;
+    return `Nothing caught yet. What a watch or a scan writes down without being added as a station comes here${now.length ? `: ${andWords(now)}.` : "."}${opens ? ` ${opens}` : ""}`;
   },
   outOfReach: "receiver tuned elsewhere",
   colTranslationBehind: (min: number) => `translation ${min} min behind`,
@@ -342,7 +340,7 @@ export const T = {
     "With a small USB radio receiver (sold as “RTL-SDR”) and its antenna: FM stations and other radio near you, with no internet at all.",
   firstRadioGo: "Radio",
   firstRadioSet: (ids: string[]) =>
-    ids.length === 1 ? `Receiver ${ids[0]} is set up` : `Receivers ${and(ids)} are set up`,
+    ids.length === 1 ? `Receiver ${ids[0]} is set up` : `Receivers ${andWords(ids)} are set up`,
   firstRadioNone: "No receiver set up yet: setting up takes you through it, step by step",
   firstRadioPlugged: (n: number) =>
     n === 1
@@ -363,7 +361,7 @@ export const T = {
     "A few points from what was said, each with the lines it rests on. Up to a minute on the translation model; live translation goes first.",
   // Of every running station in the reader's list: by name while they are few, else counted.
   summaryFor: (names: string[], of: number) => {
-    const few = and(names);
+    const few = andWords(names);
     if (names.length === of) return of > 4 ? `Of all ${of} running stations` : `Of ${few}`;
     return names.length > 4
       ? `Of ${names.length} of the ${of} running stations`
@@ -375,7 +373,7 @@ export const T = {
   summaryStations: "Stations to summarise",
   summaryStationsWhat:
     "Every running station in your list is covered, whether or not its column is on screen. A station left out here stays out until this page is loaded again.",
-  summaryCovers: (names: string[]) => `Covers ${and(names)}`,
+  summaryCovers: (names: string[]) => `Covers ${andWords(names)}`,
   summaryCoversCount: (n: number) => `Covers ${n} stations`,
   summaryOutOf: (n: number, of: number) => `${n} of the ${of} running`,
   summaryWindow: "What to summarise",
@@ -405,7 +403,7 @@ export const T = {
       ? `Waiting for its turn, behind ${behind} other ${behind === 1 ? "summary" : "summaries"}`
       : "Waiting for its turn",
   summaryBehind: (what: string[], turnIn: number | null) =>
-    `${what.length ? `Waiting behind ${and(what.map((k) => WORK[k] || k.replace(/_/g, " ")))}` : "Waiting for the model"}` +
+    `${what.length ? `Waiting behind ${andWords(what.map((k) => WORK[k] || k.replace(/_/g, " ")))}` : "Waiting for the model"}` +
     `${turnIn ? `; its turn within about ${roughly(turnIn)}` : ""}`,
   summaryPart: (call: number, calls: number) => `Writing: part ${call} of ${calls}`,
   cancel: "Cancel",

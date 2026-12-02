@@ -345,7 +345,7 @@ and refuses what saving would, with the same codes.
 ### Checking a receiver's setup
 
 **Check it**, beside each receiver in Radio → **My setup** (its button reads *Check Receiver A*),
-walks one receiver from its USB cable to its antenna and stops at the first step that finds a
+walks one receiver from its USB cable to its antenna (a line on one of your stations still lets it go on to the last step) and stops at the first step that finds a
 problem, with what to do about it. It takes the receiver away from its stations for about 15
 seconds, says so before it starts, and starts them again after it. It asks nothing. While you
 use that receiver yourself (a look around, listening by hand or hearing it) or while listening
@@ -1517,7 +1517,9 @@ falls behind before the stations do: when the receiver is busy it skips the wate
 the stations' audio. `GET /api/v1/receivers/<id>/waterfall?since=<t>` gives the lines
 after `since`, never older than 30 s (the last 30 s without it), lowest frequency first:
 `rows` are `[t, line]`, `line` the base64 of 1024 bytes from `lo_hz` to `hi_hz`, each byte
-`floor_db + byte × step_db` (-120 dB and 0.5 dB a step). A move starts these lines afresh
+`floor_db + byte × step_db` (-120 dB and 0.5 dB a step) up to 254; 255 is no value, as where a
+token may not be given the kind of radio there ([API.md](API.md#what-a-token-sees)). A move
+starts these lines afresh
 where the receiver lands (`moved_at`); the page keeps what it drew before, at its own
 frequencies. A receiver nothing runs on is opened while someone looks
 at its waterfall, at its saved centre and gain, and let go 10 s after the last look

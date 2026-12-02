@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { EAR0, earStep, hearView, quietRefusal } from "../src/radio/ear.ts";
-import { isTermsRefusal } from "../src/terms/words.ts";
+import { ApiError, TERMS_WAIT } from "../src/lib/http.ts";
 
 registerHooks({
   resolve(spec, ctx, next) {
@@ -22,16 +22,11 @@ const { waitsForTerms } = await import("../src/lib/waitsForTerms.ts");
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 const TERMS = { error: "Accept the terms of use first.", code: "terms" };
 
-test("only a 409 with code terms waits for the terms", () => {
-  assert.equal(isTermsRefusal(409, TERMS), true);
-  assert.equal(isTermsRefusal(409, { code: "busy" }), false);
-  assert.equal(isTermsRefusal(400, TERMS), false);
-  assert.equal(isTermsRefusal(409, null), false);
-});
-
-test("as each request throws it: Radio's Refused, Settings' ApiError, the bar's own call, the ear's refusal", () => {
+test("as each request throws it: the page's ApiError, anything else carrying the answer, the ear's refusal", () => {
   const thrown = (status, data) =>
     Object.assign(new Error(data.error ?? "no"), { status, data, code: data.code ?? null });
+  assert.equal(waitsForTerms(new ApiError(TERMS_WAIT, TERMS, 409)), true);
+  assert.equal(waitsForTerms(new ApiError("Busy.", { code: "busy" }, 409)), false);
   assert.equal(waitsForTerms(thrown(409, TERMS)), true);
   assert.equal(
     waitsForTerms({ mhz: 145.5, status: 409, code: "terms", message: "…", nearest: null }),
@@ -47,11 +42,6 @@ test("as each request throws it: Radio's Refused, Settings' ApiError, the bar's 
   );
   assert.equal(waitsForTerms({ code: "terms" }), false, "not an answer: no status");
   assert.equal(waitsForTerms(null), false);
-  // Settings' requests keep the answer's status, so the same rule reads them
-  assert.match(
-    src("manage/api.ts"),
-    /throw new ApiError\(\s*isTermsRefusal\(r\.status, data\) \? TERMS_WAIT : data\.error \|\| `\$\{r\.status\} \$\{r\.statusText\}`,\s+data,\s+r\.status,?\s*\);/,
-  );
 });
 
 test("Hear it and Hear whoever talks: refused for the terms, they are as they were, with nothing said", () => {
@@ -137,7 +127,6 @@ test("Radio's own spots: a move, Set aside and Use it again, Forget, Look around
 });
 
 test("the first run: the panel asks there too, the terms open over the journey kept as the person left it, and it says so before Download", async () => {
-  const { TERMS_WAIT, waitsForTerms } = await import("../src/terms/words.ts");
   const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   const app = src("App.tsx");
   const branch = app.slice(
@@ -158,18 +147,10 @@ test("the first run: the panel asks there too, the terms open over the journey k
   );
   assert.ok(branch.length > 0);
   // Never the server's Terminal words: no toast for a terms refusal, the page's words wherever a message shows.
-  assert.equal(waitsForTerms({ data: { code: "terms" }, status: 409 }), true);
-  assert.equal(waitsForTerms({ code: "terms" }), true);
-  assert.equal(waitsForTerms(new Error("x")), false);
-  assert.equal(waitsForTerms(null), false);
   assert.doesNotMatch(TERMS_WAIT, /terms accept|--version|ACCEPT_TERMS/);
   assert.match(
     src("components/ui.tsx"),
     /if \(!waitsForTerms\(e\)\) toast\(\(e as Error\)\.message, true\);/,
-  );
-  assert.match(
-    src("manage/api.ts"),
-    /new ApiError\(\s*isTermsRefusal\(r\.status, data\) \? TERMS_WAIT : data\.error/,
   );
   assert.match(src("reading/Ask.tsx"), /isTermsRefusal\(r\.status, d\) \? TERMS_WAIT : d\.error/);
   const j = src("journey/Journey.tsx");

@@ -5,7 +5,8 @@
 // it is made, through the same calls My setup uses.
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Segmented, act, cx, toast } from "../../components/ui";
-import { type Any, get, post, useEvery, useLoad } from "../../manage/api";
+import { type Any, get, post } from "../../lib/http";
+import { useEvery, useLoad } from "../../manage/api";
 import { useRadio } from "../../manage/Radio";
 import { FirstReceiver } from "../../manage/Receivers";
 import { AntennaPicture } from "../antennas/Picture";
@@ -27,6 +28,7 @@ import {
   sharesWith,
 } from "./cardWords";
 import { CheckSetup } from "./Check";
+import { checkPath } from "./checkWords";
 import { LightSide } from "./Column";
 import {
   type Antenna,
@@ -183,7 +185,7 @@ function ReceiverCard({
   // Folded, a receiver says what its check found last.
   useEffect(() => {
     if (state !== "done") return;
-    get<Any>(`/receivers/${encodeURIComponent(rx)}/check`).then(
+    get<Any>(checkPath(rx)).then(
       (x) =>
         setCheck(
           x?.check

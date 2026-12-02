@@ -1,6 +1,6 @@
-// Moving a receiver by hand on the Radio screen: dragging its handle on the ruler, dragging its
-// lane, the keys and the wheel, always kept where the receiver can tune its whole window, never in
-// a gap of what its tuner reaches.
+// Moving a receiver by hand on the Radio screen: dragging its handle on the ruler and the keys,
+// always kept where the receiver can tune its whole window, never in a gap of what its tuner
+// reaches.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -10,14 +10,12 @@ import {
   clampCentre,
   keyStep,
   keyTravel,
-  laneDrag,
   nowCentre,
   reachOf,
   rulerDrag,
   spanAt,
   toKhz,
   travelTo,
-  wheelTravel,
   widthOf,
 } from "../src/radio/travel.ts";
 
@@ -52,14 +50,6 @@ test("dragging the handle on the log ruler moves the centre by the pointer's rat
   assert.equal(rulerDrag(1500, 1500, 3000, 2.4, TUNES), 1764.8);
 });
 
-test("dragging a lane moves the picture with the pointer: pulled down, the centre rises", () => {
-  // a lane 240 px tall showing 2.4 MHz: 100 px is 1 MHz
-  assert.equal(laneDrag(92, 100, 2.4, 240, TUNES), 93);
-  assert.equal(laneDrag(92, -50, 2.4, 240, TUNES), 91.5);
-  assert.equal(laneDrag(92, 0, 2.4, 240, TUNES), 92);
-  assert.equal(laneDrag(25.5, -240, 2.4, 240, TUNES), 25.2);
-});
-
 test("the arrow keys move half a window, up for higher (Page Up and Page Down go band by band: bandTravel)", () => {
   assert.equal(keyStep("ArrowUp", 2.4), 1.2);
   assert.equal(keyStep("ArrowDown", 2.4), -1.2);
@@ -76,13 +66,6 @@ test("keys stop at the tuner's ends", () => {
   assert.equal(keyTravel(25.5, "ArrowDown", 2.4, TUNES), 25.2);
   assert.equal(keyTravel(25.2, "ArrowDown", 2.4, TUNES), 25.2);
   assert.equal(keyTravel(1764.8, "ArrowUp", 2.4, TUNES), 1764.8);
-});
-
-test("one wheel notch is half a window, wheel up for higher; no movement, no move", () => {
-  assert.equal(wheelTravel(92, -100, 2.4, TUNES), 93.2);
-  assert.equal(wheelTravel(92, 3, 2.4, TUNES), 90.8);
-  assert.equal(wheelTravel(92, 0, 2.4, TUNES), 92);
-  assert.equal(wheelTravel(1764, -100, 2.4, TUNES), 1764.8);
 });
 
 test("a centre gives the window around it, the same width", () => {
@@ -128,14 +111,11 @@ test("travel into a gap stops at its edge, on the side it came from", () => {
   assert.equal(travelTo(100, 10, 2.4, GAPPED), 25.2);
 });
 
-test("dragging the handle or the lane into a gap holds the window at the gap's edge", () => {
+test("dragging the handle into a gap holds the window at the gap's edge", () => {
   // the ruler: from 1000 MHz the pointer goes 15 % up, to 1150
   assert.equal(rulerDrag(1000, 1000, 1150, 2.4, GAPPED), 1098.8);
   // further, past the gap
   assert.equal(rulerDrag(1000, 1000, 1300, 2.4, GAPPED), 1300);
-  // a lane 240 px tall showing 2.4 MHz, pulled down 200 px from 1097: 2 MHz higher is in the gap
-  assert.equal(laneDrag(1097, 200, 2.4, 240, GAPPED), 1098.8);
-  assert.equal(laneDrag(1252, -200, 2.4, 240, GAPPED), 1251.2);
 });
 
 test("a key step stops at a gap's edge; the next one in the same direction crosses it", () => {
@@ -147,8 +127,6 @@ test("a key step stops at a gap's edge; the next one in the same direction cross
   // at the tuner's very ends there is nothing beyond
   assert.equal(keyTravel(1764.8, "ArrowUp", 2.4, GAPPED), 1764.8);
   assert.equal(keyTravel(25.2, "ArrowDown", 2.4, GAPPED), 25.2);
-  // the wheel moves as the arrows do
-  assert.equal(wheelTravel(1098.8, -100, 2.4, GAPPED), 1251.2);
 });
 
 test("a receiver's reach is read as a list of ranges, or one range from a bare pair", () => {

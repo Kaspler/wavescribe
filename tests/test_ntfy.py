@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from tests.test_outputs import ALERT, NODE, STATIONS, Recorder, outputs, wait_for
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, NODE, STATIONS, Recorder, outputs
 from wavescribe.config import Station
 from wavescribe.outputs import OutputConfig, OutputError, ntfy_headers, urllib_transport
 

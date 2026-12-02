@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check my setup: one receiver, from its USB cable to its antenna, step by step, stopping at
-the first step that finds a problem (``/api/manage/radio/receivers/<id>/check``,
-``wavescribe doctor --receiver``).
+the first step that finds a problem, except that a line on one of its stations goes on to the
+last step (``/api/manage/radio/receivers/<id>/check``, ``wavescribe doctor --receiver``).
 
 1. **usb**: does macOS see the dongle (its USB registry, nothing opened: radio/holders.py)?
 2. **open**: can Wavescribe open it? The first sweep below is the test: another program holding
@@ -36,7 +36,7 @@ import math
 import shutil
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,6 +45,7 @@ import numpy as np
 from wavescribe.log import event
 from wavescribe.radio import bandplan, look
 from wavescribe.radio import scan as scanner
+from wavescribe.radio.bandplan import kind_given
 from wavescribe.radio.words import joined, receiver_name
 
 log = logging.getLogger(__name__)
@@ -111,7 +112,9 @@ class Subject:
     sharing: tuple[str, ...] = ()  # the other receivers the same antenna feeds
     others: tuple[str, ...] = ()  # every other receiver
     others_without_antenna: tuple[str, ...] = ()
-    kept: tuple[tuple[str, int], ...] = ()  # the stations kept on it: (name, Hz)
+    # The stations kept on it: (name, Hz, kind of radio). A kind not said ("") is private to a
+    # caller given only some kinds (``bandplan.kind_given``).
+    kept: tuple[tuple[str, int, str], ...] = ()
     spurs: tuple[int, ...] = ()  # its own lines, learnt with the antenna off (Hz)
     spurs_learnt: int | None = None  # how many; None: never learnt
     heard_by: Mapping[str, bool] = field(default_factory=dict)  # others' last checks: heard FM
@@ -284,7 +287,7 @@ def estimate_s(region: str) -> float:
     band = fm_band(region)
     if band is None:
         return RESTORE_S
-    lo, hi = scanner.band_range(band.id, region)
+    lo, hi = scanner.band_sweep(band.id, region)
     own = scanner.sweep_seconds(lo, hi, scanner.bin_for(lo, hi, band))
     return 2 * own + scanner.sweep_seconds(lo, hi, REF_BIN_HZ) + RESTORE_S
 
@@ -318,6 +321,8 @@ class Check:
         self._gains: tuple[float, ...] = bandplan.R82XX.gains_db
         self._tuner: str | None = None
         self._above_own: float | None = None
+        # The stations its own lines sit on: each one's name, kind of radio and those lines.
+        self._spur_on: list[tuple[str, str, list[int]]] = []
 
     # -- running -------------------------------------------------------------------------
 
@@ -367,15 +372,35 @@ class Check:
             )
             self._changed()
 
-    def view(self) -> dict[str, Any]:
+    def view(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
+        """The run as it stands. ``kinds``: the kinds of radio the caller may be given (None:
+        every kind): where its own lines sit on stations, it names only those of these kinds,
+        and their lines; with none of them left, it reads as clear of its stations."""
+        steps = [{**s, "numbers": dict(s["numbers"])} for s in self.steps]
+        if kinds is not None:
+            for s in steps:
+                if s["finding"] == "spur_on_station":
+                    self._spur_told(s, kinds)
         return {
             "receiver": self.subject.id,
             "state": self.state,
             "started": self.started,
             "ended": self.ended,
             "error": self.error,
-            "steps": [{**s, "numbers": dict(s["numbers"])} for s in self.steps],
+            "steps": steps,
         }
+
+    def _spur_told(self, step: dict[str, Any], kinds: Collection[str]) -> None:
+        """The interference step, as a caller given only ``kinds`` is told it (``view``)."""
+        on = [(name, lines) for name, kind, lines in self._spur_on if kind_given(kinds, kind)]
+        n = step["numbers"]
+        if on:
+            n["stations"] = [name for name, _ in on]
+            n["spurs_mhz"] = sorted({round(x / 1e6, 4) for _, lines in on for x in lines})
+            return
+        n.pop("stations", None)
+        n.pop("spurs_mhz", None)
+        step.update(state=OK, finding="clean")
 
     def hears(self) -> bool | None:
         """Whether this run found the receiver hearing FM broadcast (None: it didn't get
@@ -436,7 +461,7 @@ class Check:
         self._band = band = fm_band(s.region)
         if band is None:  # no region lacks one; said rather than assumed
             self._problem(step, "no_fm_band", region=s.region)
-        lo, hi = scanner.band_range(band.id, s.region)
+        lo, hi = scanner.band_sweep(band.id, s.region)
         t0 = time.monotonic()
         try:
             self._own = self._sweep(lo, hi, s.gain_db, scanner.bin_for(lo, hi, band))
@@ -498,7 +523,7 @@ class Check:
         heard = look.hears(found)
         floor = floor_db(own, lo, hi)
         ref_gain = nearest_gain(self._gains, REF_GAIN_DB)
-        pad_lo, pad_hi = scanner.band_range(band.id, s.region)
+        pad_lo, pad_hi = scanner.band_sweep(band.id, s.region)
         self._ref = ref = self._sweep(pad_lo, pad_hi, ref_gain, REF_BIN_HZ)
         ref_floor = floor_db(ref, lo, hi)
         own_floor = OWN_FLOOR_DB.get(self._tuner or "")
@@ -561,7 +586,7 @@ class Check:
         clearer = floor_drop = at_lower = None
         found_low: list[scanner.Signal] = []
         if gain - lower >= MIN_STEP_DB:
-            pad_lo, pad_hi = scanner.band_range(band.id, s.region)
+            pad_lo, pad_hi = scanner.band_sweep(band.id, s.region)
             low = self._sweep(pad_lo, pad_hi, lower, own.bin_hz)
             f_own, f_low = floor_db(own, lo, hi), floor_db(low, lo, hi)
             found_low = look.stations(scanner.find_signals(low, s.region, spurs=s.spurs))
@@ -601,32 +626,28 @@ class Check:
             f.freq_hz for f in self._found if f.spur and band.start_hz <= f.freq_hz <= band.stop_hz
         ]
         lines = [*s.spurs, *seen]
-        on = []
-        for name, hz in s.kept:
+        spur_on = []
+        for name, hz, kind in s.kept:
             half = bandplan.channel_width(bandplan.lookup(hz, s.region)) / 2
-            if any(abs(hz - x) <= half for x in lines):
-                on.append(name)
-        near = sorted(
-            {
-                x
-                for x in lines
-                for _, hz in s.kept
-                if abs(hz - x) <= bandplan.channel_width(bandplan.lookup(hz, s.region)) / 2
-            }
-        )
+            near = [x for x in lines if abs(hz - x) <= half]
+            if near:
+                spur_on.append((name, kind, near))
+        self._spur_on = spur_on  # whole, once: ``view`` reads it from another thread
         numbers = {
             "spurs_learnt": s.spurs_learnt,
             "spurs_in_band_mhz": [round(f / 1e6, 4) for f in seen],
             "above_own_db": self._above_own,
         }
-        if on:
-            self._problem(
-                step,
-                "spur_on_station",
-                stations=on,
-                spurs_mhz=[round(f / 1e6, 4) for f in near],
+        if spur_on:
+            # A problem to act on, but not one that stops the check: the next step still runs,
+            # so a caller told nothing of these stations sees a whole check (``view``).
+            step.update(state=PROBLEM, finding="spur_on_station")
+            step["numbers"].update(
+                stations=[name for name, _, _ in spur_on],
+                spurs_mhz=sorted({round(x / 1e6, 4) for *_, near in spur_on for x in near}),
                 **numbers,
             )
+            return
         self._ok(step, "clean", **numbers)
 
     def _step_shared(self, step: dict[str, Any]) -> None:
@@ -664,7 +685,7 @@ def _names(ids: Sequence[str]) -> str:
     return joined([f"receiver {receiver_name(r)}" for r in ids])
 
 
-def say(step: Mapping[str, Any]) -> tuple[str, str]:
+def say(step: Mapping[str, Any]) -> tuple[str, str]:  # noqa: C901 - one sentence for each finding a receiver check can give
     """A step's result in words, for ``wavescribe doctor --receiver``: what it found, and what
     to do (empty when nothing). The page writes its own from the same codes and numbers."""
     f, n = step.get("finding"), step.get("numbers") or {}

@@ -229,7 +229,7 @@ test("the screen hands the look's lanes to the dial, and the dial glides them un
   assert.doesNotMatch(css, /no-pic/);
   // sweep.ts only reads the look: it sends nothing
   const sweep = readFileSync(new URL("../src/radio/sweep.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(sweep, /fetch\(|manage\(|post\(|moveReceiver/);
+  assert.doesNotMatch(sweep, /fetch\(|\bapi\(|post\(|moveReceiver/);
 });
 
 test("naming the FM stations it found: the part it listens to, in its place in the stretch", () => {
@@ -260,5 +260,5 @@ test("naming the FM stations it found: the part it listens to, in its place in t
   assert.match(lane, /if \(looking !== "naming"\) setNameAt\(null\);/);
   assert.match(lane, /if \(!last\.naming\) cb\.current\.onRows\(cb\.current\.id, centre\);/);
   // it only shows: nothing sent from here
-  assert.doesNotMatch(lane, /manage\(|fetch\(|moveReceiver/);
+  assert.doesNotMatch(lane, /\bapi\(|fetch\(|moveReceiver/);
 });

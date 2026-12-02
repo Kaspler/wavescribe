@@ -41,6 +41,7 @@ from wavescribe.log import event
 from wavescribe.radio.bandplan import TUNERS, Tuner, mhz_text
 from wavescribe.radio.words import receiver_name
 from wavescribe.ready import mac_app, tool_missing
+from wavescribe.retry import Backoff
 from wavescribe.sources import SourceHealth
 
 log = logging.getLogger(__name__)
@@ -380,7 +381,7 @@ class RtlSdrDevice:
             proc.kill()
 
     def _loop(self, stop: threading.Event) -> None:
-        failures = 0  # consecutive runs that ended without data
+        backoff = Backoff(self._backoff_initial, self._backoff_max)  # runs in a row without data
         while not stop.is_set():
             # Not started: looked at again calmly; one set aside isn't started at all.
             if is_set_aside(self.config.serial) or self._still_cant_run():
@@ -389,7 +390,7 @@ class RtlSdrDevice:
                 continue
             got = self._run_once(stop)
             if got:
-                failures = 0
+                backoff.worked()
             self.connected = False
             if self._moving and not stop.is_set():
                 self._moving = False
@@ -416,10 +417,9 @@ class RtlSdrDevice:
                 break
             if not got:  # counted, and said once an hour while the trouble lasts
                 _counted(self.config.serial, self.config.id, tried=True)
-            delay = min(self._backoff_max, self._backoff_initial * 2 ** min(failures, 16))
+            delay = backoff.failed()
             if self.trouble is not None:  # stalled too: tried calmly, never minutes apart
                 delay = min(delay, TROUBLE_RETRY_S)
-            failures += 1
             event(
                 log,
                 "source_reconnect",
@@ -461,7 +461,7 @@ class RtlSdrDevice:
         with self._lock:
             return [*self._channels, *self._watchers]
 
-    def _run_once(self, stop: threading.Event) -> bool:
+    def _run_once(self, stop: threading.Event) -> bool:  # noqa: C901 - one rtl_sdr lifetime: spawn, read, stall or stop, reap
         """One rtl_sdr lifetime: spawn, read until EOF/stall/stop, then reap. True if data came."""
         from wavescribe import terms
         from wavescribe.radio import holders
@@ -1152,7 +1152,7 @@ class SdrChannelSource:
             self._discontinuity = True
         try:
             audio = self._demod(iq)  # the RDS decoder runs in here too
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - raised again in the station's own thread
             # The iterator raises it in the station's own thread, so the station is restarted
             # like any failed source while the device and its other stations go on.
             self._error = e

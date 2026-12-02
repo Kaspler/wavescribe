@@ -15,7 +15,8 @@ import {
   cx,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, del, get, post, useEvery, useLoad } from "./api";
+import { type Any, ApiError, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
 import { ConfirmTick, ConfirmedLine, WaitingLines } from "./Confirm";
 import {
   type Act,
@@ -29,7 +30,7 @@ import {
   takingBackCount,
 } from "./confirmWords";
 import { type Band, placeWords } from "./bands";
-import type { Receiver } from "./dial";
+import type { RadioView } from "../radio/data";
 import { heldByRegion } from "../radio/setup/receivers";
 import { EarTakeSetting } from "../radio/EarTakeSetting";
 import { askCard } from "../shell/cardAsk";
@@ -53,72 +54,27 @@ const REGION_SOURCE: Record<string, string> = {
   // Nothing on this Mac says where it is: a plan is in use, but from nowhere, so nothing "from".
   none: "not chosen, and nothing on this Mac says where it is: until you choose, each frequency counts as the strictest kind any region gives it",
 };
-/** Where the region came from, said after it on the pages that list bands. */
-const REGION_FROM: Record<string, string> = {
-  config: ", from the stations file",
-  zone: ", from this Mac's time zone",
-  locale: ", from this Mac's region",
-};
-// Set by a region line's "Change": My setup then puts the focus on the region's choice.
-let toRegion = false;
-
-/** Where you are, as its detail says it (the band plan and where it was taken from), in one quiet
- * line, and the way to its setting, under Where you are in Radio → My setup. */
-export function RegionLine({
-  v,
-}: {
-  v: { region: string; region_source: string } | null | undefined;
-}) {
-  if (!v?.region) return null;
-  return (
-    <p className="m-hint rd-region-line">
-      <b>Where you are</b> · band plan for {REGION_NAMES[v.region] || v.region}
-      {REGION_FROM[v.region_source] || ""}.{" "}
-      <a
-        className="rd-link"
-        href="#/radio/setup"
-        onClick={() => {
-          toRegion = true;
-        }}
-        aria-label="Change where you are, in Radio → My setup"
-      >
-        Change
-      </a>
-    </p>
-  );
-}
-
 const days = (n: number) => (n === 1 ? "1 day" : `${+n.toFixed(1)} days`);
-
-/** The radio view (`/api/manage/radio`), as far as the page decides on it; the rest passes through. */
-export interface RadioView {
-  receivers: Receiver[];
-  bands: Band[];
-  /** The region whose band plan applies (the Mac's own where none was chosen), and where it came
-   * from: "page", "config" or "locale". */
-  region: string;
-  region_source: string;
-  [field: string]: Any;
-}
 
 /** The radio view and the scan in progress, shared by the pages about radio. */
 export function useRadio() {
-  const { data: v, error, reload } = useLoad(() => get<RadioView>("/radio"));
   const [job, setJob] = useState<Any | null>(null);
   const running = !!job && !["done", "error"].includes(job.phase);
+  // receivers change elsewhere too (stations started, retuned); a scan asks for itself instead
+  const {
+    data: v,
+    error,
+    reload,
+  } = usePoll(() => get<RadioView>("/radio"), running ? null : 10000);
+  const scan = usePoll(() => get("/radio/scan"), 800, { on: running });
   useEffect(() => {
     if (v?.scan) setJob(v.scan);
   }, [v]);
-  useEvery(
-    800,
-    async () => {
-      const { scan } = await get("/radio/scan");
-      setJob(scan);
-      if (scan && ["done", "error"].includes(scan.phase)) reload();
-    },
-    running,
-  );
-  useEvery(10000, reload, !running); // receivers change elsewhere too (stations started, retuned)
+  useEffect(() => {
+    if (!scan.data) return;
+    setJob(scan.data.scan);
+    if (scan.data.scan && ["done", "error"].includes(scan.data.scan.phase)) reload();
+  }, [scan.data]);
   return { v, error, reload, job, setJob, running };
 }
 
@@ -151,25 +107,6 @@ export function RegionChoice({
   reload: () => Promise<void>;
   held: number;
 }) {
-  useEffect(() => {
-    if (!toRegion) return;
-    toRegion = false;
-    const el = document.getElementById("rd-region");
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    // The receivers above load on their own and push it down: it stays in view while they do.
-    const centre = () => {
-      if (document.activeElement === el) el.scrollIntoView({ block: "center" });
-    };
-    centre();
-    const grows = new ResizeObserver(centre);
-    for (const part of el.closest("main")?.children ?? [document.body]) grows.observe(part);
-    const done = setTimeout(() => grows.disconnect(), 2000);
-    return () => {
-      clearTimeout(done);
-      grows.disconnect();
-    };
-  }, []);
   return (
     <>
       <div className="m-form">
@@ -203,7 +140,7 @@ export function RegionChoice({
  * to open its card in Read, where the change is confirmed (the card's region guard). Counted until
  * their names are in. */
 function HeldStations({ n }: { n: number }) {
-  const { data } = useLoad(() => get("/stations"), [n]);
+  const { data } = usePoll(() => get("/stations"), null, { key: n });
   const held = heldByRegion(data?.stations as Any[] | undefined);
   const open = (s: Any) => (
     <a

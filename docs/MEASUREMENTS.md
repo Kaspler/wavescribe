@@ -234,7 +234,8 @@ with no headroom.
 ran through the same code with no changes: Parakeet transcribed Spanish and MADLAD translated it
 to English.
 
-**2026-11-10, ASR bake-off on European Portuguese.** `wavescribe bakeoff` on 30 min of
+**2026-11-10, ASR bake-off on European Portuguese.** `scripts/bakeoff.py` (then the `bakeoff`
+command) on 30 min of
 Antena 1 + TSF recorded locally (not committed): 156 utterances, 27.8 min of speech, cut with the
 live VAD settings. All models on MLX on the M1 Max.
 
@@ -323,5 +324,5 @@ The original bf16 weights (rather than the int8 conversion) are untested.
 ## What these numbers don't cover
 
 There is no word error rate for any language: that needs reference transcripts corrected by a
-native speaker (`wavescribe bakeoff` writes `*.ref-template.txt` files to fill in, and they are
+native speaker (`scripts/bakeoff.py` writes `*.ref-template.txt` files to fill in, and they are
 welcome as contributions). Translation quality is judged from spot checks.

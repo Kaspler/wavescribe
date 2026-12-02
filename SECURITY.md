@@ -14,13 +14,15 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   Wavescribe runs on, which name it in their `Host` header (against DNS rebinding), and every
   control-centre request needs the `X-Wavescribe` header (against cross-site forms and images).
   Every response forbids framing and sets a Content-Security-Policy. Anyone who can run programs
-  on the machine can control Wavescribe.
+  on the machine can control Wavescribe: the control centre needs no token, and answers any
+  program on this machine that sends the header, whatever token it also holds. So a token limits
+  a program on another machine, or one on this machine that keeps to `/api/v1`.
 - **The local network, read-only without a token.** `serve` listens on this machine only;
   `serve --lan`, or `--host` with an address other machines reach, opens the page to the
   network. The page is plain HTTP with no login. Without a token, other machines can read the
-  transcripts of broadcast radio and streams, never change anything, and never see radio whose
-  privacy class keeps it on this machine ([docs/RADIO.md](docs/RADIO.md)); a token can let them
-  do more (below), and with `serve --allow-remote-ask` they may ask this machine's model
+  transcripts of broadcast radio and streams, never change anything, and never read what was said
+  on radio whose kind keeps it on this machine ([docs/RADIO.md](docs/RADIO.md)); a token can let
+  them do more (below), and with `serve --allow-remote-ask` they may ask this machine's model
   questions and have it write digests. Use `--lan` only on a network you trust. A request from
   the LAN that names a host must name one a rebinding attack can't use: an IP address, a
   `.local` name, this machine's own name or the public URL's host. Other machines together get
@@ -42,7 +44,7 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   use (any `read` or `push` token, or a `control` or `admin` one made with `--remote`); until
   then, under `--lan`, the LAN reads the feed as it reads the page
   ([docs/FEED.md](docs/FEED.md)). Only the tokens' hashes are stored. A push token can add text
-  only to stations that pushes created (100 in all), and every value it sends is
+  only to stations that pushes created (25 per token, 100 in all), and every value it sends is
   checked before it is stored.
 - **Behind a proxy or tunnel:** a proxy on the same machine makes its visitors look local. Start
   Wavescribe with `serve --behind-proxy` so every request counts as another machine's: the feed

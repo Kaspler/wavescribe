@@ -49,7 +49,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -65,7 +65,8 @@ from wavescribe.radio.cover import (
     cover,
     feasible,
 )
-from wavescribe.radio.words import joined, receiver_name
+from wavescribe.radio.kinds import name as kind_name  # ``kinds`` names what a caller is given
+from wavescribe.radio.words import A_STATION, joined, receiver_name
 
 RULE = (
     "Talk first, then stations that don't say what they send, then music; the strongest "
@@ -234,10 +235,7 @@ def finds_of(entries: Iterable[Mapping[str, Any]], region: str) -> list[Find]:
     for e in entries:
         rds = e.get("rds") or {}
         band = e.get("band")
-        try:
-            group = bandplan.find(band).group if band else None
-        except KeyError:
-            group = None
+        group = bandplan.band_group(band)
         pty = rds.get("pty") if isinstance(rds.get("pty"), int) else None
         out.append(
             Find(
@@ -779,8 +777,12 @@ def _cut(
     return tuple(out)
 
 
-def _kept_already(app: Any, finds: Sequence[Find]) -> dict[str, dict[str, str]]:
-    """The finds a station already keeps: find id -> that station's id and name."""
+def _kept_already(
+    app: Any, finds: Sequence[Find], kinds: Collection[str] | None = None
+) -> dict[str, dict[str, str]]:
+    """The finds a station already keeps: find id -> that station's id and name. For a caller
+    given only the kinds of radio ``kinds`` (None: every kind), a station of another kind is
+    only "a station", without its id (as ``told_names`` says it)."""
     from wavescribe.radio.keeper import kept_of
 
     out = {}
@@ -791,7 +793,8 @@ def _kept_already(app: Any, finds: Sequence[Find]) -> dict[str, dict[str, str]]:
         for f in finds:
             near = SAME_STATION_HZ if f.mode == "wfm" else SAME_CHANNEL_HZ
             if f.id not in out and any(abs(x - f.freq_hz) <= near for x in k.freqs):
-                out[f.id] = {"station": s.id, "name": s.name}
+                given = bandplan.kind_given(kinds, s.privacy)
+                out[f.id] = {"station": s.id, "name": s.name} if given else {"name": A_STATION}
     return out
 
 
@@ -833,7 +836,7 @@ def view(
         if not e.get("missing") and (every or e.get("last_heard", 0) >= look["started"])
     ]
     if classes is not None:
-        entries = [e for e in entries if (e.get("privacy") or "private") in classes]
+        entries = [e for e in entries if bandplan.kind_given(classes, e.get("privacy"))]
     # A find a fact rules out (digital radio) isn't one to add: no row and no tick, only said
     # (``seen_only``), so the plan doesn't contradict the scale.
     all_finds = finds_of(entries, region)
@@ -842,7 +845,7 @@ def view(
     for f in all_finds:
         if not addable(f.privacy):
             seen_only[_kind(f.privacy)] = seen_only.get(_kind(f.privacy), 0) + 1
-    kept = _kept_already(app, every_find)
+    kept = _kept_already(app, every_find, classes)
     listed = [f for f in every_find if may_add(f.privacy)]
     rows = [f for f in listed if f.id not in kept]
     setup, free_ids, capacity, writes, translates = setup_of(app, entries)
@@ -854,7 +857,7 @@ def view(
     p = plan(rows, chosen if chosen is not None else propose(rows, setup), setup)
     by_id = {f.id: f for f in rows}
     out = answer(rows, p, setup, free=free, capacity=capacity, chosen=chosen)
-    found = found_view(every_find, listed, kept, _shorts(app, entries, listed))
+    found = found_view(every_find, listed, kept, _shorts(app, entries, listed, classes))
     found["seen_only"] = [
         {"class": k, "count": n, "fact": ruled_out(k)} for k, n in sorted(seen_only.items())
     ]
@@ -982,22 +985,35 @@ def more_words(found: Mapping[str, Any]) -> list[str]:
 
 
 def _shorts(
-    app: Any, entries: Sequence[Mapping[str, Any]], listed: Sequence[Find]
+    app: Any,
+    entries: Sequence[Mapping[str, Any]],
+    listed: Sequence[Find],
+    classes: frozenset[str] | None,
 ) -> dict[str, str | None]:
-    """Each listed find's ``short`` (radio/marking.py ``shorts``), by its id."""
+    """Each listed find's ``short`` (radio/marking.py ``shorts``), by its id, as a caller
+    given ``classes`` (None: every kind) may read it."""
     by_id = {str(e["freq_hz"]): e for e in entries}
     rows = [dict(by_id[f.id]) for f in listed if f.id in by_id]
-    return {str(r["freq_hz"]): x for r, x in zip(rows, app.marks.shorts(rows), strict=True)}
+    shorts = app.marks.shorts(rows, kinds=classes)
+    return {str(r["freq_hz"]): x for r, x in zip(rows, shorts, strict=True)}
 
 
-def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
+def keep(  # noqa: C901 - every refusal of following the finds, each with its own code
+    app: Any, body: Mapping[str, Any], *, kinds: Collection[str] | None = None
+) -> dict[str, Any]:
     """``POST /api/manage/radio/plan``: follow the finds chosen (``finds``), each in the language
     given for it (``languages``: id -> BCP-47; else ``_on_air``); ``acknowledge``, a list of
     kinds of radio that ask first, is the person confirming, as they follow them, that they may
     listen to those kinds (kept for each kind, ``by``: the page or the CLI). Refused as a whole
     while listening is paused (``paused``), while a look around runs (``looking``), for a find
     not heard here (``unknown_find``), and with ``plan`` when the plan changed since
-    (``changed``, with the plan as it stands)."""
+    (``changed``, with the plan as it stands).
+
+    ``kinds``: the kinds of radio the caller may be given (None: every kind). A find of another
+    kind is answered as one not heard here, and the plan as it stands holds none; where a
+    receiver moved from and to is said only as ``bandplan.may_tell_where`` allows, with the kind
+    Hear it played on that receiver before (``Ear.on``): to judge where it went, and, unless
+    the receiver was lent to it, where it came from."""
     from wavescribe.admin import AdminError, move_receiver
     from wavescribe.radio import confirmations
     from wavescribe.radio.service import RadioError
@@ -1029,7 +1045,11 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         )
     radio = app.radio
     region, _ = radio.region()
-    entries = [e for e in radio.catalog.entries() if not e.get("missing")]
+    entries = [
+        e
+        for e in radio.catalog.entries()
+        if not e.get("missing") and bandplan.kind_given(kinds, e.get("privacy"))
+    ]
     finds = finds_of(entries, region)
     by_id = {f.id: f for f in finds}
     unknown = [i for i in chosen if i not in by_id]
@@ -1039,7 +1059,7 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             "unknown_find",
             finds=unknown,
         )
-    kept = _kept_already(app, finds)
+    kept = _kept_already(app, finds, kinds)
     refused: list[dict[str, Any]] = []
 
     def refuse(f: Find, code: str, said: str) -> None:
@@ -1049,7 +1069,8 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     for i in dict.fromkeys(chosen):
         f = by_id[i]
         if i in kept:
-            refuse(f, "kept", f"{f.said} is already one of your stations, as {kept[i]['name']}.")
+            named = f", as {kept[i]['name']}" if "station" in kept[i] else ""
+            refuse(f, "kept", f"{f.said} is already one of your stations{named}.")
         elif (fact := ruled_out(f.privacy)) is not None:  # whatever is confirmed
             refuse(f, "fact", f"{f.said}: {fact}")
             refused[-1].update(kind=f.privacy)
@@ -1058,7 +1079,7 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             refuse(
                 f,
                 "acknowledge",
-                f"{f.said}: confirm first that you may listen to {kinds.name(k)} where you are.",
+                f"{f.said}: confirm first that you may listen to {kind_name(k)} where you are.",
             )
             refused[-1].update(
                 kind=k,
@@ -1075,7 +1096,11 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         raise RadioError(
             "The receivers changed since this plan was made: here it is as it stands now.",
             "changed",
-            plan=view(app, {"all": "1", "finds": [f.id for f in wanted]})["plan"],
+            plan=view(
+                app,
+                {"all": "1", "finds": [f.id for f in wanted]},
+                classes=None if kinds is None else frozenset(kinds),
+            )["plan"],
         )
     for f in wanted:
         if f.id in p.not_:
@@ -1083,25 +1108,32 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
             refuse(f, p.not_[f.id], said)
     moved, failed = [], set()
     was = {r.id: r.center_hz for r in setup.receivers}
+    ear = getattr(app, "_ear", None)  # none plays before the app has an ear
+    on = ear.on() if ear is not None else None
     for w in p.windows:
         if not w.moves:
             continue
         try:
-            done = move_receiver(app, w.receiver, w.centre_hz / 1e6)
+            done = move_receiver(app, w.receiver, w.centre_hz / 1e6, kinds=kinds)
         except (RadioError, AdminError) as e:
             failed.update(w.channels)
             for i in w.channels:
                 refuse(by_id[i], getattr(e, "code", None) or "move", str(e))
             continue
         to = done["receiver"]["center_mhz"]
-        moved.append(
-            {
-                "receiver": w.receiver,
-                "from_mhz": was[w.receiver] / 1e6,
-                "to_mhz": to,
-                "words": f"Receiver {receiver_name(w.receiver)} moved to {mhz_text(to)} MHz.",
-            }
-        )
+        row = {"receiver": w.receiver, "from_mhz": was[w.receiver] / 1e6, "to_mhz": to}
+        heard = on.kind if on is not None and on.receiver == w.receiver else None
+        if not bandplan.may_tell_where(
+            kinds, was[w.receiver], region, None if on is not None and on.lent else heard
+        ):
+            del row["from_mhz"]
+        name = receiver_name(w.receiver)
+        if bandplan.may_tell_where(kinds, round(to * 1e6), region, heard):
+            row["words"] = f"Receiver {name} moved to {mhz_text(to)} MHz."
+        else:
+            del row["to_mhz"]
+            row["words"] = f"Receiver {name} moved."
+        moved.append(row)
     started, waiting = [], []
     spoken, likely = _on_air(app)
     for i in p.now:
@@ -1117,7 +1149,7 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         if raw["language"] == AUTO and i not in languages and likely:
             raw["languages"] = likely
         try:
-            v = radio.tune(raw)
+            v = radio.tune(raw, kinds=kinds)
         except RadioError as e:
             refuse(f, e.code or "refused", str(e))
             continue

@@ -15,7 +15,7 @@ import { hm, whenLabel } from "../lib/time";
 import type { Alert, Station, Utterance } from "../lib/types";
 import { V } from "../lib/view";
 import { Input, cx } from "../components/ui";
-import { type Any, get } from "../manage/api";
+import { type Any, get } from "../lib/http";
 import { SEV_WORD, human } from "../reading/Alerts";
 import { quoteSpans } from "../reading/alertText";
 import { ParaView, group, langPair } from "../reading/Column";

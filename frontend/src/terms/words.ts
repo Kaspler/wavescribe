@@ -31,28 +31,6 @@ export function screenFor(v: TermsView | null, skipped: boolean): Screen {
   return v.changed ? "changed" : "first";
 }
 
-/** What the page says wherever a request refused for the terms would show its words. Never the
- * server's: they tell a Terminal or an agent how to accept, and here the panel asks (TermsAsk). */
-export const TERMS_WAIT =
-  "What you asked for waits until you accept the terms of use. Read and accept them first.";
-
-/** An error thrown for a request refused until the terms are accepted, by any of the page's fetch
- * helpers (ApiError and the like carry the answer as `data`; others copy its `code`). */
-export function waitsForTerms(e: unknown): boolean {
-  const x = e as { code?: unknown; data?: { code?: unknown } | null } | null;
-  return !!x && typeof x === "object" && (x.code === "terms" || x.data?.code === "terms");
-}
-
-/** A refusal that waits for the terms: always 409 with code "terms". */
-export function isTermsRefusal(status: number, data: unknown): boolean {
-  return (
-    status === 409 &&
-    !!data &&
-    typeof data === "object" &&
-    (data as { code?: unknown }).code === "terms"
-  );
-}
-
 /** What the person tried to do, in words after "To …", from the refused address. */
 export function whatFor(url: string): string {
   const path = url.replace(/^[a-z]+:\/\/[^/]+/i, "").split(/[?#]/)[0];

@@ -46,7 +46,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterator
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 import numpy as np
 
@@ -54,12 +54,12 @@ from wavescribe.config import EAR_ID, ConfigError, SdrDevice, radio_policy
 from wavescribe.dsp import MODES, OFF_CENTRE_HZ, check_tunable, frequency_hz, in_band, off_centre
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
+    kind_given,
     logged_centre,
     logged_where,
     lookup,
+    may_tell_where,
     mhz_text,
-    privacy_of,
-    stricter,
 )
 from wavescribe.radio.hearing import LEVEL_S, NOISE, WFM_HALF_HZ, Hearing, over_floor
 from wavescribe.radio.live import (
@@ -68,13 +68,21 @@ from wavescribe.radio.live import (
     Scan,
     ScanAsk,
     Tuning,
-    _band_channel_hz,
     _channel_hz,
+    band_channel_hz,
     demodulator,
     window_mhz,
 )
 from wavescribe.radio.service import RadioError
-from wavescribe.radio.words import joined, receiver_name, sentence, them
+from wavescribe.radio.words import (
+    A_STATION,
+    given_names,
+    joined,
+    receiver_name,
+    sentence,
+    them,
+    told_names,
+)
 from wavescribe.radio.writer import within
 
 if TYPE_CHECKING:
@@ -182,6 +190,14 @@ def holds_at(center_hz: int, rate: int, t: Tuning) -> bool:
     )
 
 
+class EarOn(NamedTuple):
+    """Where Hear it plays now (``Ear.on``)."""
+
+    receiver: str | None  # the receiver it plays on, lent to it or not; None: it doesn't play
+    kind: str | None  # the kind of radio it plays
+    lent: bool  # the receiver is lent to it: its saved place is elsewhere
+
+
 class Ear:
     def __init__(self, app: App) -> None:
         self.app = app
@@ -208,14 +224,19 @@ class Ear:
 
     # -- from the page ------------------------------------------------------------------------
 
-    def play(self, raw: dict[str, Any]) -> dict[str, Any] | None:
+    def play(
+        self, raw: dict[str, Any], *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any] | None:
         """Hear ``mhz`` (``POST /m/ear``) on the running receiver that holds it (``receiver``:
         only that one), replacing what plays. Refused with a code: ``acknowledge`` (its class
         needs confirming), ``no_receiver`` (none running holds it; ``nearest`` is the receiver
         that could go there, or None), ``set_aside`` (only one set aside for another program
         would, or the one asked for is), ``fact`` (digital radio, which is never played),
         ``bad_frequency``, ``out_of_band``, ``bad_mode``, ``bad_squelch``, ``bad_channel``,
-        ``paused``; ``terms`` on a home where the terms of use were never accepted (terms.py)."""
+        ``paused``; ``terms`` on a home where the terms of use were never accepted (terms.py).
+        ``kinds``: the kinds of radio the caller may be given (None: every kind); what it says
+        would stop, and the loan's ``paused``, name only stations of those kinds
+        (``words.told_names``)."""
         from wavescribe import terms
 
         terms.check("receiver", carrying_on=True)
@@ -240,7 +261,7 @@ class Ear:
         except (TypeError, ValueError) as e:
             raise RadioError("The squelch is a level in dB, e.g. -40.", "bad_squelch") from e
         try:
-            channel_hz = None if mode == "wfm" else _channel_hz(raw) or _band_channel_hz(band, mode)
+            channel_hz = None if mode == "wfm" else _channel_hz(raw) or band_channel_hz(band, mode)
         except RadioError as e:
             raise RadioError(str(e), "bad_channel") from e
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
@@ -250,11 +271,11 @@ class Ear:
         take = bool(raw.get("take")) or self.take() == "always"
         stop_look = bool(raw.get("stop_look"))
         with self._one_play:
-            same = self._same(tuning, wanted)
+            same = self._same(tuning, wanted, kinds)
             if same is not None:
                 return same
             receiver, kept, mode = self._play(
-                raw, tuning, wanted, take, stop_look, region, privacy, band, squelch_db
+                raw, tuning, wanted, take, stop_look, region, privacy, band, squelch_db, kinds
             )
         event(
             log,
@@ -266,9 +287,11 @@ class Ear:
             **logged_where(privacy, mhz=freq / 1e6),
         )
         self._publish()
-        return self.view()
+        return self.view(kinds=kinds)
 
-    def _same(self, t: Tuning, wanted: str | None) -> dict[str, Any] | None:
+    def _same(
+        self, t: Tuning, wanted: str | None, kinds: Collection[str] | None = None
+    ) -> dict[str, Any] | None:
         """What plays, where it plays ``t`` already as asked (on ``wanted``, if said), not going
         round channels: asked again, it goes on as it is, rather than starting afresh (a
         borrowed receiver's dongle would start again). None where something else plays."""
@@ -281,7 +304,7 @@ class Ear:
             ):
                 return None
             self._unheard_since = time.monotonic()  # the page has as long again to listen
-        return self.view()
+        return self.view(kinds=kinds)
 
     def _play(
         self,
@@ -294,9 +317,11 @@ class Ear:
         privacy: str,
         band: str | None,
         squelch_db: float | None,
+        kinds: Collection[str] | None,
     ) -> tuple[str | None, str | None, str]:
         """``play`` from its checks on: the ride or the loan, and the start. The receiver it
-        plays on, the kept station whose audio it is, and the mode."""
+        plays on, the kept station whose audio it is, and the mode. ``kinds`` as ``play`` takes
+        it."""
         mode = tuning.mode
         for _ in range(2):  # a second time only after a look it was asked to stop has ended
             # Under the keeper's lock: no claim, move or pause between the look and the ride.
@@ -310,14 +335,14 @@ class Ear:
                         self._check_class(tuning, region, privacy, bool(raw.get("acknowledge")))
                     except RadioError as e:  # what taking a receiver would stop, asked at once
                         if e.code == "acknowledge" and not take:
-                            self._also_would_stop(e, tuning, wanted)
+                            self._also_would_stop(e, tuning, wanted, kinds)
                         raise
                     rx = self._find_ride(tuning, wanted)
                     if rx is None:  # none holds it: one is borrowed, or it is refused why
                         # The receiver for it, set aside for another program, is said first:
                         # none is taken from what it runs in its place.
                         self._refuse_aside(tuning, wanted)
-                        lend = self._loan_plan(tuning, wanted, take, stop_look)
+                        lend = self._loan_plan(tuning, wanted, take, stop_look, kinds)
                 else:
                     self._acks.add(privacy)  # kept in its class: confirmed when it was kept
                     run = self.app.pipeline.tuning(kept)
@@ -332,7 +357,7 @@ class Ear:
                 continue
             # Outside the locks, as the hand tuner does: what it stops ends meanwhile.
             d, centre = lend
-            rx = self._lend(d, centre, tuning, take, privacy)
+            rx = self._lend(d, centre, tuning, take, privacy, kinds)
             with self.app._lock, self._lock:
                 self._begin(rx, None, tuning, mode, squelch_db, privacy, band)
                 receiver = self._receiver()
@@ -456,7 +481,7 @@ class Ear:
             self._state = None
         self._publish()
 
-    def view(self) -> dict[str, Any] | None:
+    def view(self, *, kinds: Collection[str] | None = None) -> dict[str, Any] | None:
         """What the ear plays, or played until it stopped by itself (``stopped`` says why)."""
         with self._lock:
             state, rx = self._state, self._rx
@@ -469,7 +494,7 @@ class Ear:
             out["scan"] = scan.to_dict() if scan is not None else None
             out["skipped"] = scan.skipped if scan is not None else None
         live = state["stopped"] is None
-        out["retention"] = self._retention(state["kept"] if live else None)
+        out["retention"] = self._retention(state["kept"] if live else None, kinds)
         signal = squelch = rds = None
         if live and state["kept"] is not None:
             now = self.app.pipeline.status()["stations"].get(state["kept"]) or {}
@@ -484,10 +509,10 @@ class Ear:
         hears = hearing.hears if hearing is not None else None
         # A scan waits on quiet channels: no station is offered meanwhile.
         offer = hears == NOISE and scan is None
-        nearest = self._nearest_mark(state["_tuning"]) if offer else None
+        nearest = self._nearest_mark(state["_tuning"], kinds) if offer else None
         level = hearing.level if hearing is not None else None
         out.update(over_floor_db=level, hears=hears, nearest_mark=nearest)
-        out["loan"] = self._loan_view() if live else None
+        out["loan"] = self._loan_view(kinds) if live else None
         return out
 
     def keep(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
@@ -507,7 +532,9 @@ class Ear:
                 )
             self._loan = None  # the move is the person's now: nothing gives it back
         try:
-            moved = move_receiver(self.app, loan["device"], loan["center_hz"] / 1e6, force=True)
+            moved = move_receiver(
+                self.app, loan["device"], loan["center_hz"] / 1e6, force=True, kinds=kinds
+            )
         except Exception:
             with self._lock:
                 if self._loan is None and self._receiver() == loan["device"]:
@@ -516,42 +543,47 @@ class Ear:
         left, words = self._kept(loan, kinds)
         event(log, "ear_loan_kept", receiver=loan["device"], left=len(left))
         self._publish()
-        return {"ear": self.view(), "moved": moved, "stopped": left, "words": words}
+        return {"ear": self.view(kinds=kinds), "moved": moved, "stopped": left, "words": words}
 
     def _kept(
         self, loan: dict[str, Any], kinds: Collection[str] | None = None
     ) -> tuple[list[str], str]:
         """A loan made a move: what it paused and the new place hears starts again; the rest,
-        by name, and the sentence that says it once: where it stays only when the kind of radio
-        there is one of ``kinds`` (None: every kind), since a receiver's centre says where as
-        much as what it hears there does."""
+        by name, and the sentence that says it once: where it stays only when both the kind at
+        its centre and the kind Hear it played there, a fixed offset from it, are of ``kinds``
+        (None: every kind; ``may_tell_where``); the stations only of ``kinds`` by name, any
+        others as "a station" in the sentence and not at all in the list (``told_names``)."""
         self.app.radio._resume(loan["paused"])
-        names = {s.id: s.name for s in self.app.config.stations}
-        left = [
-            names[sid]
+        by_id = {s.id: s for s in self.app.config.stations}
+        gone = [
+            by_id[sid]
             for sid in (loan["paused"] or {}).get("stations", [])
-            if sid in names and self.app.pipeline.tuning(sid) is None
+            if sid in by_id and self.app.pipeline.tuning(sid) is None
         ]
+        left, said = given_names(gone, kinds), told_names(gone, kinds)
         name, mhz = receiver_name(loan["device"]), mhz_text(loan["center_hz"] / 1e6)
-        there = privacy_of(loan["center_hz"], self.app.radio.region()[0])
-        heard = loan.get("privacy")  # what Hear it played, a fixed offset from the centre
-        if heard is not None and stricter(heard, there):
-            there = heard
-        if kinds is None or there in kinds:
+        region = self.app.radio.region()[0]
+        if may_tell_where(kinds, loan["center_hz"], region, loan.get("privacy")):
             words = f"Receiver {name} stays at {mhz} MHz."
         else:
             words = f"Receiver {name} stays where it went."
-        if left:
-            words += (
-                f" {joined(left)} {'stops' if len(left) == 1 else 'stop'} until a receiver "
-                f"hears {them(left)} again."
+        if said:
+            words += " " + sentence(
+                f"{joined(said)} {'stops' if len(said) == 1 else 'stop'} until a receiver "
+                f"hears {them(said)} again."
             )
         return left, words
 
     # -- a receiver lent to be looked at -------------------------------------------------------
 
     def look_there(
-        self, device_id: str, center_mhz: Any, *, take: bool = False, stop_look: bool = False
+        self,
+        device_id: str,
+        center_mhz: Any,
+        *,
+        take: bool = False,
+        stop_look: bool = False,
+        kinds: Collection[str] | None = None,
     ) -> dict[str, Any]:
         """``POST /m/receivers/<id>/move`` with ``look``: receiver ``device_id`` goes to
         ``center_mhz`` to be looked at, its saved centre untouched, by the ear's rules: what it
@@ -562,7 +594,8 @@ class Ear:
         ends (kept as it was for the next start). ``keep_loan`` makes it a move. A loan already
         on it (Hear it's included: it stops) is carried on. Refused with a code: ``out_of_reach``
         (its tuner can't go there), ``held``, ``set_aside``, ``looking`` (with ``left_s``;
-        ``stop_look`` ends the look first), ``paused``, ``bad_frequency``."""
+        ``stop_look`` ends the look first), ``paused``, ``bad_frequency``. ``kinds`` as
+        ``play`` takes it."""
         from wavescribe.admin import UnknownReceiver
         from wavescribe.radio.keeper import claiming
         from wavescribe.sources import sdr
@@ -587,7 +620,7 @@ class Ear:
                 if not self._looking_at_it(d, stop_look):
                     stops = self._asked(d.id)
                     if stops["count"] and not take:
-                        raise self._would_stop(d.id, centre, mhz, stops, look=True)
+                        raise self._would_stop(d.id, centre, mhz, stops, look=True, kinds=kinds)
                     break
             self._stop_looking()
             stop_look = False
@@ -610,7 +643,7 @@ class Ear:
                 stops = self._stops(d.id)
                 # Something started there meanwhile; what a loan's window writes is its own.
                 if stops["count"] and not take and prev is None:
-                    raise self._would_stop(d.id, centre, mhz, stops, look=True)
+                    raise self._would_stop(d.id, centre, mhz, stops, look=True, kinds=kinds)
                 _close_monitor(prev)
                 dev = sdr.find_device(d.serial)
                 cfg = dataclasses.replace(dev.config if dev is not None else d, center_hz=centre)
@@ -666,7 +699,7 @@ class Ear:
         self.app.keeper.reconcile()  # what its window holds there is written while it is lent
         if prev is not None and prev.get("for") != "look":
             self._publish()  # Hear it stopped
-        return {"receiver": d.id, "loan": self.loan_of(d.id)}
+        return {"receiver": d.id, "loan": self.loan_of(d.id, kinds=kinds)}
 
     def send_back(self, device_id: str) -> dict[str, Any]:
         """``DELETE /m/receivers/<id>/loan``: a receiver lent to be looked at goes back where it
@@ -706,7 +739,9 @@ class Ear:
             )
         _close_monitor(loan)  # the move opens it afresh where it now stays
         try:
-            moved = move_receiver(self.app, device_id, loan["center_hz"] / 1e6, force=True)
+            moved = move_receiver(
+                self.app, device_id, loan["center_hz"] / 1e6, force=True, kinds=kinds
+            )
         except Exception:
             threading.Thread(target=self._give_back, args=(loan,), daemon=True).start()
             raise
@@ -714,24 +749,28 @@ class Ear:
         event(log, "look_loan_kept", receiver=device_id, left=len(left))
         return {"receiver": device_id, "moved": moved, "stopped": left, "words": words}
 
-    def loan_of(self, device_id: str) -> dict[str, Any] | None:
+    def loan_of(
+        self, device_id: str, *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any] | None:
         """Receiver ``device_id``'s loan, for the radio view: ``was_mhz``, ``center_mhz``,
-        ``paused`` (by name) and what it is ``for`` ("look" or "ear"); None when it isn't
-        lent."""
+        ``paused`` (by name; for a caller given only the kinds of radio ``kinds``, None: every
+        kind, only stations of those kinds, a station gone counting as private) and what it is
+        ``for`` ("look" or "ear"); None when it isn't lent."""
         loan = self._looks.get(device_id) or (self._loan if self.lends(device_id) else None)
         if loan is None:
             return None
-        names = {s.id: s.name for s in self.app.config.stations}
+        by_id = {s.id: s for s in self.app.config.stations}
         # Those its window writes again, there too, aren't paused any more.
         paused = [
             sid
             for sid in (loan["paused"] or {}).get("stations", [])
             if self.app.pipeline.tuning(sid) is None
+            and kind_given(kinds, getattr(by_id.get(sid), "privacy", None))
         ]
         return {
             "was_mhz": loan["was_hz"] / 1e6,
             "center_mhz": loan["center_hz"] / 1e6,
-            "paused": [names.get(sid, sid) for sid in paused],
+            "paused": [by_id[sid].name if sid in by_id else sid for sid in paused],
             "for": loan.get("for", "ear"),
         }
 
@@ -875,6 +914,20 @@ class Ear:
         """Whether receiver ``device_id`` is lent to the ear now (``lent_to``)."""
         loan = self._loan
         return loan is not None and loan["device"] == device_id
+
+    def on(self) -> EarOn:
+        """The receiver Hear it plays on now, lent to it or not (kept where a loan took it, or
+        hearing it where it sat), the kind of radio it plays (none said: private), and whether
+        that receiver is lent to it. That receiver's place says where Hear it plays as well,
+        and, unless it is lent, so does its saved place."""
+        with self._lock:
+            state = self._state
+            if state is None or state["stopped"] is not None:
+                return EarOn(None, None, False)
+            rid, kind = self._receiver(), state.get("privacy")
+        if not rid:
+            return EarOn(None, None, False)
+        return EarOn(rid, kind or "private", self.lends(rid))
 
     def feed(self, samples: np.ndarray) -> None:
         """Every chunk of the ear's audio, on the thread it comes on: what it hears is read now
@@ -1239,7 +1292,12 @@ class Ear:
     # -- borrowing a receiver ------------------------------------------------------------------
 
     def _loan_plan(
-        self, t: Tuning, wanted: str | None, take: bool, stop_look: bool
+        self,
+        t: Tuning,
+        wanted: str | None,
+        take: bool,
+        stop_look: bool,
+        kinds: Collection[str] | None,
     ) -> tuple[SdrDevice, int] | str:
         """Under both locks: the receiver to borrow for ``t`` and the centre it goes to, of
         those that can tune there and that nothing has (one lent to the ear included): one
@@ -1247,7 +1305,7 @@ class Ear:
         would stop something only with ``take``, else RadioError ``would_stop``. None free but
         one looking around or scanning: ``looking`` (with ``stop_look``: "stop_look", to end the
         look first); set aside: ``set_aside``; another holder: ``held``; none tunes there:
-        ``no_receiver``."""
+        ``no_receiver``. ``kinds`` as ``play`` takes it."""
         from wavescribe.radio.keeper import ANOTHER_PROGRAM
         from wavescribe.radio.keeper import SET_ASIDE as SET_ASIDE_BY
         from wavescribe.radio.look import BY as LOOKING
@@ -1289,7 +1347,7 @@ class Ear:
                 ),
             )
             if stops["count"] and not take:
-                raise self._would_stop(r.id, centre, mhz, stops)
+                raise self._would_stop(r.id, centre, mhz, stops, kinds=kinds)
             return next(d for d in self.app.config.devices if d.id == r.id), centre
         if looking:
             if stop_look:
@@ -1328,30 +1386,34 @@ class Ear:
             nearest=None,
         )
 
-    def _also_would_stop(self, e: RadioError, t: Tuning, wanted: str | None) -> None:
+    def _also_would_stop(
+        self, e: RadioError, t: Tuning, wanted: str | None, kinds: Collection[str] | None
+    ) -> None:
         """The kind's question (``acknowledge``) carries ``would_stop`` too, the refusal's body,
         when hearing ``t`` would also borrow a receiver from what it runs: the page asks both in
-        one panel. Nothing is opened to find out."""
+        one panel. Nothing is opened to find out. ``kinds`` as ``play`` takes it."""
         if any(holds(dev.config, t) for _, dev in self._running(wanted)):
             return
         if next(self._free(wanted, lambda cfg: holds(cfg, t)), None) is not None:
             return
         try:
-            self._loan_plan(t, wanted, take=False, stop_look=True)
+            self._loan_plan(t, wanted, False, True, kinds)
         except RadioError as stop:
             if stop.code == "would_stop":
                 e.extra["would_stop"] = {"error": str(stop), "code": stop.code, **stop.extra}
 
     def _stops(self, device_id: str) -> dict[str, Any]:
-        """What borrowing receiver ``device_id`` would stop: the stations running on it, by
-        name (``stations``), its watches (``watches``), and whether alerts can go off on them
-        (``alerts``: one is written down, or a watch catches)."""
-        stations, watches, alerts = [], [], False
+        """What borrowing receiver ``device_id`` would stop: the stations running on it
+        (``stations``), its watches (``watches``), how many in all (``count``), and whether
+        alerts can go off on them (``alerts``: one is written down, or a watch catches)."""
+        stations: list[Any] = []
+        watches: list[Any] = []
+        alerts = False
         for s in self.app.config.stations:
             run = self.app.pipeline.tuning(s.id)
             if run is None or run.device.id != device_id:
                 continue
-            (watches if run.watch is not None else stations).append(s.name)
+            (watches if run.watch is not None else stations).append(s)
             written = (
                 s.transcribe
                 and s.id not in self.app.listen_only
@@ -1373,12 +1435,24 @@ class Ear:
         return self._stops(device_id)
 
     def _would_stop(
-        self, device_id: str, centre: int, mhz: str, stops: dict[str, Any], *, look: bool = False
+        self,
+        device_id: str,
+        centre: int,
+        mhz: str,
+        stops: dict[str, Any],
+        *,
+        look: bool = False,
+        kinds: Collection[str] | None = None,
     ) -> RadioError:
         """The refusal (code ``would_stop``) that says what borrowing the receiver stops, for
         as long as the ear plays (``look``: as long as it is looked at there), and how to go
-        ahead."""
-        what = [*stops["stations"], *(f"the watch {w}" for w in stops["watches"])]
+        ahead. For a caller given only the kinds of radio ``kinds`` (None: every kind), the
+        stations and watches only of those kinds by name, and any others as "a station" in the
+        sentence and not at all in the lists (``told_names``)."""
+        stations = given_names(stops["stations"], kinds)
+        watches = given_names(stops["watches"], kinds)
+        what = [*stations, *(f"the watch {w}" for w in watches)]
+        what += [A_STATION] * (len(stations) + len(watches) < stops["count"])
         alerts = ", and no alert can go off on them meanwhile" if stops["alerts"] else ""
         n, name = len(what), receiver_name(device_id)
         again = "It starts" if n == 1 else "They start"
@@ -1399,8 +1473,8 @@ class Ear:
             "would_stop",
             receiver=device_id,
             center_mhz=centre / 1e6,
-            stations=stops["stations"],
-            watches=stops["watches"],
+            stations=stations,
+            watches=watches,
             alerts=stops["alerts"],
         )
 
@@ -1423,12 +1497,21 @@ class Ear:
             radio.wait_scan(10.0)
         event(log, "ear_stopped_look")
 
-    def _lend(self, d: SdrDevice, centre: int, t: Tuning, take: bool, privacy: str) -> EarReceiver:
+    def _lend(
+        self,
+        d: SdrDevice,
+        centre: int,
+        t: Tuning,
+        take: bool,
+        privacy: str,
+        kinds: Collection[str] | None,
+    ) -> EarReceiver:
         """Outside the locks, under the receiver's claim (as the hand tuner moves one): pause
         what runs on ``d`` (asked again if something started meanwhile), open its dongle at
         ``centre``, and lend it to the ear (``_loan``). A loan already on it is carried on, with
         what it paused. What it paused goes back if the dongle can't be opened. ``privacy``:
-        the class of ``t``, which decides whether the log says where (``logged_where``)."""
+        the class of ``t``, which decides whether the log says where (``logged_where``).
+        ``kinds`` as ``play`` takes it."""
         from wavescribe.radio.keeper import claiming
         from wavescribe.sources import sdr
 
@@ -1444,7 +1527,8 @@ class Ear:
                 stops = self._stops(d.id)
                 # Something started there meanwhile; what a loan's window writes is its own.
                 if stops["count"] and not take and prev is None:
-                    raise self._would_stop(d.id, centre, mhz_text(t.freq_hz / 1e6), stops)
+                    mhz = mhz_text(t.freq_hz / 1e6)
+                    raise self._would_stop(d.id, centre, mhz, stops, kinds=kinds)
                 _close_monitor(prev)  # a look's: Hear it has the receiver now
                 dev = sdr.find_device(d.serial)
                 cfg = dataclasses.replace(dev.config if dev is not None else d, center_hz=centre)
@@ -1488,9 +1572,9 @@ class Ear:
         self.app.keeper.reconcile()  # what its window holds there is written while it is lent
         return rx
 
-    def _loan_view(self) -> dict[str, Any] | None:
+    def _loan_view(self, kinds: Collection[str] | None = None) -> dict[str, Any] | None:
         loan = self._loan
-        view = self.loan_of(loan["device"]) if loan is not None else None
+        view = self.loan_of(loan["device"], kinds=kinds) if loan is not None else None
         if loan is None or view is None:
             return None
         return {"receiver": loan["device"], **{k: v for k, v in view.items() if k != "for"}}
@@ -1673,11 +1757,14 @@ class Ear:
             WFM_HALF_HZ if t.mode == "wfm" else t.width_hz / 2,
         )
 
-    def _nearest_mark(self, t: Tuning) -> dict[str, Any] | None:
+    def _nearest_mark(
+        self, t: Tuning, kinds: Collection[str] | None = None
+    ) -> dict[str, Any] | None:
         """While only noise is heard: the nearest mark on the air now in the same receiver's
         window that may be heard (``kind_rules``' ``ear``: a kind that asks first once the
         person has confirmed listening to it; digital radio gives no sound), the frequency
-        itself left out."""
+        itself left out; of those the marks give a caller given the kinds of radio ``kinds``
+        (None: every kind)."""
         from wavescribe.radio import offers
 
         on = self._device()
@@ -1685,7 +1772,8 @@ class Ear:
             return None
         rid, dev = on
         half = dev.config.sample_rate / 2
-        got = self.app.marks.view(dev.config.center_hz - half, dev.config.center_hz + half, rid)
+        lo, hi = dev.config.center_hz - half, dev.config.center_hz + half
+        got = self.app.marks.view(lo, hi, rid, kinds=kinds)
         own = WFM_HALF_HZ if t.mode == "wfm" else t.width_hz / 2
         near = [
             m
@@ -1697,10 +1785,16 @@ class Ear:
         m = min(near, key=lambda m: abs(m["freq_hz"] - t.freq_hz), default=None)
         return {"freq_hz": m["freq_hz"], "name": m["name"]} if m is not None else None
 
-    def _retention(self, kept: str | None) -> str:
+    def _retention(self, kept: str | None, kinds: Collection[str] | None = None) -> str:
+        """What keeps what the ear plays: the kept station ``kept`` whose audio it is, named as
+        ``words.told_names`` names it for a caller given ``kinds`` (None: every kind), else
+        nothing."""
         if kept is not None:
             station = next((s for s in self.app.config.stations if s.id == kept), None)
-            return f"your station {station.name}" if station is not None else NOT_KEPT_LINE
+            if station is None:
+                return NOT_KEPT_LINE
+            [said] = told_names([station], kinds)
+            return f"your station {said}" if said != A_STATION else f"{A_STATION} of yours"
         return NOT_KEPT_LINE  # the ear keeps nothing of any kind; a station keeps by its kind
 
     def _publish(self) -> None:

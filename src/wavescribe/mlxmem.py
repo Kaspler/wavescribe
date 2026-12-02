@@ -28,10 +28,10 @@ import threading
 from typing import Any
 
 from wavescribe.log import event
+from wavescribe.units import GIB
 
 log = logging.getLogger(__name__)
 
-GB = 1024**3
 CACHE_ENV = "WAVESCRIBE_MLX_CACHE_GB"
 # No library recommends a value, so this one is measured (docs/MEASUREMENTS.md, 2026-11-28):
 # on 120 synthetic speech clips of 1-19 s, Parakeet's cache grew with every new clip length, to
@@ -100,8 +100,8 @@ def limit_cache() -> None:
         if setter is None:
             log.warning("this MLX has no set_cache_limit; its cache isn't limited")
             return
-        previous = setter(int(gb * GB))
-        event(log, "mlx_cache_limit", gb=gb, default_gb=round(previous / GB, 1))
+        previous = setter(int(gb * GIB))
+        event(log, "mlx_cache_limit", gb=gb, default_gb=round(previous / GIB, 1))
 
 
 def clear_cache() -> None:
@@ -126,8 +126,8 @@ def counters() -> dict[str, float | None] | None:
     ):
         read = _mlx(name)
         try:
-            out[key] = round(read() / GB, 1) if read is not None else None
-        except Exception:  # a sensor never takes the status down
+            out[key] = round(read() / GIB, 1) if read is not None else None
+        except Exception:  # noqa: BLE001 - a sensor never takes the status down
             out[key] = None
     return out
 

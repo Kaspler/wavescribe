@@ -3,13 +3,13 @@
 match, and how the alert says it wasn't checked."""
 
 import logging
-import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
-from tests.test_alerts import settle
+from tests.support.wait import wait_for
+from tests.test_alerts import latest, settle, watched
 from tests.test_llm_rules import FakeLlm, make_alerter
 from tests.test_store import result
 from wavescribe.alerts.cap import NS, to_cap
@@ -45,13 +45,6 @@ def rule(unverified: str | None = None, severity: str = "high") -> KeywordRule:
     parsed = parse_rule(raw if unverified is None else {**raw, "unverified": unverified})
     assert isinstance(parsed, KeywordRule)
     return parsed
-
-
-def until(done, timeout: float = 5.0) -> None:
-    deadline = time.time() + timeout
-    while not done():
-        assert time.time() < deadline, "it never happened"
-        time.sleep(0.005)
 
 
 class Verifier:
@@ -113,7 +106,7 @@ class Verifier:
 
     def unanswered(self, tries: int) -> None:
         """Wait until that many tries are known not to have answered (a timeout takes 20 ms)."""
-        until(lambda: sum(self.counts()["not_run"].values()) >= tries)
+        wait_for(lambda: sum(self.counts()["not_run"].values()) >= tries)
 
 
 def not_run(**counted: int) -> dict[str, int]:
@@ -131,7 +124,7 @@ def test_a_match_whose_check_did_not_answer_is_raised_as_its_rule_says(
     v = Verifier(how)
     hit = v.verify(rule(unverified))
     v.unanswered(1)
-    until(lambda: v.raised)
+    wait_for(lambda: v.raised)
     assert v.raised == [hit] and (hit.severity, hit.checked) == (severity, False)
     assert hit.place is None  # no model answered
     assert hit.reason is not None and hit.reason.startswith("not checked by the LLM: ")
@@ -264,7 +257,7 @@ def test_an_answer_that_comes_after_the_timeout() -> None:
     raised = Verifier("timeout")
     hit = raised.verify(rule("lower"))
     raised.unanswered(1)
-    until(lambda: raised.raised)
+    wait_for(lambda: raised.raised)
     llm = FakeLlm(YES)
     raised.waiting[0](llm)  # raised already, one step lower: the model isn't asked any more
     assert llm.prompts == [] and raised.raised == [hit] and hit.severity == "medium"
@@ -359,17 +352,19 @@ def test_an_alert_says_that_its_match_was_not_checked(tmp_path: Path, caplog) ->
     first = result("a", "El puente cerrado desde ayer.", 100.0, "es-ES")
     store.add_transcript(first)
     alerter.on_transcript(first)
-    until(lambda: titles(actions))
-    [alert] = settle(alerter)
+    wait_for(lambda: titles(actions))
+    [alert] = settle(seen)
     # Raised one step lower, and the notification says why it is worth less. No word is added
     # to what a voice would say: the title is never spoken.
     assert actions.calls == [
         ("notify", "MEDIUM, not checked · bridge · Rádio A", "El puente cerrado desde ayer.")
     ]
-    assert (alert.severity, alert.checked) == ("medium", False)
-    assert alert.reason == ("not checked by the LLM: its queue is full; raised as medium, not high")
+    assert (alert["severity"], alert["checked"]) == ("medium", False)
+    assert alert["reason"] == (
+        "not checked by the LLM: its queue is full; raised as medium, not high"
+    )
     assert seen[-1]["checked"] is False and seen[-1]["severity"] == "medium"
-    kept = store.alert(alert.id)
+    kept = store.alert(alert["id"])
     assert kept is not None and (kept["checked"], kept["severity"]) == (False, "medium")
     event = alert_event(kept, {}, {})
     assert event["checked"] is False
@@ -384,22 +379,23 @@ def test_an_alert_says_that_its_match_was_not_checked(tmp_path: Path, caplog) ->
     second = result("a", "Sigue el puente cerrado esta tarde.", 160.0, "es-ES")
     store.add_transcript(second)
     alerter.on_transcript(second)
-    until(lambda: len(titles(actions)) == 2)
-    settle(alerter)
+    wait_for(lambda: len(titles(actions)) == 2)
+    settle(seen)
     assert titles(actions)[-1] == "HIGH · bridge · Rádio A"
-    assert (alert.severity, alert.checked, alert.mentions) == ("high", True, 2)
-    kept = store.alert(alert.id)
+    now = latest(seen, "bridge")
+    assert (now["severity"], now["checked"], now["mentions"]) == ("high", True, 2)
+    kept = store.alert(alert["id"])
     assert kept is not None and kept["checked"] is True and parameters(kept)["checked"] == "true"
     assert as_text(alert_event(kept, {}, {})).startswith("[HIGH] bridge · ")
 
     # A rule without verify has nothing to say about it.
     alerter.on_transcript(result("a", "Se acerca una tormenta.", 200.0, "es-ES"))
-    until(lambda: len(titles(actions)) == 3)
+    wait_for(lambda: len(titles(actions)) == 3)
     assert titles(actions)[-1] == "MEDIUM · storm · Rádio A"
     storm = store.alerts()[0]
     assert (storm["rule"], storm["checked"]) == ("storm", None)
     assert alert_event(storm, {}, {})["checked"] is None and "checked" not in parameters(storm)
-    assert alerter._open["storm"].payload()["checked"] is None
+    assert latest(seen, "storm")["checked"] is None
     alerter.close()
     v.checker.close()
     store.close()
@@ -408,23 +404,24 @@ def test_an_alert_says_that_its_match_was_not_checked(tmp_path: Path, caplog) ->
 def test_checked_is_about_the_match_the_alerts_severity_comes_from(tmp_path: Path) -> None:
     page = [{**PAGE[0], "severity": "critical", "unverified": "announce"}]
     alerter, actions, _delivered = make_alerter(tmp_path, page)
+    seen = watched(alerter)
     said = result("a", "El puente cerrado desde ayer.", 100.0, "es-ES")
 
     def mention(severity: str, checked: bool) -> bool | None:
         hit = Hit("bridge", severity, ["puente cerrado"], [], [], again=True, checked=checked)
         alerter.on_hits(said, [hit])
-        return alerter._open["bridge"].checked
+        return latest(seen, "bridge")["checked"]
 
     assert mention("high", True) is True
     assert mention("medium", False) is True  # a lesser match nobody checked takes nothing away
     assert mention("critical", False) is False  # it rose on a match nobody checked
     assert mention("high", True) is False  # and a lesser one confirmed doesn't vouch for that
-    until(lambda: len(titles(actions)) == 2)
+    wait_for(lambda: len(titles(actions)) == 2)
     assert titles(actions) == [
         "HIGH · bridge · Rádio A",
         "CRITICAL, not checked · bridge · Rádio A",
     ]
-    until(lambda: any(c[0] == "speak" for c in actions.calls))
+    wait_for(lambda: any(c[0] == "speak" for c in actions.calls))
     assert [c for c in actions.calls if c[0] == "speak"] == [("speak", "Lesya", "Увага. Радіо.")]
     assert mention("critical", True) is True
     alerter.close()
@@ -451,20 +448,22 @@ def test_a_reminder_says_it_too(tmp_path: Path) -> None:
 def test_a_held_match_is_announced_when_it_is_checked_or_given_up(tmp_path: Path) -> None:
     page = [{**PAGE[0], "severity": "critical", "unverified": "hold"}]
     alerter, actions, _delivered = make_alerter(tmp_path, page)
+    seen = watched(alerter)
     v = Verifier("no model", alerter.on_hits)
     alerter.verify = v.checker.verify
     alerter.on_transcript(result("a", "El puente cerrado desde ayer.", 100.0, "es-ES"))
-    [alert] = settle(alerter)
+    [alert] = settle(seen)
     v.now += 599
     v.checker.tick()
     # On record as low from the start, and nobody is told anything while it is held.
-    assert (alert.severity, alert.checked, actions.calls) == ("low", None, [])
+    assert (alert["severity"], alert["checked"], actions.calls) == ("low", None, [])
     assert v.counts()["held"] == 1
     v.now += 1
     v.checker.tick()
-    until(lambda: titles(actions))
+    wait_for(lambda: titles(actions))
     assert titles(actions) == ["HIGH, not checked · bridge · Rádio A"]
-    assert (alert.severity, alert.checked, alert.mentions) == ("high", False, 1)
+    now = latest(seen, "bridge")
+    assert (now["severity"], now["checked"], now["mentions"]) == ("high", False, 1)
     alerter.close()
 
 

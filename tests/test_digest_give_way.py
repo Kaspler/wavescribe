@@ -13,6 +13,7 @@ import pytest
 
 import wavescribe.pipeline as pipeline_module
 from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
 from tests.test_digest import NOW, STATIONS, FakeLlm, stocked
 from tests.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource
 from wavescribe.digest import (
@@ -223,19 +224,12 @@ def running(d: Digester, request) -> tuple[threading.Thread, list]:
     def work() -> None:
         try:
             out.append(d.run(request, timeout=20))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
             out.append(e)
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
     return thread, out
-
-
-def until(condition, what: str) -> None:
-    deadline = time.monotonic() + 5
-    while not condition():
-        assert time.monotonic() < deadline, what
-        time.sleep(0.01)
 
 
 def test_a_digest_cancelled_while_queued_never_reaches_the_model(tmp_path: Path) -> None:
@@ -249,7 +243,7 @@ def test_a_digest_cancelled_while_queued_never_reaches_the_model(tmp_path: Path)
 
     d = Digester(store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW)
     worker, out = running(d, d.request({"minutes": 60, "id": "cancel-me-1"}))
-    until(lambda: queued, "the digest's call was never queued")
+    wait_for(lambda: queued, 5, "the digest's call was never queued")
     assert d.cancel("cancel-me-1") == "cancelled"
     worker.join(5)
     [cancelled] = out  # answered at once, while still queued
@@ -294,7 +288,9 @@ def test_a_digest_is_kept_by_its_id_and_an_id_is_one_digests(tmp_path: Path) -> 
 
     d = Digester(store, lambda: STATIONS, submit, home=lambda: "en", clock=lambda: NOW)
     worker, out = running(d, d.request({"minutes": 60, "id": "same-id-123"}))
-    until(lambda: "same-id-123" in d._live, "the digest was never begun")
+    wait_for(
+        lambda: [s for s in d.status() if s["id"] == "same-id-123"], 5, "the digest never began"
+    )
     with pytest.raises(RequestError, match="already being made") as refused:
         d.run(d.request({"minutes": 60, "id": "same-id-123"}))
     assert refused.value.code == "id_in_use"

@@ -8,7 +8,7 @@ import logging
 import os
 import subprocess
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from itertools import pairwise
@@ -308,6 +308,46 @@ def logged_range(
     (``strictest_over``): its edges say where it reaches."""
     kind = strictest_over(lo_hz, hi_hz, region)[0]
     return logged_where(kind, **{names[0]: lo_hz / 1e6, names[1]: hi_hz / 1e6})
+
+
+def may_tell_where(
+    kinds: Collection[str] | None, center_hz: float | None, region: str, *heard: str | None
+) -> bool:
+    """Whether a caller given the kinds of radio ``kinds`` (None: every kind) may be told where
+    a receiver sits: only when the kind at its centre (``privacy_of``: spectrum no plan lists
+    counts as private) and each kind it hears (None: nothing) are all among them. Its centre
+    says where as much as what it hears does, which sits a fixed offset from it, so one kind
+    not given is enough to leave the place out. Each kind is judged by ``kind_given``: one this
+    version doesn't know counts as private."""
+    if kinds is None:
+        return True
+    if center_hz is not None and not kind_given(kinds, privacy_of(center_hz, region)):
+        return False
+    return all(kind_given(kinds, h) for h in heard if h is not None)
+
+
+NOT_GIVEN = "not_given"  # the code of a refusal of a thing of a kind not given (``kind_given``)
+
+
+def kind_given(kinds: Collection[str] | None, kind: str | None) -> bool:
+    """Whether a caller given the kinds of radio ``kinds`` (None: every kind) may have a thing
+    of kind ``kind``: a station it sees and runs only so, as a find or a mark of that kind. A
+    kind this version doesn't know, or none, counts as private, as for the policy
+    (``class_of``)."""
+    if kinds is None:
+        return True
+    return (kind if kind in STRICTNESS else "private") in kinds
+
+
+def may_tell_range(kinds: Collection[str] | None, lo_hz: float, hi_hz: float, region: str) -> bool:
+    """Whether a caller given the kinds of radio ``kinds`` (None: every kind) may be told a range
+    swept or looked at, ``lo_hz`` to ``hi_hz``: by ``may_tell_where``, the range hearing every
+    kind of a signal anywhere in it (``kinds_over``, as the log judges a range), since its
+    edges say where it reaches."""
+    if kinds is None:
+        return True
+    lo, hi = min(lo_hz, hi_hz), max(lo_hz, hi_hz)
+    return may_tell_where(kinds, None, region, *(k for k, _ in kinds_over(lo, hi, region)))
 
 
 def redact_alert(alert: dict) -> dict:
@@ -775,29 +815,70 @@ def channel_label(hz: int | None, region: str) -> str | None:
 EDGE_HZ = 15_000.0  # how far past a range's edge a narrowband signal centred inside it reaches
 
 
+def stretches(
+    lo_hz: float, hi_hz: float, region: str, cuts: Iterable[float] = ()
+) -> list[tuple[float, float, Band | None]]:
+    """``lo_hz`` to ``hi_hz`` cut at every band edge inside it (and at ``cuts``), each stretch
+    with the band a narrow signal at its middle is in (``lookup``; None: no plan lists it).
+    Between two cuts every frequency is in the same bands, so one look at its middle does. The
+    one walk over a range's band edges: ``kinds_over`` (the log's ``strictest_over``, the API's
+    ``may_tell_range``), the API's power slots and a saved scan's flattening
+    (``catalog.private_points``) read it."""
+    edges = {e for b in bands() for e in (b.start_hz, b.stop_hz) if lo_hz < e < hi_hz}
+    inner = {c for c in cuts if lo_hz < c < hi_hz}
+    points = sorted({lo_hz, hi_hz} | edges | inner)
+    return [(a, b, lookup((a + b) / 2, region, 1.0)) for a, b in pairwise(points)]
+
+
+def slots_reached(
+    spans: Sequence[tuple[float, float]], start_hz: float, stop_hz: float, n: int
+) -> list[bool]:
+    """Of ``n`` equal slots from ``start_hz`` to ``stop_hz``, those that one of ``spans`` (in
+    Hz, in order of both ends) reaches into (True)."""
+    step = (stop_hz - start_hz) / n if n else 0.0
+    out, k = [], 0
+    for i in range(n):
+        lo, hi = start_hz + i * step, start_hz + (i + 1) * step
+        while k < len(spans) and spans[k][1] <= lo:
+            k += 1
+        out.append(k < len(spans) and spans[k][0] < hi)
+    return out
+
+
+def kinds_over(
+    lo_hz: float, hi_hz: float, region: str, reach_hz: float = EDGE_HZ
+) -> list[tuple[str, int]]:
+    """The privacy class of a signal anywhere from ``lo_hz`` to ``hi_hz`` that reaches
+    ``reach_hz`` either side of its centre, each with the frequency in the range where it is
+    (``privacy_of`` that frequency at ``2 * reach_hz`` gives the same class), the middle's
+    last. Spectrum no plan lists is private inside the range and counts for nothing past its
+    edges, as at a channel's (``lookup``). It walks the range's band edges as ``stretches``
+    does: the log's ``strictest_over`` and the API's ``may_tell_range`` both read it."""
+    lo, hi = lo_hz - reach_hz, hi_hz + reach_hz
+    places = [((a + b) / 2, band) for a, b, band in stretches(lo, hi, region, (lo_hz, hi_hz))]
+    middle = (lo_hz + hi_hz) / 2
+    places.append((middle, lookup(middle, region, 1.0)))
+    out = []
+    for hz, band in places:
+        if band is None and not lo_hz <= hz <= hi_hz:
+            continue
+        kind = band.privacy if band is not None else "private"
+        out.append((kind, round(min(max(hz, lo_hz), hi_hz))))
+    return out
+
+
 def strictest_over(
     lo_hz: float, hi_hz: float, region: str, reach_hz: float = EDGE_HZ
 ) -> tuple[str, int]:
     """The strictest privacy class of a signal anywhere from ``lo_hz`` to ``hi_hz`` that
     reaches ``reach_hz`` either side of its centre, and the frequency in the range where it
-    is: ``privacy_of`` that frequency at ``2 * reach_hz`` gives the same class. Spectrum no
-    plan lists is private inside the range and counts for nothing past its edges, as at a
-    channel's (``lookup``)."""
-    lo, hi = lo_hz - reach_hz, hi_hz + reach_hz
-    edges = {e for b in bands() for e in (b.start_hz, b.stop_hz) if lo < e < hi}
-    cuts = sorted({lo, lo_hz, hi_hz, hi} | edges)
-    # Between two cuts every frequency is in the same bands: one look at its middle does.
-    places = [((a + b) / 2, lo_hz <= (a + b) / 2 <= hi_hz) for a, b in pairwise(cuts)]
-    places.append(((lo_hz + hi_hz) / 2, True))
-    worst, where = -1, (lo_hz + hi_hz) / 2
-    for hz, inside in places:
-        band = lookup(hz, region, 1.0)
-        if band is None and not inside:
-            continue
-        rank = STRICTNESS.index(band.privacy if band is not None else "private")
+    is (``kinds_over``)."""
+    worst, where = -1, round((lo_hz + hi_hz) / 2)
+    for kind, at in kinds_over(lo_hz, hi_hz, region, reach_hz):
+        rank = STRICTNESS.index(kind)
         if rank > worst:
-            worst, where = rank, min(max(hz, lo_hz), hi_hz)
-    return STRICTNESS[worst], round(where)
+            worst, where = rank, at
+    return STRICTNESS[worst], where
 
 
 def privacy_of(hz: float, region: str, width_hz: float | None = None) -> str:
@@ -812,6 +893,16 @@ def find(band_id: str) -> Band:
         if b.id == band_id:
             return b
     raise KeyError(band_id)
+
+
+def band_group(band_id: str | None) -> str | None:
+    """The group of the band ``band_id`` (None: no band, or none by that id)."""
+    if not band_id:
+        return None
+    try:
+        return find(band_id).group
+    except KeyError:
+        return None
 
 
 # The region a machine is in, from its locale's country, when the config doesn't say.

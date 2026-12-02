@@ -2,7 +2,8 @@
 // one line for where it runs and how it fares, the header's mark when what it is sent leaves this
 // Mac, the line under an answer made elsewhere, what a test found, and where a key is kept. The
 // server's own words where it has them (place, remote_why, why); never the key, only its last
-// four characters. Pure: no imports at run time, so the node tests read it directly.
+// four characters. Pure, so the node tests read it directly.
+import { andWords } from "./words";
 
 export type Where = "built_in" | "program" | "online";
 export type JobState = "built_in" | "ready" | "on_built_in" | "not_running";
@@ -291,16 +292,13 @@ export function alertPlace(a: Placed & { kind?: string }): string | null {
   return `${a.kind === "llm" ? "Found" : "Checked"} by the assistant ${a.place_words}.`;
 }
 
-const and = (xs: string[]) =>
-  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
 /** The stations a question didn't read because what they say doesn't go to a model off this Mac
  * (the answer's `left_out`), by name. */
 export function leftOutLine(names: string[]): string | null {
   if (!names.length) return null;
   return names.length === 1
     ? `Didn't read ${names[0]}: its kind of radio doesn't go online.`
-    : `Didn't read ${and(names)}: their kinds of radio don't go online.`;
+    : `Didn't read ${andWords(names)}: their kinds of radio don't go online.`;
 }
 
 /** What a test found, in a sentence. */

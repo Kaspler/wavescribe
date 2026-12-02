@@ -21,6 +21,7 @@ from tests.test_radio_claims import power  # noqa: F401
 from tests.test_radio_dropouts import plug  # noqa: F401
 from tests.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
 from wavescribe.radio import ear as ears
+from wavescribe.radio.service import RadioError
 from wavescribe.sources import sdr
 
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
@@ -347,5 +348,45 @@ def test_the_command_line_hears_by_the_same_rules(
         wait_for(lambda: r.app.running() == {"valley"})
         assert radio_cli.cmd_take(argparse.Namespace(choice=None)) == 0
         assert "asks before it takes a receiver" in capsys.readouterr().out
+    finally:
+        r.close()
+
+
+def test_a_station_of_a_kind_not_given_is_named_a_station_and_listed_nowhere(
+    tmp_path: Path,
+) -> None:
+    """For a caller given only other kinds of radio, what borrowing a receiver would stop,
+    what a loan paused, what keeping it stops, what runs on a receiver and what a scan would
+    pause name no station of the kinds it isn't given: "a station" in a sentence, once, and
+    nothing in a list."""
+    r = radio_app(tmp_path, stations(), ["valley"])
+    only = frozenset({"amateur"})  # Valley is broadcast radio
+    try:
+        wait_for(lambda: r.app.running() == {"valley"})
+        row = next(x for x in r.app.radio.receivers(kinds=only) if x["id"] == "a")
+        assert (row["busy"], row["stations"]) == (["a station"], [])
+        assert r.app.live.state("a", kinds=only)["holders"] == ["a station"]
+        with pytest.raises(RadioError) as scan:
+            r.app.radio.start_scan({"device": "a", "start_mhz": 88, "stop_mhz": 90}, kinds=only)
+        assert (scan.value.code, scan.value.extra["holders"]) == ("busy", ["a station"])
+        assert str(scan.value) == (
+            "Receiver A is running a station. Pause it for the scan, or scan with another receiver."
+        )
+        with pytest.raises(RadioError) as asked:
+            r.app.ear.play({"mhz": RIVER}, kinds=only)
+        e = asked.value
+        assert (e.code, e.extra["stations"], e.extra["watches"]) == ("would_stop", [], [])
+        assert str(e) == (
+            "Receiver A can hear 98.3 MHz, but going there stops a station while you listen, "
+            "and no alert can go off on them meanwhile. It starts again when you stop "
+            "listening. Take the receiver, or listen to something it hears now."
+        )
+        assert r.app.ear.play({"mhz": RIVER, "take": True}, kinds=only)["loan"]["paused"] == []
+        assert r.app.ear.view()["loan"]["paused"] == ["Valley"]  # every kind: as ever
+        kept = r.app.ear.keep(kinds=only)
+        assert kept["stopped"] == []
+        assert kept["words"] == (
+            "Receiver A stays where it went. A station stops until a receiver hears it again."
+        )
     finally:
         r.close()

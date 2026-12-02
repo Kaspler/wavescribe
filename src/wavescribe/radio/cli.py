@@ -70,7 +70,7 @@ def _config(args: argparse.Namespace) -> Any:
     data = Settings().data
     try:
         config, _ = effective_config(base, data)
-    except Exception:
+    except Exception:  # noqa: BLE001 - page settings that can't be applied leave the files' config
         config = base
     apply_radio_policies(base, data)
     return config
@@ -180,14 +180,14 @@ def cmd_bands(args: argparse.Namespace) -> int:
 
 
 def _parse_range(spec: str, region: str) -> tuple[int, int, str]:
-    from wavescribe.radio.scan import SWEEP_LIMITS_HZ, band_range
+    from wavescribe.radio.scan import SWEEP_LIMITS_HZ, band_sweep
 
     if spec in ("all", "everything"):
         return SWEEP_LIMITS_HZ[0], SWEEP_LIMITS_HZ[1], "the whole tuner range"
     if ":" in spec:  # labelled as the page labels it, since the page shows saved scans too
         lo, hi = (float(x) for x in spec.split(":", 1))
         return round(lo * 1e6), round(hi * 1e6), f"{mhz_text(lo)} to {mhz_text(hi)} MHz"
-    lo_hz, hi_hz = band_range(spec, region)
+    lo_hz, hi_hz = band_sweep(spec, region)  # its edge channels whole
     band = region_band(spec, region)
     return lo_hz, hi_hz, band.name if band is not None else spec
 

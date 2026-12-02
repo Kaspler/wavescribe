@@ -1,6 +1,7 @@
 // Files that couldn't be read as Wavescribe started (the server's damaged.py, `damaged_files` in
 // every hub status): Health lists them in the server's own words. Plain functions, so the tests
 // run them without a browser.
+import { andWords } from "../lib/words";
 
 /** One file, as the server notes it: its sentence (`said`) already says what it means and what to
  * do; `by_hand`: a file a person writes, left as it is until it is corrected; `copy`: where a
@@ -27,9 +28,6 @@ export const AGAIN: Record<Again, [string, string]> = {
   licences: ["the licences you accepted", "#/settings/languages"],
 };
 
-const and = (l: string[]) =>
-  l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
-
 /** Why the page asks something again, from the files set aside at start that ask it: "asked
  * again because the settings file couldn't be read at start". Null where none does, or the
  * server doesn't say which (an older one): then the page says nothing of it. */
@@ -38,7 +36,7 @@ export function askedAgain(v: unknown, what: Again): string | null {
     .filter((f) => Array.isArray(f.asks_again) && f.asks_again.includes(what))
     .map((f) => f.name || f.file);
   return names.length
-    ? `asked again because ${and([...new Set(names)])} couldn't be read at start`
+    ? `asked again because ${andWords([...new Set(names)])} couldn't be read at start`
     : null;
 }
 

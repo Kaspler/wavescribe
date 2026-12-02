@@ -157,8 +157,4 @@ test("a frequency gone to is named to the hertz it needs, the same in the panel,
     src("components/NowPlaying.tsx"),
     /import \{ fmtMhz, policiesOf \} from "\.\.\/radio\/words";/,
   );
-  assert.doesNotMatch(
-    src("components/NowPlaying.tsx"),
-    /import \{[^}]*\bfmtMhz\b[^}]*\} from "\.\.\/manage\/bands"/,
-  );
 });

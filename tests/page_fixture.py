@@ -251,6 +251,11 @@ def prepare(
         # the one on this Mac.
         "HF_HOME": str(directory / "hf"),
         "HF_HUB_CACHE": str(directory / "hf" / "hub"),
+        # Offline for the Hugging Face libraries. Serve sets HF_HUB_OFFLINE itself and drops it
+        # for the page's download, but huggingface_hub reads TRANSFORMERS_OFFLINE as well, so a
+        # download started from the page fails here instead of going online.
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
     }
     env.pop("WAVESCRIBE_ACCEPT_TERMS", None)
     if terms:

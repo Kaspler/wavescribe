@@ -5,12 +5,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActButton, Button } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
-import { ApiError, del, get, post } from "../../manage/api";
+import { ApiError, del, get, post } from "../../lib/http";
 import {
   type CheckView,
   QUESTIONS,
   answer,
   beforeWords,
+  checkPath,
   checking,
   cleanWords,
   details,
@@ -18,8 +19,6 @@ import {
   when,
 } from "./checkWords";
 import { rxName } from "./receivers";
-
-const path = (id: string) => `/radio/receivers/${encodeURIComponent(id)}/check`;
 
 export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) {
   const [v, setV] = useState<CheckView | null>(null);
@@ -29,7 +28,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   done.current = onDone;
   const load = useCallback(async () => {
     try {
-      setV(await get<CheckView>(path(id)));
+      setV(await get<CheckView>(checkPath(id)));
     } catch {
       /* an older server: no check here */
     }
@@ -43,7 +42,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   useEffect(() => {
     if (!running) return;
     const t = setInterval(async () => {
-      const next = await get<CheckView>(path(id)).catch(() => null);
+      const next = await get<CheckView>(checkPath(id)).catch(() => null);
       if (!next) return;
       setV(next);
       if (!checking(next)) done.current?.();
@@ -54,7 +53,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   const start = async () => {
     setSaid(null);
     try {
-      const r = await post<{ check: CheckView["check"] }>(path(id));
+      const r = await post<{ check: CheckView["check"] }>(checkPath(id));
       setV({ ...v, check: r.check });
     } catch (e) {
       if (waitsForTerms(e)) return;
@@ -66,7 +65,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
     }
   };
   const cancel = async () => {
-    const r = await del<{ check: CheckView["check"] }>(path(id));
+    const r = await del<{ check: CheckView["check"] }>(checkPath(id));
     setV({ ...v, check: r.check });
   };
   const run = v.check;

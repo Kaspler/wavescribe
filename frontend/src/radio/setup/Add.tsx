@@ -4,7 +4,7 @@
 // first on the page; otherwise a quiet line after the receivers.
 import { useEffect, useRef, useState } from "react";
 import { ActButton, Button } from "../../components/ui";
-import type { Any } from "../../manage/api";
+import type { Any } from "../../lib/http";
 import { DeviceForm, FirstReceiver, NotWorking, nextId } from "../../manage/Receivers";
 
 /** One plugged in and not used yet, offered first: "A USB receiver is plugged in. Use one". */

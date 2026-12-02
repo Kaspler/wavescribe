@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from tests.support.fakes import FAKES_DIR
-from tests.test_outputs import ALERT, NODE, STATIONS, wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, NODE, STATIONS
 from wavescribe import mesh
 from wavescribe.events import alert_event, as_mesh_line
 from wavescribe.outputs import OutputConfig, OutputError, Outputs
@@ -216,22 +218,14 @@ def test_an_unacknowledged_alert_waits_in_the_outbox_and_goes_again(
         store.close()
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1_800_000_000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 def test_the_floor_and_the_daily_cap_hold_messages_back(caplog, monkeypatch) -> None:
     from wavescribe import outputs as module
 
     monkeypatch.setattr(module, "PACE_CHECK_S", 0.05)  # the test moves the clock
-    clock, sent = Clock(), []
+    clock, sent = FakeClock(now=1_800_000_000.0), []
 
     def node(text: str, dest: str, **kw) -> mesh.Sent:
-        sent.append((clock.t, text))
+        sent.append((clock.now, text))
         return mesh.Sent(True, True, False, None)
 
     outs = mesh_outputs(
@@ -243,12 +237,12 @@ def test_the_floor_and_the_daily_cap_hold_messages_back(caplog, monkeypatch) -> 
         wait_for(lambda: len(sent) == 1)
         time.sleep(0.2)
         assert len(sent) == 1  # the floor: the next waits two minutes
-        assert outs.status()["pocket"]["mesh"]["next_at"] == clock.t + 120
+        assert outs.status()["pocket"]["mesh"]["next_at"] == clock.now + 120
         for _ in range(2):
-            clock.t += 121
+            clock.now += 121
             n = len(sent)
             wait_for(lambda n=n: len(sent) == n + 1)
-        clock.t += 121
+        clock.now += 121
         time.sleep(0.3)
         assert len(sent) == 3  # the cap: three in 24 hours
         status = outs.status()["pocket"]
@@ -259,7 +253,7 @@ def test_the_floor_and_the_daily_cap_hold_messages_back(caplog, monkeypatch) -> 
         entry = outs.test(outs.configs()[0])  # the test button keeps to the cap too
         assert not entry["ok"] and entry["attempts"] == 0
         assert entry["error"].startswith("not sent: the daily cap of 3 messages")
-        clock.t = sent[0][0] + 86400 + 1  # a day after the first: one more may go
+        clock.now = sent[0][0] + 86400 + 1  # a day after the first: one more may go
         wait_for(lambda: len(sent) == 4)
     finally:
         outs.close()

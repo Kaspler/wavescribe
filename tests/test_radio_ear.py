@@ -115,7 +115,11 @@ def test_a_kept_station_on_the_frequency_is_played_as_it_is(tmp_path: Path) -> N
         assert got["kept"] is None and len(riding("SIM00001")) == 1
         got = play(r, mhz=92.4)
         assert got["kept"] == "valley" and got["receiver"] == "a"
+        assert r.app.ear.on() == ears.EarOn("a", "broadcast", False)  # riding, not lent
         assert got["retention"] == "your station Valley"
+        # For a caller given only another kind, Valley, broadcast radio, is no name.
+        told = r.app.ear.view(kinds=frozenset({"amateur"}))
+        assert told is not None and told["retention"] == "a station of yours"
         assert riding("SIM00001") == []  # nothing more demodulated
         q = listen(r)
         assert all(sound(q))

@@ -620,7 +620,6 @@ test("the watch panel lives under radio, so it outlives the old page", () => {
     "export function WatchBand(",
     "export function useWatchesHere(",
     "export const bandNamer",
-    "export const watchWords",
   ])
     assert.ok(w.includes(x), x);
   assert.match(src("radio/BandActs.tsx"), /from "\.\/WatchPanel"/);
@@ -630,7 +629,7 @@ test("the watch panel lives under radio, so it outlives the old page", () => {
   )) {
     assert.doesNotMatch(
       src(`manage/${f}`),
-      /function WatchBand|function useWatchesHere|const bandNamer|const watchWords/,
+      /function WatchBand|function useWatchesHere|const bandNamer/,
       f,
     );
   }

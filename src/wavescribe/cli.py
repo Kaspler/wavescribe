@@ -19,6 +19,7 @@ from wavescribe.clock import Clock  # standard library and the log: cheap at sta
 from wavescribe.events import local_time  # standard library only: cheap at start
 from wavescribe.home import given_path, holds  # likewise
 from wavescribe.invocation import typed  # likewise
+from wavescribe.units import GB, size_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -34,9 +35,7 @@ NC_HELP = "acknowledge that a restricted model is for non-commercial use only"
 
 
 def _size(gb: float | None) -> str:
-    if not gb:
-        return "-"
-    return f"{gb:.1f} GB" if gb >= 0.1 else f"{max(1, round(gb * 1024))} MB"
+    return size_text(gb * GB) if gb else "-"
 
 
 _CAPABILITY = {
@@ -370,7 +369,6 @@ def _removals_on_page(
 
 def cmd_models_remove(args: argparse.Namespace) -> int:
     from wavescribe import home
-    from wavescribe.modelfetch import size_text
 
     if args.all == bool(args.ids):
         print("wavescribe: name the models to remove, or give --all (not both)", file=sys.stderr)
@@ -437,7 +435,7 @@ def warn_noncommercial(plan: Plan) -> list[str]:
 
 
 @holds("listen")
-def cmd_listen(args: argparse.Namespace) -> int:
+def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's options and stations read in order
     from wavescribe.asr.recheck import wanted as recheck_wanted
     from wavescribe.config import no_stations_hint, read_stations
     from wavescribe.log import setup_logging
@@ -611,7 +609,7 @@ def _no_port(e: OSError) -> int:
 
 
 @holds("serve")
-def cmd_serve(args: argparse.Namespace) -> int:
+def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's options and starting steps read in order
     import webbrowser
 
     from wavescribe import damaged
@@ -895,7 +893,7 @@ def _notify_test_running() -> dict[str, Any] | None:
     return answer if isinstance(answer, dict) else None
 
 
-def cmd_alerts(args: argparse.Namespace) -> int:
+def cmd_alerts(args: argparse.Namespace) -> int:  # noqa: C901 - one branch for each `alerts` subcommand
     from wavescribe.store import Store
 
     if args.alerts_command == "check":
@@ -1042,7 +1040,7 @@ def open_store(args: argparse.Namespace) -> Store | None:
     if recording and args.audio_max_gb > 0:
         archive = AudioArchive(
             DATA_DIR / "audio",
-            max_bytes=int(args.audio_max_gb * 1024**3),
+            max_bytes=int(args.audio_max_gb * GB),
             max_age_days=float(args.audio_days),
         )
     store = Store(
@@ -1203,20 +1201,6 @@ def cmd_record(args: argparse.Namespace) -> int:
             written += len(part)
             if written >= target:
                 source.close()
-    return 0
-
-
-def cmd_bakeoff(args: argparse.Namespace) -> int:
-    from wavescribe.bakeoff import bakeoff
-    from wavescribe.registry import ModelRegistry
-
-    models = [m.strip() for m in args.models.split(",") if m.strip()]
-    report = bakeoff(args.clips, models, args.language, registry=ModelRegistry.load())
-    out = DATA_DIR / "bakeoff" / f"report-{time.strftime('%Y%m%d-%H%M%S')}.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(report + "\n", encoding="utf-8")
-    print(report)
-    print(f"\n(report saved to {out})")
     return 0
 
 
@@ -1634,12 +1618,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
     )
     p.set_defaults(func=cmd_record, terms_action="listen")
-
-    p = sub.add_parser("bakeoff", help="compare ASR models on recorded clips")
-    p.add_argument("clips", nargs="+", type=given_path, help="16 kHz mono WAVs from `record`")
-    p.add_argument("--models", required=True, help="comma-separated model ids")
-    p.add_argument("--language", required=True, help="BCP-47 language of the clips, e.g. pt-PT")
-    p.set_defaults(func=cmd_bakeoff, terms_action="station")
 
     from wavescribe.agent.cli import add_parser as add_agent_parser
     from wavescribe.agent.home_cli import add_parser as add_home_parser

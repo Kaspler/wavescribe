@@ -1,11 +1,11 @@
-// A Settings view loads what it shows with useLoad (manage/api.ts). Answers can come back out of
-// order: only the one for the latest request is kept, so a slower answer for old inputs, or one
-// asked before a save, never replaces what is newer.
+// A view holds the server's data with usePoll (lib/poll.ts). Answers can come back late: one for
+// inputs since changed, or asked before a save, never replaces what is newer; never two requests
+// are on their way at once, and it asks again at its pace only while it is on.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { mount, settle } from "./mount.mjs";
 
-const { useLoad } = await import("../src/manage/api.ts");
+const { usePoll } = await import("../src/lib/poll.ts");
 
 /** Requests whose answers the test sends, in any order. */
 function server() {
@@ -14,11 +14,11 @@ function server() {
   return { asked, ask };
 }
 
-/** Shows what `useLoad` holds for the input `x`, and hands out its controls. */
-function probe(srv) {
+/** Shows what `usePoll` holds for the input `x`, and hands out its controls. */
+function probe(srv, every = null, opts = {}) {
   const seen = {};
-  const Probe = ({ x }) => {
-    const got = useLoad(() => srv.ask(x), [x]);
+  const Probe = ({ x, on = true }) => {
+    const got = usePoll(() => srv.ask(x), every, { key: x, on, ...opts });
     Object.assign(seen, got);
     return null;
   };
@@ -56,7 +56,7 @@ test("a failure for the old input doesn't stand over the answer for the new one"
   await page.unmount();
 });
 
-test("of two reloads, the later one's answer is kept, whichever comes back first", async () => {
+test("reloads while an answer is on its way ask once more after it, and that answer is kept", async () => {
   const srv = server();
   const { Probe, seen } = probe(srv);
   const page = await mount(Probe, { x: "a" });
@@ -65,10 +65,13 @@ test("of two reloads, the later one's answer is kept, whichever comes back first
   await settle(() => {
     void seen.reload();
     void seen.reload();
+    void seen.reload();
   });
-  srv.asked[2].resolve("third");
-  await settle();
+  assert.equal(srv.asked.length, 2, "never two at once");
   srv.asked[1].resolve("second");
+  await settle();
+  assert.equal(srv.asked.length, 3, "one more, however many reloads were asked");
+  srv.asked[2].resolve("third");
   await settle();
   assert.equal(seen.data, "third");
   await page.unmount();
@@ -86,4 +89,34 @@ test("what a save set stays when an answer asked before it comes back", async ()
   await settle();
   assert.equal(seen.data, "saved");
   await page.unmount();
+});
+
+test("it asks again at its pace, never past an answer still on its way, and not at all while off", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const srv = server();
+    const { Probe, seen } = probe(srv, (held) => (held === "fast" ? 100 : 1000));
+    const page = await mount(Probe, { x: "a" });
+    assert.equal(srv.asked.length, 1, "asked at once");
+    await settle(() => mock.timers.tick(1000));
+    assert.equal(srv.asked.length, 1, "the first is still on its way");
+    srv.asked[0].resolve("fast");
+    await settle();
+    await settle(() => mock.timers.tick(100));
+    assert.equal(srv.asked.length, 2, "the pace the answer asks for");
+    srv.asked[1].resolve("slow");
+    await settle();
+    await settle(() => mock.timers.tick(100));
+    assert.equal(srv.asked.length, 2);
+    await settle(() => mock.timers.tick(900));
+    assert.equal(srv.asked.length, 3);
+    srv.asked[2].resolve("slow");
+    await page.render({ x: "a", on: false });
+    await settle(() => mock.timers.tick(5000));
+    assert.equal(srv.asked.length, 3, "off: nothing asked");
+    assert.equal(seen.data, "slow", "what it held stays");
+    await page.unmount();
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -5,6 +5,8 @@
 // and proxies keep. Where no token is needed (this machine, the network at home) none is asked
 // for or sent. Plain functions over fetch and localStorage, so they can be tested without a page.
 
+import { noteTermsRefusal } from "./http";
+
 const KEY = "wavescribe.token";
 
 /** Why the page shows the token screen instead of the text: no token was given yet, or the one
@@ -76,10 +78,20 @@ export async function asksForToken(r: Response): Promise<boolean> {
 }
 
 /** Reads the page's data with the kept token. An answer asking for a token sends the page to the
- * token screen; the caller still gets it, and fails as it would. */
+ * token screen, and one refused for the terms of use opens their panel (lib/http.ts); the caller
+ * still gets it, and fails as it would. */
 export async function fetchRead(url: string, init?: RequestInit): Promise<Response> {
   const r = await fetch(url, withToken(init));
   if (await asksForToken(r)) asked();
+  else if (r.status === 409)
+    noteTermsRefusal(
+      url,
+      r.status,
+      await r
+        .clone()
+        .json()
+        .catch(() => null),
+    );
   return r;
 }
 

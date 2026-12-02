@@ -248,7 +248,8 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
 ) -> None:
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
-        half, control = r.app.config.devices[0].sample_rate / 2e6, token(r, "control")
+        half = r.app.config.devices[0].sample_rate / 2e6
+        every, control = token(r, "control", all_kept=True), token(r, "control")
 
         def window(mhz: float) -> list[float]:
             return [round(mhz - half, 6), round(mhz + half, 6)]
@@ -258,7 +259,7 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
                 next(x for x in r.app.radio.receivers() if x["id"] == "a"),
                 r.call("GET", "/api/manage/radio")[1]["receivers"][0],
                 r.call("GET", "/api/manage/receivers")[1]["devices"][0],
-                call(r, "GET", "/receivers/a", control)[1],
+                call(r, "GET", "/receivers/a", every)[1],  # a token given every kind
             ]
 
         for v in views():
@@ -270,6 +271,10 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
                 window(92.0),
                 92.0,
             ), v
+        # A token not given amateur radio isn't told where it takes in now, only where it's saved.
+        mine = call(r, "GET", "/receivers/a", control)[1]
+        assert "span_mhz" not in mine, mine
+        assert (mine["saved_span_mhz"], mine["center_mhz"]) == (window(92.0), 92.0), mine
         r.call("DELETE", LOAN)
         back(r)
         for v in views():

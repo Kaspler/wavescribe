@@ -332,7 +332,7 @@ the short version.
   accept them: `wavescribe models accept`.
 - [A model of your own](MODELS.md#bring-your-own-model) through `config/models.local.toml`.
 - [Speech models compared](MODELS.md#speech-recognition-chain-default-order) on a recording of
-  your own station: `wavescribe record`, then `wavescribe bakeoff`.
+  your own station: `wavescribe record`, then `scripts/bakeoff.py` from a source checkout.
 
 ## Keep it running
 

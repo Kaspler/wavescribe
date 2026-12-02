@@ -310,7 +310,7 @@ class Scheduler:
             span = ""
         try:
             self.speaker.speech.show(f"Wavescribe summary{span}", body)
-        except Exception as e:  # ActionError, OSError, a timeout
+        except Exception as e:  # noqa: BLE001 - a summary that can't be shown (ActionError, OSError, a timeout) is logged
             event(log, "digest_notify_failed", level=logging.ERROR, error=str(e)[:200])
 
 

@@ -61,7 +61,7 @@ def chained(outer: BaseException, inner: BaseException) -> BaseException:
             raise inner
         except BaseException as e:
             raise outer from e
-    except BaseException as e:
+    except BaseException as e:  # noqa: BLE001 - the chained exception is what the test needs
         return e
 
 

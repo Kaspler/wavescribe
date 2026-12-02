@@ -16,7 +16,7 @@ import {
   troubleNext,
   troubleSentence,
 } from "../src/radio/words.ts";
-import { busyWith, hearHint, hearView, laneHears } from "../src/radio/ear.ts";
+import { busyWith, hearHint, hearView } from "../src/radio/ear.ts";
 
 const KINDS = ["unplugged", "busy", "stalled", "failed"];
 const st = (name, running) => ({
@@ -606,19 +606,6 @@ test("Hear says a covering receiver's trouble in the same sentence, and waits fo
   assert.equal(
     hearView(m, 120.5, "120.500", { cover: "c", busy: () => busyWith(jobs.unplugged) }).words,
     "Receiver C isn't plugged in: Hear it once it's back.",
-  );
-  // and a lane in trouble hears nothing
-  assert.equal(
-    laneHears({
-      ear: true,
-      paused: false,
-      moving: false,
-      busy: busyWith(jobs.unplugged),
-      cls: "broadcast",
-      ghost: false,
-      policies: {},
-    }),
-    false,
   );
 });
 

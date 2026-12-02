@@ -6,7 +6,6 @@ app -> web.server
 asr.recheck -> radio.weak
 config -> asr.language
 events -> asr.language
-frontend/src/components/MuteMenu.tsx -> frontend/src/manage/api
 frontend/src/components/MuteMenu.tsx -> frontend/src/reading/ruleMutes
 frontend/src/components/NowPlaying.tsx -> frontend/src/manage/bands
 frontend/src/components/NowPlaying.tsx -> frontend/src/manage/dial
@@ -27,12 +26,10 @@ frontend/src/components/Overload.tsx -> frontend/src/manage/bands
 frontend/src/components/Overload.tsx -> frontend/src/reading/channels
 frontend/src/components/StationSends.tsx -> frontend/src/help/links
 frontend/src/components/playingBar.ts -> frontend/src/radio/ear
-frontend/src/components/ui.tsx -> frontend/src/terms/words
 frontend/src/lib/copy.ts -> frontend/src/components/ui
 frontend/src/lib/stopSound.ts -> frontend/src/components/playingBar
 frontend/src/lib/stopSound.ts -> frontend/src/components/ui
 frontend/src/lib/stopSound.ts -> frontend/src/radio/ear
-frontend/src/lib/waitsForTerms.ts -> frontend/src/terms/words
 radio.ear -> admin
 radio.ear -> app
 radio.history -> app

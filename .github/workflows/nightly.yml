@@ -1,7 +1,8 @@
 name: Nightly
 
-# The tests marked `slow` pass only in real time: they sleep, or race a thread. Every pull
-# request leaves them out; this runs them, and only them, once a day.
+# Once a day: the tests marked `slow`, which pass only in real time (they sleep, or race a
+# thread) and which every pull request leaves out; and the page flows, the built page used
+# end to end in a headless, muted browser on the made-up receivers and story.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -29,3 +30,30 @@ jobs:
       # A slow test may take longer than the everyday limit per test. pytest exits with 5 when
       # no test is marked slow, which isn't a failure here.
       - run: uv run pytest -m "slow and not models" -rs --durations=50 --timeout=600 || [ $? -eq 5 ]
+
+  page-flows:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # The story's internet station is played through ffmpeg.
+      - run: brew install ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      - run: uv sync --locked
+      - name: Install the flows' browser tools and Playwright's headless Chromium
+        run: |
+          npm ci --prefix frontend/flows
+          npm --prefix frontend/flows run browser
+      # Each fixture on a free port, each step's notes printed; the screenshots stay on the runner.
+      - name: The page flows
+        run: uv run python tests/page_flows.py --out "$RUNNER_TEMP/page-flows"

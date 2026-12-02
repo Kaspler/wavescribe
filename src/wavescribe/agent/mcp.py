@@ -42,6 +42,7 @@ from urllib.parse import quote, urlencode
 from wavescribe import __version__
 from wavescribe.api_cli import Failed, open_request, send
 from wavescribe.invocation import typed
+from wavescribe.web import unexpected
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND = -32700, -32600, -32601
 INVALID_PARAMS, INTERNAL_ERROR = -32602, -32603
 MAX_CALLS = 8  # tool calls at once; each one waiting for events holds a connection
 MAX_WAIT_S = 300.0
+MAX_EVENTS = 100  # returned by one wait, at most
 GRACE_S = 5.0  # once the input ends, how long calls under way may still finish
 QUIET_S = 1.0  # once an event came, how long more may join it before the answer goes
 MAX_CORE = 25  # tools offered by default, at most (a test holds the table to it)
@@ -129,6 +131,7 @@ class Operation:
     # It takes a write-only field (a key): no tool offers it, so a secret never passes
     # through a model's context. The person sets it on the page or with the CLI.
     secret: bool = False
+    wait_s: float | None = None  # how long its answer may take, when longer than usual
 
     @property
     def tool_name(self) -> str:
@@ -162,7 +165,7 @@ class Operation:
             props["max"] = {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 100,
+                "maximum": MAX_EVENTS,
                 "description": "the most events to return (20)",
             }
         out: dict[str, Any] = {"type": "object", "properties": props, "additionalProperties": False}
@@ -257,6 +260,7 @@ def operations(doc: dict[str, Any]) -> list[Operation]:
                     untrusted="untrusted" in props,
                     stream=media != "application/json",
                     description=op.get("description", ""),
+                    wait_s=op.get("x-wait-s"),
                     secret=any(
                         isinstance(f, dict) and f.get("writeOnly")
                         for f in ((body.get("schema") or {}).get("properties") or {}).values()
@@ -323,13 +327,13 @@ class Session:
         if op.stream:
             return self._wait(op, args, cancelled)
         path, body = op.request(args)  # a route that takes a body gets one, if only {}
-        return send(self.url, op.method, path, self.token, body)
+        return send(self.url, op.method, path, self.token, body, wait_s=op.wait_s)
 
     def _wait(self, op: Operation, args: dict[str, Any], cancelled: threading.Event) -> Any:
         """The live events, waited for: those that come within ``seconds`` (as soon as one
         came and a moment more passed), at most ``max``."""
-        seconds = float(args.pop("seconds", 60.0))
-        most = int(args.pop("max", 20))
+        seconds = _within(args, "seconds", 60.0, MAX_WAIT_S, whole=False)
+        most = int(_within(args, "max", 20, MAX_EVENTS, whole=True))
         path, _ = op.request(args)
         resp = open_request(self.url, "GET", path, self.token, stream=True)
         lines: queue.Queue[bytes | None] = queue.Queue()
@@ -393,6 +397,16 @@ def _hang_up(resp: Any) -> None:
     with contextlib.suppress(OSError):
         dup.shutdown(socket.SHUT_RDWR)
     dup.close()
+
+
+def _within(args: dict[str, Any], key: str, default: float, top: float, *, whole: bool) -> float:
+    """A wait's own argument ``key``, taken out of ``args``: the server never sees it, so it is
+    checked here against the tool's schema, from 1 to ``top`` (a whole number with ``whole``)."""
+    value = args.pop(key, default)
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not number or not 1 <= value <= top or (whole and value != int(value)):
+        raise BadParams(f"{key} is {'a whole number' if whole else 'a number'} from 1 to {top:g}")
+    return float(value)
 
 
 def _check(args: Any, schema: dict[str, Any]) -> None:
@@ -648,9 +662,8 @@ class Server:
             return res
         except BadParams:
             raise
-        except Exception as e:
-            log.exception("tool %s failed", name)
-            return _result(f"the tool failed: {type(e).__name__}: {e}", error=True)
+        except Exception as e:  # noqa: BLE001 - a fault of its own, never the agent's
+            return _result(unexpected.tool_failed(e, str(name)), error=True)
         finally:
             self._slots.release()
 

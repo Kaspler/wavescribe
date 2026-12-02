@@ -8,6 +8,7 @@ from typing import Any
 from wavescribe import __version__
 from wavescribe.app import ChangeError
 from wavescribe.web import api
+from wavescribe.web.v1 import given
 from wavescribe.web.v1.table import (
     ID,
     PREFIX,
@@ -113,11 +114,9 @@ def _index(call: Call) -> Any:
     },
 )
 def _status(call: Call) -> Any:
-    """For a token that reads only what may leave this machine, the stations it can't see aren't
-    counted, as for the feed."""
-    hello = call.hub.hello(
-        None if call.may("control") else call.exports(), call.h.server.server_address
-    )
+    """The stations a token can't see (of a kind of radio it isn't given) aren't counted, as for
+    the feed."""
+    hello = call.hub.hello(call.exports(), call.h.server.server_address)
     keys = ("version", "started", "state", "problem", "paused", "ready", "stations", "listening")
     return {k: hello.get(k) for k in keys}
 
@@ -135,7 +134,14 @@ def _status(call: Call) -> Any:
     example={"uptime_s": 3600, "state": "listening", "problem": None},
 )
 def _health(call: Call) -> Any:
-    return api._status(call.app, {}, {}, None)
+    """How listening stands (``state``, ``problem``) as ``GET /status`` says it to this token:
+    the trouble of a station it can't see is never said, as the feed says it to another
+    machine."""
+    out = api._status(call.app, {}, {}, None)
+    exports = call.exports()
+    if exports is not None:
+        out["state"], out["problem"] = call.hub.condition(exports)
+    return out
 
 
 # -- stations ---------------------------------------------------------------------------------
@@ -210,9 +216,9 @@ STATION_EXAMPLE = {
 # writing it now, or null while it waits; and a receiver lent elsewhere kept as its place.
 WRITER = nullable(
     obj(
-        ["id", "center_mhz", "moved"],
+        ["id", "moved"],
         id=s(),
-        center_mhz=n(),
+        center_mhz=n("left out where the kind of radio there may not be given to this token"),
         moved=b("it changed place for this"),
         description="the receiver writing it now; null while it waits",
     )
@@ -237,10 +243,11 @@ STAYS_HERE = ("stream", "stream_hls", "remote", "remote_station", "remote_token"
 
 
 def _stations(call: Call) -> list[dict[str, Any]]:
-    """The page's station rows. A control or admin token gets them all; a read token, the ones
-    whose radio may leave this machine and without where their audio comes from, unless it
-    reads all that is kept and is used on this machine."""
-    rows = call.app.stations_view()
+    """The page's station rows: of the kinds of radio the token is given (a token that reads
+    all that is kept, used on this machine, is given every kind); to a read token, without
+    where their audio comes from."""
+    hidden = given.hidden_stations(call.app, given.classes_of(call))
+    rows = [r for r in call.app.stations_view() if r["id"] not in hidden]
     leaving = None if call.may("control") else call.exports()
     if leaving is None:
         return rows
@@ -333,16 +340,23 @@ def _waits(call: Call, run: Any) -> Any:
     ),
     response=ADDED,
     example=STATION_EXAMPLE,
-    refusals=("acknowledge", "retune", "out_of_band", "scope", *STARTS),
+    refusals=("acknowledge", "retune", "out_of_band", "scope", "not_given", "stopping", *STARTS),
 )
 def _add(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
     call that confirms it). Radio on any receiver is always saved: where no receiver hears it
     now it waits, kept, and ``waiting_why`` says so; ``receiver`` is the receiver writing it,
     or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is
-    kept as the receiver's place when it starts (``loan_kept``)."""
-    body = _acknowledged(call)
-    return _waits(call, lambda: api._add_station(call.app, {}, {}, body))
+    kept as the receiver's place when it starts (``loan_kept``). Where a receiver is, its own or
+    a kept loan's, is left out for a kind of radio this token may not be given. A station of a
+    kind of radio this token isn't given is refused (``not_given``): nothing is made, so it
+    never holds a station it can't see."""
+    from wavescribe.web.v1.radio import _classes, _ear_on, _station_open
+
+    body, before, kinds = _acknowledged(call), _ear_on(call), _classes(call)
+    given.station_aimed(kinds, body, call.app.radio.region()[0], call.app)  # one it can see
+    out = _waits(call, lambda: api._add_station(call.app, {}, {}, body, kinds=kinds))
+    return _station_open(call, out, before)
 
 
 @route(
@@ -356,14 +370,18 @@ def _add(call: Call) -> Any:
     body=obj((), **{k: v for k, v in STATION_FIELDS.items() if k != "id"}),
     response=STATION,
     example=STATION_EXAMPLE,
-    refusals=("not_found", "acknowledge", "scope"),
+    refusals=("not_found", "acknowledge", "scope", "not_given", "stopping"),
 )
 def _update(call: Call) -> Any:
     """Switching on a station that is off until its kind of radio is confirmed is refused (code
     ``acknowledge``): confirm it (``POST /stations/{id}/confirm``, or the kind's
-    ``/radio/confirmations/{kind}/listen``)."""
-    body = _acknowledged(call)
-    return _waits(call, lambda: api._update_station(call.app, call.path, {}, body))
+    ``/radio/confirmations/{kind}/listen``). A change that leaves the station of a kind of
+    radio this token isn't given (by a frequency, a watch, a floor or a channel's width) is
+    refused (``not_given``); nothing changes."""
+    _set_up(call)
+    body, kinds = _acknowledged(call), given.classes_of(call)
+    given.station_aimed(kinds, body, call.app.radio.region()[0])
+    return _waits(call, lambda: api._update_station(call.app, call.path, {}, body, kinds=kinds))
 
 
 @route(
@@ -378,7 +396,7 @@ def _update(call: Call) -> Any:
     body=obj((), switch_on=b("also switch it on, when it was off until confirmed")),
     response=STATION,
     example=STATION_EXAMPLE,
-    refusals=("not_found", *STARTS),
+    refusals=("not_found", "stopping", *STARTS),
 )
 def _confirm(call: Call) -> Any:
     """The person's responsibility, as the sentence says ("… I confirm I may listen to … where I
@@ -411,11 +429,12 @@ def _confirm(call: Call) -> Any:
     summary="Delete a station; what it wrote stays, until How long it's kept removes it",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
-    refusals=("not_found",),
+    refusals=("not_found", "stopping"),
 )
 def _delete(call: Call) -> Any:
     """A station from stations.toml can't be deleted here: switch it off (``disabled: true``),
     or edit that file."""
+    _set_up(call)
     return api._delete_station(call.app, call.path, {}, None)
 
 
@@ -437,9 +456,21 @@ def _delete(call: Call) -> Any:
         ["ok"],
         ok=b(),
         running=b("false: started, kept, and waiting (waiting_why says why)"),
-        waiting=s("why it waits: no_receiver, unplugged, held"),
+        waiting={
+            "type": ["string", "array"],
+            "items": s(),
+            "description": "while it waits, why: no_receiver, unplugged, held; else, after "
+            "its receiver moved, the ids of the stations that move left waiting",
+        },
         waiting_why=s("why it waits, in words"),
         loan_kept=LOAN_KEPT,
+        receiver=WRITER,
+        unfit=arr(
+            obj(["id", "name", "running"], id=s(), name=s(), running=b()),
+            description="after its receiver moved: the stations that move left out",
+        ),
+        live_closed=b("after its receiver moved: the hand tuner had it and let it go"),
+        start_error=nullable(s("moved to it, but it couldn't start: why, in words")),
     ),
     example={"ok": True},
     refusals=(
@@ -450,6 +481,7 @@ def _delete(call: Call) -> Any:
         "out_of_reach",
         "held",
         "set_aside",
+        "stopping",
         *STARTS,
     ),
 )
@@ -459,16 +491,21 @@ def _start(call: Call) -> Any:
     (``running`` false, ``waiting_why``); one whose receiver a scan, a check of its setup or
     being set aside has is refused with those words (code ``held`` or ``set_aside``), nothing
     changed. A receiver lent elsewhere whose window hears it keeps the loan as its place
-    (``loan_kept``); one the station needs otherwise is given back first."""
+    (``loan_kept``); one the station needs otherwise is given back first. Where a receiver is,
+    its own or a kept loan's, is left out for a kind of radio this token may not be given."""
+    from wavescribe.web.v1.radio import _classes, _ear_on, _station_open
+
     _set_up(call)
+    before, kinds, how = _ear_on(call), _classes(call), {**call.path, "action": "start"}
     try:
-        return api._start_stop(call.app, {**call.path, "action": "start"}, {}, call.body or {})
+        out = api._start_stop(call.app, how, {}, call.body or {}, kinds=kinds)
     except ChangeError as e:
         if e.code != "unconfirmed":
             raise
         raise Refused(
             409, "unconfirmed", str(e), confirm=f"POST {PREFIX}/stations/{call.path['id']}/confirm"
         ) from None
+    return _station_open(call, out, before)
 
 
 @route(

@@ -6,11 +6,12 @@
 // counted, each count line with that kind's tick: the server's sentence, which the person's own
 // tick confirms there and then, and the plan is asked for again. Every sentence is the server's.
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../lib/http";
 import { Button, toast, useTold } from "../components/ui";
 import { FirstVisit } from "../help/FirstVisit";
 import { go } from "../lib/router";
 import { waitsForTerms } from "../lib/waitsForTerms";
-import { confirmListen, followPlan, planNow, type Policies, Refused, type Retention } from "./data";
+import { confirmListen, followPlan, planNow, type Policies, type Retention } from "./data";
 import { groupNames, LOOK_HASH, type LookGroup } from "./look";
 import { ListenTick } from "./need";
 import {
@@ -158,7 +159,7 @@ export function PlanSheet({
     } catch (e) {
       if (waitsForTerms(e)) return;
       // the receivers changed meanwhile: the plan as it stands now, said so
-      const now = e instanceof Refused && e.code === "changed" ? planPartOf(e.data.plan) : null;
+      const now = e instanceof ApiError && e.code === "changed" ? planPartOf(e.data.plan) : null;
       if (now) setCur({ ...cur, plan: now, words: now.words });
       setSaid((e as Error).message);
     } finally {

@@ -14,7 +14,7 @@ graphics processor through Apple's MLX. Intel Macs, Windows and Linux aren't sup
 
 | Mac | What to expect |
 |---|---|
-| **M1 Max, 64 GB** | Four news stations transcribed and translated around the clock: 6.6 GB of memory, peaks of 8.5 GB, translation busy 28% of the time and transcription 6% (a 34-hour run; [MEASUREMENTS.md](MEASUREMENTS.md)). More may fit, depending on how much is said: watch Settings → Health |
+| **M1 Max, 64 GB** | Four news stations transcribed and translated for 23 hours without a break: 6.6 GB of memory, peaks of 8.5 GB, translation busy 28% of the time and transcription 6% ([MEASUREMENTS.md](MEASUREMENTS.md)). More may fit, depending on how much is said: watch Settings → Health |
 | Max or Ultra, 32 GB or more | As above |
 | Pro, 18–32 GB | About half the M1 Max's graphics cores: expect two to four translated stations, more transcribed only |
 | Any M chip, 16 GB | Two of the three models fit together, with little left for other apps: a transcription model, Whisper for re-checks and the translation model take about 8.5 GB while they work and 10.1 GB at their peak ([MEASUREMENTS.md](MEASUREMENTS.md)), just over the 10 GB Wavescribe keeps for models there. So the first run's plan gives a 16 GB Mac two of them, measured: Parakeet and the translation model (7.9 GB at the peak) where you name the languages, Whisper turbo and the translation model (8.4 GB) where the language is detected. The base chips have a quarter of the M1 Max's graphics cores: expect one or two translated stations, more transcribed only |
@@ -33,7 +33,7 @@ The M1 Max row is measured; the others are estimates from memory and graphics co
   memory and graphics limits.
 - **Disk:** about 8 GB of models (10 GB with Whisper for languages outside Europe), plus about
   30 MB a day of text for four busy stations (about 11 GB after a year, the default limit) and
-  at most 2 GB of speech audio by default.
+  at most 2 GB of speech audio by default (GB as Finder counts them).
 - **Power:** roughly 30–60 W for an M1 Max under this load (an estimate); three dongles and a
   hub add about 4–5 W.
 
@@ -45,15 +45,18 @@ Numbers from other Macs are welcome: open an issue with the figures from Setting
 |---|---|---|
 | **Nothing** | Internet radio stations only | €0 |
 | **One dongle and its antenna** | Two to five FM stations that sit within about 2.2 MHz of each other, or finding stations and listening to any frequency by hand | €40–60 |
-| **Three dongles in one box** (the reference kit, experimental) | Two windows of FM stations around the clock, plus a third receiver for scanning, walkie-talkies, aircraft or radio amateurs. One antenna, one cable to the Mac | €150–250 |
+| **Three dongles in one box** (the reference kit, experimental) | Two windows of FM stations, plus a third receiver for scanning, walkie-talkies, aircraft or radio amateurs. One antenna, one cable to the Mac | €150–250 |
 
 The one-dongle setup is the place to start: everything else is the same dongle, more times.
 The three-dongle box is described [below](#the-reference-kit-in-detail).
 
 **Which dongle.** The **RTL-SDR Blog V4** family: the V4 and the V4L ("Lite", the one used
 here). They have a good tuner, a stable crystal, an aluminium case and a built-in bias tee.
-Buy from the official reseller list on rtl-sdr.com: **many marketplace "RTL-SDR Blog" dongles
-are fakes.** Wavescribe is tested with the RTL-SDR Blog V4 family.
+The V4L has a USB-A plug. If your computer only has USB-C ports, add a small USB-C to USB-A
+adapter or a hub; any ordinary one will do. The maker also sells a V4Lc with a USB-C plug; it
+belongs to the same family but hasn't been tried with Wavescribe. Buy from the maker's own store
+page on rtl-sdr.com, which also lists local resellers by country: **many marketplace "RTL-SDR
+Blog" dongles are fakes.** Wavescribe is tested with the RTL-SDR Blog V4 family.
 
 Other dongles with the RTL2832U chip work through the same driver; what differs is the tuner
 chip beside it, which the rtl tools name as they open the dongle ("Found … tuner"). Wavescribe
@@ -74,6 +77,7 @@ supported; nor are HackRF, SDRplay or receivers reached over the network (`rtl_t
 ## Antennas
 
 The dongle kits usually come with a telescopic whip or a small dipole; that's enough to start.
+A plain telescopic whip for 70–1000 MHz with an SMA base, bought separately, costs about €10.
 Indoors near a window, a whip on 3 m of thin cable found 20–25 FM stations in one test.
 
 **How long to extend it:** a quarter of the wavelength works well.
@@ -188,7 +192,7 @@ you are; add an outdoor antenna only if measurements show weak signals.
 
 | Item | Role |
 |---|---|
-| **3 × RTL-SDR Blog V4L** (R828S, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one FM cluster about 2.2 MHz wide. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from rtl-sdr.com's official reseller list: **most marketplace "RTL-SDR Blog" units are fakes.** |
+| **3 × RTL-SDR Blog V4L** (R828S, 1 ppm TCXO, HF upconverter, bias tee, aluminium case, USB-A plug) | **A** and **B** each park on one FM cluster about 2.2 MHz wide. **C** is the flexible one: PMR446, 2 m/70 cm, or a third FM cluster. Identical devices, one driver. Buy from the maker's own store page on rtl-sdr.com, which also lists local resellers by country: **most marketplace "RTL-SDR Blog" units are fakes.** |
 | Bus-powered USB hub, USB-C upstream, 4 × USB-A, over-current protection | One cable to the computer |
 | 3 × short USB-A extensions (~15 cm) | The dongles are too wide for adjacent hub ports; the extensions also space them apart for heat and USB noise |
 | 4-way splitter, 5–2400 MHz, F connectors | One antenna feeds all three receivers. ~6.7 dB insertion loss at 40–1000 MHz, harmless for strong FM. Doesn't pass MW |

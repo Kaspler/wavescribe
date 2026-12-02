@@ -20,8 +20,9 @@ import { offerLanguages, ownLanguages } from "../lib/offer";
 import { emit, useTopics } from "../lib/store";
 import { ActButton, Button, Check, LangChips, Section } from "../components/ui";
 import { askCard } from "../shell/cardAsk";
-import { get, post, useLoad } from "./api";
-import { and } from "./bands";
+import { get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { andWords } from "../lib/words";
 
 export const H = { home: null as Home | null, loaded: false };
 let loading: Promise<void> | null = null;
@@ -29,9 +30,9 @@ let loading: Promise<void> | null = null;
 /** Asks the server once (`again`: once more, for a page showing the setting itself). */
 export function loadHome(again = false): Promise<void> {
   if (loading && !again) return loading;
-  loading = fetch("/api/manage/home-language", { headers: { "X-Wavescribe": "1" } })
-    .then(async (r) => {
-      H.home = homeFrom(r.status, await r.json().catch(() => null));
+  loading = get<unknown>("/home-language")
+    .then((v) => {
+      H.home = homeFrom(v);
     })
     .catch(() => {
       H.home = null;
@@ -54,7 +55,7 @@ export function useHome(again = false): { home: Home | null; loaded: boolean } {
 
 /** Saves the choice (None included) and keeps what the server answers. */
 export async function saveHome(c: HomeChoice): Promise<void> {
-  H.home = homeFrom(200, await post("/home-language", homeBody(c))) ?? H.home;
+  H.home = homeFrom(await post<unknown>("/home-language", homeBody(c))) ?? H.home;
   emit("home");
 }
 
@@ -64,7 +65,7 @@ export const HOME_LINE =
 
 /** Your languages, in words: "French and German", or none (the original words). */
 export const yoursWords = (h: Home) =>
-  h.state === "set" ? and(h.translate_to.map(langNameEn)) : "none, so the original words";
+  h.state === "set" ? andWords(h.translate_to.map(langNameEn)) : "none, so the original words";
 
 /** Said by a station's "Translate into": whether it follows your languages (Settings →
  * Languages) or has its own, with the way from one to the other: "Use your
@@ -151,10 +152,9 @@ function stateLine(h: Home): string {
  * languages makes it follow yours again. This is the one place for the languages of every
  * station: one station's own stay on its card. */
 function Reach({ home }: { home: Home }) {
-  const { data } = useLoad(
-    () => get("/stations") as Promise<{ stations?: ReachStation[] }>,
-    [home],
-  );
+  const { data } = usePoll(() => get("/stations") as Promise<{ stations?: ReachStation[] }>, null, {
+    key: home,
+  });
   const { rows, total, own } = reachOf(data?.stations, home);
   if (!total) return null;
   const names = own.map((s, i) => (

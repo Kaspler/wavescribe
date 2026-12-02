@@ -414,28 +414,6 @@ export function lookingWords(
   return `Looking around with ${letters(who)}.${doneWords ? ` ${doneWords}` : ""}`;
 }
 
-/** What is left of it, where the server can tell: what it says is left now (its sweeps by how
- * far they have got, then naming by the listens left), else its estimate less the time taken;
- * while a receiver names stations, said so first, so a minute of naming never reads as a
- * countdown run out. */
-export function leftWords(l: Look): string | null {
-  // the walk says its own: what is left of it, else how long it is expected to take
-  if (l.phase === "walking" && l.walk) {
-    const w = l.walk;
-    if (w.left_s != null) return aboutWords(w.left_s, "about")?.replace(/\.$/, " left.") ?? null;
-    return w.expected_s != null
-      ? (aboutWords(w.expected_s, "about")?.replace(/^About/, "Takes about") ?? null)
-      : null;
-  }
-  if (l.phase !== "looking") return null;
-  const now = l.left_s != null;
-  if (!now && l.estimate_s == null) return null;
-  const s = now ? l.left_s! : Math.max(l.estimate_s! - l.seconds, 0);
-  const left = aboutWords(s, now ? l.left_kind : l.estimate_kind)?.replace(/\.$/, " left.") ?? null;
-  const naming = l.receivers.some((r) => r.phase === "rds");
-  return naming && left ? `Naming the stations found. ${left}` : left;
-}
-
 /** What is left of it as a label on its line: "about 1 min left", "a few seconds left", "takes
  * about 1 min" as a walk begins (before it can tell what is left), "naming the stations found ·
  * about 2 min left" while a receiver names them; null where the server can't tell. */
@@ -504,12 +482,6 @@ export function foundSeps(f: { total: number; parts: readonly unknown[] }): {
     lead: n === 1 ? "Found " : `Found ${f.total}: `,
     before: (i) => (i === 0 ? "" : i === n - 1 ? " and " : ", "),
   };
-}
-
-/** The found line as plain text (what a screen reader and the tests read). */
-export function foundText(f: { total: number; parts: readonly { words: string }[] }): string {
-  const s = foundSeps(f);
-  return `${s.lead}${f.parts.map((p, i) => s.before(i) + p.words).join("")}.`;
 }
 
 /** An ended look's line when it found nothing: plain, never a fault. */

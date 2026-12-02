@@ -7,11 +7,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchRead } from "../lib/auth";
 import { useTopics } from "../lib/store";
+import { useDocumentTitle } from "../lib/title";
 import { V } from "../lib/view";
 import { Icon, type IconName } from "../components/Icon";
 import { ActButton, Button, Switch, cx } from "../components/ui";
 import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, setWords } from "../lib/guideVideos";
-import { del, get, post, useEvery } from "../manage/api";
+import { del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
 import { Blocks, headingDomId } from "./Doc";
 import { type Block, headings, parseMarkdown } from "./markdown";
 import {
@@ -168,12 +170,7 @@ export default function Help({ guide, section }: { guide?: string; section?: str
   const body = useRef<HTMLElement>(null);
   const [nonce, setNonce] = useState(0);
 
-  useEffect(() => {
-    document.title = info ? `${shortTitle(info)} · Help · Wavescribe` : "Help · Wavescribe";
-    return () => {
-      document.title = "Wavescribe";
-    };
-  }, [info]);
+  useDocumentTitle(...(info ? [shortTitle(info), "Help"] : ["Help"]));
 
   // A new guide opens at its top; a section is arrived at.
   useEffect(() => {
@@ -409,7 +406,7 @@ function VideosRow() {
     loadVideos(readVideos);
   }, []);
   const list = VIDEOS.list;
-  useEvery(1000, () => loadVideos(readVideos, true), fetching(list));
+  usePoll(() => loadVideos(readVideos, true), 1000, { on: fetching(list) });
   if (!list.videos.length) return null;
   const w = setWords(list);
   const job = list.download;

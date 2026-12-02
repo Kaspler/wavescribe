@@ -28,11 +28,11 @@ from typing import Any
 
 from wavescribe import __version__
 from wavescribe.events import iso
+from wavescribe.files import write_atomic
 from wavescribe.web.ports import loopback_url
 
 log = logging.getLogger(__name__)
 
-DEFAULT_PATH = Path("data") / "serve.json"
 POLL_S = 1.0  # where the system can't say when a process ends: how often to look
 
 
@@ -75,22 +75,7 @@ def tool_missing(tool: str, package: str = "librtlsdr") -> str:
 def write(path: Path, data: dict[str, Any]) -> None:
     """Writes ``data`` to ``path`` whole: a temporary file beside it, mode 0600, then renamed
     over it, so a reader finds the old file, the new one or none, never half of one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with contextlib.suppress(FileNotFoundError):
-        tmp.unlink()
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(data, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, 0o600)  # whatever the umask
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            tmp.unlink()
-        raise
+    write_atomic(path, json.dumps(data, ensure_ascii=False) + "\n")
 
 
 def remove(path: Path, pid: int | None = None) -> None:

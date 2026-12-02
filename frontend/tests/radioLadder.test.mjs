@@ -316,7 +316,7 @@ test("the find's panel draws only the server's words, the same for every kind of
   );
   assert.match(
     src("radio/data.ts"),
-    /on\s+\? await manage<\{ ignored\?: unknown \}>\("POST", `\/radio\/marks\/\$\{id\}\/ignore`, \{\}\)\s+: await manage<\{ ignored\?: unknown \}>\("DELETE", `\/radio\/marks\/\$\{id\}\/ignore`\)/,
+    /on\s+\? await api<\{ ignored\?: unknown \}>\("POST", `\/radio\/marks\/\$\{id\}\/ignore`, \{\}\)\s+: await api<\{ ignored\?: unknown \}>\("DELETE", `\/radio\/marks\/\$\{id\}\/ignore`\)/,
   );
   // the other finds lately, never a kept station's place; a click only shows
   assert.match(panel, /\{lad && !k && \(/);

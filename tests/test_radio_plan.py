@@ -4,16 +4,21 @@ following a choice in one call. Station names and frequencies are made up."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.withheld import SCAN_FIND_MHZ, world
 from wavescribe.radio import plan as rp
 from wavescribe.radio import service
+from wavescribe.radio.bandplan import privacy_of
 from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.ear import EarOn
 from wavescribe.radio.scan import Signal
+from wavescribe.radio.service import RadioError
 from wavescribe.radio.writer import Kept, Receiver
 
 TALK = rp.Find("98000000", 98_000_000, name="Valley Talk", kind="talk", snr_db=30, level_db=-30)
@@ -211,6 +216,27 @@ def test_the_plan_names_what_was_found_and_follows_it_in_one_call(tmp_path: Path
             NEWS.id,
             MUSIC.id,
         }
+    finally:
+        r.close()
+
+
+@pytest.mark.parametrize("lent", [False, True])
+def test_a_move_of_the_receiver_hear_it_plays_on_says_where_as_far_as_its_kind_allows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lent: bool
+) -> None:
+    """Following the plan for a caller given broadcast radio alone moves A from broadcast to
+    broadcast. Hear it plays private radio on A, so the window A went to says it: no ``to_mhz``.
+    Where A came from is its saved place, said unless A is lent to Hear it (its window held
+    what Hear it played only there, where it was before the loan)."""
+    r = heard(tmp_path)
+    try:
+        monkeypatch.setattr(r.app.ear, "on", lambda: EarOn("a", "private", lent))
+        got = rp.keep(r.app, {"finds": [TALK.id, NEWS.id, MUSIC.id]}, kinds={"broadcast"})
+        [a] = [m for m in got["moved"] if m["receiver"] == "a"]
+        assert "to_mhz" not in a and a["words"] == "Receiver A moved.", a
+        assert ("from_mhz" in a) is lent, a
+        if lent:
+            assert a["from_mhz"] == 90.0
     finally:
         r.close()
 
@@ -545,8 +571,10 @@ def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_o
         status, v, _ = call(r, "GET", f"/radio/plan?finds={NEWS.id}", control)
         assert status == 200 and v["plan"]["now"] == [NEWS.id]
         # acknowledge in the request confirms nothing here: the find waits for its own call.
+        # A find of private radio is followed by a token given that kind.
+        every = token(r, "control", all_kept=True)
         body = {"finds": ["446031250"], "acknowledge": ["private"]}
-        status, out, _ = call(r, "POST", "/radio/plan", control, body=body)
+        status, out, _ = call(r, "POST", "/radio/plan", every, body=body)
         assert status == 200 and [x["code"] for x in out["refused"]] == ["acknowledge"], out
         assert out["refused"][0]["confirm"] == (
             "POST /api/v1/radio/confirmations/private/listen (an admin token)"
@@ -556,7 +584,7 @@ def test_the_api_gives_the_plan_to_a_control_token_and_confirming_is_an_admins_o
         status, _, _ = call(r, "POST", "/radio/confirmations/private/listen", token(r, "admin"))
         assert status == 200
         status, kept, _ = call(
-            r, "POST", "/radio/plan", control, body={"finds": [NEWS.id, "446031250"]}
+            r, "POST", "/radio/plan", every, body={"finds": [NEWS.id, "446031250"]}
         )
         assert status == 200 and kept["refused"] == [], kept
         assert "Hill News" in [s["name"] for s in kept["started"] + kept["waiting"]]
@@ -645,10 +673,12 @@ def test_a_digital_find_is_never_listed_counted_or_proposed_and_adding_it_says_t
         [no] = kept["refused"]
         assert (no["code"], no["kind"]) == ("fact", "digital")
         assert no["error"].endswith(f": {DIGITAL_FACT}") and "confirm" not in no
-        status, out, _ = call(
-            r, "POST", "/radio/plan", token(r, "control"), body={"finds": ["225648000"]}
-        )
+        dab = {"finds": ["225648000"]}
+        status, out, _ = call(r, "POST", "/radio/plan", token(r, "control", all_kept=True), dab)
         assert status == 200 and [x["code"] for x in out["refused"]] == ["fact"], out
+        # To a token not given digital radio, it is no find: as one not heard here.
+        status, out, _ = call(r, "POST", "/radio/plan", token(r, "control"), body=dab)
+        assert (status, out["code"]) == (409, "unknown_find"), out
         assert [s.id for s in r.app.config.stations] == ["s"]  # nothing was kept
     finally:
         r.close()
@@ -738,7 +768,10 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
             three = {"finds": [dab, walkie, odd]}
             want = {dab: "fact", walkie: "acknowledge", odd: "acknowledge"}
             assert refused(r.call("POST", "/api/manage/radio/plan", three)[1]) == want
-            assert refused(call(r, "POST", "/radio/plan", control, body=three)[1]) == want
+            out = call(r, "POST", "/radio/plan", control, body=three)[1]  # none of them its own
+            assert out["code"] == "unknown_find" and set(out["finds"]) == set(three["finds"]), out
+            every = token(r, "control", all_kept=True)
+            assert refused(call(r, "POST", "/radio/plan", every, body=three)[1]) == want
             code, out, _ = run(capsys, h, "radio", "plan", "--add", dab)
             assert code == 1 and out.rstrip().endswith(DIGITAL_FACT)
 
@@ -755,3 +788,53 @@ def test_every_way_of_proposing_stations_asks_the_same_rule(
             assert [x["find"] for x in kept["started"] + kept["waiting"]] == [walkie]
     finally:
         r.close()
+
+
+GIVEN = frozenset({"broadcast", "amateur"})  # as the barred token is given
+TWO_M_HZ = 144_431_700  # an amateur find no receiver's window holds: one must move to hear it
+
+
+def test_a_find_of_a_kind_not_given_is_none_and_a_move_from_one_says_no_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Following the plan for a caller given only some kinds of radio (``plan.keep`` with
+    ``kinds``), on the world of tests/support/withheld.py: a find of a kind not given is answered
+    exactly as one not heard here, and nothing changes; the plan given back when it changed holds
+    none of it; a receiver moved from a centre of a kind not given is said to move without where
+    from."""
+    with world(tmp_path, monkeypatch) as w:
+        app = w.node.app
+        region = app.radio.region()[0]
+        [hum] = [
+            f
+            for f in rp.finds_of(app.radio.catalog.entries(), region)
+            if abs(f.freq_hz - SCAN_FIND_MHZ * 1e6) < 25_000
+        ]
+        stations = [s.id for s in app.config.stations]
+        said = []
+        for fid in (hum.id, "nothing-heard-here"):
+            with pytest.raises(RadioError) as e:
+                rp.keep(app, {"finds": [fid]}, kinds=GIVEN)
+            assert e.value.extra == {"finds": [fid]}
+            said.append((e.value.code, str(e.value).replace(fid, "<find>")))
+        assert said[0] == said[1] and said[0][0] == "unknown_find", said
+        assert [s.id for s in app.config.stations] == stations
+        assert hum.id not in json.dumps(rp.view(app, {"all": "1"}, classes=GIVEN))
+
+        # An amateur find, heard here: following it moves a free receiver from private radio.
+        seen = Signal(TWO_M_HZ, -30.0, 20.0, 12_500.0, mode="nfm", privacy="amateur")
+        app.radio.catalog.record(
+            [seen], serial="SIM00001", start_hz=144e6, stop_hz=146e6, region=region
+        )
+        [ham] = [
+            f for f in rp.finds_of(app.radio.catalog.entries(), region) if f.freq_hz == TWO_M_HZ
+        ]
+        got = rp.keep(app, {"finds": [ham.id]}, kinds=GIVEN)
+        [moved] = got["moved"]
+        assert "from_mhz" not in moved, moved  # A or B, each at a private centre
+        if "to_mhz" in moved:
+            assert privacy_of(round(moved["to_mhz"] * 1e6), region) in GIVEN, moved
+            assert moved["words"].endswith(" MHz."), moved
+        else:
+            assert moved["words"].endswith(" moved."), moved
+        assert [r["find"] for r in got["started"] + got["waiting"]] == [ham.id], got

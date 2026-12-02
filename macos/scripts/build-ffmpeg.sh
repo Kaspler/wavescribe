@@ -37,6 +37,7 @@ say "building libopus ${OPUS_VERSION}"
 # What Wavescribe asks of ffmpeg: internet streams (HTTP and HTTPS with ICY, HLS with AES-128;
 # MP3, MP2, AAC, Vorbis, Opus and FLAC) decoded to 16 kHz mono PCM on a pipe; the speech archive
 # written as Ogg Opus and read back; ffprobe on a stream address.
+# shellcheck disable=SC2054 # the commas belong to configure's lists, not to the array
 CONFIGURE=(
     --disable-everything --disable-autodetect
     --disable-doc --disable-debug --disable-ffplay --disable-avdevice --disable-swscale

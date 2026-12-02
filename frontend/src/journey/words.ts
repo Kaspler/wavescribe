@@ -1,7 +1,8 @@
 // The first run's journey in words and in pages: the server's steps (setup.py, GET /setup) grouped
 // into the five pages a person sees, which of them their goals show, where to start, and the few
 // sentences the page writes itself. Everything a person chooses is the server's; nothing here
-// chooses for them. Pure: no imports at run time, so the node tests read it directly.
+// chooses for them. Pure, so the node tests read it directly.
+import { andWords, GB, sizeText } from "../lib/words";
 
 export type StepState = "done" | "skipped" | null;
 export type JStep = { id: string; shown: boolean; state: StepState; skippable: boolean };
@@ -152,9 +153,6 @@ const FX: Record<string, string> = {
   alerts: "tells you when your words are said",
   summaries: "sums it up and answers your questions",
 };
-export function and(xs: string[]): string {
-  return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-}
 
 /** Under the goals, what the choice adds up to, in one line. */
 export function sumLine(goals: Goal[]): string {
@@ -163,15 +161,11 @@ export function sumLine(goals: Goal[]): string {
   const l = on.filter(listening).map((g) => FX[g.id] || g.name.toLowerCase());
   const d = on.filter((g) => !listening(g)).map((g) => FX[g.id] || g.name.toLowerCase());
   const rx = on.some((g) => g.receiver) ? " A later step sets up the receiver." : "";
-  return `It listens to ${l.length ? and(l) : "what you add later"}, writes it down${d.length ? ` and ${and(d)}` : ""}.${rx}`;
+  return `It listens to ${l.length ? andWords(l) : "what you add later"}, writes it down${d.length ? ` and ${andWords(d)}` : ""}.${rx}`;
 }
 
-/** The size of a download, as people read it. */
-export function gbWords(gb: number): string {
-  if (gb <= 0) return "nothing";
-  if (gb < 0.1) return `${Math.max(1, Math.round(gb * 1024))} MB`;
-  return `${gb < 10 ? gb.toFixed(1) : Math.round(gb)} GB`;
-}
+/** The size of a download in GB as the server gives it (decimal), as people read it. */
+export const gbWords = (gb: number): string => (gb <= 0 ? "nothing" : sizeText(gb * GB));
 
 /** What "Not now" on a job means, said beside it. */
 export const NOT_NOW: Record<string, string> = {
@@ -226,8 +220,6 @@ const DOES: Record<string, string> = {
   rules_in_words: "tells you when something you described is said",
   summaries: "sums it up and answers your questions",
 };
-const listWords = (l: string[]) =>
-  l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A speech job's language as its name says it ("Speech to text: Portuguese"); null for the one
  * that tells languages apart. */
@@ -244,7 +236,7 @@ export function doesWords(jobs: Pick<Job, "id" | "name">[]): string {
     ...(speech.some((j) => j.id === "speech:auto")
       ? ["writes down speech, telling its languages apart"]
       : []),
-    ...(langs.length ? [`writes down ${listWords(langs)}`] : []),
+    ...(langs.length ? [`writes down ${andWords(langs)}`] : []),
     ...jobs
       .filter((j) => !j.id.startsWith("speech:"))
       .map((j) => DOES[j.id] || j.name.toLowerCase()),
@@ -252,7 +244,7 @@ export function doesWords(jobs: Pick<Job, "id" | "name">[]): string {
   if (!parts.length) return "";
   // A last part with its own "and" takes a comma, not a second "and".
   const joined =
-    parts.length > 1 && / and /.test(parts[parts.length - 1]) ? parts.join(", ") : listWords(parts);
+    parts.length > 1 && / and /.test(parts[parts.length - 1]) ? parts.join(", ") : andWords(parts);
   return `${cap(joined)}.`;
 }
 
@@ -526,7 +518,7 @@ export type ReadyRow = {
   tone: "ready" | "online" | "coming" | "stuck" | "off" | "cant";
   words: string;
   bar: { done: number; total: number } | null;
-  does: "downloads" | "receiver" | "receivers" | "languages" | "settings" | null;
+  does: "goals" | "downloads" | "receiver" | "receivers" | "languages" | "settings" | null;
   file: string | null;
   why?: string;
 };
@@ -652,6 +644,7 @@ export function readyRows(goals: GoalVerdict[], order: OrderItem[], q: Queue | n
 }
 
 const PRESS: Record<NonNullable<ReadyRow["does"]>, string> = {
+  goals: "Go back to What for to choose what to listen to and what to do with it.",
   downloads: "Go back to Downloads to get what's missing while the internet works.",
   receiver: "Plug in a receiver, then set it up in Radio → My setup.",
   receivers: "Go back to Receivers to set it up.",
@@ -659,13 +652,26 @@ const PRESS: Record<NonNullable<ReadyRow["does"]>, string> = {
   settings: "You switched it off: Settings → Languages brings it back.",
 };
 
+/** The journey's page a line sends the person back to; the others are pressed outside it. */
+export const BACK_PAGE: Partial<Record<NonNullable<ReadyRow["does"]>, PageId>> = {
+  goals: "for",
+  downloads: "get",
+  receivers: "radio",
+  languages: "you",
+};
+
 /** Ready's heading and the lines under it, from the rows: "Ready." when everything chosen works;
+ * "Nothing chosen yet" with no goal, and the way back to choose;
  * "Ready to start" while downloads still come, with what they bring; "Ready, without …" for what
  * won't get there by itself (switched off included), with what to press; "Not ready yet" when
  * nothing works or comes. `lead`, under the heading; `after`, under the rows: with downloads
  * running, that the person can start now and keep the internet on, then that it works with no internet
- * (internet stations excepted). What this Mac can't run never keeps the rest from being ready. */
-export function readyHead(rows: ReadyRow[]): {
+ * (internet stations excepted). What this Mac can't run never keeps the rest from being ready.
+ * `pages`: this journey's pages; a line sending the person back to one it hasn't isn't said. */
+export function readyHead(
+  rows: ReadyRow[],
+  pages: readonly PageId[],
+): {
   title: string;
   lead: string[];
   after: string[];
@@ -679,17 +685,29 @@ export function readyHead(rows: ReadyRow[]): {
     : "";
   const lead: string[] = [],
     after: string[] = [];
+  const here = (d: NonNullable<ReadyRow["does"]>) => {
+    const page = BACK_PAGE[d];
+    return !page || pages.includes(page);
+  };
+  // no goal chosen: nothing to wait for, and the way to choose one
+  if (!rows.length)
+    return {
+      title: "Nothing chosen yet",
+      lead: here("goals") ? [PRESS.goals] : [],
+      after,
+      yes: true,
+    };
   if (coming.length) {
     const files = new Set(coming.map((r) => r.file)).size;
     lead.push(
-      `${cap(listWords(coming.map((r) => r.noun)))} will start once ${files > 1 ? "their downloads finish" : "the download finishes"}.`,
+      `${cap(andWords(coming.map((r) => r.noun)))} will start once ${files > 1 ? "their downloads finish" : "the download finishes"}.`,
     );
   }
   for (const r of without) {
     const say =
       r.tone === "cant"
         ? `This Mac can't run ${r.noun}${r.why ? `: ${r.why.charAt(0).toLowerCase()}${r.why.slice(1).replace(/\.$/, "")}` : ""}.`
-        : r.does
+        : r.does && here(r.does)
           ? PRESS[r.does]
           : null;
     if (say && !lead.includes(say)) lead.push(say);
@@ -715,7 +733,7 @@ export function readyHead(rows: ReadyRow[]): {
     };
   if (without.length)
     return {
-      title: `Ready, without ${listWords(without.map((r) => r.noun))}`,
+      title: `Ready, without ${andWords(without.map((r) => r.noun))}`,
       lead,
       after,
       yes: true,

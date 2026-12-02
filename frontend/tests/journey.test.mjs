@@ -229,6 +229,8 @@ test("how far the downloads are, from the queue and the running one's bytes", ()
   );
   assert.equal(progress(null, {}, []).total, 0);
   assert.equal(gbWords(0.006), "6 MB");
+  assert.equal(gbWords(0.05), "50 MB", "decimal, as the server counts downloads");
+  assert.equal(gbWords(12), "12.0 GB", "as the command line says it");
 });
 
 test("Ready opens the screen the goals call first", () => {
@@ -295,7 +297,8 @@ test("a job that appears after the first load starts with its recommended model;
 test("Ready's heading is true for good: what this Mac can't run or what the person switched off never keeps the rest from being ready; 'yet' only when nothing works or comes", async () => {
   const { readyHead, readyRows } = await import("../src/journey/words.ts");
   const g = (id, verdict, missing = []) => ({ id, name: id, verdict, words: "", missing });
-  const head = (goals, order = [], q = null) => readyHead(readyRows(goals, order, q));
+  const head = (goals, order = [], q = null) =>
+    readyHead(readyRows(goals, order, q), ["for", "you", "get", "radio", "ready"]);
   assert.equal(
     head([g("translate", "ready"), g("summaries", "declined")]).title,
     "Ready, without summaries",

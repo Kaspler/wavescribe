@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe.invocation import typed
-from wavescribe.registry import LicenseError
+from wavescribe.registry import LicenseError, ModelError
 from wavescribe.web import api
 from wavescribe.web.v1.table import (
     PREFIX,
@@ -186,7 +186,7 @@ def _home_language(call: Call) -> Any:
     body=obj(["translate_to"], additional=False, translate_to=arr(s("BCP-47"), maxItems=8)),
     response=HOME_LANGUAGE,
     example={"state": "set", "translate_to": ["de", "sw"], "source": "page"},
-    refusals=("bad_language",),
+    refusals=("bad_language", "stopping"),
 )
 def _set_home_language(call: Call) -> Any:
     return api._set_home_language(call.app, {}, {}, call.body)
@@ -257,9 +257,20 @@ def _models_plan(call: Call) -> Any:
     ),
     response=OK,
     example={"ok": True},
+    refusals=("stopping",),
 )
 def _chain(call: Call) -> Any:
     return api._chain(call.app, {}, {}, call.body)
+
+
+def _known(call: Call) -> None:
+    """404 ``not_found`` for a model id the registry doesn't list: the caller's error."""
+    try:
+        call.app.registry.get(call.path["id"])
+    except ModelError:
+        raise Refused(
+            404, "not_found", f"no model {call.path['id']!r}: GET {PREFIX}/models lists them"
+        ) from None
 
 
 def _licence_refused(call: Call, e: LicenseError) -> Refused:
@@ -287,11 +298,12 @@ def _licence_refused(call: Call, e: LicenseError) -> Refused:
     summary="Download a model from where its makers publish it",
     response=_view("the download"),
     example={"state": "running", "done": 0, "total": 1},
-    refusals=("licence", "no_room_on_page"),
+    refusals=("not_found", "licence", "no_room"),
 )
 def _fetch(call: Call) -> Any:
     """A model whose licence asks to be accepted is refused with code ``licence``, its
     ``license``, ``license_url``, ``tier``, and ``accept``: the route that accepts it."""
+    _known(call)
     try:
         return api._fetch(call.app, call.path, {}, None)
     except LicenseError as e:
@@ -309,8 +321,10 @@ def _fetch(call: Call) -> Any:
     summary="Stop a download; what it finished is kept for the next",
     response=_view("the download"),
     example={"state": "stopped"},
+    refusals=("not_found", "not_downloading"),
 )
 def _stop_fetch(call: Call) -> Any:
+    _known(call)
     return api._stop_fetch(call.app, call.path, {}, None)
 
 
@@ -325,9 +339,14 @@ def _stop_fetch(call: Call) -> Any:
     summary="What removing a model would free, and why it can't be removed now",
     response=_view("the removal"),
     example={"bytes": 1200000000, "refusal": None},
+    refusals=("not_found", "own_model"),
 )
 def _removal(call: Call) -> Any:
-    return api._removal(call.app, call.path, {}, None)
+    """Its sentence names only the stations of the kinds of radio this token is given."""
+    from wavescribe.web.v1.given import classes_of
+
+    _known(call)
+    return api._removal(call.app, call.path, {}, None, kinds=classes_of(call))
 
 
 @route(
@@ -341,10 +360,14 @@ def _removal(call: Call) -> Any:
     summary="Remove a downloaded model from this Mac",
     response=_view("what was freed"),
     example={"freed": 1200000000},
-    refusals=("in_use", "downloading", "not_installed"),
+    refusals=("not_found", "in_use", "downloading", "not_installed", "own_model"),
 )
 def _remove(call: Call) -> Any:
-    return api._remove(call.app, call.path, {}, None)
+    """Its refusal names and lists only the stations of the kinds of radio this token is given."""
+    from wavescribe.web.v1.given import classes_of
+
+    _known(call)
+    return api._remove(call.app, call.path, {}, None, kinds=classes_of(call))
 
 
 # -- the screen videos ------------------------------------------------------------------------
@@ -454,11 +477,13 @@ def _remove_guide_videos(call: Call) -> Any:
     ),
     response=OK,
     example={"ok": True},
+    refusals=("not_found",),
 )
 def _accept(call: Call) -> Any:
     """It records the acceptance as the page and `wavescribe models accept` do, with the
     licence named, and is yours to answer for: read the licence (`license_url`) first. A
     licence that changes upstream voids it."""
+    _known(call)
     call.acts.append("accept_licence")
     return api._accept(call.app, call.path, {}, call.body)
 
@@ -549,6 +574,7 @@ RULE_ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
     "GET",
     "/rules",
     name="list_rules",
+    settings=("rules",),
     scope="read",
     tag="alerts",
     covers=("GET /rules",),
@@ -564,6 +590,7 @@ def _rules(call: Call) -> Any:
     "POST",
     "/rules",
     name="save_rule",
+    settings=("rules",),
     scope="admin",
     tag="alerts",
     covers=("POST /rules",),
@@ -581,6 +608,7 @@ def _save_rule(call: Call) -> Any:
     "DELETE",
     "/rules/{id}",
     name="delete_rule",
+    settings=("rules",),
     scope="admin",
     tag="alerts",
     covers=("DELETE /rules/{id}",),
@@ -597,6 +625,7 @@ def _delete_rule(call: Call) -> Any:
     "POST",
     "/rules/{id}/enable",
     name="enable_rule",
+    settings=("rules",),
     scope="admin",
     tag="alerts",
     covers=("POST /rules/{id}/enable",),
@@ -614,6 +643,7 @@ def _enable_rule(call: Call) -> Any:
     "POST",
     "/rules/{id}/mute",
     name="mute_rule",
+    settings=("rules",),
     scope="admin",
     tag="alerts",
     covers=("POST /rules/{id}/mute",),
@@ -682,6 +712,7 @@ def _suggest(call: Call) -> Any:
     "POST",
     "/alerts/settings",
     name="set_alert_delivery",
+    settings=("rules",),
     scope="admin",
     tag="alerts",
     covers=("POST /alerts/settings",),
@@ -708,6 +739,7 @@ DIGEST = _view("digests on a schedule")
     "GET",
     "/digest/schedule",
     name="get_digest_schedule",
+    settings=("schedule",),
     scope="read",
     tag="alerts",
     covers=("GET /digest/schedule",),
@@ -723,6 +755,7 @@ def _digest_schedule(call: Call) -> Any:
     "POST",
     "/digest/schedule",
     name="set_digest_schedule",
+    settings=("schedule",),
     scope="admin",
     tag="alerts",
     covers=("POST /digest/schedule",),
@@ -745,6 +778,7 @@ def _set_digest_schedule(call: Call) -> Any:
     "DELETE",
     "/digest/schedule",
     name="reset_digest_schedule",
+    settings=("schedule",),
     scope="admin",
     tag="alerts",
     covers=("DELETE /digest/schedule",),
@@ -765,6 +799,7 @@ OUTPUT_ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
     "GET",
     "/outputs",
     name="list_outputs",
+    settings=("outputs",),
     scope="admin",
     tag="outputs",
     covers=("GET /outputs",),
@@ -780,11 +815,16 @@ def _outputs(call: Call) -> Any:
     "POST",
     "/outputs",
     name="save_output",
+    settings=("outputs",),
     scope="admin",
     tag="outputs",
     covers=("POST /outputs",),
     summary="Add or change an output or webhook",
-    body=obj(["id"], id=OUTPUT_ID),
+    body=obj(
+        ["id"],
+        id=OUTPUT_ID,
+        headers=obj(additional=s(), description="header name -> value, sent with each push"),
+    ),
     response=_view("the output"),
     example={"id": "chat", "kind": "webhook"},
 )
@@ -797,6 +837,7 @@ def _save_output(call: Call) -> Any:
     "DELETE",
     "/outputs/{id}",
     name="delete_output",
+    settings=("outputs",),
     scope="admin",
     tag="outputs",
     covers=("DELETE /outputs/{id}",),

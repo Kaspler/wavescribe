@@ -21,6 +21,9 @@ export interface Row {
   lo: number;
   hi: number;
   level: Uint8Array;
+  /** 1 for each bin with no value (a line's NO_VALUE byte): it is drawn as nothing and counted in
+   * nothing. Absent when every bin has one. */
+  none?: Uint8Array;
   /** When the receiver came to this place, where the server says (a row kept from before it is
    * from the place it left). */
   since?: number | null;
@@ -91,9 +94,14 @@ export function bytesOf(b64: string): Uint8Array | null {
   }
 }
 
+/** The byte a waterfall line has where it gives no value (a bin withheld from the caller); real
+ * levels stop at 254. */
+export const NO_VALUE = 255;
+
 /** A row from one waterfall line: bytes that each say `step` dB more than byte 0, counted like a
  * spectrum's levels (rowFromSpectrum), from the line's own noise floor (the byte a fifth of the
- * line stays under), so the lanes and the Listen scope colour the same strength alike. */
+ * bins with a value stay under), so the lanes and the Listen scope colour the same strength
+ * alike. A NO_VALUE byte is a bin with no value (`none`). */
 export function rowFromLine(
   t: number,
   bytes: Uint8Array,
@@ -106,14 +114,25 @@ export function rowFromLine(
     count = new Uint32Array(256);
   for (let i = 0; i < n; i++) count[bytes[i]]++;
   let floor = 0;
-  for (let seen = 0, want = Math.floor((n - 1) * 0.2); floor < 255; floor++)
+  for (let seen = 0, want = Math.floor((n - count[NO_VALUE] - 1) * 0.2); floor < NO_VALUE; floor++)
     if ((seen += count[floor]) > want) break;
   const map = new Uint8Array(256),
     level = new Uint8Array(n);
-  for (let b = 0; b < 256; b++)
+  for (let b = 0; b < NO_VALUE; b++)
     map[b] = Math.round(Math.min(1, Math.max(0, ((b - floor) * step + 3) / RANGE_DB)) * 255);
-  for (let i = 0; i < n; i++) level[i] = map[bytes[i]];
-  return { t, centre: centre_hz / 1e6, lo: lo_hz / 1e6, hi: hi_hz / 1e6, level };
+  let none: Uint8Array | undefined;
+  for (let i = 0; i < n; i++) {
+    level[i] = map[bytes[i]];
+    if (bytes[i] === NO_VALUE) (none ??= new Uint8Array(n))[i] = 1;
+  }
+  return {
+    t,
+    centre: centre_hz / 1e6,
+    lo: lo_hz / 1e6,
+    hi: hi_hz / 1e6,
+    level,
+    ...(none ? { none } : {}),
+  };
 }
 
 /** A waterfall answer read: each line a row (oldest first; a line that isn't `bins` bytes of
@@ -152,7 +171,8 @@ export function fallOf(v: unknown): Fall {
 }
 
 /** The level of `row` at `mhz`, between the two nearest bins (bin i sits at
- * lo + (i + 0.5) · width / n); null outside what the row covers. */
+ * lo + (i + 0.5) · width / n); null outside what the row covers, and where the nearest bin has no
+ * value. Next to such a bin, the nearer bin's level alone: no level spreads into a bin without one. */
 export function levelAt(row: Row, mhz: number): number | null {
   const n = row.level.length;
   if (!n || mhz < row.lo || mhz > row.hi) return null;
@@ -160,6 +180,11 @@ export function levelAt(row: Row, mhz: number): number | null {
   const i = Math.max(0, Math.min(n - 1, Math.floor(b))),
     j = Math.min(n - 1, i + 1),
     f = Math.max(0, Math.min(1, b - i));
+  const none = row.none;
+  if (none && (none[i] || none[j])) {
+    const k = f < 0.5 ? i : j;
+    return none[k] ? null : row.level[k];
+  }
   return row.level[i] * (1 - f) + row.level[j] * f;
 }
 
@@ -249,7 +274,7 @@ export function parseColour(css: string): [number, number, number] | null {
 
 /** One column of a lane `h` px tall that shows `lo` to `hi` MHz (highest at the top), as RGBA into
  * `out` from byte `at`, each pixel `stride` bytes below the one above (4: a column on its own):
- * the row's level where it covers the lane, the background elsewhere. */
+ * the row's level where it covers the lane and has one, the background elsewhere. */
 export function paintColumn(
   row: Row,
   lo: number,
@@ -308,7 +333,7 @@ export function paintRing(
 }
 
 /** The level trace beside a waterfall: for each px of a lane `h` px tall that shows `lo` to `hi`
- * MHz, how far right the trace goes (0 to `w`); null where the row doesn't reach. */
+ * MHz, how far right the trace goes (0 to `w`); null where the row doesn't reach or has no value. */
 export function traceOf(row: Row, lo: number, hi: number, h: number, w: number): (number | null)[] {
   const out: (number | null)[] = [];
   for (let y = 0; y <= h; y++) {

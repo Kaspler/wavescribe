@@ -225,9 +225,10 @@ def _ready(args: argparse.Namespace) -> int:
     if args.json:
         _json(r)
         return 0
+    if not r["goals"]:  # Ready reports only on the goals chosen
+        print(f"No goal is chosen yet: `{typed('setup goals')} GOAL…` chooses what you want.")
     for g in r["goals"]:
-        if g["chosen"] or not any(x["chosen"] for x in r["goals"]):
-            print(g["words"])
+        print(g["words"])
     if r["first"]:
         print(r["first"]["words"])
         if r["first"]["time"]:

@@ -18,7 +18,6 @@ import {
   hearHint,
   hearRule,
   hearView,
-  laneHears,
   sameMhz,
 } from "../src/radio/ear.ts";
 import { policiesOf } from "../src/radio/words.ts";
@@ -843,44 +842,4 @@ test("a kept station heard says it is kept, under its name", () => {
     { t: "sound", on: true },
   ]);
   assert.equal(hearView(m, 94.1, "94.1").kept, "· kept as Example FM");
-});
-
-test("a click inside a lane hears that point where it may, and only shows it elsewhere", () => {
-  const policies = policiesOf(K.policies, confirmationsWith());
-  const at = (over = {}) =>
-    laneHears({
-      ear: true,
-      paused: false,
-      moving: false,
-      busy: null,
-      cls: "broadcast",
-      ghost: false,
-      policies,
-      ...over,
-    });
-  assert.equal(at(), true);
-  assert.equal(at({ cls: "amateur" }), true);
-  // shown, with its tick on the right: a kind that asks first, one the table doesn't know, a
-  // point off the band plan
-  assert.equal(at({ cls: "utility" }), false);
-  assert.equal(at({ cls: "private" }), false);
-  assert.equal(at({ cls: "maritime" }), false);
-  assert.equal(at({ cls: null }), false);
-  // never heard: digital radio (its fact is said on the right)
-  assert.equal(at({ cls: "digital" }), false);
-  // only shown: a ghost (when it was seen), and where the receiver doesn't stay or nothing can play
-  assert.equal(at({ ghost: true }), false);
-  assert.equal(at({ moving: true }), false);
-  assert.equal(at({ busy: "scanning" }), false);
-  assert.equal(at({ paused: true }), false);
-  assert.equal(at({ ear: false }), false);
-  // a kind confirmed is heard at once, as radio meant for everyone is: walkie-talkies too
-  const confirmed = policiesOf(K.policies, confirmationsWith(["utility", "private"]));
-  assert.equal(at({ cls: "utility", policies: confirmed }), true);
-  assert.equal(at({ cls: "private", policies: confirmed }), true);
-  assert.equal(
-    at({ cls: null, policies: confirmed }),
-    true,
-    "off the band plan: as what no band plan lists",
-  );
 });

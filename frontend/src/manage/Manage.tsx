@@ -8,6 +8,7 @@ import { V } from "../lib/view";
 import { T } from "../reading/strings";
 import { loadModelLangs } from "./api";
 import { useTopics } from "../lib/store";
+import { useDocumentTitle } from "../lib/title";
 import { AlertRules } from "./AlertRules";
 import { FeedApi } from "./FeedApi";
 import { Models } from "./Models";
@@ -87,11 +88,8 @@ export default function Manage({ page }: { area: "settings"; page: string }) {
     nav.current
       ?.querySelector("[aria-current]")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    document.title = single ? `${a.label} · Wavescribe` : `${current[1]} · ${a.label} · Wavescribe`;
-    return () => {
-      document.title = "Wavescribe";
-    };
   }, [current, a, single]);
+  useDocumentTitle(...(single ? [a.label] : [current[1], a.label]));
   return (
     <div className={cx("manage", single && "is-single")}>
       {!single && (

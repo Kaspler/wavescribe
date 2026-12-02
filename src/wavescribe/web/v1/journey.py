@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from wavescribe.radio.roles import ROLES
 from wavescribe.web.v1.table import PREFIX, Call, Param, Refused, arr, b, obj, route, s
 
 STEP_ID = {"type": "string", "pattern": "^[a-z_]+$"}
@@ -67,7 +68,7 @@ def _get(call: Call) -> Any:
 )
 def _step(call: Call) -> Any:
     """The terms of use are done only by accepting them: refused with the routes that read and
-    accept them, as a refusal for the terms names them (``table.terms_refused``)."""
+    accept them (``read``, ``accept``), as every refusal that waits for the terms names them."""
     if call.path["id"] == "terms":
         raise Refused(
             409,
@@ -178,7 +179,7 @@ def _where(call: Call) -> Any:
     ),
     response=obj(description=PAGE, country={"type": ["string", "null"]}),
     example={"country": "NZ"},
-    refusals=("bad_country", "scope"),
+    refusals=("bad_country", "scope", "stopping"),
 )
 def _set_where(call: Call) -> Any:
     """Named in the audit line as ``act=region``, as ``POST /radio/region`` is. A station the new
@@ -275,9 +276,24 @@ def _kinds(call: Call) -> Any:
     scope="control",
     tag="setup",
     covers=("GET /setup/receivers",),
-    summary="The receiver step: each receiver, plugged in or free, its antenna, role and "
-    "stations, and the dongles found that no receiver uses",
-    response=obj(description=PAGE),
+    summary="The receiver step: each receiver, plugged in or free, its antenna, what it is for "
+    "(role, role_default, role_when_default) and stations, and the dongles found that no "
+    "receiver uses",
+    response=obj(
+        description=PAGE,
+        receivers=arr(
+            obj(
+                role=s("what it is for: look around, write stations, or both", enum=list(ROLES)),
+                role_default=b("the role is the default, not one the person chose"),
+                role_when_default=s(
+                    "the role it has while it is the default: stations for one of several "
+                    "receivers that writes stations, else both",
+                    enum=list(ROLES),
+                ),
+            )
+        ),
+        found=arr(obj()),
+    ),
     example={"receivers": [], "found": []},
 )
 def _receivers(call: Call) -> Any:
@@ -292,7 +308,7 @@ def _receivers(call: Call) -> Any:
     scope="read",
     tag="setup",
     covers=("GET /setup/ready",),
-    summary="Per goal, whether it is ready on this computer with no internet, and the "
+    summary="Per goal chosen, whether it is ready on this computer with no internet, and the "
     "downloads it needs, in order",
     response=obj(description=PAGE),
     example={"jobs": [], "order": []},

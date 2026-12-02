@@ -18,7 +18,7 @@ import {
   setOn,
   showsItself,
 } from "../src/lib/firstVisit.ts";
-import { NOTES, labelsOf, lineParts } from "../src/help/notes.ts";
+import { NOTES, lineParts } from "../src/help/notes.ts";
 import { DESCRIBED, SETTINGS_DESCRIBED } from "../src/lib/router.ts";
 
 const SRC = new URL("../src/", import.meta.url).pathname;
@@ -141,6 +141,12 @@ function sources(dir = SRC) {
 }
 
 test("every label a note names is a string the page shows, so a renamed button can't leave it pointing at nothing", () => {
+  const labelsOf = (n) =>
+    n.lines.flatMap((l) =>
+      lineParts(l)
+        .filter((p) => p.label)
+        .map((p) => p.text),
+    );
   const all = sources().join("\n");
   // Built from parts on the page, not one string: named here, never skipped quietly.
   const BUILT = {

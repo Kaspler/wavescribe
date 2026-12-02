@@ -19,7 +19,8 @@ import {
   toast,
 } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { ApiError, type Any, del, get, post, useLoad } from "./api";
+import { ApiError, type Any, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
 import { ConfirmTick, ConfirmedLine } from "./Confirm";
 import { kindLabel, kindName } from "../lib/kinds";
 import { S } from "../lib/live";
@@ -52,8 +53,8 @@ interface JobsView {
 
 /** `builtIn`: the built-in model's name, where the page knows it. */
 export function WhereModels({ builtIn }: { builtIn?: string | null }) {
-  const jobs = useLoad(() => get<JobsView>("/jobs"));
-  const confs = useLoad(() => get<Confirmations>("/radio/confirmations"));
+  const jobs = usePoll(() => get<JobsView>("/jobs"), null);
+  const confs = usePoll(() => get<Confirmations>("/radio/confirmations"), null);
   const reload = async () => {
     await Promise.all([jobs.reload(), confs.reload()]);
   };

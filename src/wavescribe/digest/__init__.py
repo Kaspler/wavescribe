@@ -845,7 +845,7 @@ class Digester:
         chosen, and then a digest must be asked for in one."""
         return self._home()
 
-    def request(
+    def request(  # noqa: C901 - a request's JSON read key by key, each with its own refusal
         self, body: Mapping[str, Any], exports: Exports | None = None, *, remote: bool = False
     ) -> Request:
         """A request from JSON: ``kind`` ("digest" or "now"), ``stations`` (by default those

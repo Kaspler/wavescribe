@@ -33,7 +33,7 @@ Every command used here, with all its options, is in [COMMANDS.md](COMMANDS.md).
 - **Disk:** about 11 GB to install: 8 GB of models (9.5 GB with Whisper, for languages the
   default model doesn't cover) and about 2 GB for the program's own environment. Then room
   for what's heard: about 30 MB a day for four busy stations, and up to 2 GB of speech audio by
-  default.
+  default (GB as Finder counts them).
 - **Internet during setup**, to download Wavescribe and its models. After that it works
   offline, except for internet radio stations, which need the internet to play.
 - **Optional: a radio receiver.** A small USB radio receiver (sold as RTL-SDR) and an antenna (about €40–60) let
@@ -143,8 +143,8 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   job off knowingly (`uv run wavescribe setup decline JOB`): ready then says so and what it
   would need. You can want it again later, here (`uv run wavescribe setup decline JOB --undo`). Choosing where
   the assistant runs (Settings → **Languages**, **Where models run**) also wants summaries and
-  alerts described in your words again, and downloading a model by name (`uv run wavescribe
-  models fetch ID`) wants again the jobs that model does. **Other
+  alerts described in your words again, and downloading a model, on the page or by name
+  (`uv run wavescribe models fetch ID`), wants again the jobs that model does. **Other
   models** offers another model for all of a card's jobs, or a choice for each. The speech jobs
   can't be switched off.
 - **The kinds of radio** (`uv run wavescribe setup kinds`): each kind in plain words, its bands
@@ -158,13 +158,14 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   (looking around, writing your stations, or both: one line, with **Change**); and **Check it**,
   from its USB cable to its antenna. Then the next. Each choice is saved as it is made, as in
   Radio → **My setup** ([RADIO.md](RADIO.md#my-setup)).
-- **Ready** (`uv run wavescribe setup ready`): one row per goal, with a short state: "ready",
-  "needs the internet" (internet stations always do), "downloading · 2.5 GB of 5.5 GB" with a
-  thin bar, "waiting to download", "same download as …" when two goals wait for one file, or
-  what is missing (a receiver, a choice, a download that failed or stopped). The heading says
+- **Ready** (`uv run wavescribe setup ready`): one row per goal you chose, with a short state:
+  "ready", "needs the internet" (internet stations always do), "downloading · 2.5 GB of 5.5 GB"
+  with a thin bar, "waiting to download", "same download as …" when two goals wait for one file,
+  or what is missing (a receiver, a choice, a download that failed or stopped). The heading says
   **Ready.** when everything you chose works; **Ready to start** while downloads still come,
   with what they bring; **Ready, without …** for what won't come by itself (switched off by
-  you, or what this Mac can't run, included), with what to press. You can start while the
+  you, or what this Mac can't run, included), with what to press; **Nothing chosen yet** when
+  you chose no goal, with **Back to What for** to choose one. You can start while the
   downloads run: they come in the order that makes something work soonest, and
   `uv run wavescribe setup download` fetches them one after another while you go on. Keep the
   internet on until they finish; after that, everything works with no internet except internet
@@ -1042,7 +1043,8 @@ metadata only: audio stays on this Mac.
     address on the network), which links in events point to;
   - **Access codes (feed tokens):** once the first exists, other machines need one to read.
     Each is made for **Read the feed** or **Push to ingest**, shown once (**Copy it now: it
-    won't be shown again**), and can be revoked;
+    won't be shown again**), and can be revoked: the stations a push code made are then freed,
+    and go on taking what is pushed without taking their kind of radio from it;
   - where to read the feed: live events, the last hour as CSV or NDJSON, the stations, health
     and metrics ([FEED.md](FEED.md#pull-feedv1)).
 - **Many places, one central server:** a central Wavescribe either reads this one (on the
@@ -1452,7 +1454,7 @@ A receiver that shows but hears nothing, or less than you expect, is checked in 
 `uv run wavescribe doctor --receiver a` (its id; `--receiver all` checks each one). On the page
 it says first how long it takes and which stations stop meanwhile, then shows each step as a
 question with its short answer, with **Stop the check**; at the end one line, or the first
-problem with what to try, and the numbers folded away. It goes through these in order and stops at the first
+problem with what to try, and the numbers folded away. It goes through these in order (after a line on one of your stations it still goes on to the last) and stops at the first
 that is wrong, saying what to do:
 
 1. **Does the Mac see it** on USB?

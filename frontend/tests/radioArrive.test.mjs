@@ -56,13 +56,3 @@ test("the address stays while its frequency is shown, then gives way to #/radio 
   // where its kind asks first: the tick before it
   assert.match(hear, /if \(tick\) return tick\.focus\(\);/);
 });
-
-test("Listen elsewhere opens Radio at the frequency, with its kind; nothing is left for Tune by hand", () => {
-  const api = src("manage/api.ts");
-  const fn = api.slice(
-    api.indexOf("export function listenTo"),
-    api.indexOf("}\n", api.indexOf("export function listenTo")) + 1,
-  );
-  assert.match(fn, /location\.hash = radioAt\(mhz, mode\);/);
-  assert.doesNotMatch(fn, /sessionStorage|#\/listen/);
-});

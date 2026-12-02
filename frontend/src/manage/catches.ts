@@ -126,10 +126,6 @@ export const bandsIn = (list: Catch[]): string[] => [
   ...new Set(list.map((c) => c.band).filter((b): b is string => !!b)),
 ];
 
-/** "voice", "no voice", "not checked". */
-export const voiceWord = (v: boolean | null) =>
-  v === true ? "voice" : v === false ? "no voice" : "not checked";
-
 /** Channels that talk now and then: narrowband voice (NFM or AM) that isn't broadcast, which
  * talks all the time, and isn't digital, which gives only noise. What a watch can listen to. */
 export const talksNowAndThen = (b: { mode: string | null; privacy: string }) =>

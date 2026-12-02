@@ -95,6 +95,3 @@ export function playFind(kind: NewsKind): boolean {
     return false;
   }
 }
-
-/** The decay the notes are shaped with, for the tests. */
-export const FIND_SHAPE = { LENGTH_S, DECAY_S, ATTACK_S };

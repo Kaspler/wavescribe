@@ -187,6 +187,12 @@ new stream passes it as `?since_id=`). The feed then replays the lines that fini
 to 1,000), sends those still being translated when they finish, never unfinished, and goes on
 live: each line once.
 
+A stream holds up to 1,000 events its reader hasn't taken yet. A reader that falls further
+behind is ended there, rather than the stream going on past what it couldn't hold, since its
+resume point would then say those were sent. It comes back with its last event id, as after any
+drop, and the replay brings the utterances it missed; the other events of that time (alerts,
+status) aren't replayed.
+
 A resume can still send a few lines again: the id lists at most 64 lines sent past `low` (more
 finish while an old one waits only on a very busy machine), and a replay cut at 1,000 sends the
 rest on the next resume. **Skip an utterance whose `id` you already have** (with the same
@@ -682,16 +688,28 @@ and the token):
 
 Each of a place's stations appears on the central server the first time it sends something, as
 `<place>-<station>`, with `remote = "push"`. An id longer than 40 characters keeps the first 16
-of the place's name and gets a short hash of both names, so two long names never share an id. A push only writes into stations that pushes made:
-an event whose id would land on any other station here is refused. One place can make 25
-stations and all places together 100. The answer is `{"accepted": n, "rejected": m}` with status
-200; the log says why events were refused. When the push held test events (the *Test* button),
-it is `{"accepted": 0, "rejected": m, "test": k}`, with `k` the test events that would have been
-taken. Those make no station and store nothing. An event is refused whole if a value is out of
-bounds: `t_start` older than 7 days or more than 10 minutes ahead of this machine's clock,
-`duration` outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 tag. A
-`t_start` up to 10 minutes ahead is taken as a clock that runs fast and stored as the time the
-event arrived.
+of the place's name and gets a short hash of both names, so two long names never share an id. A
+push only writes into stations that pushes made, each only with the push token that made it: an
+event whose id would land on any other station here is refused. A pushed station whose token
+isn't known takes events from any push token: one pushed to an older version, which didn't keep
+the token, and one whose token was revoked (revoking a push token frees the stations it made).
+Such an event's privacy class holds for its own line only when it is stricter than the
+station's, never looser, and the station's own class never changes. Only the token that made a
+station gives it its class. One push token can make 25 stations, whatever name its batches give
+their place; a pushed station whose token isn't known counts toward the 25 of every push token
+whose batches give the place its id begins with. All pushed stations together are at most 100.
+When anything is kept, a mixed batch included, the answer is 200 with the counts,
+`{"accepted": n, "rejected": m}`, and the log says why events were refused. When nothing is kept
+and some of it was for stations another push token made, it is 409 with the code `other_token`, a
+sentence that says so and what to do (`error`), and the counts; when nothing is kept for other
+reasons alone (values out of bounds, the caps), it is 200 with the counts. When the push held test
+events (the *Test* button), it is `{"accepted": 0, "rejected": m, "test": k}`, with `k` the test
+events that would have been taken. Those pass the same checks as a real push, the station's owner
+and the caps included, so a Test push into another token's station is refused with `other_token`
+too; they make no station and store nothing. An event is refused whole if a value is out of bounds:
+`t_start` older than 7 days or more than 10 minutes ahead of this machine's clock, `duration`
+outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 tag. A `t_start` up to
+10 minutes ahead is taken as a clock that runs fast and stored as the time the event arrived.
 
 **Either way:**
 

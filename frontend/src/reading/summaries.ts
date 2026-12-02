@@ -6,7 +6,7 @@
 // station is talking about now is asked once at a time per station; beyond the two the server
 // makes at once, its own answer says to try again. Each request carries an id, by which Cancel
 // tells the server to stop making it (POST /api/digest/<id>/cancel).
-import { fetchRead, withToken } from "../lib/auth";
+import { fetchRead } from "../lib/auth";
 import { sameLang } from "../lib/lang";
 import { S } from "../lib/live";
 import { P, visible } from "../lib/prefs";
@@ -169,10 +169,11 @@ const SETTLE_MS = 5000;
  * `keepalive` lets it go out while the page is being left. */
 async function tellCancel(id: string, keepalive = false): Promise<string | null> {
   try {
-    const r = await fetch(
-      `/api/digest/${encodeURIComponent(id)}/cancel`,
-      withToken({ method: "POST", headers: { "X-Wavescribe": "1" }, keepalive }),
-    );
+    const r = await fetchRead(`/api/digest/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      headers: { "X-Wavescribe": "1" },
+      keepalive,
+    });
     const data = await r.json().catch(() => null);
     if (r.ok && data?.cancelled) return "cancelled";
     return typeof data?.code === "string" ? data.code : null;

@@ -7,7 +7,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.test_outputs import ALERT, UTTERANCE, Recorder, wait_for
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, UTTERANCE, Recorder
 from tests.test_pipeline import station
 from tests.test_store import result
 from wavescribe.config import ConfigError, parse_stations

@@ -27,7 +27,7 @@ here.
   [`stations`](#wavescribe-stations): the `serve` running in this home, from the Terminal
 - [`jobs`](#wavescribe-jobs): where the assistant runs (the built-in model, a model program,
   or online)
-- [`record`](#wavescribe-record) and [`bakeoff`](#wavescribe-bakeoff): comparing speech models
+- [`record`](#wavescribe-record): a clip of a station, for comparing speech models
 - [Exit codes](#exit-codes)
 
 Only `models fetch` downloads anything. No command goes online by itself: where you chose
@@ -248,7 +248,7 @@ takes [the options for what runs](#options-for-what-runs).
 | `--no-gate` | transcribe songs too: no speech/music gate |
 | `--no-store` | keep nothing in `data/wavescribe.db`: no search, no questions, no alert history, and an alert that hasn't reached its webhook is lost at a restart |
 | `--audio-days DAYS` | keep speech audio this many days (default 7), or `never`: speech audio is not recorded, and the page can't switch recording on until Wavescribe starts without it. `0` is refused, so that a number never means something else: say `never` |
-| `--audio-max-gb GB` | the cap on the speech audio kept (default 2) |
+| `--audio-max-gb GB` | the cap on the speech audio kept, in GB as Finder counts them (default 2) |
 | `--text-days DAYS` | keep text and translations this many days (default 365), or `keep`: no age limit. `0` is refused: say `keep`. About 11 GB a year for four talk stations |
 | `--alerts FILE` | the alert rules file (default `config/alerts.toml`, else the example) |
 | `--no-alerts` | no alerts: no rule runs |
@@ -931,8 +931,9 @@ Switches a job off knowingly ("not now"): `translation`, `rules_in_words` (alert
 your words) or `summaries`. `setup ready` then says it is switched off by you and what it would
 need, and its models are left out of the downloads; `--undo` wants it again. Choosing where
 the assistant runs ([`jobs set`](#wavescribe-jobs-set), the page, `POST /api/v1/jobs/assistant`)
-also wants `rules_in_words` and `summaries` again, and [`models fetch`](#wavescribe-models-fetch)
-naming a model wants again the jobs that model does. The speech models can't be declined.
+also wants `rules_in_words` and `summaries` again, and downloading a model wants again the
+jobs that model does: [`models fetch`](#wavescribe-models-fetch) naming it, the page, or
+`POST /api/v1/models/{id}/fetch`. The speech models can't be declined.
 
 | Option | What it does |
 |---|---|
@@ -961,9 +962,10 @@ It confirms nothing: `wavescribe radio confirm` or the Radio tab does.
 
 ### `wavescribe setup ready`
 
-Whether each goal works on this Mac with no internet ("ready", "needs a receiver", "needs 1.2 GB
-more: …"), the first download that makes something work, and every download in order. A time
-is said only while a download measures its speed.
+Whether each goal you chose works on this Mac with no internet ("ready", "needs a receiver",
+"needs 1.2 GB more: …"), the first download that makes something work, and every download in
+order. A time is said only while a download measures its speed. It reports only on the goals
+chosen: with none, it prints one line that names `setup goals`.
 
 | Option | What it does |
 |---|---|
@@ -1066,8 +1068,9 @@ without their secrets. Takes `--url`.
 
 ### `wavescribe token revoke`
 
-`token revoke ID` revokes a token now, by the id `token list` shows; its streams end. Takes
-`--url`.
+`token revoke ID` revokes a token now, by the id `token list` shows; its streams end. A push
+token's stations are freed: they go on taking events from any push token, which never change
+their class ([FEED.md](FEED.md#many-places-one-central-server)). Takes `--url`.
 
 ## `wavescribe api`
 
@@ -1215,27 +1218,16 @@ never removed. Refused while they are being downloaded.
 
 ## `wavescribe record`
 
-`record STATION` saves a station's internet stream to a WAV clip (16 kHz, mono) for `bakeoff`.
-Broadcast audio is copyrighted: a clip is for your own comparison, on this machine.
+`record STATION` saves a station's internet stream to a WAV clip (16 kHz, mono) for comparing
+speech models with `uv run python scripts/bakeoff.py` from the Wavescribe folder
+([MODELS.md](MODELS.md)). Broadcast audio is copyrighted: a clip is for your own comparison, on
+this machine.
 
 | Option | What it does |
 |---|---|
 | `--minutes MINUTES` | how long to record (default 15) |
 | `--out FILE` | where to save it (default `data/bakeoff/<station>-<time>.wav`) |
 | `--config FILE` | the stations file (default `config/stations.toml`; a home without one has only the stations added on the page) |
-
-## `wavescribe bakeoff`
-
-`bakeoff CLIP [CLIP …]` runs several speech models over clips from `record` and prints a
-comparison: each model's speed, its slowest utterance, the time it takes to load, and how far
-the models' texts are apart. The report is also saved under `data/bakeoff/`, and each model's
-text beside the clip. Agreement between models is not accuracy: for a word error rate, correct
-the `<clip>.ref-template.txt` it writes, save it as `<clip>.ref.txt` and run it again.
-
-| Option | What it does |
-|---|---|
-| `--models IDS` | the models' ids, comma-separated (required) |
-| `--language TAG` | the clips' language, as BCP-47 (required) |
 
 ## Exit codes
 

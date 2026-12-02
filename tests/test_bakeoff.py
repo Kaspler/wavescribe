@@ -1,21 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
+"""scripts/bakeoff.py: scoring, the reference files, sound files, the report and saved runs."""
+
+import importlib.util
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from wavescribe.bakeoff import (
-    ModelRun,
-    Segment,
-    edit_distance,
-    normalise,
-    read_ref,
-    read_wav,
-    ref_line,
-    report,
-    wer,
-    write_wav,
-)
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "bakeoff.py"
+_spec = importlib.util.spec_from_file_location("bakeoff", SCRIPT)
+assert _spec is not None and _spec.loader is not None
+bakeoff = importlib.util.module_from_spec(_spec)
+sys.modules.setdefault("bakeoff", bakeoff)  # its dataclasses look it up
+_spec.loader.exec_module(bakeoff)
+ModelRun, Segment, report = bakeoff.ModelRun, bakeoff.Segment, bakeoff.report
+edit_distance, normalise, wer = bakeoff.edit_distance, bakeoff.normalise, bakeoff.wer
+read_ref, ref_line = bakeoff.read_ref, bakeoff.ref_line
+read_wav, write_wav = bakeoff.read_wav, bakeoff.write_wav
 
 
 def test_normalise_keeps_accents_drops_punctuation_and_case() -> None:

@@ -4,6 +4,7 @@
 // server's own sentence as it is; no time at all where the server can't tell one. Nothing here
 // opens by itself.
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "../lib/http";
 import { Button, Lamp, NeedLine, useTold } from "../components/ui";
 import { FirstVisit } from "../help/FirstVisit";
 import { kindName } from "../lib/kinds";
@@ -12,7 +13,7 @@ import { go } from "../lib/router";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import type { Band } from "../manage/bands";
 import { asideRefusal } from "./aside";
-import { lookNow, type RadioView, Refused, startLook, stopLook } from "./data";
+import { lookNow, type RadioView, startLook, stopLook } from "./data";
 import { usePoll } from "./hooks";
 import {
   chosenOf,
@@ -192,7 +193,7 @@ export function LookHead({
       // of use, nothing: their own panel asks
       if (!waitsForTerms(e))
         setSaid(
-          e instanceof Refused && e.code === "set_aside"
+          e instanceof ApiError && e.code === "set_aside"
             ? asideRefusal(e.message)
             : (e as Error).message,
         );
@@ -388,7 +389,7 @@ export function LookChooser({
       // waiting for the terms of use, nothing: their own panel asks
       if (!waitsForTerms(e))
         setSaid(
-          e instanceof Refused && e.code === "set_aside"
+          e instanceof ApiError && e.code === "set_aside"
             ? asideRefusal(e.message)
             : (e as Error).message,
         );

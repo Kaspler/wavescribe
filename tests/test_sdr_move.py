@@ -10,12 +10,12 @@ import stat
 import sys
 import threading
 import time
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, SdrTuning
 from wavescribe.radio.receiver import ReceiverSession
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource
@@ -56,12 +56,6 @@ class Listener:
         for chunk in self.source:
             self.chunks.append((time.monotonic(), chunk.discontinuity))
 
-    def until(self, test: Callable[[], bool], timeout: float = 20.0) -> None:
-        end = time.monotonic() + timeout
-        while not test():
-            assert time.monotonic() < end, "timed out"
-            time.sleep(0.05)
-
     def stop(self) -> None:
         self.source.close()
         self._thread.join(5)
@@ -73,14 +67,14 @@ def test_a_move_keeps_the_channel_and_counts_no_reconnect(fake_rtl: Path) -> Non
     session.start()
     valley = SdrChannelSource("valley", SdrTuning(A, 92_400_000), device=dev)
     ear = Listener(valley)
-    ear.until(lambda: name(valley) == "VALLEY")
+    wait_for(lambda: name(valley) == "VALLEY", 20)
     there = replace(A, center_hz=92_300_000)  # the same station, at another offset
     valley.repoint(SdrTuning(there, 92_400_000))
     moved_at, before = time.monotonic(), len(ear.chunks)
     dev.move(there)
-    ear.until(lambda: any(d for _, d in ear.chunks[before:]))
+    wait_for(lambda: any(d for _, d in ear.chunks[before:]), 20)
     gap = next(t for t, d in ear.chunks[before:] if d) - moved_at
-    ear.until(lambda: len(ear.chunks) > before + 8)
+    wait_for(lambda: len(ear.chunks) > before + 8, 20)
     ear.stop()
     session.close()
     assert dev.reconnects == 0 and dev.config == there
@@ -94,11 +88,11 @@ def test_a_channel_pointed_elsewhere_starts_its_name_afresh(fake_rtl: Path) -> N
     dev = RtlSdrDevice(A, command=str(fake_rtl))
     ch = SdrChannelSource("x", SdrTuning(A, 92_400_000), device=dev)
     ear = Listener(ch)
-    ear.until(lambda: name(ch) == "VALLEY")
+    wait_for(lambda: name(ch) == "VALLEY", 20)
     there = replace(A, center_hz=98_000_000)
     ch.repoint(SdrTuning(there, 98_300_000))
     dev.move(there)
-    ear.until(lambda: name(ch) == "RIVER")
+    wait_for(lambda: name(ch) == "RIVER", 20)
     ear.stop()
     assert dev.reconnects == 0
 

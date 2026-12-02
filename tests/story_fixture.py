@@ -227,7 +227,7 @@ class Story:
         return out
 
 
-def load_story(path: Path, scene_name: str) -> Story:
+def load_story(path: Path, scene_name: str) -> Story:  # noqa: C901 - every key of a story checked, each with its own message
     """The story at ``path`` for the scene ``scene_name``, checked: every id a line, alert, summary,
     answer or rule names is there, and the scene's keys are known."""
     raw = json.loads(path.read_text(encoding="utf-8"))

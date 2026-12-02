@@ -47,9 +47,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
-import os
 import re
-import tempfile
 import threading
 import tomllib
 from collections.abc import Callable, Mapping
@@ -67,6 +65,7 @@ from wavescribe.config import (
     build_station,
     radio_policy,
 )
+from wavescribe.files import write_atomic
 from wavescribe.invocation import typed
 from wavescribe.refusal import said
 
@@ -189,15 +188,7 @@ class Settings:
             raise ConfigError(f"{self.path}: not saved, it would not load again ({e})") from e
         if not same:
             raise ConfigError(f"{self.path}: not saved, it would not read back as it was set")
-        fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".ui-", suffix=".toml")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(text)
-            os.chmod(tmp, 0o600)  # it can hold webhook secrets and feed tokens
-            os.replace(tmp, self.path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        write_atomic(self.path, text)  # only the user reads it: webhook secrets, feed tokens
 
 
 def _as_written(value: Any) -> Any:
@@ -428,7 +419,7 @@ def _build(
     )
 
 
-def station_dict(s: Station) -> dict[str, Any]:
+def station_dict(s: Station) -> dict[str, Any]:  # noqa: C901 - one key for each station field that is set
     """A station back as the TOML keys it came from (for overlays and the page)."""
     d: dict[str, Any] = {
         "id": s.id,

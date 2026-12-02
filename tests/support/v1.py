@@ -6,10 +6,16 @@ from __future__ import annotations
 
 import http.client
 import json
+from typing import Any
 
 import pytest
 
 from tests.support.app import Running
+from wavescribe.web.v1.table import RATE_PER_S, Limiter
+
+# How often a wait may ask the API with one token: no faster than the API lets a token ask, or
+# after the token's burst it is told to wait instead of answered.
+TOKEN_EVERY_S = 1 / RATE_PER_S
 
 
 def call(
@@ -43,3 +49,10 @@ def audited(caplog: pytest.LogCaptureFixture, *needles: str) -> list[str]:
     expects while they are still caught, never for any line."""
     lines = (r.getMessage() for r in caplog.records if r.name == "wavescribe.api.audit")
     return [m for m in lines if all(n in m for n in needles)]
+
+
+class Unlimited(Limiter):
+    """The API's limiter letting every request through at once (``server.api_limits``)."""
+
+    def take(self, *args: Any, **kwargs: Any) -> float:
+        return 0.0

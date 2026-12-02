@@ -3,6 +3,7 @@
 // elsewhere, the simple list. `canControl` is the page state's: whether this page may change
 // anything (only on the Wavescribe machine).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError } from "../lib/http";
 import { Icon } from "../components/Icon";
 import { Lamp, toast } from "../components/ui";
 import { useMenu } from "../lib/menu";
@@ -24,7 +25,6 @@ import {
   radioView,
   type RadioReceiver,
   type RadioView,
-  Refused,
   type Retention,
   retention,
   setAside,
@@ -570,9 +570,11 @@ function RadioMap() {
       if (waitsForTerms(e)) return false;
       // a look that would stop something, or whose receiver a look around holds: the one panel
       // asks once, as for hearing (no tick)
-      const ws = e instanceof Refused ? wouldStopOf(e.code, e.data) : null;
+      const ws = e instanceof ApiError ? wouldStopOf(e.code ?? null, e.data) : null;
       const lk =
-        e instanceof Refused ? loanLooking(e.code, { receiver: id, ...e.data }, e.message) : null;
+        e instanceof ApiError
+          ? loanLooking(e.code ?? null, { receiver: id, ...e.data }, e.message)
+          : null;
       if (ws || lk) {
         openHearPanel({
           f: fmtMhz(c, bandAt(bands, c)?.mode),
@@ -597,12 +599,12 @@ function RadioMap() {
         });
         return false;
       }
-      if (e instanceof Refused)
+      if (e instanceof ApiError)
         showBar(
           refusedBar(
             id,
             c,
-            { status: e.status, code: e.code, message: e.message, data: e.data },
+            { status: e.status, code: e.code ?? null, message: e.message, data: e.data },
             { live: liveOf },
           ),
           id,
@@ -1111,7 +1113,7 @@ function RadioMap() {
     try {
       await dismissMark(id);
     } catch (e) {
-      if (e instanceof Refused && e.status === 404) return;
+      if (e instanceof ApiError && e.status === 404) return;
       setForgot((f) => {
         const n = new Set(f);
         n.delete(id);

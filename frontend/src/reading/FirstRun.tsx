@@ -18,7 +18,7 @@ import {
   sentence,
   totalGb,
 } from "../lib/models";
-import { get, post } from "../manage/api";
+import { get, post } from "../lib/http";
 import { go } from "../lib/router";
 import { useTopics } from "../lib/store";
 import { Icon } from "../components/Icon";

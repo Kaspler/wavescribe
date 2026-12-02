@@ -253,7 +253,6 @@ def _gated(*names: str) -> str | None:
 def test_the_commands_the_gate_covers() -> None:
     covered = {
         ("listen",): "station",
-        ("bakeoff",): "station",
         ("record",): "listen",
         ("models", "fetch"): "download",
         **{("radio", c): "receiver" for c in ("scan", "spurs", "rds", "tune", "watch")},
@@ -446,7 +445,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
             ("POST", "/remote/probe", control, {"url": "http://example.org"}),
             ("POST", "/radio/scan", control, {"device": "rx"}),
             ("POST", "/radio/look", control, {}),
-            ("POST", "/radio/ear", control, {"mhz": 156.8}),
+            ("POST", "/radio/ear", control, {"mhz": 100.0}),  # broadcast: given to it
             ("GET", "/catalog/models?q=whisper", control, None),
             (
                 "POST",

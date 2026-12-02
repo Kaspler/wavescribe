@@ -17,6 +17,7 @@ from typing import Any
 from wavescribe.ask import FAILED, GONE, TIME_UP
 from wavescribe.events import alert_event, utterance_event
 from wavescribe.web import feed
+from wavescribe.web.v1 import given
 from wavescribe.web.v1.table import (
     WRITTEN,
     Call,
@@ -473,7 +474,10 @@ def _events(call: Call) -> Any:
     with each station and whether it runs, `rds` when a station's RDS changes (as
     `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look
     around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds
-    on radio that stays on this machine left out. As SSE, each event's `id` is its cursor (an
+    on radio that stays on this machine left out. An event of a station this token can't see
+    is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and
+    so is such a station from the lists of an event that comes. As SSE, each event's `id` is its
+    cursor (an
     EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty
     line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once;
     revoking it ends them."""
@@ -505,6 +509,7 @@ def _events(call: Call) -> Any:
             extra={"untrusted": True},
             lines=lines,
             scans=lambda leaving: scan_event(call.app, leaving),
+            as_given=lambda event: given.event_out(call.app, given.classes_of(call), event),
         )
     finally:
         limiter.close_stream(tid)

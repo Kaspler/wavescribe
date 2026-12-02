@@ -25,9 +25,9 @@ import { S } from "../lib/live";
 import { emit, useTopics } from "../lib/store";
 import { type Band, bandLabel } from "../manage/bands";
 import { bandAt } from "../manage/dial";
+import { api, del, get } from "../lib/http";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import {
-  type Call,
   EAR_SOURCE,
   EAR_STOPPED,
   type Ear,
@@ -58,25 +58,7 @@ import { SaveHere } from "../radio/SaveHere";
 import { Button, Select } from "./ui";
 import "./nowPlaying.css";
 
-/** One request to /api/manage, refused as the ear's client expects: status, code, data. */
-const call: Call = async (method, path, body) => {
-  const headers: Record<string, string> = { "X-Wavescribe": "1" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(`/api/manage${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok)
-    throw Object.assign(new Error(data.error || `${r.status} ${r.statusText}`), {
-      status: r.status,
-      code: typeof data.code === "string" ? data.code : null,
-      data,
-    });
-  return data;
-};
-const ear = earClient(call);
+const ear = earClient(api);
 
 /** The band plan, what each kind of radio asks first and where the kept stations are, from the
  * Radio page's own answer: asked once, when the ear first plays here. */
@@ -88,7 +70,7 @@ type Info = {
 let info: Info | null = null;
 let asking: Promise<Info | null> | null = null;
 function radioInfo(): Promise<Info | null> {
-  asking ??= call("GET", "/radio")
+  asking ??= get<unknown>("/radio")
     .then(
       (v) =>
         (info = {
@@ -114,7 +96,7 @@ async function lentHere(e: Pick<Ear, "receiver" | "loan">): Promise<string | nul
   if (!rx) return null;
   if (e.loan?.receiver === rx) return rx;
   try {
-    const v = (await call("GET", "/radio")) as { receivers?: { id?: unknown; loan?: unknown }[] };
+    const v = await get<{ receivers?: { id?: unknown; loan?: unknown }[] }>("/radio");
     return v.receivers?.some((r) => r.id === rx && r.loan) ? rx : null;
   } catch {
     return null; // "any" then: the receiver that covers it writes it
@@ -243,7 +225,7 @@ export function NowPlaying() {
   const endTrial = (id: string) => {
     if (A.playing === id) stopAudio();
     if (lastTrial.current === id) lastTrial.current = null;
-    call("DELETE", `/hear/${encodeURIComponent(id)}`).catch(() => {});
+    del(`/hear/${encodeURIComponent(id)}`).catch(() => {});
     setClosed((n) => n + 1);
   };
 
@@ -328,7 +310,7 @@ export function NowPlaying() {
   const keepRx = () =>
     act(async () => {
       try {
-        const r = await keepHere(call);
+        const r = await keepHere(api);
         if (r.words) barSay(r.words);
       } catch (err) {
         setRefusal(refusalOf(e!.mhz, err));
@@ -416,7 +398,7 @@ export function NowPlaying() {
         },
         say: barSay,
         remember: (t) => {
-          rememberTake(call, t).catch(() => {});
+          rememberTake(api, t).catch(() => {});
         },
       },
       { mhz: g.mhz, mode, acknowledge: false, label: f, f, name: null, kind: b?.privacy ?? null },

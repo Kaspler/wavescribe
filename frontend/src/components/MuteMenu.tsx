@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Menu, type MenuApi, MenuItem } from "../lib/menu";
 import { MUTE_CHOICES, MUTE_SAYS, type MuteChoice, choiceLine, mutedWords } from "../lib/mutes";
 import { hm } from "../lib/time";
-import { type Any } from "../manage/api";
+import { type Any } from "../lib/http";
 import { muteRule } from "../reading/ruleMutes";
 import { Button, NeedLine, toast } from "./ui";
 

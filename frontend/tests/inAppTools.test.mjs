@@ -57,7 +57,6 @@ const screens = (inApp) => ({
     h(Add.AddLine, { tools: false, inApp, taken: ["a"], look, onAdded: done, offered: false }),
   ),
   "Not working?": render(h(Rx.NotWorking, { tools: false, inApp })),
-  "Find's scan": render(h(Rx.ToolsMissing, { inApp })),
 });
 const text = (html) =>
   html
@@ -73,10 +72,6 @@ test("in the Mac app no screen prints a brew command: each says to reinstall Wav
   assert.match(
     text(screens(true)["Find (UseDongle)"]),
     /Wavescribe can't see USB receivers yet: the app's own receiver tools couldn't be found\./,
-  );
-  assert.match(
-    text(screens(true)["Find's scan"]),
-    /Scanning needs the app's own receiver tools, which couldn't be found/,
   );
 });
 
@@ -95,8 +90,7 @@ const files = (dir) =>
   });
 
 test("every place that draws one of them says whether it is the Mac app", () => {
-  const tags =
-    /<(UseDongle|FirstReceiver|NotWorking|ToolsMissing|NoneState|AddOffer|AddLine)\b[\s\S]*?\/>/g;
+  const tags = /<(UseDongle|FirstReceiver|NotWorking|NoneState|AddOffer|AddLine)\b[\s\S]*?\/>/g;
   let seen = 0;
   for (const f of files(SRC)) {
     for (const m of readFileSync(f, "utf8").matchAll(tags)) {

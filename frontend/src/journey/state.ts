@@ -1,5 +1,6 @@
 // The journey as the server keeps it (GET /api/manage/setup), loaded once for the app shell, which
 // opens the journey first while it isn't finished and this home isn't in use yet.
+import { get } from "../lib/http";
 import { emit } from "../lib/store";
 import type { Journey } from "./words";
 
@@ -11,11 +12,9 @@ export const JS: { view: Journey | null; loaded: boolean; left: boolean } = {
 
 export async function loadJourney(): Promise<Journey | null> {
   try {
-    const r = await fetch("/api/manage/setup", { headers: { "X-Wavescribe": "1" } });
-    // An older server, or another device: no journey here.
-    JS.view = r.ok ? ((await r.json()) as Journey) : null;
+    JS.view = await get<Journey>("/setup");
   } catch {
-    JS.view = null;
+    JS.view = null; // another device: no journey here
   }
   JS.loaded = true;
   emit("journey");

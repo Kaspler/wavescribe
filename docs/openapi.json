@@ -286,7 +286,7 @@
             }
           }
         },
-        "description": "For a token that reads only what may leave this machine, the stations it can't see aren't counted, as for the feed.",
+        "description": "The stations a token can't see (of a kind of radio it isn't given) aren't counted, as for the feed.",
         "x-core": true
       }
     },
@@ -330,6 +330,7 @@
             }
           }
         },
+        "description": "How listening stands (`state`, `problem`) as `GET /status` says it to this token: the trouble of a station it can't see is never said, as the feed says it to another machine.",
         "x-core": true
       }
     },
@@ -588,7 +589,8 @@
                           "type": "string"
                         },
                         "center_mhz": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "left out where the kind of radio there may not be given to this token"
                         },
                         "moved": {
                           "type": "boolean",
@@ -598,7 +600,6 @@
                       "description": "the receiver writing it now; null while it waits",
                       "required": [
                         "id",
-                        "center_mhz",
                         "moved"
                       ]
                     },
@@ -676,12 +677,14 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`).\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station of a kind of radio this token isn't given is refused (`not_given`): nothing is made, so it never holds a station it can't see.\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
           "out_of_band",
           "scope",
+          "not_given",
+          "stopping",
           "terms"
         ],
         "x-core": true,
@@ -1093,7 +1096,7 @@
             }
           }
         },
-        "description": "Switching on a station that is off until its kind of radio is confirmed is refused (code `acknowledge`): confirm it (`POST /stations/{id}/confirm`, or the kind's `/radio/confirmations/{kind}/listen`).\n\nRefusal codes: `not_found`, `acknowledge`, `scope`.",
+        "description": "Switching on a station that is off until its kind of radio is confirmed is refused (code `acknowledge`): confirm it (`POST /stations/{id}/confirm`, or the kind's `/radio/confirmations/{kind}/listen`). A change that leaves the station of a kind of radio this token isn't given (by a frequency, a watch, a floor or a channel's width) is refused (`not_given`); nothing changes.\n\nRefusal codes: `not_found`, `acknowledge`, `scope`, `not_given`, `stopping`.",
         "parameters": [
           {
             "name": "id",
@@ -1109,7 +1112,9 @@
         "x-refusals": [
           "not_found",
           "acknowledge",
-          "scope"
+          "scope",
+          "not_given",
+          "stopping"
         ],
         "requestBody": {
           "required": false,
@@ -1259,7 +1264,7 @@
             }
           }
         },
-        "description": "A station from stations.toml can't be deleted here: switch it off (`disabled: true`), or edit that file.\n\nRefusal codes: `not_found`.",
+        "description": "A station from stations.toml can't be deleted here: switch it off (`disabled: true`), or edit that file.\n\nRefusal codes: `not_found`, `stopping`.",
         "parameters": [
           {
             "name": "id",
@@ -1273,7 +1278,8 @@
           }
         ],
         "x-refusals": [
-          "not_found"
+          "not_found",
+          "stopping"
         ]
       }
     },
@@ -1412,7 +1418,7 @@
             }
           }
         },
-        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `terms`.",
+        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -1427,6 +1433,7 @@
         ],
         "x-refusals": [
           "not_found",
+          "stopping",
           "terms"
         ],
         "requestBody": {
@@ -1476,8 +1483,14 @@
                       "description": "false: started, kept, and waiting (waiting_why says why)"
                     },
                     "waiting": {
-                      "type": "string",
-                      "description": "why it waits: no_receiver, unplugged, held"
+                      "type": [
+                        "string",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "while it waits, why: no_receiver, unplugged, held; else, after its receiver moved, the ids of the stations that move left waiting"
                     },
                     "waiting_why": {
                       "type": "string",
@@ -1515,6 +1528,64 @@
                         "stopped",
                         "words"
                       ]
+                    },
+                    "receiver": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "center_mhz": {
+                          "type": "number",
+                          "description": "left out where the kind of radio there may not be given to this token"
+                        },
+                        "moved": {
+                          "type": "boolean",
+                          "description": "it changed place for this"
+                        }
+                      },
+                      "description": "the receiver writing it now; null while it waits",
+                      "required": [
+                        "id",
+                        "moved"
+                      ]
+                    },
+                    "unfit": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "running": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "running"
+                        ]
+                      },
+                      "description": "after its receiver moved: the stations that move left out"
+                    },
+                    "live_closed": {
+                      "type": "boolean",
+                      "description": "after its receiver moved: the hand tuner had it and let it go"
+                    },
+                    "start_error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "moved to it, but it couldn't start: why, in words"
                     }
                   },
                   "required": [
@@ -1538,7 +1609,7 @@
             }
           }
         },
-        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed` and `confirm`, the route that confirms it. A radio station that waits once started says so (`running` false, `waiting_why`); one whose receiver a scan, a check of its setup or being set aside has is refused with those words (code `held` or `set_aside`), nothing changed. A receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`); one the station needs otherwise is given back first.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `out_of_reach`, `held`, `set_aside`, `terms`.",
+        "description": "A station whose kind of radio isn't confirmed is refused with code `unconfirmed` and `confirm`, the route that confirms it. A radio station that waits once started says so (`running` false, `waiting_why`); one whose receiver a scan, a check of its setup or being set aside has is refused with those words (code `held` or `set_aside`), nothing changed. A receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`); one the station needs otherwise is given back first. Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given.\n\nRefusal codes: `not_found`, `unconfirmed`, `switched_off`, `retune`, `out_of_reach`, `held`, `set_aside`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -1559,6 +1630,7 @@
           "out_of_reach",
           "held",
           "set_aside",
+          "stopping",
           "terms"
         ],
         "x-core": true,
@@ -2858,7 +2930,7 @@
             }
           }
         },
-        "description": "Each event is a feed event (docs/FEED.md): `utterance` and `alert` as `/utterances` and `/alerts` give them, `status` every 10 s and at once when listening is paused or resumed, with each station and whether it runs, `rds` when a station's RDS changes (as `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds on radio that stays on this machine left out. As SSE, each event's `id` is its cursor (an EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once; revoking it ends them.\n\nRefusal codes: `slow_down`, `busy`, `scope`, `terms`.",
+        "description": "Each event is a feed event (docs/FEED.md): `utterance` and `alert` as `/utterances` and `/alerts` give them, `status` every 10 s and at once when listening is paused or resumed, with each station and whether it runs, `rds` when a station's RDS changes (as `/rds/changes` gives each change), `scan` (a control token) each time a scan or a look around moves on, with `scan` and `look` as `/radio/scan` and `/radio/look` give them, finds on radio that stays on this machine left out. An event of a station this token can't see is left out, as an answer leaves it out (an alert first heard on one, as `/alerts` does), and so is such a station from the lists of an event that comes. As SSE, each event's `id` is its cursor (an EventSource resumes with it by itself); as NDJSON, `cursor`. A comment (SSE) or an empty line (NDJSON) comes after 15 s without one. A token may hold 4 streams open at once; revoking it ends them.\n\nRefusal codes: `slow_down`, `busy`, `scope`, `terms`.",
         "parameters": [
           {
             "name": "events",
@@ -3056,6 +3128,7 @@
           "scope",
           "terms"
         ],
+        "x-wait-s": 600.0,
         "x-core": true,
         "requestBody": {
           "required": false,
@@ -5320,7 +5393,7 @@
             }
           }
         },
-        "description": "The terms of use are done only by accepting them: refused with the routes that read and accept them, as a refusal for the terms names them (`table.terms_refused`).\n\nRefusal codes: `unknown_step`, `bad_state`, `terms_step`.",
+        "description": "The terms of use are done only by accepting them: refused with the routes that read and accept them (`read`, `accept`), as every refusal that waits for the terms names them.\n\nRefusal codes: `unknown_step`, `bad_state`, `terms_step`.",
         "parameters": [
           {
             "name": "id",
@@ -5745,10 +5818,11 @@
             }
           }
         },
-        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is.\n\nRefusal codes: `bad_country`, `scope`.",
+        "description": "Named in the audit line as `act=region`, as `POST /radio/region` is. A station the new region's plan would put in a less strict kind of radio keeps the one it has until that kind is confirmed; clearing the country leaves the region as it is.\n\nRefusal codes: `bad_country`, `scope`, `stopping`.",
         "x-refusals": [
           "bad_country",
-          "scope"
+          "scope",
+          "stopping"
         ],
         "requestBody": {
           "required": true,
@@ -6016,7 +6090,7 @@
     "/api/v1/setup/receivers": {
       "get": {
         "operationId": "get_setup_receivers",
-        "summary": "The receiver step: each receiver, plugged in or free, its antenna, role and stations, and the dongles found that no receiver uses",
+        "summary": "The receiver step: each receiver, plugged in or free, its antenna, what it is for (role, role_default, role_when_default) and stations, and the dongles found that no receiver uses",
         "tags": [
           "setup"
         ],
@@ -6028,12 +6102,50 @@
         ],
         "responses": {
           "200": {
-            "description": "The receiver step: each receiver, plugged in or free, its antenna, role and stations, and the dongles found that no receiver uses",
+            "description": "The receiver step: each receiver, plugged in or free, its antenna, what it is for (role, role_default, role_when_default) and stations, and the dongles found that no receiver uses",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "receivers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "role": {
+                            "type": "string",
+                            "description": "what it is for: look around, write stations, or both",
+                            "enum": [
+                              "look",
+                              "stations",
+                              "both"
+                            ]
+                          },
+                          "role_default": {
+                            "type": "boolean",
+                            "description": "the role is the default, not one the person chose"
+                          },
+                          "role_when_default": {
+                            "type": "string",
+                            "description": "the role it has while it is the default: stations for one of several receivers that writes stations, else both",
+                            "enum": [
+                              "look",
+                              "stations",
+                              "both"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "found": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      }
+                    }
+                  },
                   "description": "as the page's first run shows it (its fields can change with the page)"
                 },
                 "example": {
@@ -6060,7 +6172,7 @@
     "/api/v1/setup/ready": {
       "get": {
         "operationId": "get_setup_ready",
-        "summary": "Per goal, whether it is ready on this computer with no internet, and the downloads it needs, in order",
+        "summary": "Per goal chosen, whether it is ready on this computer with no internet, and the downloads it needs, in order",
         "tags": [
           "setup"
         ],
@@ -6072,7 +6184,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Per goal, whether it is ready on this computer with no internet, and the downloads it needs, in order",
+            "description": "Per goal chosen, whether it is ready on this computer with no internet, and the downloads it needs, in order",
             "content": {
               "application/json": {
                 "schema": {
@@ -7792,7 +7904,7 @@
             }
           }
         },
-        "description": "A find of a kind not confirmed for listening isn't added: it is in `refused` (code `acknowledge`, with the sentence and the call that confirms it); nor is one a fact rules out, whatever is confirmed (code `fact`: digital radio, which nothing decodes). Adding a station's own refusals come there too.\n\nRefusal codes: `paused`, `looking`, `no_finds`, `bad_finds`, `unknown_find`, `bad_languages`, `changed`, `terms`.",
+        "description": "A find of a kind not confirmed for listening isn't added: it is in `refused` (code `acknowledge`, with the sentence and the call that confirms it); nor is one a fact rules out, whatever is confirmed (code `fact`: digital radio, which nothing decodes). Adding a station's own refusals come there too.\n\nRefusal codes: `paused`, `looking`, `no_finds`, `bad_finds`, `unknown_find`, `bad_languages`, `changed`, `stopping`, `terms`.",
         "x-refusals": [
           "paused",
           "looking",
@@ -7801,6 +7913,7 @@
           "unknown_find",
           "bad_languages",
           "changed",
+          "stopping",
           "terms"
         ],
         "requestBody": {
@@ -7973,9 +8086,25 @@
                             "type": "boolean",
                             "description": "the role is the default, not one the person chose"
                           },
+                          "role_when_default": {
+                            "type": "string",
+                            "description": "the role it has while it is the default: stations for one of several receivers that writes stations, else both",
+                            "enum": [
+                              "look",
+                              "stations",
+                              "both"
+                            ]
+                          },
                           "colour_order": {
                             "type": "integer",
                             "description": "its place in the order the page colours receivers in"
+                          },
+                          "state": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "set_aside while the person has set it aside for another program (POST /receivers/{id}/set-aside), else null"
                           }
                         },
                         "required": [
@@ -8038,6 +8167,7 @@
                       ],
                       "role": "stations",
                       "role_default": true,
+                      "role_when_default": "stations",
                       "colour_order": 0
                     }
                   ],
@@ -8198,9 +8328,25 @@
                       "type": "boolean",
                       "description": "the role is the default, not one the person chose"
                     },
+                    "role_when_default": {
+                      "type": "string",
+                      "description": "the role it has while it is the default: stations for one of several receivers that writes stations, else both",
+                      "enum": [
+                        "look",
+                        "stations",
+                        "both"
+                      ]
+                    },
                     "colour_order": {
                       "type": "integer",
                       "description": "its place in the order the page colours receivers in"
+                    },
+                    "state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "set_aside while the person has set it aside for another program (POST /receivers/{id}/set-aside), else null"
                     },
                     "warning": {
                       "type": "string",
@@ -8247,6 +8393,7 @@
                   ],
                   "role": "stations",
                   "role_default": true,
+                  "role_when_default": "stations",
                   "colour_order": 0
                 }
               }
@@ -8263,9 +8410,10 @@
             }
           }
         },
-        "description": "Refusal codes: `exists`.",
+        "description": "Refusal codes: `exists`, `stopping`.",
         "x-refusals": [
-          "exists"
+          "exists",
+          "stopping"
         ],
         "requestBody": {
           "required": true,
@@ -8437,9 +8585,25 @@
                       "type": "boolean",
                       "description": "the role is the default, not one the person chose"
                     },
+                    "role_when_default": {
+                      "type": "string",
+                      "description": "the role it has while it is the default: stations for one of several receivers that writes stations, else both",
+                      "enum": [
+                        "look",
+                        "stations",
+                        "both"
+                      ]
+                    },
                     "colour_order": {
                       "type": "integer",
                       "description": "its place in the order the page colours receivers in"
+                    },
+                    "state": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "set_aside while the person has set it aside for another program (POST /receivers/{id}/set-aside), else null"
                     }
                   },
                   "required": [
@@ -8478,6 +8642,7 @@
                   ],
                   "role": "stations",
                   "role_default": true,
+                  "role_when_default": "stations",
                   "colour_order": 0
                 }
               }
@@ -8530,10 +8695,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {},
+                  "description": "the receiver's row, as GET /receivers lists it"
                 },
                 "example": {
-                  "ok": true
+                  "id": "a",
+                  "center_mhz": 92.0,
+                  "gain_db": 20
                 }
               }
             }
@@ -8549,7 +8717,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `retune`, `terms`.",
+        "description": "Refusal codes: `not_found`, `retune`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -8565,6 +8733,7 @@
         "x-refusals": [
           "not_found",
           "retune",
+          "stopping",
           "terms"
         ],
         "requestBody": {
@@ -8650,7 +8819,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `in_file`, `in_use`.",
+        "description": "Refusal codes: `not_found`, `in_file`, `in_use`, `stopping`.",
         "parameters": [
           {
             "name": "id",
@@ -8666,7 +8835,8 @@
         "x-refusals": [
           "not_found",
           "in_file",
-          "in_use"
+          "in_use",
+          "stopping"
         ]
       }
     },
@@ -8712,7 +8882,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `pinned`, `would_stop`, `out_of_reach`, `looking`, `held`, `set_aside`, `terms`.",
+        "description": "Where the receiver goes, where it goes back to on Undo (`undo`), where another receiver could go instead (`instead`, on the `pinned` refusal too) and, with `look`, where the loan has it and where it is saved are each left out where the kind of radio there may not be given to this token.\n\nRefusal codes: `not_found`, `pinned`, `would_stop`, `out_of_reach`, `looking`, `held`, `set_aside`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -8733,6 +8903,7 @@
           "looking",
           "held",
           "set_aside",
+          "stopping",
           "terms"
         ],
         "requestBody": {
@@ -8906,7 +9077,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `no_loan`, `held`, `set_aside`.",
+        "description": "Refusal codes: `not_found`, `no_loan`, `held`, `set_aside`, `stopping`.",
         "parameters": [
           {
             "name": "id",
@@ -8923,7 +9094,8 @@
           "not_found",
           "no_loan",
           "held",
-          "set_aside"
+          "set_aside",
+          "stopping"
         ]
       }
     },
@@ -8966,7 +9138,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `terms`.",
+        "description": "The answer is a move's: where it goes back to and where Undo would take it again are each left out where the kind of radio there may not be given to this token.\n\nRefusal codes: `not_found`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -8981,6 +9153,7 @@
         ],
         "x-refusals": [
           "not_found",
+          "stopping",
           "terms"
         ]
       }
@@ -9092,8 +9265,19 @@
                         "object",
                         "null"
                       ],
-                      "properties": {},
-                      "description": "the receiver's latest spectrum: the frequencies and the level at each, in dB; null when it isn't running"
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "the receiver's latest spectrum: the frequencies and the level at each, in dB; null when it isn't running. Where it is centred (center_hz) is left out where the kind of radio there may not be given to this token; a level (db) is null where it has no value: where it reaches a kind not given, and everywhere when center_hz is left out; then how much clipped (clipped) is left out too"
                     }
                   },
                   "required": [
@@ -9155,7 +9339,17 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {}
+                      },
+                      "description": "its lines, oldest first, each [time, base64 bytes], a byte for each equal slot, lowest frequency first: level = floor_db + byte * step_db; 255 is no value (no reading there, or a kind of radio this token may not be given)"
+                    }
+                  },
+                  "description": "the lines, lowest frequency first; where they take in (center_hz, lo_hz, hi_hz) is left out where the kind of radio there may not be given to this token. A row is [time, base64 bytes]: level = floor_db + byte * step_db, and no value is 255, as where a bin reaches a kind of radio not given, and every bin where the lines' place is left out"
                 },
                 "example": {
                   "rows": [],
@@ -9367,6 +9561,74 @@
                           "type": "string",
                           "description": "starting, sweep, rds, done or error"
                         },
+                        "spectrum": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        },
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "a look around's, one for each run"
+                        },
                         "done": {
                           "type": "integer"
                         },
@@ -9391,7 +9653,7 @@
                           }
                         }
                       },
-                      "description": "the scan under way or last made in this run; null when there is none",
+                      "description": "the scan under way or last made in this run; null when there is none. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value",
                       "required": [
                         "device",
                         "phase"
@@ -9402,7 +9664,41 @@
                         "object",
                         "null"
                       ],
-                      "properties": {}
+                      "properties": {
+                        "spectrum": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        }
+                      },
+                      "description": "the last scan saved. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value"
                     },
                     "policies": {
                       "type": "object",
@@ -9686,7 +9982,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Only what this token may be given is forgotten: of the kinds of radio it is given."
       }
     },
     "/api/v1/radio/spurs": {
@@ -9905,6 +10202,74 @@
                           "type": "string",
                           "description": "starting, sweep, rds, done or error"
                         },
+                        "spectrum": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        },
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "a look around's, one for each run"
+                        },
                         "done": {
                           "type": "integer"
                         },
@@ -9929,7 +10294,7 @@
                           }
                         }
                       },
-                      "description": "the scan under way or last made in this run; null when there is none",
+                      "description": "the scan under way or last made in this run; null when there is none. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value",
                       "required": [
                         "device",
                         "phase"
@@ -10020,6 +10385,74 @@
                           "type": "string",
                           "description": "starting, sweep, rds, done or error"
                         },
+                        "spectrum": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        },
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "a look around's, one for each run"
+                        },
                         "done": {
                           "type": "integer"
                         },
@@ -10044,7 +10477,7 @@
                           }
                         }
                       },
-                      "description": "the scan under way or last made in this run; null when there is none",
+                      "description": "the scan under way or last made in this run; null when there is none. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value",
                       "required": [
                         "device",
                         "phase"
@@ -10183,6 +10616,74 @@
                           "type": "string",
                           "description": "starting, sweep, rds, done or error"
                         },
+                        "spectrum": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        },
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "a look around's, one for each run"
+                        },
                         "done": {
                           "type": "integer"
                         },
@@ -10207,7 +10708,7 @@
                           }
                         }
                       },
-                      "description": "the scan under way or last made in this run; null when there is none",
+                      "description": "the scan under way or last made in this run; null when there is none. As far as this token may be given it: what was found of a kind of radio not given is left out; the range swept (start_mhz, stop_mhz, what, band, note, error, and each run's lo_mhz, hi_mhz, bands) only where every kind over it is given; a picture's reach (start_mhz, stop_mhz, warnings) with it, and where it is left out every level (db) is null: no value",
                       "required": [
                         "device",
                         "phase"
@@ -10263,7 +10764,38 @@
                         "object",
                         "null"
                       ],
-                      "properties": {}
+                      "properties": {
+                        "spectrum": {
+                          "type": "object",
+                          "properties": {
+                            "start_mhz": {
+                              "type": "number"
+                            },
+                            "stop_mhz": {
+                              "type": "number"
+                            },
+                            "db": {
+                              "type": "array",
+                              "items": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "what it couldn't read, and where"
+                            }
+                          },
+                          "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                        }
+                      },
+                      "description": "the stretch asked for, cut from a saved scan: its picture (spectrum: start_mhz, stop_mhz, db) and what was found in it (signals); null when no scan reached it. As far as this token may be given it: finds of a kind of radio not given are left out, and so is what the scan swept (what); the picture spans the stretch asked for, a level null (no value) where the scan didn't reach or where it reaches a kind not given; null when nothing is left"
                     }
                   },
                   "required": [
@@ -10287,7 +10819,7 @@
             }
           }
         },
-        "description": "Saved scans leave out where private radio was found (docs/RADIO.md).",
+        "description": "To a token not given every kind of radio, a stretch that would take more of the scan's slots than a scan keeps (2,000) comes in that many equal slots, each the strongest level inside it, or null.",
         "parameters": [
           {
             "name": "lo",
@@ -10339,6 +10871,42 @@
                         "null"
                       ],
                       "properties": {
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "one for each run"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -10356,7 +10924,7 @@
                           }
                         }
                       },
-                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none"
+                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none. As far as this token may be given it: finds of a kind of radio not given are left out, and a group's count with them (null); each run's and each sweeping receiver's reach (lo_mhz, hi_mhz, bands) only where every kind over it is given; each picture (spectra) with its reach only where every kind over it is given, and every level null (no value) where its reach is left out; of the walk, where a walking receiver is (center_mhz), what it finds and the places checked again only where their kind is given"
                     }
                   },
                   "required": [
@@ -10408,6 +10976,42 @@
                         "null"
                       ],
                       "properties": {
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "one for each run"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -10425,7 +11029,7 @@
                           }
                         }
                       },
-                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none"
+                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none. As far as this token may be given it: finds of a kind of radio not given are left out, and a group's count with them (null); each run's and each sweeping receiver's reach (lo_mhz, hi_mhz, bands) only where every kind over it is given; each picture (spectra) with its reach only where every kind over it is given, and every level null (no value) where its reach is left out; of the walk, where a walking receiver is (center_mhz), what it finds and the places checked again only where their kind is given"
                     }
                   },
                   "required": [
@@ -10449,13 +11053,14 @@
             }
           }
         },
-        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry.\n\nRefusal codes: `paused`, `looking`, `no_receiver`, `bad_receiver`, `bad_places`, `terms`.",
+        "description": "Looking around asks nothing, whatever the groups hold: a sweep finds where signals are, never what they carry. A place to check again of a kind of radio this token isn't given is refused (`not_given`); nothing starts.\n\nRefusal codes: `paused`, `looking`, `no_receiver`, `bad_receiver`, `bad_places`, `not_given`, `terms`.",
         "x-refusals": [
           "paused",
           "looking",
           "no_receiver",
           "bad_receiver",
           "bad_places",
+          "not_given",
           "terms"
         ],
         "x-core": true,
@@ -10541,6 +11146,42 @@
                         "null"
                       ],
                       "properties": {
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "one for each run"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -10558,7 +11199,7 @@
                           }
                         }
                       },
-                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none"
+                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none. As far as this token may be given it: finds of a kind of radio not given are left out, and a group's count with them (null); each run's and each sweeping receiver's reach (lo_mhz, hi_mhz, bands) only where every kind over it is given; each picture (spectra) with its reach only where every kind over it is given, and every level null (no value) where its reach is left out; of the walk, where a walking receiver is (center_mhz), what it finds and the places checked again only where their kind is given"
                     }
                   },
                   "required": [
@@ -10605,7 +11246,8 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {},
+                  "description": "the Radio page's view after it, as ``GET /radio`` gives it"
                 },
                 "example": {
                   "look_around": {
@@ -10628,7 +11270,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_offered`, `unknown_group`.",
+        "description": "Answers the Radio view as this token is given it, as `GET /radio` does.\n\nRefusal codes: `not_offered`, `unknown_group`.",
         "x-refusals": [
           "not_offered",
           "unknown_group"
@@ -10872,7 +11514,7 @@
             }
           }
         },
-        "description": "A setting with legal weight: an admin token's own call, never a side effect of another, named in the audit line (`act=confirm`) and kept with the token's id. The person is responsible, as the sentence says (`says`); the built-in assistant never calls this for them. Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `bad_request`, `nothing_to_keep`.",
+        "description": "A setting with legal weight: an admin token's own call, never a side effect of another, named in the audit line (`act=confirm`) and kept with the token's id. The person is responsible, as the sentence says (`says`); the built-in assistant never calls this for them. Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `bad_request`, `nothing_to_keep`, `stopping`.",
         "parameters": [
           {
             "name": "kind",
@@ -10908,7 +11550,8 @@
         "x-refusals": [
           "not_found",
           "bad_request",
-          "nothing_to_keep"
+          "nothing_to_keep",
+          "stopping"
         ]
       },
       "delete": {
@@ -11024,7 +11667,7 @@
             }
           }
         },
-        "description": "`in_file` (409): the stations file confirms it, and only the file takes it back. No second step: the answer says what it did (`taking_back`, as the confirmations said just before, and `count`: the stations and watches switched off for listen, all it removes for keep_more, 0 for send_out, as `taking_back_count` said); keep_more's `stopped.removes` has each count. Taking back keep_more removes, within a minute, its words past the default days and all its sound.\n\nRefusal codes: `not_found`, `bad_request`, `in_file`.",
+        "description": "`in_file` (409): the stations file confirms it, and only the file takes it back. No second step: the answer says what it did (`taking_back`, as the confirmations said just before, and `count`: the stations and watches switched off for listen, all it removes for keep_more, 0 for send_out, as `taking_back_count` said); keep_more's `stopped.removes` has each count. Taking back keep_more removes, within a minute, its words past the default days and all its sound.\n\nRefusal codes: `not_found`, `bad_request`, `in_file`, `stopping`.",
         "parameters": [
           {
             "name": "kind",
@@ -11060,7 +11703,8 @@
         "x-refusals": [
           "not_found",
           "bad_request",
-          "in_file"
+          "in_file",
+          "stopping"
         ]
       }
     },
@@ -11095,7 +11739,8 @@
                           "type": "string"
                         },
                         "center_mhz": {
-                          "type": "number"
+                          "type": "number",
+                          "description": "left out where the kind of radio there may not be given to this token"
                         },
                         "moved": {
                           "type": "boolean",
@@ -11105,7 +11750,6 @@
                       "description": "the receiver writing it now; null while it waits",
                       "required": [
                         "id",
-                        "center_mhz",
                         "moved"
                       ]
                     },
@@ -11173,13 +11817,15 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo).\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `language`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Digital radio asks nothing: it is never decoded. On any receiver the station is always saved: where none hears it now it waits, kept, until one is there. `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), or null while it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the loan as its place, so writing starts at once (`loan_kept`: the move's line with Undo). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given, as a saved centre is (`GET /receivers`), though it chose the frequency.\n\nRefusal codes: `acknowledge`, `retune`, `bad_frequency`, `out_of_band`, `language`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",
           "bad_frequency",
           "out_of_band",
           "language",
+          "not_given",
+          "stopping",
           "terms"
         ],
         "x-core": true,
@@ -11208,6 +11854,13 @@
                   "language": {
                     "type": "string",
                     "description": "BCP-47, or auto"
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "with language auto: the languages it may be (BCP-47)"
                   },
                   "translate_to": {
                     "type": "array",
@@ -11340,7 +11993,7 @@
             }
           }
         },
-        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `terms`.",
+        "description": "Nothing of the ear is written down or kept. Its sound goes to the page, never to this API. A receiver that would stop stations, a watch or the alerts on them is borrowed only with `take` or the remembered choice \"always\" (`radio_ear_take`); else `would_stop` names what would stop. An agent's call follows the same rules as the page's. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing plays.\n\nRefusal codes: `acknowledge`, `would_stop`, `looking`, `held`, `set_aside`, `no_receiver`, `bad_frequency`, `out_of_band`, `paused`, `fact`, `not_given`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "would_stop",
@@ -11351,6 +12004,8 @@
           "bad_frequency",
           "out_of_band",
           "paused",
+          "fact",
+          "not_given",
           "terms"
         ],
         "requestBody": {
@@ -11518,11 +12173,12 @@
             }
           }
         },
-        "description": "Refusal codes: `no_loan`, `held`, `set_aside`.",
+        "description": "Refusal codes: `no_loan`, `held`, `set_aside`, `stopping`.",
         "x-refusals": [
           "no_loan",
           "held",
-          "set_aside"
+          "set_aside",
+          "stopping"
         ]
       }
     },
@@ -11708,11 +12364,13 @@
             }
           }
         },
-        "description": "Refusal codes: `acknowledge`, `no_receiver`, `paused`, `terms`.",
+        "description": "A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts.\n\nRefusal codes: `acknowledge`, `no_receiver`, `paused`, `fact`, `not_given`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "no_receiver",
           "paused",
+          "fact",
+          "not_given",
           "terms"
         ],
         "requestBody": {
@@ -11862,6 +12520,10 @@
             }
           }
         },
+        "description": "A channel of a kind of radio this token isn't given is refused (`not_given`).\n\nRefusal codes: `not_given`.",
+        "x-refusals": [
+          "not_given"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12519,7 +13181,7 @@
             }
           }
         },
-        "description": "A frequency in a kind of radio this request may not be given is left out: its name says where that radio is."
+        "description": "A frequency in a kind of radio this request may not be given is left out, and so is one at a find of such a kind: its name says where that radio is."
       }
     },
     "/api/v1/radio/notes/{freq}": {
@@ -12589,6 +13251,7 @@
             }
           }
         },
+        "description": "A frequency of a kind of radio this token isn't given is refused (`not_given`), the same whether or not anything is noted there; nothing changes. Its kind is judged where the note is kept: on its band's raster (`on_raster`), as a watch's catches have it.\n\nRefusal codes: `not_given`.",
         "parameters": [
           {
             "name": "freq",
@@ -12600,6 +13263,9 @@
               "description": "a frequency in Hz"
             }
           }
+        ],
+        "x-refusals": [
+          "not_given"
         ],
         "requestBody": {
           "required": false,
@@ -13046,6 +13712,10 @@
             }
           }
         },
+        "description": "A frequency of a kind of radio this token isn't given is refused (`not_given`), the same whether or not anything is there; nothing is saved.\n\nRefusal codes: `not_given`.",
+        "x-refusals": [
+          "not_given"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -13188,6 +13858,42 @@
                         "null"
                       ],
                       "properties": {
+                        "spectra": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "start_mhz": {
+                                "type": "number"
+                              },
+                              "stop_mhz": {
+                                "type": "number"
+                              },
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "what it couldn't read, and where"
+                              }
+                            },
+                            "description": "a sweep's picture: from start_mhz to stop_mhz, its levels (db)"
+                          },
+                          "description": "one for each run"
+                        },
                         "signals": {
                           "type": "array",
                           "items": {
@@ -13205,7 +13911,7 @@
                           }
                         }
                       },
-                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none"
+                      "description": "the look around under way or last made in this run, as the Radio page shows it; null when there is none. As far as this token may be given it: finds of a kind of radio not given are left out, and a group's count with them (null); each run's and each sweeping receiver's reach (lo_mhz, hi_mhz, bands) only where every kind over it is given; each picture (spectra) with its reach only where every kind over it is given, and every level null (no value) where its reach is left out; of the walk, where a walking receiver is (center_mhz), what it finds and the places checked again only where their kind is given"
                     }
                   },
                   "required": [
@@ -13229,7 +13935,7 @@
             }
           }
         },
-        "description": "A look over only the windows that hold those places (`RadioService.check_places`), as `GET /radio/look` then shows it, each place answered in its `walk.places`; refused as a look around is (`no_receiver` where no receiver is free for it).\n\nRefusal codes: `not_found`, `bad_places`, `paused`, `looking`, `no_receiver`, `terms`.",
+        "description": "A look with no sweep, over only the windows that hold those places, as `GET /radio/look` then shows it: each place answered in its `walk.places`, whether it was seen there on this visit or not. Refused as a look around is (`no_receiver` where no receiver is free for it).\n\nRefusal codes: `not_found`, `bad_places`, `paused`, `looking`, `no_receiver`, `terms`.",
         "x-refusals": [
           "not_found",
           "bad_places",
@@ -13319,6 +14025,7 @@
             }
           }
         },
+        "description": "A frequency of a kind of radio this token isn't given is refused (`not_given`), the same whether or not the scans found anything there; nothing changes. Of one it is given, what the scans found only of another kind is none (`not_found`).\n\nRefusal codes: `not_found`, `not_given`.",
         "parameters": [
           {
             "name": "freq",
@@ -13330,6 +14037,10 @@
               "description": "a frequency in Hz"
             }
           }
+        ],
+        "x-refusals": [
+          "not_found",
+          "not_given"
         ],
         "requestBody": {
           "required": false,
@@ -13396,6 +14107,7 @@
             }
           }
         },
+        "description": "A frequency of a kind of radio this token isn't given is refused (`not_given`), the same whether or not the scans found anything there; nothing is forgotten.\n\nRefusal codes: `not_given`.",
         "parameters": [
           {
             "name": "freq",
@@ -13407,6 +14119,9 @@
               "description": "a frequency in Hz"
             }
           }
+        ],
+        "x-refusals": [
+          "not_given"
         ]
       }
     },
@@ -14537,7 +15252,10 @@
             }
           }
         },
-        "description": "A setting, an admin token's own call (`act=region`). A station the new region would put in a less strict kind keeps the one it has until that kind is confirmed: a region alone never loosens.",
+        "description": "A setting, an admin token's own call (`act=region`). A station the new region would put in a less strict kind keeps the one it has until that kind is confirmed: a region alone never loosens.\n\nRefusal codes: `stopping`.",
+        "x-refusals": [
+          "stopping"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -14694,9 +15412,25 @@
                           "type": "boolean",
                           "description": "the role is the default, not one the person chose"
                         },
+                        "role_when_default": {
+                          "type": "string",
+                          "description": "the role it has while it is the default: stations for one of several receivers that writes stations, else both",
+                          "enum": [
+                            "look",
+                            "stations",
+                            "both"
+                          ]
+                        },
                         "colour_order": {
                           "type": "integer",
                           "description": "its place in the order the page colours receivers in"
+                        },
+                        "state": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "set_aside while the person has set it aside for another program (POST /receivers/{id}/set-aside), else null"
                         }
                       },
                       "required": [
@@ -14748,6 +15482,7 @@
                     ],
                     "role": "stations",
                     "role_default": true,
+                    "role_when_default": "stations",
                     "colour_order": 0
                   },
                   "stopped": []
@@ -14766,7 +15501,7 @@
             }
           }
         },
-        "description": "Its stations move to another receiver that hears them or wait (a pinned one waits), and what ran there ends; taken back, they come back. While it is set aside, what would open it (a scan, a look, tuning, hearing, a move) is refused with code `set_aside`.\n\nRefusal codes: `bad_request`, `terms`.",
+        "description": "Its stations move to another receiver that hears them or wait (a pinned one waits), and what ran there ends; taken back, they come back. While it is set aside, what would open it (a scan, a look, tuning, hearing, a move) is refused with code `set_aside`. The receiver is as `GET /receivers/{id}` gives it to this token: its row, one shape.\n\nRefusal codes: `bad_request`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -14839,6 +15574,15 @@
                     "role_default": {
                       "type": "boolean"
                     },
+                    "role_when_default": {
+                      "type": "string",
+                      "description": "the role null goes back to",
+                      "enum": [
+                        "look",
+                        "stations",
+                        "both"
+                      ]
+                    },
                     "colour_order": {
                       "type": "array",
                       "items": {
@@ -14850,6 +15594,7 @@
                     "id",
                     "role",
                     "role_default",
+                    "role_when_default",
                     "colour_order"
                   ]
                 },
@@ -14857,6 +15602,7 @@
                   "id": "b",
                   "role": "look",
                   "role_default": false,
+                  "role_when_default": "both",
                   "colour_order": [
                     "a",
                     "b"
@@ -15226,7 +15972,7 @@
             }
           }
         },
-        "description": "As far as this token may be given it: bands of a kind of radio that stays on this machine are left out, and so are events elsewhere of such a kind.\n\nRefusal codes: `refused`.",
+        "description": "As far as this token may be given it: an event of a kind of radio that stays on this machine is left out by its own kind, wherever it falls, so no band is listed for it: a band watch on utility radio can catch private radio inside its band (radio/history.py).\n\nRefusal codes: `refused`.",
         "parameters": [
           {
             "name": "hours",
@@ -16235,9 +16981,10 @@
             }
           }
         },
-        "description": "Refusal codes: `bad_language`.",
+        "description": "Refusal codes: `bad_language`, `stopping`.",
         "x-refusals": [
-          "bad_language"
+          "bad_language",
+          "stopping"
         ],
         "requestBody": {
           "required": true,
@@ -16432,6 +17179,10 @@
             }
           }
         },
+        "description": "Refusal codes: `stopping`.",
+        "x-refusals": [
+          "stopping"
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -16511,7 +17262,7 @@
             }
           }
         },
-        "description": "A model whose licence asks to be accepted is refused with code `licence`, its `license`, `license_url`, `tier`, and `accept`: the route that accepts it.\n\nRefusal codes: `licence`, `no_room_on_page`, `terms`.",
+        "description": "A model whose licence asks to be accepted is refused with code `licence`, its `license`, `license_url`, `tier`, and `accept`: the route that accepts it.\n\nRefusal codes: `not_found`, `licence`, `no_room`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -16525,8 +17276,9 @@
           }
         ],
         "x-refusals": [
+          "not_found",
           "licence",
-          "no_room_on_page",
+          "no_room",
           "terms"
         ]
       }
@@ -16571,6 +17323,7 @@
             }
           }
         },
+        "description": "Refusal codes: `not_found`, `not_downloading`.",
         "parameters": [
           {
             "name": "id",
@@ -16582,6 +17335,10 @@
               "maxLength": 120
             }
           }
+        ],
+        "x-refusals": [
+          "not_found",
+          "not_downloading"
         ]
       }
     },
@@ -16626,6 +17383,7 @@
             }
           }
         },
+        "description": "Its sentence names only the stations of the kinds of radio this token is given.\n\nRefusal codes: `not_found`, `own_model`.",
         "parameters": [
           {
             "name": "id",
@@ -16637,6 +17395,10 @@
               "maxLength": 120
             }
           }
+        ],
+        "x-refusals": [
+          "not_found",
+          "own_model"
         ]
       },
       "post": {
@@ -16678,7 +17440,7 @@
             }
           }
         },
-        "description": "Refusal codes: `in_use`, `downloading`, `not_installed`.",
+        "description": "Its refusal names and lists only the stations of the kinds of radio this token is given.\n\nRefusal codes: `not_found`, `in_use`, `downloading`, `not_installed`, `own_model`.",
         "parameters": [
           {
             "name": "id",
@@ -16692,9 +17454,11 @@
           }
         ],
         "x-refusals": [
+          "not_found",
           "in_use",
           "downloading",
-          "not_installed"
+          "not_installed",
+          "own_model"
         ]
       }
     },
@@ -16989,7 +17753,7 @@
             }
           }
         },
-        "description": "It records the acceptance as the page and `wavescribe models accept` do, with the licence named, and is yours to answer for: read the licence (`license_url`) first. A licence that changes upstream voids it.",
+        "description": "It records the acceptance as the page and `wavescribe models accept` do, with the licence named, and is yours to answer for: read the licence (`license_url`) first. A licence that changes upstream voids it.\n\nRefusal codes: `not_found`.",
         "parameters": [
           {
             "name": "id",
@@ -17001,6 +17765,9 @@
               "maxLength": 120
             }
           }
+        ],
+        "x-refusals": [
+          "not_found"
         ],
         "requestBody": {
           "required": true,
@@ -18070,6 +18837,14 @@
                     "type": "string",
                     "pattern": "^[a-z0-9_-]+$",
                     "maxLength": 80
+                  },
+                  "headers": {
+                    "type": "object",
+                    "properties": {},
+                    "description": "header name -> value, sent with each push",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -18922,7 +19697,27 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "properties": {},
+                        "properties": {
+                          "spectrum": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "db": {
+                                "type": "array",
+                                "items": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
+                                "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                              }
+                            },
+                            "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                          }
+                        },
                         "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                         "required": [
                           "id",
@@ -18986,7 +19781,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19072,7 +19887,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19104,7 +19939,7 @@
             }
           }
         },
-        "description": "Nothing tuned by hand is written down or kept. Digital radio asks nothing: it is never decoded, and an analogue mode makes only noise of it.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `terms`.",
+        "description": "Nothing tuned by hand is written down or kept. Digital radio asks nothing: it is never decoded, and an analogue mode makes only noise of it. A frequency of a kind of radio this token isn't given is refused (`not_given`); nothing is tuned.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -19130,6 +19965,7 @@
           "out_of_band",
           "bad_mode",
           "bad_channel",
+          "not_given",
           "terms"
         ],
         "requestBody": {
@@ -19191,7 +20027,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19254,7 +20110,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19286,7 +20162,7 @@
             }
           }
         },
-        "description": "Channels outside what the receiver hears now are left out (the scan's `skipped` counts them); one on the receiver's own spurs starts skipped.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `terms`.",
+        "description": "Channels outside what the receiver hears now are left out (the scan's `skipped` counts them); one on the receiver's own spurs starts skipped. A list holding a channel of a kind of radio this token isn't given is refused (`not_given`, naming the kind); nothing starts.\n\nRefusal codes: `acknowledge`, `not_found`, `paused`, `set_aside`, `scanning`, `looking`, `closed`, `band`, `bad_frequency`, `out_of_band`, `bad_mode`, `bad_channel`, `not_given`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -19312,6 +20188,7 @@
           "out_of_band",
           "bad_mode",
           "bad_channel",
+          "not_given",
           "terms"
         ],
         "requestBody": {
@@ -19373,7 +20250,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19443,7 +20340,27 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "spectrum": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "db": {
+                          "type": "array",
+                          "items": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "description": "the level of each equal slot in dB, lowest frequency first; null where it has no value: no reading there, or a kind of radio this token may not be given"
+                        }
+                      },
+                      "description": "its power from start_hz to stop_hz (db), and the floor (noise_db). Where a slot reaches a kind of radio this token may not be given, its level is null, and the floor is left out; where the receiver's window is left out, so is where the picture reaches (start_hz, stop_hz), and no level has a value"
+                    }
+                  },
                   "description": "a receiver as the hand tuner has it: open, where it is tuned (mhz, mode, its kind of radio as privacy, its band), its signal, the scan on it, and what it stopped (paused)",
                   "required": [
                     "id",
@@ -19475,7 +20392,7 @@
             }
           }
         },
-        "description": "Refusal codes: `not_found`, `closed`.",
+        "description": "A channel of a kind of radio this token isn't given is refused (`not_given`).\n\nRefusal codes: `not_found`, `closed`, `not_given`.",
         "parameters": [
           {
             "name": "id",
@@ -19490,7 +20407,8 @@
         ],
         "x-refusals": [
           "not_found",
-          "closed"
+          "closed",
+          "not_given"
         ],
         "requestBody": {
           "required": true,
@@ -19538,12 +20456,80 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": {}
+                  "properties": {
+                    "receiver": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "center_mhz": {
+                          "type": "number",
+                          "description": "left out where the kind of radio there may not be given to this token"
+                        },
+                        "moved": {
+                          "type": "boolean",
+                          "description": "it changed place for this"
+                        }
+                      },
+                      "description": "the receiver writing it now; null while it waits",
+                      "required": [
+                        "id",
+                        "moved"
+                      ]
+                    },
+                    "loan_kept": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "receiver": {
+                          "type": "string"
+                        },
+                        "moved": {
+                          "type": "object",
+                          "properties": {},
+                          "description": "the move's own answer, with undo"
+                        },
+                        "stopped": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "description": "a station it no longer hears, by name"
+                          }
+                        },
+                        "words": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "a receiver lent elsewhere kept as its place",
+                      "required": [
+                        "receiver",
+                        "moved",
+                        "stopped",
+                        "words"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "receiver"
+                  ]
                 },
                 "example": {
-                  "station": {
-                    "id": "valley"
-                  }
+                  "id": "valley",
+                  "name": "Valley",
+                  "running": true,
+                  "waiting_why": null,
+                  "receiver": {
+                    "id": "a",
+                    "center_mhz": 145.2,
+                    "moved": false
+                  },
+                  "loan_kept": null
                 }
               }
             }
@@ -19559,7 +20545,7 @@
             }
           }
         },
-        "description": "The receiver is let go once the station is made. The kind of radio it is tuned to must still be confirmed for listening: adding it never confirms it.\n\nRefusal codes: `acknowledge`, `retune`, `not_found`, `closed`, `language`, `terms`.",
+        "description": "The receiver is let go once the station is made. The kind of radio it is tuned to must still be confirmed for listening: adding it never confirms it. The answer is the station as `POST /radio/tune` gives it, by the same rule for where its receiver is and for the words of a loan it keeps.\n\nRefusal codes: `acknowledge`, `retune`, `not_found`, `closed`, `language`, `not_given`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -19578,6 +20564,8 @@
           "not_found",
           "closed",
           "language",
+          "not_given",
+          "stopping",
           "terms"
         ],
         "requestBody": {

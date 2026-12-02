@@ -80,14 +80,14 @@ test("both suggestions when the time zone and the region setting differ, each wi
 
 test("where the band plan comes from: the time zone said, nothing said when nothing is known", () => {
   const r = src("manage/Radio.tsx");
-  assert.match(r, /zone: ", from this Mac's time zone"/);
   assert.match(r, /zone: "guessed from this Mac's time zone: until you choose/);
+  const look = src("radio/look.ts");
+  assert.match(look, /zone: ", from this Mac's time zone"/);
   assert.match(
-    r,
-    /\{REGION_FROM\[v\.region_source\] \|\| ""\}/,
+    look,
+    /\(source && REGION_FROM\[source\]\) \|\| ""/,
     "an unknown source (none) says nothing rather than a wrong thing",
   );
-  assert.match(src("radio/look.ts"), /zone: ", from this Mac's time zone"/);
 });
 
 test("why some radio asks first: the reason, then what it asks before, true to what asks", () => {

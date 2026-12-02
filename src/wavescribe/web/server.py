@@ -49,7 +49,7 @@ from wavescribe.invocation import typed
 from wavescribe.pipeline import Pipeline, Plan, Result
 from wavescribe.radio import kinds, offers
 from wavescribe.trials import PREFIX as TRIAL_PREFIX
-from wavescribe.web import digest, feed, ports
+from wavescribe.web import digest, feed, ports, unexpected
 from wavescribe.web.audio import AudioTap
 from wavescribe.web.ports import AutoPort, PortInUseError
 
@@ -79,7 +79,7 @@ TZ_WRONG = "tz must be a time zone name this machine knows, e.g. Europe/Paris or
 # /api/history's ``station``. A station id has no dot (config._STATION_ID), so none is this.
 CAUGHT = "caught.air"
 RECENT_ALERTS = 30
-CLIENT_BACKLOG = 1000  # events per browser before we drop
+CLIENT_BACKLOG = 1000  # events a stream holds for its reader (``StreamQueue``)
 STATUS_INTERVAL_S = 1.0
 # A problem is said once it has lasted this long (a handover between receivers, or a stream's
 # first reconnect, heals within a second or two), and goes once it has been gone this long (a
@@ -214,6 +214,23 @@ class TooManyViewers(Exception):
     """As many other machines follow the live events as may at once."""
 
 
+class StreamQueue(queue.Queue[Any]):
+    """A live stream's events, ``CLIENT_BACKLOG`` at most. ``behind`` is set once one didn't
+    fit: a feed stream then ends rather than go on past what it lost, since its resume point
+    would say those were sent. Its reader comes back from the last one it had, and the replay
+    brings the rest."""
+
+    def __init__(self) -> None:
+        super().__init__(maxsize=CLIENT_BACKLOG)
+        self.behind = threading.Event()
+
+    def offer(self, item: Any) -> None:
+        try:
+            self.put_nowait(item)
+        except queue.Full:
+            self.behind.set()
+
+
 class WebHub:
     """Bridges the pipeline to browsers: recent utterances, live events, audio relays."""
 
@@ -254,9 +271,9 @@ class WebHub:
         self._inflight: OrderedDict[int, tuple[str, float]] = OrderedDict()  # id -> station, since
         self._highest = store.last_id() if store is not None else 0  # highest segment id known
         self._recent: dict[str, OrderedDict[str, dict[str, Any]]] = {}
-        self._clients: set[queue.Queue[Any]] = set()
-        self._lan_clients: set[queue.Queue[Any]] = set()  # other machines
-        self._marked: set[queue.Queue[Any]] = set()  # feed streams: a final utterance has a Mark
+        self._clients: set[StreamQueue] = set()
+        self._lan_clients: set[StreamQueue] = set()  # other machines
+        self._marked: set[StreamQueue] = set()  # feed streams: a final utterance has a Mark
         self._taps: dict[str, AudioTap] = {}
         # Streams let in by a feed token: its id -> each stream's queue -> set when it is revoked
         self._held: dict[str, dict[queue.Queue[Any], threading.Event]] = {}
@@ -449,12 +466,12 @@ class WebHub:
 
     # -- browsers -----------------------------------------------------------------------------
 
-    def subscribe(self, *, lan: bool = False, marked: bool = False) -> queue.Queue[Any]:
+    def subscribe(self, *, lan: bool = False, marked: bool = False) -> StreamQueue:
         """A queue of live events, ``(event, text)``; for a feed stream (``marked``), ``(event,
         text, mark)``, the mark (``feed.Mark``) on a final utterance with a segment id. For
         another machine (``lan``) it raises TooManyViewers when as many of them follow along as
         may. None comes when the stream should end."""
-        q: queue.Queue[Any] = queue.Queue(maxsize=CLIENT_BACKLOG)
+        q = StreamQueue()
         with self._lock:
             if lan and len(self._lan_clients) >= MAX_REMOTE_SUBSCRIBERS:
                 raise TooManyViewers
@@ -463,7 +480,7 @@ class WebHub:
                 self._marked.add(q)
         return q
 
-    def unsubscribe(self, q: queue.Queue[Any]) -> None:
+    def unsubscribe(self, q: StreamQueue) -> None:
         with self._lock:
             self._clients.discard(q)
             self._lan_clients.discard(q)
@@ -525,8 +542,7 @@ class WebHub:
                 clients, lan = list(self._clients), list(self._lan_clients)
                 marked = set(self._marked)
             for q in clients:
-                with contextlib.suppress(queue.Full):
-                    q.put_nowait((event, text, mark) if q in marked else (event, text))
+                q.offer((event, text, mark) if q in marked else (event, text))
             if not lan:
                 return
             shown = self.for_lan(event, data)
@@ -534,8 +550,7 @@ class WebHub:
                 return
             lan_text = text if shown is data else to_json(shown)
             for q in lan:
-                with contextlib.suppress(queue.Full):
-                    q.put_nowait((event, lan_text, mark) if q in marked else (event, lan_text))
+                q.offer((event, lan_text, mark) if q in marked else (event, lan_text))
 
     # -- what other machines see --------------------------------------------------------------
 
@@ -1145,6 +1160,7 @@ class Handler(BaseHTTPRequestHandler):
     server: WebServer
     server_version = "wavescribe"
     token_id: str | None = None  # the feed token this request was let in by (``_let_in``)
+    answering = False  # this request's answer has begun: it can be cut short, not begun again
 
     def setup(self) -> None:
         # The base class applies it to every read and write on the connection. The streams (live
@@ -1161,7 +1177,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_one_request(self) -> None:
         self._reads.start()
-        super().handle_one_request()
+        self.answering = False
+        try:
+            super().handle_one_request()
+        except Exception as e:  # noqa: BLE001 - what neither router nor handler answered (web/unexpected.py)
+            self.close_connection = True
+            # Its numbers left out: a path can carry a frequency, which the log never holds.
+            path = urlsplit(getattr(self, "path", "") or "").path
+            route = re.sub(r"[0-9]+", "N", path) or "(unread)"
+            method = getattr(self, "command", None) or "-"
+            if self.answering or isinstance(e, unexpected.GONE):
+                unexpected.cut_short(e, method, route)
+                return
+            status, data = unexpected.answer(e, method, route)
+            with contextlib.suppress(OSError):
+                self._json(data, HTTPStatus(status))
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self.answering = True
+        super().send_response(code, message)
 
     def parse_request(self) -> bool:
         if not super().parse_request():
@@ -1232,7 +1266,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.MISDIRECTED_REQUEST, why.encode(), "text/plain; charset=utf-8")
         return False
 
-    def do_GET(self) -> None:
+    def do_GET(self) -> None:  # noqa: C901 - one branch for each of the page's GET routes
         if not self._admit() or self._api_v1("GET"):
             return
         url = urlsplit(self.path)
@@ -1361,7 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
         status, data = api.dispatch(hub.app, method, path, query, body)
         self._json(data, HTTPStatus(status))
 
-    def do_POST(self) -> None:
+    def do_POST(self) -> None:  # noqa: C901 - one branch for each of the page's POST routes
         if not self._admit() or self._api_v1("POST"):
             return
         url = urlsplit(self.path)
@@ -1882,7 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         try:
             return hub.store.archive.decode(path)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a segment that can't be decoded answers 500 and is logged, whatever the decoder raised
             log.warning("decoding segment %s failed: %s", segment, e)
             self._send(HTTPStatus.INTERNAL_SERVER_ERROR, b"could not decode", "text/plain")
             return None

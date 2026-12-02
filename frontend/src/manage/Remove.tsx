@@ -1,20 +1,23 @@
 // "Remove Wavescribe", under Storage and privacy: what it keeps on this Mac and where, sized where
 // the server counts it, and the guide's steps for taking it all away. The page deletes nothing
 // here: a model goes from its row under Languages, everything else by the person, in the Finder.
-import { type ModelsView, sizeText } from "../lib/models";
+import type { ModelsView } from "../lib/models";
+import { sizeText } from "../lib/words";
 import { LinkButton, Section } from "../components/ui";
-import { type Any, docUrl, get, useLoad } from "./api";
+import { type Any, get } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { docUrl } from "./api";
 import { keptPlaces } from "./removal";
 
 export function RemoveWavescribe() {
-  const { data } = useLoad(async () => {
+  const { data } = usePoll(async () => {
     const [node, status, models] = await Promise.all([
       get("/node"),
       get("/status"),
       get<ModelsView>("/models").catch(() => null),
     ]);
     return { node: node as Any, status: status as Any, models };
-  });
+  }, null);
   if (!data) return null;
   const macApp = !!data.node.mac_app;
   const st = data.status.store;

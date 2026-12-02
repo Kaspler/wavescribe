@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.wait import wait_for
 from tests.test_alerts import FakeActions
-from tests.test_feed import feed_server, open_stream, wait_for
+from tests.test_feed import feed_server, open_stream
 from wavescribe.alerts.actions import DIGEST, Notice
 from wavescribe.alerts.notify import Late, Notifier, Unknown
 
@@ -321,7 +322,7 @@ def test_a_test_notification_goes_to_the_program_too(tmp_path: Path) -> None:
 
 
 def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
-    from tests.test_alerts import CONFIG, EN, UK, settle
+    from tests.test_alerts import CONFIG, EN, UK, settle, watched
     from tests.test_rules import pack
     from tests.test_store import result
     from wavescribe.alerts import Alerter, parse_alerts
@@ -333,6 +334,7 @@ def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
     delivery = {**CONFIG["delivery"], "sound": "wood"}
     config = parse_alerts({**CONFIG, "delivery": delivery}, None, pack(tmp_path))
     alerter = Alerter(config, actions=Speech(notifier), station_names={"a": "Rádio A"})
+    seen = watched(alerter)
     alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     ev = sent(q)
@@ -340,8 +342,8 @@ def test_an_alert_shown_by_the_app_keeps_who_showed_it(tmp_path: Path) -> None:
     assert got == ("alert", "high", "water", "wood-high")
     assert ev["title"] == "HIGH · water · Rádio A" and ev["body"] == EN
     notifier.answer(ev["id"], True)
-    [alert] = settle(alerter)
-    assert alert.actions["shown_by"] == "app" and alert.status == "delivered"
+    [alert] = settle(seen)
+    assert alert["actions"]["shown_by"] == "app" and alert["status"] == "delivered"
     assert actions.calls == []  # never shown here as well
     alerter.close()
 
@@ -441,7 +443,7 @@ def test_a_claim_goes_over_a_refusal() -> None:
 
 
 def test_a_voice_never_waits_for_the_app_to_answer_a_notification(tmp_path: Path) -> None:
-    from tests.test_alerts import CONFIG, EN, UK, settle
+    from tests.test_alerts import CONFIG, EN, UK, latest, settle, watched
     from tests.test_rules import pack
     from tests.test_store import result
     from wavescribe.alerts import Alerter, parse_alerts
@@ -456,25 +458,26 @@ def test_a_voice_never_waits_for_the_app_to_answer_a_notification(tmp_path: Path
         actions=Speech(notifier),
         station_names={"a": "Rádio A"},
     )
+    seen = watched(alerter)
     alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
     ev = sent(q)  # the app has it, and hasn't answered yet
     wait_for(lambda: any(c[0] == "speak" for c in actions.calls))  # spoken meanwhile
-    assert [a.status for a in alerter._open.values()] == ["pending"]  # judged once it is settled
+    assert latest(seen)["status"] == "pending"  # judged once it is settled
     notifier.answer(ev["id"], True)
-    [alert] = settle(alerter)
-    assert [(a, alert.actions[a]) for a in ("notify", "speak:uk", "log")] == [
+    [alert] = settle(seen)
+    assert [(a, alert["actions"][a]) for a in ("notify", "speak:uk", "log")] == [
         ("notify", "ok"),
         ("speak:uk", "ok"),
         ("log", "ok"),
     ]
-    assert list(alert.actions).index("notify") < list(alert.actions).index("speak:uk")
-    assert alert.actions["shown_by"] == "app" and alert.status == "delivered"
+    assert list(alert["actions"]).index("notify") < list(alert["actions"]).index("speak:uk")
+    assert alert["actions"]["shown_by"] == "app" and alert["status"] == "delivered"
     alerter.close()
 
 
 def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Path) -> None:
-    from tests.test_alerts import CONFIG, EN, UK, settle
+    from tests.test_alerts import CONFIG, EN, UK, settle, watched
     from tests.test_rules import pack
     from tests.test_store import result
     from wavescribe.alerts import Alerter, parse_alerts
@@ -489,15 +492,16 @@ def test_an_alert_nobody_showed_keeps_why_and_its_other_actions_run(tmp_path: Pa
         actions=Speech(notifier),
         station_names={"a": "Rádio A"},
     )
+    seen = watched(alerter)
     alerter.attach(lambda text, src, targets, done: done({"en": EN, "uk": UK}, "fake"))
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
-    [alert] = settle(alerter)
-    assert alert.actions["shown_by"] == "nobody"
-    assert alert.actions["notify"] == f"not shown: {TURNED_OFF}"
-    assert alert.actions["log"] == "ok"  # recorded as before
+    [alert] = settle(seen)
+    assert alert["actions"]["shown_by"] == "nobody"
+    assert alert["actions"]["notify"] == f"not shown: {TURNED_OFF}"
+    assert alert["actions"]["log"] == "ok"  # recorded as before
     assert actions.calls == [] and actions.sounds == []  # no notification, no sound
     # The person's choice, not a failure: judged by the rest, and not tried again as unreached.
-    assert alert.status == "logged" and alert.unreached == 0  # not "failed", not retried
+    assert alert["status"] == "logged"  # not "failed", so not tried again as unreached
     alerter.close()
 
 

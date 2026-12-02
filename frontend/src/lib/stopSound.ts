@@ -4,29 +4,13 @@
 // address heard before it is kept; then says briefly what stopped. Writing goes on.
 import { toast } from "../components/ui";
 import { isTrial } from "../components/playingBar";
-import { type Call, EAR_SOURCE, EAR_STOPPED, earClient } from "../radio/ear";
+import { EAR_SOURCE, EAR_STOPPED, earClient } from "../radio/ear";
+import { api, del } from "./http";
 import { emit } from "./store";
 import { A, stopAudio } from "./audio";
 import { stoppedWords } from "./stopWords";
 
-const call: Call = async (method, path, body) => {
-  const headers: Record<string, string> = { "X-Wavescribe": "1" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(`/api/manage${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok)
-    throw Object.assign(new Error(data.error || `${r.status} ${r.statusText}`), {
-      status: r.status,
-      code: typeof data.code === "string" ? data.code : null,
-      data,
-    });
-  return data;
-};
-const ear = earClient(call);
+const ear = earClient(api);
 
 export function stopEverySound(): string {
   const playing = !!(A.playing || A.waiting);
@@ -38,7 +22,7 @@ export function stopEverySound(): string {
     ear.stop().catch(() => {});
     emit(EAR_STOPPED);
   }
-  if (trial) call("DELETE", `/hear/${encodeURIComponent(trial)}`).catch(() => {});
+  if (trial) del(`/hear/${encodeURIComponent(trial)}`).catch(() => {});
   const said = stoppedWords(playing, label);
   toast(said);
   return said;

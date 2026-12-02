@@ -44,6 +44,7 @@ from typing import Any
 from wavescribe import partfiles
 from wavescribe.refusal import Refusal
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry, fetch_pinned
+from wavescribe.units import GB
 
 log = logging.getLogger(__name__)
 
@@ -408,7 +409,7 @@ def set_entry(manifest: Manifest, data_dir: Path) -> ModelEntry:
         ("*",),
         manifest.source,
         name=SET_NAME,
-        size_gb=held / 1e9,
+        size_gb=held / GB,
     )
 
 

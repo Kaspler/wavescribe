@@ -10,12 +10,15 @@ import { Menu, MenuItem, isMenuKey, useMenu } from "../lib/menu";
 import { keepsSystemMenu } from "../lib/ownMenu";
 import { S } from "../lib/live";
 import { emit, useTopics } from "../lib/store";
+import { useDocumentTitle } from "../lib/title";
 import { day } from "../lib/time";
 import { trialById } from "../lib/trials";
 import { V } from "../lib/view";
 import { Icon } from "../components/Icon";
 import { ActButton, Button, Check, Input, LangPicker, Tag, act, cx } from "../components/ui";
-import { type Any, del, get, knownLangs, post, useLoad } from "../manage/api";
+import { type Any, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { knownLangs } from "../manage/api";
 import { RemoteMode } from "../manage/Internet";
 import { CardFacts, CardFrame } from "./StationCard";
 import { openKeep } from "./keep";
@@ -128,19 +131,13 @@ export function InternetPage({
   onSub: (s: "" | "link") => void;
 }) {
   useTopics("narrow");
-  const { data: view, reload } = useLoad(() => get("/stations"));
+  const { data: view, reload } = usePoll(() => get("/stations"), null);
   const kept: Any[] = (view?.stations || []).filter((s: Any) => s.stream || s.stream_hls);
   const [sel, setSel] = useState<DirStation | null>(null);
   const onKept = () => {
     void reload();
   };
-  useEffect(() => {
-    document.title =
-      sub === "link" ? "Paste a link · Internet · Wavescribe" : "Internet · Wavescribe";
-    return () => {
-      document.title = "Wavescribe";
-    };
-  }, [sub]);
+  useDocumentTitle(...(sub === "link" ? ["Paste a link", "Internet"] : ["Internet"]));
   // On a phone the chosen row opens under itself, without its name and buttons again.
   const card = sel && (
     <NetCard st={sel} kept={keptAt(sel.url, kept)} onKept={onKept} inline={V.narrow} />

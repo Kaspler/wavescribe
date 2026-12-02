@@ -39,7 +39,9 @@ one receiver and one antenna instead, saved on two metres with a station there).
 `tests/story_fixture.py --story <file> --scene <name>` serves the same stand-ins, scene by
 scene, to look at the page on a made-up, repeatable story: the story's clock, its lines fed as if
 heard, the local model's answers scripted, and no model loaded (its docstring has the story's
-keys).
+keys). `uv run python tests/page_flows.py` uses the built page end to end on both, in a
+headless, muted browser, each on a free port; it needs `npm ci --prefix frontend/flows` and,
+once, `npm --prefix frontend/flows run browser` (Playwright's headless Chromium).
 
 The Mac app is built from a clean checkout with `macos/scripts/build-release.sh`. It needs Xcode,
 uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256.
@@ -133,8 +135,8 @@ need no window (`Sources/ShellLogic`).
   read by `registry.py`; `catalog/` (station and model catalogues), `admin.py`, `downloads.py`,
   `system.py` (the resource monitor), `mlxmem.py` (the limit on MLX's cache of freed memory, and its counters),
   `doctor.py` (`wavescribe doctor`, the offline self-check),
-  `service.py` (`wavescribe service`, the background service on macOS) and `bakeoff.py` (speech
-  models compared on recorded clips)
+  `service.py` (`wavescribe service`, the background service on macOS); in `scripts/`,
+  `bakeoff.py` (speech models compared on recorded clips)
 - **The commands:** `cli.py` builds every command; [docs/COMMANDS.md](docs/COMMANDS.md) lists
   them with their options, and `tests/test_docs_commands.py` fails when a command or an option
   is missing from it. A message that tells someone what to run builds the command with
@@ -183,9 +185,11 @@ Some older code differs: follow these anyway, and leave what you touch closer to
   on `code`, never on the words.
 - New HTTP work goes on `/api/v1` only; `/api/manage` (`web/api.py`) takes no new routes. A
   route is declared once with `@route` in its area's `web/v1/` module, its codes in `refusals=`
-  and docs/API.md. `table.py` answers a `Refusal` 409 with `{"error": …, "code": …, …fields}`
-  and `NotFound` 404. `Refused(status, code, sentence)` is for what the request gets wrong (400,
-  401, 403, 413, 429).
+  and docs/API.md. `table.py` answers a `Refusal` 409 with `{"error": …, "code": …, …fields}`,
+  `NotFound` 404, and an unexpected exception 500 with the code `internal` and a plain sentence,
+  its cause logged, never dressed as 400; `web/unexpected.py` decides that answer for both
+  routers and the server, and for the agent tools.
+  `Refused(status, code, sentence)` is for what the request gets wrong (400, 401, 403, 413, 429).
 - A sentence a person reads gives one plain cause, what is kept, and what to do: "Couldn't
   download the model: the connection dropped. What arrived is kept; download again to go on."
   The raw cause goes to the log only.
@@ -210,10 +214,10 @@ wording looked at.
 - New tests call `/api/v1`, not `/api/manage`.
 - Fakes over mocks: a stand-in for the outside thing (the `rtl_sdr` process, a translator), not
   `unittest.mock`.
-- A test that passes only in real time (it sleeps, or races a thread) is marked `slow`: the
-  everyday run leaves it out (`-m "not models and not slow"`), and a nightly run on GitHub runs
-  only those. A marker pyproject.toml doesn't register is refused, and a test still running
-  after three minutes stops with every thread's stack.
+- A test doesn't sleep: it waits on a condition or takes a clock it is given. One that can pass
+  only in real time is marked `slow`, which the everyday run leaves out and the nightly run
+  takes. A marker pyproject.toml doesn't register is refused, and a test still running after
+  three minutes stops with every thread's stack.
 - `-n auto --dist loadfile` runs the tests in parallel, one process per CPU with each test file
   kept in one, as CI does.
 
@@ -246,12 +250,17 @@ Commented-out code is deleted.
   Wavescribe never needs Node; the build works offline and bundles every asset.
   `npm --prefix frontend test` runs the page's tests.
 - No `any`, and no alias for it: a payload is typed where it is read.
-- A new request goes through `api()` (`get`, `post`, `del`, in `manage/api.ts`); a refusal is
-  an `ApiError` with `code`, `status` and `data`, and the page branches on `code`.
-- New server data is held with `usePoll` (`radio/hooks.ts`); what the events stream pushes
+- A new request goes through `request()` in `lib/http.ts` (`get`, `post`, `del` for paths
+  under /api/manage); a refusal is an `ApiError` with `code`, `status` and `data`, and the page
+  branches on `code`. A refusal for the terms of use opens their panel by itself.
+- New server data is held with `usePoll` (`lib/poll.ts`); what the events stream pushes
   lives in `lib/live.ts`, read with `useTopics` (`lib/store.ts`).
 - What an area says lives in its `words.ts` (the reading view's `strings.ts`): pure functions,
-  tested without a page. Components don't build sentences.
+  tested without a page. Components don't build sentences. Lists and sizes are said by
+  `lib/words.ts` (`andWords`, `sizeText`; disk and download sizes are decimal), and a field the
+  server may leave out is read with `lib/guards.ts`.
+- A screen titles the tab with `useDocumentTitle` (`lib/title.ts`); one loaded when first
+  opened sits in `<Lazy>` (`components/ErrorBoundary.tsx`).
 - Components are PascalCase in a file of their name (`FoundList.tsx`), hooks `useThing`, other
   modules camelCase. Shared logic goes in `src/lib/`, shared parts in `src/components/`.
 - Colours, spacing, radii and type sizes come from `src/styles/tokens.css`. An area's CSS sits
@@ -282,6 +291,9 @@ Commented-out code is deleted.
 | Helper | The one place |
 | --- | --- |
 | Frequency text, to the hertz | `mhz_text(mhz)` in `src/wavescribe/radio/bandplan.py` |
+| A file replaced whole: written beside it, flushed, owner-only unless said, then moved in place | `write_atomic(path, data, *, mode=0o600)` in `src/wavescribe/files.py` |
+| Waiting longer after failures in a row | `Backoff(first, most)` in `src/wavescribe/retry.py`: `failed()` gives the wait and doubles it, `worked()` starts short again |
+| Sizes in bytes, and as a person reads them | `GB`, `MB` (decimal: disks and downloads, as Finder counts them), `GIB`, `MIB` (binary: memory) and `size_text(n)` in `src/wavescribe/units.py` |
 | Waiting in tests | `wait_for(cond, timeout=10.0)` in `tests/support/wait.py` |
 | The app harness in tests | `make_app`, `Running` in `tests/support/app.py` |
 | The v1 test client | `call`, `token`, `audited` in `tests/support/v1.py` |
@@ -329,12 +341,15 @@ Every pull request runs the same checks on GitHub:
   with the 50 slowest listed (`TEST_WORKERS: 0` in `.github/workflows/ci.yml` runs them in one
   process);
 - the same tests on Linux, which may fail for now without failing the checks;
-- the page's own tests, ESLint (reported, failing nothing yet), and a fresh build of the page
-  compared with the committed one;
+- the page's own tests, ESLint (what it finds is shown without failing yet; the step fails when
+  its tools don't install, ESLint can't run, or its config reaches no .ts or .tsx file of the
+  page), and a fresh build of the page compared with the committed one;
 - the commands in docs/FEATURES.md;
 - a build of the Mac app's shell, as the app build makes it, and `swift test` on it.
 
-Each night the slow tests run on their own (`.github/workflows/nightly.yml`).
+Each night the tests marked `slow` run on their own (`.github/workflows/nightly.yml`). The same
+night the page flows run: the terms and the first run, Settings, the Radio tab and the feed on
+the page fixture, and reading, search and a question on the story fixture.
 
 ## License
 

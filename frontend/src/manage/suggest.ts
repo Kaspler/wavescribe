@@ -2,6 +2,7 @@
 // /api/manage/rules/suggest, rules/suggest.py): the words added to each language's list, what
 // to say beside a language that got none, and the sentence for the toast. A plain function, so
 // it can be tested without a page.
+import { text } from "../lib/guards";
 
 type Answer = Record<string, unknown>;
 
@@ -22,7 +23,6 @@ const words = (v: unknown): string[] =>
   Array.isArray(v)
     ? v.filter((w): w is string => typeof w === "string" && !!w.trim()).map((w) => w.trim())
     : [];
-const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const sentence = (s: string) => s.replace(/^./, (c) => c.toUpperCase()).replace(/([^.!?])$/, "$1.");
 
 /** `lists`: the editor's text per language; `asked`: the languages asked for; `answer`: the

@@ -33,6 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from wavescribe.units import MIB
+
 try:
     import fcntl
 except ImportError:  # no flock (Windows): commands run without the lock
@@ -207,7 +209,7 @@ FOLDER_SAID = {
 }
 
 
-FULL_BYTES = 16 * 1024**2  # less free than this, and a folder that can't be used is full
+FULL_BYTES = 16 * MIB  # less free than this, and a folder that can't be used is full
 MOUNT_ROOTS = ("/Volumes", "/media", "/mnt", "/run/media")  # where the system mounts disks
 
 

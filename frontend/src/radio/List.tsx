@@ -5,6 +5,7 @@
 // it changes nothing. On the Mac itself, Go to a frequency says what is there and offers Hear it as
 // the panel beside the map does: the same tick, the same words, the same "Move C there".
 import { useEffect, useRef, useState } from "react";
+import { ApiError, post } from "../lib/http";
 import { ActButton, Button, NeedLine, toast, useTold } from "../components/ui";
 import { keptOf, kindLabel } from "../lib/kinds";
 import { S } from "../lib/live";
@@ -12,7 +13,7 @@ import { useHash } from "../lib/router";
 import { hm } from "../lib/time";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { bandLabel, type Band } from "../manage/bands";
-import { post, refreshPage } from "../manage/api";
+import { refreshPage } from "../manage/api";
 import { bandAt, bandOfWindow, hears, onDial } from "../manage/dial";
 import { openKeep } from "../shell/keep";
 import type { Note, Spot } from "../manage/catches";
@@ -22,7 +23,6 @@ import {
   moveReceiver,
   radioView,
   readerView,
-  Refused,
   type KeptStation,
   type RadioView,
   type ReaderView,
@@ -343,12 +343,12 @@ function LocalList() {
     } catch (e) {
       if (waitsForTerms(e)) return false;
       const text =
-        e instanceof Refused
+        e instanceof ApiError
           ? barText(
               refusedBar(
                 rx,
                 c,
-                { status: e.status, code: e.code, message: e.message, data: e.data },
+                { status: e.status, code: e.code ?? null, message: e.message, data: e.data },
                 { live: liveOf },
               ),
             )

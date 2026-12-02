@@ -482,7 +482,7 @@ class Assistant:
                         },
                     )
                 )
-            except BaseException as e:
+            except BaseException as e:  # noqa: BLE001 - handed to the waiting caller through the box
                 box.put(e)
 
         def no_model(why: str) -> None:  # the built-in model couldn't be loaded: why, at once

@@ -44,6 +44,7 @@ from wavescribe.events import Seen, resume_point
 from wavescribe.log import event
 from wavescribe.pipeline import Result
 from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
+from wavescribe.retry import Backoff
 from wavescribe.segment import Utterance
 
 log = logging.getLogger(__name__)
@@ -319,6 +320,10 @@ class RemoteFollower:
         self.started_at = time.time()
         self.error: str | None = None
         self._resp: Any = None
+        # Held while the response is handed over, shut down by close() or closed by this
+        # follower's thread: its connection is never shut down after being closed (the file
+        # descriptor may then be another connection's).
+        self._resp_lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"remote-{station.id}")
         self._thread.start()
 
@@ -327,11 +332,13 @@ class RemoteFollower:
         return self._stop.is_set()
 
     def close(self) -> None:
+        """Stop following, at once. The read the thread is in ends now, not with the feed's
+        next line (a keepalive comes every 15 s; a feed gone quiet, READ_TIMEOUT_S): its
+        connection is shut down, and the thread closes the response and ends."""
         self._stop.set()
-        resp = self._resp
-        if resp is not None:
-            with contextlib.suppress(Exception):  # the socket may already be gone
-                resp.close()
+        with self._resp_lock:
+            if self._resp is not None:
+                httpclient.interrupt(self._resp)
 
     def url(self) -> str:
         q = {"stations": self.station.remote_station or "", "events": "utterance"}
@@ -342,7 +349,7 @@ class RemoteFollower:
         return f"{self.station.remote}/feed/v1/events?{urllib.parse.urlencode(q)}"
 
     def _run(self) -> None:
-        backoff = 2.0
+        backoff = Backoff(2.0, 60.0)
         while not self._stop.is_set():
             taken = self.received
             try:
@@ -357,26 +364,27 @@ class RemoteFollower:
                 self.error = "an unexpected error (see the log)"
             finally:
                 self.connected = False
-                resp, self._resp = self._resp, None
-                if resp is not None:
-                    with contextlib.suppress(Exception):  # the socket may already be gone
-                        resp.close()
+                with self._resp_lock:
+                    resp, self._resp = self._resp, None
+                    if resp is not None:
+                        with contextlib.suppress(Exception):  # the socket may already be gone
+                            resp.close()
             if self._stop.is_set():
                 break
             if self.received > taken:
-                backoff = 2.0  # the feed worked: the next wait starts short again
+                backoff.worked()  # the feed worked: the next wait starts short again
             self.reconnects += 1
+            wait_s = backoff.failed()
             event(
                 log,
                 "remote_reconnect",
                 level=logging.WARNING,
                 station=self.station.id,
                 error=self.error,
-                wait_s=backoff,
+                wait_s=wait_s,
             )
-            if self._sleep(backoff):
+            if self._sleep(wait_s):
                 break
-            backoff = min(60.0, backoff * 2)
 
     def _follow(self) -> None:
         headers = {"Accept": "text/event-stream", "User-Agent": f"wavescribe/{__version__}"}
@@ -386,7 +394,10 @@ class RemoteFollower:
             headers["Authorization"] = f"Bearer {self.station.remote_token}"
         req = urllib.request.Request(self.url(), headers=headers)
         resp = self._open(req, timeout=READ_TIMEOUT_S)
-        self._resp = resp
+        with self._resp_lock:
+            self._resp = resp
+        if self._stop.is_set():  # closed while connecting: close() may not have seen it
+            return
         status = getattr(resp, "status", 200)
         if status != 200:
             raise OSError(f"HTTP {status}")

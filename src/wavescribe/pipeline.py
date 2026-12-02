@@ -54,6 +54,7 @@ from wavescribe.radio.bandplan import logged_text
 from wavescribe.radio.rds_changes import RdsChanges
 from wavescribe.radio.weak import WEAK, heard_weak, hiss_of, is_weak
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
+from wavescribe.retry import Backoff
 from wavescribe.segment import Utterance
 from wavescribe.segment.vad import FrameVad, SileroVad, VadSegmenter
 from wavescribe.sources import AudioSource, open_source
@@ -557,7 +558,10 @@ def plan_models(
 
 
 class StationStopping(RuntimeError):
-    """A station was started again while its last run is still letting go of its source."""
+    """A station was started again while its last run is still letting go of its source.
+    ``code`` names it where the refusal is kept as its sentence (``refusal.said``)."""
+
+    code = "stopping"
 
 
 @dataclass
@@ -574,10 +578,10 @@ class _Live:
     last_talk_at: float | None = None  # when an utterance last passed the gate
     last_music_at: float | None = None  # when the gate last dropped an utterance as music
     # After its capture raised: why, until it hears audio again; when it is tried again
-    # (monotonic); failures in a row, for the delay; restarts in all, shown as reconnects.
+    # (monotonic); failures in a row and the delay; restarts in all, shown as reconnects.
     error: str | None = None
     retry_at: float = 0.0
-    failures: int = 0
+    backoff: Backoff = field(default_factory=lambda: Backoff(RESTART_INITIAL_S, RESTART_MAX_S))
     restarts: int = 0
     rds: dict[str, Any] | None = None  # the source's RDS reading last looked at for changes
 
@@ -688,7 +692,7 @@ class Pipeline:
         self._model_errors: dict[str, str] = {}  # model id -> why it failed to load or run
         # When a model that failed to load is tried again, and why it failed in plain words
         # (modelload.py): never once per line or utterance that wants it.
-        self.model_backoff = modelload.Backoff(self._clock.monotonic)
+        self.model_backoff = modelload.LoadRetry(self._clock.monotonic)
         self._failures: dict[tuple[str, str], int] = {}  # (model id, work) -> failures in a row
         self._loading: str | None = None  # the model being loaded right now
         self._mt_model: str | None = None  # the translator's id once it is loaded
@@ -746,9 +750,7 @@ class Pipeline:
         with self._lock:
             old = self._live.get(station.id)
             if old is not None and old.stopping:
-                raise StationStopping(
-                    f"{station.name} is still stopping: try again in a few seconds"
-                )
+                raise StationStopping(f"{station.name} is still stopping")
             if old is not None:
                 return
             live = _Live(station, self._source_factory(station), started_at=self._clock.wall())
@@ -1621,7 +1623,7 @@ class Pipeline:
                 try:
                     self._capture(live)
                     return  # the source ended: it was closed, or a file was played to its end
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 - any source failure restarts the station after its wait
                     self._station_failed(live, e, self._clock.monotonic() - started)
                 # In short steps, so that stopping the station or the pipeline stays prompt.
                 while (left := live.retry_at - self._clock.monotonic()) > 0 and not live.stopping:
@@ -1637,19 +1639,18 @@ class Pipeline:
         in ``_failed``, it is counted in a row and logged with its traceback once per run of
         failures; the station is tried again after a delay that doubles each time."""
         if ran_s >= RESTART_STEADY_S:
-            live.failures = 0
-        live.failures += 1
+            live.backoff.worked()
+        delay = live.backoff.failed()
         live.restarts += 1
-        delay = min(RESTART_MAX_S, RESTART_INITIAL_S * 2 ** min(live.failures - 1, 16))
         live.retry_at = self._clock.monotonic() + delay
         live.error = (str(error) or type(error).__name__)[:300]
         fields = {
             "station": live.station.id,
-            "in_a_row": live.failures,
+            "in_a_row": live.backoff.failures,
             "retry_in_s": round(delay, 1),
             "error": live.error[:200],
         }
-        log.error("station_failed", exc_info=live.failures == 1, extra={"fields": fields})
+        log.error("station_failed", exc_info=live.backoff.failures == 1, extra={"fields": fields})
 
     def _capture(self, live: _Live) -> None:
         """Read the station's source until it ends, cutting its audio into utterances. Each run
@@ -1704,7 +1705,7 @@ class Pipeline:
             t0 = time.perf_counter()
             try:
                 verdict = gate.classify(utt.samples)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - a gate that fails gives no verdict
                 # No verdict: transcribe it. A song in the transcript costs less than lost speech.
                 self._failed("gate", gate.model_id, f"station {live.station.id}", e)
                 verdict = Verdict("speech", 0.0, 0.0)
@@ -1925,7 +1926,7 @@ class Pipeline:
                 transcript = transcriber.transcribe(utt.samples, station.language)
             asr_ms = _ms(t0)
             check = check_transcript(transcript.text, utt.duration, station.language)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a failed transcription drops the utterance and is counted
             self._drop("asr", station.id, "failed")
             self._failed("asr", planned[0].id, f"station {station.id}", e)
             return
@@ -2041,7 +2042,7 @@ class Pipeline:
         name = entry.name or entry.id
         return self.model_backoff.says(entry.id, path) or f"{name} couldn't be loaded"
 
-    def _mt_worker(self) -> None:
+    def _mt_worker(self) -> None:  # noqa: C901 - the translation worker's loop: load, take, translate, give way, unload
         # Load after the starting stations' ASR models, never alongside them (see _load_lock).
         while not self._asr_ready.wait(0.2):
             if self._stop.is_set() or self._errors:
@@ -2198,7 +2199,7 @@ class Pipeline:
         this language; the model is never asked again."""
         try:
             out = translator.translate(text, source, target)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a failed translation goes on without this language
             with self._drop_lock:
                 self._dropped["mt"] += 1
                 self._dropped_why["mt", FAILED] += 1

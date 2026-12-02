@@ -4,6 +4,7 @@
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -454,26 +455,35 @@ def test_real_models_recheck_and_cost(tmp_path: Path) -> None:
     try:
         parakeet = reg.installed("parakeet-tdt-0.6b-v3", "pt")
         whisper = reg.installed("whisper-large-v3-turbo", "pt")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - a model that isn't installed skips the test
         pytest.skip(str(e))
     clips = {k: say_to_pcm(tmp_path / k, text, voice) for k, (voice, text) in SPEECH.items()}
 
     # 1. Each step on its own, warm: language ID, then a transcription with the language given.
-    t0 = time.perf_counter()
-    model = load_transcriber(*whisper)
-    load_s = time.perf_counter() - t0
+    # On a thread of its own that ends with it, as the pipeline runs every model: once MLX was
+    # first imported on another thread (the pipeline test's), what it compiles on the main thread
+    # stays in a cache that is freed only after Python has finished, which crashes the process
+    # as it exits (MLX 0.32).
     lid: dict[str, list[float]] = {}
     asr: dict[str, list[float]] = {}
-    for _ in range(3):
-        for lang, samples in clips.items():
-            t0 = time.perf_counter()
-            probs = model.identify_language(samples)  # type: ignore[attr-defined]
-            lid.setdefault(lang, []).append(time.perf_counter() - t0)
-            assert max(probs, key=probs.__getitem__) == lang
-            t0 = time.perf_counter()
-            model.transcribe(samples, lang)
-            asr.setdefault(lang, []).append(time.perf_counter() - t0)
-    del model
+
+    def measure() -> float:
+        t0 = time.perf_counter()
+        model = load_transcriber(*whisper)
+        load_s = time.perf_counter() - t0
+        for _ in range(3):
+            for lang, samples in clips.items():
+                t0 = time.perf_counter()
+                probs = model.identify_language(samples)  # type: ignore[attr-defined]
+                lid.setdefault(lang, []).append(time.perf_counter() - t0)
+                assert max(probs, key=probs.__getitem__) == lang
+                t0 = time.perf_counter()
+                model.transcribe(samples, lang)
+                asr.setdefault(lang, []).append(time.perf_counter() - t0)
+        return load_s
+
+    with ThreadPoolExecutor(max_workers=1) as one:
+        load_s = one.submit(measure).result()
     print(f"\nwhisper-large-v3-turbo load + warm-up: {load_s:.1f} s")
     for lang, samples in clips.items():
         s = len(samples) / SAMPLE_RATE

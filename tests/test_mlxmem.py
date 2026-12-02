@@ -195,7 +195,7 @@ def test_a_failed_load_was_cleared_only_before_it(monkeypatch: pytest.MonkeyPatc
     )
     with pytest.raises(RuntimeError):
         pipeline._load_asr({}, ENTRY, Path())
-    # The same model failed a moment ago: tried again only once due (modelload.Backoff), so
+    # The same model failed a moment ago: tried again only once due (modelload.LoadRetry), so
     # it is forgotten here for the second try this test is about.
     pipeline.model_backoff.forget()
     assert pipeline._load_mt() is None

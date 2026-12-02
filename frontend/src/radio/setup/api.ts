@@ -2,7 +2,7 @@
 // version, and the antenna and link writes. Wavescribe keeps the antennas and works out what each
 // should hear; the page sends what the person says and draws what comes back.
 import { useEffect, useState } from "react";
-import { del, get, post } from "../../manage/api";
+import { del, get, post } from "../../lib/http";
 import { type Antenna, type Catalogue, type Draft, type Setup, setupFrom } from "./model";
 
 let catalogue: Catalogue | null = null;

@@ -9,11 +9,13 @@ from wavescribe.config import (
     DEFAULT_STATIONS_PATH,
     EXAMPLE_STATIONS_PATH,
     ConfigError,
+    SdrDevice,
     load_stations,
     no_stations_hint,
     parse_sdr_source,
     parse_stations,
     read_stations,
+    station_kind,
 )
 
 P = Path("test.toml")
@@ -441,3 +443,22 @@ def test_an_invalid_certificate_is_allowed_per_station_and_off_by_default() -> N
         )
     with pytest.raises(ConfigError, match="unknown keys"):  # never one for every station
         parse_stations({"defaults": {"accept_invalid_certificate": True}, "station": [station]}, P)
+
+
+def test_a_stations_kind_is_named_as_making_it_decides_it() -> None:
+    """``station_kind``: the kind of radio a station made from these settings would be,
+    confirmed or not, as making it decides it: its floor, its channel's width, and a remote
+    one's stated kind. None for settings that make no station."""
+    base = {"id": "s", "language": "de-DE"}
+    fm = {"a": SdrDevice("a", "SIM00001", 92_000_000, 20.0)}
+    vhf = {"a": SdrDevice("a", "SIM00001", 157_000_000, 20.0)}
+    assert station_kind({**base, "mhz": 92.4}, fm, "cept") == "broadcast"
+    assert station_kind({**base, "mhz": 92.4, "privacy_floor": "private"}, fm, "cept") == "private"
+    narrow = {**base, "mhz": 157.4375, "mode": "nfm", "acknowledge": False}
+    assert station_kind(narrow, vhf, "cept") == "utility"
+    assert station_kind({**narrow, "channel_khz": 30}, vhf, "cept") == "private"  # wider
+    assert station_kind({**narrow, "mode": "wfm"}, vhf, "cept") == "private"
+    far = {**base, "remote": "http://n.test:8", "remote_station": "x"}
+    assert station_kind(far) == "broadcast"
+    assert station_kind({**far, "privacy": "private"}) == "private"
+    assert station_kind({**base, "id": "S!", "mhz": 92.4}, fm, "cept") is None

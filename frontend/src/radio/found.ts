@@ -132,12 +132,11 @@ export const foundApi = (call: Call) => ({
   forget: async (id: number): Promise<void> => {
     await call("DELETE", `/radio/found/${id}`);
   },
-  /** Looks again at these places only (the walk, over the windows that hold them). */
+  /** Looks again at these places only (the walk, over the windows that hold them); the server
+   * answers with the look itself, not wrapped as POST /radio/look's is. */
   check: async (ids: readonly number[], receivers?: readonly string[]): Promise<unknown> =>
-    obj(
-      await call("POST", "/radio/found/check", {
-        ids,
-        ...(receivers?.length ? { receivers } : {}),
-      }),
-    ).look,
+    call("POST", "/radio/found/check", {
+      ids,
+      ...(receivers?.length ? { receivers } : {}),
+    }),
 });

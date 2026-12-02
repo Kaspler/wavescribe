@@ -16,7 +16,7 @@ import { findLangs, langName, langNameEn, resolveLang } from "../lib/lang";
 import { type Need, needAt } from "../lib/needs";
 import type { Lamp as LampState } from "../lib/station";
 import { Icon, type IconName } from "./Icon";
-import { waitsForTerms } from "../terms/words";
+import { waitsForTerms } from "../lib/waitsForTerms";
 import { type PickOption, findPicks, folded } from "../lib/pick";
 export type { PickOption } from "../lib/pick";
 export { findPicks } from "../lib/pick";

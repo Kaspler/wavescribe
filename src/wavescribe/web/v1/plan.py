@@ -405,6 +405,7 @@ def _plan(call: Call) -> Any:
         "unknown_find",
         "bad_languages",
         "changed",
+        "stopping",
         *STARTS,
     ),
 )
@@ -417,7 +418,7 @@ def _follow(call: Call) -> Any:
     from wavescribe.web.v1.table import confirm_route
 
     body = {k: v for k, v in (call.body or {}).items() if k not in ("acknowledge", "by")}
-    out = plan.keep(call.app, body)
+    out = plan.keep(call.app, body, kinds=_classes(call))
     for row in out.get("refused") or []:
         if row.get("code") == "acknowledge" and row.get("kind"):
             row["confirm"] = confirm_route(row["kind"], "listen")

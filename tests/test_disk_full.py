@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running, make_app
-from tests.support.v1 import call, token
+from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from tests.test_store import result
 from wavescribe.store import CANT_KEEP, AudioArchive, Store
@@ -141,11 +141,11 @@ def test_the_header_health_and_the_api_say_it_and_stop_once_there_is_room(
         fill(store)
         assert store.add_transcript(result("a", BIG, time.time())) is None
         full = ("problem", CANT_KEEP["words"])
-        wait_for(lambda: how()[:3] == (full, full, full))
+        wait_for(lambda: how()[:3] == (full, full, full), every=TOKEN_EVERY_S)
         assert how()[3]["what"] == "words"
         make_room(store)
         assert store.add_transcript(result("a", "de novo", time.time())) is not None
-        wait_for(lambda: how()[0][0] != "problem" and how()[3] is None)
+        wait_for(lambda: (h := how())[0][0] != "problem" and h[3] is None, every=TOKEN_EVERY_S)
         assert how()[2][0] != "problem"
     finally:
         r.close()

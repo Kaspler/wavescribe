@@ -12,7 +12,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_alerts import CONFIG, Clock, FakeActions
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
+from tests.test_alerts import CONFIG, FakeActions, latest, newest
 from tests.test_pipeline import PLAN, FakeTranscriber, FakeTranslator, station
 from tests.test_rds import bits_of, mpx, name_groups
 from tests.test_rules import pack
@@ -46,12 +48,13 @@ class Rig:
         self, tmp_path: Path, *rules: dict, stations=None, store=None, translations=None
     ) -> None:
         raw = {**CONFIG, "rule": list(rules)}
-        self.actions, self.clock = FakeActions(), Clock()
+        self.actions, self.clock, self.seen = FakeActions(), FakeClock(), []
         self.alerter = Alerter(
             parse_alerts(raw, None, pack(tmp_path)),
             actions=self.actions,
             clock=self.clock,
             store=store,
+            on_alert=self.seen.append,
         )
         if translations is not None:
             self.alerter.attach(
@@ -87,6 +90,10 @@ class Rig:
     def notes(self) -> list[tuple[str, str]]:
         return [(c[1], c[2]) for c in self.actions.calls if c[0] == "notify"]
 
+    def alerts(self) -> list[dict]:
+        """Each alert's newest event, as observers got them."""
+        return list(newest(self.seen).values())
+
 
 def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_path: Path) -> None:
     rig = Rig(tmp_path, SILENCE, translations={"en": "unused", "uk": "Немає звуку з Rádio A."})
@@ -100,16 +107,16 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
         ("notify", "CRITICAL · station-silent · Rádio A", "No audio from Rádio A for 5 minutes."),
         ("speak", "Lesya", "Немає звуку з Rádio A."),  # the voice's intro is for words heard
     ]
-    [alert] = rig.alerter._open.values()
-    assert (alert.kind, alert.language, alert.quote, alert.terms, alert.segment_ids) == (
+    [alert] = rig.alerts()
+    assert (alert["kind"], alert["language"], alert["quote"], alert["terms"]) == (
         "silence",
         "en",
         "No audio from Rádio A for 5 minutes.",
         [],
-        [],
     )
+    assert alert["segment_id"] is None  # no words heard
     rig.run(10 * 60)  # still silent: nothing more
-    assert len(rig.actions.calls) == 2 and alert.mentions == 1
+    assert len(rig.actions.calls) == 2 and latest(rig.seen, "station-silent")["mentions"] == 1
 
     rig.live["a"] = dict(SOUNDING)
     rig.tick(5)
@@ -118,8 +125,9 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
     assert rig.actions.calls[2:] == [
         ("notify", "BACK · station-silent · Rádio A", "Audio is back on Rádio A after 15 minutes.")
     ]  # never spoken
-    assert alert.ended and alert.reason == "Audio is back on Rádio A after 15 minutes."
-    assert alert.status == "delivered" and "station-silent" not in rig.alerter._open
+    back = latest(rig.seen, "station-silent")
+    assert back["change"] == "ended" and back["status"] == "delivered"
+    assert back["reason"] == "Audio is back on Rádio A after 15 minutes."
     rig.run(10 * 60)
     assert len(rig.actions.calls) == 3
 
@@ -129,7 +137,7 @@ def test_a_silent_station_raises_one_alert_and_says_once_when_it_is_back(tmp_pat
         "CRITICAL · station-silent · Rádio A",
         "No audio from Rádio A for 5 minutes.",
     )
-    assert rig.alerter._open["station-silent"] is not alert
+    assert len(rig.alerts()) == 2  # a new alert, not the first one again
 
 
 def test_dead_air_is_silence_and_one_sound_starts_the_wait_again(tmp_path: Path) -> None:
@@ -159,7 +167,7 @@ def test_listen_only_switched_off_and_stopped_stations_never_alert(tmp_path: Pat
     rig.live = {"listen": dict(DOWN), "off": dict(DOWN), "stopping": {**DOWN, "stopping": True}}
     rig.tick()
     rig.run(20 * 60)  # "gone" isn't running at all
-    assert rig.actions.calls == [] and rig.alerter._open == {}
+    assert rig.actions.calls == [] and rig.seen == []
 
 
 def test_a_station_stopped_or_switched_to_listening_while_silent_ends_quietly(
@@ -170,11 +178,14 @@ def test_a_station_stopped_or_switched_to_listening_while_silent_ends_quietly(
     rig.live["b"] = dict(DOWN)
     rig.tick()
     rig.run(5 * 60)
-    [alert] = rig.alerter._open.values()
+    assert len(rig.alerts()) == 1
     rig.stations[1] = dataclasses.replace(rig.stations[1], transcribe=False)  # b: listen only
     del rig.live["a"]  # a: stopped
     rig.run(60)
-    assert len(rig.notes()) == 1 and alert.ended and alert.reason is None
+    assert len(rig.notes()) == 1  # nothing said: no "back"
+    rig.live["a"] = dict(DOWN)  # started again, and still silent: the old alert is over
+    rig.run(5 * 60 + 5)
+    assert len(rig.alerts()) == 2 and len(rig.notes()) == 2
 
 
 def test_a_narrowband_channel_quiet_between_calls_is_not_silent(tmp_path: Path) -> None:
@@ -198,8 +209,8 @@ def test_stations_silent_together_are_one_alert_and_back_when_all_are(tmp_path: 
     assert rig.notes() == [
         ("CRITICAL · station-silent · Rádio A", "No audio from Rádio A for 5 minutes.")
     ]
-    [alert] = rig.alerter._open.values()
-    assert alert.station_ids == ["a", "b"] and alert.mentions == 2
+    [alert] = rig.alerts()
+    assert alert["stations"] == ["a", "b"] and alert["mentions"] == 2
     rig.live["a"] = dict(SOUNDING)
     rig.run(60)
     assert len(rig.notes()) == 1  # b is still silent
@@ -311,10 +322,10 @@ def test_the_watch_reads_the_real_pipeline_status(tmp_path: Path) -> None:
     rig.watch = StationWatch(rig.alerter, pipeline.status, lambda: rig.stations, clock=rig.clock)
     pipeline.start()
     try:
-        deadline = time.time() + 10
-        while not pipeline.status()["stations"].get("a", {}).get("connected"):
-            assert time.time() < deadline, "the station never started"
-            time.sleep(0.05)
+        wait_for(
+            lambda: pipeline.status()["stations"].get("a", {}).get("connected"),
+            what="the station never started",
+        )
         rig.tick()
         rig.run(65)
     finally:
@@ -339,8 +350,8 @@ def test_a_traffic_announcement_alerts_when_it_starts_and_is_rate_limited(tmp_pa
     rig.live["a"]["rds"] = rds(ta=True)
     rig.tick(5)
     assert rig.notes() == [("MEDIUM · traffic · Rádio A", "Traffic announcement on Rádio A.")]
-    [alert] = rig.alerter._open.values()
-    assert (alert.kind, alert.quote, alert.language) == (
+    [alert] = rig.alerts()
+    assert (alert["kind"], alert["quote"], alert["language"]) == (
         "traffic",
         "Traffic announcement on Rádio A.",
         "en",
@@ -350,12 +361,12 @@ def test_a_traffic_announcement_alerts_when_it_starts_and_is_rate_limited(tmp_pa
     rig.run(5 * 60)
     rig.live["a"]["rds"] = rds(ta=True)  # the next one within the cooldown folds in
     rig.run(60)
-    assert len(rig.notes()) == 1 and alert.mentions == 2
+    assert len(rig.notes()) == 1 and latest(rig.seen, "traffic")["mentions"] == 2
     rig.live["a"]["rds"] = rds()
     rig.run(20 * 60)
     rig.live["a"]["rds"] = rds(ta=True)  # after it: a new alert
     rig.tick(5)
-    assert len(rig.notes()) == 2 and rig.alerter._open["traffic"] is not alert
+    assert len(rig.notes()) == 2 and len(rig.alerts()) == 2  # a new alert
 
 
 def test_traffic_alerts_are_opt_in_per_rule_and_station(tmp_path: Path) -> None:
@@ -436,10 +447,10 @@ def test_a_traffic_announcement_decoded_from_rds_groups_alerts(tmp_path: Path) -
     pipeline.start()
     try:
         source.send(ta=0)
-        deadline = time.time() + 10
-        while "rds" not in pipeline.status()["stations"].get("a", {}):
-            assert time.time() < deadline, "the station never started"
-            time.sleep(0.05)
+        wait_for(
+            lambda: "rds" in pipeline.status()["stations"].get("a", {}),
+            what="the station never started",
+        )
         rig.tick()
         assert rig.actions.calls == [] and source.health.rds["tp"]
         source.send(ta=1)
@@ -448,7 +459,7 @@ def test_a_traffic_announcement_decoded_from_rds_groups_alerts(tmp_path: Path) -
         pipeline.stop()
     assert source.health.rds["ta"]
     assert rig.notes() == [("MEDIUM · traffic · Rádio A", "Traffic announcement on Rádio A.")]
-    [alert] = rig.alerter._open.values()
-    root = ET.fromstring(to_cap(alert.payload()))
+    [alert] = rig.alerts()
+    root = ET.fromstring(to_cap(alert))
     [info] = root.findall(f"{{{NS}}}info")
     assert info.find(f"{{{NS}}}category").text == "Transport"

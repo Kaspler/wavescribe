@@ -1,7 +1,7 @@
 // Moving a receiver by hand: where its window's centre goes while its handle on the ruler is
-// dragged, while its lane is dragged, and for each key or wheel step, always kept where the
-// receiver can tune its whole window (`tunes`, the ranges its tuner reaches, which may have a gap
-// between them). Pure functions, so they can be tested without a page.
+// dragged and for each key step, always kept where the receiver can tune its whole window
+// (`tunes`, the ranges its tuner reaches, which may have a gap between them). Pure functions,
+// so they can be tested without a page.
 import type { Span } from "./scale";
 
 /** To the kHz: frequencies are never shown or sent finer. */
@@ -82,11 +82,6 @@ export function travelTo(from: number, to: number, width: number, tunes: Reach):
 export const rulerDrag = (c0: number, f0: number, f: number, width: number, tunes: Reach) =>
   travelTo(c0, c0 * (f / f0), width, tunes);
 
-/** Dragging a lane `h` px tall that shows `width` MHz: the picture follows the pointer, so pulling
- * it down `dy` px brings what was above into view, and the centre rises. */
-export const laneDrag = (c0: number, dy: number, width: number, h: number, tunes: Reach) =>
-  travelTo(c0, c0 + (dy * width) / h, width, tunes);
-
 /** How far one key moves a window `width` MHz wide: the arrows half a window; up is higher. Null
  * for any other key (Page Up and Page Down go band by band: bandTravel). */
 export function keyStep(key: string, width: number): number | null {
@@ -152,10 +147,6 @@ export function keyTravel(c: number, key: string, width: number, tunes: Reach): 
   const prev = rs.filter(([, b]) => b < c).pop();
   return prev ? prev[1] : n;
 }
-
-/** One notch of the wheel over a lane: as an arrow key, wheel up for higher. */
-export const wheelTravel = (c: number, deltaY: number, width: number, tunes: Reach) =>
-  deltaY === 0 ? c : (keyTravel(c, deltaY < 0 ? "ArrowUp" : "ArrowDown", width, tunes) ?? c);
 
 /** The window a centre gives a receiver whose window is `span` now. */
 export function spanAt(c: number, span: Span): Span {

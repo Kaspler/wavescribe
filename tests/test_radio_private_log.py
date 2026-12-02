@@ -25,7 +25,7 @@ from tests.test_rules import pack
 from tests.test_segmenter import EnergyVad
 from wavescribe.app import App
 from wavescribe.config import parse_stations
-from wavescribe.radio import service
+from wavescribe.radio import marking, service
 from wavescribe.radio.bandplan import apply_policies, mhz_text
 from wavescribe.radio.catalog import Catalog
 from wavescribe.registry import ModelRegistry
@@ -65,7 +65,9 @@ def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{exe.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(WORLD))
-    monkeypatch.setenv("FAKE_RTL_PACE", "1")
+    # What a probe may hear is looked at again at once, not every few seconds: the probe starts
+    # as soon as the look holds the receiver, and the test waits for it, not for a clock.
+    monkeypatch.setattr(marking, "FREE_S", 0.2)
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)  # never this Mac's dongles
     yield
     for serial in list(sdr._devices):
@@ -121,7 +123,8 @@ def test_private_radio_s_frequency_never_reaches_the_log(
 ) -> None:
     r = serve(tmp_path)
     try:
-        admin, control = token(r, "admin"), token(r, "control")
+        # A token given private radio, which it tunes and looks at.
+        admin, control = token(r, "admin"), token(r, "control", all_kept=True)
         assert call(r, "POST", "/radio/confirmations/private/listen", admin)[0] == 200
 
         # By hand: the receiver leaves the FM band for a centre near the walkie-talkies.
@@ -136,7 +139,7 @@ def test_private_radio_s_frequency_never_reaches_the_log(
         body = {"center_mhz": LOOKED_AT, "look": True}
         status, out, _ = call(r, "POST", "/receivers/a/move", control, body=body)
         assert status == 200, out
-        wait_for(lambda: said(json_log, "probe_ended"), 60)
+        wait_for(lambda: said(json_log, "probe_ended"), 20)
         assert call(r, "DELETE", "/receivers/a/loan", control)[0] == 200
     finally:
         r.close()

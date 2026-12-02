@@ -70,3 +70,46 @@ test("an unknown code, or none, is the server's sentence and nothing else", () =
   }
   assert.equal(refused("x", { code: 7 }).code, null, "a code that isn't a word is none");
 });
+
+test("every request: the answer, or a refusal carrying the server's code, status, words and whole answer", async () => {
+  const sent = [];
+  let reply;
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url, ...init });
+    return reply();
+  };
+  const { ApiError, get, post, request } = await import("../src/lib/http.ts");
+
+  reply = () => new Response(JSON.stringify({ stations: [] }), { status: 200 });
+  assert.deepEqual(await get("/stations"), { stations: [] });
+  await post("/stations/one/start", { listen_only: true });
+  await request("POST", "/api/pause");
+  assert.deepEqual(
+    sent.map((s) => [
+      s.method,
+      s.url,
+      s.headers["X-Wavescribe"],
+      s.headers["Content-Type"],
+      s.body,
+    ]),
+    [
+      ["GET", "/api/manage/stations", "1", undefined, undefined],
+      ["POST", "/api/manage/stations/one/start", "1", "application/json", '{"listen_only":true}'],
+      ["POST", "/api/pause", "1", undefined, undefined],
+    ],
+  );
+
+  const busy = { error: "The receiver is busy.", code: "busy", holders: ["one"] };
+  reply = () => new Response(JSON.stringify(busy), { status: 409 });
+  const e = await get("/radio").catch((x) => x);
+  assert.ok(e instanceof ApiError);
+  assert.deepEqual([e.code, e.status, e.message, e.data], ["busy", 409, busy.error, busy]);
+
+  reply = () => new Response("<html>", { status: 502, statusText: "Bad Gateway" });
+  const odd = await get("/radio").catch((x) => x);
+  assert.deepEqual([odd.code, odd.status, odd.message], [undefined, 502, "502 Bad Gateway"]);
+
+  reply = () => Promise.reject(new TypeError("fetch failed"));
+  const away = await get("/radio").catch((x) => x);
+  assert.ok(!(away instanceof ApiError), "not reached: no answer to read a code from");
+});

@@ -21,11 +21,12 @@ import pytest
 
 from tests import test_radio_look
 from tests.support.app import Running, make_app
-from tests.support.v1 import call, token
+from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from tests.test_radio_check import FakeProbe, run, stopped_at
 from tests.test_radio_holders import OWN_PID, device, listing_of
 from tests.test_radio_look import LOOK, done
+from wavescribe import admin
 from wavescribe.radio import holders, service
 from wavescribe.radio import look as L
 from wavescribe.radio import scan as S
@@ -187,9 +188,9 @@ def test_a_receiver_whose_serial_another_dongle_has_is_a_problem_until_each_has_
         body = {"id": "x", "serial": "00000001", "center_mhz": 98.0, "gain_db": 30}
         assert r.call("POST", "/api/manage/receivers", body)[0] == 200
         problem = ("problem", SHARED)
-        wait_for(lambda: how() == (problem, problem, problem))
+        wait_for(lambda: how() == (problem, problem, problem), every=TOKEN_EVERY_S)
         reading[0] = held()  # each has its own serial now, plugged in again
-        wait_for(lambda: how()[0][0] != "problem")
+        wait_for(lambda: how()[0][0] != "problem", every=TOKEN_EVERY_S)
         assert how()[2][0] != "problem"
         reading[0] = held("00009999")  # two others share one: none of ours
         time.sleep(0.3)
@@ -317,6 +318,13 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
             "another receiver, or remove them, first."
         )
         assert "dongle" not in err["error"]
+        # For a caller given only another kind, Valley FM, broadcast radio, is no name.
+        with pytest.raises(admin.ReceiverRefusal) as other:
+            admin.delete_device(r.app, "x", kinds=frozenset({"amateur"}))
+        assert other.value.extra["stations"] == [] and str(other.value) == (
+            "Receiver X is the receiver of a station: move those stations to another "
+            "receiver, or remove them, first."
+        )
     finally:
         r.close()
 

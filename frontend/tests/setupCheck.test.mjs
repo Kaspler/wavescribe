@@ -196,7 +196,7 @@ test("My setup checks each receiver that is here, and the check waits for the te
     /!isGone\(d, rv\?\.dongles\) && \(/,
     "a receiver that isn't plugged in can't be checked",
   );
-  assert.match(c, /\/radio\/receivers\/\$\{encodeURIComponent\(id\)\}\/check/);
+  assert.match(c, /checkPath\(id\)/, "the check's path, as radioCheckPath.test.mjs checks it");
   assert.match(c, /waitsForTerms\(e\)/);
   assert.match(c, /Stop the check/);
   assert.match(

@@ -13,35 +13,28 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.support.fakes.clock import FakeClock
 from tests.test_pause import node as node  # a fixture
 from tests.test_pipeline import ENTRY, PLAN, fake_pipeline, run_with, silence, station, tone
 from tests.test_translation_pause import held, started
 from wavescribe import modelload
-from wavescribe.modelload import MEMORY_FREED_B, Backoff
+from wavescribe.modelload import MEMORY_FREED_B, LoadRetry
 from wavescribe.web.server import not_loaded
 
 OOM = RuntimeError("[metal::malloc] Attempting to allocate 9000000000 bytes")
 DAMAGED = RuntimeError("Error while deserializing header: HeaderTooLarge")
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 def test_a_failed_model_waits_longer_after_each_failure_in_a_row(tmp_path: Path) -> None:
-    clock = Clock()
-    b = Backoff(clock, free_memory=lambda: None)
+    clock = FakeClock(now=1000.0)
+    b = LoadRetry(clock, free_memory=lambda: None)
     assert b.wait_s("m", tmp_path) is None  # never failed: tried now
     b.failed("m", "Test LLM", DAMAGED, tmp_path)
     for gap in (60, 300, 900, 900):
         assert b.wait_s("m", tmp_path) == pytest.approx(gap)
-        clock.t += gap - 1
+        clock.now += gap - 1
         assert b.wait_s("m", tmp_path) == pytest.approx(1)
-        clock.t += 1
+        clock.now += 1
         assert b.wait_s("m", tmp_path) is None  # due
         b.failed("m", "Test LLM", DAMAGED, tmp_path)
     assert b.status()["m"]["tries"] == 5
@@ -53,7 +46,7 @@ def test_it_is_tried_at_once_when_its_files_change(tmp_path: Path) -> None:
     folder = tmp_path / "model"
     folder.mkdir()
     (folder / "weights").write_bytes(b"half")
-    b = Backoff(Clock(), free_memory=lambda: None)
+    b = LoadRetry(FakeClock(now=1000.0), free_memory=lambda: None)
     b.failed("m", "Test LLM", DAMAGED, folder)
     assert b.wait_s("m", folder) is not None
     (folder / "weights").unlink()
@@ -62,14 +55,14 @@ def test_it_is_tried_at_once_when_its_files_change(tmp_path: Path) -> None:
 
 
 def test_out_of_memory_is_tried_at_once_when_memory_is_let_go(tmp_path: Path) -> None:
-    clock, free = Clock(), [2 * MEMORY_FREED_B]
-    b = Backoff(clock, free_memory=lambda: free[0])
+    clock, free = FakeClock(now=1000.0), [2 * MEMORY_FREED_B]
+    b = LoadRetry(clock, free_memory=lambda: free[0])
     b.failed("llm", "Test LLM", OOM, tmp_path)
     b.failed("asr", "Test ASR", DAMAGED, tmp_path)
     assert b.wait_s("llm", tmp_path) is not None
     free[0] += MEMORY_FREED_B  # another program closed
     assert b.wait_s("llm", tmp_path) is not None  # looked at no more often than MEMORY_LOOK_S
-    clock.t += modelload.MEMORY_LOOK_S
+    clock.now += modelload.MEMORY_LOOK_S
     assert b.wait_s("llm", tmp_path) is None
     b.failed("llm", "Test LLM", OOM, tmp_path)
     b.forget(memory_only=True)  # a station stopped: only what lacked memory goes
@@ -79,14 +72,14 @@ def test_out_of_memory_is_tried_at_once_when_memory_is_let_go(tmp_path: Path) ->
 
 
 def test_what_is_said_names_the_cause_and_when_it_is_tried_again(tmp_path: Path) -> None:
-    clock = Clock()
-    b = Backoff(clock, free_memory=lambda: None)
+    clock = FakeClock(now=1000.0)
+    b = LoadRetry(clock, free_memory=lambda: None)
     b.failed("m", "Test LLM", OOM, tmp_path)
     assert b.says("m", tmp_path) == (
         "there wasn't enough free memory to load Test LLM: stop a station or close other "
         "programs, then try again; Wavescribe tries again in about a minute"
     )
-    clock.t += 60
+    clock.now += 60
     assert b.says("m", tmp_path).endswith("; Wavescribe tries again at the next need")
     assert b.status()["m"] == {
         "says": modelload.sentence("Test LLM", modelload.MEMORY),
@@ -94,6 +87,9 @@ def test_what_is_said_names_the_cause_and_when_it_is_tried_again(tmp_path: Path)
         "tries": 1,
         "next_in_s": 0,
     }
+
+
+LLM = dataclasses.replace(ENTRY, name="Test LLM")
 
 
 @pytest.fixture
@@ -104,8 +100,7 @@ def broken_llm():
         tried.append(time.monotonic())
         raise OOM
 
-    llm = dataclasses.replace(ENTRY, name="Test LLM")
-    plan = dataclasses.replace(PLAN, asr={"a": PLAN.asr["a"]}, mt=(llm, Path()))
+    plan = dataclasses.replace(PLAN, asr={"a": PLAN.asr["a"]}, mt=(LLM, Path()))
     pipeline = started(
         fake_pipeline([station("a")], plan, lambda r: None, held, translator_factory=load),
         station("a"),
@@ -136,7 +131,7 @@ def test_jobs_that_want_a_failed_llm_are_told_without_trying_it_again(broken_llm
     assert "Test LLM" in not_loaded(broken_llm.status())
 
     # Another translator chosen (or this one downloaded again): tried at the next need.
-    broken_llm.set_translator(broken_llm._plan.mt)
+    broken_llm.set_translator((LLM, Path()))
     again = threading.Event()
     assert broken_llm.request_llm(lambda llm: None, "llm", no_model=lambda why: again.set())
     assert again.wait(5) and len(broken_llm.tried) == 2

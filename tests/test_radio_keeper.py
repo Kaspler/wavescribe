@@ -22,6 +22,7 @@ from tests.support.wait import wait_for
 from tests.test_pipeline import FakeTranslator
 from tests.test_rules import pack
 from tests.test_segmenter import EnergyVad
+from wavescribe import admin
 from wavescribe.app import UNCONFIRMED, App
 from wavescribe.config import parse_stations
 from wavescribe.radio import keeper, service
@@ -361,6 +362,14 @@ def test_a_pinned_station_keeps_its_receiver_unless_moved_anyway(sky: Path, tmp_
         status, err = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 98.0})
         assert status == 400 and err["code"] == "pinned", err
         assert ids(err["pinned"]) == ["lake"] and "Lake" in err["error"]
+        # For a caller given only another kind, Lake, broadcast radio, is no name.
+        with pytest.raises(service.RadioError) as other:
+            admin.move_receiver(r.app, "a", 98.0, kinds=frozenset({"amateur"}))
+        assert (other.value.code, other.value.extra["pinned"]) == ("pinned", [])
+        assert str(other.value) == (
+            "Receiver A stays where it is: moving it stops a station, pinned to it. Move it "
+            "anyway, or unpin it first."
+        )
         assert r.app.config.devices[0].center_hz == 92_000_000
         assert r.app.running() == {"lake", "hill"}
 

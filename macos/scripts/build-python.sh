@@ -149,6 +149,7 @@ fi
 SOURCES="${BUILD_DIR}/sources/python"
 rm -rf "${SOURCES}"
 mkdir -p "${SOURCES}"
+# shellcheck disable=SC2043 # one package today; the loop takes the next one as it comes
 for pkg in soxr; do
     read -r url sha < <("${PY}" - "${REPO_DIR}/uv.lock" "${pkg}" <<'EOF'
 import sys, tomllib

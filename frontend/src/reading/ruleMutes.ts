@@ -5,7 +5,7 @@
 import { S } from "../lib/live";
 import { type MuteChoice, type Mutable, whenMuteEnds } from "../lib/mutes";
 import { emit } from "../lib/store";
-import { type Any, get, post } from "../manage/api";
+import { type Any, get, post } from "../lib/http";
 
 export interface RuleMute extends Mutable {
   enabled?: boolean;

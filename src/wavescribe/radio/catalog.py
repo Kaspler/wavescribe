@@ -17,16 +17,15 @@ for any class.
 from __future__ import annotations
 
 import json
-import os
 import statistics
 import threading
 import time
-from collections.abc import Sequence
-from itertools import pairwise
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
 from wavescribe import damaged
+from wavescribe.files import write_atomic
 from wavescribe.radio import bandplan
 from wavescribe.radio.scan import SPUR_BIN_HZ, Signal, Sweep
 
@@ -108,10 +107,7 @@ class Catalog:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
-        os.replace(tmp, self.path)
+        write_atomic(self.path, json.dumps(data, ensure_ascii=False, indent=1))
 
     def entries(self) -> list[dict[str, Any]]:
         """Everything heard: what is written, and the private finds of this run that aren't."""
@@ -216,15 +212,17 @@ class Catalog:
             for key in oldest[:over]:
                 del self._unkept[key]
 
-    def name(self, freq_hz: int, name: str | None) -> None:
-        """A name the user gives a frequency (overrides RDS)."""
+    def name(self, freq_hz: int, name: str | None, *, kinds: Collection[str] | None = None) -> None:
+        """A name the user gives a frequency (overrides RDS). KeyError when the scans found
+        nothing there, or, for a caller given only the kinds of radio ``kinds`` (None: every
+        kind), nothing of those kinds: then nothing changes."""
         if name and len(name) > MAX_NAME:
             raise ValueError(f"a name is at most {MAX_NAME} characters")
         with self._lock:
             data = self._read()
             # A private find not kept takes its name in memory, as it is held.
             e = data["entries"].get(str(freq_hz)) or self._unkept.get(str(freq_hz))
-            if e is None:
+            if e is None or not bandplan.kind_given(kinds, e.get("privacy")):
                 raise KeyError(freq_hz)
             if name:
                 e["user_name"] = name
@@ -289,25 +287,34 @@ class Catalog:
         """What the user noted about a frequency, with the heard catalogue's name for it."""
         return self.notes().get(freq_hz)
 
-    def notes(self) -> dict[int, dict[str, Any]]:
+    def notes(self, *, kinds: Collection[str] | None = None) -> dict[int, dict[str, Any]]:
+        """What the user noted about each frequency, with the names given to the finds there.
+        For a caller given only the kinds of radio ``kinds`` (None: every kind), nothing at a
+        find of another kind: a name given to it says where that radio is."""
         with self._lock:
             data = self._read()
             unkept = [dict(e) for e in self._unkept.values()]
         out = {int(k): dict(v) for k, v in data.get("notes", {}).items()}
-        for e in [*data["entries"].values(), *unkept]:
+        finds = [*data["entries"].values(), *unkept]
+        for e in finds:
             if e.get("user_name"):
                 out.setdefault(e["freq_hz"], {"freq_hz": e["freq_hz"]})["name"] = e["user_name"]
+        for e in finds:
+            if not bandplan.kind_given(kinds, e.get("privacy")):
+                out.pop(int(e["freq_hz"]), None)
         return out
 
-    def forget(self, freq_hz: int | None = None) -> None:
+    def forget(self, freq_hz: int | None = None, *, kinds: Collection[str] | None = None) -> None:
+        """Forget what the scans found at ``freq_hz``, or everything they found. For a caller
+        given only the kinds of radio ``kinds`` (None: every kind), only finds of those kinds:
+        the rest stays, as if it weren't there."""
         with self._lock:
             data = self._read()
-            if freq_hz is None:
-                data["entries"] = {}
-                self._unkept.clear()
-            else:
-                data["entries"].pop(str(freq_hz), None)
-                self._unkept.pop(str(freq_hz), None)
+            for held in (data["entries"], self._unkept):
+                for key in [str(freq_hz)] if freq_hz is not None else list(held):
+                    e = held.get(key)
+                    if e is not None and bandplan.kind_given(kinds, e.get("privacy")):
+                        del held[key]
             self._write(data)
 
     def save_scan(
@@ -358,11 +365,8 @@ class Catalog:
         return self.root / "scans"
 
     def _write_scan(self, name: str, scan: dict[str, Any]) -> None:
-        d = self._scans()
-        d.mkdir(parents=True, exist_ok=True)
-        tmp = d / (name + ".tmp")  # never *.json: a reader never sees one half written
-        tmp.write_text(json.dumps(scan, ensure_ascii=False), "utf-8")
-        os.replace(tmp, d / name)
+        # The new file's name ends in .tmp, never .json: a reader never sees one half written.
+        write_atomic(self._scans() / name, json.dumps(scan, ensure_ascii=False))
 
     def _trim_scans(self) -> None:
         d = self._scans()
@@ -518,10 +522,7 @@ class Catalog:
                 "bin_hz": SPUR_BIN_HZ,  # what learn_spurs sweeps at
                 "freqs_hz": sorted(int(f) for f in freqs_hz),
             }
-            self.root.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, indent=1), "utf-8")
-            os.replace(tmp, path)
+            write_atomic(path, json.dumps(data, indent=1))
 
     def forget_spurs(self, serial: str) -> None:
         path = self.root / "spurs.json"
@@ -530,7 +531,7 @@ class Catalog:
             if not data:
                 return
             data.pop(serial, None)
-            path.write_text(json.dumps(data, indent=1), "utf-8")
+            write_atomic(path, json.dumps(data, indent=1))
 
     def last_scan(self) -> dict[str, Any] | None:
         """The newest scan saved, whole as this run made it when it is held in memory (its file
@@ -588,19 +589,9 @@ def private_points(start_hz: float, stop_hz: float, n: int, region: str) -> list
     of that class, or spectrum no band plan lists (``bandplan.privacy_of``)."""
     if n <= 0 or stop_hz <= start_hz:
         return [False] * max(n, 0)
-    # Between two band edges every frequency is in the same bands: one look at its middle does.
-    edges = {e for b in bandplan.bands() for e in (b.start_hz, b.stop_hz) if start_hz < e < stop_hz}
-    cuts = sorted({start_hz, stop_hz} | edges)
     private = [
         (a, b)
-        for a, b in pairwise(cuts)
-        if bandplan.privacy_of((a + b) / 2, region, 1.0) == "private"
+        for a, b, band in bandplan.stretches(start_hz, stop_hz, region)
+        if (band.privacy if band is not None else "private") == "private"
     ]
-    step = (stop_hz - start_hz) / n
-    out, k = [], 0
-    for i in range(n):
-        lo, hi = start_hz + i * step, start_hz + (i + 1) * step
-        while k < len(private) and private[k][1] <= lo:
-            k += 1
-        out.append(k < len(private) and private[k][0] < hi)
-    return out
+    return bandplan.slots_reached(private, start_hz, stop_hz, n)

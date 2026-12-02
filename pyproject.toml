@@ -59,38 +59,9 @@ dev = [
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
-# The tracked examples, in the package too: a home without its own config/ reads them there
-# (wavescribe/home.py). Named one by one, so a real config file never goes into a wheel.
-[tool.hatch.build.targets.wheel.force-include]
-"config/alerts.example.toml" = "wavescribe/examples/alerts.example.toml"
-"config/keywords/de.example.toml" = "wavescribe/examples/keywords/de.example.toml"
-"config/keywords/en.example.toml" = "wavescribe/examples/keywords/en.example.toml"
-"config/keywords/es.example.toml" = "wavescribe/examples/keywords/es.example.toml"
-"config/keywords/fr.example.toml" = "wavescribe/examples/keywords/fr.example.toml"
-"config/keywords/he.example.toml" = "wavescribe/examples/keywords/he.example.toml"
-"config/keywords/it.example.toml" = "wavescribe/examples/keywords/it.example.toml"
-"config/keywords/pl.example.toml" = "wavescribe/examples/keywords/pl.example.toml"
-"config/keywords/pt.example.toml" = "wavescribe/examples/keywords/pt.example.toml"
-"config/keywords/uk.example.toml" = "wavescribe/examples/keywords/uk.example.toml"
-"config/models.local.example.toml" = "wavescribe/examples/models.local.example.toml"
-"config/stations.example.toml" = "wavescribe/examples/stations.example.toml"
-"config/stations.ch.example.toml" = "wavescribe/examples/stations.ch.example.toml"
-"config/stations.es.example.toml" = "wavescribe/examples/stations.es.example.toml"
-"config/stations.pt.example.toml" = "wavescribe/examples/stations.pt.example.toml"
-"config/stations.world.example.toml" = "wavescribe/examples/stations.world.example.toml"
-# The user guides, so they read with no internet (wavescribe/guides.py lists them): named one
-# by one, as are the images they show, so nothing else in docs/ goes into a wheel.
-"docs/GETTING_STARTED.md" = "wavescribe/docs/GETTING_STARTED.md"
-"docs/FEATURES.md" = "wavescribe/docs/FEATURES.md"
-"docs/HARDWARE.md" = "wavescribe/docs/HARDWARE.md"
-"docs/RADIO.md" = "wavescribe/docs/RADIO.md"
-"docs/TERMS.md" = "wavescribe/docs/TERMS.md"
-"docs/FEED.md" = "wavescribe/docs/FEED.md"
-"docs/COMMANDS.md" = "wavescribe/docs/COMMANDS.md"
-"docs/MODELS.md" = "wavescribe/docs/MODELS.md"
-"docs/LICENSING.md" = "wavescribe/docs/LICENSING.md"
-"docs/AGENT_TOOLS.md" = "wavescribe/docs/AGENT_TOOLS.md"
-"docs/API.md" = "wavescribe/docs/API.md"
+# The examples in config/ and the user guides with their images go into the wheel too, worked
+# out as it is built (hatch_build.py), so a real config file never goes into a wheel.
+[tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.ruff]
 line-length = 100
@@ -110,65 +81,21 @@ max-complexity = 20
 # its line; a file that moves takes its line with it, with `# moved with <its old path>` beside
 # it. A new finding that must stay is marked where it is, `# noqa: <code>` with its reason.
 [tool.ruff.lint.per-file-ignores]
-"macos/scripts/check-image.py" = ["C901"]
-"scripts/capacity.py" = ["BLE001"]
-"scripts/soak.py" = ["BLE001"]
-"src/wavescribe/admin.py" = ["BLE001", "C901"]
-"src/wavescribe/agent/client.py" = ["C901"]
-"src/wavescribe/alerts/__init__.py" = ["BLE001", "C901"]
-"src/wavescribe/app.py" = ["BLE001", "C901"]
-"src/wavescribe/catalog/models.py" = ["BLE001"]
-"src/wavescribe/cli.py" = ["C901"]
-"src/wavescribe/config.py" = ["C901"]
-"src/wavescribe/digest/__init__.py" = ["C901"]
-"src/wavescribe/digest/schedule.py" = ["BLE001"]
-"src/wavescribe/doctor.py" = ["BLE001", "C901"]
-"src/wavescribe/dsp/activity.py" = ["C901"]
-"src/wavescribe/dsp/rds.py" = ["C901"]
-"src/wavescribe/mlxmem.py" = ["BLE001"]
-"src/wavescribe/modelfetch.py" = ["BLE001"]
-"src/wavescribe/outputs.py" = ["BLE001", "C901"]
-"src/wavescribe/outside/assistant.py" = ["BLE001"]
-"src/wavescribe/outside/client.py" = ["BLE001"]
-"src/wavescribe/outside/programs.py" = ["BLE001"]
-"src/wavescribe/pipeline.py" = ["BLE001", "C901"]
-"src/wavescribe/radio/check.py" = ["C901"]
-"src/wavescribe/radio/cli.py" = ["BLE001"]
-"src/wavescribe/radio/marking.py" = ["BLE001"]
-"src/wavescribe/radio/plan.py" = ["C901"]
-"src/wavescribe/radio/probe.py" = ["BLE001"]
-"src/wavescribe/radio/scan.py" = ["C901"]
-"src/wavescribe/radio/service.py" = ["BLE001"]
-"src/wavescribe/rules/text.py" = ["BLE001"]
-"src/wavescribe/settings.py" = ["C901"]
-"src/wavescribe/setup.py" = ["BLE001"]
-"src/wavescribe/sources/sdr.py" = ["BLE001", "C901"]
-"src/wavescribe/sources/watch.py" = ["BLE001"]
-"src/wavescribe/trials.py" = ["BLE001"]
-"src/wavescribe/web/feed.py" = ["C901"]
-"src/wavescribe/web/server.py" = ["BLE001", "C901"]
-"tests/story_fixture.py" = ["C901"]
 "tests/test_api_v1.py" = ["PT011"]
 "tests/test_bandplan.py" = ["PT006", "PT011"]
 "tests/test_catalog_stations.py" = ["PT011"]
 "tests/test_channel.py" = ["PT011"]
-"tests/test_digest_give_way.py" = ["BLE001"]
-"tests/test_dongle_recovery.py" = ["BLE001"]
-"tests/test_download_words.py" = ["BLE001"]
 "tests/test_llm_rules.py" = ["PT011"]
-"tests/test_llm_turns.py" = ["BLE001"]
 "tests/test_model_not_loaded.py" = ["PT017"]
 "tests/test_never_days.py" = ["PT011"]
 "tests/test_no_outside_call.py" = ["PT011"]
-"tests/test_outside.py" = ["BLE001"]
-"tests/test_pipeline.py" = ["BLE001", "PT011"]
+"tests/test_pipeline.py" = ["PT011"]
 "tests/test_ports.py" = ["PT011"]
 "tests/test_radio_privacy.py" = ["PT011"]
 "tests/test_radio_probe.py" = ["PT011"]
 "tests/test_radio_stills.py" = ["PT011"]
 "tests/test_radio_tuners.py" = ["PT011"]
 "tests/test_ready.py" = ["PT017"]
-"tests/test_recheck.py" = ["BLE001"]
 "tests/test_retention_words.py" = ["PT011"]
 "tests/test_sdr_source.py" = ["PT011"]
 "tests/test_station_switches.py" = ["PT012"]

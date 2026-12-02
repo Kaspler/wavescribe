@@ -17,7 +17,7 @@ import {
   act,
   toast,
 } from "../../components/ui";
-import { type Any, ApiError, del, get, post } from "../../manage/api";
+import { type Any, ApiError, del, get, post } from "../../lib/http";
 import {
   type Band,
   type Listening,
@@ -26,7 +26,8 @@ import {
   watchListening,
   watchListensWords,
 } from "../../manage/bands";
-import { type Receiver, type RxStation, type Span, usable } from "../../manage/dial";
+import { type Receiver, type Span, usable } from "../../manage/dial";
+import type { RxStation } from "../data";
 import { fallRgb, fallStops } from "../../lib/fall";
 import { retrying } from "../../lib/retry";
 import { rxName } from "./receivers";

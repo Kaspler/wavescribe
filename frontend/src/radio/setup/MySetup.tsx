@@ -6,7 +6,8 @@
 // under its Details, and adding one by its serial number sits in a quiet line at the end.
 import { useEffect, useState } from "react";
 import { Segmented } from "../../components/ui";
-import { type Any, get, useEvery, useLoad } from "../../manage/api";
+import { type Any, get } from "../../lib/http";
+import { useEvery, useLoad } from "../../manage/api";
 import { forgetBandPlan } from "../../manage/bandplan";
 import { REGION_WHY, RegionChoice, useRadio } from "../../manage/Radio";
 import { FirstReceiver } from "../../manage/Receivers";

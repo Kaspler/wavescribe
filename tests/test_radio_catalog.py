@@ -102,3 +102,15 @@ def test_spurs_are_kept_per_receiver(tmp_path: Path) -> None:
     assert cat.spur_info() == {"000001": {"t": 5.0, "count": 2, "bin_hz": 6_000}}
     cat.forget_spurs("000001")
     assert cat.spurs("000001") == []
+
+
+def test_what_is_kept_is_never_written_through_a_link_where_it_is_written(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("theirs", "utf-8")
+    root = tmp_path / "radio"
+    root.mkdir()
+    (root / "spurs.tmp").symlink_to(outside)  # where the file was once written before its move
+    cat = Catalog(root)
+    cat.save_spurs("RXA1", [28_300_000], 24e6, 1766e6, now=5.0)
+    assert outside.read_text("utf-8") == "theirs"
+    assert not (root / "spurs.json").is_symlink() and cat.spurs("RXA1") == [28_300_000]

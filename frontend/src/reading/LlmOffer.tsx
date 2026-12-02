@@ -17,7 +17,7 @@ import {
   roomText,
 } from "../lib/models";
 import { emit, useTopics } from "../lib/store";
-import { get, post } from "../manage/api";
+import { get, post } from "../lib/http";
 import { Icon } from "../components/Icon";
 import { ActButton, Button, Check, LinkButton, cx } from "../components/ui";
 import { T } from "./strings";

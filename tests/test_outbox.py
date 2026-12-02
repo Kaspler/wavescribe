@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_outputs import ALERT, NODE, STATIONS, UTTERANCE, Recorder, wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, NODE, STATIONS, UTTERANCE, Recorder
 from tests.test_pipeline import station
 from wavescribe import outputs as module
 from wavescribe.events import alert_event, to_json
@@ -32,14 +34,6 @@ def short_waits(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(module, "HOLD_MAX_S", 0.03)
     yield
     apply_policies()  # each test starts from the default privacy policies
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1_800_000_000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 class Hook:
@@ -130,7 +124,7 @@ def test_a_delivery_id_is_one_alert_to_one_output_and_says_nothing_else() -> Non
 
 
 def test_an_alert_too_old_to_be_news_is_given_up_and_counted(tmp_path: Path) -> None:
-    hook, clock = Hook(), Clock()
+    hook, clock = Hook(), FakeClock(now=1_800_000_000.0)
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, clock)
     outs.on_alert(alert(), "high", WORDS, {})
@@ -162,7 +156,7 @@ def test_the_age_limit_is_each_outputs_own_and_never_off(tmp_path: Path) -> None
     for bad in (0, -1, 169, "soon", None, float("nan")):
         with pytest.raises(OutputError, match="alert_max_age_hours is more than 0"):
             OutputConfig.from_dict({**HOOK, "alert_max_age_hours": bad})
-    hook, clock = Hook(), Clock()
+    hook, clock = Hook(), FakeClock(now=1_800_000_000.0)
     outs = outputs([{**HOOK, "alert_max_age_hours": 2}], hook, Store(tmp_path / "w.db"), clock)
     outs.on_alert(alert(), "high", WORDS, {})
     wait_for(lambda: hook.refused)
@@ -229,7 +223,7 @@ def test_a_changed_output_goes_on_with_the_alerts_it_still_asks_for(tmp_path: Pa
 
 
 def test_an_output_switched_off_sends_nothing_and_keeps_what_waits(tmp_path: Path) -> None:
-    hook, clock = Hook(), Clock()
+    hook, clock = Hook(), FakeClock(now=1_800_000_000.0)
     store = Store(tmp_path / "w.db")
     outs = outputs([HOOK], hook, store, clock)
     outs.on_alert(alert(1), "high", WORDS, {})
@@ -258,7 +252,7 @@ def test_the_oldest_alerts_make_room_when_too_many_wait(tmp_path: Path, monkeypa
     for i in range(1, 6):  # five were waiting when the last run ended
         ev = alert_event(alert(i), STATIONS, NODE, text=WORDS)
         store.outbox_add("hook", f"{i:032x}", to_json(ev), 1_800_000_000.0 + i)
-    hook, clock = Hook(), Clock()
+    hook, clock = Hook(), FakeClock(now=1_800_000_000.0)
     clock.now += 60
     outs = outputs([HOOK], hook, store, clock)
     status = outs.status()["hook"]

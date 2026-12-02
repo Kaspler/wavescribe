@@ -21,6 +21,7 @@ import pytest
 
 from tests.fake_world import World
 from tests.support.app import Running, make_app
+from tests.support.fakes.clock import FakeClock
 from tests.support.wait import wait_for
 from wavescribe.dsp.activity import ActivityDetector
 from wavescribe.dsp.wfm import iq_from_u8
@@ -47,30 +48,25 @@ def iq(center_hz: float, seconds: float) -> np.ndarray:
     return out[: round(seconds * RATE)]
 
 
-class SampleClock:
-    """The wall clock as a dongle's samples tell it: the IQ fed so far, from ``t0``."""
-
-    def __init__(self, t0: float = 1_000.0) -> None:
-        self.t0, self.samples = t0, 0
-
-    def __call__(self) -> float:
-        return self.t0 + self.samples / RATE
+# When the first IQ came, on the wall clock. Each test sets its clock as the dongle's samples
+# tell the time: T0 and the IQ fed so far.
+T0 = 1_000.0
 
 
 def test_naming_draws_what_a_session_draws() -> None:
     """The lines from IQ alone are the session's: the detector's frames, cut the same way."""
     center = 92_600_000
     x = iq(center, 3.0)
-    clock = SampleClock()
+    clock = FakeClock(now=T0)
     lines = receiver.IqLines(RATE, 30.0, clock=clock)
     for k in range(0, len(x), CHUNK):
-        clock.samples += len(x[k : k + CHUNK])
+        clock.now = T0 + min(k + CHUNK, len(x)) / RATE
         lines.feed(center, x[k : k + CHUNK])
     # The session's way: the detector's own frames into ``LineCut``, timed by their samples.
     ring = receiver.Ring(60.0)
     cut = receiver.LineCut(ring)
     detector = ActivityDetector(RATE, center, [], 12_500, fft=receiver.FFT)
-    detector.on_frame = lambda power, start, end: cut.frame(power, clock.t0 + end / RATE)
+    detector.on_frame = lambda power, start, end: cut.frame(power, T0 + end / RATE)
     for k in range(0, len(x), CHUNK):
         detector.feed(x[k : k + CHUNK])
     t_ours, ours = lines.lines()
@@ -79,20 +75,21 @@ def test_naming_draws_what_a_session_draws() -> None:
     np.testing.assert_array_equal(t_ours, t_theirs)
     np.testing.assert_array_equal(ours, theirs)
     # Where it was: the place, from its first IQ; VALLEY stands high over the noise.
-    assert lines.place == receiver.Place(center, 30.0, clock.t0)
+    assert lines.place == receiver.Place(center, 30.0, T0)
     at = round((92_400_000 - (center - RATE / 2)) / RATE * receiver.LINE_BINS)
     assert ours[-1][at] > np.median(ours[-1]) + 40  # over 20 dB, in half-dB steps
 
 
 def test_a_new_centre_is_a_new_place_and_empties_the_lines() -> None:
-    clock = SampleClock()
+    clock, fed = FakeClock(now=T0), 0
     lines = receiver.IqLines(RATE, 30.0, clock=clock)
     for center in (92_600_000, 98_300_000):
         for _ in range(8):
-            clock.samples += CHUNK
+            fed += CHUNK
+            clock.now = T0 + fed / RATE
             lines.feed(center, np.zeros(CHUNK, dtype=np.complex64))
     assert lines.place is not None and lines.place.center_hz == 98_300_000
-    assert lines.place.since == pytest.approx(clock.t0 + 2.0)
+    assert lines.place.since == pytest.approx(T0 + 2.0)
     times, _ = lines.lines()
     assert len(times) == 15 and times[0] > lines.place.since  # none from the first place
 
@@ -100,9 +97,9 @@ def test_a_new_centre_is_a_new_place_and_empties_the_lines() -> None:
 def test_a_line_is_never_later_than_its_iq_came() -> None:
     """IQ that comes faster than a dongle sends it (it can't, but a clock can jump): a line's
     time is when its IQ came, at the latest, and lines never go back in time."""
-    clock = SampleClock()
+    clock = FakeClock(now=T0)
     lines = receiver.IqLines(RATE, 30.0, clock=clock)
-    clock.samples = CHUNK
+    clock.now = T0 + CHUNK / RATE
     for _ in range(8):  # two seconds of IQ, all at the moment the first quarter came
         lines.feed(92_600_000, np.zeros(CHUNK, dtype=np.complex64))
     times, _ = lines.lines()
@@ -178,12 +175,14 @@ def held_naming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     class Held(receiver.IqLines):
         def __init__(self, rate: int, gain_db: float) -> None:
-            self.clock = SampleClock(t0=time.time())
+            self.t0, self.fed = time.time(), 0
+            self.clock = FakeClock(now=self.t0)
             super().__init__(rate, gain_db, clock=self.clock)
             self.quarters: dict[int, int] = {}
 
         def feed(self, center_hz: int, x: np.ndarray) -> None:
-            self.clock.samples += len(x)
+            self.fed += len(x)
+            self.clock.now = self.t0 + self.fed / RATE
             super().feed(center_hz, x)
             n = self.quarters[center_hz] = self.quarters.get(center_hz, 0) + 1
             if n == 8:

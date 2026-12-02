@@ -119,8 +119,7 @@ def _nothing_confirmed_and_the_default_policies() -> Iterator[None]:
     def reset() -> None:
         for kept in (confirmations.CONFIRMED, confirmations.HELD, confirmations.CHOSEN):
             kept.clear()
-        bandplan.POLICIES.clear()
-        bandplan.POLICIES.update(bandplan.DEFAULT_POLICIES)
+        bandplan.put_in_effect(bandplan.DEFAULT_POLICIES)
 
     reset()
     yield

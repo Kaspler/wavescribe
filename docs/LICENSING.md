@@ -257,6 +257,7 @@ Meshtastic® is a registered trademark of Meshtastic LLC.
 | pkgconf (or pkg-config) | Finds installed libraries for a build | pkgconf: ISC; pkg-config: GPL-2.0-or-later | Run by FFmpeg's `configure` in the Mac app build to find libopus; not shipped |
 | Node.js, npm | JavaScript runtime and package manager | Node.js: MIT; npm: Artistic-2.0 | Build the page only; running Wavescribe doesn't need them |
 | GitHub Actions: `actions/checkout`, `actions/setup-node`, `astral-sh/setup-uv` | CI steps | MIT | Run the checks on GitHub |
+| Chrome Headless Shell (Chromium, as Playwright builds and serves it), and Playwright's FFmpeg build that its installer fetches with it | Headless browser; a video encoder for recording pages (VP8 only) | Chromium: BSD-3-Clause, with the third-party licences inside it; Playwright's FFmpeg: LGPL-2.1-or-later | The browser runs the built page for the page flows (`tests/page_flows.py`) in the nightly CI run; the flows record no video, so the FFmpeg build is never run. Both are downloaded by playwright-core's installer (`npm --prefix frontend/flows run browser`), never by Wavescribe; not shipped |
 | ShellCheck (shellcheck-py, run by `uvx`) | Shell script linter | ShellCheck: GPL-3.0-or-later; shellcheck-py: MIT | Run as a separate program in CI over the repository's shell scripts; not shipped |
 
 ## Page dependencies (npm)
@@ -288,8 +289,16 @@ parses with TypeScript 6 while the page compiles with TypeScript 7. The build ne
 | minimatch, @isaacs/nonrecursive-glob-match | File pattern matching inside ESLint | BlueOak-1.0.0 (permissive) | Inside the lint tools; development only | No |
 | caniuse-lite | Browser support data, read by Babel's browserslist | CC-BY-4.0 | Data inside the lint tools; development only | No |
 
-`scripts/commit_checks.py` checks every new package in `frontend/package-lock.json` and
-`frontend/lint/package-lock.json`: tier-A licences pass, anything else needs a row here first.
+The page flows (`tests/page_flows.py`) drive the built page in a headless browser, from a
+package of their own in `frontend/flows/`. The build never uses it.
+
+| Package | What it is | Licence | How Wavescribe uses it | Ships |
+|---|---|---|---|---|
+| playwright-core | Browser automation library, with no dependencies of its own | Apache-2.0 (its NOTICE: code derived from Puppeteer, Apache-2.0) | Drives the headless browser through the page flows; development and CI only | No |
+
+`scripts/commit_checks.py` checks every new package in `frontend/package-lock.json`,
+`frontend/lint/package-lock.json` and `frontend/flows/package-lock.json`: tier-A licences pass,
+anything else needs a row here first.
 
 ### Fonts
 

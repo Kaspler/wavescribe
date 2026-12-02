@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe.web.v1.table import Call, arr, i, n, nullable, obj, route, s
+from wavescribe.web.v1.table import Call, arr, i, n, no_station, nullable, obj, route, s
 
 JOB_ID = {"type": "string", "pattern": "^[0-9a-f]{8}$"}
 REQUEST = obj(
@@ -100,7 +100,10 @@ def _start(call: Call) -> Any:
     translation (``nothing_untranslated``), the station translates into nothing
     (``no_languages``), no translator is set up (``no_translator``) or too many requests wait
     (``too_many``)."""
-    return {"request": call.app.translate_later(call.path["id"], call.body or {})}
+    sid = call.path["id"]
+    if sid not in {st.id for st in call.app.config.stations}:
+        raise no_station(sid)
+    return {"request": call.app.translate_later(sid, call.body or {})}
 
 
 @route(

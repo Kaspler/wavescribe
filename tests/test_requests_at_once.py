@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from tests.support.app import Running, make_app
-from tests.support.v1 import call, token
+from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from tests.test_radio_keeper import A, B, radio_app, sky  # noqa: F401
 from wavescribe import admin
@@ -63,11 +63,9 @@ def test_two_refreshes_asked_at_once_fetch_the_directory_once(
 
 
 def receiver_is(r: Running, tok: str, rid: str, **want: bool) -> bool:
-    """Whether receiver ``rid`` is as ``want`` says in the v1 listing; not yet while ``tok``,
-    asking again and again, must slow down."""
+    """Whether receiver ``rid`` is as ``want`` says in the v1 listing. A wait asks it no faster
+    than a token may ask (``TOKEN_EVERY_S``)."""
     status, out, _ = call(r, "GET", "/receivers", tok)
-    if status == 429:
-        return False
     assert status == 200, out
     rx = next(d for d in out["devices"] if d["id"] == rid)
     return all(rx[k] == v for k, v in want.items())
@@ -113,12 +111,18 @@ def test_two_monitors_asked_at_once_are_one_and_one_stop_lets_the_receiver_go(
         first.join(10)
         second.join(10)
         assert answers == [200, 200]
-        wait_for(lambda: receiver_is(r, watching, "b", running=True, monitoring=True))
+        wait_for(
+            lambda: receiver_is(r, watching, "b", running=True, monitoring=True),
+            every=TOKEN_EVERY_S,
+        )
 
         status, out, _ = call(r, "POST", "/receivers/b/monitor", ctl, {"on": False})
         assert status == 200, out
         # Nothing else keeps it on.
-        wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
+        wait_for(
+            lambda: receiver_is(r, watching, "b", running=False, monitoring=False),
+            every=TOKEN_EVERY_S,
+        )
     finally:
         r.close()
 
@@ -152,7 +156,10 @@ def test_a_set_aside_switches_off_a_monitor_still_opening(
         assert status == 200 and "monitor" in out["stopped"], out
         assert answers["monitor"][0] == 200
         # Once open, it closed itself: nothing keeps the receiver on.
-        wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
+        wait_for(
+            lambda: receiver_is(r, watching, "b", running=False, monitoring=False),
+            every=TOKEN_EVERY_S,
+        )
         assert "b" not in admin.watched()
     finally:
         opened.set()
@@ -188,13 +195,19 @@ def test_a_pause_switches_off_a_monitor_still_opening_until_resume(
         status, out = answers["pause"]
         assert status == 200 and out["paused"] is True, out
         # Once open, it closed itself: nothing keeps the receiver on while paused.
-        wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
+        wait_for(
+            lambda: receiver_is(r, watching, "b", running=False, monitoring=False),
+            every=TOKEN_EVERY_S,
+        )
         assert "b" not in admin.watched()
 
         # Resume starts it again, as it does a monitor that was open.
         status, out, _ = call(r, "POST", "/resume", ctl)
         assert status == 200 and out["paused"] is False, out
-        wait_for(lambda: receiver_is(r, watching, "b", running=True, monitoring=True))
+        wait_for(
+            lambda: receiver_is(r, watching, "b", running=True, monitoring=True),
+            every=TOKEN_EVERY_S,
+        )
     finally:
         opened.set()
         admin.monitor(r.app, "b", False, force=True)  # monitors outlive an app: none is left

@@ -94,7 +94,7 @@ def test_a_watch_catches_again_once_its_dongle_is_back(
             for chunk in source:
                 if chunk.discontinuity:
                     starts.append((time.monotonic(), chunk.freq_hz))
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 - the reader thread hands any failure to the test
             failed.append(e)
 
     reader = threading.Thread(target=read, daemon=True)

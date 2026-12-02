@@ -22,7 +22,7 @@ import {
   spokenLength,
 } from "../lib/guideVideos";
 import { fetchRead, hasToken } from "../lib/auth";
-import { get } from "../manage/api";
+import { get } from "../lib/http";
 import {
   NOTE,
   VISIT,

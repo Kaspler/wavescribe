@@ -98,7 +98,7 @@ def _stemmer(language: str):
 
     try:
         name = language_name(primary_subtag(language)).split(" (")[0].lower()
-    except Exception:
+    except Exception:  # noqa: BLE001 - a language with no name has no stemmer
         return None
     return snowballstemmer.stemmer(name) if name in snowballstemmer.algorithms() else None
 

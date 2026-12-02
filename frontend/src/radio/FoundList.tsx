@@ -4,11 +4,12 @@
 // Add as stations (the plan sheet, with them ticked), Check again (a walk over their windows only)
 // and Forget. A row's click shows it on the scale and in Selected; Enter or a double-click hears it.
 import { useState } from "react";
+import { ApiError } from "../lib/http";
 import { Button, Check, Select, toast } from "../components/ui";
 import { S } from "../lib/live";
 import { whenLabel } from "../lib/time";
 import { type Band, bandLabel } from "../manage/bands";
-import { foundCalls, Refused } from "./data";
+import { foundCalls } from "./data";
 import { type FoundList as Found, foundBands, foundName, type FoundRow, foundState } from "./found";
 import { usePoll } from "./hooks";
 import { quiet } from "./offers";
@@ -70,7 +71,7 @@ export function FoundList({
     try {
       await go();
     } catch (e) {
-      toast(e instanceof Refused || e instanceof Error ? e.message : String(e), true);
+      toast(e instanceof ApiError || e instanceof Error ? e.message : String(e), true);
     } finally {
       setBusy(null);
     }

@@ -18,7 +18,7 @@ import {
 import { S, refreshLines } from "../lib/live";
 import { emit, on, useTopics } from "../lib/store";
 import type { Utterance } from "../lib/types";
-import { type Any, del, get, post } from "../manage/api";
+import { type Any, del, get, post } from "../lib/http";
 
 const POLL_MS = 2000;
 

@@ -22,11 +22,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe import admin
-from wavescribe.radio.bandplan import lookup
+from wavescribe import admin, refusal
+from wavescribe.dsp import DEFAULT_CHANNEL_HZ
+from wavescribe.radio import offers
+from wavescribe.radio.bandplan import (
+    band_group,
+    kind_given,
+    lookup,
+    may_tell_where,
+    mhz_text,
+    privacy_of,
+)
 from wavescribe.radio.confirmations import says
+from wavescribe.radio.ear import EarOn
 from wavescribe.radio.roles import ROLES
+from wavescribe.radio.watch import on_raster
 from wavescribe.web import api, feed
+from wavescribe.web.v1 import given
 from wavescribe.web.v1.core import LOAN_KEPT, WRITER
 from wavescribe.web.v1.table import (
     STARTS,
@@ -145,7 +157,18 @@ RECEIVER = obj(
     stations=arr(obj(["id", "name"], id=s(), name=s(), mhz=n(), running=b())),
     role=s("what it is for: look around, write stations, or both", enum=list(ROLES)),
     role_default=b("the role is the default, not one the person chose"),
+    role_when_default=s(
+        "the role it has while it is the default: stations for one of several receivers "
+        "that writes stations, else both",
+        enum=list(ROLES),
+    ),
     colour_order=i("its place in the order the page colours receivers in"),
+    state=nullable(
+        s(
+            "set_aside while the person has set it aside for another program (POST "
+            "/receivers/{id}/set-aside), else null"
+        )
+    ),
 )
 # The added receiver, and while another dongle on USB has its serial what the page would say:
 # the add succeeds, but which of the two opens for it isn't certain.
@@ -180,6 +203,7 @@ RECEIVER_EXAMPLE = {
     "stations": [{"id": "valley", "name": "Valley", "mhz": 92.4, "running": True}],
     "role": "stations",
     "role_default": True,
+    "role_when_default": "stations",
     "colour_order": 0,
 }
 HEARD = obj(
@@ -215,6 +239,17 @@ HEARD_EXAMPLE = {
     "user_name": None,
     "station": "valley",
 }
+LEVELS = arr(
+    nullable(n()),
+    description=f"the level of each equal slot in dB, lowest frequency first; {given.NO_VALUE}",
+)
+PICTURE = obj(
+    description="a sweep's picture: from start_mhz to stop_mhz, its levels (db)",
+    start_mhz=n(),
+    stop_mhz=n(),
+    db=LEVELS,
+    warnings=arr(s(), description="what it couldn't read, and where"),
+)
 SCAN = nullable(
     obj(
         ["device", "phase"],
@@ -224,12 +259,15 @@ SCAN = nullable(
         start_mhz=n(),
         stop_mhz=n(),
         phase=s("starting, sweep, rds, done or error"),
+        spectrum=nullable(PICTURE),
+        spectra=arr(nullable(PICTURE), description="a look around's, one for each run"),
         done=i(),
         total=i(),
         started=n(),
         error=nullable(s()),
         signals=arr(obj(description="a signal found, as `radio heard` lists one")),
-        description="the scan under way or last made in this run; null when there is none",
+        description="the scan under way or last made in this run; null when there is none. "
+        f"{given.SWEEP_WORDS}",
     )
 )
 SCAN_EXAMPLE = {
@@ -249,7 +287,8 @@ SCAN_EXAMPLE = {
 LOOK = nullable(
     obj(
         description="the look around under way or last made in this run, as the Radio page shows "
-        "it; null when there is none",
+        f"it; null when there is none. {given.LOOK_WORDS}",
+        spectra=arr(nullable(PICTURE), description="one for each run"),
         signals=arr(
             obj(
                 description="a signal found, as `radio heard` lists one",
@@ -282,6 +321,27 @@ EAR_BODY = obj(
     stop_look=b("yes to ending a look around or scan that has the only receiver (code looking)"),
 )
 EAR_TAKE = obj(["take"], take=s('"ask" (the default) or "always"', enum=["ask", "always"]))
+# All a request is given of the ear (radio/ear.py) on a kind of radio whose finds it may not be
+# given: nothing of where it is or of what it hears there. A field added to the ear's view is
+# left out here until it is named.
+EAR_GIVEN = (
+    "mode",
+    "squelch_db",
+    "kept",
+    "privacy",
+    "band",
+    "started",
+    "stopped",
+    "receiver",
+    "scan",
+    "skipped",
+    "retention",
+    "loan",
+)
+# Of a scan by the ear or by hand (radio/live.py), what is given as it is, and what is given
+# channel by channel (``_channels_open``); a field not named here is left out.
+SCAN_GIVEN = ("freqs_mhz", "locked_out_mhz", "mode", "threshold_db", "hold_s", "seconds")
+SCAN_TALKING = ("hits", "levels", "holding_mhz")  # who talks on which channel
 NOTE = obj(["freq_hz"], freq_hz=i(), name=nullable(s()), note=nullable(s()), tags=arr(s()))
 NOTE_EXAMPLE = {"freq_hz": 92400000, "name": "Valley", "note": "", "tags": []}
 SPURS_EXAMPLE = {"00000001": {"spurs_mhz": [96.0], "learned": 1764400000.0}}
@@ -291,43 +351,69 @@ def scan_event(app: Any, leaving: Any) -> dict[str, Any]:
     """How a scan and a look around stand, for a ``scan`` event of ``/events``: as
     ``/radio/scan`` and ``/radio/look`` give them (a scan's spectrum left out), without finds on
     radio ``leaving`` may not give (None: all)."""
-    classes = None if leaving is None else leaving.classes
-    scan = app.radio.scan_status()
+    classes, region = None if leaving is None else leaving.classes, app.radio.region()[0]
+    scan = app.radio.scan_status(kinds=classes)
     if scan is not None:
         scan = {k: v for k, v in scan.items() if k != "spectrum"}
-        scan["signals"] = _kinds(classes, scan.get("signals") or [])
-    return {"scan": scan, "look": _look_kinds(classes, app.radio.look_status())}
+        scan = given.sweep_open(classes, scan, region)
+    look = app.radio.look_status(kinds=classes)
+    return {"scan": scan, "look": _look_kinds(classes, look, region)}
 
 
 def _kinds(
     classes: frozenset[str] | None, rows: list[dict[str, Any]], key: str = "privacy"
 ) -> list[dict[str, Any]]:
-    """``rows`` of the kinds of radio in ``classes`` (all: None); one with no kind recorded
-    counts as private."""
-    if classes is None:
-        return rows
-    return [r for r in rows if (r.get(key) or "private") in classes]
+    """``rows`` of the kinds of radio in ``classes`` (all: None): ``given.found``."""
+    return given.found(classes, rows, key)
 
 
-def _look_kinds(classes: frozenset[str] | None, look: dict[str, Any] | None) -> Any:
-    """A look as ``classes`` may be given it: its finds of those kinds only, and, for a group
-    where a find was left out, its count as null (a count says something was heard)."""
+def _look_kinds(classes: frozenset[str] | None, look: dict[str, Any] | None, region: str) -> Any:
+    """A look as ``classes`` may be given it (``given``): its finds of those kinds only, and,
+    for a group where a find was left out, its count as null (a count says something was
+    heard); where each run and each receiver sweeping reaches, only where every kind over it
+    is given; each run's picture as a sweep's (``given.spectrum_open``); of its walk, where
+    each walking receiver is (``center_mhz``) and each thing it finds or place it checks again
+    only where its kind is given."""
     if look is None or classes is None:
         return look
-    from wavescribe.radio.look import _group
-
     signals = look.get("signals") or []
-    kept = _kinds(classes, signals)
-    hidden = {_group(x.get("band")) for x in signals if x not in kept}
+    kept = given.found(classes, signals)
+    hidden = {band_group(x.get("band")) for x in signals if x not in kept}
     found = {g: (None if g in hidden else n) for g, n in (look.get("found") or {}).items()}
-    return {**look, "signals": kept, "found": found}
+    out = {**look, "signals": kept, "found": found}
+    for key in ("runs", "receivers"):
+        if isinstance(out.get(key), list):
+            out[key] = given.runs_open(classes, out[key], region)
+    if isinstance(out.get("spectra"), list):
+        out["spectra"] = [given.spectrum_open(classes, sp, region) for sp in out["spectra"]]
+    walk = out.get("walk")
+    if isinstance(walk, dict):
+        out["walk"] = _walk_open(classes, walk, region)
+    return out
+
+
+def _walk_open(classes: frozenset[str] | None, walk: dict[str, Any], region: str) -> Any:
+    """A look's walk (radio/walk.py ``Walk.view``) as ``_look_kinds`` gives it."""
+    at = []
+    for w in walk.get("at") or []:
+        if not isinstance(w, dict):
+            continue
+        finds = [f for f in w.get("finds") or [] if given.told_at(classes, f.get("mhz"), region)]
+        w = {**w, "finds": finds}
+        if not given.told_at(classes, w.get("center_mhz"), region):
+            w.pop("center_mhz", None)
+        at.append(w)
+    out = {**walk, "at": at} if "at" in walk else dict(walk)
+    if isinstance(walk.get("places"), list):
+        places = walk["places"]
+        out["places"] = [x for x in places if given.told_at(classes, x.get("mhz"), region)]
+    return out
 
 
 def _classes(call: Call) -> frozenset[str] | None:
     """The kinds of radio whose finds this request may be given: all (None) for a token that
     reads all that is kept, used on this machine; else those whose words may leave."""
-    leaving = call.exports()
-    return None if leaving is None else leaving.classes
+    return given.classes_of(call)
 
 
 def _open(call: Call, rows: list[dict[str, Any]], key: str = "privacy") -> list[dict[str, Any]]:
@@ -351,8 +437,6 @@ def _confirming(call: Call, run: Any) -> Any:
     """Run ``run``; a refusal for something not confirmed for its kind (code ``acknowledge``:
     listening; ``unconfirmed``: keeping more, sending out) is 409 and names the sentence and the
     call that confirms it, an admin token's own (radio/confirmations.py)."""
-    from wavescribe import refusal
-
     try:
         return run()
     except refusal.Refusal as e:
@@ -399,7 +483,10 @@ def _confirming(call: Call, run: Any) -> Any:
     example={"devices": [RECEIVER_EXAMPLE], "rtl_sdr": True, "mac_app": False},
 )
 def _receivers(call: Call) -> Any:
-    return admin.receivers_view(call.app, scan=bool(call.query.get("scan")))
+    view = admin.receivers_view(call.app, scan=bool(call.query.get("scan")))
+    aside = set(call.app.radio.set_aside_ids())
+    rows = [{**d, "state": "set_aside" if d.get("id") in aside else None} for d in view["devices"]]
+    return {**view, "devices": _place_open(call, rows, "span_mhz")}
 
 
 @route(
@@ -414,9 +501,7 @@ def _receivers(call: Call) -> Any:
     refusals=("not_found",),
 )
 def _receiver(call: Call) -> Any:
-    found = next(
-        (d for d in admin.receivers_view(call.app)["devices"] if d["id"] == call.path["id"]), None
-    )
+    found = next((d for d in _receivers(call)["devices"] if d["id"] == call.path["id"]), None)
     if found is None:
         raise Refused(404, "not_found", f"no receiver {call.path['id']!r}")
     return found
@@ -442,7 +527,7 @@ def _receiver(call: Call) -> Any:
     ),
     response=ADDED,
     example=RECEIVER_EXAMPLE,
-    refusals=("exists",),
+    refusals=("exists", "stopping"),
 )
 def _add_receiver(call: Call) -> Any:
     return api._add_receiver(call.app, {}, {}, call.body)
@@ -465,12 +550,13 @@ def _add_receiver(call: Call) -> Any:
         antenna=nullable(s("the antenna that feeds it, by id")),
         retune=b("yes to retuning although stations are left out (code retune)"),
     ),
-    response=obj(),
-    example={"ok": True},
-    refusals=("not_found", "retune", *STARTS),
+    response=obj(description="the receiver's row, as GET /receivers lists it"),
+    example={"id": "a", "center_mhz": 92.0, "gain_db": 20},
+    refusals=("not_found", "retune", "stopping", *STARTS),
 )
 def _update_receiver(call: Call) -> Any:
-    return api._update_receiver(call.app, call.path, {}, call.body)
+    out = api._update_receiver(call.app, call.path, {}, call.body, kinds=_classes(call))
+    return _place_open(call, [out], "span_mhz")[0] if isinstance(out, dict) else out
 
 
 @route(
@@ -483,10 +569,10 @@ def _update_receiver(call: Call) -> Any:
     summary="Delete a receiver added on the page",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
-    refusals=("not_found", "in_file", "in_use"),
+    refusals=("not_found", "in_file", "in_use", "stopping"),
 )
 def _delete_receiver(call: Call) -> Any:
-    return api._delete_receiver(call.app, call.path, {}, None)
+    return api._delete_receiver(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -519,11 +605,26 @@ def _delete_receiver(call: Call) -> Any:
         "looking",
         "held",
         "set_aside",
+        "stopping",
         *STARTS,
     ),
 )
 def _move(call: Call) -> Any:
-    return api._move_receiver(call.app, call.path, {}, call.body)
+    """Where the receiver goes, where it goes back to on Undo (``undo``), where another receiver
+    could go instead (``instead``, on the ``pinned`` refusal too) and, with ``look``, where the
+    loan has it and where it is saved are each left out where the kind of radio there may not
+    be given to this token."""
+    before = _ear_on(call)
+    try:
+        out = api._move_receiver(call.app, call.path, {}, call.body, kinds=_classes(call))
+    except refusal.Refusal as e:
+        if isinstance(e.extra.get("instead"), dict):
+            instead = _moved_open(call, {"instead": e.extra["instead"]}, before)["instead"]
+            e.extra["instead"] = instead
+        raise
+    if isinstance(out.get("loan"), dict):  # lent there to be looked at
+        return {**out, "loan": _loan_open(call, out["loan"], None)}
+    return _moved_open(call, out, before)
 
 
 LOAN = obj(["receiver", "loan"], receiver=s(), loan=nullable(obj()))
@@ -561,10 +662,11 @@ def _send_back(call: Call) -> Any:
         "stopped": [],
         "words": "Receiver A stays at 145.5 MHz.",
     },
-    refusals=("not_found", "no_loan", "held", "set_aside"),
+    refusals=("not_found", "no_loan", "held", "set_aside", "stopping"),
 )
 def _keep_loan(call: Call) -> Any:
-    return api._keep_loan(call.app, call.path, {}, None)
+    before = _ear_on(call)
+    return _kept_open(call, call.app.ear.keep_loan(call.path["id"], kinds=_classes(call)), before)
 
 
 @route(
@@ -577,10 +679,13 @@ def _keep_loan(call: Call) -> Any:
     summary="Undo a receiver's last move",
     response=obj(),
     example={"moved": True},
-    refusals=("not_found", *STARTS),
+    refusals=("not_found", "stopping", *STARTS),
 )
 def _undo(call: Call) -> Any:
-    return api._undo_move(call.app, call.path, {}, None)
+    """The answer is a move's: where it goes back to and where Undo would take it again are
+    each left out where the kind of radio there may not be given to this token."""
+    before = _ear_on(call)
+    return _moved_open(call, api._undo_move(call.app, call.path, {}, None), before)
 
 
 @route(
@@ -603,9 +708,14 @@ def _monitor(call: Call) -> Any:
 SPECTRUM = nullable(
     obj(
         description="the receiver's latest spectrum: the frequencies and the "
-        "level at each, in dB; null when it isn't running"
+        "level at each, in dB; null when it isn't running. Where it is centred (center_hz) "
+        "is left out where the kind of radio there may not be given to this token; a level "
+        "(db) is null where it has no value: where it reaches a kind not given, and everywhere "
+        "when center_hz is left out; then how much clipped (clipped) is left out too",
+        db=LEVELS,
     )
 )
+AXIS = ("center_hz", "lo_hz", "hi_hz")  # where a spectrum or a waterfall takes in
 
 
 @route(
@@ -621,7 +731,11 @@ SPECTRUM = nullable(
     refusals=("not_found",),
 )
 def _spectrum(call: Call) -> Any:
-    return api._spectrum(call.app, call.path, {}, None)
+    out = api._spectrum(call.app, call.path, {}, None)
+    line = out.get("spectrum")
+    if isinstance(line, dict):
+        out = {**out, "spectrum": _axis_open(call, call.path["id"], line)}
+    return out
 
 
 @route(
@@ -634,12 +748,20 @@ def _spectrum(call: Call) -> Any:
     summary="A receiver's waterfall: its spectrum lines over time; a free receiver opens to "
     "be looked at",
     params=(Param("since", n(minimum=0), "only lines after this time (a line's first item)"),),
-    response=obj(),
+    response=obj(
+        description="the lines, lowest frequency first; where they take in (center_hz, "
+        "lo_hz, hi_hz) is left out where the kind of radio there may not be given to this token. "
+        "A row is [time, base64 bytes]: level = floor_db + byte * step_db, and no value is 255, "
+        "as where a bin reaches a kind of radio not given, and every bin where the lines' place "
+        "is left out",
+        rows=arr(arr({}), description=f"its lines, oldest first, each {given.ROW_WORDS}"),
+    ),
     example={"rows": [], "lo_hz": 91000000, "hi_hz": 93000000},
     refusals=("not_found", *STARTS),
 )
 def _waterfall(call: Call) -> Any:
-    return manage(api._waterfall)(call)
+    out = manage(api._waterfall)(call)
+    return _axis_open(call, call.path["id"], out) if isinstance(out, dict) else out
 
 
 # -- the radio: what is around ----------------------------------------------------------------
@@ -663,7 +785,9 @@ def _waterfall(call: Call) -> Any:
         heard=arr(HEARD),
         spurs=obj(),
         scan=SCAN,
-        last_scan=nullable(obj()),
+        last_scan=nullable(
+            obj(description=f"the last scan saved. {given.SWEEP_WORDS}", spectrum=nullable(PICTURE))
+        ),
         policies=obj(),
         groups=arr(obj()),
         look_around=obj(),
@@ -682,12 +806,18 @@ def _waterfall(call: Call) -> Any:
     },
 )
 def _radio(call: Call) -> Any:
-    view = call.app.radio.view()
+    return _radio_open(call, call.app.radio.view(kinds=_classes(call)))
+
+
+def _radio_open(call: Call, view: dict[str, Any]) -> dict[str, Any]:
+    """The Radio page's view as this token is given it."""
     view["heard"] = _open(call, view["heard"])
     if view.get("scan"):
         view["scan"] = _scan_open(call, view["scan"])
-    for key in ("dongles", "usb_words"):  # the page's own setup screen
+    view["last_scan"] = _scan_open(call, view.get("last_scan"))
+    for key in ("dongles", "listing", "usb_seen", "usb_held"):  # the page's own setup screen
         view.pop(key, None)
+    view["receivers"] = _place_open(call, view["receivers"], "span_mhz")
     return view
 
 
@@ -769,9 +899,8 @@ def _catches(call: Call) -> Any:
 
 
 def _scan_open(call: Call, job: dict[str, Any] | None) -> dict[str, Any] | None:
-    if job is None:
-        return None
-    return {**job, "signals": _open(call, job.get("signals") or [])}
+    """A scan as this request may be given it (``given.sweep_open``)."""
+    return given.sweep_open(_classes(call), job, call.app.radio.region()[0])
 
 
 @route(
@@ -786,7 +915,7 @@ def _scan_open(call: Call, job: dict[str, Any] | None) -> dict[str, Any] | None:
     example={"scan": SCAN_EXAMPLE},
 )
 def _scan(call: Call) -> Any:
-    return {"scan": _scan_open(call, call.app.radio.scan_status())}
+    return {"scan": _scan_open(call, call.app.radio.scan_status(kinds=_classes(call)))}
 
 
 @route(
@@ -812,7 +941,9 @@ def _scan(call: Call) -> Any:
 )
 def _start_scan(call: Call) -> Any:
     """A scan finds; it confirms nothing and makes no station."""
-    return {"scan": _scan_open(call, call.app.radio.start_scan(call.body or {}))}
+    return {
+        "scan": _scan_open(call, call.app.radio.start_scan(call.body or {}, kinds=_classes(call)))
+    }
 
 
 @route(
@@ -828,7 +959,7 @@ def _start_scan(call: Call) -> Any:
 )
 def _cancel_scan(call: Call) -> Any:
     call.app.radio.cancel_scan()
-    return {"scan": _scan_open(call, call.app.radio.scan_status())}
+    return {"scan": _scan_open(call, call.app.radio.scan_status(kinds=_classes(call)))}
 
 
 @route(
@@ -843,12 +974,32 @@ def _cancel_scan(call: Call) -> Any:
         Param("lo", n(minimum=0), "from (MHz)", required=True),
         Param("hi", n(minimum=0), "to (MHz)", required=True),
     ),
-    response=obj(["scan"], scan=nullable(obj())),
+    response=obj(
+        ["scan"],
+        scan=nullable(
+            obj(
+                description="the stretch asked for, cut from a saved scan: its picture "
+                "(spectrum: start_mhz, stop_mhz, db) and what was found in it (signals); null "
+                "when no scan reached it. As far as this token may be given it: finds of a kind "
+                "of radio not given are left out, and so is what the scan swept (what); the "
+                "picture spans the stretch asked for, a level null (no value) where the scan "
+                "didn't reach or where it reaches a kind not given; null when nothing is left",
+                spectrum=PICTURE,
+            )
+        ),
+    ),
     example={"scan": None},
 )
 def _scans(call: Call) -> Any:
-    """Saved scans leave out where private radio was found (docs/RADIO.md)."""
-    return manage(api._radio_still)(call)
+    """To a token not given every kind of radio, a stretch that would take more of the scan's
+    slots than a scan keeps (2,000) comes in that many equal slots, each the strongest level
+    inside it, or null."""
+    out = manage(api._radio_still)(call)
+    classes, still = _classes(call), out.get("scan") if isinstance(out, dict) else None
+    if classes is None or not isinstance(still, dict):
+        return out
+    lo, hi = float(call.query["lo"]), float(call.query["hi"])
+    return {**out, "scan": given.still_open(classes, still, lo, hi, call.app.radio.region()[0])}
 
 
 # -- looking around ---------------------------------------------------------------------------
@@ -867,7 +1018,7 @@ def _scans(call: Call) -> Any:
     example={"look": None},
 )
 def _look(call: Call) -> Any:
-    return {"look": _look_open(call, call.app.radio.look_view())}
+    return {"look": _look_open(call, call.app.radio.look_view(kinds=_classes(call)))}
 
 
 @route(
@@ -902,12 +1053,26 @@ def _look(call: Call) -> Any:
     ),
     response=obj(["look"], look=LOOK),
     example={"look": None},
-    refusals=("paused", "looking", "no_receiver", "bad_receiver", "bad_places", *STARTS),
+    refusals=(
+        "paused",
+        "looking",
+        "no_receiver",
+        "bad_receiver",
+        "bad_places",
+        "not_given",
+        *STARTS,
+    ),
 )
 def _start_look(call: Call) -> Any:
     """Looking around asks nothing, whatever the groups hold: a sweep finds where signals are,
-    never what they carry."""
-    return {"look": _look_open(call, call.app.radio.start_look(call.body or {}))}
+    never what they carry. A place to check again of a kind of radio this token isn't given is
+    refused (``not_given``); nothing starts."""
+    body, region = call.body or {}, call.app.radio.region()[0]
+    for place in body.get("places") or []:
+        khz = place.get("width_khz")
+        width = float(khz) * 1e3 if isinstance(khz, (int, float)) and khz > 0 else None
+        given.aimed(_classes(call), _hz(place.get("mhz")), region, width)
+    return {"look": _look_open(call, call.app.radio.start_look(body, kinds=_classes(call)))}
 
 
 @route(
@@ -924,7 +1089,7 @@ def _start_look(call: Call) -> Any:
 )
 def _cancel_look(call: Call) -> Any:
     call.app.radio.cancel_look()
-    return {"look": _look_open(call, call.app.radio.look_status())}
+    return {"look": _look_open(call, call.app.radio.look_status(kinds=_classes(call)))}
 
 
 @route(
@@ -943,12 +1108,14 @@ def _cancel_look(call: Call) -> Any:
             "order to sweep them where it costs no time",
         ),
     ),
-    response=obj(),
+    response=obj(description="the Radio page's view after it, as ``GET /radio`` gives it"),
     example={"look_around": {"groups": ["broadcast"]}},
     refusals=("not_offered", "unknown_group"),
 )
 def _look_around(call: Call) -> Any:
-    return call.app.radio.set_look_around(_plain(call))
+    """Answers the Radio view as this token is given it, as ``GET /radio`` does."""
+    call.app.radio.set_look_around(_plain(call))
+    return _radio_open(call, call.app.radio.view(kinds=_classes(call)))
 
 
 # -- what is confirmed once per kind of radio (radio/confirmations.py) -------------------------
@@ -980,7 +1147,7 @@ def _confirmations(call: Call) -> Any:
     "to it, keep more of it, or let it leave this Mac",
     response=CONFIRMATIONS,
     example={**CONFIRMATIONS_EXAMPLE, "given": True},
-    refusals=("not_found", "bad_request", "nothing_to_keep"),
+    refusals=("not_found", "bad_request", "nothing_to_keep", "stopping"),
     path_params={"kind": KIND_PATH, "act": ACT_PATH},
 )
 def _confirm(call: Call) -> Any:
@@ -1012,7 +1179,7 @@ def _confirm(call: Call) -> Any:
         "Nothing is removed.",
         "count": 0,
     },
-    refusals=("not_found", "bad_request", "in_file"),
+    refusals=("not_found", "bad_request", "in_file", "stopping"),
     path_params={"kind": KIND_PATH, "act": ACT_PATH},
 )
 def _withdraw(call: Call) -> Any:
@@ -1033,8 +1200,6 @@ def _withdraw(call: Call) -> Any:
 def _asked(run: Any) -> Any:
     """A kind of radio that asks nothing (broadcast) or an act that isn't one is 404; an act the
     kind doesn't ask (listening to digital radio) is a bad request (400)."""
-    from wavescribe import refusal
-
     try:
         return run()
     except refusal.Refusal as e:
@@ -1045,8 +1210,8 @@ def _asked(run: Any) -> Any:
 
 
 def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None:
-    """A look's finds, without those this request may not be given."""
-    return _look_kinds(_classes(call), look)
+    """A look as this request may be given it (``_look_kinds``)."""
+    return _look_kinds(_classes(call), look, call.app.radio.region()[0])
 
 
 # -- tuning and hearing -----------------------------------------------------------------------
@@ -1068,6 +1233,7 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
         mode=s(),
         name=s(),
         language=s("BCP-47, or auto"),
+        languages=arr(s(), description="with language auto: the languages it may be (BCP-47)"),
         translate_to=arr(s()),
         squelch_db=n(),
         transcribe=b(),
@@ -1083,7 +1249,16 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
         "receiver": {"id": "a", "center_mhz": 92.0, "moved": False},
         "loan_kept": None,
     },
-    refusals=("acknowledge", "retune", "bad_frequency", "out_of_band", "language", *STARTS),
+    refusals=(
+        "acknowledge",
+        "retune",
+        "bad_frequency",
+        "out_of_band",
+        "language",
+        "not_given",
+        "stopping",
+        *STARTS,
+    ),
 )
 def _tune(call: Call) -> Any:
     """A kind of radio not confirmed for listening is refused (code ``acknowledge``, with the
@@ -1091,8 +1266,13 @@ def _tune(call: Call) -> Any:
     the station is always saved: where none hears it now it waits, kept, until one is there.
     ``receiver`` is the receiver writing it (``id``, ``center_mhz``, ``moved``), or null while
     it waits. A receiver lent elsewhere whose window hears it, the one named or any, keeps the
-    loan as its place, so writing starts at once (``loan_kept``: the move's line with Undo)."""
-    return _confirming(call, lambda: call.app.radio.tune(_plain(call)))
+    loan as its place, so writing starts at once (``loan_kept``: the move's line with Undo).
+    Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may
+    not be given, as a saved centre is (``GET /receivers``), though it chose the frequency."""
+    before, kinds = _ear_on(call), _classes(call)  # before the tune keeps the ear's loan
+    given.aimed(kinds, _hz((call.body or {}).get("mhz")), call.app.radio.region()[0])
+    out = _confirming(call, lambda: call.app.radio.tune(_plain(call), kinds=kinds))
+    return _station_open(call, out, before)
 
 
 @route(
@@ -1107,7 +1287,7 @@ def _tune(call: Call) -> Any:
     example={"ear": None},
 )
 def _ear(call: Call) -> Any:
-    return {"ear": _ear_open(call, call.app.ear.view())}
+    return {"ear": _ear_open(call, call.app.ear.view(kinds=_classes(call)))}
 
 
 @route(
@@ -1132,6 +1312,8 @@ def _ear(call: Call) -> Any:
         "bad_frequency",
         "out_of_band",
         "paused",
+        "fact",
+        "not_given",
         *STARTS,
     ),
 )
@@ -1139,8 +1321,13 @@ def _hear(call: Call) -> Any:
     """Nothing of the ear is written down or kept. Its sound goes to the page, never to this
     API. A receiver that would stop stations, a watch or the alerts on them is borrowed only
     with ``take`` or the remembered choice "always" (``radio_ear_take``); else ``would_stop``
-    names what would stop. An agent's call follows the same rules as the page's."""
-    return _confirming(call, lambda: {"ear": _ear_open(call, call.app.ear.play(_plain(call)))})
+    names what would stop. An agent's call follows the same rules as the page's. A frequency
+    of a kind of radio this token isn't given is refused (``not_given``); nothing plays."""
+    given.channel_aimed(_classes(call), call.body or {}, call.app.radio.region()[0], "hear")
+    return _confirming(
+        call,
+        lambda: {"ear": _ear_open(call, call.app.ear.play(_plain(call), kinds=_classes(call)))},
+    )
 
 
 @route(
@@ -1156,11 +1343,11 @@ def _hear(call: Call) -> Any:
         ["ear", "moved", "stopped", "words"], ear=EAR, moved=obj(), stopped=arr(s()), words=s()
     ),
     example={"ear": None, "moved": {}, "stopped": [], "words": "Receiver B stays at 145.5 MHz."},
-    refusals=("no_loan", "held", "set_aside"),
+    refusals=("no_loan", "held", "set_aside", "stopping"),
 )
 def _keep_ear(call: Call) -> Any:
-    out = call.app.ear.keep()
-    return {**out, "ear": _ear_open(call, out["ear"])}
+    before = _ear_on(call)
+    return _kept_open(call, call.app.ear.keep(kinds=_classes(call)), before)
 
 
 @route(
@@ -1233,10 +1420,33 @@ def _stop_hearing(call: Call) -> Any:
     ),
     response=obj(["ear"], ear=EAR),
     example={"ear": None},
-    refusals=("acknowledge", "no_receiver", "paused", *STARTS),
+    refusals=("acknowledge", "no_receiver", "paused", "fact", "not_given", *STARTS),
 )
 def _hear_scan(call: Call) -> Any:
+    """A list holding a channel of a kind of radio this token isn't given is refused
+    (``not_given``, naming the kind); nothing starts."""
+    _channels_aimed(call, call.body or {}, "hear")
     return _confirming(call, lambda: {"ear": _ear_open(call, call.app.ear.scan(_plain(call)))})
+
+
+def _channels_aimed(call: Call, body: dict[str, Any], act: str | None = None) -> None:
+    """A scan's channels (``freqs_mhz``) as the request aims them, each as wide as the scan
+    hears it (``_channels_open``): one of a kind not given refuses it (``given.aimed``, which
+    leaves to ``act``'s own refusal a kind a fact rules it out on)."""
+    classes, region = _classes(call), call.app.radio.region()[0]
+    width, freqs = _channel_hz(body), [float(f) * 1e6 for f in body.get("freqs_mhz") or []]
+    if act and any(offers.offer(privacy_of(f, region, width), act)["fact"] for f in freqs):
+        return  # a fact rules the list out for every token: the act's own refusal says it
+    for f in freqs:
+        given.aimed(classes, f, region, width, act)
+
+
+def _channel_hz(body: dict[str, Any]) -> float:
+    """How wide a scan hears each channel: its ``channel_khz``, else its mode's."""
+    khz = body.get("channel_khz")
+    if isinstance(khz, (int, float)) and khz > 0:
+        return float(khz) * 1e3
+    return DEFAULT_CHANNEL_HZ.get(body.get("mode") or "", DEFAULT_CHANNEL_HZ["nfm"])
 
 
 @route(
@@ -1265,20 +1475,229 @@ def _hear_scan_stop(call: Call) -> Any:
     body=obj(["mhz"], mhz=MHZ, on=b("true (the default) to skip it")),
     response=obj(["ear"], ear=EAR),
     example={"ear": None},
+    refusals=("not_given",),
 )
 def _lockout(call: Call) -> Any:
+    """A channel of a kind of radio this token isn't given is refused (``not_given``)."""
+    body = call.body or {}
+    given.aimed(_classes(call), _hz(body.get("mhz")), call.app.radio.region()[0])
     return {"ear": _ear_open(call, call.app.ear.lock_out(call.body))}
 
 
 def _ear_open(call: Call, ear: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The ear as this request may be given it: on a kind of radio whose finds it may not be
-    given, which channel is talking now (``talking``, a scan's ``active``) is left out."""
+    """The ear as this request may be given it, which never lets it work out a frequency of a
+    kind of radio it may not be given. On such a kind it is given only ``EAR_GIVEN`` (not
+    where the ear is, which follows whoever talks in a scan, nor what it hears there), and of
+    its scan nothing of who talks (``SCAN_TALKING``). On any kind, the receiver lent to it says
+    where it is and where it was only as ``_loan_open`` allows, a scan's channels of such a kind
+    say nothing of who talks there (``_channels_open``), and the nearest mark is null, as when
+    no mark is near, where it is of such a kind."""
     if ear is None:
         return None
     classes = _classes(call)
-    if classes is None or (ear.get("privacy") or "private") in classes:
+    if classes is None:
         return ear
-    return {k: v for k, v in ear.items() if k not in ("talking", "active", "level_db")}
+    region = call.app.radio.region()[0]
+    out = dict(ear)
+    barred = not kind_given(classes, ear.get("privacy"))
+    if barred:
+        out = {k: v for k, v in out.items() if k in EAR_GIVEN}
+    if isinstance(out.get("loan"), dict):
+        out["loan"] = _loan_open(call, out["loan"], ear.get("privacy") or "private")
+    mark = out.get("nearest_mark")
+    if isinstance(mark, dict) and not may_tell_where(classes, mark["freq_hz"], region):
+        out["nearest_mark"] = None
+    if isinstance(out.get("scan"), dict):
+        out["scan"] = _channels_open(out["scan"], classes, region, talking=not barred)
+    return out
+
+
+def _channels_open(
+    scan: dict[str, Any],
+    classes: frozenset[str],
+    region: str,
+    *,
+    talking: bool = True,
+) -> dict[str, Any]:
+    """A scan by the ear or by hand (radio/live.py ``Scan.to_dict``) as a request whose kinds
+    of radio are ``classes`` may be given it: ``SCAN_GIVEN``, its channels of other kinds left
+    out of ``freqs_mhz`` and ``locked_out_mhz``; and,
+    with ``talking``, who talks (``SCAN_TALKING``) on its channels of those kinds only. Each
+    channel is judged as wide as the scan hears it (``holding_mhz`` is null while it holds one
+    of another kind)."""
+    out = {k: v for k, v in scan.items() if k in SCAN_GIVEN}
+    width = DEFAULT_CHANNEL_HZ.get(scan.get("mode") or "", DEFAULT_CHANNEL_HZ["nfm"])
+
+    def given(mhz: Any) -> bool:
+        return kind_given(classes, privacy_of(round(float(mhz) * 1e6), region, width))
+
+    for key in ("freqs_mhz", "locked_out_mhz"):
+        if isinstance(out.get(key), list):
+            out[key] = [f for f in out[key] if given(f)]
+    if not talking:
+        return out
+    for key in ("hits", "levels"):
+        if isinstance(scan.get(key), dict):
+            out[key] = {f: v for f, v in scan[key].items() if given(f)}
+    holding = scan.get("holding_mhz")
+    out["holding_mhz"] = holding if holding is not None and given(holding) else None
+    return out
+
+
+def _ear_away(call: Call) -> set[str]:
+    """The receivers whose place now this request may not be given: the one Hear it plays on
+    (``_ear_on``), lent to it or not, while it plays a kind of radio the request may not be
+    given, or while the loan has it at such a kind (its window holds the ear's frequency)."""
+    classes = _classes(call)
+    if classes is None:
+        return set()
+    rid, heard, _ = _ear_on(call)
+    if rid is None:
+        return set()
+    loan = (call.app.ear.view() or {}).get("loan")
+    centre = _hz(loan.get("center_mhz")) if isinstance(loan, dict) else None
+    if may_tell_where(classes, centre, call.app.radio.region()[0], heard):
+        return set()
+    return {rid}
+
+
+def _loan_open(call: Call, loan: dict[str, Any], heard: str | None) -> dict[str, Any]:
+    """A receiver's loan (to the ear or a look) as this request may be given it, its two
+    places by one rule (``bandplan.may_tell_where``): where the loan has it now
+    (``center_mhz``) by that centre's kind and the kind the ear hears there (``heard``; None
+    for a look), which sits a fixed offset from it; where it was saved (``was_mhz``) by that
+    centre's kind, as a saved centre is."""
+    classes = _classes(call)
+    if classes is None:
+        return loan
+    region, out = call.app.radio.region()[0], dict(loan)
+    if not may_tell_where(classes, _hz(loan.get("center_mhz")), region, heard):
+        out.pop("center_mhz", None)
+    if not may_tell_where(classes, _hz(loan.get("was_mhz")), region):
+        out.pop("was_mhz", None)
+    return out
+
+
+def _place_open(call: Call, receivers: list[dict[str, Any]], *where: str) -> list[dict[str, Any]]:
+    """``receivers`` as a view lists them, as this request may be given them: of the one Hear it
+    plays on where this request may not be told (``_ear_away``) not ``where``, the keys that
+    say where it is now, nor, unless it is lent to Hear it, its saved place, which is then
+    where it plays; of a loan, its places as ``_loan_open`` allows; and no place at a kind of
+    radio it may not be given (``bandplan.may_tell_where``): neither a saved one
+    (``center_mhz``, ``saved_span_mhz``), nor where a cover goes back to (``back_to_mhz``, by
+    its own kind), nor where one takes in now (``span_mhz``)."""
+    classes = _classes(call)
+    if classes is None:
+        return receivers
+    away, region = _ear_away(call), call.app.radio.region()[0]
+    ear_on, heard, _ = _ear_on(call)
+    out = []
+    for r in receivers:
+        if r.get("id") in away:
+            saved = () if call.app.ear.lends(str(r["id"])) else ("center_mhz", "saved_span_mhz")
+            r = {k: v for k, v in r.items() if k not in (*where, *saved)}
+        loan = r.get("loan")
+        if isinstance(loan, dict):
+            hears = heard if r.get("id") == ear_on and loan.get("for") == "ear" else None
+            r = {**r, "loan": _loan_open(call, loan, hears)}
+        if not may_tell_where(classes, _hz(r.get("center_mhz")), region):
+            r = {k: v for k, v in r.items() if k not in ("center_mhz", "saved_span_mhz")}
+        cover = r.get("covering")
+        if isinstance(cover, dict) and not given.told_at(classes, cover.get("back_to_mhz"), region):
+            r = {**r, "covering": {k: v for k, v in cover.items() if k != "back_to_mhz"}}
+        span = r.get("span_mhz")
+        if (
+            isinstance(span, list)
+            and len(span) == 2
+            and not may_tell_where(classes, _hz(sum(span) / 2), region)
+        ):
+            r = {k: v for k, v in r.items() if k != "span_mhz"}
+        out.append(r)
+    return out
+
+
+def _axis_open(call: Call, rid: str, view: dict[str, Any]) -> dict[str, Any]:
+    """A spectrum line or a waterfall of receiver ``rid`` as this request may be given it: its
+    power with no value where a bin reaches a kind not given, and in every bin where it takes in
+    is left out (``given.picture_open``); where it takes in (``AXIS``) by the rule of the
+    receiver's place in a view
+    (``bandplan.may_tell_where``): the kind at its centre, and, while Hear it plays on it
+    (``_ear_on``), the kind it plays, which its window holds."""
+    classes = _classes(call)
+    if classes is None:
+        return view
+    ear_on, heard, _ = _ear_on(call)
+    region = call.app.radio.region()[0]
+    told = may_tell_where(classes, view.get("center_hz"), region, heard if rid == ear_on else None)
+    lo, hi = view.get("lo_hz"), view.get("hi_hz")
+    centre, rate = view.get("center_hz"), view.get("sample_rate")
+    if lo is None and isinstance(centre, (int, float)) and isinstance(rate, (int, float)):
+        lo, hi = centre - rate / 2, centre + rate / 2  # a spectrum line: centred, rate wide
+    view = given.picture_open(classes, lo, hi, view, told, region)
+    return view if told else {k: v for k, v in view.items() if k not in AXIS}
+
+
+def _moved_open(call: Call, moved: dict[str, Any], before: EarOn) -> dict[str, Any]:
+    """A move's answer (``admin.move_receiver``: a move, its Undo, a kept loan's ``moved``, a
+    station's receiver) as this request may be given it, each place by one rule
+    (``bandplan.may_tell_where``): where the receiver is (``receiver``) by its centre's kind
+    and, when it is the receiver Hear it played on before the act (``before``, as ``_ear_on``
+    read it), lent to it or not, the kind Hear it played, which its window held; where it was
+    (``undo``) by its centre's kind and, when that is where Hear it played (that receiver, not
+    lent: its saved place), that kind too; where another receiver could go instead
+    (``instead``) by its centre's kind. A lent receiver's saved place is where it was before
+    the loan, which Hear it never played at."""
+    classes = _classes(call)
+    if classes is None:
+        return moved
+    region, out = call.app.radio.region()[0], dict(moved)
+    r = out.get("receiver")
+    ours = before.receiver is not None and isinstance(r, dict) and r.get("id") == before.receiver
+    ears = before.kind if ours else None
+    saved = None if before.lent else ears
+    for key, also in (("receiver", ears), ("undo", saved), ("instead", None)):
+        place = out.get(key)
+        if isinstance(place, dict) and not may_tell_where(
+            classes, _hz(place.get("center_mhz")), region, also
+        ):
+            out[key] = {k: v for k, v in place.items() if k != "center_mhz"}
+    return out
+
+
+def _hz(mhz: Any) -> int | None:
+    """A centre given in MHz, in Hz as the band plan judges it (``bandplan.may_tell_where``);
+    None when there is none."""
+    return round(mhz * 1e6) if isinstance(mhz, (int, float)) else None
+
+
+def _ear_on(call: Call) -> EarOn:
+    """Where Hear it plays now (``Ear.on``). Read before an act that may keep its loan as the
+    receiver's place, too (``_station_open``)."""
+    return call.app.ear.on()
+
+
+def _station_open(call: Call, out: Any, before: EarOn) -> Any:
+    """A station's answer (made by tuning, added, started) as this request may be given it: where
+    the receiver writing it is (``receiver``) as a move's answer says it (``_moved_open``), and
+    a loan it kept (``loan_kept``) as keeping one is (``_kept_open``). ``before`` is where Hear
+    it played before the act (``_ear_on``)."""
+    classes = _classes(call)
+    if classes is None or not isinstance(out, dict):
+        return out
+    if isinstance(out.get("loan_kept"), dict):
+        out = {**out, "loan_kept": _kept_open(call, out["loan_kept"], before)}
+    return _moved_open(call, out, before)
+
+
+def _kept_open(call: Call, out: dict[str, Any], before: EarOn) -> dict[str, Any]:
+    """A kept loan's answer (``Ear.keep``, ``keep_loan``) as this request may be given it. Its
+    ``words`` are already so (``kinds``); ``moved`` is a move's answer (``_moved_open``), judged
+    by where Hear it played before the act (``before``, ``_ear_on``)."""
+    if out.get("ear") is not None:
+        out = {**out, "ear": _ear_open(call, out["ear"])}
+    if isinstance(out.get("moved"), dict):
+        out = {**out, "moved": _moved_open(call, out["moved"], before)}
+    return out
 
 
 # -- marks and notes --------------------------------------------------------------------------
@@ -1416,7 +1835,8 @@ LADDER = obj(
 def _marks(call: Call) -> Any:
     from wavescribe.radio.marking import news_of
 
-    view = manage(api._marks)(call)
+    classes = _classes(call)
+    view = manage(lambda app, m, q, b: api._marks(app, m, q, b, kinds=classes))(call)
     view["marks"] = _open(call, view["marks"])
     if view.get("news"):  # only the marks this token may be given
         view["news"] = news_of(view["news"], view["marks"], 0.0, float("inf"))
@@ -1441,7 +1861,7 @@ def _marks(call: Call) -> Any:
 def _forget_mark(call: Call) -> Any:
     if not call.path["id"].isdigit() or len(call.path["id"]) > 15:
         raise Refused(404, "not_found", f"There is no mark {call.path['id']!r}.")
-    return api._mark_forget(call.app, call.path, {}, None)
+    return api._mark_forget(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -1479,12 +1899,13 @@ def _unignore_mark(call: Call) -> Any:
 
 
 def _ignoring(call: Call, on: bool) -> Any:
-    """A mark of a kind of radio this token may not be given is no mark to it."""
+    """A mark of a kind of radio this token may not be given is no mark to it: the same answer
+    as for an id no mark has."""
     raw = call.path["id"]
-    m = call.app.marks.marks.marks.get(int(raw)) if raw.isdigit() and len(raw) <= 15 else None
-    if m is None or not _open(call, [{"privacy": m.privacy}]):
+    if not raw.isdigit() or len(raw) > 15:
         raise Refused(404, "not_found", f"There is no mark {raw!r}.")
-    return (api._mark_ignore if on else api._mark_unignore)(call.app, call.path, {}, None)
+    ignoring = api._mark_ignore if on else api._mark_unignore
+    return ignoring(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 def _note_open(call: Call, note: dict[str, Any]) -> bool:
@@ -1492,7 +1913,7 @@ def _note_open(call: Call, note: dict[str, Any]) -> bool:
     if classes is None:
         return True
     band = lookup(int(note["freq_hz"]), call.app.radio.region()[0])
-    return (band.privacy if band and band.privacy else "private") in classes
+    return kind_given(classes, band.privacy if band else None)
 
 
 @route(
@@ -1507,10 +1928,14 @@ def _note_open(call: Call, note: dict[str, Any]) -> bool:
     example={"notes": [NOTE_EXAMPLE]},
 )
 def _notes(call: Call) -> Any:
-    """A frequency in a kind of radio this request may not be given is left out: its name says
-    where that radio is."""
-    notes = api._radio_notes(call.app, {}, {}, None)["notes"]
+    """A frequency in a kind of radio this request may not be given is left out, and so is one
+    at a find of such a kind: its name says where that radio is."""
+    notes = sorted(call.app.radio.catalog.notes(kinds=_classes(call)).values(), key=_at)
     return {"notes": [x for x in notes if _note_open(call, x)]}
+
+
+def _at(note: dict[str, Any]) -> int:
+    return int(note["freq_hz"])
 
 
 @route(
@@ -1530,10 +1955,16 @@ def _notes(call: Call) -> Any:
     response=NOTE,
     example=NOTE_EXAMPLE,
     path_params={"freq": HZ_PATH},
+    refusals=("not_given",),
 )
 def _note(call: Call) -> Any:
+    """A frequency of a kind of radio this token isn't given is refused (``not_given``), the
+    same whether or not anything is noted there; nothing changes. Its kind is judged where the
+    note is kept: on its band's raster (``on_raster``), as a watch's catches have it."""
     if not call.path["freq"].isdigit():
         raise Refused(400, "bad_request", "the frequency is a whole number of Hz")
+    region = call.app.radio.region()[0]
+    given.aimed(_classes(call), on_raster(int(call.path["freq"]), region), region)
     return api._radio_note(call.app, call.path, {}, call.body)
 
 
@@ -1621,7 +2052,7 @@ def _found(call: Call) -> Any:
     from wavescribe.radio import found
 
     q = api._found_page({k: str(v) for k, v in call.query.items()})
-    return found.page(_open(call, found.of_app(call.app)), **q)
+    return found.page(_open(call, found.of_app(call.app, kinds=_classes(call))), **q)
 
 
 @route(
@@ -1649,15 +2080,18 @@ def _found(call: Call) -> Any:
             "saved": {"t": 1764460800.0, "name": None, "note": "voices here at night"},
         }
     },
+    refusals=("not_given",),
 )
 def _save_place(call: Call) -> Any:
-    return api._found_save(call.app, call.path, {}, call.body)
+    """A frequency of a kind of radio this token isn't given is refused (``not_given``), the
+    same whether or not anything is there; nothing is saved."""
+    return api._found_save(call.app, call.path, {}, call.body, kinds=_classes(call))
 
 
 def _found_rows(call: Call, ids: list[int]) -> list[dict[str, Any]]:
     from wavescribe.radio import found
 
-    rows = _open(call, found.of_app(call.app))
+    rows = _open(call, found.of_app(call.app, kinds=_classes(call)))
     out = []
     for row_id in ids:
         try:
@@ -1666,7 +2100,7 @@ def _found_rows(call: Call, ids: list[int]) -> list[dict[str, Any]]:
             raise Refused(
                 404,
                 "not_found",
-                f"nothing was found or saved at {row_id / 1e6:g} "
+                f"nothing was found or saved at {mhz_text(row_id / 1e6)} "
                 "MHz: GET /radio/found lists the places",
             ) from None
     return out
@@ -1711,9 +2145,10 @@ def _forget_found(call: Call) -> Any:
     refusals=("not_found", "bad_places", "paused", "looking", "no_receiver", *STARTS),
 )
 def _check_found(call: Call) -> Any:
-    """A look over only the windows that hold those places (``RadioService.check_places``),
-    as ``GET /radio/look`` then shows it, each place answered in its ``walk.places``; refused
-    as a look around is (``no_receiver`` where no receiver is free for it)."""
+    """A look with no sweep, over only the windows that hold those places, as
+    ``GET /radio/look`` then shows it: each place answered in its ``walk.places``, whether it
+    was seen there on this visit or not. Refused as a look around is (``no_receiver`` where no
+    receiver is free for it)."""
     from wavescribe.radio import found
 
     body = call.body or {}
@@ -1733,11 +2168,15 @@ def _check_found(call: Call) -> Any:
     response=obj(["ok"], ok=b()),
     example={"ok": True},
     path_params={"freq": HZ_PATH},
+    refusals=("not_found", "not_given"),
 )
 def _name_heard(call: Call) -> Any:
+    """A frequency of a kind of radio this token isn't given is refused (``not_given``), the
+    same whether or not the scans found anything there; nothing changes. Of one it is given,
+    what the scans found only of another kind is none (``not_found``)."""
     if not call.path["freq"].isdigit():
         raise Refused(400, "bad_request", "the frequency is a whole number of Hz")
-    return api._radio_name(call.app, call.path, {}, call.body or {})
+    return api._radio_name(call.app, call.path, {}, call.body or {}, kinds=_classes(call))
 
 
 @route(
@@ -1751,11 +2190,14 @@ def _name_heard(call: Call) -> Any:
     response=obj(["ok"], ok=b()),
     example={"ok": True},
     path_params={"freq": HZ_PATH},
+    refusals=("not_given",),
 )
 def _forget_heard(call: Call) -> Any:
+    """A frequency of a kind of radio this token isn't given is refused (``not_given``), the
+    same whether or not the scans found anything there; nothing is forgotten."""
     if not call.path["freq"].isdigit():
         raise Refused(400, "bad_request", "the frequency is a whole number of Hz")
-    return api._radio_forget(call.app, call.path, {}, None)
+    return api._radio_forget(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -1769,7 +2211,8 @@ def _forget_heard(call: Call) -> Any:
     example={"ok": True},
 )
 def _forget_all_heard(call: Call) -> Any:
-    return api._radio_forget(call.app, {"freq": None}, {}, None)
+    """Only what this token may be given is forgotten: of the kinds of radio it is given."""
+    return api._radio_forget(call.app, {"freq": None}, {}, None, kinds=_classes(call))
 
 
 # -- antennas ---------------------------------------------------------------------------------
@@ -2076,6 +2519,7 @@ def _reset_policies(call: Call) -> Any:
     body=obj(["region"], region=nullable(s("a region, as GET /radio lists them"))),
     response=obj(["region"], region=s(), region_source=s()),
     example={"region": "cept", "region_source": "chosen"},
+    refusals=("stopping",),
 )
 def _region(call: Call) -> Any:
     """A setting, an admin token's own call (``act=region``). A station the new region would
@@ -2112,8 +2556,12 @@ def _region(call: Call) -> Any:
 def _set_aside(call: Call) -> Any:
     """Its stations move to another receiver that hears them or wait (a pinned one waits), and
     what ran there ends; taken back, they come back. While it is set aside, what would open it
-    (a scan, a look, tuning, hearing, a move) is refused with code `set_aside`."""
-    return api._set_aside(call.app, call.path, {}, call.body)
+    (a scan, a look, tuning, hearing, a move) is refused with code `set_aside`. The receiver is
+    as ``GET /receivers/{id}`` gives it to this token: its row, one shape."""
+    out = api._set_aside(call.app, call.path, {}, call.body)
+    if isinstance(out, dict):
+        out = {**out, "receiver": _receiver(call)}
+    return out
 
 
 @route(
@@ -2133,13 +2581,20 @@ def _set_aside(call: Call) -> Any:
         ),
     ),
     response=obj(
-        ["id", "role", "role_default", "colour_order"],
+        ["id", "role", "role_default", "role_when_default", "colour_order"],
         id=s(),
         role=s(enum=list(ROLES)),
         role_default=b(),
+        role_when_default=s("the role null goes back to", enum=list(ROLES)),
         colour_order=arr(s()),
     ),
-    example={"id": "b", "role": "look", "role_default": False, "colour_order": ["a", "b"]},
+    example={
+        "id": "b",
+        "role": "look",
+        "role_default": False,
+        "role_when_default": "both",
+        "colour_order": ["a", "b"],
+    },
     refusals=("not_found",),
 )
 def _set_role(call: Call) -> Any:
@@ -2182,7 +2637,7 @@ CHECK_EXAMPLE = {"check": None, "before": {"pauses": [], "seconds": 40, "refusal
     refusals=("bad_request",),
 )
 def _check(call: Call) -> Any:
-    return api._check(call.app, call.path, {}, None)
+    return api._check(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -2201,7 +2656,7 @@ def _check(call: Call) -> Any:
 def _start_check(call: Call) -> Any:
     """What it measures is the receiver's own (noise, overload, whether it hears broadcast
     FM), nothing heard."""
-    return api._start_check(call.app, call.path, {}, None)
+    return api._start_check(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -2216,7 +2671,7 @@ def _start_check(call: Call) -> Any:
     example={"check": None},
 )
 def _cancel_check(call: Call) -> Any:
-    return api._cancel_check(call.app, call.path, {}, None)
+    return api._cancel_check(call.app, call.path, {}, None, kinds=_classes(call))
 
 
 @route(
@@ -2243,15 +2698,8 @@ def _cancel_check(call: Call) -> Any:
     refusals=("refused",),
 )
 def _radio_events(call: Call) -> Any:
-    """As far as this token may be given it: bands of a kind of radio that stays on this
-    machine are left out, and so are events elsewhere of such a kind."""
+    """As far as this token may be given it: an event of a kind of radio that stays on this
+    machine is left out by its own kind, wherever it falls, so no band is listed for it: a band
+    watch on utility radio can catch private radio inside its band (radio/history.py)."""
     raw = {k: str(v) for k, v in call.query.items()}
-    view = api._events(call.app, {}, raw, None)
-    classes = _classes(call)
-    if classes is None:
-        return view
-    return {
-        **view,
-        "bands": [b for b in view["bands"] if b.get("privacy") in classes],
-        "elsewhere": _kinds(classes, view["elsewhere"]),
-    }
+    return api._events(call.app, {}, raw, None, kinds=_classes(call))

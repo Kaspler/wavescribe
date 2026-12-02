@@ -291,7 +291,9 @@ def test_a_private_or_digital_mark_is_never_offered_nor_the_frequency_itself(
             }
 
         offered: list[dict] = []
-        monkeypatch.setattr(r.app.marks, "view", lambda lo, hi, receiver=None: {"marks": offered})
+        monkeypatch.setattr(
+            r.app.marks, "view", lambda lo, hi, receiver=None, kinds=None: {"marks": offered}
+        )
         t = Tuning(round(EMPTY * 1e6), "wfm")
         play(r, mhz=EMPTY)
         offered[:] = [mark(91.7, "broadcast"), mark(91.65, "private"), mark(91.75, "digital")]

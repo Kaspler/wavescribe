@@ -100,7 +100,7 @@ def _version(host: str, port: int, path: str, timeout: float) -> str | None:
             urllib.request.Request(url, headers={"User-Agent": "Wavescribe"}), timeout=timeout
         ) as resp:
             v = json.loads(resp.read(4000)).get("version")
-    except Exception:
+    except Exception:  # noqa: BLE001 - a program that doesn't answer has no version to show
         return None
     return v[:40] if isinstance(v, str) else None
 

@@ -257,7 +257,8 @@ export function movedBar(r: MoveResult, o: BarOpts = {}): Bar {
   return { tone, lead, rest, acts };
 }
 
-/** A refusal of a move, as `manage()` throws it: the server's sentence, its code and fields. */
+/** A refusal of a move, as an ApiError (lib/http.ts) carries it: the server's sentence, its code
+ * and fields. */
 export interface MoveRefusal {
   status: number;
   code: string | null;

@@ -22,23 +22,27 @@ import {
 import { retentionBody, retentionForm, type RetentionForm } from "../lib/retention";
 import { T, behindLines, pausedLines } from "../reading/strings";
 import { PAUSED_HEAD, PAUSED_LABEL, pausedOf, pausedOnly } from "../lib/later";
-import { type Any, bytes, get, mb, num, post, secs, useEvery, useLoad } from "./api";
+import { type Any, get, post } from "../lib/http";
+import { MB, sizeKept } from "../lib/words";
+import { usePoll } from "../lib/poll";
+import { num, secs } from "./api";
 import { checksLine } from "./checks";
 import { alertsLine, meshLine } from "./deliveries";
-import { memoryLine } from "./memory";
+import { footprintText, memoryLine } from "./memory";
 import { offSaid } from "./off";
 import { WaitingLines } from "./Confirm";
 import { AGAIN, againOf, damagedRows } from "./damaged";
 
 export function Status() {
-  const { data: s, error, reload } = useLoad(() => get("/status"));
-  useEvery(5000, reload);
+  const { data: s, error, reload } = usePoll(() => get("/status"), 5000);
   // Whether a rule that is on asks the model to confirm its matches: the checks' line is said
   // then, even before the first check. Rules change on another page, so once is enough.
-  const { data: rules } = useLoad(() =>
-    get("/rules")
-      .then((v) => v.rules as Any[])
-      .catch(() => [] as Any[]),
+  const { data: rules } = usePoll(
+    () =>
+      get("/rules")
+        .then((v) => v.rules as Any[])
+        .catch(() => [] as Any[]),
+    null,
   );
   const verifyOn = !!rules?.some((r) => r.enabled && r.verify);
   if (!s)
@@ -115,7 +119,7 @@ export function Status() {
 }
 
 export function Storage() {
-  const { data: s, error } = useLoad(() => get("/status"));
+  const { data: s, error } = usePoll(() => get("/status"), null);
   if (!s)
     return (
       <p className="m-loading">{error ? `Couldn't load the storage: ${error}` : "Loading…"}</p>
@@ -126,6 +130,9 @@ export function Storage() {
 /** A number and its unit never part at a line end (a phone's narrow State cell); "quiet 1 s" is
  * kept whole as well. */
 const together = (s: string) => s.replace(/(\d) (s|min|h)\b/g, "$1\u00a0$2");
+
+/** A size on the disk as the server gives it, in `unit` bytes: 340 MB, 1.2 GB (decimal). */
+const diskText = (v: number | null | undefined, unit = 1) => (v == null ? "–" : sizeKept(v * unit));
 
 function stationLamp(st: Any): [LampState, string] {
   if (st.remote)
@@ -271,8 +278,8 @@ function Machine({ s }: { s: Any }) {
     {
       label: "Memory",
       key: "footprint_mb",
-      value: p.footprint_mb != null ? mb(p.footprint_mb) : "–",
-      unit: mb,
+      value: footprintText(p.footprint_mb),
+      unit: footprintText,
       trouble: pressure,
       detail: `Wavescribe's footprint · system ${num(mem.used_gb)} of ${num(mem.total_gb, 0)} GB used${mem.swap_used_gb ? `, swap ${num(mem.swap_used_gb)} GB` : ""}${pressure ? `, pressure ${mem.pressure}` : ""}`,
     },
@@ -304,7 +311,7 @@ function Machine({ s }: { s: Any }) {
       value: disk.free_gb != null ? `${num(disk.free_gb, 0)} GB` : "–",
       unit: (v) => `${num(v, 0)} GB`,
       trouble: disk.free_percent != null && disk.free_percent < 10,
-      detail: `${num(disk.free_percent, 0)}% · database ${mb(disk.db_mb)} · audio ${mb(disk.audio_mb)}`,
+      detail: `${num(disk.free_percent, 0)}% · database ${diskText(disk.db_mb, MB)} · audio ${diskText(disk.audio_mb, MB)}`,
     },
     {
       label: "Network",
@@ -523,7 +530,7 @@ function Retention({ s }: { s: Any }) {
     <Section
       id="st-keep"
       title="How long it's kept"
-      description={`${st.utterances.toLocaleString()} lines since ${day(st.oldest)} · database ${bytes(st.db_bytes)} · speech audio ${bytes(st.audio_bytes)} in ${st.audio_files.toLocaleString()} files`}
+      description={`${st.utterances.toLocaleString()} lines since ${day(st.oldest)} · database ${diskText(st.db_bytes)} · speech audio ${diskText(st.audio_bytes)} in ${st.audio_files.toLocaleString()} files`}
       actions={
         r.recording ? (
           <Tag tone="good">recording speech</Tag>

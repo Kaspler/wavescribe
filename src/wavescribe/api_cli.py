@@ -30,7 +30,8 @@ from typing import Any
 from wavescribe.invocation import typed
 
 OK, NOT_FOUND, USAGE, NOT_RUNNING, REFUSED, NOT_PERMITTED = 0, 1, 2, 3, 4, 5
-TIMEOUT_S = 200.0  # a question waits up to 180 s on the server
+TIMEOUT_S = 200.0  # an answer, by default: a question waits up to 180 s on the server
+MARGIN_S = 20.0  # past an operation's own limit (``x-wait-s``): its answer on its way
 TOKEN_ENV = "WAVESCRIBE_TOKEN_FILE"
 
 
@@ -276,11 +277,15 @@ def send(
     body: Any,
     stream: str | None = None,
     out: Any = None,
+    *,
+    wait_s: float | None = None,
 ) -> Any:
     """Send one request to ``url``'s ``/api/v1``; the answer's JSON, or ``Failed``. A stream
     (``stream``: its media type) is written to ``out`` line by line as NDJSON until it ends.
-    No proxy and no redirect: the token goes to ``url`` and nowhere else (``httpclient``)."""
-    resp = open_request(url, method, path, token, body, stream=bool(stream))
+    An answer is waited for ``TIMEOUT_S``, or past ``wait_s``, the operation's own limit, when
+    that is longer. No proxy and no redirect: the token goes to ``url`` and nowhere else
+    (``httpclient``)."""
+    resp = open_request(url, method, path, token, body, stream=bool(stream), wait_s=wait_s)
     with resp:
         if stream:
             for line in resp:
@@ -293,7 +298,14 @@ def send(
 
 
 def open_request(
-    url: str, method: str, path: str, token: str | None, body: Any = None, *, stream: bool = False
+    url: str,
+    method: str,
+    path: str,
+    token: str | None,
+    body: Any = None,
+    *,
+    stream: bool = False,
+    wait_s: float | None = None,
 ) -> Any:
     """The response to one request to ``url``'s ``/api/v1``, for the caller to read and close;
     ``Failed`` with the server's refusal, or when nothing answers."""
@@ -313,7 +325,8 @@ def open_request(
     req = urllib.request.Request(f"{url.rstrip('/')}/api/v1{path}", data, headers, method=method)
     opener = httpclient.opener(urllib.request.ProxyHandler({}))
     try:
-        return opener.open(req, timeout=None if stream else TIMEOUT_S)
+        waited = TIMEOUT_S if wait_s is None else max(TIMEOUT_S, wait_s + MARGIN_S)
+        return opener.open(req, timeout=None if stream else waited)
     except httpclient.Redirected as e:
         raise Failed(
             NOT_FOUND,
@@ -412,7 +425,9 @@ def cmd_api(args: argparse.Namespace) -> int:
             from wavescribe.agent.home_cli import own_url
 
             url = own_url()
-        answer = send(url, route.method, path, token, body, route.stream, sys.stdout)
+        answer = send(
+            url, route.method, path, token, body, route.stream, sys.stdout, wait_s=route.wait_s
+        )
     except Failed as e:
         if as_json and e.answer is not None:
             print(json.dumps(e.answer, ensure_ascii=False))

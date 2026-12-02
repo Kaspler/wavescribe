@@ -5,6 +5,7 @@
 // no row and nothing to offer anywhere. The files come from this Mac only, under /api/.
 import { type DownloadJob, progressText } from "./models";
 import { emit } from "./store";
+import { MB, sizeKept } from "./words";
 
 export interface GuideVideo {
   screen: string;
@@ -90,9 +91,8 @@ export const fetching = (list: GuideVideos) =>
 export const toGet = (list: GuideVideos) =>
   list.videos.length && !fetching(list) && list.left_mb > 0 ? list.left_mb : 0;
 
-/** 46 MB, 1.2 GB: a size in megabytes, its number and unit kept on one line. */
-export const mbWords = (mb: number) =>
-  mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.max(1, Math.round(mb))} MB`;
+/** 46 MB, 1.2 GB: a size in MB as the server gives it (decimal), kept on one line. */
+export const mbWords = (mb: number) => sizeKept(Math.max(mb, 1) * MB);
 
 /** Help's row for the set: what it says, and the one action it offers beside Remove. */
 export function setWords(list: GuideVideos): {

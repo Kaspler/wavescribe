@@ -216,7 +216,7 @@ class Prober:
         """Whether a probe can tell speech and music here (the gate's model is on this Mac)."""
         try:
             path = self._gate_path()
-        except Exception:
+        except Exception:  # noqa: BLE001 - no gate model to find: a probe can't hear
             return False
         return path is not None and Path(path).exists()
 

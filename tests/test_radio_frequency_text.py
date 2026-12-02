@@ -29,7 +29,7 @@ def test_a_6_25_khz_channel_is_written_to_the_hertz_by_the_commands_and_the_api(
         code, out, err = run(capsys, h, "radio", "found")
         assert code == 0 and out.startswith("446.00625 MHz"), (out, err)
 
-    control = token(radio, "control")
+    control = token(radio, "control", all_kept=True)  # given private radio: told the range
     body = {"device": "x", "start_mhz": 446.00625, "stop_mhz": 446.19375}
     status, got, _ = call(radio, "POST", "/radio/scan", control, body=body)
     assert status == 200 and got["scan"]["what"] == "446.00625 to 446.19375 MHz", got

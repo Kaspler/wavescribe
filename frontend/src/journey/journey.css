@@ -302,7 +302,6 @@
   align-items: flex-start;
   margin-top: var(--s5);
 }
-.jy-langs > .chip-box,
 .jy-langs > div {
   flex: 1 1 320px;
 }
@@ -531,13 +530,6 @@
   gap: var(--s8);
   margin-top: var(--s8);
   align-items: start;
-}
-.jy-verdict {
-  font-weight: 650;
-  font-size: var(--t-lg);
-}
-.jy-verdict.is-yes {
-  color: var(--lamp-on);
 }
 /* Ready: one row per goal, its state beside it (under it on a phone), a thin bar while its
    download runs. */

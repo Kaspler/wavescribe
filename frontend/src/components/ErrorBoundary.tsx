@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ReactNode, Suspense } from "react";
 
 /** Keeps one part's crash from blanking the whole page, and offers a reload (an open tab can
  * outlive an upgrade, and then the old file for Radio and Settings is gone). */
@@ -29,4 +29,22 @@ export class ErrorBoundary extends Component<
       </div>
     );
   }
+}
+
+/** A screen loaded when first opened: "Loading…" in its place meanwhile, and its own notice if it
+ * fails (to load or later), the rest of the page working. */
+export function Lazy({ what, children }: { what: string; children: ReactNode }) {
+  return (
+    <ErrorBoundary what={what}>
+      <Suspense
+        fallback={
+          <main className="manage-loading" id="main" tabIndex={-1}>
+            Loading…
+          </main>
+        }
+      >
+        {children}
+      </Suspense>
+    </ErrorBoundary>
+  );
 }

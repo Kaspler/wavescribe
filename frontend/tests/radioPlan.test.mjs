@@ -403,17 +403,17 @@ test("the sheet: its own address, opened from a press, the server's words, the p
   // changed meanwhile: the plan as it stands now; waiting for the terms of use: their own panel
   assert.match(
     sheet,
-    /e instanceof Refused && e\.code === "changed" \? planPartOf\(e\.data\.plan\) : null/,
+    /e instanceof ApiError && e\.code === "changed" \? planPartOf\(e\.data\.plan\) : null/,
   );
   assert.match(sheet, /if \(waitsForTerms\(e\)\) return;/);
   // nothing plays, nothing is worded "encrypted"
   assert.doesNotMatch(sheet, /\.hear\(|playSource|new Audio|\.play\(|encrypt/i);
   // it sends only through the plan's two calls
-  assert.doesNotMatch(sheet, /fetch\(|manage\(|moveReceiver|startLook/);
+  assert.doesNotMatch(sheet, /fetch\(|\bapi\(|moveReceiver|startLook/);
   // the page's one call that confirms listening, never sent without the person's tick
   const data = src("radio/data.ts");
   assert.match(
     data,
-    /await manage\("POST", `\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`, \{\}\);/,
+    /await api\("POST", `\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`, \{\}\);/,
   );
 });

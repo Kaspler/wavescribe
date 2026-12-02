@@ -22,6 +22,7 @@ from unittest import mock
 
 import pytest
 
+from tests.support.wait import wait_for
 from tests.test_pipeline import station
 from tests.test_store import result
 from wavescribe.ask import PLAN_SYSTEM, Asker
@@ -368,23 +369,22 @@ def test_the_key_file_is_written_through_a_new_file_no_link_can_stand_in_for(
     elsewhere.write_text("unchanged\n")
     real_open = os.open
     seen: list[tuple[str, int]] = []
+    planted: list[Path] = []
 
     def watching_open(path, flags, *a):
         seen.append((str(path), flags))
-        if str(path).endswith(".tmp"):  # a link put where the temporary file goes
+        if str(path).endswith(".tmp") and not planted:  # a link put where the new file goes
+            planted.append(Path(path))
             os.symlink(elsewhere, path)
         return real_open(path, flags, *a)
 
-    with mock.patch.object(os, "open", watching_open), pytest.raises(FileExistsError):
+    with mock.patch.object(os, "open", watching_open):
         KeyFile(folder).set("assistant", "api.example.com", KEY)
-    assert elsewhere.read_text() == "unchanged\n"
-    _, flags = seen[-1]
-    assert flags & os.O_EXCL and flags & os.O_NOFOLLOW
-    assert not (folder / "assistant.key").exists()
-    for p in folder.iterdir():
-        p.unlink()
-    KeyFile(folder).set("assistant", "api.example.com", KEY)
+    assert elsewhere.read_text() == "unchanged\n"  # never written through: another name is taken
+    assert len(seen) == 2 and all(f & os.O_EXCL and f & os.O_NOFOLLOW for _, f in seen)
+    planted[0].unlink()
     assert sorted(p.name for p in folder.iterdir()) == ["assistant.key"]
+    assert (folder / "assistant.key").read_text() == f"api.example.com\n{KEY}\n"
     assert stat.S_IMODE((folder / "assistant.key").stat().st_mode) == 0o600
 
 
@@ -517,7 +517,7 @@ def run_job(
             llm = under(llm, a.gate() if gate == "read" else gate)
             box["text"] = llm.complete([{"role": "user", "content": "q"}], max_tokens=20)
             box["llm"] = llm
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
             box["error"] = e
         finally:
             done.set()
@@ -699,10 +699,7 @@ def test_a_rule_check_no_model_could_take_is_counted_once(tmp_path, fallback) ->
     )
     checker.on_transcript(result("a", "Os moradores devem sair da zona.", 100.0))
     checker.flush("a")
-    deadline = time.monotonic() + 10
-    while not checker.status()["error"]:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    wait_for(lambda: checker.status()["error"])
     said = NOT_LOADED if fallback == "built_in" else "the assistant's model at 127.0.0.1"
     assert checker.status()["error"].startswith(f"rules in words couldn't be checked: {said}")
     time.sleep(0.2)  # nothing else counts it
@@ -734,10 +731,7 @@ def test_a_keyword_check_a_summary_and_suggestions_say_it_as_one_not_loaded_does
     checker.verify(
         result("a", "El puente cerrado desde ayer.", 1.0, "es-ES"), hit, keyword_rule("announce")
     )
-    deadline = time.monotonic() + 10
-    while not handed:
-        assert time.monotonic() < deadline
-        time.sleep(0.01)
+    wait_for(lambda: handed)
     assert checker.status()["verify"]["not_run"]["no_model"] == 1
     assert handed[0].reason.startswith(f"not checked by the LLM: {said}")
     # A summary: no_model, as for a model that couldn't be loaded.
@@ -1088,7 +1082,7 @@ def outcome(a: Assistant, name: str, station: str | None, content: str) -> dict[
     def run(llm):
         try:
             box["text"] = llm.complete([{"role": "user", "content": content}], max_tokens=20)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
             box["error"] = e
         finally:
             box["done"].set()
@@ -1774,7 +1768,7 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
                 digest["out"] = under(llm, with_ham).complete(
                     [{"role": "user", "content": "HAM DIGEST WORDS"}]
                 )
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
                 digest["error"] = e
             digest["done"].set()
 

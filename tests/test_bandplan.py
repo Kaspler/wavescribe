@@ -106,6 +106,25 @@ def test_the_gap_in_marine_vhf_is_business_and_public_service_radio(monkeypatch)
     assert scanned_band(*band_range("marine", "cept"), "cept").id == "marine"
 
 
+def test_a_band_s_scan_says_the_band_and_sweeps_its_edge_channels_whole() -> None:
+    """A band's scan says it covers the band's own edges and sweeps half a channel past each,
+    so a station on an edge channel is found. Broadcast FM, the airband and the 2 m band have
+    no other listed kind within a signal's reach of their edges: a token given each one's kind
+    of radio alone is told its scan."""
+    from wavescribe.radio.scan import band_range, band_sweep
+
+    for band_id, edges in (
+        ("fm", (87_500_000, 108_000_000)),
+        ("airband", (118_000_000, 137_000_000)),
+        ("2m", (144_000_000, 146_000_000)),
+    ):
+        assert band_range(band_id, "cept") == edges, band_id
+        lo, hi = band_sweep(band_id, "cept")
+        assert lo < edges[0] and hi > edges[1], band_id
+        kind = frozenset({bandplan.region_band(band_id, "cept").privacy})
+        assert bandplan.may_tell_range(kind, *edges, "cept"), band_id
+
+
 def test_frequencies_are_written_to_the_hertz() -> None:
     assert mhz_text(446.00625) == "446.00625" and mhz_text(98.6) == "98.6"
     assert mhz_text(462_562_500 / 1e6) == "462.5625" and mhz_text(100.0) == "100"
@@ -222,7 +241,7 @@ def test_a_band_named_as_another_region_names_it_finds_this_regions(monkeypatch)
     auto": the Americas' airband, FM, medium wave and amateur bands have ids of their own."""
     from wavescribe.radio import bandplan
     from wavescribe.radio.bandplan import region_band, region_text
-    from wavescribe.radio.scan import ScanError, band_range
+    from wavescribe.radio.scan import ScanError, band_range, band_sweep
 
     pairs = (
         ("airband", "airband-25"),
@@ -241,10 +260,60 @@ def test_a_band_named_as_another_region_names_it_finds_this_regions(monkeypatch)
     monkeypatch.setattr(bandplan, "system_country", lambda: "US")
     bandplan.default_region.cache_clear()
     bandplan.assumed_country.cache_clear()
-    assert band_range("airband", bandplan.AUTO)[0] < 118_000_000  # padded half a channel
+    assert band_sweep("airband", bandplan.AUTO)[0] < 118_000_000  # half a channel past
     with pytest.raises(ScanError) as refused:
         band_range("pmr446", bandplan.AUTO)
     said = str(refused.value)
     assert "ITU Region 2 (the Americas), from this Mac's region setting (US)" in said
     assert "region auto" not in said and "wavescribe radio bands" in said
     assert region_text("cept") == "the CEPT countries (Europe)"
+
+
+def test_a_place_is_told_only_when_its_centre_and_what_it_hears_are_both_given() -> None:
+    from wavescribe.radio.bandplan import may_tell_where
+
+    ham = 145_000_000  # the 2 m amateur band
+    assert privacy_of(ham, "cept") == "amateur"
+    given = {"broadcast", "utility"}
+    assert not may_tell_where(given, ham, "cept", "utility")  # it hears utility radio there
+    assert not may_tell_where(given, 98_000_000, "cept", "amateur")  # a broadcast centre
+    assert may_tell_where(given, 98_000_000, "cept", "utility")
+    assert may_tell_where(given, 98_000_000, "cept")  # it hears nothing
+    assert may_tell_where(given, None, "cept", "broadcast", None)  # no centre to say
+    assert not may_tell_where(given, 158_000_000, "cept", "utility")  # business radio: private
+    assert may_tell_where(None, ham, "cept", "private")  # every kind given
+
+
+def test_a_thing_is_given_only_in_a_kind_given_and_an_unknown_kind_counts_as_private() -> None:
+    from wavescribe.radio.bandplan import AUTO, kind_given, may_tell_where
+
+    given = {"broadcast", "amateur"}
+    assert kind_given(given, "broadcast") and kind_given(given, "amateur")
+    assert not kind_given(given, "private") and not kind_given(given, "utility")
+    assert not kind_given(given, "pager") and not kind_given(given, None)  # private, both
+    assert kind_given(given | {"private"}, "pager") and kind_given(given | {"private"}, None)
+    assert kind_given(None, "digital") and kind_given(None, None)  # every kind given
+    assert not kind_given(set(), "broadcast")
+    # Where a receiver sits is judged the same way: what it hears of a kind not known is private.
+    assert not may_tell_where(given, None, AUTO, "pager")
+    assert may_tell_where(given | {"private"}, None, AUTO, "pager", "broadcast")
+
+
+def test_a_range_is_told_only_when_every_kind_anywhere_in_it_is_given() -> None:
+    from wavescribe.radio.bandplan import STRICTNESS, may_tell_range, strictest_over
+
+    fm = (88_000_000, 107_000_000)  # broadcast FM, whole
+    two_m = (144_100_000, 145_900_000)  # amateur, inside the 2 m band
+    past = (145_500_000, 146_500_000)  # from the 2 m band into spectrum no plan lists
+    given = {"broadcast", "amateur"}
+    assert may_tell_range(given, *fm, "cept") and may_tell_range(given, *two_m, "cept")
+    assert not may_tell_range(given, *past, "cept")  # private past the band's edge
+    assert not may_tell_range({"broadcast"}, *two_m, "cept")
+    assert may_tell_range(given | {"private"}, *past, "cept")
+    assert may_tell_range(None, *past, "cept")  # every kind given
+    assert not may_tell_range(given, 146_200_000, 146_200_000, "cept")  # one point, private
+    # One walk with the log's: a range is told just when its strictest kind is given.
+    for lo, hi in (fm, two_m, past, (87_400_000, 88_000_000), (443_000_000, 447_000_000)):
+        worst = STRICTNESS.index(strictest_over(lo, hi, "cept")[0])
+        assert may_tell_range(set(STRICTNESS[: worst + 1]), lo, hi, "cept"), (lo, hi)
+        assert not may_tell_range(set(STRICTNESS[:worst]), lo, hi, "cept"), (lo, hi)

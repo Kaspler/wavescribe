@@ -7,15 +7,16 @@ included."""
 
 from __future__ import annotations
 
-import ipaddress
 import socket
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.elsewhere import no_outside  # noqa: F401 (a fixture)
 from wavescribe.outside.client import Client, Unreachable
 
 # What the page and the first start read before anything is chosen (GET, no query). Not the
@@ -59,63 +60,10 @@ MANAGE = (
 )
 
 
-def _outside(addr: Any) -> bool:
-    """Whether a socket address leads off this machine (a Unix socket's path never does)."""
-    if not isinstance(addr, tuple):
-        return False
-    host = str(addr[0]).split("%")[0]
-    try:
-        return not ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host != "localhost"
-
-
-@pytest.fixture
-def no_outside(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Every attempt to reach off this machine, refused and kept for the test to read."""
-    tried: list[Any] = []
-    lock = threading.Lock()
-    connect, connect_ex = socket.socket.connect, socket.socket.connect_ex
-    sendto = socket.socket.sendto
-    getaddrinfo = socket.getaddrinfo
-
-    def keep(what: Any) -> None:
-        with lock:
-            tried.append(what)
-
-    def guarded_connect(self: socket.socket, addr: Any) -> None:
-        if _outside(addr):
-            keep(addr)
-            raise OSError(f"a test reached outside this Mac: {addr!r}")
-        return connect(self, addr)
-
-    def guarded_connect_ex(self: socket.socket, addr: Any) -> int:
-        if _outside(addr):
-            keep(addr)
-            raise OSError(f"a test reached outside this Mac: {addr!r}")
-        return connect_ex(self, addr)
-
-    def guarded_sendto(self: socket.socket, data: bytes, *args: Any) -> int:
-        addr = args[-1]
-        if _outside(addr):
-            keep(addr)
-            raise OSError(f"a test reached outside this Mac: {addr!r}")
-        return sendto(self, data, *args)
-
-    def guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if host is not None and _outside((host if isinstance(host, str) else host.decode(), 0)):
-            keep(("name", host))
-            raise socket.gaierror(socket.EAI_NONAME, "a test looked up a name outside this Mac")
-        return getaddrinfo(host, *args, **kwargs)
-
-    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
-    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
-    monkeypatch.setattr(socket.socket, "sendto", guarded_sendto)
-    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
-    return tried
-
-
-def test_the_guard_catches_a_call_outside(no_outside: list[Any]) -> None:
+def test_the_guard_catches_a_call_outside(
+    no_outside: list[Any],  # noqa: F811 (the fixture, imported above)
+) -> None:
+    assert urllib.request.getproxies() == {"no": "*"}  # no proxy, the system's neither
     with pytest.raises(Unreachable):
         Client("https://api.example.com/v1").models()
     with pytest.raises(OSError), socket.socket() as s:
@@ -124,7 +72,8 @@ def test_the_guard_catches_a_call_outside(no_outside: list[Any]) -> None:
 
 
 def test_a_fresh_install_reaches_nothing_outside_this_mac(
-    no_outside: list[Any], tmp_path: Path
+    no_outside: list[Any],  # noqa: F811 (the fixture, imported above)
+    tmp_path: Path,
 ) -> None:
     r = Running(make_app(tmp_path, stations={}))
     try:

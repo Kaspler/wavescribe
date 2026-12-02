@@ -49,8 +49,7 @@ from wavescribe.registry import (
     hub_cache,
     repo_folder,
 )
-
-GB = 1e9  # sizes are decimal, as models.toml's size_gb and Finder are
+from wavescribe.units import GB, size_text
 
 # The wording a failed or stopped download ends with, in one place. The page shows the same
 # sentences with RETRY_ON_PAGE where the command line says RETRY (downloads.py).
@@ -76,13 +75,6 @@ STALE_PART_S = 3600.0  # a part-file of the library's that nobody has written to
 _POLL_S = 0.2  # how often the waiting main thread looks up: Ctrl-C is answered within this
 
 _exit: Callable[[int], NoReturn] = os._exit  # tests replace it
-
-
-def size_text(n: float) -> str:
-    """Bytes as a person reads them: 7.9 GB, 340 MB."""
-    if n >= 0.95 * GB:
-        return f"{n / GB:.1f} GB"
-    return f"{max(1, round(n / 1e6))} MB" if n >= 0.5e6 else "under 1 MB"
 
 
 # -- Where a model's bytes land, and how many are there ----------------------------------------
@@ -576,7 +568,7 @@ def _stoppable(fn: Callable[[], Any], tick: Callable[[], None]) -> Any:
     def work() -> None:
         try:
             box["value"] = fn()
-        except BaseException as e:
+        except BaseException as e:  # noqa: BLE001 - handed to the waiting thread, which raises it
             box["error"] = e
 
     thread = threading.Thread(target=work, daemon=True, name="model-download")
@@ -661,7 +653,7 @@ def run(registry: ModelRegistry, entries: list[ModelEntry]) -> int:
             _leave(130, item, not_ours)
         except SystemExit as e:  # SIGTERM: `serve` stopping the download it started
             _leave(e.code if isinstance(e.code, int) else 1, item, not_ours)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - any failure becomes the sentence the person reads
             sentence = explain(entry, e, folder=item.folder)
             if os.environ.get(FOR_SERVE_ENV) or UNEXPECTED in sentence:  # raw text, for the log
                 print(f"{below_bars}{DETAIL_PREFIX}{detail(e)[:DETAIL_MAX_CHARS]}", file=sys.stderr)

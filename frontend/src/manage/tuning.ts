@@ -57,21 +57,6 @@ const origin = (band: StepBand | null | undefined, stepKhz: number) =>
 
 const round5 = (mhz: number) => +mhz.toFixed(5);
 
-/** `mhz` on the raster of `stepKhz`. */
-export function onGrid(mhz: number, stepKhz: number, band: StepBand | null | undefined): number {
-  const step = stepKhz / 1000,
-    o = origin(band, stepKhz);
-  return round5(o + Math.round((mhz - o) / step) * step);
-}
-
-/** The nearest channel: the band's channel list inside the band, else the raster. A click on the
- * spectrum lands here. */
-export function snap(mhz: number, stepKhz: number, band: StepBand | null | undefined): number {
-  if (hasChannels(band) && band.start_mhz <= mhz && mhz <= band.stop_mhz)
-    return band.channels_mhz.reduce((p, c) => (Math.abs(c - mhz) < Math.abs(p - mhz) ? c : p));
-  return onGrid(mhz, stepKhz, band);
-}
-
 /** The channel `n` channels on from `mhz` in the band's list, in the list's order (a
  * walkie-talkie's channel 7 is followed by channel 8, wherever it is), going round from the last
  * to the first and back as a walkie-talkie does. From between two channels, the first step lands
@@ -118,24 +103,4 @@ export function stepFrom(
       ? (Math.round(mhz / half) + 2 * n) * half
       : o + (n > 0 ? Math.ceil(i) + n - 1 : Math.floor(i) + n + 1) * s;
   return round5(Math.min(range[1], Math.max(range[0], to)));
-}
-
-/** What a key does to the tuning, or null for a key it leaves alone. Up and right go higher, down
- * and left lower, one step, ten with Shift; Page Up and Page Down go to the next channel where the
- * band lists its channels (`channel`), else ten steps. */
-export function keyStep(
-  key: string,
-  shift: boolean,
-  channels: boolean,
-): { n: number; channel: boolean } | null {
-  const dir =
-    key === "ArrowUp" || key === "ArrowRight"
-      ? 1
-      : key === "ArrowDown" || key === "ArrowLeft"
-        ? -1
-        : 0;
-  if (dir) return { n: dir * (shift ? 10 : 1), channel: false };
-  const page = key === "PageUp" ? 1 : key === "PageDown" ? -1 : 0;
-  if (page) return channels ? { n: page, channel: true } : { n: page * 10, channel: false };
-  return null;
 }

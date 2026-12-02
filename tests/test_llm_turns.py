@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 import wavescribe.pipeline as pipeline_module
+from tests.support.wait import wait_for
 from tests.test_digest import add
 from tests.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource, station
 from wavescribe.asr import Transcript
@@ -305,7 +306,7 @@ class Run:
             d = self.digester
             try:
                 box.append(d.run(d.request({"minutes": 20, "stations": ["a", "b", "c"]})))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
                 box.append(e)
             self.w.go.clear()  # time stands still from here
             self.outstanding = False
@@ -499,14 +500,6 @@ def test_the_status_says_where_a_waiting_digest_stands(world) -> None:
     assert run.digester.status() == []
 
 
-def until(condition: Callable[[], bool], what: str) -> None:
-    """Wait for another thread to get there; a loaded machine is given a minute."""
-    deadline = time.monotonic() + 60
-    while not condition():
-        assert time.monotonic() < deadline, what
-        time.sleep(0.005)
-
-
 def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -> None:
     store = stocked(tmp_path)
     held: list = []  # calls queued for a model that is never free
@@ -527,13 +520,14 @@ def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -
         def one() -> None:
             try:
                 answers[name] = d.run(d.request({"minutes": 20, "id": name}))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - the thread's answer or error is what the test reads
                 answers[name] = e
 
         thread = threading.Thread(target=one, name=name, daemon=True)
         thread.start()
-        until(
+        wait_for(
             lambda: name in answers or any(r["id"] == name for r in d.status()),
+            60,
             "the digest was never begun",
         )
         return thread
@@ -541,7 +535,7 @@ def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -
     names = [f"digest-{n}" for n in range(1, 8)]
     threads = [ask(name) for name in names]
     try:
-        until(lambda: all(r["calls"] for r in d.status()[:2]), "the first two never began")
+        wait_for(lambda: all(r["calls"] for r in d.status()[:2]), 60, "the first two never began")
         rows = {r["id"]: r for r in d.status()}
         assert [r["state"] for r in rows.values()] == ["waiting"] * 2 + ["in_line"] * 4
         # A digest takes its turn before it reads the store: those in line haven't.
@@ -556,13 +550,16 @@ def test_a_third_digest_waits_in_line_and_a_seventh_is_refused(tmp_path: Path) -
         assert 30 <= refused.retry_after_s <= 600
         # The first is cancelled: the third takes its place, in the order they asked.
         assert d.cancel("digest-1") == "cancelled"
-        until(
+        wait_for(
             lambda: [r["id"] for r in d.status()][:2] == ["digest-2", "digest-3"],
+            60,
             "the third never got its turn",
         )
-        until(lambda: d.status()[1]["calls"] == 10, "the third never read the store")
+        wait_for(lambda: d.status()[1]["calls"] == 10, 60, "the third never read the store")
         assert d.status()[1]["state"] == "waiting" and "digest-3" in reads
-        until(lambda: isinstance(answers.get("digest-1"), Cancelled), "the first never ended")
+        wait_for(
+            lambda: isinstance(answers.get("digest-1"), Cancelled), 60, "the first never ended"
+        )
     finally:
         for name in names:
             d.cancel(name)
@@ -603,18 +600,17 @@ def test_the_order_of_the_models_work() -> None:
 
 def test_a_rule_pass_gets_in_ahead_of_a_full_backlog_and_a_digest_does_not(monkeypatch) -> None:
     monkeypatch.setattr(pipeline_module, "MT_QUEUE_MAX", 3)
+    untranslated: list[Result] = []
     pipeline = Pipeline(
         [],
         PLAN,
-        lambda result: None,
+        untranslated.append,
         source_factory=lambda st: ListSource(st.id, np.zeros(1, dtype=np.float32)),
         vad_factory=lambda _path: EnergyVad(),
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=lambda _e, _p: None,
     )  # its translation thread waits for speech recognition, which never starts
     a = station("a")
-    untranslated: list[Result] = []
-    pipeline._on_result = untranslated.append
     try:
         for n in range(3):
             now = time.time()

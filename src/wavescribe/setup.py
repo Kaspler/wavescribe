@@ -51,6 +51,7 @@ from wavescribe.log import event
 from wavescribe.radio import bandplan
 from wavescribe.radio.kinds import KIND_NAMES
 from wavescribe.refusal import Refusal
+from wavescribe.units import GB, MB
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -586,7 +587,6 @@ class Kind:
 # In the order shown: the open ones, then those that ask first, digital, and private radio last.
 # Each kind's title, line and what is said of it in many countries (its warning) come from the
 # one table (radio/kinds.py), so the first run says what Settings says; private radio last.
-LAW = {k: n.warning for k, n in KIND_NAMES.items()}
 KINDS = tuple(Kind(k, n.label, n.words, n.warning) for k, n in KIND_NAMES.items())
 
 
@@ -780,7 +780,7 @@ def _receivers(app: App) -> dict[str, Any]:
     set_up = [d.id for d in app.config.devices]
     try:
         found = [d["serial"] for d in sdr.recent_dongles()]
-    except Exception:  # a listing that fails says nothing found; the Radio tab says why
+    except Exception:  # noqa: BLE001 - a listing that fails says nothing found; the Radio tab says why
         found = []
     known = {d.serial for d in app.config.devices}
     return {"set_up": set_up, "found": len([s for s in found if s not in known])}
@@ -799,7 +799,7 @@ def receivers_view(app: App) -> dict[str, Any]:
 
     try:
         listed = sdr.recent_dongles()
-    except Exception:  # a listing that fails says nothing found; the Radio tab says why
+    except Exception:  # noqa: BLE001 - a listing that fails says nothing found; the Radio tab says why
         listed = []
     plugged = {d.get("serial") for d in listed}
     rows = {r["id"]: r for r in app.radio.receivers()}
@@ -988,9 +988,10 @@ def _order(
 
 def _sequence(goals: list[Goal], needs: dict[str, list[_Need]], off: list[str]) -> list[_Need]:
     """The recommended downloads for the goals, in order, each model once: what any text needs,
-    the translator, the model that writes; nothing a declined job alone would need."""
-    use = {"base"}
+    the translator, the model that writes; nothing a declined job alone would need, and nothing
+    at all with no goal chosen."""
     ids = {g.id for g in goals}
+    use = {"base"} if ids else set()
     if "translate" in ids and "translation" not in off:
         use.add("translation")
     if ("summaries" in ids and "summaries" not in off) or (
@@ -1031,11 +1032,13 @@ def _jobs(
 ) -> list[dict[str, Any]]:
     """Each job of the downloads step: what it is, whether it is declined, ready, waits for a
     download or a choice, or can't run here, and the models that can do it (the recommended
-    first). ``source`` is where it runs: ``built_in`` (a model on this Mac)."""
+    first). ``source`` is where it runs: ``built_in`` (a model on this Mac). None with no goal
+    chosen: the downloads step shows only for the goals chosen."""
     from wavescribe.languages import language_name
     from wavescribe.radio.words import joined
 
-    every = not goals
+    if not goals:
+        return []
     jobs: list[tuple[str, str, list[_Need]]] = [
         ("listening", JOB_NAMES["listening"], [n for n in needs["base"] if n.job in ALWAYS_NOUN])
     ]
@@ -1048,11 +1051,11 @@ def _jobs(
                 else f"Speech to text: {language_name(lang)}"
             )
             jobs.append((n.job, name, [n]))
-    if every or "translate" in goals:
+    if "translate" in goals:
         jobs.append(("translation", JOB_NAMES["translation"], needs["translation"]))
-    if every or "alerts" in goals:
+    if "alerts" in goals:
         jobs.append(("rules_in_words", JOB_NAMES["rules_in_words"], needs["assistant"]))
-    if every or "summaries" in goals:
+    if "summaries" in goals:
         jobs.append(("summaries", JOB_NAMES["summaries"], needs["assistant"]))
     out = []
     for jid, name, ns in jobs:
@@ -1136,13 +1139,13 @@ def _first(
     if speed and not unknown:
         left = 0
         for o in items:
-            total = o["total_bytes"] or int((o["size_gb"] or 0) * 1e9)
+            total = o["total_bytes"] or int((o["size_gb"] or 0) * GB)
             left += max(0, total - (o["bytes"] or 0))
         seconds = round(left / speed)
         timing = {
             "seconds": seconds,
             "speed_bytes_s": int(speed),
-            "words": f"about {_duration(seconds)} at the {speed / 1e6:.1f} MB/s measured now",
+            "words": f"about {_duration(seconds)} at the {speed / MB:.1f} MB/s measured now",
         }
     return {
         "ids": [o["id"] for o in items],
@@ -1167,12 +1170,13 @@ def _duration(seconds: int) -> str:
 def ready_view(app: App) -> dict[str, Any]:
     """Whether Wavescribe is ready for what the person wants, on this Mac and with no internet
     (``GET /api/manage/setup/ready``). Reads the registry, the disk and the downloads running:
-    no network, no download, no model loaded."""
+    no network, no download, no model loaded. It reports only on the goals the person chose, as
+    the steps show only for them: with none, no goal, job or download is said to be missing."""
     from wavescribe import admin
 
     goals = chosen_goals(app)
     off = declined(app)
-    want, langs, into, home_state = _plan_inputs(app, goals or list(GOAL_IDS))
+    want, langs, into, home_state = _plan_inputs(app, goals)
     from wavescribe.asr.recheck import wanted
 
     plan = admin.models_plan(
@@ -1192,14 +1196,14 @@ def ready_view(app: App) -> dict[str, Any]:
             "chosen": g.id in goals,
         }
         for g in GOALS
+        if g.id in goals
     ]
     waiting = {
         v["id"]: v["verdict"]
         for v in verdicts
         if v["verdict"] in ("needs_receiver", "needs_choice")
     }
-    # The order follows the goals chosen; with none, what any text needs.
-    ordered_goals = [BY_GOAL[g] for g in goals] or [BY_GOAL["internet_stations"]]
+    ordered_goals = [BY_GOAL[g] for g in goals]  # the order follows the goals chosen
     blocked = {v["id"] for v in verdicts if v["verdict"] in ("cant", "needs_choice", "declined")}
     queue = app.setup_downloads.status()
     queued = [i for b in queue["batches"] for i in b if queue["state"] == "running"]

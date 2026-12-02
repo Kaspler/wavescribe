@@ -8,7 +8,7 @@ import { Button, NeedTick, toast } from "../components/ui";
 import { kindWarning } from "../lib/kinds";
 import { S } from "../lib/live";
 import { AskedAgain } from "./AskedAgain";
-import { del, get, post } from "./api";
+import { del, get, post } from "../lib/http";
 import {
   ACT_WORDS,
   BACK_WORDS,

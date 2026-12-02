@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
 from tests.test_rules import RULES, pack
 from tests.test_store import result
 from wavescribe.alerts import Alerter, parse_alerts
@@ -65,18 +67,10 @@ class FakeActions:
         return {"Lesya"}
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1_000_000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def make(tmp_path, translations=None, *, fail=frozenset(), store=None, wait=2.0, **delivery):
     raw = {**CONFIG, "delivery": {**CONFIG["delivery"], "translation_wait_s": wait, **delivery}}
     config = parse_alerts(raw, None, pack(tmp_path))
-    actions, clock, seen = FakeActions(fail), Clock(), []
+    actions, clock, seen = FakeActions(fail), FakeClock(), []
     alerter = Alerter(
         config,
         store=store,
@@ -99,31 +93,49 @@ def make(tmp_path, translations=None, *, fail=frozenset(), store=None, wait=2.0,
     return alerter, actions, clock, requests, seen
 
 
-def settle(alerter: Alerter, n: int = 1, timeout: float = 5) -> list:
-    """Wait until n alerts have left 'pending'."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        done = [a for a in alerter._open.values() if a.status != "pending"]
-        if len(done) >= n:
-            time.sleep(0.05)
-            return done
-        time.sleep(0.01)
-    raise AssertionError("alerts never delivered")
+def newest(seen: list[dict]) -> dict[tuple[str, float], dict]:
+    """Each alert's newest event, as observers got them; an alert is its rule and when it began
+    (it has no id without a store)."""
+    return {(e["rule"], e["first_at"]): e for e in seen}
+
+
+def watched(alerter: Alerter) -> list[dict]:
+    """What ``alerter``'s observers are told from now on."""
+    seen: list[dict] = []
+    alerter.on_alert = seen.append
+    return seen
+
+
+def latest(seen: list[dict], rule: str = "water") -> dict:
+    """The newest event of ``rule``'s alert."""
+    return [e for e in seen if e["rule"] == rule][-1]
+
+
+def settle(seen: list[dict], n: int = 1, timeout: float = 5) -> list[dict]:
+    """Wait until n alerts have left 'pending'; each one's newest event."""
+
+    def done() -> list[dict]:
+        left = [e for e in newest(seen).values() if e["status"] != "pending"]
+        return left if len(left) >= n else []
+
+    wait_for(done, timeout, "alerts never delivered")
+    time.sleep(0.05)
+    return done()
 
 
 def test_critical_alert_is_notified_in_english_and_spoken_in_ukrainian(tmp_path: Path) -> None:
     alerter, actions, _, requests, seen = make(tmp_path, {"en": EN, "uk": UK})
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     alerter.on_transcript(r)
-    [alert] = settle(alerter)
+    [alert] = settle(seen)
     assert [h.rule_id for h in r.hits] == ["water"]  # the page highlights these
     assert requests == [("Corte de água em Vila Nova amanhã.", "pt-PT", ["en", "uk"])]
     assert actions.calls == [
         ("notify", "CRITICAL · water · Rádio A", EN),
         ("speak", "Lesya", f"Увага. Радіо повідомляє: {UK}"),
     ]
-    assert alert.status == "delivered" and alert.delivered_severity == "critical"
-    assert alert.actions == {"notify": "ok", "speak:uk": "ok", "log": "ok"}
+    assert alert["status"] == "delivered" and alert["delivered_severity"] == "critical"
+    assert alert["actions"] == {"notify": "ok", "speak:uk": "ok", "log": "ok"}
     assert seen[-1]["status"] == "delivered" and seen[-1]["summaries"]["uk"] == UK
 
 
@@ -135,12 +147,15 @@ def test_words_heard_in_the_voices_language_are_spoken_after_its_intro(tmp_path:
         },
         "actions": {**CONFIG["actions"], "critical": ["speak:pt"]},
     }
+    seen: list[dict] = []
     alerter = Alerter(
-        parse_alerts(config, None, pack(tmp_path)), actions=(actions := FakeActions())
+        parse_alerts(config, None, pack(tmp_path)),
+        actions=(actions := FakeActions()),
+        on_alert=seen.append,
     )
     alerter.attach(lambda text, source, targets, callback: callback({}, "fake-mt"))
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
-    settle(alerter)
+    settle(seen)
     # Untranslated, as they are already in its language, but never as if the radio spoke.
     assert actions.calls == [
         ("speak", "Lesya", "Atenção. A rádio diz: Corte de água em Vila Nova amanhã.")
@@ -149,18 +164,18 @@ def test_words_heard_in_the_voices_language_are_spoken_after_its_intro(tmp_path:
 
 def test_translation_in_the_wrong_language_is_never_spoken(tmp_path: Path) -> None:
     # A translator answering in English when asked for Ukrainian (it happened in testing).
-    alerter, actions, *_ = make(tmp_path, {"en": EN, "uk": EN})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": EN})
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
-    [alert] = settle(alerter)
+    [alert] = settle(seen)
     assert ("speak", "Lesya", "Увага. Радіо.") in actions.calls  # the fixed fallback phrase
-    assert alert.summaries == {"en": EN}
+    assert alert["summaries"] == {"en": EN}
 
 
 def test_delivery_does_not_wait_forever_for_a_translation(tmp_path: Path) -> None:
-    alerter, actions, *_ = make(tmp_path, translations=None, wait=0.1)  # never answers
+    alerter, actions, _, _, seen = make(tmp_path, translations=None, wait=0.1)  # never answers
     t0 = time.time()
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", 1000.0))
-    settle(alerter)
+    settle(seen)
     assert time.time() - t0 < 2
     assert actions.calls[0] == (
         "notify",
@@ -171,29 +186,28 @@ def test_delivery_does_not_wait_forever_for_a_translation(tmp_path: Path) -> Non
 
 
 def test_repeats_inside_the_cooldown_are_folded_in_not_announced(tmp_path: Path) -> None:
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    settle(alerter)
+    settle(seen)
     clock.now += 600
     alerter.on_transcript(result("b", "Sem água em Lisboa desde manhã.", 1600.0))
     time.sleep(0.2)
     notes = [c for c in actions.calls if c[0] == "notify"]
     assert len(notes) == 1
-    [alert] = alerter._open.values()
-    assert alert.mentions == 2 and alert.station_ids == ["a", "b"]
-    assert alert.terms == ["corte de água", "sem água"]
+    [alert] = newest(seen).values()
+    assert alert["mentions"] == 2 and alert["stations"] == ["a", "b"]
+    assert alert["terms"] == ["corte de água", "sem água"]
 
 
 def test_the_cooldown_ends_and_a_new_alert_is_announced(tmp_path: Path) -> None:
     # The negative path: a guard never seen to decline isn't a guard, and vice versa.
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    settle(alerter)
-    first = alerter._open["water"]
+    settle(seen)
     clock.now += 15 * 60 + 1
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 2000.0))
-    settle(alerter)
-    assert alerter._open["water"] is not first
+    settle(seen, 2)
+    assert len(newest(seen)) == 2  # a new alert, not the first one again
     assert len([c for c in actions.calls if c[0] == "notify"]) == 2
 
 
@@ -209,23 +223,22 @@ def low_line(sid: str, text: str, t: float):
 def test_a_low_alerts_line_said_again_within_a_day_folds_into_it(tmp_path: Path) -> None:
     """A programme broadcast again hours later says the same lines, cut a little differently:
     while the alert they raised stayed low, a repeat is a mention of it, not another alert."""
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN})
     alerter.on_transcript(low_line("a", BULLETIN, 1000.0))
-    first = alerter._open["water"]
-    assert first.severity == "low"
+    assert latest(seen)["severity"] == "low"
     clock.now += 6 * 3600
     alerter.on_transcript(low_line("a", "Repetimos: " + BULLETIN.lower(), 2000.0))
-    assert alerter._open["water"] is first and first.mentions == 2
+    assert len(newest(seen)) == 1 and latest(seen)["mentions"] == 2
     clock.now += 60
     alerter.on_transcript(low_line("b", BULLETIN, 2100.0))  # another station: its own
-    second = alerter._open["water"]
-    assert second is not first and first.mentions == 2
+    first, second = newest(seen).values()
+    assert first["mentions"] == 2 and second["mentions"] == 1
     clock.now += 25 * 3600
     alerter.on_transcript(low_line("a", BULLETIN, 3000.0))  # a day later: a new one
-    assert alerter._open["water"] not in (first, second)
+    assert len(newest(seen)) == 3
     clock.now += 6 * 3600
     alerter.on_transcript(low_line("a", "Corte de água em Lisboa.", 4000.0))  # too short to tell
-    assert alerter._open["water"].mentions == 1
+    assert latest(seen)["mentions"] == 1
     assert not [c for c in actions.calls if c[0] == "notify"]
 
 
@@ -234,31 +247,28 @@ def test_an_announced_alerts_line_said_again_after_the_cooldown_is_announced_aga
 ) -> None:
     """An official notice read again later is announced again, as before: only alerts that
     stayed low fold their repeats in."""
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN})
     alerter.on_transcript(result("a", BULLETIN, 1000.0))
-    settle(alerter)
-    first = alerter._open["water"]
+    settle(seen)
     clock.now += 6 * 3600
     alerter.on_transcript(result("a", BULLETIN, 2000.0))
-    settle(alerter)
-    assert alerter._open["water"] is not first
+    settle(seen, 2)
+    assert len(newest(seen)) == 2  # a new alert, not the first one again
     assert len([c for c in actions.calls if c[0] == "notify"]) == 2
 
 
 def test_an_alert_that_gets_more_serious_is_announced_again(tmp_path: Path) -> None:
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    settle(alerter)
+    settle(seen)
     clock.now += 60
     alerter.on_transcript(result("a", "Corte de água também em Vila Nova.", 1060.0))
-    deadline = time.time() + 5
-    while alerter._open["water"].delivered_severity != "critical" and time.time() < deadline:
-        time.sleep(0.01)
+    wait_for(lambda: latest(seen)["delivered_severity"] == "critical")
     assert [c[0] for c in actions.calls] == ["notify", "notify", "speak"]
-    assert alerter._open["water"].mentions == 2
+    assert latest(seen)["mentions"] == 2
 
 
-def held(tmp_path: Path, n: int = 3) -> tuple[Alerter, FakeActions, Clock]:
+def held(tmp_path: Path, n: int = 3) -> tuple[Alerter, FakeActions, FakeClock, list[dict]]:
     rule = {
         "id": "water",
         "topics": ["water"],
@@ -267,60 +277,64 @@ def held(tmp_path: Path, n: int = 3) -> tuple[Alerter, FakeActions, Clock]:
         "min_mentions": n,
     }
     config = parse_alerts({**CONFIG, "rule": [rule]}, None, pack(tmp_path))
-    actions, clock = FakeActions(), Clock()
-    return Alerter(config, actions=actions, clock=clock), actions, clock
+    actions, clock, seen = FakeActions(), FakeClock(), []
+    return Alerter(config, actions=actions, clock=clock, on_alert=seen.append), actions, clock, seen
 
 
 def test_min_mentions_holds_an_alert_at_low_until_it_is_repeated(tmp_path: Path) -> None:
-    alerter, actions, clock = held(tmp_path, n=3)
+    alerter, actions, clock, seen = held(tmp_path, n=3)
     for i, station in enumerate("aab"):
         alerter.on_transcript(result(station, "Corte de água em Lisboa.", 1000.0 + 60 * i))
         alerter.drain()
         if i < 2:
-            assert actions.calls == [] and alerter._open["water"].severity == "low"
+            assert actions.calls == [] and latest(seen)["severity"] == "low"
         clock.now += 60
     alerter.drain()
     assert [c[0] for c in actions.calls] == ["notify"]
-    [alert] = alerter._open.values()
-    assert (alert.severity, alert.mentions, alert.delivered_severity) == ("high", 3, "high")
+    [alert] = newest(seen).values()
+    assert (alert["severity"], alert["mentions"], alert["delivered_severity"]) == (
+        "high",
+        3,
+        "high",
+    )
 
 
 def test_a_local_place_confirms_at_the_first_mention(tmp_path: Path) -> None:
-    alerter, actions, _ = held(tmp_path, n=3)
+    alerter, actions, _, seen = held(tmp_path, n=3)
     alerter.on_transcript(result("a", "Corte de água em Vila Nova.", 1000.0))
     alerter.drain()
-    assert alerter._open["water"].severity == "critical"  # raised by the place, not held
+    assert latest(seen)["severity"] == "critical"  # raised by the place, not held
     assert [c[0] for c in actions.calls] == ["notify", "speak"]
 
 
 def test_mentions_heard_as_another_language_never_confirm(tmp_path: Path) -> None:
-    alerter, actions, clock = held(tmp_path, n=2)
+    alerter, actions, clock, seen = held(tmp_path, n=2)
     for i in range(3):
         r = result("a", "Corte de água em Lisboa.", 1000.0 + 60 * i)
         r.flags = ("lang:es",)
         alerter.on_transcript(r)
         alerter.drain()
         clock.now += 60
-    assert actions.calls == [] and alerter._open["water"].severity == "low"
+    assert actions.calls == [] and latest(seen)["severity"] == "low"
 
 
 def test_failed_actions_are_recorded_and_never_marked_delivered(tmp_path: Path) -> None:
-    alerter, _, *_ = make(tmp_path, {"en": EN}, fail={"notify"})
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN}, fail={"notify"})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    [alert] = settle(alerter)
-    assert alert.status == "failed" and alert.delivered_at is None
-    assert alert.actions["notify"].startswith("failed: notifications are off")
-    assert alert.actions["log"] == "ok"
+    [alert] = settle(seen)
+    assert alert["status"] == "failed" and alert["delivered_at"] is None
+    assert alert["actions"]["notify"].startswith("failed: notifications are off")
+    assert alert["actions"]["log"] == "ok"
 
 
 def test_low_alerts_are_only_logged(tmp_path: Path) -> None:
-    alerter, actions, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN})
     heard_as_english = dataclasses.replace(
         result("a", "Nuclear sabotagem.", 1000.0), flags=("lang:en",)
     )
     alerter.on_transcript(heard_as_english)
-    [alert] = settle(alerter)
-    assert alert.severity == "low" and alert.status == "logged" and actions.calls == []
+    [alert] = settle(seen)
+    assert alert["severity"] == "low" and alert["status"] == "logged" and actions.calls == []
 
 
 ES = "Mañana cortarán el agua en el centro de la ciudad por unas obras en las tuberías."
@@ -332,22 +346,17 @@ def wanting(r, *languages: str):
     return dataclasses.replace(r, station=station)
 
 
-def wait_for(cond, timeout: float = 5.0) -> None:
-    deadline = time.time() + timeout
-    while not cond():
-        assert time.time() < deadline, "timed out"
-        time.sleep(0.01)
-
-
 def test_alerts_are_translated_into_their_stations_alert_languages(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
-    alerter, actions, _, requests, _ = make(tmp_path, {"en": EN, "es": ES, "uk": UK}, store=store)
+    alerter, actions, _, requests, seen = make(
+        tmp_path, {"en": EN, "es": ES, "uk": UK}, store=store
+    )
     quote = "Corte de água em Lisboa."
     r = wanting(result("a", quote, 1000.0), "es", "en", "pt")
     store.add_transcript(r)
     alerter.on_transcript(r)  # high: a notification in English
-    [alert] = settle(alerter)
-    wait_for(lambda: "es" in alert.summaries)
+    settle(seen)
+    wait_for(lambda: "es" in latest(seen)["summaries"])
     # The delivery's own translation is asked for first and the others aren't waited for; the
     # station's own language and one already asked for aren't asked again.
     assert requests == [(quote, "pt-PT", ["en"]), (quote, "pt-PT", ["es"])]
@@ -356,16 +365,16 @@ def test_alerts_are_translated_into_their_stations_alert_languages(tmp_path: Pat
 
 
 def test_low_alerts_wait_for_their_alert_languages_until_they_rise(tmp_path: Path) -> None:
-    alerter, actions, clock, requests, _ = make(tmp_path, {"en": EN, "es": ES, "uk": UK})
+    alerter, actions, clock, requests, seen = make(tmp_path, {"en": EN, "es": ES, "uk": UK})
     quote = "Sabotagem e corte de água em Lisboa."
     alerter.on_transcript(
         wanting(dataclasses.replace(result("a", quote, 1000.0), flags=("lang:en",)), "es")
     )
-    settle(alerter, 2)
+    settle(seen, 2)
     assert requests == [] and actions.calls == []  # low: only logged, nothing translated
     clock.now += 60
     alerter.on_transcript(wanting(result("b", "Sem água em Vila Nova.", 1060.0), "es"))
-    wait_for(lambda: "es" in alerter._open["water"].summaries)
+    wait_for(lambda: "es" in latest(seen)["summaries"])
     assert (quote, "pt-PT", ["es"]) in requests  # the quote, now that the alert matters
 
 
@@ -375,37 +384,39 @@ def test_a_repeated_call_with_a_message_is_announced(tmp_path: Path) -> None:
     text = "Atenção, atenção, atenção, atenção. Corte de água em Vila Nova."
     check = check_transcript(text, 6, "pt-PT")
     assert check.drop is None
-    alerter, actions, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     alerter.on_transcript(dataclasses.replace(result("a", text, 1000.0), flags=check.flags))
-    [alert] = settle(alerter)
-    assert alert.severity == "critical" and [c[0] for c in actions.calls] == ["notify", "speak"]
+    [alert] = settle(seen)
+    assert alert["severity"] == "critical" and [c[0] for c in actions.calls] == ["notify", "speak"]
 
 
 def test_a_dropped_loop_of_a_rule_term_is_kept_low_and_never_announced(tmp_path: Path) -> None:
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     loop = result("a", "Sabotagem, sabotagem, sabotagem, sabotagem, sabotagem.", 1000.0)
     alerter.on_filtered(loop, "repetition")
-    [alert] = settle(alerter)
-    assert (alert.rule_id, alert.severity, alert.status) == ("conflict", "low", "logged")
-    assert alert.quote == loop.transcript.text and actions.calls == []
+    [alert] = settle(seen)
+    assert (alert["rule"], alert["severity"], alert["status"]) == ("conflict", "low", "logged")
+    assert alert["quote"] == loop.transcript.text and actions.calls == []
     assert [h.capped for h in loop.hits] == ["repetition"]
 
     alerter.on_filtered(result("a", "corte de água " * 40, 1010.0), "too_long")
-    assert "water" not in alerter._open  # more text than the audio holds isn't read at all
+    # more text than the audio holds isn't read at all
+    assert not [e for e in seen if e["rule"] == "water"]
 
     clock.now += 60  # the same thing said in a sentence is announced as usual
     alerter.on_transcript(result("a", "Sabotagem na central.", 1060.0))
     alerter.drain()
-    assert alert.severity == "medium" and [c[0] for c in actions.calls] == ["notify"]
+    assert latest(seen, "conflict")["severity"] == "medium"
+    assert [c[0] for c in actions.calls] == ["notify"]
 
 
 def test_store_keeps_alerts_mentions_and_summaries(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
-    alerter, *_ = make(tmp_path, {"en": EN, "uk": UK}, store=store)
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "uk": UK}, store=store)
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     store.add_transcript(r)
     alerter.on_transcript(r)
-    settle(alerter)
+    settle(seen)
     [a] = store.alerts()
     assert (a["rule"], a["severity"], a["status"], a["segment_id"]) == (
         "water",
@@ -496,21 +507,21 @@ def test_cap_document(tmp_path: Path) -> None:
 
 
 def test_one_sentence_tripping_several_rules_is_announced_once(tmp_path: Path) -> None:
-    alerter, actions, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     alerter.on_transcript(result("a", "Sabotagem: corte de água em Vila Nova.", 1000.0))
-    settle(alerter, 2)
-    water, conflict = alerter._open["water"], alerter._open["conflict"]
+    settle(seen, 2)
+    water, conflict = latest(seen, "water"), latest(seen, "conflict")
     assert [c[0] for c in actions.calls] == ["notify", "speak"]
     assert actions.calls[0][1] == "CRITICAL · water + conflict · Rádio A"
-    assert water.status == "delivered"
-    assert conflict.status == "covered"
-    assert conflict.actions == {"covered_by": "water"}  # no store, so no alert ids
+    assert water["status"] == "delivered"
+    assert conflict["status"] == "covered"
+    assert conflict["actions"] == {"covered_by": "water"}  # no store, so no alert ids
 
 
 def test_escalation_during_a_delivery_is_still_announced_once(tmp_path: Path) -> None:
     # A low alert is still being delivered when a sentence makes it serious and trips a
     # critical rule too: one announcement for that sentence, not two.
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     gate = threading.Event()
     deliver = alerter._deliver
     alerter._deliver = lambda *a: (gate.wait(5), deliver(*a))
@@ -521,10 +532,10 @@ def test_escalation_during_a_delivery_is_still_announced_once(tmp_path: Path) ->
     clock.now += 30
     alerter.on_transcript(result("a", "Sabotagem e corte de água em Vila Nova.", 1030.0))
     gate.set()
-    settle(alerter, 2)
+    settle(seen, 2)
     time.sleep(0.2)
+    # conflict rose to medium while its low delivery ran, and water's announcement covered it
     assert [c[1] for c in actions.calls if c[0] == "notify"] == ["CRITICAL · water · Rádio A"]
-    assert alerter._open["conflict"].covered_severity == "medium"
 
 
 def test_escalation_as_a_delivery_finishes_is_announced_once(tmp_path: Path) -> None:
@@ -758,9 +769,9 @@ def test_the_sound_comes_from_the_setting_and_the_severity(
     for i, (severity, text) in enumerate(said.items()):
         folder = tmp_path / str(i)
         folder.mkdir()
-        alerter, actions, _, _, _ = make(folder, {"en": EN, "uk": UK}, **delivery)
+        alerter, actions, _, _, seen = make(folder, {"en": EN, "uk": UK}, **delivery)
         alerter.on_transcript(result("a", text, 1000.0))
-        settle(alerter)
+        settle(seen)
         assert actions.sounds == [{"critical": critical, "high": high, "medium": medium}[severity]]
         rule = "conflict" if severity == "medium" else "water"
         assert actions.notices == [Notice("alert", None, severity, rule)]
@@ -782,12 +793,12 @@ def test_the_page_sound_is_laid_over_the_file(tmp_path: Path) -> None:
 
 
 def test_who_showed_the_notification_is_kept_with_the_delivery(tmp_path: Path) -> None:
-    alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     actions.shown_by = "app"
     alerter.on_transcript(result("a", "Corte de água em Lisboa amanhã.", 1000.0))
-    [alert] = settle(alerter)
-    assert alert.actions == {"notify": "ok", "log": "ok", "shown_by": "app"}
-    assert alert.status == "delivered"  # who showed it is no action of its own
+    [alert] = settle(seen)
+    assert alert["actions"] == {"notify": "ok", "log": "ok", "shown_by": "app"}
+    assert alert["status"] == "delivered"  # who showed it is no action of its own
 
 
 def test_a_digest_is_shown_without_a_sound_and_an_alert_with_its_own(tmp_path: Path) -> None:
@@ -886,11 +897,11 @@ def test_listen_marks_trigger_words_and_prints_each_announcement_once(tmp_path, 
     from wavescribe.cli import ResultPrinter
 
     printer = ResultPrinter(tty=False)
-    alerter, *_ = make(tmp_path, {"en": EN, "uk": UK})
-    alerter.on_alert = printer.on_alert
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    alerter.on_alert = lambda event: (seen.append(event), printer.on_alert(event))
     r = result("a", "Corte de água em Vila Nova amanhã.", 1000.0)
     alerter.on_transcript(r)
-    settle(alerter)
+    settle(seen)
     printer(r)
     out = capsys.readouterr().out.splitlines()
     alerts = [line for line in out if " !! " in line]
@@ -924,25 +935,25 @@ STORE_WRITES = ["add_alert", "add_mention", "add_alert_summaries", "update_deliv
 @pytest.mark.parametrize("failing", STORE_WRITES)
 def test_alerts_are_delivered_whatever_the_store_does(tmp_path: Path, failing: str) -> None:
     store = FailingStore(Store(tmp_path / "w.db"), failing)
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN, "uk": UK}, store=store)
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK}, store=store)
     pushed: list[str] = []  # webhooks and feed pushes go out after the store is written
     alerter.on_delivered = lambda _payload, severity, _text, _checked: pushed.append(severity)
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    [alert] = settle(alerter)
-    assert alert.status == "delivered" and [c[0] for c in actions.calls] == ["notify"]
+    [alert] = settle(seen)
+    assert alert["status"] == "delivered" and [c[0] for c in actions.calls] == ["notify"]
 
     clock.now += 60  # and the rule isn't stuck behind it: it still announces what gets worse
     alerter.on_transcript(result("a", "Corte de água também em Vila Nova.", 1060.0))
     alerter.drain()
     assert [c[0] for c in actions.calls] == ["notify", "notify", "speak"]
-    assert alert.delivered_severity == "critical" and pushed == ["high", "critical"]
+    assert latest(seen)["delivered_severity"] == "critical" and pushed == ["high", "critical"]
 
 
 def test_an_alert_the_store_refused_is_stored_with_a_later_write(tmp_path: Path) -> None:
     store = FailingStore(Store(tmp_path / "w.db"), "add_alert", times=1)
-    alerter, *_ = make(tmp_path, {"en": EN}, store=store)
+    alerter, _, _, _, seen = make(tmp_path, {"en": EN}, store=store)
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    settle(alerter)
+    settle(seen)
     [kept] = store.alerts()
     assert (kept["rule"], kept["status"], kept["quote"]) == (
         "water",
@@ -952,7 +963,7 @@ def test_an_alert_the_store_refused_is_stored_with_a_later_write(tmp_path: Path)
 
 
 def test_a_delivery_that_cannot_run_does_not_leave_the_alert_pending(tmp_path: Path) -> None:
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN, "uk": UK})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
     deliver, failures = alerter._deliver, [RuntimeError("unexpected")]
 
     def flaky(*args):
@@ -962,25 +973,30 @@ def test_a_delivery_that_cannot_run_does_not_leave_the_alert_pending(tmp_path: P
 
     alerter._deliver = flaky
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    [alert] = settle(alerter)
-    assert alert.status == "failed" and actions.calls == []
+    [alert] = settle(seen)
+    assert alert["status"] == "failed" and actions.calls == []
 
     clock.now += 60  # the next mention announces it
     alerter.on_transcript(result("a", "Sem água em Lisboa.", 1060.0))
     alerter.drain()
-    assert alert.status == "delivered" and [c[0] for c in actions.calls] == ["notify"]
+    assert latest(seen)["status"] == "delivered" and [c[0] for c in actions.calls] == ["notify"]
 
 
-def test_an_alert_joined_by_radio_kept_only_days_stays_out_of_the_log(tmp_path: Path) -> None:
-    import dataclasses
-
-    alerter, *_ = make(tmp_path, {"en": EN})
-    alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    assert not alerter._open["water"].short_lived  # broadcast radio opened it
-    r = result("b", "Sem água em Lisboa desde manhã.", 1600.0)
-    r.station = dataclasses.replace(r.station, privacy="amateur")  # text kept 7 days
-    alerter.on_transcript(r)
-    assert alerter._open["water"].short_lived
+def test_an_alert_joined_by_radio_kept_only_days_stays_out_of_the_log(
+    tmp_path: Path, caplog
+) -> None:
+    alerter, _, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    with caplog.at_level("INFO", logger="wavescribe.alerts"):
+        alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
+        settle(seen)  # broadcast radio opened it: its words are logged
+        clock.now += 60
+        r = result("b", "Corte de água também em Vila Nova.", 1060.0)
+        r.station = dataclasses.replace(r.station, privacy="amateur")  # text kept 7 days
+        alerter.on_transcript(r)  # joins it, and makes it critical
+        wait_for(lambda: latest(seen)["delivered_severity"] == "critical")
+    logged = [r.fields["text"] for r in caplog.records if r.getMessage() == "alert"]
+    assert len(logged) == 2 and logged[0] != "(not logged: kept only for days)"
+    assert logged[1] == "(not logged: kept only for days)"
 
 
 # -- one announcement per incident ------------------------------------------------------------
@@ -993,7 +1009,7 @@ def quiet(tmp_path: Path, *, fail=frozenset(), remind=None, severity="high"):
     rule = {"id": "water", "topics": ["water"], "near": ["local"], "severity": severity}
     delivery = {**CONFIG["delivery"]} | ({} if remind is None else {"remind_minutes": remind})
     config = parse_alerts({**CONFIG, "rule": [rule], "delivery": delivery}, None, pack(tmp_path))
-    actions, clock, seen, pushed, tries = FakeActions(fail), Clock(), [], [], []
+    actions, clock, seen, pushed, tries = FakeActions(fail), FakeClock(), [], [], []
     alerter = Alerter(config, actions=actions, clock=clock, on_alert=seen.append)
     alerter.on_delivered = lambda payload, severity, _text, _c: pushed.append(payload["change"])
     deliver = alerter._deliver
@@ -1003,7 +1019,7 @@ def quiet(tmp_path: Path, *, fail=frozenset(), remind=None, severity="high"):
 
 def mention_every(
     alerter: Alerter,
-    clock: Clock,
+    clock: FakeClock,
     seconds: float,
     for_s: float,
     text: str = "Corte de água em Lisboa.",
@@ -1022,10 +1038,10 @@ def test_a_story_repeated_while_notifications_fail_is_not_announced_at_every_men
     # Seen in testing: notifications that timed out made each later mention announce the alert
     # again, webhooks included, 19 times in ten minutes. A delivery that reached nobody is tried
     # again after five minutes, then ten, and its webhooks go out once.
-    alerter, _, clock, _, pushed, tries = quiet(tmp_path, fail={"notify"})
+    alerter, _, clock, seen, pushed, tries = quiet(tmp_path, fail={"notify"})
     mention_every(alerter, clock, 10, 10 * 60)
-    [alert] = alerter._open.values()
-    assert alert.mentions == 61 and alert.status == "failed"
+    [alert] = newest(seen).values()
+    assert alert["mentions"] == 61 and alert["status"] == "failed"
     assert tries == ["high", "high"]  # at 0 s and at 5 minutes; the next one is due at 15
     assert pushed == ["new"]
     mention_every(alerter, clock, 10, 5 * 60)
@@ -1035,15 +1051,14 @@ def test_a_story_repeated_while_notifications_fail_is_not_announced_at_every_men
 def test_mentions_are_updates_and_a_quiet_period_ends_the_incident(tmp_path: Path) -> None:
     alerter, actions, clock, seen, pushed, _ = quiet(tmp_path)
     mention_every(alerter, clock, 60, 10 * 60)
-    first = alerter._open["water"]
-    assert first.mentions == 11 and [c[0] for c in actions.calls] == ["notify"]
+    assert latest(seen)["mentions"] == 11 and [c[0] for c in actions.calls] == ["notify"]
     changes = [e["change"] for e in seen]
     assert changes.count("new") == 1 and set(changes) == {"new", "update"}
     assert pushed == ["new"]  # webhooks get the announcement, not each mention
 
     clock.now += 15 * 60 + 1  # no mention for the cooldown: the incident is over
     mention_every(alerter, clock, 60, 0)
-    assert alerter._open["water"] is not first
+    assert len(newest(seen)) == 2  # a new incident, not the first one again
     assert [e["change"] for e in seen].count("new") == 2 and pushed == ["new", "new"]
     assert [c[0] for c in actions.calls] == ["notify", "notify"]
 

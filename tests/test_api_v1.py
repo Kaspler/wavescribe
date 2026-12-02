@@ -16,10 +16,11 @@ import pytest
 from tests.support.app import Running, make_app
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for
+from tests.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from wavescribe.app import UNCONFIRMED
 from wavescribe.web.v1 import ROUTES, parity
 from wavescribe.web.v1.schema import validate, walk
-from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter
+from wavescribe.web.v1.table import MAX_BODY, SCOPES, Limiter, Route
 
 PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
 
@@ -296,6 +297,29 @@ def test_the_answers_fit_their_schemas(heard: Running) -> None:
         assert validate(data, r.response) == [], (r.key, validate(data, r.response))
 
 
+FAR = {"id": "far", "name": "Far", "fm_mhz": 98.3, "device": "a"}  # where receiver a isn't
+
+
+def test_a_start_that_moves_its_receiver_answers_what_the_description_says(
+    tmp_path: Path,
+    sky: Path,  # noqa: F811 (the fixture, imported above)
+) -> None:
+    """After its receiver moved: where it went, what that left out, whether the hand tuner let
+    it go, why it couldn't start, and the stations the move left waiting (a list then)."""
+    r = radio_app(tmp_path, stations(FAR), [])
+    try:
+        body = {"retune": True}
+        status, out, _ = call(r, "POST", "/stations/far/start", token(r, "control"), body=body)
+        assert status == 200, out
+        assert out["receiver"]["id"] == "a" and out["receiver"]["moved"] is True
+        assert isinstance(out["waiting"], list) and out["start_error"] is None
+        [start] = [x for x in ROUTES if x.key == "POST /stations/{id}/start"]
+        assert set(out) <= set(start.response["properties"]), out
+        assert validate(out, start.response) == []
+    finally:
+        r.close()
+
+
 def test_the_committed_api_description_is_the_one_the_table_makes() -> None:
     from wavescribe.web.v1 import openapi
 
@@ -303,6 +327,18 @@ def test_the_committed_api_description_is_the_one_the_table_makes() -> None:
     assert committed.read_text() == openapi.text(), (
         "docs/openapi.json is out of date: uv run python -m wavescribe.web.v1 > docs/openapi.json"
     )
+
+
+MODEL_ROUTES = [r for r in ROUTES if r.path.startswith("/models/{id}/")]
+MODEL_BODIES = {"POST /models/{id}/accept": {"license": "MIT"}}  # what the route needs
+
+
+@pytest.mark.parametrize("r", MODEL_ROUTES, ids=lambda r: r.key)
+def test_a_model_no_registry_lists_is_not_found(node: Running, r: Route) -> None:
+    path, body = r.path.replace("{id}", "nope"), MODEL_BODIES.get(r.key)
+    status, data, _ = call(node, r.method, path, token(node, "admin"), body=body)
+    assert status == 404 and data["code"] == "not_found", data
+    assert "not_found" in r.refusals
 
 
 def test_the_api_description_is_served_without_a_token(node: Running) -> None:
@@ -572,6 +608,37 @@ def test_kept_summaries_say_an_ai_model_wrote_them_and_which(node: Running) -> N
         assert (digest["ai_generated"], digest["model"]) == (True, "fake-llm")
 
 
+def test_a_digest_the_token_may_not_read_is_none_to_it_when_read_aloud(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A digest kept with words heard on a kind of radio that doesn't leave this machine is read
+    aloud by its id only for a token that reads everything kept here; to any other it is a
+    digest that doesn't exist (404 not_found), and nothing is spoken."""
+    from types import SimpleNamespace
+
+    from tests.test_past_summaries import made
+
+    hub, rid, spoken = node.app.hub, "kept-private-0001", []
+    assert hub.store is not None
+    when = time.time()
+    hub.store.add_digest(made(when - 3600, rid=rid), made_at=when, privacy=["private"])
+
+    class Speaker:  # stands in for the speech: what it was asked to read
+        def start(self, digest: object) -> dict[str, bool]:
+            spoken.append(digest)
+            return {"started": True}
+
+    monkeypatch.setattr(hub, "digester", SimpleNamespace(kept={rid: "the digest"}.get))
+    monkeypatch.setattr(hub, "speaker", Speaker())
+    body = {"id": rid}
+    status, data, _ = call(node, "POST", "/digest/speak", token(node, "control"), body=body)
+    assert (status, data["code"], data["missing"]) == (404, "not_found", "kept"), data
+    assert spoken == []
+    every = token(node, "control", all_kept=True)
+    assert call(node, "POST", "/digest/speak", every, body=body)[0] == 200
+    assert spoken == ["the digest"]
+
+
 # -- RDS --------------------------------------------------------------------------------------
 
 
@@ -756,9 +823,31 @@ def test_a_refusal_waiting_for_a_confirmation_names_the_call_here_whichever_rout
         def fn(call: object, code: str = code) -> None:
             raise Unconfirmed("utility", "keep_more", code=code)
 
+        given_all = SimpleNamespace(exports=lambda: None)  # a token given every kind
+        route = SimpleNamespace(gate=None, fn=fn, settings=())  # a stand-in route
         with pytest.raises(Refused) as got:
-            _run(SimpleNamespace(gate=None, fn=fn), SimpleNamespace())  # type: ignore[arg-type]
+            _run(route, given_all)  # type: ignore[arg-type]
         answer = got.value.body()
         assert (got.value.status, answer["code"], answer["kind"]) == (409, code, "utility")
         here = "POST /api/v1/radio/confirmations/utility/keep_more (an admin token)"
         assert answer["confirm"] == here
+
+
+# A model route lists, in the API's description, each code it refuses with: a program reads
+# there what it may be answered.
+MODEL_CODES = [
+    ("POST", "/models/{id}/fetch", "no_room"),
+    ("POST", "/models/{id}/stop", "not_downloading"),
+    ("GET", "/models/{id}/remove", "own_model"),
+    ("POST", "/models/{id}/remove", "own_model"),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "code"), MODEL_CODES)
+def test_a_model_route_lists_the_code_it_refuses_with(method: str, path: str, code: str) -> None:
+    [r] = [r for r in ROUTES if (r.method, r.path) == (method, path)]
+    assert code in r.refusals
+
+
+def test_no_model_route_lists_a_code_nothing_answers_with() -> None:
+    assert not [r.path for r in ROUTES if "no_room_on_page" in r.refusals]

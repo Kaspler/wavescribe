@@ -40,18 +40,21 @@ LINGER_CAP_S = 30.0
 
 class LingeringSource(ListSource):
     """Plays a moment of silence and stays connected; told to close, it lets go only once the
-    test says (``let_go``), like a stream whose decoder is slow to exit."""
+    test says (``let_go``), like a stream whose decoder is slow to exit. ``gone`` is set once it
+    has let go."""
 
     def __init__(self, station: Station, let_go: threading.Event) -> None:
         super().__init__(station.id, silence(0.5))
         self.stream = station.stream
         self.closed = threading.Event()
+        self.gone = threading.Event()
         self._let_go = let_go
 
     def __iter__(self) -> Iterator[AudioChunk]:
         yield from super().__iter__()
         self.closed.wait(LINGER_CAP_S)
         self._let_go.wait(LINGER_CAP_S)
+        self.gone.set()
 
     def close(self) -> None:
         self.closed.set()

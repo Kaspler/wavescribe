@@ -46,15 +46,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from wavescribe.files import write_atomic
 from wavescribe.home import ENV as HOME_ENV
 from wavescribe.invocation import typed
+from wavescribe.units import MB
 
 LABEL = "io.github.kaspler.wavescribe"
 LAUNCHCTL = "/bin/launchctl"
 CAFFEINATE = "/usr/bin/caffeinate"
 LOG_DIR = Path("data/logs")
 LOG_NAME = "service.log"
-LOG_ROTATE_BYTES = 10 * 1024**2  # moved aside to service.log.1, at install and while it runs
+LOG_ROTATE_BYTES = 10 * MB  # moved aside to service.log.1, at install and while it runs
 LOG_CHECK_S = 60.0  # how often a running serve looks at service.log's size
 THROTTLE_S = 30
 EXIT_TIMEOUT_S = 30  # serve closes its workers, receivers and the store on SIGTERM
@@ -202,11 +204,7 @@ def job_env(
 
 
 def _write_plist(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_bytes(plistlib.dumps(data))
-    os.chmod(tmp, 0o644)  # launchd refuses an agent others can write to
-    os.replace(tmp, path)
+    write_atomic(path, plistlib.dumps(data), mode=0o644)  # launchd refuses one others can write
 
 
 def _rotate_log(log: Path) -> None:
@@ -249,7 +247,7 @@ def rotate_open_log(log: Path, fds: Sequence[int] = (1, 2), limit: int | None = 
         new = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         try:
             stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-            note = f"{stamp} {log.name} passed {st.st_size // 1024**2} MB; earlier lines are in "
+            note = f"{stamp} {log.name} passed {st.st_size // MB} MB; earlier lines are in "
             os.write(new, f"{note}{log.name}.1\n".encode())
             for fd in ours:
                 os.dup2(new, fd)
@@ -562,7 +560,7 @@ def describe(st: dict[str, Any], home: Path | None = None) -> list[str]:
                 "runs (a closed lid still sleeps a MacBook)"
             )
     if st["log"]:
-        size = f" ({st['log_bytes'] / 1024**2:.1f} MB)" if st["log_bytes"] else ""
+        size = f" ({st['log_bytes'] / MB:.1f} MB)" if st["log_bytes"] else ""
         lines.append(f"  logs:      {_short(st['log'], home)}{size}: start-up, warnings, crashes")
         lines.append(f"             {_short(st['full_log'], home)}: everything (JSON lines)")
     return lines

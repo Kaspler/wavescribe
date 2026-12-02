@@ -299,7 +299,7 @@ test("that listening to the class asks first is said at the tick, not in the ban
   );
   assert.match(
     readFileSync(new URL("../src/radio/data.ts", import.meta.url), "utf8"),
-    /manage<Record<string, any>>\(\s*"DELETE",\s+`\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`,?\s*\)/,
+    /api<Record<string, any>>\(\s*"DELETE",\s+`\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`,?\s*\)/,
   );
   assert.match(
     readFileSync(new URL("../src/radio/Panel.tsx", import.meta.url), "utf8"),

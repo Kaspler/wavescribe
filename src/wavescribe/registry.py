@@ -36,8 +36,10 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from wavescribe import damaged, jsonsafe, modelfiles, partfiles
+from wavescribe.files import write_atomic
 from wavescribe.httpclient import trust_store
 from wavescribe.invocation import typed
+from wavescribe.refusal import Refusal
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +79,13 @@ class ModelError(RuntimeError):
 
 class LicenseError(ModelError):
     """A model's licence hasn't been accepted (opt-in and restricted tiers)."""
+
+
+class ModelRefusal(Refusal, ModelError):
+    """Something asked of a model that can't be done now, for a reason the person can act on,
+    with a ``code`` for a program (refusal.py): ``no_room`` for its download, ``not_downloading``
+    when there is no download of it to stop, ``own_model`` for removing one of their own. Still
+    a ``ModelError``, so whatever catches those says it as before."""
 
 
 @dataclass(frozen=True)
@@ -235,25 +244,7 @@ class Licenses:
             "non_commercial": non_commercial,
             "accepted_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         }
-        _write_whole(self.path, json.dumps(records, indent=2, ensure_ascii=False) + "\n")
-
-
-def _write_whole(path: Path, text: str) -> None:
-    """Writes ``text`` to ``path`` whole: a temporary file of its own beside it, synced, then
-    renamed over it. Two processes writing at once never share a temporary file, and a reader
-    finds the old file or the new one, never half of one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp = Path(name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+        write_atomic(self.path, json.dumps(records, indent=2, ensure_ascii=False) + "\n")
 
 
 @dataclass(frozen=True)

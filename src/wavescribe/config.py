@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -502,8 +502,12 @@ def heard_by(station: Station, device: SdrDevice) -> bool:
 
         width = t.channel_hz or DEFAULT_CHANNEL_HZ[t.mode]
         return not outside(t.watch, device.center_hz, device.sample_rate, width)
-    freqs = [round(f * 1e6) for f in station.mhz or station.fm_mhz] or [t.freq_hz]
-    return any(hears(device, f, t.mode, t.channel_hz) for f in freqs)
+    return any(hears(device, f, t.mode, t.channel_hz) for f in _freqs(station, t))
+
+
+def _freqs(station: Station, t: SdrTuning) -> list[int]:
+    """Every frequency ``station`` is on, in Hz: those it lists, else where ``t`` tunes it."""
+    return [round(f * 1e6) for f in station.mhz or station.fm_mhz] or [t.freq_hz]
 
 
 def _receiver_tip(rx: str, centre_hz: float, instead: bool = False) -> str:
@@ -516,9 +520,20 @@ def _receiver_tip(rx: str, centre_hz: float, instead: bool = False) -> str:
     )
 
 
-def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str, freqs: list[int]) -> str:
-    """Why ``device`` doesn't hear the station ``name`` where it is tuned, and where to tune it."""
-    from wavescribe.radio.bandplan import mhz_text
+def _unheard(
+    name: str,
+    device: SdrDevice,
+    freq_hz: int,
+    mode: str,
+    freqs: list[int],
+    *,
+    kinds: Collection[str] | None = None,
+) -> str:
+    """Why ``device`` doesn't hear the station ``name`` where it is tuned, and where to tune it.
+    What it hears there, its window, says where it sits: said only where a caller given the
+    kinds of radio ``kinds`` (None: every kind, as the page is) may be told that
+    (``bandplan.may_tell_where``, under the strictest of the regions), else left out."""
+    from wavescribe.radio.bandplan import AUTO, may_tell_where, mhz_text
     from wavescribe.radio.words import receiver_name
 
     rx, mhz = receiver_name(device.id), mhz_text(freq_hz / 1e6)
@@ -531,11 +546,29 @@ def _unheard(name: str, device: SdrDevice, freq_hz: int, mode: str, freqs: list[
         )
     reach = device.sample_rate / 2 - margin_hz(mode)
     lo, hi = (device.center_hz - reach) / 1e6, (device.center_hz + reach) / 1e6
-    return (
-        f"Receiver {rx} doesn't hear {name} where it is tuned now: {mhz} MHz is outside "
-        f"{lo:.2f} to {hi:.2f} MHz. {_receiver_tip(rx, centre)}, or give {name} another "
-        "receiver."
+    window = (
+        f": {mhz} MHz is outside {lo:.2f} to {hi:.2f} MHz"
+        if may_tell_where(kinds, device.center_hz, AUTO)
+        else ""
     )
+    return (
+        f"Receiver {rx} doesn't hear {name} where it is tuned now{window}. "
+        f"{_receiver_tip(rx, centre)}, or give {name} another receiver."
+    )
+
+
+def out_of_reach_words(station: Station, *, kinds: Collection[str] | None = None) -> str | None:
+    """``station.out_of_reach`` (None: its receiver hears it) as a caller given only the kinds
+    of radio ``kinds`` (None: every kind, as the page is) may be told it. Where a receiver named
+    for one frequency doesn't hear it, the sentence is said again for those kinds
+    (``_unheard``), since what the receiver hears says where it sits; a watch's, or one for
+    whichever receiver hears it, says only where the station is, and is as kept."""
+    t = station.sdr
+    if station.out_of_reach is None or t is None or t.watch is not None:
+        return station.out_of_reach
+    if station.receiver == ANY_RECEIVER:
+        return station.out_of_reach
+    return _unheard(station.name, t.device, t.freq_hz, t.mode, _freqs(station, t), kinds=kinds)
 
 
 def default_mode(freq_hz: float, region: str | None) -> str:
@@ -750,7 +783,22 @@ def build_station(
         return replace(unconfirmed, disabled=True, unconfirmed=str(e))
 
 
-def _build_station(
+def station_kind(
+    d: Mapping[str, Any],
+    devices: Mapping[str, SdrDevice] | None = None,
+    region: str | None = None,
+) -> str | None:
+    """The kind of radio (privacy class) a station made from table ``d`` would be, decided as
+    ``build_station`` decides it: its channel's width (``mode``, ``channel_khz``), a watch's
+    strictest kind, ``privacy_floor``, a remote station's stated ``privacy``. Whether that
+    kind is confirmed doesn't change it. None when ``d`` makes no station."""
+    try:
+        return build_station({**d, "acknowledge": True}, "station", devices, region).privacy
+    except ConfigError:
+        return None
+
+
+def _build_station(  # noqa: C901 - every key of a station checked, each with its own message
     d: Mapping[str, Any],
     where: str,
     devices: Mapping[str, SdrDevice] | None,

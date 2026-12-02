@@ -17,9 +17,10 @@ from wavescribe import doctor, service
 from wavescribe.alerts.actions import parse_voices
 from wavescribe.cli import main
 from wavescribe.config import ConfigError, load_stations
-from wavescribe.doctor import FAIL, GB, OK, SKIP, WARN, Doctor
+from wavescribe.doctor import FAIL, OK, SKIP, WARN, Doctor
 from wavescribe.invocation import typed
 from wavescribe.registry import Licenses, ModelEntry, ModelRegistry
+from wavescribe.units import GB
 from wavescribe.web.server import PortInUseError
 
 STATIONS = """\
@@ -327,6 +328,16 @@ def test_missing_tools_models_and_receiver_each_say_what_to_do(folder: Path) -> 
         assert fix in check.fix, (name, check.fix)
     assert "dos can't run" in found["receiver a"][0].summary
     assert "models to download 6.0 GB" in found["space"][0].summary
+
+
+def test_the_disk_check_counts_a_gigabyte_as_finder_health_and_the_models_sizes_do(
+    folder: Path,
+) -> None:
+    """2.1 GB free, as Finder and Health say it, holds a 1.0 GB model and the 1 GB to spare."""
+    reg = registry(folder, installed=("vad", "gate", "mt"))  # the 1.0 GB speech model is missing
+    [space] = run(folder, reg=reg, free_gb=2.1)["space"]
+    assert space.status == WARN, space  # room for the model now, not for the limits
+    assert space.summary.startswith("2.1 GB free") and space.details["free_gb"] == 2.1
 
 
 def test_an_opt_in_model_gets_the_command_that_accepts_its_licence(folder: Path) -> None:

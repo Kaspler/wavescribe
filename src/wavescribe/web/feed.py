@@ -59,6 +59,9 @@ from wavescribe.events import (
     to_json,
     utterance_event,
 )
+from wavescribe.log import event
+from wavescribe.refusal import Refusal, fields
+from wavescribe.units import GB
 
 if TYPE_CHECKING:
     from wavescribe.web.server import Handler
@@ -336,7 +339,7 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
     if app is None:
         h._json({"error": "this run can't take pushed events"}, HTTPStatus.CONFLICT)
         return True
-    if grant(h, query, "push") is None:
+    if (pushed := grant(h, query, "push")) is None:
         h._unauthorised("pushing needs a feed token with the push scope")
         return True
     from wavescribe import terms
@@ -365,7 +368,13 @@ def handle_post(h: Handler, path: str, query: dict[str, str]) -> bool:
         return True
     try:
         body = jsonsafe.loads(h.rfile.read(length) or b"{}")
-        counts = app.ingest(body)
+        counts = app.ingest(body, sender=pushed.token)  # its cap counts what this token made
+    except Refusal as e:  # nothing kept, with a code: other_token
+        if e.code is None:
+            h._json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
+        else:
+            h._json({"error": str(e), **fields(e)}, HTTPStatus.CONFLICT)
+        return True
     except ValueError as e:  # not JSON, or an event that isn't taken: the message says which
         h._json({"error": str(e)[:300]}, HTTPStatus.BAD_REQUEST)
         return True
@@ -609,7 +618,7 @@ def _before(hub: Any, alert: dict[str, Any], leaving: Any) -> list[dict[str, Any
     return [r for r in rows if r["id"] != seg]
 
 
-def events(
+def events(  # noqa: C901 - subscribe, read the mark, replay, then live: one stream with its filters
     h: Handler,
     query: dict[str, str],
     *,
@@ -617,6 +626,7 @@ def events(
     extra: dict[str, Any] | None = None,
     lines: bool = False,
     scans: Callable[[Any], dict[str, Any]] | None = None,
+    as_given: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> None:
     """Live events. Subscribes first, then reads where things stand (``WebHub.mark``) and
     replays what the client missed: the utterances final by then, up to that mark. Those still
@@ -626,10 +636,18 @@ def events(
     instead of what may leave this machine; ``extra`` goes into each utterance and alert;
     ``lines`` writes each event as a line of JSON (NDJSON) with its ``event`` and ``cursor``;
     ``scans``, given what may be read, says how a scan and a look around stand: a ``scan`` event
-    each time that changes, looked at every ``SCAN_S``."""
+    each time that changes, looked at every ``SCAN_S``; ``as_given`` puts each event as the reader
+    may be given it, None when not at all."""
     hub = h.server.hub
     exports_now = leaving or hub.exports
-    write = _write_line if lines else _write
+    plain = _write_line if lines else _write
+
+    def write(h: Handler, name: str, data: dict[str, Any], event_id: str | None = None) -> None:
+        if as_given is not None and (kept := as_given(data)) is not None:
+            plain(h, name, kept, event_id)
+        elif as_given is None:
+            plain(h, name, data, event_id)
+
     want = set(_list(query.get("events")) or ["utterance", "alert"])
     allowed = notify_allowed(h)
     if "notify" in want and not allowed:
@@ -772,6 +790,9 @@ def events(
             except queue.Empty:
                 continue
             if item is None or ended.is_set():
+                break
+            if q.behind.is_set():  # events it couldn't take were lost: they come on its resume
+                event(log, "feed_reader_behind", backlog=q.maxsize)
                 break
             name, text, queued_at = item
             if name == "utterance" and "utterance" in want:
@@ -994,7 +1015,7 @@ def metrics(h: Handler) -> str:
             "disk_free_bytes",
             "gauge",
             "Free space on the data disk",
-            [({}, disk["free_gb"] * 1e9 if disk.get("free_gb") else None)],
+            [({}, disk["free_gb"] * GB if disk.get("free_gb") else None)],
         )
         metric(
             "system_watts", "gauge", "Whole-machine power draw", [({}, power.get("system_watts"))]

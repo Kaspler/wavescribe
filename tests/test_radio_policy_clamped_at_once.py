@@ -8,35 +8,26 @@ keep_more."""
 
 from __future__ import annotations
 
-import sys
-import threading
+import pytest
 
 from wavescribe.radio import bandplan, confirmations
 
 CHOSEN = {"utility": {"export": True, "text_days": 30}}  # more than it may have unconfirmed
 
 
-def test_the_policies_are_never_in_effect_before_they_are_clamped() -> None:
-    seen, stop = [], threading.Event()
+def test_the_policies_are_never_in_effect_before_they_are_clamped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bandplan.Policy] = []
+    write = bandplan.put_in_effect
 
-    def read() -> None:
-        while not stop.is_set():
-            p = bandplan.POLICIES["utility"]
-            if p.export or p.text_days == 30:
-                seen.append(p)
+    def put_in_effect(table: dict[str, bandplan.Policy]) -> None:
+        write(table)  # the only way a table goes in effect: what a reader would see right now
+        seen.append(bandplan.POLICIES["utility"])
 
-    switch = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)  # threads change hands often, as on a busy machine
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
-    try:
-        for _ in range(300):
-            confirmations.put_in_effect({}, {}, None, CHOSEN)
-    finally:
-        stop.set()
-        reader.join(10)
-        sys.setswitchinterval(switch)
-    assert seen == []
+    monkeypatch.setattr(bandplan, "put_in_effect", put_in_effect)
+    confirmations.put_in_effect({}, {}, None, CHOSEN)
+    assert [(p.export, p.text_days) for p in seen] == [(False, 3)]
     policy = bandplan.POLICIES["utility"]
     assert (policy.export, policy.text_days) == (False, 3)
     assert confirmations.CHOSEN["utility"].export  # kept, for when it is confirmed

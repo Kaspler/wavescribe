@@ -8,13 +8,14 @@ it. A switched-off station constrains nothing. A retune that would leave station
 first, naming them, whether they run or not."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from tests.test_live import fake_rtl  # noqa: F401  (a fixture: rtl_sdr is a stand-in)
-from wavescribe.config import parse_stations
+from wavescribe.config import out_of_reach_words, parse_stations
 from wavescribe.radio import service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.watch import plan_centre, plan_window
@@ -89,6 +90,19 @@ def test_a_narrow_channel_its_receiver_cant_hear_is_listed_unavailable(tmp_path:
         "99.14 MHz. Centre it on 145.35 MHz (Move Receiver A there, on Radio), or give "
         "Repeater another receiver."
     )
+    # Tuned where no plan lists the spectrum (private radio): the page, given every kind, is
+    # told what it hears; a caller not given that kind isn't, as that says where it sits, and
+    # where to centre it is the station's own frequency's.
+    there = parse_stations(stations(163.4817, rpt), P)
+    unlisted = there.get("rpt")
+    assert "is outside 162.34 to 164.62 MHz" in unlisted.out_of_reach
+    assert out_of_reach_words(unlisted) == unlisted.out_of_reach
+    assert out_of_reach_words(unlisted, kinds={"amateur"}) == (
+        "Receiver A doesn't hear Repeater where it is tuned now. Centre it on 145.35 MHz "
+        "(Move Receiver A there, on Radio), or give Repeater another receiver."
+    )
+    watch = there.get("ham2m")  # says where its channels are, never where A sits: as kept
+    assert watch.out_of_reach and out_of_reach_words(watch, kinds=set()) == watch.out_of_reach
     on_it = parse_stations(stations(145.1, {**rpt, "mhz": 145.1}), P)
     assert on_it.get("rpt").out_of_reach == (
         "Receiver A is tuned exactly to Repeater (145.1 MHz), where every receiver hears a hum "
@@ -203,6 +217,32 @@ def test_a_stopped_watch_asks_before_a_retune_leaves_it_out(tmp_path: Path) -> N
         assert r.app.config_errors == {}
     finally:
         r.close()
+
+
+def test_the_question_names_no_station_of_a_kind_the_caller_isnt_given() -> None:
+    """A retune's question, asked of a caller given only some kinds of radio: the stations
+    of other kinds are "a station" in its sentence, once however many, and in no list."""
+    valley = SimpleNamespace(id="valley", name="Valley", privacy="broadcast")
+    hum, buzz = (SimpleNamespace(id=x, name=x.title(), privacy="private") for x in ("hum", "bz"))
+    running = {"valley", "hum", "bz"}
+    one, two = (
+        service.retune_question("a", 99_200_000, unfit, running, kinds=frozenset({"broadcast"}))
+        for unfit in ([valley, hum], [valley, hum, buzz])
+    )
+    assert (
+        str(one)
+        == str(two)
+        == (
+            "Receiver A moves to 99.2 MHz, where it no longer hears Valley or a station. Retuning "
+            "it stops Valley and a station. They stay in your stations, unavailable until the "
+            "receiver hears them again."
+        )
+    )
+    assert one.extra == two.extra
+    assert two.extra["holders"] == ["Valley"]
+    assert two.extra["unfit"] == [{"id": "valley", "name": "Valley", "running": True}]
+    every = service.retune_question("a", 99_200_000, [valley, hum, buzz], running)
+    assert every.extra["holders"] == ["Valley", "Hum", "Bz"]
 
 
 def test_a_switched_off_watch_constrains_nothing(tmp_path: Path) -> None:

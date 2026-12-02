@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import stat
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import check_tunable
 from wavescribe.radio import service
@@ -81,11 +81,10 @@ def opened(dev: sdr.RtlSdrDevice, times: int = 1) -> None:
     """Run the dongle until rtl_sdr has started ``times`` times (each run ends by itself)."""
     nothing = Nothing()
     dev.attach(nothing)  # type: ignore[arg-type]
-    deadline = time.monotonic() + 20
-    while dev.reconnects < times and time.monotonic() < deadline:
-        time.sleep(0.05)
-    dev.detach(nothing)  # type: ignore[arg-type]
-    assert dev.reconnects >= times
+    try:
+        wait_for(lambda: dev.reconnects >= times, 20)
+    finally:
+        dev.detach(nothing)  # type: ignore[arg-type]
 
 
 def test_the_first_open_says_which_tuner_a_dongle_has_and_it_is_kept(

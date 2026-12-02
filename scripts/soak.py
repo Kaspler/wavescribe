@@ -128,7 +128,7 @@ def sample(pid: int, url: str, data: Path, t0: float) -> dict:
             # Stations whose translation gave way at this moment (translate/pauses.py).
             translation_paused=sum(1 for st in stations if st.get("translation_paused")),
         )
-    except Exception as e:  # the server being unreachable is itself a result
+    except Exception as e:  # noqa: BLE001 - the server being unreachable is itself a result
         row["ready"] = f"unreachable: {e}"[:80]
     return row
 

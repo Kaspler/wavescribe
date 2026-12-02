@@ -489,7 +489,7 @@ class RdsDecoder:
                 self._take(*g[1:])
         self._take(b, c, d)
 
-    def _take(self, b: int, c: int | None, d: int | None) -> None:
+    def _take(self, b: int, c: int | None, d: int | None) -> None:  # noqa: C901 - one branch for each RDS group type
         """A group of the station (``_finish_group``): what its blocks B to D say."""
         info = self.info
         info.groups += 1

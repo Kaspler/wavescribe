@@ -41,7 +41,7 @@ follow official warnings and the emergency services.
   rests on; a summary gives a few points from what was said while you were away *(experimental)*.
 - **Alerts.** Keyword rules match the station's own words; rules in plain language let the local
   model judge what was said. Alerts go to the page, Mac notifications and spoken alerts, a phone
-  through ntfy, a webhook, or a Meshtastic® mesh *(experimental)*.
+  through ntfy, a webhook, or a Meshtastic® mesh *(experimental, not yet tried on real nodes)*.
 - **Local models, no account.** Every model runs on your own computer, with no telemetry; nothing is
   sent anywhere unless you set it up, and with a receiver it needs no internet after the downloads.
 - **A server with an API.** `wavescribe serve` runs without a screen, or as a background service

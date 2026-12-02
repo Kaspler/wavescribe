@@ -163,13 +163,13 @@ def test_transcription_switches_on_and_off_without_restarting_the_audio() -> Non
         translator_factory=lambda _e, _p: FakeTranslator(),
     )
     threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True).start()
-    assert wait_for_true(lambda: pipeline.status()["stations"].get("a"))
+    wait_for(lambda: pipeline.status()["stations"].get("a"))
     pipeline.update_station(station("a"))  # transcribe on, in place
-    assert wait_for_true(lambda: len(results) >= 2)
+    wait_for(lambda: len(results) >= 2)
     assert results[0].translations == {"en": "en:1s"}
     pipeline.update_station(dataclasses.replace(station("a"), translate=False))
     n = len(results)
-    assert wait_for_true(lambda: len(results) >= n + 2)
+    wait_for(lambda: len(results) >= n + 2)
     assert results[-1].translations == {}
     pipeline.update_station(dataclasses.replace(station("a"), transcribe=False))
     import time
@@ -205,16 +205,16 @@ def test_a_station_only_listened_to_loads_no_speech_model() -> None:
     )
     threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True).start()
     try:
-        assert wait_for_true(lambda: pipeline.status()["stations"].get("a"))
+        wait_for(lambda: pipeline.status()["stations"].get("a"))
         pipeline.add_station(listen_b)
-        assert wait_for_true(lambda: pipeline.status()["stations"].get("b"))
-        assert wait_for_true(lambda: pipeline.status()["ready"])
+        wait_for(lambda: pipeline.status()["stations"].get("b"))
+        wait_for(lambda: pipeline.status()["ready"])
         import time
 
         time.sleep(0.5)  # a load would have been queued by now
         assert loads == []
         pipeline.update_station(station("b"))  # switched to text: its model loads now
-        assert wait_for_true(lambda: loads == ["m"])
+        wait_for(lambda: loads == ["m"])
     finally:
         pipeline.stop()
 
@@ -226,14 +226,6 @@ class SlowNowSource(NowSource):
         for chunk in super().__iter__():
             time.sleep(0.05)
             yield chunk
-
-
-def wait_for_true(cond, timeout: float = 10.0) -> bool:
-    try:
-        wait_for(cond, timeout)
-    except AssertionError:
-        return False
-    return True
 
 
 def test_a_station_can_have_its_own_translator() -> None:

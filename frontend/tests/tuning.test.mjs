@@ -1,12 +1,10 @@
 // Stepping by hand as a radio steps: along the band's raster, channel by channel where the band
-// lists them, ten at a time with Shift, on past a band's edge and never past the tuner's reach.
+// lists them, ten at a time, on past a band's edge and never past the tuner's reach.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   defaultStep,
-  keyStep,
   nextChannel,
-  snap,
   stepChoices,
   stepFrom,
   stepLabel,
@@ -79,23 +77,9 @@ test("the airband's 8.33 kHz raster counts from the band's start", () => {
   assert.equal(f, 119, "a hundred and twenty steps without drifting");
 });
 
-test("Shift is ten steps, and the keys go up with up and right, down with down and left", () => {
-  assert.deepEqual(keyStep("ArrowUp", false, false), { n: 1, channel: false });
-  assert.deepEqual(keyStep("ArrowRight", false, false), { n: 1, channel: false });
-  assert.deepEqual(keyStep("ArrowDown", false, false), { n: -1, channel: false });
-  assert.deepEqual(keyStep("ArrowLeft", true, false), { n: -10, channel: false });
-  assert.deepEqual(keyStep("ArrowUp", true, true), { n: 10, channel: false });
+test("ten steps at once go ten points of the raster", () => {
   assert.equal(stepFrom(98.6, 10, 100, FM, TUNER), 99.6);
   assert.equal(stepFrom(446.00625, -10, 12.5, PMR, TUNER), 445.88125);
-  assert.equal(keyStep("Enter", false, false), null);
-  assert.equal(keyStep("a", false, false), null);
-});
-
-test("Page Up and Page Down go channel by channel where the band lists them, else ten steps", () => {
-  assert.deepEqual(keyStep("PageUp", false, true), { n: 1, channel: true });
-  assert.deepEqual(keyStep("PageDown", true, true), { n: -1, channel: true });
-  assert.deepEqual(keyStep("PageUp", false, false), { n: 10, channel: false });
-  assert.deepEqual(keyStep("PageDown", false, false), { n: -10, channel: false });
 });
 
 test("by channel, a step goes to the next channel of the list, round from the last to the first", () => {
@@ -185,17 +169,6 @@ test("a step never goes past the tuner's reach", () => {
   assert.equal(stepFrom(1765.95, 10, 100, null, TUNER), 1766);
   assert.equal(stepFrom(24.05, -10, 100, null, TUNER), 24);
   assert.equal(stepFrom(24, -1, 12.5, null, TUNER), 24);
-});
-
-test("a click lands on the band's nearest channel, else on the raster", () => {
-  assert.equal(snap(446.098, 12.5, PMR), 446.09375);
-  assert.equal(
-    snap(446.302, 12.5, PMR),
-    446.30625,
-    "beyond the band, on the raster of its channels",
-  );
-  assert.equal(snap(98.64, 100, FM), 98.6);
-  assert.equal(snap(118.005, 8.3333333, AIR), 118.00833);
 });
 
 test("a band starts at its channels where it lists them, else at its own raster", () => {

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.wait import wait_for
 from tests.test_pipeline import station
 from tests.test_store import result
 from wavescribe.events import alert_event, as_text, utterance_event
@@ -45,15 +46,6 @@ def outputs(raw: list[dict], transport, store=None, sleeps=None) -> Outputs:
         transport=transport,
         sleep=(sleeps.append if sleeps is not None else lambda s: None),
     )
-
-
-def wait_for(cond, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if cond():
-            return
-        time.sleep(0.02)
-    raise AssertionError("timed out")
 
 
 UTTERANCE = {

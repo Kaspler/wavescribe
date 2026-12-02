@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from tests.support.app import Running
+from tests.support.fakes.clock import FakeClock
 from tests.support.wait import wait_for
 from tests.test_radio_keeper import SKY, A, radio_app, sky, stations  # noqa: F401
 from wavescribe.radio import bandplan
@@ -30,22 +31,14 @@ PMR = 446_006_250  # private
 DAB = 225_648_000  # digital
 
 
-class Clock:
-    def __init__(self, t: float = NOW) -> None:
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture(autouse=True)
 def _policies(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test starts from the default policies, and what it changes goes with it."""
     monkeypatch.setattr(bandplan, "POLICIES", dict(bandplan.DEFAULT_POLICIES))
 
 
-def made(tmp_path: Path, clock: Clock | None = None) -> tuple[History, Store, Clock]:
-    clock = clock or Clock()
+def made(tmp_path: Path, clock: FakeClock | None = None) -> tuple[History, Store, FakeClock]:
+    clock = clock or FakeClock(now=NOW)
     store = Store(tmp_path / "w.db")
     return History(store, "cept", clock=clock), store, clock
 
@@ -79,7 +72,7 @@ def test_a_station_on_the_air_is_one_span_while_it_beats_and_a_new_one_after_a_g
     for dt in (0, 60, 120):
         h.beat([valley], {}, NOW + dt)
     h.beat([valley], {}, NOW + 900)  # off the air for 13 minutes between
-    clock.t = NOW + 900
+    clock.now = NOW + 900
     assert h.flush() == 2
     rows = sorted(on_disk(store, "kind = 'writing'"), key=lambda r: r["t_start"])
     assert [(r["t_start"], r["t_end"]) for r in rows] == [(NOW, NOW + 120), (NOW + 900,) * 2]
@@ -110,7 +103,7 @@ def test_a_station_moved_to_another_receiver_starts_a_new_span(tmp_path: Path) -
     h, _, clock = made(tmp_path)
     h.beat([OnAir("valley", "a", FM, "broadcast", "fm", listen_only=True)], {}, NOW)
     h.beat([OnAir("valley", "b", FM, "broadcast", "fm", listen_only=True)], {}, NOW + 60)
-    clock.t = NOW + 61
+    clock.now = NOW + 61
     got = band(h.view(NOW - 10, NOW + 61), "fm")["events"]
     assert [(e["receiver"], e["listen_only"]) for e in got] == [("a", True), ("b", True)]
 
@@ -124,7 +117,7 @@ def test_seen_on_open_radio_is_one_span_per_place_and_transmissions_are_counted(
     for i in range(5):  # five overs on 2 m, a minute apart at most
         t = NOW + 30 * i
         h.seen(t, TWO_M + 40, 12_500.0, t_end=t + 8, receiver="a", transmission=True)
-    clock.t = NOW + 600
+    clock.now = NOW + 600
     h.flush()
     rows = {r["kind"] + ":" + r["band"]: r for r in on_disk(store)}
     assert set(rows) == {"seen:fm", "seen:2m"}
@@ -141,7 +134,7 @@ def test_a_sweep_s_finds_are_seen_with_no_receiver(tmp_path: Path) -> None:
     h, _, clock = made(tmp_path)
     h.seen(NOW, FM, 200_000.0)  # Look around
     h.seen(NOW + 600, FM, 200_000.0)  # and again, ten minutes later
-    clock.t = NOW + 700
+    clock.now = NOW + 700
     got = band(h.view(NOW - 60, NOW + 700), "fm")["events"]
     assert [(e["kind"], e["shape"], e["receiver"], e["count"]) for e in got] == [
         ("seen", "wide", None, 1),
@@ -159,13 +152,13 @@ def test_receivers_troubles_are_spans_and_an_overload_lies_on_its_window_s_band(
     dongle = SimpleNamespace(
         config=SimpleNamespace(id="a", center_hz=92_000_000, sample_rate=2_400_000)
     )
-    clock.t = NOW + 200
+    clock.now = NOW + 200
     h.level(dongle, 0.002)  # under the hard-clipping share: nothing
-    clock.t = NOW + 230
+    clock.now = NOW + 230
     h.level(dongle, 0.03)
-    clock.t = NOW + 260
+    clock.now = NOW + 260
     h.level(dongle, 0.05)
-    clock.t = NOW + 400
+    clock.now = NOW + 400
     h.flush()
     got = h.view(NOW - 60, NOW + 400)
     assert got["receivers"] == [
@@ -208,7 +201,7 @@ def test_catches_and_alerts_on_open_radio_are_joined_in_by_id_without_words(
             "'a quote', '[]', ?, 'amateur')",
             (NOW + 1, NOW + 5, seg),
         )
-    clock.t = NOW + 60
+    clock.now = NOW + 60
     got = band(h.view(NOW - 60, NOW + 60), "2m")
     by_kind = {e["kind"]: e for e in got["events"]}
     assert by_kind["caught"] == {
@@ -255,7 +248,7 @@ def test_private_radio_is_only_ever_said_and_never_written_by_default(tmp_path: 
         )
     )
     h.beat([OnAir("pmr", "a", PMR, "private", "pmr446")], {}, NOW + 50)
-    clock.t = NOW + 600
+    clock.now = NOW + 600
     h.flush()
     assert on_disk(store) == []  # read from the file itself: nothing of private radio
     got = h.view(NOW - 60, NOW + 600)
@@ -275,7 +268,7 @@ def test_private_radio_kept_by_the_user_is_written_and_goes_when_keeping_stops(
     bandplan.apply_policies({"private": {"text_days": 2}})
     h, store, clock = made(tmp_path)
     h.seen(NOW, PMR, 12_500.0, t_end=NOW + 4, receiver="a", transmission=True)
-    clock.t = NOW + 10
+    clock.now = NOW + 10
     h.flush()
     assert [r["kind"] for r in on_disk(store, "privacy = 'private'")] == ["said"]
     assert h.view(NOW - 60, NOW + 10)["memory_only"] == []
@@ -287,7 +280,7 @@ def test_private_radio_kept_by_the_user_is_written_and_goes_when_keeping_stops(
     assert got["memory_only"] == ["private"]
     assert band(got, "pmr446")["counts"] == {"said": 1}  # still shown, for this run
     h.seen(NOW + 20, PMR, 12_500.0, t_end=NOW + 24, receiver="a", transmission=True)
-    clock.t = NOW + 30
+    clock.now = NOW + 30
     h.flush()
     assert on_disk(store, "privacy = 'private'") == []
 
@@ -296,7 +289,7 @@ def test_a_class_switched_off_is_out_of_the_answer_before_the_prune(tmp_path: Pa
     bandplan.apply_policies({"amateur": {"text_days": 7}})
     h, store, clock = made(tmp_path)
     h.seen(NOW, TWO_M, 12_500.0, t_end=NOW + 4, receiver="a", transmission=True)
-    clock.t = NOW + 300
+    clock.now = NOW + 300
     h.flush()
     later = History(store, "cept", clock=clock)  # another run: nothing of it in memory
     assert band(later.view(NOW - 60, NOW + 300), "2m") is not None
@@ -313,7 +306,7 @@ def test_a_digital_signal_is_seen_and_kept_for_digital_radio_s_days(tmp_path: Pa
     h, store, clock = made(tmp_path)
     h.seen(NOW, DAB, 1_536_000.0, receiver="a")
     h.beat([OnAir("dab", "a", DAB, "digital", "dab")], {}, NOW)
-    clock.t = NOW + 600
+    clock.now = NOW + 600
     h.flush()
     assert [r["kind"] for r in on_disk(store, "privacy = 'digital'")] == ["seen"]
     got = h.view(NOW - 60, NOW + 600)
@@ -322,7 +315,7 @@ def test_a_digital_signal_is_seen_and_kept_for_digital_radio_s_days(tmp_path: Pa
     store.prune_history()
     assert on_disk(store, "privacy = 'digital'") == []
     h.seen(NOW + 700, DAB, 1_536_000.0, receiver="a")
-    clock.t = NOW + 1400
+    clock.now = NOW + 1400
     h.flush()
     assert on_disk(store, "privacy = 'digital'") == []  # shown for this run, never written
     assert "digital" in h.view(NOW - 60, NOW + 1400)["memory_only"]
@@ -338,7 +331,7 @@ def test_private_radio_once_listening_is_confirmed_is_seen_as_utility_radio_is(
     monkeypatch.setattr(confirmations, "CONFIRMED", {"private": {"listen": None}})
     h, store, clock = made(tmp_path)
     h.seen(NOW, PMR, 12_500.0, t_end=NOW + 4, receiver="a", transmission=True)
-    clock.t = NOW + 600
+    clock.now = NOW + 600
     h.flush()
     assert on_disk(store) == []  # its words aren't kept: memory only, as before
     got = h.view(NOW - 60, NOW + 600)
@@ -351,19 +344,19 @@ def test_private_radio_once_listening_is_confirmed_is_seen_as_utility_radio_is(
 
 
 def test_each_class_is_kept_as_long_as_its_text(tmp_path: Path) -> None:
-    clock = Clock(NOW - 40 * DAY)
+    clock = FakeClock(now=NOW - 40 * DAY)
     h, store, _ = made(tmp_path, clock)
     for age_days in (40, 8, 2):
-        clock.t = NOW - age_days * DAY
-        h.seen(clock.t, FM, 180_000.0, receiver="a")
-        h.seen(clock.t, TWO_M, 12_500.0, t_end=clock.t + 4, receiver="a", transmission=True)
+        clock.now = NOW - age_days * DAY
+        h.seen(clock.now, FM, 180_000.0, receiver="a")
+        h.seen(clock.now, TWO_M, 12_500.0, t_end=clock.now + 4, receiver="a", transmission=True)
         h.seen(
-            clock.t, 156_800_000, 12_500.0, t_end=clock.t + 4, receiver="a", transmission=True
+            clock.now, 156_800_000, 12_500.0, t_end=clock.now + 4, receiver="a", transmission=True
         )  # marine: utility, 3 days
-        h.troubled("b", "busy", clock.t)
-        h.troubled("b", None, clock.t + 1)
-        h.flush(clock.t + 3600)
-    clock.t = NOW
+        h.troubled("b", "busy", clock.now)
+        h.troubled("b", None, clock.now + 1)
+        h.flush(clock.now + 3600)
+    clock.now = NOW
     store.prune_history()
 
     def ages(where: str) -> list[int]:
@@ -386,7 +379,7 @@ def test_a_restart_keeps_what_its_class_keeps_and_nothing_of_private_radio(
     h.beat([OnAir("valley", "a", FM, "broadcast", "fm")], {"b": "unplugged"}, NOW)
     h.seen(NOW, FM, 180_000.0, receiver="a")
     h.seen(NOW + 5, PMR, 12_500.0, t_end=NOW + 9, receiver="a", transmission=True)
-    clock.t = NOW + 30
+    clock.now = NOW + 30
     h.close()  # serve stops: what is open is written
     store.close()
 
@@ -399,7 +392,7 @@ def test_a_restart_keeps_what_its_class_keeps_and_nothing_of_private_radio(
     assert on_disk(store, "privacy = 'private'") == []
     # a span written before is a row of its own; the next run's spans are new rows
     again.beat([OnAir("valley", "a", FM, "broadcast", "fm")], {}, NOW + 60)
-    clock.t = NOW + 70
+    clock.now = NOW + 70
     again.flush()
     assert len(on_disk(store, "kind = 'writing'")) == 2
 
@@ -414,7 +407,7 @@ def test_an_older_store_gains_the_history_table(tmp_path: Path) -> None:
     db.close()
     store = Store(path)
     assert store.history(0, NOW) == [] and SCHEMA_VERSION == 18
-    h = History(store, "cept", clock=Clock())
+    h = History(store, "cept", clock=FakeClock(now=NOW))
     h.seen(NOW, FM, 180_000.0, receiver="a")
     assert h.flush() == 1
     store.close()
@@ -441,7 +434,7 @@ def test_a_busy_week_comes_back_small_with_every_transmission_counted(tmp_path: 
                 transmission=True,
             )
             n += 1
-    clock.t = NOW
+    clock.now = NOW
     got = h.view(NOW - 7 * DAY, NOW)
     events = every(got)
     assert got["bucket_s"] >= 3600 and not got["truncated"]
@@ -515,7 +508,7 @@ def test_radio_events_prints_what_the_store_keeps_with_the_same_privacy(
     monkeypatch.chdir(tmp_path)
     store = Store(tmp_path / "data" / "wavescribe.db")
     now = time.time()
-    h = History(store, "cept", clock=Clock(now - 600))
+    h = History(store, "cept", clock=FakeClock(now=now - 600))
     h.beat([OnAir("valley", "a", FM, "broadcast", "fm")], {"b": "unplugged"}, now - 600)
     h.seen(now - 590, PMR, 12_500.0, t_end=now - 585, receiver="a", transmission=True)
     h.flush(now - 500, closing=True)

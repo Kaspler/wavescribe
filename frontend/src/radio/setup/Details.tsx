@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { ActButton, Advanced, Button, ConfirmButton, Fold, act } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
-import { type Any, ApiError, get } from "../../manage/api";
+import { type Any, ApiError, get } from "../../lib/http";
 import { type Band, and, watchListensWords } from "../../manage/bands";
 import type { Receiver } from "../../manage/dial";
 import { ScanProgress } from "../../manage/Radio";

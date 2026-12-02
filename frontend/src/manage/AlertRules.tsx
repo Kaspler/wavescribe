@@ -38,18 +38,10 @@ import {
 } from "../components/ui";
 import { AlertSound } from "./AlertSound";
 import { soundChoice } from "./soundChoice";
-import {
-  type Any,
-  ApiError,
-  SEVERITIES,
-  SEV_WORD,
-  del,
-  get,
-  knownLangs,
-  post,
-  useLoad,
-} from "./api";
-import { and } from "./bands";
+import { type Any, ApiError, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { andWords } from "../lib/words";
+import { SEVERITIES, SEV_WORD, knownLangs } from "./api";
 import {
   boxHeard,
   boxLanguage,
@@ -91,10 +83,10 @@ function RulesPage() {
     error,
     reload,
     setData,
-  } = useLoad(async () => {
+  } = usePoll(async () => {
     const [rules, st] = await Promise.all([get("/rules"), get("/stations")]);
     return { ...rules, stations: st.stations as Any[] };
-  });
+  }, null);
   const [editing, setEditing] = useState<Any | null>(null);
   // One menu to mute a rule, opened from its row; the alerts' cards learn of each change, and a
   // mute's end, which no event announces, is counted to here and the rules asked for again.
@@ -637,7 +629,7 @@ function RuleEditor({
       onSaved(await post("/rules", body));
       toast(
         dropped.length
-          ? `Rule saved without ${dropped.length === 1 ? "the key" : "the keys"} ${and(dropped)} from alerts.toml, which this version doesn't take`
+          ? `Rule saved without ${dropped.length === 1 ? "the key" : "the keys"} ${andWords(dropped)} from alerts.toml, which this version doesn't take`
           : "Rule saved",
       );
     } catch (e) {

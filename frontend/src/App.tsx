@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { wanted } from "./lib/auth";
 import { S, loadState, paused, running, setNotice, setPaused, switchOnAndStart } from "./lib/live";
 import { visible } from "./lib/prefs";
@@ -9,7 +9,7 @@ import { ReadBar } from "./shell/ReadBar";
 import { useTopics } from "./lib/store";
 import { hm } from "./lib/time";
 import { V, railShown, toggleRail } from "./lib/view";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorBoundary, Lazy } from "./components/ErrorBoundary";
 import { Icon } from "./components/Icon";
 import { Button, Kbd, Toasts } from "./components/ui";
 import { AlertAnnouncer, AlertsRail, openAlert } from "./reading/Alerts";
@@ -106,17 +106,9 @@ export function App() {
   if (first) {
     return (
       <div className="app">
-        <ErrorBoundary what="terms of use">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <TermsPage mode={first} />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="terms of use">
+          <TermsPage mode={first} />
+        </Lazy>
         <Toasts />
       </div>
     );
@@ -131,31 +123,15 @@ export function App() {
   if (journey) {
     return (
       <div className="app">
-        <ErrorBoundary what="first run">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <div hidden={terms}>
-              <Journey />
-            </div>
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="first run">
+          <div hidden={terms}>
+            <Journey />
+          </div>
+        </Lazy>
         {terms && (
-          <ErrorBoundary what="terms of use">
-            <Suspense
-              fallback={
-                <main className="manage-loading" id="main" tabIndex={-1}>
-                  Loading…
-                </main>
-              }
-            >
-              <TermsPage mode="read" />
-            </Suspense>
-          </ErrorBoundary>
+          <Lazy what="terms of use">
+            <TermsPage mode="read" />
+          </Lazy>
         )}
         <TermsAsk />
         <Toasts />
@@ -178,82 +154,34 @@ export function App() {
       {!wanted() && <TermsBanner />}
       {wanted() ? <TokenGate /> : <Notice />}
       {wanted() ? null : terms ? (
-        <ErrorBoundary what="terms of use">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <TermsPage mode="read" />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="terms of use">
+          <TermsPage mode="read" />
+        </Lazy>
       ) : help ? (
-        <ErrorBoundary what="Help">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <Help guide={help.guide} section={help.section} />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="Help">
+          <Help guide={help.guide} section={help.section} />
+        </Lazy>
       ) : route.kind === "setup" ? (
-        <ErrorBoundary what="My setup">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <MySetup />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="My setup">
+          <MySetup />
+        </Lazy>
       ) : route.kind === "radio" ? (
-        <ErrorBoundary what="Radio page">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <Radio canControl={S.canControl} />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="Radio page">
+          <Radio canControl={S.canControl} />
+        </Lazy>
       ) : internet ? (
-        <ErrorBoundary what="Internet page">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <main className="inet-page" id="main" tabIndex={-1}>
-              <InternetPage
-                sub={internet.link ? "link" : ""}
-                onSub={(sub) => go(sub ? "#/internet/link" : "#/internet")}
-              />
-            </main>
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="Internet page">
+          <main className="inet-page" id="main" tabIndex={-1}>
+            <InternetPage
+              sub={internet.link ? "link" : ""}
+              onSub={(sub) => go(sub ? "#/internet/link" : "#/internet")}
+            />
+          </main>
+        </Lazy>
       ) : area ? (
-        <ErrorBoundary what="settings">
-          <Suspense
-            fallback={
-              <main className="manage-loading" id="main" tabIndex={-1}>
-                Loading…
-              </main>
-            }
-          >
-            <Manage area="settings" page={area.page} />
-          </Suspense>
-        </ErrorBoundary>
+        <Lazy what="settings">
+          <Manage area="settings" page={area.page} />
+        </Lazy>
       ) : (
         <>
           {/* Read's own bar: Live or Earlier, search or ask, Summary, Aa. */}

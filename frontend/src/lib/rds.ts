@@ -3,6 +3,7 @@
  * All of it is the station's own text, which anyone on the air can fill with any words: it is
  * shown as text only, never as markup or a link, and its clock is its claim. Plain functions, so
  * they can be tested without a page. */
+import { num, obj } from "./guards";
 
 export type RdsLike =
   { pi?: string | null; pty?: number | null; pty_name?: string | null } | null | undefined;
@@ -46,15 +47,14 @@ export function stationText(v: unknown): string | null {
   return s || null;
 }
 
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
 /** A station's RDS from the server's answer; null for none. */
 export function rdsOf(v: unknown): RdsInfo | null {
-  const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  const o = obj(v);
   if (!o) return null;
   const plus: Record<string, string> = {};
-  if (o.rt_plus && typeof o.rt_plus === "object" && !Array.isArray(o.rt_plus)) {
-    for (const [k, t] of Object.entries(o.rt_plus as Record<string, unknown>)) {
+  const rtPlus = obj(o.rt_plus);
+  if (rtPlus) {
+    for (const [k, t] of Object.entries(rtPlus)) {
       const s = stationText(t);
       if (s) plus[k] = s;
     }
@@ -87,10 +87,7 @@ export function rdsOf(v: unknown): RdsInfo | null {
 
 /** A change event (`rds`: {station, changed: {field: value}}) laid over what the page had. */
 export function withChange(was: unknown, changed: unknown): Record<string, unknown> | null {
-  const c =
-    changed && typeof changed === "object" && !Array.isArray(changed)
-      ? (changed as Record<string, unknown>)
-      : null;
+  const c = obj(changed);
   if (!c) return (was as Record<string, unknown>) ?? null;
   const base = was && typeof was === "object" ? (was as Record<string, unknown>) : {};
   return { ...base, ...c };

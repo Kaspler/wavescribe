@@ -24,8 +24,7 @@ from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from tests.test_agent import PAUSE_KEYS, TOOL_STATION_KEYS, Lines, wavescribe
 from tests.test_pause import STATIONS, EndlessSource
-from tests.test_ready import start_serve
-from tests.test_ready import wait_for as ready_file
+from tests.test_ready import ready_file, start_serve
 from wavescribe import home
 from wavescribe.agent import DEFAULT_URL
 from wavescribe.agent.home_cli import example_lists, list_entries, own_url

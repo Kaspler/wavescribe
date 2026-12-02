@@ -120,22 +120,20 @@ def test_a_weak_lines_alert_is_low_says_why_and_is_never_announced(tmp_path: Pat
     r.flags = (WEAK,)
     alerter.on_transcript(r)
     alerter.drain()
-    [alert] = alerter._open.values()
-    assert (alert.severity, alert.reason) == ("low", WEAK_REASON)
     assert seen[-1]["severity"] == "low" and seen[-1]["reason"] == "weak signal: capped at low"
     assert actions.calls == [] and requests == []  # low: logged only, nothing to translate
     # Heard clearly within the cooldown: raised, and the note goes.
     clock.now += 60
     alerter.on_transcript(result("a", "Corte de água em Vila Nova amanhã.", clock.now))
     alerter.drain()
-    assert (alert.severity, alert.reason) == ("critical", None)
+    assert (seen[-1]["severity"], seen[-1]["reason"]) == ("critical", None)
     # A weak line folding into an alert above low doesn't say it holds it at low.
     clock.now += 60
     again = result("a", "Corte de água em Vila Nova.", clock.now)
     again.flags = (WEAK,)
     alerter.on_transcript(again)
     alerter.drain()
-    assert (alert.severity, alert.reason, alert.mentions) == ("critical", None, 3)
+    assert (seen[-1]["severity"], seen[-1]["reason"], seen[-1]["mentions"]) == ("critical", None, 3)
     alerter.close()
 
 
@@ -152,16 +150,20 @@ def test_an_llm_rules_match_on_a_weak_line_is_capped_and_keeps_its_reason(tmp_pa
     weak = result("a", "Os moradores devem sair da zona ribeirinha.", 100.0)
     weak.flags = (WEAK,)
     clear = result("a", "Repito: os moradores devem sair da zona.", 110.0)
-    c._check(RulesLlm(reply), [weak, clear], rules)
+    c.on_transcript(weak)
+    c.on_transcript(clear)
+    c.flush("a")
     [(r1, [h1]), (r2, [h2])] = seen
     assert r1 is weak and (h1.severity, h1.capped, h1.reason) == ("low", WEAK, "leave the area")
     assert r2 is clear and (h2.severity, h2.capped) == ("high", None)
     # As an alert: the model's reason, then why it is low.
-    alerter, *_ = make(tmp_path)
+    alerter, _, _, _, events = make(tmp_path)
     alerter.on_hits(weak, [h1])
     alerter.drain()
-    [alert] = alerter._open.values()
-    assert (alert.severity, alert.reason) == ("low", f"leave the area; {WEAK_REASON}")
+    assert (events[-1]["severity"], events[-1]["reason"]) == (
+        "low",
+        f"leave the area; {WEAK_REASON}",
+    )
     alerter.close()
 
 

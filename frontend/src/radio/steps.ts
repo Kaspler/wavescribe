@@ -38,6 +38,3 @@ export const stepped = (
   band: (Parameters<typeof firstStep>[0] & Pick<Band, "id">) | null | undefined,
   mode: string,
 ): number | null => arrowStep(mhz, n, stepNow(band, mode), band, mode);
-
-/** For tests: forget what was picked. */
-export const forgetSteps = () => chosen.clear();

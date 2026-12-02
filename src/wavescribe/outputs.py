@@ -59,6 +59,7 @@ from wavescribe.events import (
 )
 from wavescribe.httpclient import Redirected
 from wavescribe.log import event
+from wavescribe.retry import Backoff
 from wavescribe.rules import SEVERITIES
 
 log = logging.getLogger(__name__)
@@ -166,7 +167,7 @@ class OutputConfig:
             ) from None
 
     @classmethod
-    def _read(cls, raw: Mapping[str, Any]) -> OutputConfig:
+    def _read(cls, raw: Mapping[str, Any]) -> OutputConfig:  # noqa: C901 - an output's config read key by key, each with its own message
         oid = str(raw.get("id", ""))
         if not _ID.fullmatch(oid):  # match() with $ would let "id\n" through
             raise OutputError("an output id is lowercase letters, digits, - or _")
@@ -379,7 +380,7 @@ def urllib_transport(url: str, body: bytes, headers: dict[str, str], timeout: fl
         status = Status(e.code)
         try:
             status.answer = e.read(ANSWER_READ).decode("utf-8", "replace")
-        except Exception:  # no body, or cut short: the status says enough
+        except Exception:  # noqa: BLE001 - no body, or cut short: the status says enough
             status.answer = None
         return status
 
@@ -733,7 +734,7 @@ class _Worker:
 
     def _run(self) -> None:
         hold_min, hold_max = self._holds()
-        wait = hold_min
+        backoff = Backoff(hold_min, hold_max)
         # Alerts an earlier run left go no sooner than their next try was planned (at most
         # hold_max away): a service that restarts in a loop doesn't try a struggling end at
         # every start.
@@ -764,19 +765,20 @@ class _Worker:
             elif self._closed:
                 # Stopped while trying: an alert stays in the outbox, for this output as it is
                 # after the change, or for the next run.
-                self._tried(events, entry["attempts"], wait)
+                self._tried(events, entry["attempts"], backoff.wait_s)
                 return
             elif not again:
                 self._over(events)  # refused for good: not tried again
             else:
                 self.stats.waiting = True
+                wait = backoff.failed()
                 self._tried(events, entry["attempts"], wait)
                 self._hold(events)
                 with self._cv:  # closing ends the wait
                     self._cv.wait_for(lambda: self._closed, timeout=wait)
-                wait = min(hold_max, wait * 2)
                 continue
-            self.stats.waiting, wait = False, hold_min
+            self.stats.waiting = False
+            backoff.worked()
             with self._cv:
                 self._flying = []
 
@@ -951,7 +953,7 @@ class Outputs:
                 first_at=first_at,
             )
             waiting.stored = True
-        except Exception as e:  # a full disk: it is sent all the same, from memory
+        except Exception as e:  # noqa: BLE001 - a full disk: it is sent all the same, from memory
             log.warning("an alert for output %s is not in the outbox: %s", output_id, e)
 
     def forget(self, delivery_ids: Iterable[str]) -> None:
@@ -962,7 +964,7 @@ class Outputs:
             return
         try:
             self.store.outbox_remove(ids)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the rows stay and go at the next start: a repeat, never a loss
             log.warning("could not take %d alert(s) out of the outbox: %s", len(ids), e)
 
     def tried(self, delivery_id: str, attempts: int, wait: float) -> None:
@@ -971,7 +973,7 @@ class Outputs:
             return
         try:
             self.store.outbox_tried(delivery_id, attempts, self.clock() + wait)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a note that fails is logged; the delivery is tried again all the same
             log.warning("could not note a failed alert delivery in the outbox: %s", e)
 
     def lost(self, config: OutputConfig, ev: dict[str, Any], waiting: _Waiting, error: str) -> None:

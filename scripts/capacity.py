@@ -324,7 +324,7 @@ class Run:
     def connected(self, sid: str) -> bool:
         try:
             st = ((self.s.state().get("status") or {}).get("stations") or {}).get(sid) or {}
-        except Exception:  # the server not answering for a moment: not connected yet
+        except Exception:  # noqa: BLE001 - the server not answering for a moment: not connected yet
             return False
         return bool(st.get("connected"))
 
@@ -332,7 +332,7 @@ class Run:
         """One sample; a server that doesn't answer is one too, its load ``unreachable``."""
         try:
             return sample(self.s.state(), self.a.pid)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - a server that doesn't answer is a sample too, its load unreachable
             print(f"  the server didn't answer: {e}")
             return {**dict.fromkeys(FIELDS[4:]), "load": "unreachable", "speaking": 0}
 
@@ -586,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 server.translate(sid, into)
                 server.run(sid, was_running)
-            except Exception as e:  # say it, and go on with the others
+            except Exception as e:  # noqa: BLE001 - say it, and go on with the others
                 print(f"couldn't put {sid} back: {e}", file=sys.stderr)
 
 

@@ -13,7 +13,9 @@ What every request goes through, in order: the route is found (404, 405); a toke
 for this machine alone, used from elsewhere; 403 ``scope``); the token's rate (429
 ``slow_down``); the query and body are checked against the route's schemas (400
 ``bad_request``, 413 ``too_large``); then the route runs. A refusal of Wavescribe's own (its
-``code`` says which) is 409, and something not found 404. Each request leaves one audit line:
+``code`` says which) is 409, but 403 ``not_given`` for what is aimed at a kind of radio the
+token isn't given, as a scope is; something not found 404, and a fault nobody expected 500
+``internal``, logged (web/unexpected.py). Each request leaves one audit line:
 the route's path (never the request's words, query or body), the answer's status, the token's
 id and the scope, and whether it came from this machine.
 """
@@ -32,6 +34,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from wavescribe import jsonsafe, refusal
 from wavescribe.events import to_json
+from wavescribe.log import field_text
+from wavescribe.radio.bandplan import NOT_GIVEN
+from wavescribe.web import unexpected
+from wavescribe.web.v1 import given
 from wavescribe.web.v1.schema import validate
 
 if TYPE_CHECKING:
@@ -98,6 +104,15 @@ class Route:
     # What it does that waits for the terms of use (``terms.GATED``: ``send`` for an answer that
     # holds what was said, ``assistant``, ``download``, ``listen``), checked before it runs.
     gate: str | None = None
+    # How long its answer may take at most, in seconds, when that is longer than a client waits
+    # by default (api_cli.TIMEOUT_S): ``x-wait-s``, which the command line and the agent tools
+    # wait for.
+    wait_s: float | None = None
+    # The keys of an answer that hold settings as saved (its rules, its outputs, the digest
+    # schedule): the stations a setting there names are given as they are
+    # (``given.stations_out``), so that one sent back as it was read never names fewer (an empty
+    # list means every station). What the answer works out beside them is filtered as ever.
+    settings: tuple[str, ...] = ()
     status: int = 200
     # The schema of each part of the path, by name (ID when not given).
     path_params: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -304,6 +319,14 @@ def handle(h: Any, method: str) -> None:
         if e.status == 413:
             h.close_connection = True  # the body wasn't read
         _reply(h, e.status, e.body(), e.headers)
+    except Exception as e:  # noqa: BLE001 - a fault of Wavescribe's own, never the request's
+        route = f"{PREFIX}{found.path}" if found else "(no route)"
+        if getattr(h, "answering", False):
+            h.close_connection = True
+            unexpected.cut_short(e, method, route)
+        else:
+            status, data = unexpected.answer(e, method, route)
+            _reply(h, status, data)
     finally:
         _audit(
             method,
@@ -344,7 +367,7 @@ def _audit(
         token or "-",
         scope or "-",
         origin,
-        f" act={acts}" if acts else "",
+        f" act={field_text(acts)}" if acts else "",  # quoted when not one word, as a field is
         extra={"fields": fields},
     )
 
@@ -547,21 +570,39 @@ def _run(r: Route, call: Call) -> Any:
         waiting = terms.terms_needed(r.gate, carrying_on=r.gate == "send")
         if waiting is not None:
             raise terms_refused(str(waiting))
+    # A station of a kind of radio the token isn't given is none to it: its routes answer as for
+    # an id no station has, and every answer leaves it out (web/v1/given.py).
+    classes = given.classes_of(call)
+    hidden = given.hidden_stations(call.app, classes) if classes is not None else {}
+    if hidden and r.path.startswith("/stations/{id}") and call.path.get("id") in hidden:
+        raise no_station(call.path["id"])
+    # Why a receiver doesn't hear a station, as the token may be told it (where it sits only
+    # where that kind is given), wherever an answer or a refusal says it.
+    said = given.reach_said(call.app, classes) if classes is not None else {}
+
+    def out(x: Any) -> Any:
+        return given.said_out(said, given.stations_out(hidden, x, settings=r.settings))
+
     try:
-        return r.fn(call)
-    except Refused:
+        return out(r.fn(call))
+    except Refused as e:
+        if said and str(e) != (told := given.said_out(said, str(e))):
+            raise Refused(e.status, e.code, told, headers=e.headers, **out(e.extra)) from None
+        e.extra = out(e.extra)
         raise
     except (NotFound, UnknownReceiver) as e:
-        raise Refused(404, "not_found", str(e), **_fields(e)) from None
+        raise Refused(404, "not_found", out(str(e)), **out(_fields(e))) from None
     except refusal.Refusal as e:  # ChangeError, AdminError, RadioError, ConfigError, ModelError
         if e.code == "terms":  # an action inside that waits for the terms of use
             raise terms_refused(str(e)) from None
-        extra = _fields(e)
+        extra = out(_fields(e))
         kind = extra.get("kind") or extra.get("privacy")
         if e.code in ("acknowledge", "unconfirmed") and kind:  # the call here, not the page's
             extra["confirm"] = confirm_route(str(kind), str(extra.get("act") or "listen"))
-        raise Refused(409, e.code or "refused", str(e), **extra) from None
-    except (KeyError, TypeError, ValueError) as e:
+        # Aimed at a kind of radio the token isn't given: its limit, as a scope is (403).
+        status = 403 if e.code == NOT_GIVEN else 409
+        raise Refused(status, e.code or "refused", out(str(e)), **extra) from None
+    except ValueError as e:  # a value the domain's checks turned down, in their words
         raise Refused(400, "bad_request", f"bad request: {e}") from None
 
 

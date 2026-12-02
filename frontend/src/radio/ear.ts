@@ -167,10 +167,10 @@ export interface EarRefusal {
   data?: Record<string, unknown>;
 }
 
-/** A refusal as `manage()` throws it, read for the ear. */
+/** A refusal as lib/http.ts throws it (an ApiError), read for the ear. */
 export function earRefusalOf(
   mhz: number,
-  e: { status: number; code: string | null; message: string; data: Record<string, unknown> },
+  e: { status: number; code?: string | null; message: string; data: Record<string, unknown> },
 ): EarRefusal {
   const n = obj(e.data.nearest),
     id = n ? str(n.id) : null,
@@ -178,11 +178,11 @@ export function earRefusalOf(
   return {
     mhz,
     status: e.status,
-    code: e.code,
+    code: e.code ?? null,
     message: e.message,
     nearest: id && c != null ? { id, center_mhz: c } : null,
     ...(e.code === "acknowledge" ? { says: str(e.data.says) } : {}),
-    ...loanParts(e.code, e.data, e.message),
+    ...loanParts(e.code ?? null, e.data, e.message),
   };
 }
 
@@ -323,7 +323,7 @@ export class NoEar extends Error {
   }
 }
 
-/** One request to /api/manage (data.ts `manage`): its answer, or a refusal carrying `status`,
+/** One request to /api/manage (lib/http.ts `api`): its answer, or a refusal carrying `status`,
  * `code`, `message` and `data`. */
 export type Call = (
   method: "GET" | "POST" | "DELETE",
@@ -333,7 +333,7 @@ export type Call = (
 
 type Refusal = {
   status: number;
-  code: string | null;
+  code?: string | null;
   message: string;
   data: Record<string, unknown>;
 };
@@ -890,25 +890,6 @@ export const busyWith = (
       : job && !job.movable && !job.free
         ? job.words
         : null;
-
-/** Whether a click inside a lane hears that point (the lane is where sound is chosen) or only shows
- * it on the right, as before: it hears where the server has an ear, listening isn't paused, the
- * lane's receiver stays (it isn't moving, scanning or used elsewhere) and its kind of radio may be
- * heard now, with no tick (the server's table). A kind that waits for its tick, or a point off the
- * band plan, is shown with its tick on the right; one ruled out by a fact, with its fact; a ghost,
- * with when it was seen. */
-export function laneHears(o: {
-  ear: boolean;
-  paused: boolean;
-  moving: boolean;
-  busy: Busy | null;
-  cls: string | null;
-  ghost: boolean;
-  policies: Rules;
-}): boolean {
-  if (!o.ear || o.paused || o.moving || o.busy || o.ghost) return false;
-  return openNow(o.policies, o.cls ?? UNLISTED, "hear");
-}
 
 /** What the page's sound is called while the ear plays: its name if it has one, and where. */
 export const earLabel = (name: string | null, f: string) =>

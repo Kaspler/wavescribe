@@ -11,14 +11,12 @@ from __future__ import annotations
 import argparse
 import tomllib
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
 from wavescribe import cli, service
-from wavescribe.app import App
 from wavescribe.cli import build_parser
 from wavescribe.retention import (
     AUDIO_ZERO,
@@ -28,7 +26,6 @@ from wavescribe.retention import (
     stored,
     view,
 )
-from wavescribe.settings import Settings
 from wavescribe.store import AudioArchive, Store
 
 
@@ -89,48 +86,49 @@ def test_a_start_option_refusing_0_says_what_to_type_without_saying_nothing_was_
         assert f'say "{word}"' in str(e.value) and "nothing was changed" not in str(e.value)
 
 
-def test_an_earlier_0_in_the_pages_settings_is_written_as_its_word_and_keeps_its_meaning(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "ui.toml"
-    path.write_text(
-        "[retention]\naudio_days = 0\naudio_max_gb = 2\ntext_days = 0\n\n"
-        "[radio.policy.utility]\ntext_days = 3\n"
-    )
-    settings = Settings(path)
-
-    def kept(r: dict) -> tuple[bool, float | None, int]:
-        """What a store does with ``r`` (config/ui.toml's [retention]), as serve applies it."""
-        archive = AudioArchive(tmp_path / "audio", max_age_days=7)
-        store = Store(tmp_path / "w.db", archive=archive)
-        try:
-            App._apply_retention(SimpleNamespace(store=store), r)  # type: ignore[arg-type]
-            shown = App.retention_view(SimpleNamespace(store=store, _audio_off=lambda: None))  # type: ignore[arg-type]
-            assert (shown["audio_days"], shown["text_days"]) == ("never", "keep")
-            return archive.enabled, store.max_text_age_s, archive.max_bytes
-        finally:
-            store.close()
-
-    before = kept(settings.get("retention"))
-    assert before == (False, None, 2 * 1024**3)  # not recording; text with no age limit
-    App._spell_retention(SimpleNamespace(settings=settings))  # type: ignore[arg-type]
-    saved = tomllib.loads(path.read_text())
-    assert saved["retention"] == {"audio_days": "never", "audio_max_gb": 2, "text_days": "keep"}
-    assert saved["radio"] == {"policy": {"utility": {"text_days": 3}}}  # nothing else touched
-    assert kept(settings.get("retention")) == before  # the same behaviour before and after
-    mtime = path.stat().st_mtime_ns
-    App._spell_retention(SimpleNamespace(settings=Settings(path)))  # type: ignore[arg-type]
-    assert path.stat().st_mtime_ns == mtime  # once: nothing more to write
+def test_an_earlier_0_is_written_as_its_word_once_and_keeps_its_meaning(tmp_path: Path) -> None:
+    page = {
+        "retention": {"audio_days": 0, "audio_max_gb": 2, "text_days": 0},
+        "radio": {"policy": {"utility": {"text_days": 3}}},
+    }
+    meant = stored(page["retention"])
+    assert spell(page)
+    assert page == {
+        "retention": {"audio_days": "never", "audio_max_gb": 2, "text_days": "keep"},
+        "radio": {"policy": {"utility": {"text_days": 3}}},  # nothing else touched
+    }
+    assert stored(page["retention"]) == meant  # the same behaviour before and after
+    assert not spell(page)  # once: nothing more to write
     assert not spell({"retention": {"audio_days": 3, "text_days": "keep"}})
     words = stored({"audio_days": "never", "text_days": "keep"})
     assert stored({"audio_days": 0, "text_days": 0}) == words == {"audio_days": 0, "text_days": 0}
     assert stored({"audio_days": "keep", "text_days": "never"}) == {}  # neither: left as it is
+    # What a store does with it, before and after alike: no speech recorded, text with no age
+    # limit, and the room for sound as it was.
+    archive = AudioArchive(tmp_path / "audio", max_age_days=7)
+    store = Store(tmp_path / "w.db", archive=archive)
+    room = archive.max_bytes
+    try:
+        store.set_retention(
+            audio_days=meant.get("audio_days"),
+            audio_max_gb=meant.get("audio_max_gb"),
+            text_days=meant.get("text_days"),
+        )
+        assert (archive.enabled, store.max_text_age_s) == (False, None)
+        assert archive.max_bytes == room
+    finally:
+        store.close()
 
 
 def test_serve_writes_an_earlier_0_as_its_word_when_it_starts(tmp_path: Path) -> None:
-    app = make_app(tmp_path, page={"retention": {"audio_days": 0, "text_days": 0}})
+    utility = {"policy": {"utility": {"text_days": 3}}}
+    page = {"retention": {"audio_days": 0, "text_days": 0}, "radio": utility}
+    app = make_app(tmp_path, page=page)
     try:
         assert app.settings.get("retention") == {"audio_days": "never", "text_days": "keep"}
+        on_disk = tomllib.loads(app.settings.path.read_text())
+        assert on_disk["retention"] == {"audio_days": "never", "text_days": "keep"}
+        assert on_disk["radio"]["policy"] == utility["policy"]  # nothing else of it touched
         assert app.store.max_text_age_s is None  # text with no age limit, as 0 kept it
         shown = app.retention_view()
         assert shown["text_days"] == "keep" and shown["audio_days"] is None  # no archive here

@@ -25,6 +25,8 @@ import zipfile
 from fnmatch import fnmatch
 from pathlib import Path
 
+from wavescribe.files import write_atomic
+
 RECORD = "files.json"  # in the registry's own folder for the model: what a finished download had
 WEIGHTS = (".safetensors", ".npz")  # weights whose length can be checked without a record
 _checked: dict[tuple[str, int, int], bool] = {}  # (path, size, mtime) -> cut short
@@ -79,10 +81,7 @@ def write_record(snapshot: Path, patterns: tuple[str, ...] | None, record: Path)
     snapshot folder's name), for ``damage`` to check."""
     found = _files(snapshot, patterns)
     files = {rel: path.stat().st_size for rel, path in found.items() if path.exists()}
-    record.parent.mkdir(parents=True, exist_ok=True)
-    tmp = record.with_name(record.name + ".tmp")
-    tmp.write_text(json.dumps({"revision": snapshot.name, "files": files}, indent=1), "utf-8")
-    os.replace(tmp, record)
+    write_atomic(record, json.dumps({"revision": snapshot.name, "files": files}, indent=1))
 
 
 def cut_short(path: Path) -> bool:

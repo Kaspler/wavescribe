@@ -24,7 +24,8 @@ import {
   cx,
   useNeeds,
 } from "../components/ui";
-import { type Any, ApiError, del, get, post, useEvery, useLoad } from "./api";
+import { type Any, ApiError, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
 import {
   type Form,
   type View,
@@ -53,9 +54,8 @@ const fileName = (v: View) => (v.file ? v.file.split(/[\\/]/).pop() : "alerts.to
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function SummarySchedule({ stations }: { stations: Any[] }) {
-  const { data: v, error, reload, setData } = useLoad(() => get<View>("/digest/schedule"));
   // When the next one comes moves on after each: the view is asked for again now and then.
-  useEvery(30_000, reload);
+  const { data: v, error, setData } = usePoll(() => get<View>("/digest/schedule"), 30_000);
   const [form, setForm] = useState<Form | null>(null);
   const [dirty, setDirty] = useState(false);
   const [pick, setPick] = useState(false);

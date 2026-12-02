@@ -246,7 +246,7 @@ class Trials:
                             trial.state = PLAYING
                     self._publish()
                 trial.tap.feed(chunk.samples)
-        except Exception as e:  # no ffmpeg, or one that couldn't be started
+        except Exception as e:  # noqa: BLE001 - no ffmpeg, or one that couldn't be started
             error = str(e)
         if trial.stopped is not None:
             return

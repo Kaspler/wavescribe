@@ -42,12 +42,13 @@ import logging
 import threading
 import time
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from wavescribe.dsp import NARROW_MARGIN_HZ, in_band
 from wavescribe.log import event
 from wavescribe.radio import bandplan, ladder
+from wavescribe.radio.ear import EarOn
 from wavescribe.radio.ladder import WIDE_HZ
 from wavescribe.radio.marks import (
     GHOST_LOOKS,
@@ -409,7 +410,7 @@ class MarkKeeper:
         for cls in bandplan.POLICIES:
             try:
                 may[cls] = ladder.may_probe(cls)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a kind whose ladder can't be read is left unknown, not a failed refresh
                 may[cls] = None
         self._kept_at = tuple(int(f) for f in kept)
         self._may = may
@@ -503,64 +504,103 @@ class MarkKeeper:
 
     # -- the page --------------------------------------------------------------------------
 
-    def view(self, lo_hz: float, hi_hz: float, receiver: str | None = None) -> dict[str, Any]:
+    def view(
+        self,
+        lo_hz: float,
+        hi_hz: float,
+        receiver: str | None = None,
+        *,
+        kinds: Collection[str] | None = None,
+    ) -> dict[str, Any]:
         """``GET /api/manage/radio/marks``: the marks between ``lo_hz`` and ``hi_hz`` (those
         receiver ``receiver``'s window covers now, if given), lowest first; the steady carriers
         the windows there hold, counted, and the wide signals out of place in each receiver's
         latest look there (``marks.out_of_place``), counted, with those the latest sweep found
         where no running receiver looks; each running receiver's latest look there; and what
         the latest sweep stretches and looks there brought (``news``: ``Marks.news``, each id
-        one of ``marks``)."""
+        one of ``marks``).
+
+        ``kinds``: the kinds of radio the caller may be given (None: every kind). Then only
+        marks of those kinds, and only those counted; a receiver's window, a place, only as
+        ``bandplan.may_tell_where`` allows (``_away``): its look without its edges, no news of
+        it, no mark said to be held by it, nothing asked of that receiver alone; a stretch
+        swept only as ``bandplan.may_tell_range`` allows."""
+        region = self.marks.region
         windows = self._windows()
+        away = self._away(windows, kinds, region)
         if receiver is not None:
-            windows = {k: v for k, v in windows.items() if k == receiver}
-        names = self._catalogue()
-        facts = self._facts()
+            windows = {k: v for k, v in windows.items() if k == receiver and k not in away}
+        names = self._named(kinds)
+        facts = self._facts(kinds)
         marks = []
         for m in self.marks.between(lo_hz, hi_hz):
+            if not bandplan.kind_given(kinds, m.privacy):
+                continue
             half = m.width_hz / 2
             held = sorted(
                 k
                 for k, (lo, hi, _) in windows.items()
-                if lo <= m.freq_hz - half and m.freq_hz + half <= hi
+                if k not in away and lo <= m.freq_hz - half and m.freq_hz + half <= hi
             )
             if receiver is not None and not held:
                 continue
             marks.append(self._mark(m, held, names, facts))
+
+        def given(f: float, w: float | None = None) -> bool:
+            return bandplan.kind_given(kinds, bandplan.privacy_of(f, region, w))
+
+        def lines(status: Mapping[str, object]) -> int:  # the steady lines of kinds given
+            hz = status.get("lines_hz")
+            return sum(given(f) for f in hz) if isinstance(hz, list) else 0
+
         looks, steady, wide = [], 0, 0
         for k, (lo, hi, session) in sorted(windows.items()):
             if hi < lo_hz or lo > hi_hz:
                 continue
             status = session.status()
-            steady += int(status.get("lines_known") or 0)
+            steady += int(status.get("lines_known") or 0) if kinds is None else lines(status)
             with self._lock:
                 last = self._looks.get(k)
             if last is not None and not last.deaf:
-                region = self.marks.region
                 wide += sum(
-                    lo_hz <= f <= hi_hz and out_of_place(f, w, region) for f, w in last.wide
+                    lo_hz <= f <= hi_hz and out_of_place(f, w, region) and given(f, w)
+                    for f, w in last.wide
                 )
             place = session.place
-            looks.append(
-                {
-                    "receiver": k,
-                    "lo_hz": last.lo_hz if last else lo,
-                    "hi_hz": last.hi_hz if last else hi,
-                    "t": last.t if last else (place.since if place else time.time()),
-                    "settled": not session.settling,
-                    "deaf": status.get("deaf") is not None,
-                }
-            )
+            look = {
+                "receiver": k,
+                "lo_hz": last.lo_hz if last else lo,
+                "hi_hz": last.hi_hz if last else hi,
+                "t": last.t if last else (place.since if place else time.time()),
+                "settled": not session.settling,
+                "deaf": status.get("deaf") is not None,
+            }
+            # The edges it gives are its last look's, which may be elsewhere: judged too.
+            mid = (look["lo_hz"] + look["hi_hz"]) / 2
+            if k in away or not bandplan.may_tell_where(kinds, mid, region):
+                del look["lo_hz"], look["hi_hz"]
+            looks.append(look)
         if receiver is None:
             with self._lock:
                 sweeps = list(self._sweeps)
             wide += sum(
-                lo_hz <= f <= hi_hz and not any(lo <= f <= hi for lo, hi, _ in windows.values())
+                lo_hz <= f <= hi_hz
+                and not any(lo <= f <= hi for lo, hi, _ in windows.values())
+                and given(f, w)
                 for _, _, ignored in sweeps
-                for f, _ in ignored
+                for f, w in ignored
             )
         quiet = frozenset(m["id"] for m in marks if not _lit(m, facts))
-        news = news_of(self.marks.news(), marks, lo_hz, hi_hz, receiver, quiet)
+
+        def told(n: dict[str, Any]) -> bool:
+            if n["by"] != "look":  # a stretch swept
+                return bandplan.may_tell_range(kinds, n["lo_hz"], n["hi_hz"], region)
+            mid = (n["lo_hz"] + n["hi_hz"]) / 2  # the receiver's centre then
+            return n["receiver"] not in away and bandplan.may_tell_where(kinds, mid, region)
+
+        news = [
+            n for n in news_of(self.marks.news(), marks, lo_hz, hi_hz, receiver, quiet) if told(n)
+        ]
         return {
             "marks": marks,
             "steady_ignored": steady,
@@ -571,20 +611,36 @@ class MarkKeeper:
             "news": news,
         }
 
-    def dismiss(self, mark_id: int) -> bool:
-        return self.marks.dismiss(mark_id)
+    def dismiss(self, mark_id: int, *, kinds: Collection[str] | None = None) -> bool:
+        """Forget mark ``mark_id`` until it is on the air again; whether there was one. For a
+        caller given only the kinds of radio ``kinds`` (None: every kind), a mark of another
+        kind is none, and stays."""
+        return self._given(mark_id, kinds) and self.marks.dismiss(mark_id)
 
-    def ignore(self, mark_id: int, on: bool = True) -> bool:
-        return self.marks.ignore(mark_id, on)
+    def ignore(
+        self, mark_id: int, on: bool = True, *, kinds: Collection[str] | None = None
+    ) -> bool:
+        """Ignore mark ``mark_id``, or take that back; whether there was one, as ``dismiss``
+        says it for ``kinds``."""
+        return self._given(mark_id, kinds) and self.marks.ignore(mark_id, on)
 
-    def shorts(self, rows: Sequence[dict[str, Any]]) -> list[str | None]:
+    def _given(self, mark_id: int, kinds: Collection[str] | None) -> bool:
+        """Whether mark ``mark_id`` is one a caller given ``kinds`` may have (or there is
+        none: then the mark's own call says so)."""
+        m = self.marks.marks.get(mark_id)
+        return m is None or bandplan.kind_given(kinds, m.privacy)
+
+    def shorts(
+        self, rows: Sequence[dict[str, Any]], *, kinds: Collection[str] | None = None
+    ) -> list[str | None]:
         """``ladder.short`` for each find of a look or a plan (each with ``freq_hz``, ``mode``
         and ``privacy``), from the heard catalogue's entry at its place (the name it sends or
         you gave it, its programme type) and the mark there; None for a kind of radio not
-        confirmed for listening: counted, never named (``plan.may_listen``)."""
+        confirmed for listening: counted, never named (``plan.may_listen``). ``kinds`` as
+        ``ladders`` takes it."""
         from wavescribe.radio import plan
 
-        names = self._catalogue()
+        names = self._named(kinds)
         places = sorted(names)
         entries = []
         for r in rows:
@@ -596,14 +652,18 @@ class MarkKeeper:
             entries.append({**r, **{k: e[k] for k in ("rds", "name", "user_name") if k in e}})
         return [
             lad["short"] if plan.may_listen(str(r.get("privacy") or "private")) else None
-            for r, lad in zip(rows, self.ladders(entries), strict=True)
+            for r, lad in zip(rows, self.ladders(entries, kinds=kinds), strict=True)
         ]
 
-    def ladders(self, entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    def ladders(
+        self, entries: Sequence[dict[str, Any]], *, kinds: Collection[str] | None = None
+    ) -> list[dict[str, Any]]:
         """The ladder of each find of the heard list (the radio view's ``heard``), with the
-        mark at its place where there is one."""
+        mark at its place where there is one. ``kinds``: the kinds of radio the caller may be
+        given (None: every kind); a station of another kind is none to these ladders
+        (``_facts``)."""
         windows = self._windows()
-        facts = self._facts()
+        facts = self._facts(kinds)
         marks = self.marks.between(0.0, float("inf"), dismissed=True)  # lowest first
         places = [m.freq_hz for m in marks]
         out = []
@@ -622,8 +682,12 @@ class MarkKeeper:
         return out
 
     def close(self) -> None:
+        """The marks written as they are now, last: a save the saver thread is making ends
+        first, so none lands after this one, over newer marks or on a store closed since."""
         self._closed.set()
         self.probes.close()
+        if self._saver is not None:
+            self._saver.join()
         self.save()
 
     def save(self) -> None:
@@ -635,6 +699,27 @@ class MarkKeeper:
             log.exception("marks not saved")
 
     # -- inside ----------------------------------------------------------------------------
+
+    def _away(
+        self,
+        windows: dict[str, tuple[float, float, ReceiverSession]],
+        kinds: Collection[str] | None,
+        region: str,
+    ) -> set[str]:
+        """The receivers of ``windows`` whose place a caller given ``kinds`` may not be told
+        (``bandplan.may_tell_where``): by the kind at the centre, and, for the one Hear it plays
+        on, the kind it plays, which its window holds. None of them when every kind is given."""
+        if kinds is None:
+            return set()
+        ear = getattr(self.app, "_ear", None)  # none plays before the app has an ear
+        on = ear.on() if ear is not None else EarOn(None, None, False)
+        return {
+            k
+            for k, (lo, hi, _) in windows.items()
+            if not bandplan.may_tell_where(
+                kinds, (lo + hi) / 2, region, on.kind if k == on.receiver else None
+            )
+        }
 
     def _windows(self) -> dict[str, tuple[float, float, ReceiverSession]]:
         """Each running receiver's window now (where its channels are heard), with its
@@ -687,28 +772,32 @@ class MarkKeeper:
         found = [e for f, e in names.items() if abs(f - m.freq_hz) <= near]
         return min(found, key=lambda e: abs(e["freq_hz"] - m.freq_hz)) if found else None
 
-    def _facts(self) -> dict[str, Any]:
+    def _facts(self, kinds: Collection[str] | None = None) -> dict[str, Any]:
         """What every ladder of one answer reads: the kept radio stations (with their places)
-        and which run, and each running one's gate."""
+        and which run, and each running one's gate. Only the stations of the kinds of radio
+        the caller may be given (``kinds``; None: every kind): of another, a ladder neither
+        quotes what it said nor says it is there."""
         from wavescribe.radio.keeper import kept_of
 
         app = self.app
         kept = []
         config = getattr(app, "config", None)
         for s in config.stations if config is not None else ():
+            if not bandplan.kind_given(kinds, s.privacy):
+                continue
             k = kept_of(s, True)
             if k is not None and not k.whole:
                 kept.append((s, k.freqs))
         try:
             running = app.running()
             sounds = app.pipeline.sounds()
-        except Exception:  # an app without a pipeline (tests, a stopped serve)
+        except Exception:  # noqa: BLE001 - an app without a pipeline (tests, a stopped serve)
             running, sounds = set(), {}
         may = {}
         for cls in bandplan.POLICIES:
             try:
                 may[cls] = ladder.may_probe(cls)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a kind whose ladder can't be read is left unknown, not a failed refresh
                 may[cls] = None
         radio = getattr(app, "_radio", None)
         try:  # why each receiver isn't free, as of now (the probes' own list is 5 s old)
@@ -894,7 +983,7 @@ class MarkKeeper:
             return line
         try:
             got = self.store.latest(station_ids=[station_id], limit=1) if self.store else []
-        except Exception:
+        except Exception:  # noqa: BLE001 - a store that can't be read now shows no line, and is read again later
             got = []
         line = got[-1] if got else None
         self._lines[station_id] = (time.monotonic(), line)
@@ -910,6 +999,21 @@ class MarkKeeper:
         e = min(found, key=lambda e: abs(e["freq_hz"] - m.freq_hz))
         return e.get("user_name") or (e.get("name") if m.kind == WIDE else None)
 
+    def _named(self, kinds: Collection[str] | None) -> dict[int, dict[str, Any]]:
+        """``_catalogue`` as a caller given only the kinds of radio ``kinds`` (None: every
+        kind) may read it: a find of another kind, or a name given to a place of another kind
+        (spectrum no plan lists counts as private), is none to it, so no mark or find beside
+        it takes its name."""
+        names = self._catalogue()
+        if kinds is None:
+            return names
+        region = self.marks.region
+        return {
+            f: e
+            for f, e in names.items()
+            if bandplan.kind_given(kinds, e.get("privacy") or bandplan.privacy_of(f, region))
+        }
+
     def _catalogue(self) -> dict[int, dict[str, Any]]:
         """The heard catalogue by frequency with the names the user gave (``Catalog.notes``),
         read at most every ``NAMES_S``; its broadcast FM stations are the marks' ``known``."""
@@ -919,7 +1023,7 @@ class MarkKeeper:
         try:
             catalog = self.app.radio.catalog
             entries, notes = catalog.entries(), catalog.notes()
-        except Exception:
+        except Exception:  # noqa: BLE001 - a catalogue that can't be read now gives no names, and is read again later
             entries, notes = [], {}
         names = {int(e["freq_hz"]): dict(e) for e in entries if "freq_hz" in e}
         for f, n in notes.items():  # a name given to a place nothing was heard on yet

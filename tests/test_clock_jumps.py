@@ -13,8 +13,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from tests.support.fakes.clock import FakeClock
-from tests.test_alerts import EN, make, settle
-from tests.test_pipeline import busy, line, station, wait_for
+from tests.support.wait import wait_for
+from tests.test_alerts import EN, latest, make, newest, settle
+from tests.test_pipeline import busy, line, station
 from tests.test_store import result
 from wavescribe.alerts.mute import is_muted, mute_until, read_saved, saved
 from wavescribe.clock import PruneClock, ZoneFollower, elapsed
@@ -25,14 +26,6 @@ from wavescribe.store import Store
 YEAR_S, DAY_S = 365 * 86400, 86400
 
 
-class Fake:
-    def __init__(self, now: float) -> None:
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def test_the_clock_that_counts_sleep_is_never_behind_the_one_that_doesnt() -> None:
     assert elapsed() >= time.monotonic() - 1  # on macOS ahead by every sleep since boot
 
@@ -40,7 +33,7 @@ def test_the_clock_that_counts_sleep_is_never_behind_the_one_that_doesnt() -> No
 def test_removal_follows_a_night_asleep_and_a_clock_set_back_but_not_one_set_forward(
     caplog,
 ) -> None:
-    wall, since = Fake(1_800_000_000.0), Fake(5_000.0)
+    wall, since = FakeClock(now=1_800_000_000.0), FakeClock(now=5_000.0)
     clock = PruneClock(wall, since)
     assert clock() == wall.now
     wall.now += 8 * 3600  # the lid closed for the night: real time passed
@@ -66,7 +59,7 @@ def test_removal_follows_a_night_asleep_and_a_clock_set_back_but_not_one_set_for
 def test_a_clock_set_a_year_ahead_removes_no_text_and_real_time_still_ages_it(
     tmp_path: Path,
 ) -> None:
-    wall, since = Fake(time.time()), Fake(5_000.0)
+    wall, since = FakeClock(now=time.time()), FakeClock(now=5_000.0)
     store = Store(tmp_path / "w.db", max_text_age_days=30)
     store.prune_now = PruneClock(wall, since)
     store.add_transcript(result("a", "Corte de água amanhã no centro.", wall.now - 3600))
@@ -82,19 +75,18 @@ def test_a_clock_set_a_year_ahead_removes_no_text_and_real_time_still_ages_it(
 def test_a_clock_set_back_ends_the_incident_so_the_next_mention_is_announced(
     tmp_path: Path,
 ) -> None:
-    alerter, actions, clock, *_ = make(tmp_path, {"en": EN})
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN})
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1000.0))
-    settle(alerter)
-    first = alerter._open["water"]
+    settle(seen)
     clock.now -= 30  # a small correction: still the same incident, folded in
     alerter.on_transcript(result("b", "Sem água em Lisboa desde manhã.", 1030.0))
-    assert wait_for(lambda: first.mentions == 2)
-    assert alerter._open["water"] is first
+    wait_for(lambda: latest(seen)["mentions"] == 2)
+    assert len(newest(seen)) == 1
     # Set back an hour: before, every mention for an hour and a quarter folded in unseen.
     clock.now -= 3600
     alerter.on_transcript(result("a", "Corte de água em Lisboa.", 1060.0))
-    settle(alerter)
-    assert alerter._open["water"] is not first
+    settle(seen, 2)
+    assert len(newest(seen)) == 2  # a new incident
     assert len([c for c in actions.calls if c[0] == "notify"]) == 2
 
 
@@ -144,7 +136,7 @@ def test_the_server_reads_the_time_zone_again_so_local_times_follow_a_change(
         twice_a_day = Schedule(720, "en")  # at 00:00 and 12:00 on the local clock
         assert mute_until("tomorrow", now) == at("Europe/Berlin", 2026, 12, 3, 7, 0)
         assert twice_a_day.next_run(now) == at("Europe/Berlin", 2026, 12, 3, 0, 0)
-        tick = Fake(0.0)
+        tick = FakeClock(now=0.0)
         follow = ZoneFollower(tick=tick)
         assert not follow()  # the same zone
         monkeypatch.setenv("TZ", "Asia/Tokyo")  # the zone changed

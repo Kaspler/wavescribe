@@ -46,7 +46,8 @@ def test_a_receiver_looked_at_and_a_scan_in_private_radio_say_where_only_outside
         status, got, _ = call(radio, "POST", "/radio/scan", control, body=body)
         assert status == 200, got
         radio.app.radio.wait_scan(30.0)
-        assert radio.app.radio._job["phase"] == "done", radio.app.radio._job
+        scan = call(radio, "GET", "/radio/scan", control)[1]["scan"]
+        assert scan["phase"] == "done", scan
 
     assert "center_mhz" not in said(json_log, "receiver_view_open")[0]
     sweeps = said(json_log, "scan_sweep")

@@ -67,6 +67,7 @@ LINES_PER_S = 8
 LINE_BINS = 1024
 LINE_DB_LO = -120.0  # a line's byte 0; each step up is LINE_DB_STEP more
 LINE_DB_STEP = 0.5
+NO_LEVEL = 255  # a line's byte for no value: a real level stops one step short
 BEHIND = 0.8  # of a block's length spent feeding it: the detector skips the block
 TIMING_LOG_S = 60.0
 EVENTS_MAX = 500
@@ -169,7 +170,7 @@ class LineCut:
         line = 1 / LINES_PER_S
         if t - self._slot >= line - 1e-6:
             db = 10 * np.log10(self._gathered + 1e-20)
-            steps = np.clip((db - LINE_DB_LO) / LINE_DB_STEP, 0, 255)
+            steps = np.clip((db - LINE_DB_LO) / LINE_DB_STEP, 0, NO_LEVEL - 1)
             # Blocks that came late and together put a later frame a moment before an earlier
             # one: never so for lines, which the page asks for by time (``since``).
             self._line_t = max(t, self._line_t + 1e-3)
@@ -412,6 +413,7 @@ class ReceiverSession:
             if d is not None and d.open is not None
             else [],
             "lines_known": d.open.steady if d is not None and d.open is not None else 0,
+            "lines_hz": d.open.steady_hz if d is not None and d.open is not None else [],
             "hears_nothing": self.hears_nothing,
             "dropped": self.dropped,
         }

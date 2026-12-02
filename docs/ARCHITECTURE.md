@@ -79,16 +79,17 @@ Relative paths inside the home's files (a `local:` model) count from the home; t
 no relative path (a mesh output's `command` is a program's name or an absolute path).
 
 **Examples.** `config/*.example.toml` and `config/keywords/*.example.toml` are tracked once, in
-`config/`, and the wheel carries them in `wavescribe/examples/` (`force-include` in
-`pyproject.toml`). Where a home has no alert rules of its own, they come from the home's
-`config/` example, else from the package's copy (`home.example`, `home.packaged`; in a
-Wavescribe folder the package's copy is its `config/`). Keyword packs are taken language by
-language: each comes from the first folder that has one, of `keywords/` beside the alerts file,
-the home's `config/keywords/` and the package's copy, always last (`alerts._packs_dirs`,
-`RuleSet.load`); within a folder, `<lang>.toml` wins over `<lang>.example.toml`.
+`config/`, and the wheel carries them in `wavescribe/examples/` (`hatch_build.py` works them out
+as it is built, from the files git tracks). Where a home has no alert rules of its own, they
+come from the home's `config/` example, else from the package's copy (`home.example`,
+`home.packaged`; in a Wavescribe folder the package's copy is its `config/`). Keyword packs are
+taken language by language: each comes from the first folder that has one, of `keywords/`
+beside the alerts file, the home's `config/keywords/` and the package's copy, always last
+(`alerts._packs_dirs`, `RuleSet.load`); within a folder, `<lang>.toml` wins over
+`<lang>.example.toml`.
 
-**Guides.** The user guides are listed once, in `guides.py` (`GUIDES`: nine tracked files of
-`docs/`, each for an audience). The wheel carries them in `wavescribe/docs/` (`force-include`,
+**Guides.** The user guides are listed once, in `guides.py` (`GUIDES`: eleven tracked files of
+`docs/`, each for an audience). The wheel carries them in `wavescribe/docs/` (`hatch_build.py`,
 with any image they show), and they are read from there, else from `docs/` in a Wavescribe
 folder, as the examples are. The server serves them read-only at `/api/guides` (FEED.md), with
 their `##` and `###` sections under GitHub's anchors, each file read once per change. Nothing
@@ -1411,7 +1412,7 @@ from the page but not deleted.
   `TROUBLE_RETRY_S`. The page fixture's `plug/<serial>` files (`FAKE_RTL_PLUG`) make the
   stand-in rtl_sdr drop out.
 - *Checking a receiver's setup:* `radio/check.py` runs seven steps in order (usb, open,
-  tuner, hears, overload, interference, shared) and stops at the first problem; each step has a
+  tuner, hears, overload, interference, shared) and stops at the first problem, except that a line on a kept station goes on to the last step; each step has a
   `finding` code and its `numbers`, and the page and `doctor --receiver` word them. It looks at
   the world through a `Probe` (the USB registry, `rtl_power` sweeps, RDS names), which tests
   replace. `RadioService.start_check` claims the receiver, pauses what runs on it as a scan does
@@ -1425,7 +1426,9 @@ from the page but not deleted.
   keeps it on (`in_use` counts channels only). It runs the open detector over the window and
   keeps a ring of waterfall lines, and skips blocks when feeding them falls behind.
   `radio/views.py` answers `GET /api/manage/radio/receivers/<id>/waterfall` from the ring (the
-  lines after `since`, at most the last 30 s, base64, lowest frequency first). A receiver a look
+  lines after `since`, at most the last 30 s, base64, lowest frequency first, a byte a slot whose
+  levels top out at 254; 255 is no value, which `/api/v1` gives a slot within 15 kHz of a kind
+  of radio the token may not be given). A receiver a look
   around names FM stations with has no session: `scan.name_fm` hands each quarter second of IQ
   it decodes (`on_iq`) to the look's `receiver.IqLines`, which makes the detector's frames
   from it and cuts them into lines with the session's own `LineCut`; the answer then says
@@ -1825,12 +1828,33 @@ taken only from loopback and never through a proxy (`Handler._here`), for the fe
 (`App.token_id(..., here=False)`), and doesn't count for `tokens_required`; a bucket per token
 (`Limiter`: 5 a second, 30 at once) answers 429; the query and body are checked against the
 route's schemas (`web/v1/schema.py`, a small JSON Schema subset that fails on a keyword it
-doesn't check; bodies up to 16 KiB); a `Refusal` from the code becomes 409 with its code, a
-`NotFound` 404. One audit line per request (`wavescribe.api.audit`): the declared route, status,
-token id, scope, loopback or other, and `act=` for a confirmation (`Call.needs`), never a query
+doesn't check; bodies up to 16 KiB); a `Refusal` from the code becomes 409 with its code (403
+for `not_given`: aimed at a kind of radio the token isn't given), a `NotFound` 404. One audit
+line per request (`wavescribe.api.audit`): the declared route, status, token id, scope, loopback
+or other, and `act=` for a confirmation (`Call.needs`), never a query
 or body. What was heard follows `Call.exports()`: what may leave this machine, unless the token
-is `all_kept` and the request is this machine's. Confirming a kind of radio is its own route
-(`/stations/{id}/confirm`), or `acknowledge` in a station's body, and needs `admin`; starting an
+is `all_kept` and the request is this machine's. What a request is given of radio follows
+`bandplan.kind_given` (a kind this version doesn't know counts as private) and
+`bandplan.may_tell_where` (`may_tell_range` for a range). `web/v1/given.py` holds the helpers the
+edge shares: a station, a find or a mark of a kind not given left out (`hidden_stations`,
+`found`), a frequency told where its kind is given (`told_at`) and a range swept only where every
+kind over it is (`range_told`), a level whose slot is within 15 kHz of such a kind (as far as
+a narrowband signal reaches, `bandplan.EDGE_HZ`) with no value (`withheld_bins`), and what a
+request aims at such a kind refused (`aimed`, 403 `not_given`). The
+route modules apply them (`web/v1/radio.py`'s `_*_open`, `tuner.py`'s `_hand_open`); the domain
+applies the rules itself through its `kinds=` (`radio/found.py`, `radio/words.py`, `radio/plan.py`,
+`radio/marking.py`, `config.out_of_reach_words`, `App.update_station`); a station to be added is
+judged by the kind it would be made in (`config.station_kind`, in `station_aimed`). `table._run`
+leaves the hidden stations out of
+every answer and refusal (`stations_out`) but the settings' own lists of stations (a rule's, an
+output's, the digest schedule's: a route's `settings`, given as saved, so that one sent back as
+read changes nothing), says each `out_of_reach` as the token may be told it (`reach_said`), and
+answers a hidden station's routes 404. The live events (`/events`) go through `event_out`: an
+alert first heard on a hidden station is left out whole, as `GET /alerts` leaves it, and every
+other event leaves hidden stations out of its lists.
+Confirming a kind of radio is its own route
+(`/stations/{id}/confirm`, `/radio/confirmations/{kind}/listen`) and needs `admin`; no other
+request confirms one (`acknowledge` in a body is left out: `_acknowledged`, `_plain`); starting an
 unconfirmed station is 409 `unconfirmed` with `confirm`, the route. `web/v1/parity.py` lists
 every page route the API doesn't cover, with the reason (`PAGE`: the page's own screens;
 `MISSING`), and `tests/test_api_v1.py` fails when a page route is neither covered nor listed.
@@ -2011,7 +2035,7 @@ meant for the public is held. The policies are enforced where text goes:
 | The page, for other machines (`--lan`) | stations without `export` don't exist for them: `WebHub.exports()` (`bandplan.Exports`) decides for every read path, from the row's stored class and the stations configured now (a deleted station's rows stay here), and leaves them out of the state, history, search, live events, live and archived audio and Ask, and their alerts arrive redacted. Receivers tuned by hand and spectrum monitors never reach another machine |
 | `Alerter` | where the kind's text isn't kept (`quotable`: `text_days` 0), the quote and the spoken text are replaced by a fixed phrase |
 | The assistant, off this Mac (`outside/`) | anything but a program on this Mac running the model here (another computer, the user's own included; an online service; a model the program runs elsewhere) gets only broadcast and the classes whose `online` the user turned on and confirmed for `send_out` (`confirmations.effective` clamps `online` as it does `export`, and `bandplan.online_exports` asks for the confirmation again; `manage.set_online` refuses `unconfirmed` without it; withdrawing `send_out` bumps the assistant's epoch). `bandplan.online_exports` is applied where Ask and digests choose lines and checked again at each call (`Assistant._hold`); a rule job about another station stays on the built-in model; every kind but broadcast, private and digital included, is off until switched on and confirmed (nothing hard-forbidden; `manage.online_warning` is the plain words beside each switch) |
-| The log (`wavescribe.jsonl`) | every line that places something (a frequency, a receiver's centre, a range swept or looked at) carries it only for a class whose text is kept, through `bandplan.logged_where` (a class it doesn't know counts as private): `logged_centre` takes the class at a receiver's centre, `logged_range` a range's strictest class (`strictest_over`). For the other classes the line keeps the rest (a watch's counts, for one) and leaves where out |
+| The log (`wavescribe.jsonl`) | a line that gives a frequency, a receiver's centre or a range swept or looked at carries it only for a class whose text is kept, through `bandplan.logged_where` (a class it doesn't know counts as private): `logged_centre` takes the class at a receiver's centre, `logged_range` a range's strictest class (`strictest_over`); the centre of a receiver lent to Hear it (`ear_loan`) or taken by the hand tuner (`live_open`) goes by the class heard there, a fixed offset from it. For the other classes the line keeps the rest (a watch's counts, for one) and leaves where out. A station's id is not covered: one made of a frequency takes its id from its name, which says its band and channel or its frequency unless the person names it, and a line that names a station (`station=`, the lists in `kept_written`) gives that id as it is |
 
 **Catalogue** (`radio/catalog.py`). `data/radio/heard.json`, keyed by frequency: band, class,
 level, first and last heard, how often, RDS for broadcast only, a name the user gave. Spurs and
@@ -2214,19 +2238,21 @@ Reconcile decides and stops under `App._lock`, lets go of it while the sources i
 still to start: kept (`Keeper.on`), still written by that receiver, the receiver neither held
 nor claimed, not paused meanwhile (else it notes it for resume), not running already; once the
 keeper is closed it starts nothing. Its callers call it outside the lock (`_reload` after its
-own locked part, `admin.move_receiver` after deciding), so a Stop or a Pause clicked during a
-move answers at once. What may run changes under `App._lock`, and the wait for an old source
-to let go is made outside it (`join_sources`). `App.start_station` and `App.stop_station` take
-it to put a station in `Keeper.on` and `listen_only_run` or take it out, with the run list in
-ui.toml, so that of a start and a stop at once the later wins in all of them; `App._reload`, to
+own locked part, `_apply_settings`; a push, `App.ingest`, after its batch's;
+`admin.move_receiver` after deciding), so a Stop or a Pause clicked during a move answers at
+once. What may run changes under `App._lock`, and the wait for an old source to let go is made
+outside it (`join_sources`). `App.start_station` and `App.stop_station` take it to put a
+station in `Keeper.on` and `listen_only_run` or take it out, with the run list in ui.toml, so
+that of a start and a stop at once the later wins in all of them; `App._apply_settings`, to
 lay the settings over the stations again and narrow `Keeper.on` to those there are;
-`App._start_when_let_go` and `Keeper._start`, to start what is still to start once the wait is
-over; `App.pause`, to set `paused_since`; and `Keeper.claim`, which a scan
+`App.start_after_old_sources_end` and `Keeper._start`, to start what is still to start once
+the wait is over; `App.pause`, to set `paused_since`; and `Keeper.claim`, which a scan
 (`RadioService.start_scan`) and the hand tuner (`LiveService.tune`, only when it moves the
 dongle, before its own lock) take before they look at what runs on the receiver and stop it. A
 stream started again (Start just after Stop, or a page change of its address) waits for its old
 source outside the lock, as reconcile does, then starts only if it is still on
-(`App._start_when_let_go`). Claims are counted per receiver. A hand-tuner reopen
+(`App.start_after_old_sources_end`); nothing starts once the keeper is closed or the pipeline
+has stopped, not even after a wait. Claims are counted per receiver. A hand-tuner reopen
 that fails gives back what it stopped once its claim ends; `App.close` closes the keeper first
 and lets the hand tuner go without resuming anything. A station whose class wants a
 confirmation the file doesn't give, on any receiver only because it names none, is built

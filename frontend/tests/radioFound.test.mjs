@@ -102,13 +102,17 @@ test("Found's calls: Save with a name if given, Forget by id, Check again with t
     calls.push([m, path, body]);
     return m === "POST" && path === "/radio/found"
       ? { saved: row({ state: "saved", saved: { t: 1, name: body.name ?? null } }) }
-      : { look: { phase: "starting" } };
+      : // the look itself, as the server's POST /radio/found/check gives it
+        { phase: "starting", walk: { places: [145_500_000] } };
   });
   const r = await api.save(145.5, "  Club net ");
   assert.equal(r.saved.name, "Club net");
   await api.save(145.5, "  ");
   await api.forget(145_500_000);
-  assert.deepEqual(await api.check([145_500_000]), { phase: "starting" });
+  assert.deepEqual(await api.check([145_500_000]), {
+    phase: "starting",
+    walk: { places: [145_500_000] },
+  });
   assert.deepEqual(calls, [
     ["POST", "/radio/found", { mhz: 145.5, name: "Club net" }],
     ["POST", "/radio/found", { mhz: 145.5 }],

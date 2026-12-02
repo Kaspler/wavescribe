@@ -17,7 +17,7 @@ from tests.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky:
 pytestmark = pytest.mark.usefixtures("sky")
 
 OPEN = frozenset({"broadcast", "amateur", "utility"})  # a caller not given private radio
-PMR1 = 446.00625  # walkie-talkie channel 1: private radio
+BUSINESS, SHIPS = 157.6, 157.35  # business radio (private); the ships' channels (utility)
 STOPS = " Valley stops until a receiver hears it again."
 
 
@@ -35,18 +35,27 @@ def moved(r: Running, **body: object) -> None:
     assert status == 200, got
 
 
-def test_keeping_hear_it_s_receiver_among_walkie_talkies_leaves_the_place_out(
+def test_keeping_says_no_place_unless_both_the_centre_s_kind_and_the_heard_one_may_leave(
     tmp_path: Path,
 ) -> None:
+    """Private radio may leave this Mac and utility radio may not. Hear it on business radio
+    just above the ships' channels lends receiver A with its centre among them: kept through
+    the API, neither the answer nor its words say where A stays."""
     r = started(tmp_path)
     try:
-        control = token(r, "control")
-        body = {"mhz": PMR1, "take": True}
+        admin, control = token(r, "admin"), token(r, "control")
+        every = token(r, "control", all_kept=True)
+        assert call(r, "POST", "/radio/confirmations/private/send_out", admin)[0] == 200
+        assert call(r, "POST", "/radio/policy/private", admin, body={"export": True})[0] == 200
+        body = {"mhz": BUSINESS, "take": True}
         status, got, _ = call(r, "POST", "/radio/ear", control, body=body)
         assert status == 200 and got["ear"]["receiver"] == "a", got
-        kept = r.app.ear.keep(kinds=OPEN)
+        loan = call(r, "GET", "/radio/ear", every)[1]["ear"]["loan"]
+        assert loan["center_mhz"] == SHIPS  # utility radio, a fixed offset below
+        status, kept, _ = call(r, "POST", "/radio/ear/keep", control)
+        assert status == 200, kept
         assert kept["words"] == "Receiver A stays where it went." + STOPS
-        call(r, "DELETE", "/radio/ear", control)
+        assert "center_mhz" not in kept["moved"]["receiver"]
     finally:
         r.close()
 

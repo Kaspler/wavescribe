@@ -2,6 +2,8 @@
 // from, in plain words, and what Keep sends for it. Plain functions, so they can be tested without
 // a page.
 import type { Need } from "../lib/needs";
+import { andWords } from "../lib/words";
+import type { KeptStation as ListedStation } from "../radio/data";
 
 /** A frequency on the air, as the Radio screen knows it. `device` and `cover` are the receiver
  * Keep sends (radio/words keepWith: "any" with the receiver that covers it, or a receiver's id);
@@ -66,22 +68,14 @@ export type KeepSource =
   | { follow: KeepFollow }
   | { mark: KeepMark };
 
-/** The station as the server made it. */
-export interface KeptStation {
-  id: string;
-  name: string;
-  start_error?: string | null;
-  listen_only?: boolean;
-  /** The language it was kept in: the one given, or the server's own when none was. */
-  language?: string | null;
-  reason?: string | null;
-  /** On the air: the receiver writing it now, where it went (`moved`), and null while it waits for
-   * one. A string is a station view's own field, the receiver it was given ("any" included). */
+/** The station as the server made it: a row of the station list (radio/data.ts KeptStation), whose
+ * `receiver` on the air is the receiver writing it now, where it went (`moved`), and null while
+ * it waits for one. A string is the row's own field, the receiver it was given ("any" included).
+ * `start_error`: why it didn't start, where it was kept started and couldn't. */
+export type KeptStation = Omit<ListedStation, "receiver"> & {
   receiver?: { id: string; center_mhz: number; moved: boolean } | string | null;
-  /** On the air: the receiver writing it now, as the station's view says it; null while it waits. */
-  written_by?: string | null;
-  waiting?: unknown;
-}
+  start_error?: string | null;
+};
 
 export interface KeepOptions {
   /** Called once it is kept, before the dialog closes. A sentence returned replaces the toast's
@@ -177,9 +171,6 @@ export const keepMissing = (o: {
     ] as (Need | false)[]
   ).filter((n): n is Need => !!n);
 
-const andList = (xs: readonly string[]) =>
-  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-
 /** The dialog's answer back, before its button: what adding it does with the choices as they stand, in
  * one plain line, so what looks chosen and what is chosen can't differ. `spoken`: the language's
  * name, "" while none is given; `into`: the names of the languages chosen to translate into. */
@@ -193,7 +184,7 @@ export function keepSays(o: {
 }): string {
   if (o.follow)
     return o.into.length
-      ? `Once added: its text comes from the other Wavescribe, translated into ${andList(o.into)}.`
+      ? `Once added: its text comes from the other Wavescribe, translated into ${andWords(o.into)}.`
       : "Once added: its text comes from the other Wavescribe.";
   if (o.does === "listen") return "Once added: sound only, nothing is written down.";
   const words = o.detect
@@ -202,6 +193,6 @@ export function keepSays(o: {
       ? `written down in ${o.spoken}`
       : "written down once you give the language spoken";
   if (o.does !== "translate") return `Once added: ${words}, not translated.`;
-  if (o.into.length) return `Once added: ${words}, and translated into ${andList(o.into)}.`;
+  if (o.into.length) return `Once added: ${words}, and translated into ${andWords(o.into)}.`;
   return `Once added: ${words}. Nothing is chosen to translate into yet.`;
 }

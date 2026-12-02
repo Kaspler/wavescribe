@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_digest_web import LOCAL
 from wavescribe import modelload
@@ -171,17 +172,53 @@ def test_a_question_waiting_for_the_model_to_load_is_told_so(
     assert "event: done" in rest and rest.count("event: waiting") == 0  # said once
 
 
-def test_the_pipeline_names_the_model_being_loaded(tmp_path: Path) -> None:
+def test_the_pipeline_names_the_language_model_while_it_loads_and_no_other() -> None:
     import dataclasses
 
-    from tests.test_pipeline import ENTRY, PLAN, fake_pipeline, station
+    from tests.test_pipeline import (
+        ENTRY,
+        PLAN,
+        FakeTranscriber,
+        FakeTranslator,
+        fake_pipeline,
+        run_in_background,
+        station,
+    )
     from tests.test_translation_pause import held
 
-    llm = dataclasses.replace(ENTRY, name="Test LLM")
+    llm = dataclasses.replace(ENTRY, id="llm", name="Test LLM")
     plan = dataclasses.replace(PLAN, asr={"a": PLAN.asr["a"]}, mt=(llm, Path()))
-    p = fake_pipeline([station("a")], plan, lambda r: None, held)
+    loading = {"asr": threading.Event(), "mt": threading.Event()}
+    go = {"asr": threading.Event(), "mt": threading.Event()}
+
+    def slow(kind: str, made):
+        def load(_entry, _path):
+            loading[kind].set()
+            go[kind].wait(10)
+            return made()
+
+        return load
+
+    p = fake_pipeline(
+        [station("a")],
+        plan,
+        lambda r: None,
+        held,
+        transcriber_factory=slow("asr", FakeTranscriber),
+        translator_factory=slow("mt", FakeTranslator),
+    )
     assert p.llm_loading() is None
-    p._loading = llm.id
-    assert p.llm_loading() == "Test LLM"
-    p._loading = "another-model"
-    assert p.llm_loading() is None
+    run_in_background(p)
+    try:
+        wait_for(loading["asr"].is_set, what="the speech model was never loaded")
+        assert p.status()["models"]["loading"] == ENTRY.id  # another model: not the LLM
+        assert p.llm_loading() is None
+        go["asr"].set()
+        wait_for(loading["mt"].is_set, what="the language model was never loaded")
+        assert p.llm_loading() == "Test LLM" and p.status()["models"]["loading"] == "llm"
+        go["mt"].set()
+        wait_for(lambda: p.llm_loading() is None, what="still said to be loading once loaded")
+    finally:
+        for event in go.values():
+            event.set()
+        p.stop()

@@ -6,6 +6,7 @@ with no config/; and one station runner per home, under data/wavescribe.lock."""
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_port
+from tests.test_guides import build_hook, force_include
 from wavescribe import cli, home
 from wavescribe.cli import build_parser, main
 
@@ -63,9 +65,7 @@ def test_every_path_option_is_made_absolute_against_the_folder_it_was_typed_in(
     assert ns.config == start / "mine.toml" and ns.settings == start / "ui.toml"
     assert ns.alerts == start.parent / "rules.toml" and ns.home == start / "h"
     assert build_parser().parse_args(["serve"]).settings == Path("config/ui.toml")  # the home's
-    assert build_parser().parse_args(
-        ["bakeoff", "a.wav", "--models", "m", "--language", "es"]
-    ).clips == [start / "a.wav"]
+    assert build_parser().parse_args(["record", "a", "--out", "a.wav"]).out == start / "a.wav"
     assert build_parser().parse_args(["follow", "--resume", "r"]).resume == start / "r"
     listen = ["listen", "uno", "--source"]
     assert build_parser().parse_args([*listen, "clip.wav"]).source == str(start / "clip.wav")
@@ -184,17 +184,42 @@ def test_an_installed_package_reads_its_examples_from_wavescribe_examples(
 
 
 def test_the_wheel_carries_every_tracked_example() -> None:
-    import tomllib
-
-    shipped = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    every = shipped["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    mapped = {k: v for k, v in every.items() if k.startswith("config/")}  # guides: test_guides
+    mapped = {k: v for k, v in force_include().items() if k.startswith("config/")}  # guides too
     tracked = subprocess.run(
         ["git", "ls-files", "config"], capture_output=True, text=True, check=True
     ).stdout.split()
     assert sorted(mapped) == sorted(tracked)
     for source, target in mapped.items():
         assert target == "wavescribe/examples/" + source.removeprefix("config/")
+
+
+def test_the_wheel_leaves_out_an_example_git_doesnt_track(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Built in a checkout, the wheel carries only the examples git tracks, so a stray copy left
+    in config/ stays out; built from the sdist, which has no git, every example it carries, as
+    in a checkout where git is missing or refuses the folder."""
+    (tmp_path / "config" / "keywords").mkdir(parents=True)
+    names = ["alerts.example.toml", "keywords/xx.example.toml", "stray.example.toml", "alerts.toml"]
+    for name in names:
+        (tmp_path / "config" / name).write_text("", encoding="utf-8")
+    hook = build_hook()
+    every = ["config/alerts.example.toml", "config/keywords/xx.example.toml"]
+    assert hook.examples(tmp_path) == [*every, "config/stray.example.toml"]
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, check=True)
+
+    git("init", "-q")
+    git("add", *every)
+    assert hook.examples(tmp_path) == every
+    with monkeypatch.context() as no_git:
+        no_git.setenv("PATH", str(tmp_path / "nowhere"))
+        assert hook.examples(tmp_path) == [*every, "config/stray.example.toml"]
+
+    shutil.rmtree(tmp_path / ".git")
+    (tmp_path / ".git").write_text("gitdir: nowhere\n", encoding="utf-8")  # git refuses it
+    assert hook.examples(tmp_path) == [*every, "config/stray.example.toml"]
 
 
 # -- one station runner per home ---------------------------------------------------------------

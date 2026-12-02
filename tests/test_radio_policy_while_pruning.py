@@ -5,14 +5,14 @@ want of them (radio/bandplan.py ``POLICIES``, radio/confirmations.py)."""
 
 from __future__ import annotations
 
-import sys
-import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
+from wavescribe.radio import bandplan
 from wavescribe.radio.bandplan import apply_policies
 
 
@@ -27,32 +27,42 @@ def node(tmp_path: Path):
 
 
 def test_changing_what_is_kept_while_the_store_prunes_never_breaks_a_prune(
-    node: Running,
+    node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    admins = [token(node, "admin") for _ in range(6)]  # each token may make 30 calls at once
-    store, failed, stop = node.app.store, [], threading.Event()
+    store, failed = node.app.store, []
 
     def prune() -> None:  # the store's prunes by kind, each asking the database per kind
-        while not stop.is_set():
-            try:
-                store.prune_short_lived()
-                store.prune_catches()
-                store.prune_marks()
-                store.prune_outbox()
-            except Exception as e:  # noqa: BLE001 - what the store's own prune thread would only log
-                failed.append(e)
+        try:
+            store.prune_short_lived()
+            store.prune_catches()
+            store.prune_marks()
+            store.prune_outbox()
+        except Exception as e:  # noqa: BLE001 - what the store's own prune thread would only log
+            failed.append(e)
 
-    switch = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)  # threads change hands often, as on a busy machine
-    pruner = threading.Thread(target=prune, daemon=True)
-    pruner.start()
-    try:
-        for i in range(150):
-            body = {"text_days": 3 + i % 5}
-            status, got, _ = call(node, "POST", "/radio/policy/amateur", admins[i % 6], body=body)
-            assert status == 200, got
-    finally:
-        stop.set()
-        pruner.join(10)
-        sys.setswitchinterval(switch)
+    class Changing(dict):  # the table in effect: a prune comes at any moment it is half made
+        def clear(self) -> None:
+            super().clear()
+            prune()
+
+        def update(self, *a: Any, **k: Any) -> None:
+            super().update(*a, **k)
+            prune()
+
+        def __setitem__(self, key: str, value: bandplan.Policy) -> None:
+            super().__setitem__(key, value)
+            prune()
+
+        def __delitem__(self, key: str) -> None:
+            super().__delitem__(key)
+            prune()
+
+    monkeypatch.setattr(bandplan, "POLICIES", Changing(bandplan.POLICIES))
+    admin = token(node, "admin")
+    for days in (3, 5):
+        body = {"text_days": days}
+        status, got, _ = call(node, "POST", "/radio/policy/amateur", admin, body=body)
+        assert status == 200, got
+        prune()  # and once it is in effect
+    assert bandplan.POLICIES["amateur"].text_days == 5
     assert failed == []

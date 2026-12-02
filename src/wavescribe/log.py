@@ -21,8 +21,10 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
-LOG_FILE_BACKUPS = 5  # disk use is capped at ~60 MB
+from wavescribe.units import MB
+
+LOG_FILE_MAX_BYTES = 10 * MB
+LOG_FILE_BACKUPS = 5  # disk use is capped at 60 MB
 # Held while descriptor 2 points elsewhere for a moment (native_stderr) or is moved to a new file
 # (service.rotate_open_log), so neither puts back a descriptor the other has just replaced.
 FD_LOCK = threading.RLock()

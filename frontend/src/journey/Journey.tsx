@@ -9,10 +9,13 @@ import { ActButton, Button, Check, LangChips, ListPick, toast } from "../compone
 import { go } from "../lib/router";
 import { offerLanguages } from "../lib/offer";
 import { langNameEn } from "../lib/lang";
-import { type Any, del, get, post, useEvery } from "../manage/api";
+import { type Any, del, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
 import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, toGet } from "../lib/guideVideos";
+import { GB, MB } from "../lib/words";
 import { progressText } from "../lib/models";
 import { useTopics } from "../lib/store";
+import { useDocumentTitle } from "../lib/title";
 import { AskedAgain } from "../manage/AskedAgain";
 import { ConfirmTick } from "../manage/Confirm";
 import { type Ask, type Confirmations, askFor, takingBack } from "../manage/confirmWords";
@@ -20,7 +23,8 @@ import { HomeChoiceEdit, saveHome, useHome } from "../manage/home";
 import { choiceOf } from "../lib/homeLanguage";
 import { leaveJourney } from "./state";
 import { readTerms, termsWait } from "../terms/state";
-import { W as TW, waitsForTerms } from "../terms/words";
+import { W as TW } from "../terms/words";
+import { waitsForTerms } from "../lib/waitsForTerms";
 import {
   ART,
   asksOf,
@@ -49,6 +53,7 @@ import {
   picksTotal,
   pillWords,
   progress,
+  BACK_PAGE,
   readyHead,
   readyRows,
   type GoalVerdict,
@@ -91,7 +96,7 @@ export default function Journey() {
   useEffect(() => {
     loadVideos(readVideos);
   }, []);
-  useEvery(2000, () => loadVideos(readVideos, true), fetching(VIDEOS.list));
+  usePoll(() => loadVideos(readVideos, true), 2000, { on: fetching(VIDEOS.list) });
   // The models chosen on Downloads, kept here so the foot's button reads the same choice.
   const [picks, setPicks] = useState<Record<string, string[]> | null>(null);
   const sizes = useRef<Record<string, number | null>>({});
@@ -116,11 +121,8 @@ export default function Journey() {
   useEffect(() => {
     load();
     loadReady();
-    document.title = "Welcome · Wavescribe";
-    return () => {
-      document.title = "Wavescribe";
-    };
   }, [load, loadReady]);
+  useDocumentTitle("Welcome");
   // While the downloads run, how far they are, every few seconds.
   const running = queue?.state === "running";
   useEffect(() => {
@@ -327,7 +329,7 @@ function Foot({
       total,
       ready.disk_free_gb ?? null,
       started || (!total.ids.length && fetching(VIDEOS.list)),
-      videosMb / 1024,
+      (videosMb * MB) / GB,
     );
     label = n.label;
     off = n.off;
@@ -573,7 +575,7 @@ function GetPage({
   const videosMb = videosOn ? toGet(VIDEOS.list) : 0;
   const total = {
     ...models,
-    gb: models.gb + videosMb / 1024,
+    gb: models.gb + (videosMb * MB) / GB,
     any: models.ids.length > 0 || videosMb > 0,
   };
   const free = ready.disk_free_gb as number | null;
@@ -1047,11 +1049,12 @@ function RadioPage({ one, goals }: { one: boolean; goals: Goal[] }) {
 
 // -- 5. Ready ----------------------------------------------------------------------------------
 
-/** Where Ready sends the person for what won't get there by itself: the journey's own page. */
-const BACK_TO: Partial<Record<NonNullable<ReadyRow["does"]>, { page: string; words: string }>> = {
-  downloads: { page: "get", words: "Back to Downloads" },
-  receivers: { page: "radio", words: "Back to Receivers" },
-  languages: { page: "you", words: "Back to Where you are" },
+/** The button back to the journey's page for what won't get there by itself (BACK_PAGE). */
+const BACK_TO: Partial<Record<NonNullable<ReadyRow["does"]>, string>> = {
+  goals: "Back to What for",
+  downloads: "Back to Downloads",
+  receivers: "Back to Receivers",
+  languages: "Back to Where you are",
 };
 
 /** Ready: a heading from the state, one row per goal with how far its download is (a thin bar
@@ -1070,12 +1073,13 @@ function ReadyPage({
   go: (page: string) => (() => void) | null;
 }) {
   const chosen = j.goals.filter((g) => g.chosen).map((g) => g.id);
-  const goals = (ready.goals as GoalVerdict[]).filter(
-    (g) => !chosen.length || chosen.includes(g.id),
-  );
+  const goals = (ready.goals as GoalVerdict[]).filter((g) => chosen.includes(g.id));
   const order = (ready.order || []) as OrderItem[];
   const rows = readyRows(goals, order, queue);
-  const head = readyHead(rows);
+  const head = readyHead(
+    rows,
+    pagesFor(j).map((p) => p.id),
+  );
   const done = new Set((queue?.done || []).map(String));
   const coming = (queue?.batches?.flat() || []).filter((id) => !done.has(id));
   const here = [
@@ -1086,8 +1090,12 @@ function ReadyPage({
         .map((m) => [m.id, m.name]),
     ).values(),
   ];
-  const backs = [...new Set(rows.map((r) => r.does))]
-    .map((d) => (d && BACK_TO[d] ? { ...BACK_TO[d]!, open: go(BACK_TO[d]!.page) } : null))
+  // nothing chosen: back to choose
+  const backs = [...new Set(rows.length ? rows.map((r) => r.does) : (["goals"] as const))]
+    .map((d) => {
+      const page = d && BACK_PAGE[d];
+      return d && page && BACK_TO[d] ? { page, words: BACK_TO[d], open: go(page) } : null;
+    })
     .filter((b) => b?.open);
   return (
     <>

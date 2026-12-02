@@ -4,8 +4,9 @@ sweeps of FM broadcast; and the page's route, which stops what runs on a receive
 check and starts it again."""
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -354,16 +355,83 @@ def test_a_low_gain_can_not_be_lowered_to_test() -> None:
 
 
 def test_a_learnt_line_on_a_kept_station() -> None:
-    numbers = stopped_at(
-        run(
-            kept=(("Talk station", 95_000_000), ("Airport", 120_500_000)),
-            spurs=(95_010_000, 300_000_000),
+    # A problem to act on that stops nothing: the check goes on to its last step.
+    steps = run(
+        kept=(("Talk station", 95_000_000, "broadcast"), ("Airport", 120_500_000, "utility")),
+        spurs=(95_010_000, 300_000_000),
+        spurs_learnt=2,
+    )
+    step = steps["interference"]
+    assert (step["state"], step["finding"]) == (PROBLEM, "spur_on_station")
+    numbers = step["numbers"]
+    assert numbers["stations"] == ["Talk station"] and numbers["spurs_mhz"] == [95.01]
+    assert steps["shared"]["state"] == OK
+
+
+def test_a_line_on_a_station_of_a_kind_not_given_is_told_only_as_far_as_given() -> None:
+    """For a caller given only some kinds of radio, a line on a station of another kind is no
+    name and no line; with only such stations, the step reads as clear of its stations."""
+    c = Check(
+        Subject(
+            id="a",
+            serial=SERIAL,
+            gain_db=30.0,
+            region="cept",
+            # Hum's kind isn't said: private, though the band plan says broadcast there.
+            kept=(("Talk station", 95_000_000, "broadcast"), ("Hum", 96_000_000, "")),
+            spurs=(95_010_000, 96_005_000),
             spurs_learnt=2,
         ),
-        "interference",
-        "spur_on_station",
+        FakeProbe(),
     )
-    assert numbers["stations"] == ["Talk station"] and numbers["spurs_mhz"] == [95.01]
+    c.run()
+
+    def step(kinds: frozenset[str] | None) -> dict[str, Any]:
+        return next(s for s in c.view(kinds=kinds)["steps"] if s["id"] == "interference")
+
+    every = step(None)["numbers"]
+    assert (every["stations"], every["spurs_mhz"]) == (["Talk station", "Hum"], [95.01, 96.005])
+    some = step(frozenset({"broadcast"}))
+    assert some["finding"] == "spur_on_station"
+    assert (some["numbers"]["stations"], some["numbers"]["spurs_mhz"]) == (
+        ["Talk station"],
+        [95.01],
+    )
+    none = step(frozenset({"amateur"}))
+    assert (none["state"], none["finding"]) == (OK, "clean")
+    assert "stations" not in none["numbers"] and "spurs_mhz" not in none["numbers"]
+    assert none["numbers"]["spurs_learnt"] == 2
+    assert step(None)["finding"] == "spur_on_station"  # the run itself is as it was
+    # What it paused, as its route gives it: "a station", once, for those not given.
+    kept = {"talk": ("Talk station", "broadcast"), "hum": ("Hum", "private")}
+
+    def stations_of(ids: Sequence[str]) -> list[Any]:  # "buzz" is gone: of no kind known
+        return [
+            SimpleNamespace(id=i, name=kept.get(i, (i, None))[0], privacy=kept.get(i, (i, None))[1])
+            for i in ids
+        ]
+
+    named = ["Talk station", "the spectrum monitor", "Hum", "Buzz"]
+    run = service.ReceiverCheck(
+        c,
+        named,
+        stopped={"stations": ["talk", "hum", "buzz"], "monitor": True, "live": False},
+        stations_of=stations_of,
+    )
+    assert run.view(kinds=frozenset({"broadcast"}))["paused"] == [
+        "Talk station",
+        "a station",
+        "the spectrum monitor",
+    ]
+    assert run.view()["paused"] == named
+    # Without a way to find its stations, none is named to a caller given only some kinds.
+    alone = service.ReceiverCheck(
+        c, named, stopped={"stations": ["talk"], "monitor": False, "live": True}
+    )
+    assert alone.view(kinds=frozenset({"broadcast"}))["paused"] == [
+        "a station",
+        "the live receiver",
+    ]
 
 
 def test_a_high_floor_on_a_receiver_that_hears_is_no_problem() -> None:

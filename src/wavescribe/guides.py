@@ -8,7 +8,7 @@ is a guide a packaged build adds to the package itself (``tracked=False``): it i
 it is read from the package's folder only, and where it isn't there it isn't listed.
 
 Where a guide is read from (``locate``): ``wavescribe/docs/<file>`` in an installed package
-(``force-include`` in ``pyproject.toml`` puts each there, with any image it references), else
+(the wheel's build puts each there, with any image it references: hatch_build.py), else
 ``docs/<file>`` in the Wavescribe folder the package runs from, as ``home.packaged`` does for
 the examples.
 

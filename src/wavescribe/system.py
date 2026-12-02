@@ -11,7 +11,10 @@ ticks, per-process usage) and the text output of ``sysctl``, ``vm_stat``, ``iore
 thread. One costs 30-50 ms on the M1 Max, two thirds of it in ``ioreg`` (2026-11-26). Rates
 (CPU percent, network) are averages since the previous snapshot, so the first one has None
 there. Two parts are cached: the battery (its gauge only refreshes about once a minute) and the
-audio archive size (walking it stats every file). Sizes are binary: 1 GB = 1024³ bytes.
+audio archive size (walking it stats every file). Memory is binary, 1 GB = 1024³ bytes, as
+Activity Monitor counts it; the disk's size and free space are decimal, 1 GB = 10⁹ bytes, as
+Finder, a model's size and the download's check count them (``units``), and so are the
+database's and the audio archive's sizes, in decimal MB.
 
 Per-process network rates are left out: ``nettop`` costs ~30 ms of CPU per call (5 s without
 ``-n``, which resolves host names), and it only counts sockets that are still open, so every
@@ -36,14 +39,14 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from wavescribe.units import GB, GIB, MB, MIB
+
 log = logging.getLogger(__name__)
 
 IS_MAC = sys.platform == "darwin"
 POWER_TTL_S = 10.0  # the battery gauge refreshes about once a minute; a plug change shows in 10 s
 SIZES_TTL_S = 60.0
 COMMAND_TIMEOUT_S = 2.0
-GB = 1024**3
-MB = 1024**2
 
 # Every section always has these keys, so the page can rely on them; values are None if unknown.
 SECTIONS: dict[str, tuple[str, ...]] = {
@@ -140,9 +143,9 @@ def memory_from_vm_stat(pages: Mapping[str, int], total_bytes: int) -> dict[str,
         return {}
     used = (anonymous - purgeable + wired + compressed) * page
     return {
-        "used_gb": used / GB,
-        "available_gb": max(0, total_bytes - used) / GB,
-        "compressed_gb": compressed * page / GB,
+        "used_gb": used / GIB,
+        "available_gb": max(0, total_bytes - used) / GIB,
+        "compressed_gb": compressed * page / GIB,
     }
 
 
@@ -157,7 +160,7 @@ def available_bytes() -> int | None:
         return None
     text = run_command(["vm_stat"])
     gb = memory_from_vm_stat(parse_vm_stat(text), total).get("available_gb") if text else None
-    return None if gb is None else int(gb * GB)
+    return None if gb is None else int(gb * GIB)
 
 
 def parse_sysctl(text: str) -> dict[str, str]:
@@ -205,9 +208,9 @@ def parse_gpu(text: str) -> dict[str, float]:
     if "Device Utilization %" in stats:
         out["utilization_percent"] = stats["Device Utilization %"]
     if "In use system memory" in stats:
-        out["in_use_memory_gb"] = stats["In use system memory"] / GB
+        out["in_use_memory_gb"] = stats["In use system memory"] / GIB
     if "Alloc system memory" in stats:
-        out["allocated_memory_gb"] = stats["Alloc system memory"] / GB
+        out["allocated_memory_gb"] = stats["Alloc system memory"] / GIB
     return out
 
 
@@ -565,7 +568,7 @@ class ResourceMonitor:
         cpu_s = usage.ru_utime + usage.ru_stime
         out: dict[str, Any] = {
             # ru_maxrss is in bytes on macOS and in KiB on Linux.
-            "peak_rss_mb": _round(usage.ru_maxrss / (MB if IS_MAC else 1024), 1),
+            "peak_rss_mb": _round(usage.ru_maxrss / (MIB if IS_MAC else 1024), 1),
             "cpu_percent": self._rate(self._prev_self, now, cpu_s),
         }
         self._prev_self = (now, cpu_s)
@@ -573,9 +576,9 @@ class ResourceMonitor:
         if lib is not None:
             pid = os.getpid()
             if info := lib.process(pid):
-                out["rss_mb"] = _round(info["rss"] / MB, 1)
-                out["footprint_mb"] = _round(info["footprint"] / MB, 1)
-                out["peak_footprint_mb"] = _round(info["peak_footprint"] / MB, 1)
+                out["rss_mb"] = _round(info["rss"] / MIB, 1)
+                out["footprint_mb"] = _round(info["footprint"] / MIB, 1)
+                out["peak_footprint_mb"] = _round(info["peak_footprint"] / MIB, 1)
             out["threads"] = lib.threads(pid)
         return out
 
@@ -598,7 +601,7 @@ class ResourceMonitor:
                 # A restarted child has a new pid: no rate until its second snapshot.
                 if prev is not None and prev[0] == pid:
                     values["cpu_percent"] = self._rate(prev[1:], now, info["cpu_s"])
-                values["rss_mb"] = _round(info["rss"] / MB, 1)
+                values["rss_mb"] = _round(info["rss"] / MIB, 1)
                 current[label] = (pid, now, info["cpu_s"])
             out[label] = {k: values.get(k) for k in CHILD_KEYS}
         self._prev_children = current
@@ -606,7 +609,7 @@ class ResourceMonitor:
 
     def _memory(self, now: float) -> dict[str, Any]:
         total = self._total_memory
-        out: dict[str, Any] = {"total_gb": _round(total / GB, 2) if total else None}
+        out: dict[str, Any] = {"total_gb": _round(total / GIB, 2) if total else None}
         if not IS_MAC:
             return out
         if total and (text := self._run(["vm_stat"])):
@@ -615,7 +618,7 @@ class ResourceMonitor:
         text = self._run(["sysctl", "vm.swapusage", "kern.memorystatus_vm_pressure_level"])
         values = parse_sysctl(text or "")
         swap = parse_swap_used(values.get("vm.swapusage", ""))
-        out["swap_used_gb"] = _round(swap / GB if swap is not None else None, 2)
+        out["swap_used_gb"] = _round(swap / GIB if swap is not None else None, 2)
         out["pressure"] = parse_pressure(values.get("kern.memorystatus_vm_pressure_level"))
         return out
 
@@ -659,7 +662,7 @@ class ResourceMonitor:
         while not path.exists() and path != path.parent:
             path = path.parent  # not created yet: report the filesystem it will be on
         usage = shutil.disk_usage(path)
-        out["total_gb"] = round(usage.total / GB, 2)
+        out["total_gb"] = round(usage.total / GB, 2)  # as a model's size and Finder count them
         out["free_gb"] = round(usage.free / GB, 2)
         out["free_percent"] = round(100 * usage.free / usage.total, 1) if usage.total else None
         db = self.data_dir / "wavescribe.db"

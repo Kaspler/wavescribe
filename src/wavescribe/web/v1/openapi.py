@@ -74,6 +74,8 @@ def operation(r: Route) -> dict[str, Any]:
         op["parameters"] = params
     if r.refusals:
         op["x-refusals"] = list(r.refusals)
+    if r.wait_s:
+        op["x-wait-s"] = r.wait_s
     if r.core:
         op["x-core"] = True
     if r.body is not None:

@@ -21,6 +21,7 @@ import pytest
 
 from tests.support.fakes.clock import FakeClock
 from tests.support.v1 import call, token
+from tests.support.wait import wait_for
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_ask import FakeLlm, llm_server, post_question, stocked_store
 from tests.test_pipeline import ENTRY, FakeTranslator, fake_pipeline, station
@@ -80,13 +81,6 @@ def asker_of(store, llm, run_now: bool = False) -> tuple[Asker, list]:
 
     stations = [station("a"), station("b")]
     return Asker(store, stations, submit, clock=lambda: 1772625600.0), waiting
-
-
-def until(done, timeout: float = 10.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not done():
-        assert time.monotonic() < deadline, "not in time"
-        time.sleep(0.01)
 
 
 def test_the_answer_stops_at_the_next_piece_once_told(tmp_path: Path, caplog) -> None:
@@ -159,8 +153,8 @@ def test_the_page_closing_stops_the_answer_and_frees_its_place(tmp_path: Path) -
             while b"event: text" not in got:
                 got += s.recv(4096)
         # The page closed: the model stops within a few pieces, not after the 400.
-        until(lambda: free_places(hub))
-        until(llm.ended.is_set)  # and writes no more
+        wait_for(lambda: free_places(hub))
+        wait_for(llm.ended.is_set)  # and writes no more
         assert llm.wrote < 50
     finally:
         hub.close()
@@ -185,7 +179,7 @@ def test_a_question_out_of_time_says_it_was_stopped_and_frees_its_place(
         assert last["code"] == "timeout"
         assert last["error"].startswith("The answer took longer than ")
         assert "so it was stopped there and the model went back to its other work" in last["error"]
-        until(lambda: free_places(hub))
+        wait_for(lambda: free_places(hub))
         assert llm.wrote < PIECES
         assert [f["why"] for f in logged(caplog, "ask_stopped")] == [TIME_UP]
     finally:
@@ -226,8 +220,8 @@ def test_the_api_stops_the_answer_when_its_time_is_up(node, monkeypatch, caplog)
     status, data, _ = call(node, "POST", "/ask", token(node), body={"question": "water?"})
     assert (status, data["code"]) == (504, "timeout")
     assert data["error"].startswith("The answer took longer than ")
-    until(lambda: free_places(hub))
-    until(llm.ended.is_set)  # it writes no more
+    wait_for(lambda: free_places(hub))
+    wait_for(llm.ended.is_set)  # it writes no more
     assert llm.wrote < PIECES
     assert [f["why"] for f in logged(caplog, "ask_stopped")] == [TIME_UP]
 
@@ -285,7 +279,7 @@ def test_a_model_without_a_word_for_five_minutes_is_said_to_be_stuck(stuck) -> N
     clock.advance(STUCK_S)
     assert p.stuck() is not None
     stuck.release.set()  # the job ended after all
-    until(lambda: p.stuck() is None)
+    wait_for(lambda: p.stuck() is None)
 
 
 def test_the_header_and_ask_say_a_stuck_model(node, monkeypatch) -> None:

@@ -22,7 +22,6 @@ import heapq
 import http.client
 import json
 import logging
-import os
 import random
 import re
 import socket
@@ -44,6 +43,7 @@ import numpy as np
 
 from wavescribe import __version__, jsonsafe
 from wavescribe.audio import SAMPLE_RATE
+from wavescribe.files import write_atomic
 from wavescribe.httpclient import trust_store
 from wavescribe.languages import language_name, primary_subtag, same_language
 from wavescribe.log import event
@@ -207,10 +207,7 @@ def refresh_snapshot(dest: Path, *, timeout: float = 60) -> int:
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
         compresslevel=6,
     )
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".tmp")
-    tmp.write_bytes(blob)
-    os.replace(tmp, dest)  # atomic: a search never sees half a file
+    write_atomic(dest, blob)  # a search never sees half a file
     event(
         log,
         "catalog_refresh",

@@ -276,9 +276,6 @@
 .ant-actions {
   flex-wrap: wrap;
 }
-.ant-kept {
-  margin-top: var(--s3);
-}
 .ant-group-h {
   margin: var(--s7) 0 var(--s4);
   color: var(--ink-2);
@@ -400,10 +397,6 @@
 }
 .su-side-title {
   font-weight: 650;
-}
-.su-side-key {
-  font-size: var(--t-sm);
-  color: var(--band-ink-2);
 }
 .su-side .seg {
   justify-self: start;

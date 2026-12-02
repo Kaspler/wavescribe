@@ -9,7 +9,10 @@ told apart from another.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
+from typing import Any
+
+from wavescribe.radio.bandplan import kind_given
 
 
 def receiver_name(device_id: str) -> str:
@@ -29,6 +32,24 @@ def joined(names: Sequence[str], word: str = "and") -> str:
     if len(names) <= 1:
         return "".join(names)
     return f"{', '.join(names[:-1])} {word} {names[-1]}"
+
+
+A_STATION = "a station"  # one of a kind of radio the caller isn't given, or several
+
+
+def given_names(stations: Iterable[Any], kinds: Collection[str] | None) -> list[str]:
+    """The names of ``stations`` (each with a ``name`` and a ``privacy``) a caller given only
+    the kinds of radio ``kinds`` (None: every kind) may be told, for a list: those of another
+    kind left out (``bandplan.kind_given``)."""
+    return [s.name for s in stations if kind_given(kinds, getattr(s, "privacy", None))]
+
+
+def told_names(stations: Iterable[Any], kinds: Collection[str] | None) -> list[str]:
+    """``given_names``, for a sentence: and, for those of another kind, however many, "a
+    station" once at the end, so that no count gives one away."""
+    stations = list(stations)
+    names = given_names(stations, kinds)
+    return names + [A_STATION] * (len(names) < len(stations))
 
 
 def them(names: Sequence[str]) -> str:

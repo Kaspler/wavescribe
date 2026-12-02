@@ -2,6 +2,7 @@
 // radio view of its own (Read's column heads). /api/manage answers only the Wavescribe machine:
 // on any other there is no plan, and a watch is said by its band's name or its range alone.
 import { useEffect, useState } from "react";
+import { get } from "../lib/http";
 import { S } from "../lib/live";
 import type { Band } from "./bands";
 
@@ -9,8 +10,7 @@ let plan: Promise<Band[] | null> | null = null;
 
 /** Asked for once a page, and again after the region changes (forgetBandPlan). */
 function load(): Promise<Band[] | null> {
-  plan ||= fetch("/api/manage/radio", { headers: { "X-Wavescribe": "1" } })
-    .then((r) => (r.ok ? r.json() : null))
+  plan ||= get<{ bands?: unknown }>("/radio")
     .then(
       (v) => (Array.isArray(v?.bands) ? (v.bands as Band[]) : null),
       () => null,

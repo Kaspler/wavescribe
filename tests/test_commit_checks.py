@@ -75,15 +75,23 @@ def test_page_built_from_unstaged_sources_is_caught(repo):
     assert "frontend/src/new.tsx" in cc.check_page(repo)[0]
 
 
-def test_the_page_lint_package_is_no_page_source_and_needs_no_rebuild(repo):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "frontend/lint/eslint.config.js",
+        "frontend/flows/tool.mjs",
+        "frontend/tests/journey.test.tsx",
+    ],
+)
+def test_the_page_tool_packages_and_tests_are_no_page_source_and_need_no_rebuild(repo, path):
     stage(repo, {"frontend/package.json": "{}", "frontend/src/main.tsx": "a"})
-    write(repo.root, "frontend/lint/eslint.config.js", "export default [];")
+    write(repo.root, path, "export default [];")
     cc.stamp(repo)
     git(repo.root, "add", "-A")
     assert cc.check_page(repo) == []
-    assert "frontend/lint" not in (repo.root / cc.SOURCES).read_text()
+    assert path.rsplit("/", 1)[0] not in (repo.root / cc.SOURCES).read_text()
 
-    stage(repo, {"frontend/lint/eslint.config.js": "export default [{}];"})
+    stage(repo, {path: "export default [{}];"})
     assert cc.check_page(repo) == []
 
 
@@ -137,18 +145,21 @@ def test_npm_dependencies(repo):
     assert "dual" not in problems[1]
 
 
-def test_the_page_lint_package_needs_licence_entries_like_the_page(repo):
+@pytest.mark.parametrize("tools", ["lint", "flows"])
+def test_the_page_tool_packages_need_licence_entries_like_the_page(repo, tools):
     lock = {"packages": {"": {}, "node_modules/odd": {"license": "CC-BY-4.0"}}}
     stage(
         repo,
         {
-            "frontend/lint/package.json": json.dumps({"devDependencies": {"eslint": "10"}}),
-            "frontend/lint/package-lock.json": json.dumps(lock),
+            f"frontend/{tools}/package.json": json.dumps({"devDependencies": {"tool": "10"}}),
+            f"frontend/{tools}/package-lock.json": json.dumps(lock),
         },
     )
     problems = cc.check_licences(repo)
-    assert "eslint (frontend/lint/package.json)" in problems[0]
-    assert "odd (frontend/lint/package-lock.json, transitive; licence: CC-BY-4.0)" in problems[1]
+    assert f"tool (frontend/{tools}/package.json)" in problems[0]
+    assert (
+        f"odd (frontend/{tools}/package-lock.json, transitive; licence: CC-BY-4.0)" in problems[1]
+    )
 
 
 def test_models_need_licensing_updated_in_the_same_commit(repo):

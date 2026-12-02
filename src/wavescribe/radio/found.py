@@ -19,11 +19,13 @@ Newest first: by when it was first found, or saved.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from wavescribe.radio import bandplan
+from wavescribe.radio.kinds import name as kind_name
 from wavescribe.radio.marks import STICKY_HZ, WIDE, WIDE_STICKY
+from wavescribe.refusal import Refusal
 
 LIMIT, LIMIT_MAX = 200, 1000
 STATES = ("here", "active", "quiet", "seen", "ghost", "saved")
@@ -163,11 +165,79 @@ def page(
     }
 
 
-def of_app(app: Any) -> list[dict[str, Any]]:
-    """Every row, from the app's marks, heard catalogue and notes (``rows``)."""
-    marks = app.marks.view(0.0, 1e12)["marks"] if getattr(app, "marks", None) else []
+def of_app(app: Any, *, kinds: Collection[str] | None = None) -> list[dict[str, Any]]:
+    """Every row, from the app's marks, heard catalogue and notes (``rows``); for a caller
+    given only the kinds of radio ``kinds`` (None: every kind), only rows of those kinds, made
+    of only what is of those kinds: a place saved beside a find of another kind is its own
+    row, as if that find weren't there."""
+    marks = app.marks.view(0.0, 1e12, kinds=kinds)["marks"] if getattr(app, "marks", None) else []
     catalog = app.radio.catalog
-    return rows(marks, catalog.entries(), catalog.notes(), app.radio.region()[0])
+    heard = [e for e in catalog.entries() if bandplan.kind_given(kinds, e.get("privacy"))]
+    out = rows(marks, heard, catalog.notes(kinds=kinds), app.radio.region()[0])
+    return [r for r in out if bandplan.kind_given(kinds, r["privacy"])]
+
+
+def refused_at(freq_hz: float | None, kind: str) -> Refusal:
+    """The refusal of something a caller addressed by ``freq_hz``, a frequency of ``kind``, a kind
+    of radio its token isn't given: code ``bandplan.NOT_GIVEN`` with that ``kind``. The one
+    sentence for it, wherever the kind was judged (``given_at``; web/v1/given.py's
+    ``aimed``). None: the caller never sent the frequency (what a receiver is tuned to), or
+    the kind is more than a frequency's (a station's, as it would be made), and the sentence
+    names none."""
+    said = "It is" if freq_hz is None else f"{bandplan.mhz_text(freq_hz / 1e6)} MHz is a frequency"
+    return Refusal(
+        f"{said} for {kind_name(kind)}, and this token isn't given that kind of radio.",
+        bandplan.NOT_GIVEN,
+        kind=kind,
+    )
+
+
+def given_at(app: Any, freq_hz: int, kinds: Collection[str] | None) -> None:
+    """Refuse (code ``bandplan.NOT_GIVEN``, with its ``kind``) a caller given only the kinds of
+    radio ``kinds`` (None: every kind) what it addresses by a frequency of another kind, by the
+    band plan (``privacy_of``: spectrum no plan lists is private), whatever is there or not: the
+    caller sent the frequency, and its kind is the band plan's, so the refusal says nothing
+    of what is there, and nothing changes."""
+    kind = bandplan.privacy_of(freq_hz, app.radio.region()[0])
+    if not bandplan.kind_given(kinds, kind):
+        raise refused_at(freq_hz, kind)
+
+
+def save(
+    app: Any,
+    freq_hz: int,
+    *,
+    name: str | None = None,
+    note: str | None = None,
+    kinds: Collection[str] | None = None,
+) -> dict[str, Any]:
+    """Save the place at ``freq_hz`` by hand, with a ``name`` and a ``note`` if given: its row
+    as the caller is given it (``of_app``). A caller given only the kinds of radio ``kinds``
+    (None: every kind) is refused a frequency of another kind (``given_at``)."""
+    given_at(app, freq_hz, kinds)
+    app.radio.catalog.note(freq_hz, name=name, note=note, saved=True)
+    return public(saved_at(of_app(app, kinds=kinds), freq_hz))
+
+
+def name_heard(
+    app: Any, freq_hz: int, name: str | None, *, kinds: Collection[str] | None = None
+) -> None:
+    """Name what the scans found at ``freq_hz`` (``Catalog.name``): KeyError when they
+    found nothing there the caller is given. A caller given only the kinds of radio ``kinds``
+    (None: every kind) is refused a frequency of another kind (``given_at``)."""
+    given_at(app, freq_hz, kinds)
+    app.radio.catalog.name(freq_hz, name, kinds=kinds)
+
+
+def forget_heard(
+    app: Any, freq_hz: int | None = None, *, kinds: Collection[str] | None = None
+) -> None:
+    """Forget what the scans found at ``freq_hz``, or all they found that the caller is given
+    (``Catalog.forget``). A caller given only the kinds of radio ``kinds`` (None: every
+    kind) is refused a frequency of another kind (``given_at``)."""
+    if freq_hz is not None:
+        given_at(app, freq_hz, kinds)
+    app.radio.catalog.forget(freq_hz, kinds=kinds)
 
 
 def find(found: Sequence[Mapping[str, Any]], row_id: int) -> Mapping[str, Any]:

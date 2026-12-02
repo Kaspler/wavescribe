@@ -147,6 +147,23 @@ def test_the_scan_job_names_the_receiver_and_only_the_end_of_its_serial(radio: R
     assert view["last_scan"]["serial"] == "SN0042"  # the saved scan, as it was
 
 
+class Adding(dict):
+    """A scan's job as its thread leaves it: a key is added to it while it is read."""
+
+    def items(self):  # type: ignore[override]
+        for i, kv in enumerate(super().items()):
+            yield kv
+            if i == 0:
+                self["_later"] = True
+
+
+def test_the_scan_job_is_read_whole_while_its_thread_adds_to_it(radio: Running) -> None:
+    """``GET /radio/scan`` polled as a scan ends: the job is copied at once, so a key the
+    scan's thread adds meanwhile never breaks the answer."""
+    radio.app.radio._job = Adding({"device": "x", "phase": "sweep", "seconds": 3})
+    assert radio.app.radio.scan_status() == {"device": "x", "phase": "sweep", "seconds": 3}
+
+
 def test_a_scan_saved_before_scans_named_their_receiver_is_named_by_its_serial(
     radio: Running, tmp_path: Path
 ) -> None:

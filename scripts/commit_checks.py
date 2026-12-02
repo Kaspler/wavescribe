@@ -5,11 +5,13 @@
 1. **The built page is committed and fresh.** Once `frontend/` exists, the build output in
    `src/wavescribe/web/dist/` must be committed with it, built from exactly the sources being
    committed. The build records those sources in `dist/.sources` (`commit_checks.py stamp`).
-   The page's lint tools in `frontend/lint/` are a package of their own, not a page source.
+   The page's lint tools in `frontend/lint/` and its browser flows in `frontend/flows/` are
+   packages of their own, and its tests in `frontend/tests/` are never built into it: none of
+   them is a page source.
 2. **Licences are recorded.** A new dependency (pyproject.toml, uv.lock, and package.json and
-   package-lock.json in frontend/ and frontend/lint/) needs a docs/LICENSING.md entry, unless it
-   is a transitive package with a tier-A licence. A new or re-pinned model in models.toml needs
-   LICENSING.md updated in the same commit.
+   package-lock.json in frontend/, frontend/lint/ and frontend/flows/) needs a docs/LICENSING.md
+   entry, unless it is a transitive package with a tier-A licence. A new or re-pinned model in
+   models.toml needs LICENSING.md updated in the same commit.
 3. **The package page matches the lock.** docs/PYTHON_PACKAGES.md lists every package in uv.lock
    with its locked version, and nothing else (`scripts/licence_table.py` writes it).
 4. **The feature list names every command.** Each top-level `wavescribe` command must be named
@@ -54,7 +56,9 @@ from pathlib import Path
 
 FRONTEND = "frontend"
 LINT = f"{FRONTEND}/lint"  # the page's lint tools: never in the build, so no page source
-NPM_PACKAGES = (FRONTEND, LINT)
+FLOWS = f"{FRONTEND}/flows"  # the page flows' browser tools: the same
+PAGE_TESTS = f"{FRONTEND}/tests"  # nor are its tests
+NPM_PACKAGES = (FRONTEND, LINT, FLOWS)
 BUILT = "src/wavescribe/web/dist"
 SOURCES = f"{BUILT}/.sources"
 LICENSING = "docs/LICENSING.md"
@@ -207,7 +211,7 @@ def parse_sources(text: str | None) -> dict[str, str] | None:
 
 
 def page_source(path: str) -> bool:
-    return not path.startswith(f"{LINT}/")
+    return not path.startswith((f"{LINT}/", f"{FLOWS}/", f"{PAGE_TESTS}/"))
 
 
 def stamp(repo: Repo) -> Path:

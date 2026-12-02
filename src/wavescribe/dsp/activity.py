@@ -401,7 +401,7 @@ class ActivityDetector:
         self._samples += len(iq)
         return out
 
-    def _frame(self, power: np.ndarray, start: int, end: int) -> list[Activity]:
+    def _frame(self, power: np.ndarray, start: int, end: int) -> list[Activity]:  # noqa: C901 - the detector's steps for one frame, in order
         if self._floor is None:
             self._first_frames.append(power)
             if len(self._first_frames) >= self._init_frames:

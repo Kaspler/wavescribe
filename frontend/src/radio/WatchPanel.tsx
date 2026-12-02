@@ -11,7 +11,7 @@ import { S } from "../lib/live";
 import { waitsForTerms } from "../lib/waitsForTerms";
 import { ActButton, Button, toast, useTold } from "../components/ui";
 import { addedToast } from "../manage/added";
-import { type Any, ApiError, post } from "../manage/api";
+import { type Any, ApiError, post } from "../lib/http";
 import { type Band, and, bandName } from "../manage/bands";
 import { windowWords } from "../manage/catches";
 import { Refusal } from "../manage/Refusal";
@@ -50,9 +50,6 @@ export const bandNamer = (bands: Band[]) => (id: string) => {
   const b = bands.find((x) => x.id === id);
   return b ? bandName(b) : null;
 };
-
-/** What a watch listens to, in words. */
-export const watchWords = (w: Any, bands: Band[]) => windowWords(w.watch, bandNamer(bands));
 
 const WHAT_IT_DOES =
   "Listens to every channel of the band at once and turns whatever is said into text, with its channel. One receiver is busy with it while it runs.";

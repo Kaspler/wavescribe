@@ -47,7 +47,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -55,7 +55,7 @@ from wavescribe.log import event
 from wavescribe.radio import bandplan
 from wavescribe.radio import scan as scanner
 from wavescribe.radio.keeper import claiming
-from wavescribe.radio.words import joined, receiver_name
+from wavescribe.radio.words import joined, receiver_name, told_names
 
 if TYPE_CHECKING:
     from wavescribe.radio.receiver import IqLines
@@ -261,7 +261,10 @@ class Look:
         # Receiver -> why it couldn't sweep, as a code of ``FAILED`` (the tool's own words
         # go to the log): not taken again in this look.
         self.failed: dict[str, str] = {}
-        self.phase, self.error, self.note = "starting", None, ""
+        self.phase, self.error = "starting", None
+        # The note's sentences; None where it says why it gave a receiver up, said in ``view``
+        # for whoever reads it, from the stations as they are then.
+        self._said: list[str | None] = []
         # Said when no receiver set to look around was free and it took others (roles.py).
         self.fallback: str | None = None
         self.started, self.ended = time.time(), None
@@ -377,13 +380,29 @@ class Look:
     def wait(self, timeout: float) -> None:
         self._thread.join(timeout)
 
-    def view(self) -> dict[str, Any]:
-        """The look as ``GET /api/manage/radio/look`` gives it."""
+    def view(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
+        """The look as ``GET /api/manage/radio/look`` gives it. ``kinds``: the kinds of radio
+        the caller may be given (None: every kind): where it gave a receiver up to write
+        stations, ``gave_up`` holds only those of these kinds, and ``note`` says the others
+        "a station" (``words.told_names``)."""
         with self._lock:
             parts = list(self.parts)
             # Every receiver it holds, as ``holds`` reads them: the two never disagree.
             looking = [_row(rid, w) for rid, w in self.workers.items()] if self.running else []
             gave_up = [dict(g) for g in self.gave_up]
+            said = list(self._said)
+        note = " ".join(
+            self._gave_up_words(gave_up[-1], kinds) if s is None else s
+            for s in said
+            if s is not None or gave_up
+        )
+        if kinds is not None:
+            for g in gave_up:
+                g["for"] = [
+                    s.id
+                    for s in self.svc.stations_of(g["for"])
+                    if bandplan.kind_given(kinds, s.privacy)
+                ]
         failed = self._failed_listed()
         counted = [p for p in parts if p.state not in UNCOUNTED]
         held = len(looking)
@@ -397,7 +416,7 @@ class Look:
         signals = sorted((s for p in parts for s in p.signals), key=lambda s: s.freq_hz)
         found: dict[str, int] = dict.fromkeys(self.looked, 0)
         for s in signals:
-            g = _group(s.band)
+            g = bandplan.band_group(s.band)
             if g is not None:
                 found[g] = found.get(g, 0) + 1
         return {
@@ -440,7 +459,7 @@ class Look:
                 {"receiver": rid, "code": code, "said": failed_words([rid], code)}
                 for rid, code in failed
             ],
-            "note": self.note,
+            "note": note,
             "fallback": self.fallback,
         }
 
@@ -482,7 +501,7 @@ class Look:
                     self._stop_waiting()
                     break
                 self.phase = "looking" if working else "waiting"
-                self.note = self._words(working)
+                self._said = self._words(working)
                 self._wake.wait(POLL_S)
                 self._wake.clear()
             with self._lock:
@@ -558,7 +577,7 @@ class Look:
         if store is not None:
             store.achievements.scan_named(signals)
         left = [p for p in self.parts if p.state == "left_out"]
-        said = [w] if (w := self._failed_words()) else []  # first: what to do before all
+        said: list[str | None] = [w] if (w := self._failed_words()) else []  # first: to do
         if heard_nothing := self._heard_nothing_words():
             said.append(heard_nothing)
         if self.stopped_waiting:
@@ -569,13 +588,13 @@ class Look:
             if unswept or not self.stopped_failed:
                 said.append(f"{lead}Not looked at: {', '.join(unswept)}.")
         if self.gave_up:
-            said.append(self._gave_up_words())
+            said.append(None)  # why it gave a receiver up: said in ``view``
         if left:
             said.append(
                 f"{len(left)} of its stretches no receiver here tunes: "
                 f"{', '.join(_names(p.run) for p in left)}."
             )
-        self.note = " ".join(said)
+        self._said = said
         self.phase = "done"
         event(
             log,
@@ -1089,17 +1108,19 @@ class Look:
             if p.state != "handed_on":
                 p.state, p.receiver, p.done, p.signals = "waiting", None, 0, []
 
-    def _words(self, working: bool) -> str:
-        """A sentence on how the look goes, for the page; empty while all is plain."""
-        gave_up = self._gave_up_words() if self.gave_up else ""
-        said = " ".join(w for w in (self._failed_words(), gave_up) if w)
+    def _words(self, working: bool) -> list[str | None]:
+        """The sentences on how the look goes, for the page; none while all is plain. None
+        stands where it says why it gave a receiver up (``view`` says it)."""
+        said: list[str | None] = [w] if (w := self._failed_words()) else []
+        if self.gave_up:
+            said.append(None)
         if not said:
-            return "" if working else "Waiting for a receiver to come free."
+            return [] if working else ["Waiting for a receiver to come free."]
         with self._lock:
             others = [rid for rid, x in self.workers.items() if not x.released]
         if others:
-            return f"{said} The look goes on with {_receivers(others)}."
-        return f"{said} The look waits for a receiver to come free."
+            return [*said, f"The look goes on with {_receivers(others)}."]
+        return [*said, "The look waits for a receiver to come free."]
 
     def _heard_nothing_words(self) -> str:
         """What the look says of the receivers named for hearing nothing on FM broadcast
@@ -1151,23 +1172,15 @@ class Look:
             by.setdefault(code, []).append(rid)
         return " ".join(failed_words(ids, code) for code, ids in by.items())
 
-    def _gave_up_words(self) -> str:
-        g = self.gave_up[-1]
-        names = self.svc.station_names(g["for"])
+    def _gave_up_words(self, g: dict[str, Any], kinds: Collection[str] | None = None) -> str:
+        """Why the look gave a receiver up (``g``, one of ``gave_up``), naming the stations as
+        ``words.told_names`` does for a caller given ``kinds`` (None: every kind)."""
+        names = told_names(self.svc.stations_of(g["for"]), kinds)
         return (
             f"Receiver {receiver_name(g['receiver'])} stopped looking around to write "
             f"{joined(names) or 'one of your stations'}: your stations come "
             "first."
         )
-
-
-def _group(band_id: str | None) -> str | None:
-    if band_id is None:
-        return None
-    try:
-        return bandplan.find(band_id).group
-    except KeyError:
-        return None
 
 
 def _order(group_id: str) -> int:

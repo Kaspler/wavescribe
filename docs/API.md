@@ -89,9 +89,11 @@ uv run wavescribe api --token-file ~/.wavescribe-agent.token list-stations
 
 `GET /api/v1/openapi.json` is the API's description (OpenAPI 3.1), made from the route table and
 needing no token: each operation's name (`operationId`), the scope it needs (`x-scope`), its
-parameters, body and answer as JSON Schema, an example, its refusal codes (`x-refusals`), and
+parameters, body and answer as JSON Schema, an example, its refusal codes (`x-refusals`),
 whether it is one of the common operations an AI agent gets as a tool of its own by default
-(`x-core`). [openapi.json](openapi.json) in this folder is the same document.
+(`x-core`), and, for one whose answer may take longer than the usual 200 seconds, how long it
+may take at most (`x-wait-s`), which `wavescribe api` and `wavescribe mcp` wait for.
+[openapi.json](openapi.json) in this folder is the same document.
 
 For an AI agent, `wavescribe mcp` offers these operations as Model Context Protocol tools, those
 the token may use ([AGENT_TOOLS.md](AGENT_TOOLS.md#1-mcp-tools-your-agent-can-call)).
@@ -106,14 +108,14 @@ with its method.
 |---|---|---|
 | `GET /api/v1/` | read | the API's version and the token used |
 | `GET /api/v1/openapi.json` | none | the API's description |
-| `GET /api/v1/status` | read | how listening stands: `state` (`listening`, `paused`, `loading`, `problem`), `problem` (the sentence, with what to do: a station down, a model that couldn't be loaded and when it is tried again, receivers waiting, the disk too full to keep what is heard, or a file of yours that couldn't be read as it started), `paused`, `ready`, `stations`, `listening` |
+| `GET /api/v1/status` | read | how listening stands: `state` (`listening`, `paused`, `loading`, `problem`), `problem` (the sentence, with what to do: a station down, a model that couldn't be loaded and when it is tried again, receivers waiting, the disk too full to keep what is heard, or a file of yours that couldn't be read as it started), `paused`, `ready`, `stations` (those the token sees), `listening` |
 | `GET /api/v1/health` | control | the machine's health, as the page's Health shows it, with `damaged_files`: each file that couldn't be read as it started (`file`, `name` (the file in words: "the settings file"), `said`, `by_hand`, `copy` where one Wavescribe writes was set aside, and `asks_again`: what starting it afresh asks again, from `setup`, `terms`, `confirmations` and `licences`, empty for the rest); `store_off`, why nothing is kept on this run and how to have it kept (null: it is); and `store.retention.audio_off`, why recording can't be switched on and how to have it (null: it can); in `pipeline`, `dropped_why` (work dropped since the start by stage and why: `full` and `stale` lost to load, the rest not, such as `declined`) and, per station in `lag`, `wait_p50`/`wait_p95` (seconds from the hand-over to be written to its text, the part that grows with load) |
-| `GET /api/v1/stations` | read | the stations, each as the page lists it |
+| `GET /api/v1/stations` | read | the stations of the kinds of radio the token is given ([below](#what-a-token-sees)), each as the page lists it |
 | `GET /api/v1/stations/{id}` | read | one station |
-| `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml (`config/stations.example.toml` describes them), and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`) |
-| `POST /api/v1/stations/{id}` | control | change a station: the fields given change |
+| `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml (`config/stations.example.toml` describes them), and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`) |
+| `POST /api/v1/stations/{id}` | control | change a station: the fields given change; one that starts again on a new address while its old one still lets go says so (code `stopping`), the change kept, and starts by itself once it has |
 | `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it |
-| `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only. A radio station that waits once started says why (`running` false, `waiting`, `waiting_why`); one whose receiver a scan, a check or being set aside has is refused with those words (codes `held`, `set_aside`), nothing changed; a receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`), one the station needs otherwise is given back first |
+| `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only. A radio station that waits once started says why (`running` false, `waiting`, `waiting_why`); one whose receiver a scan, a check or being set aside has is refused with those words (codes `held`, `set_aside`), nothing changed; a receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`), one the station needs otherwise is given back first; a receiver that moved for it says where it is now (`receiver`: `id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)); a station stopped a moment ago whose source still lets go is refused (code `stopping`) and starts by itself once it has |
 | `POST /api/v1/stations/{id}/stop` | control | stop it |
 | `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
 | `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
@@ -140,9 +142,9 @@ can change with the page):
 | `GET /api/v1/models` | read | the models: each job's chain, what is downloaded (and, as `damaged`, what was downloaded but isn't whole on disk any more), licences, downloads |
 | `GET /api/v1/models/plan?want=…&languages=…` | read | what to download for what you want on this Mac; downloads nothing |
 | `POST /api/v1/models/chain` | admin | the order a job tries its models in |
-| `POST /api/v1/models/{id}/fetch`, `/stop` | admin | download a model from where its makers publish it, or stop |
-| `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it |
-| `POST /api/v1/models/{id}/accept` | admin | accept its licence ([below](#accepting-a-licence)) |
+| `POST /api/v1/models/{id}/fetch`, `/stop` | admin | download a model from where its makers publish it (409, `no_room`, when the disk has no room for it), or stop its download (409, `not_downloading`, when nothing of it is downloading); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
+| `GET /api/v1/models/{id}/remove`, `POST` | read, admin | what removing a model frees, and remove it; a model of your own isn't removed here (409, `own_model`, on both); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
+| `POST /api/v1/models/{id}/accept` | admin | accept its licence ([below](#accepting-a-licence)); an id `GET /api/v1/models` doesn't list: 404, `not_found` |
 | `GET /api/v1/jobs` | read | where the assistant's jobs run, in words (`place`), the model and how it fares; the address and the key's last characters with an admin token only ([below](#where-the-assistant-runs)) |
 | `POST /api/v1/jobs/{job}` | admin | set where a job runs: `source`, and `address` and `model` for a program or a service |
 | `POST /api/v1/jobs/{job}/test` | control | one small request, holding no radio text, to where it runs |
@@ -162,7 +164,7 @@ can change with the page):
 | `GET /api/v1/outputs`, `POST` | admin | outputs and webhooks (a URL can hold a secret, so reading them is admin's too) |
 | `DELETE /api/v1/outputs/{id}`, `POST /api/v1/outputs/{id}/test` | admin | delete one; send it a test event |
 | `GET /api/v1/deliveries` | admin | what the outputs sent lately; `output` |
-| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token ([below](#tokens-that-make-tokens)) |
+| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token ([below](#tokens-that-make-tokens)); revoking a push token frees the stations it made, which go on taking events that never change their class ([FEED.md](FEED.md#many-places-one-central-server)) |
 
 Finding internet stations, as *Add a station* does:
 
@@ -188,19 +190,19 @@ The radio, as the Radio tab and the receivers do:
 
 | Route | Scope | What it does |
 |---|---|---|
-| `GET /api/v1/receivers` | control | the receivers: where each is tuned, whether it runs, its stations; `span_mhz` is what each takes in now (`[lo, hi]` in MHz, where Hear it or a look has it for now included), `saved_span_mhz` what it takes in at its saved place (`center_mhz`); `scan=true` also lists the dongles plugged in, each with `shared` when another has its serial (Wavescribe can't tell those apart) |
+| `GET /api/v1/receivers` | control | the receivers: where each is tuned, whether it runs, its stations; `span_mhz` is what each takes in now (`[lo, hi]` in MHz, where Hear it or a look has it for now included), `saved_span_mhz` what it takes in at its saved place (`center_mhz`), `state` `set_aside` while it is set aside for another program (else null); a place is left out for a kind of radio the token may not be given ([below](#what-a-token-sees)); `scan=true` also lists the dongles plugged in, each with `shared` when another has its serial (Wavescribe can't tell those apart) |
 | `GET /api/v1/receivers/{id}` | control | one receiver |
 | `POST /api/v1/receivers` | control | add a receiver: `id`, `serial`, `center_mhz`, `gain_db`; an id already used is refused (code `exists`). While another dongle on USB has the same serial, the receiver is added and the answer says so: `warning`, the header's sentence (which of the two opens for it isn't certain, and may change when they are plugged in again; give each its own serial), and `guide`, where the hardware guide says how |
-| `POST /api/v1/receivers/{id}` | control | change its `center_mhz`, `gain_db`, `sample_rate`, `ppm` or `antenna`; a retune that leaves stations out asks first (code `retune`) |
+| `POST /api/v1/receivers/{id}` | control | change its `center_mhz`, `gain_db`, `sample_rate`, `ppm` or `antenna`; a retune that leaves stations out asks first (code `retune`); the answer is the receiver as `GET /api/v1/receivers` gives it to that token |
 | `DELETE /api/v1/receivers/{id}` | control | delete a receiver added on the page or here; refused while stations use it (code `in_use`, with their ids in `stations`), for one the stations file sets up (`in_file`), and for no such receiver (404, `not_found`, as every route that names a receiver) |
-| `POST /api/v1/receivers/{id}/move`, `…/undo` | control | move it to `center_mhz` (`force` when stations pinned to it would stop, code `pinned`), and undo the last move; with `look`, lend it there to be looked at instead, its saved centre untouched, by Hear it's rules (`take`, `stop_look`; codes `would_stop`, `looking`, `out_of_reach`, `held`): the answer is its `loan`, also in each receiver's row as `loan` (`was_mhz`, `center_mhz`, `paused`, `for`: `look` or `ear`) |
+| `POST /api/v1/receivers/{id}/move`, `…/undo` | control | move it to `center_mhz` (`force` when stations pinned to it would stop, code `pinned`), and undo the last move: the answer says where it is (`receiver`), where Undo takes it (`undo`) and where another receiver could go instead (`instead`, on a `pinned` refusal too), each `center_mhz` left out for a kind of radio the token may not be given ([below](#what-a-token-sees)); with `look`, lend it there to be looked at instead, its saved centre untouched, by Hear it's rules (`take`, `stop_look`; codes `would_stop`, `looking`, `out_of_reach`, `held`): the answer is its `loan`, also in each receiver's row as `loan` (`was_mhz`, `center_mhz`, `paused`, `for`: `look` or `ear`), its places left out the same way |
 | `DELETE /api/v1/receivers/{id}/loan`, `POST …/loan/keep` | control | send a lent receiver back (what it paused starts again; one lent to the ear stops it), or keep it where it went as a move (`moved`, `stopped`, `words`); `no_loan` when it isn't lent |
 | `POST /api/v1/receivers/{id}/role` | control | what it is for, `role`: `look`, `stations`, `both`, or null for the default; a preference a look around and a plan follow, which stops and retunes nothing; receivers also list `role`, `role_default`, `role_when_default` (the role the default is, so a choice equal to it can be sent as null) and `colour_order` |
-| `POST /api/v1/receivers/{id}/set-aside` | control | set it aside for another program (`on: true`): Wavescribe lets it go and opens it for nothing until it is taken back (`on: false`); what would open it meanwhile is refused with code `set_aside` |
+| `POST /api/v1/receivers/{id}/set-aside` | control | set it aside for another program (`on: true`): Wavescribe lets it go and opens it for nothing until it is taken back (`on: false`); what would open it meanwhile is refused with code `set_aside`. The answer is the receiver as `GET /api/v1/receivers/{id}` gives it to that token, and what it ended there (`stopped`) |
 | `GET`, `POST`, `DELETE /api/v1/radio/receivers/{id}/check` | control | its last check of its setup and what a check would do now; check it (its stations stop for a few seconds); stop the check |
 | `POST /api/v1/receivers/{id}/monitor` | control | keep it running with no station, to watch its spectrum (`on`) |
-| `GET /api/v1/receivers/{id}/spectrum` | control | what it takes in now: its spectrum line |
-| `GET /api/v1/receivers/{id}/waterfall` | control | its spectrum lines over time (`since`); a free receiver opens to be looked at |
+| `GET /api/v1/receivers/{id}/spectrum` | control | what it takes in now: its spectrum line, where it is centred (`center_hz`) left out for a kind of radio the token may not be given, and each level (`db`) null where it has no value ([below](#what-a-token-sees)) |
+| `GET /api/v1/receivers/{id}/waterfall` | control | its spectrum lines over time (`since`); a free receiver opens to be looked at; where they lie (`center_hz`, `lo_hz`, `hi_hz`) left out the same way as the spectrum's; each of `rows` is `[t, base64 bytes]`, a byte for each slot, lowest frequency first: level = `floor_db + byte × step_db`, and 255 is no value |
 | `GET /api/v1/radio` | control | the Radio page's view: the region and its bands, the receivers, what was found, the scan, the spurs, what is kept of each kind |
 | `GET /api/v1/radio/heard` | read | the frequencies the scans found (`band`) |
 | `GET /api/v1/radio/events` | control | what happened on the radio, by band: found, caught, alerts, a receiver's trouble; `hours` (at most 168) or `since` and `until` (at most a week apart) |
@@ -212,13 +214,13 @@ The radio, as the Radio tab and the receivers do:
 | `POST /api/v1/radio/look_around` | control | choose where to look around (`groups`, kept in the order given: a look sweeps them in that order where it costs no time); it asks nothing, whatever the groups hold |
 | `GET /api/v1/radio/confirmations` | control | what is confirmed for each kind of radio (`kinds`: `name`, `acts` with `at` and `by` or null, `says`) and what waits for a confirmation (`waiting`); every kind's one name (`kind_names`: `label`, `name`, `words`, `warning`); what may be done with each kind now (`kind_rules`, [below](#confirming-a-kind-of-radio)) |
 | `POST`, `DELETE /api/v1/radio/confirmations/{kind}/{act}` | admin | confirm one sentence for a kind (`listen`, `keep_more`, `send_out`), or take it back; the answer says what that stopped or removes (`stopped`, `taking_back`, `count`) ([below](#confirming-a-kind-of-radio)) |
-| `POST /api/v1/radio/tune` | control | make a station of a frequency: `device` (or `any`), `mhz`, `mode`, `language`, `translate_to`, `transcribe`, `translate`. Always saved: on `any`, one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it, or null while it waits; a receiver lent elsewhere whose window hears it (the one named, or any) keeps the loan as its place, so it is written at once (`loan_kept`: `receiver`, `stopped`, `words`, and the move's answer with its undo) |
+| `POST /api/v1/radio/tune` | control | make a station of a frequency: `device` (or `any`), `mhz`, `mode`, `language`, `translate_to`, `transcribe`, `translate`. Always saved: on `any`, one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), or null while it waits; a receiver lent elsewhere whose window hears it (the one named, or any) keeps the loan as its place, so it is written at once (`loan_kept`: `receiver`, `stopped`, `words`, and the move's answer with its undo) |
 | `GET`, `POST`, `DELETE /api/v1/radio/ear` | control | what the ear plays (with `loan`: the receiver lent to it, `was_mhz`, `center_mhz`, `paused`); hear a frequency (`mhz`, `mode`, `receiver`) on a receiver that holds it, else on one borrowed for it, which goes back when the ear stops: one that would stop stations, a watch or their alerts only with `take` or the remembered choice "always" (else code `would_stop`, with `receiver`, `center_mhz`, `stations`, `watches`, `alerts`; carried as `would_stop` on an `acknowledge` refusal when both are due), one looking around or scanning only with `stop_look` (else `looking`, with `left_s`); digital radio never, here or by hear whoever talks (code `fact`, with `kind`); stop it (a lent receiver goes back) |
 | `POST /api/v1/radio/ear/keep` | control | keep the receiver lent to the ear where it went, as a move (`moved`, `stopped`, `words`); `no_loan` when none is lent |
 | `GET`, `POST /api/v1/radio/ear/take` | read, admin | the remembered choice `take`: `ask` (the default) before a receiver is taken from what it runs, or `always`; setting it is an admin token's own call, named in the audit line as `act=ear_take` |
-| `POST`, `DELETE /api/v1/radio/ear/scan`, `POST …/scan/lockout` | control | hear whoever talks on a list of channels (`freqs_mhz`, `mode`); end it; skip a channel |
+| `POST`, `DELETE /api/v1/radio/ear/scan`, `POST …/scan/lockout` | control | hear whoever talks on a list of channels (`freqs_mhz`, `mode`), never one with a channel of digital radio (code `fact`, with `kind`); end it; skip a channel |
 | `GET /api/v1/radio/hand`, `GET`, `POST`, `DELETE /api/v1/radio/hand/{id}` | control | Radio's hand tuner: each receiver as it has it; how one stands, with its spectrum (`lo`, `hi`); tune one by hand (`mhz`, `mode`, `squelch_db`, `channel_khz`, `gain_db`, `pause`: a frequency outside what it hears moves it, stopping its stations); let it go. Asking keeps it tuned: nobody asking for about a minute, and nobody listening, lets it go |
-| `POST`, `DELETE /api/v1/radio/hand/{id}/scan`, `POST …/lockout`, `POST …/station` | control | scan channels in what it hears (`freqs_mhz`, `mode`), stopping where someone talks; end the scan; skip a channel (`mhz`, `on`); add what it is tuned to as a station (`name`, `language`, `translate_to`, `does`, `retune`), which never confirms its kind of radio |
+| `POST`, `DELETE /api/v1/radio/hand/{id}/scan`, `POST …/lockout`, `POST …/station` | control | scan channels in what it hears (`freqs_mhz`, `mode`), stopping where someone talks; end the scan; skip a channel (`mhz`, `on`); add what it is tuned to as a station (`name`, `language`, `translate_to`, `does`, `retune`), which never confirms its kind of radio: the answer is the station as `POST /api/v1/radio/tune` gives it |
 | `GET /api/v1/radio/found` | control | everything found and every place saved by hand, newest first (`band`, `limit`, `offset`): each with what was learnt about it (`words`) and its `state` |
 | `POST /api/v1/radio/found` | control | save a place by hand to look at later (`mhz`, `name`, `note`); saved is not listened to |
 | `DELETE /api/v1/radio/found/{id}` | control | forget a place of Found: its mark until it is on the air again, what the scans found there, and that it was saved |
@@ -293,18 +295,21 @@ sentence for a person; `code` is for the program.
 
 | Status | `code` | Why |
 |---|---|---|
-| 400 | `bad_request` | a parameter or a body field doesn't fit the route; `fields` lists each |
+| 400 | `bad_request` | a parameter or a body field the route declares doesn't fit it (missing where it is required, of a wrong type, out of its bounds), a parameter it doesn't take, or a body field it doesn't take where it lists all it takes (such as `POST /api/v1/terms/accept`); `fields` lists each |
 | 400 | `bad_json` | the body isn't JSON |
 | 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole) |
 | 403 | `remote_off` | a `control` or `admin` token made for the Wavescribe machine, used from elsewhere |
 | 403 | `scope` | the token's scopes don't include `needs` |
-| 404 | `no_route`, `not_found` | no such route; no such station. A digest's `not_found` says which in `missing`: `summary` (none kept with that number), `kept` (a digest just made is no longer kept to be read aloud), `making` (none being made with that id: finished already, or the id is mistyped) |
+| 403 | `not_given` | the request aims at a frequency of a kind of radio the token isn't given, named in `kind`; nothing is done ([What a token sees](#what-a-token-sees)) |
+| 404 | `no_route`, `not_found` | no such route; no such station, receiver or model. A digest's `not_found` says which in `missing`: `summary` (none kept with that number), `kept` (a digest just made is no longer kept to be read aloud), `making` (none being made with that id: finished already, or the id is mistyped) |
 | 405 | `method_not_allowed` | the route takes other methods (`Allow` lists them) |
 | 409 | `terms` | the terms of use aren't accepted yet: what would receive, download, process or send waits for them; `read` and `accept` name the routes ([The terms of use](#the-terms-of-use)) |
 | 409 | Wavescribe's own | the request is understood, and Wavescribe refuses it as things stand: `unconfirmed`, `acknowledge`, `retune`, `switched_off` and others, with the page's own sentence |
+| 409 | `stopping` | a station this start or change starts again still lets go of its old source (stopped a moment ago, or moved to a new address or receiver): it starts by itself once that source has ended, and what was asked stays done. The routes that list it in `x-refusals` can answer it, for their own change or for one made elsewhere a moment before |
 | 409 | `no_llm`, `no_model` | a question or a digest with no model that writes in this run; or with one that couldn't be loaded (not enough free memory, its files damaged or gone), or where the assistant runs gave no answer and nothing answered for it, said in plain words with what to do, at once |
 | 413 | `too_large` | a body larger than the limit |
 | 429 | `slow_down`, `busy` | too many requests with this token, or a question refused for now, with the limit it met in `limit`: `questions` (several already wait for the model) or `model` (the model has too much other work waiting); `Retry-After` says when to try again |
+| 500 | `internal` | something went wrong in Wavescribe itself while answering: not the request's fault, and never a refusal. The cause is in Wavescribe's log; try again |
 | 504 | `timeout` | no answer to a question in time |
 
 ## Limits
@@ -326,22 +331,197 @@ sentence for a person; `code` is for the program.
 
 ## What a token sees
 
-What was heard (lines, search, answers, alerts, events) is what the feed shows another machine,
-whatever the token's scope: the lines of stations whose kind of radio may leave this machine
-(*What's kept of each kind of radio*, on the Radio tab), and alerts heard on others without their
-words. A token made with `--all-kept` and used on the Wavescribe machine reads everything kept,
-as the page does; from another machine it reads only what may leave, like any token.
+A token limits what a program does through `/api/v1` and `/feed/v1`. The page's own API
+(`/api/manage/…`) needs no token: it answers any program on this machine that sends its
+`X-Wavescribe` header, with all the page shows and does. So a token limits a program on another
+machine, or one on this machine that keeps to `/api/v1`.
 
-Of the stations, a `read` token sees the ones whose kind of radio may leave, without the address
-their audio comes from; a `control` or `admin` token sees every station, as the page does, to
-run them.
+A token is given some kinds of radio, whatever its scope. One made with `--all-kept` and used on
+this machine is given every kind and reads everything kept, as the page does. Any other token,
+an `admin` one included, is given the kinds that may leave this machine (*What's kept of each
+kind of radio*, on the Radio tab). Spectrum no band plan lists counts as private radio, and so
+does a kind this version doesn't know. What a token isn't given is kept from it in three ways,
+the first the strongest:
 
-What was found on the radio follows the same rule as what was heard: the frequencies the scans
-found, a scan's and a look's finds (and a look's count of finds for a group where one is left
-out), the detectors' marks, the bands in what happened on the radio, the names and notes given
-to frequencies, and the channel someone talks on in Hear whoever talks are given only for the
-kinds of radio that may leave this machine, unless the token reads all that is kept and is used here. What a receiver takes in (its
-spectrum and waterfall) is power, not anything heard, and a `control` token gets it whole.
+1. **What was said** on radio of a kind it isn't given is left out.
+2. **Stations** of such a kind are left out, and what it aims at such a frequency is refused.
+3. **The radio's instruments** leave the frequencies, places and levels of such kinds out of their
+   answers, as listed below; what remains can still tell roughly where such radio is.
+
+### What was said
+
+What was said on a station of a kind of radio that may not leave this machine (its lines, their
+translations, and every summary, answer and alert that quotes them) is left out for every token
+but one made with `--all-kept` and used on this machine, wherever it would be quoted: the feed,
+the lines and search here, Ask's answers, digests, alerts, live events and the agent tools. The
+same goes for what a station no longer configured left behind. An alert heard on such a station
+comes without its words; one heard only on kinds whose alerts stay on this machine until the
+person confirms they may be sent out doesn't come at all.
+
+Alerts come the same way from `GET /api/v1/alerts`, `GET /api/v1/events` and the agent tools'
+`wait_for_events`: as `/feed/v1` gives them, and then an alert first heard on a station of a kind
+the token isn't given is left out whole, and such stations are left out of any other alert's list
+of stations. `/feed/v1`'s own alerts follow only the feed's rules.
+
+### Stations
+
+A token sees and runs only the stations of the kinds of radio it is given, whatever its scope.
+Any other station is none to it. It is left out of every list of stations (such as each
+receiver's, setup's, an alert's, what a loan or a check paused, what a move or a keep stopped,
+the stations the home language follows, those a model is used by) and of the count
+`GET /api/v1/status` gives; an alert first heard on it is left out whole; a sentence that would
+name it says "a station" instead, once however many there are; and its routes
+(`/api/v1/stations/{id}` and those under it) answer 404 `not_found`, as for a station that
+doesn't exist. Its id or name can still show in these places:
+
+- The words of a refused change (adding or renaming a station, and the like), and the id a change
+  makes. Names and ids are shared by every station: adding or renaming a station, or making one
+  of a frequency, is refused when its name or id is one such a station already holds, and an id
+  made from a name steps past one already held (`-2`); either tells the token that such a station
+  exists.
+- `/feed/v1`'s alerts (each alert's `station` and `stations`).
+- An alert rule's stations (`GET /rules`, with a `read` token).
+- The digest schedule's stations (`GET /digest/schedule`, with a `read` token).
+- An output's stations (`GET /outputs`, with an `admin` token).
+
+The last three are settings, given as they are kept, so that sending one back as it was read
+changes nothing; what the rules' answer works out beside them (`uncovered`, the languages no rule
+covers, by station) still leaves such stations out. A station made of a frequency and given no name
+is named after its frequency or its band's channel, so its id tells that frequency wherever the id
+shows.
+
+A `read` token sees its stations without the address their audio comes from, except one made
+with `--all-kept` and used on this machine, which sees them whole. A `control` or `admin` token
+sees them whole, as the page does, to run them: each one's id and name, its frequencies (`mhz`,
+`fm_mhz`), where a receiver must sit to hear it (`reach_center_mhz`) and the sentences that say why
+it waits or can't run (`reason`, `waiting_why`, `out_of_reach`); and in each receiver's list of
+stations, those it writes (`id`, `name`, `mhz`), which tell roughly where that receiver sits. The
+sentence that says a station's receiver doesn't hear it (`out_of_reach`, and every answer that holds
+it) says what the receiver hears where it is tuned only where the kind of radio at that receiver's
+centre may be given. Wherever an answer names a station, it names it by its id and name, which for a
+station made of a frequency say that frequency.
+
+What a token aims at a kind of radio it isn't given is refused, 403 `not_given` with that
+`kind`, and the request is not carried out. A frequency goes by the band plan's kind there, and
+the refusal names the frequency the request gave. A station goes by the kind it would be made in
+(its `privacy_floor`, its channel's width from `mode` and `channel_khz`, or a remote station's
+stated `privacy`), and the refusal names that kind and no frequency: "It is for <kind>, and this
+token isn't given that kind of radio." So it is with:
+
+- making a station of such a frequency, or giving one such a frequency, settings that make the
+  station such a kind (a floor, a channel wider than its band's, as wide as broadcast FM, a remote
+  station said to be of it) or a watch over a band or range of such a kind (`POST /radio/tune`,
+  `POST /stations`, `POST /stations/{id}`);
+- hearing it (`POST /radio/ear`), or tuning the hand tuner there (`POST /radio/hand/{id}`);
+- a list of channels holding one (Hear whoever talks, a hand tuner's scan), and skipping one
+  (`…/lockout`);
+- making a station of what the hand tuner is tuned to, when it is tuned to such a kind or when
+  the station as it would be made (as wide as it is made) is of such a kind;
+- a place a look checks again (`places`);
+- saving, naming, noting or forgetting such a frequency (`POST /radio/found`,
+  `POST /radio/heard/{hz}`, `POST /radio/notes/{hz}`, `DELETE /radio/heard/{hz}`), the same
+  whether or not a signal is there.
+
+Where a fact rules an act out for every token (Hear it never plays digital radio), that act's own
+refusal (`fact`) answers instead.
+
+### The radio's instruments
+
+The receivers (their places, spectrum and waterfall), scans, looks around and their walks, the
+detectors' marks, Found and the plan, the names and notes given to frequencies, the hand tuner
+and the ear are the radio's instruments. Their routes need a `control` token, except the
+frequencies the scans found, what band watches caught and the ear's choice to borrow a receiver
+(`GET /radio/heard`, `GET /radio/catches`, `GET /radio/ear/take`), which a `read` token reads.
+Their answers leave out the frequencies, places and levels of kinds of radio the token isn't
+given, as follows.
+
+What was found on the radio is given only of the kinds of radio the token is given: the
+frequencies the scans found, the places in Found and the plan's finds, a scan's, a still's and a
+look's finds (and a look's count of finds for a group where one is left out, as null), the
+detectors' marks, the events in what happened on the radio (each by its own kind, an overload by
+the kind at its receiver's centre; a receiver's trouble has no frequency and is always told), the
+names and notes given to frequencies (a note at a find by the find's own kind, which a find
+wider than its band can make stricter), and the channel someone talks on in Hear whoever talks. A
+range swept is told only where every kind of radio over it is given, as far as a signal inside
+it reaches past its edges: a scan's range and what says it (`start_mhz`, `stop_mhz`, `what`,
+`band`, `note`, `error`), each run of a look and each receiver sweeping in it (`lo_mhz`,
+`hi_mhz`, `bands`), and where a sweep's picture reaches (`start_mhz`, `stop_mhz`, `warnings`). Of
+a look's walk, where each walking receiver is, what it finds and each place checked again are
+given where their kind is. To every token but one that reads everything kept on this machine, a
+still of the dial (`GET /radio/scans`) spans the stretch asked for, leaves out what its scan
+swept (`what`), has no value in the slots its scan didn't reach, and is null when no find or
+level of it is left. A stretch needing more slots than its scan keeps comes in at most 2,000
+equal slots, each the strongest level inside it, or null.
+
+What a receiver takes in (its spectrum and waterfall, the hand tuner's spectrum) and a sweep's
+picture are power, not anything heard: a level for each equal slot of a stretch. A slot within
+15 kHz of a kind of radio the token may not be given (as far as a signal inside it reaches past
+its edges) has no value, and a picture whose place is
+left out (by the rule below, or as a range swept is) has no value anywhere: beside slots with no
+value, its levels would say where the kinds' edges fall in it, and so where it is. In a list of
+levels (`db`), null is no value: no reading there, or a kind of radio this token may not be
+given. In a waterfall row's bytes, no value is 255; real levels top out at 254. What is said of
+all of a picture's power (`clipped`, `noise_db`) is left out when any slot has no value.
+
+A withheld field is left out of the answer, except where null already means none, which a
+withheld value then reads as. Such are a level (an element of a list, not a key), a look's count
+of finds for a group, the ear's nearest mark (`nearest_mark`, null whenever no mark is near), the
+channel a scan holds (`holding_mhz`, null while it holds none) and a still of the dial with no
+find or level left.
+
+Beside the stations it sees and the ids and names listed under Stations, a field that would give
+a token a frequency of a kind of radio it may not be given is left out of the answer, or reads as
+null as above. The centre of a receiver Hear it or the hand tuner plays on sits a fixed offset from
+what it plays, so a token given that frequency can work the centre out, though the centre itself is
+left out when its kind isn't one the token is given. What is left out:
+
+- While Hear it plays such a kind, the ear says its mode, band and kind, not its frequency, its
+  signal or who talks in its scan.
+- Where a receiver sits is told only when the kind at its centre may be given and, while Hear it
+  plays on it (lent to it or not), the kind Hear it plays as well, since its window holds that
+  frequency. In every view of the receivers (their list, the radio view, setting one aside), a
+  receiver's centre and saved span go by the kind at that centre, where a cover sends it back by
+  the kind there, and what it takes in now by the kind at its middle.
+- Changing a receiver answers with it as the receivers' list gives it. Moving one and undoing a
+  move say where it is, where it was (`undo`) and where another receiver could go instead
+  (`instead`, on a `pinned` refusal too), each by the kind at that centre, as the list judges a
+  centre. Where it is goes also by the kind Hear it plays while it plays on that receiver, lent
+  to it or not; `undo` does only while Hear it plays on it unlent, since its saved place is then
+  where Hear it plays. The move that keeping a loan makes says where another could go instead
+  the same way.
+- What places a receiver's spectrum and waterfall (`center_hz`, `lo_hz`, `hi_hz`) is left out by
+  the same rule as where the receiver sits, and then none of their levels has a value.
+- Of a receiver lent to Hear it or to a look, where the loan has it now goes by that rule, and
+  where it was saved by the kind there.
+- Of the receiver Hear it plays on, what it takes in now is told only when where it sits may be
+  told: for one lent to Hear it, where the loan has it; for one it isn't lent to (kept where a
+  loan took it, or heard where it sat), its own place, so its centre and saved span are left out
+  too while Hear it plays there a kind the token may not be given.
+- Keeping the receiver lent to Hear it where it went says where it stays only when the kind at
+  its centre and the kind Hear it played there may both be given, in the answer and in its
+  sentence; where it was goes by the kind there.
+- A station's answer (making one of a frequency or of what the hand tuner is tuned to, adding
+  one, starting one) says where the receiver writing it is (`receiver.center_mhz`) by the same
+  rule, also by the kind Hear it plays while it plays on that receiver, lent to it or not; a loan
+  the station keeps as its place (`loan_kept`) is told as keeping one is.
+- A scan's channels of such a kind (Hear whoever talks, a hand tuner's) are left out of its
+  lists, with who talks on them.
+- A hand tuner on such a kind leaves out what is on the air there, who talks and where it is. On
+  any kind, its centre and what it takes in go by the kind at its centre and, while Hear it plays
+  on that receiver, as the receivers' list gives them; where they are left out, so is where its
+  spectrum reaches (`start_hz`, `stop_hz`).
+
+What is addressed by id answers as for an id no such thing has: a mark (404 `not_found`), a place
+of Found (404 `not_found`, in `POST /radio/found/check` too) and a find chosen in the plan
+(`unknown_find`). Forgetting every frequency the scans found (`DELETE /radio/heard`) forgets only
+those of the token's kinds. A sweep runs over any range (a scan, a look around): what it finds and
+where it reaches are given as above, so one over a range wholly of kinds not given runs and comes
+back with no finds and no levels. Moving a receiver or changing its centre is allowed whatever the
+kind there, and the answer says where it is as above.
+
+The instruments show the air, so what an answer keeps (its length, which rows are there, where a
+receiver could go) can still tell roughly where radio of a kind the token isn't given is. This is
+a filter on answers, not a way to hide that a kind of radio is in use or where.
 
 ## Confirming a kind of radio
 
@@ -435,10 +615,10 @@ answers have the page's own fields, which can change with the page.
 | `POST /api/v1/setup/goals` | control | what Wavescribe is for here: `goals`, such as `fm_radio` or `translate` |
 | `GET`, `POST /api/v1/setup/where` | read, admin | the country chosen and the countries (`lang`); with none chosen, `suggestions` (`{country, name, from}`): this Mac's time zone's country first, then its region setting's, one when they agree, never applied (`suggestion` is the first of them); choose it (`country`, two letters; `null` clears it), which also chooses the band plan's region, named in the audit line as `act=region` |
 | `GET`, `POST /api/v1/setup/languages` | read, control | the languages on the air (`on_air`: BCP-47 tags, `"detect"` when not known yet, or `null`) |
-| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined`; `false` wants it again, and so do choosing where the assistant runs (`POST /api/v1/jobs/assistant`: `rules_in_words` and `summaries`) and `models fetch` naming a model on the command line (the jobs that model does) |
+| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined`; `false` wants it again, and so do choosing where the assistant runs (`POST /api/v1/jobs/assistant`: `rules_in_words` and `summaries`) and downloading a model (the jobs that model does): by `models fetch` naming it on the command line, once it is downloaded; on the page or by `POST /api/v1/models/{id}/fetch`, once its download is under way |
 | `GET /api/v1/setup/kinds` | read | each kind of radio, its bands here, its rule and whether it is confirmed |
-| `GET /api/v1/setup/receivers` | control | each receiver, plugged in or free, its antenna, role and stations, and the dongles found that no receiver uses |
-| `GET /api/v1/setup/ready` | read | per goal, whether it is ready with no internet, and the downloads in order |
+| `GET /api/v1/setup/receivers` | control | each receiver, plugged in or free, its antenna, what it is for (`role`, `role_default`, `role_when_default`) and stations, and the dongles found that no receiver uses |
+| `GET /api/v1/setup/ready` | read | per goal chosen, whether it is ready with no internet, and the downloads in order; with no goal chosen, no goal, job or download |
 | `GET`, `POST`, `DELETE /api/v1/setup/downloads` | read, admin, admin | how the downloads stand; download the missing models one batch after another (or `ids`), each licence checked and none accepted; stop |
 | `GET /api/v1/guides/videos` | read | the short videos for each screen this version lists, which are on this Mac and their download (the fields of `wavescribe guides videos --json`, [AGENT_TOOLS.md](AGENT_TOOLS.md)); read from this Mac's files, before the terms of use too |
 | `POST /api/v1/guides/videos/download`, `POST …/stop`, `DELETE /api/v1/guides/videos` | admin | download the videos not on this Mac as one download, over https only (`not_listed`, `no_room`, `terms`); stop it (`not_downloading`); remove the downloaded copy, never those that come with Wavescribe (`downloading`), with `freed_mb` |
@@ -483,7 +663,7 @@ each step the one it needs.
    wavescribe api add-receiver --id a --serial <serial> --center-mhz 98.6 --gain-db 30 \
        --token-file control.token
    wavescribe api set-receiver-role a --role both --token-file control.token
-   wavescribe api get-setup-ready --token-file read.token   # what each goal needs, in order
+   wavescribe api get-setup-ready --token-file read.token   # what each goal chosen needs, in order
    ```
 
    The models a goal needs come with `start-setup-downloads` (admin): each licence is checked,

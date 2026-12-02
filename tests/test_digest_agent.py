@@ -143,7 +143,7 @@ def test_the_command_says_to_start_wavescribe_when_none_answers(capsys) -> None:
     assert "no Wavescribe answers" in captured.err and "wavescribe serve" in captured.err
 
 
-def test_the_command_explains_a_server_without_digests_or_not_wavescribes(capsys) -> None:
+def test_the_command_explains_a_server_that_isnt_wavescribe(capsys) -> None:
     answers = [(404, b'{"error": "not found"}'), (200, b"<html>A router's page</html>")]
 
     class Other(http.server.BaseHTTPRequestHandler):
@@ -163,7 +163,7 @@ def test_the_command_explains_a_server_without_digests_or_not_wavescribes(capsys
     try:
         assert main(["digest", "--url", url]) == 1
         assert capsys.readouterr().err == (
-            f"wavescribe: the Wavescribe at {url} makes no digests; update it and restart it "
+            f"wavescribe: what answers at {url} isn't Wavescribe; give its address with --url "
             "(HTTP 404)\n"
         )
         assert main(["digest", "--url", url]) == 1

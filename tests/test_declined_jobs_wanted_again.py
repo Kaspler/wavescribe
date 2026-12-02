@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -18,7 +19,7 @@ import pytest
 from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
 from tests.test_models_plan import MAC_16, models
-from wavescribe import declined, setup
+from wavescribe import declined, downloads, setup
 from wavescribe.catalog import models as cat
 from wavescribe.outside.cli import add_parser
 from wavescribe.sources import sdr
@@ -158,9 +159,11 @@ def test_the_command_line_wants_them_again_through_the_running_wavescribe(
     ],
 )
 def test_a_model_chosen_to_download_wants_again_the_jobs_it_does(
-    node: Running, model: str, still_off: list[str]
+    node: Running, model: str, still_off: list[str], monkeypatch
 ) -> None:
+    """Through the download route, which the page's download goes through too."""
+    monkeypatch.setattr(downloads, "fetch_command", lambda _model: [sys.executable, "-c", ""])
     admin = everything_switched_off(node)
-    setup.model_chosen(node.app, model)
+    v1(node, admin, "POST", f"/models/{model}/fetch")
     assert v1(node, admin, "GET", "/setup")["declined"] == still_off
     assert [j for j, off in switched_off(node, admin).items() if off] == still_off

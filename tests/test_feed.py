@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from tests.support.wait import wait_for
 from tests.test_pipeline import PLAN, station
 from tests.test_store import result
 from wavescribe.config import StationsConfig
@@ -75,15 +76,6 @@ def finish(hub: WebHub, store: Store, r, **translations: str) -> None:
     r.translations.update(translations)
     store.add_translations(r)
     hub.on_result(r)
-
-
-def wait_for(cond, timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if cond():
-            return
-        time.sleep(0.02)
-    raise AssertionError("timed out")
 
 
 def test_lines_that_finish_out_of_order_all_go_out_live_once(tmp_path: Path) -> None:

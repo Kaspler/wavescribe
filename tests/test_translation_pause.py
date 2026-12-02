@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from tests.support.fakes.clock import FakeClock
+from tests.support.wait import wait_for
 from tests.test_pipeline import (
     ENTRY,
     PLAN,
@@ -21,7 +22,6 @@ from tests.test_pipeline import (
     line,
     run_in_background,
     station,
-    wait_for,
 )
 from tests.test_segmenter import silence, tone
 from wavescribe.pipeline import Plan, Result, fan_out
@@ -31,15 +31,7 @@ from wavescribe.translate.pauses import Backlog, Pauses, paused_reason
 # -- the decisions, on a clock of our own ---------------------------------------------------------
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-def at(clock: Clock, t: float, p: Pauses, *waiting: Backlog):
+def at(clock: FakeClock, t: float, p: Pauses, *waiting: Backlog):
     clock.now = t
     return p.step(list(waiting))
 
@@ -49,7 +41,7 @@ def B(sid: str, behind: float, priority: float = 5, order: float = 0) -> Backlog
 
 
 def test_the_least_important_station_gives_way_at_the_bound() -> None:
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     assert at(clock, 1000, p, B("a", 89, 1), B("b", 10, 9, 1)) is None  # not yet
     what, pause = at(clock, 1001, p, B("a", 90, 1), B("b", 10, 9, 1))
@@ -63,7 +55,7 @@ def test_the_least_important_station_gives_way_at_the_bound() -> None:
 
 
 def test_one_station_at_a_time_while_the_queue_clears() -> None:
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     at(clock, 0, p, B("a", 95, 1), B("b", 95, 9))
     assert at(clock, 10, p, B("a", 120, 1)) is None  # the lines queued before need time
@@ -72,7 +64,7 @@ def test_one_station_at_a_time_while_the_queue_clears() -> None:
 
 
 def test_a_paused_station_resumes_once_caught_up_the_most_important_first() -> None:
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     at(clock, 0, p, B("c", 90, 5, 2), B("d", 90, 5, 1), B("e", 90, 5, 0))
     at(clock, 30, p, B("d", 100, 5, 1), B("e", 100, 5, 0))
@@ -91,7 +83,7 @@ def test_a_paused_station_resumes_once_caught_up_the_most_important_first() -> N
 
 
 def test_a_station_that_keeps_falling_behind_stays_paused_longer() -> None:
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     holds, t = [], 0.0
     for _ in range(7):
@@ -107,7 +99,7 @@ def test_a_station_that_keeps_falling_behind_stays_paused_longer() -> None:
 
 
 def test_a_deleted_station_is_forgotten() -> None:
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     at(clock, 0, p, B("b", 95, 9))
     p.count("b", 3)
@@ -123,7 +115,7 @@ def test_what_a_pause_says() -> None:
     )
     assert paused_reason(["A", "B", "C"]).startswith("Translation paused on A, B and C: ")
     assert "Their words" in paused_reason(["A", "B"])
-    clock = Clock()
+    clock = FakeClock(now=0.0)
     p = Pauses(clock)
     at(clock, 1234.56, p, B("b", 95, 9))
     view = p.view("b")
@@ -437,7 +429,7 @@ def test_a_restart_in_the_middle_of_a_pause_starts_afresh(quick, tmp_path) -> No
 def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     from tests.test_alerts import EN, UK, make, settle
 
-    alerter, actions, _, _, _ = make(tmp_path, {"en": EN, "uk": UK}, wait=0.5)
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK}, wait=0.5)
     a, b = station("a", priority=9), station("b", priority=1)
     mt = SlowTranslator()
     clock = clocked()
@@ -461,9 +453,9 @@ def test_alert_rules_read_a_paused_stations_own_words(quick, tmp_path) -> None:
     assert wait_for(lambda: paused(pipeline, "a"))
     said = line(a, "Corte de água em Vila Nova amanhã.")
     pipeline.ingest(said)
-    [alert] = settle(alerter)  # the rule read the words as said, untranslated
+    [alert] = settle(seen)  # the rule read the words as said, untranslated
     assert [h.rule_id for h in said.hits] == ["water"]
-    assert alert.status == "delivered" and actions.calls
+    assert alert["status"] == "delivered" and actions.calls
     assert said.translations == {} and said.flags == ("untranslated:en:busy",)
     # An alert's own translation isn't a station's line: it isn't paused.
     mt.release()
@@ -489,7 +481,8 @@ def test_lines_that_wait_for_the_translator_to_load_pause_nothing(quick, caplog)
     )
     for s in (a, b, b):
         pipeline.ingest(line(s, f"{s.id} waits"))
-    assert not wait_for(lambda: len(results) > 0, timeout=1.0)  # well past the bound
+    time.sleep(1.0)  # well past the bound
+    assert results == []
     loaded.set()
     assert wait_for(lambda: len(results) == 3)
     pipeline.stop()

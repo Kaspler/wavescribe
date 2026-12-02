@@ -320,8 +320,8 @@ test("the same data as Find's Caught here: its catches and notes, grouped by its
   assert.match(c, /groupCatches\(/);
   assert.match(c, /filterCatches\(/);
   assert.match(d, /fetchRead\(`\/api\/catches\?hours=\$\{hours\}&limit=500`\)/);
-  assert.match(d, /manage<\{ notes\?: Note\[\] \}>\("GET", "\/radio\/notes"\)/);
-  assert.match(d, /manage\("POST", `\/radio\/notes\/\$\{freq_hz\}`, n\)/);
+  assert.match(d, /api<\{ notes\?: Note\[\] \}>\("GET", "\/radio\/notes"\)/);
+  assert.match(d, /api\("POST", `\/radio\/notes\/\$\{freq_hz\}`, n\)/);
 });
 
 test("the catches and notes as the server gives them; none watched is nothing caught", async () => {

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.support.app import Running, make_app
+from tests.support.wait import wait_for
 from tests.test_ask import llm_server
 from tests.test_digest import MIN, NOW, FakeLlm, add, stocked
 from tests.test_pipeline import station
@@ -264,13 +265,6 @@ def test_another_machine_is_told_why_it_cant_have_a_digest(tmp_path: Path) -> No
         store.close()
 
 
-def until(condition, what: str) -> None:
-    deadline = time.monotonic() + 60
-    while not condition():
-        assert time.monotonic() < deadline, what
-        time.sleep(0.005)
-
-
 def test_digests_wait_in_line_and_the_status_says_where_each_stands(tmp_path: Path) -> None:
     store = stocked(tmp_path)
     web = Serving(store, submit=lambda run, given_up: True, poll_s=0.005)  # never the model's turn
@@ -288,12 +282,12 @@ def test_digests_wait_in_line_and_the_status_says_where_each_stands(tmp_path: Pa
 
         thread = threading.Thread(target=one, daemon=True)
         thread.start()
-        until(lambda: len(d.status()) == n, f"{rid} was never begun")
+        wait_for(lambda: len(d.status()) == n, 60, f"{rid} was never begun")
         return thread
 
     threads = [ask(n, rid) for n, rid in enumerate(ids, 1)]
     try:
-        until(lambda: all(r["calls"] for r in d.status()[:MAX_RUNNING]), "none was begun")
+        wait_for(lambda: all(r["calls"] for r in d.status()[:MAX_RUNNING]), 60, "none was begun")
         # A seventh is refused at once, with about when a place in the line comes free.
         conn = http.client.HTTPConnection(*web.server.server_address, timeout=60)
         conn.request("POST", "/api/digest", json.dumps({}), LOCAL)
@@ -323,7 +317,7 @@ def test_digests_wait_in_line_and_the_status_says_where_each_stands(tmp_path: Pa
         assert "id" not in theirs and theirs["here"] is False and theirs["state"] == "waiting"
         # One that is cancelled leaves the line, and the next takes its turn.
         assert d.cancel("waiting-1") == "cancelled"
-        until(lambda: [r["id"] for r in d.status()] == ids[1:], "the line never moved up")
+        wait_for(lambda: [r["id"] for r in d.status()] == ids[1:], 60, "the line never moved up")
         threads[0].join(60)
         assert answers["waiting-1"][0] == 409 and answers["waiting-1"][1]["code"] == "cancelled"
 
@@ -446,10 +440,7 @@ def test_the_page_cancels_a_digest_by_its_id(tmp_path: Path) -> None:
             target=lambda: answers.append(post(web.server, {"id": "page-0001-abc"})), daemon=True
         )
         asking.start()
-        deadline = time.monotonic() + 5
-        while not queue.calls:
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
+        wait_for(lambda: queue.calls)
         # The same gate as asking: no header, no cancelling.
         assert call(web.server, "/api/digest/page-0001-abc/cancel", headers={})[0] == 403
         # Another machine can't cancel what this one asked for: as if there were no such id.

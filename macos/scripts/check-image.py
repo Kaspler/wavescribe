@@ -190,7 +190,7 @@ def weak_imports(path: Path) -> list[str]:
     return sorted(set(re.findall(r"weak external (\S+) \(from libSystem\)", listing)))
 
 
-def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:
+def check(root: Path, wordlist: re.Pattern[bytes] | None) -> int:  # noqa: C901 - every check on the image in one pass, each finding printed as it is met
     local = machine()
     published = packaged(root)
     me = getpass.getuser().encode()

@@ -114,14 +114,14 @@ jobs:
         run: python3 scripts/check_layers.py
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       # Every tracked file whose first line is a shell's #!; the files they source are checked
-      # through them. SC2043 and SC2054 are meant where they stand: a loop over one package in
-      # build-python.sh, and configure options with commas in build-ffmpeg.sh.
+      # through them. A warning that is meant is switched off where it stands, with its reason
+      # (`# shellcheck disable=SC2043 # …`).
       - name: The shell scripts pass ShellCheck
         run: >-
           git ls-files -z
           | LC_ALL=C xargs -0 awk 'FNR == 1 && /^#!.*[\/ ](ba|da|k|z)?sh( |$)/ {print FILENAME} {nextfile}'
           | xargs uvx --from shellcheck-py==0.11.0.1 shellcheck
-          --external-sources --source-path=SCRIPTDIR --severity=warning --exclude=SC2043,SC2054
+          --external-sources --source-path=SCRIPTDIR --severity=warning
 
   shell:
     # The Mac app's shell (macos/Shell), built as macos/scripts/build-app.sh builds it.
@@ -134,7 +134,6 @@ jobs:
       - name: The Mac app's shell builds
         run: swift build -c release --arch arm64 --package-path macos/Shell
       - name: The Mac app's shell passes its tests
-        if: hashFiles('macos/Shell/Tests/**') != ''
         run: swift test --package-path macos/Shell
 
   page:
@@ -155,13 +154,12 @@ jobs:
       - run: npm ci --prefix frontend
       - name: The page's sources are laid out by Prettier
         run: npm --prefix frontend run format:check
+      - name: Install the page's lint tools
+        run: npm ci --prefix frontend/lint
       # React's rules of hooks and typescript-eslint's rules: what they find is shown, and
-      # doesn't fail the job yet.
-      - name: ESLint on the page (report only)
-        continue-on-error: true
-        run: |
-          npm ci --prefix frontend/lint
-          npm --prefix frontend/lint run lint
+      # doesn't fail the job yet. A config whose globs reach none of the page's sources fails.
+      - name: ESLint on the page (findings shown, not failing yet)
+        run: npm --prefix frontend/lint run report
       # Node's own test runner on the TypeScript sources: no test packages to install.
       - name: The page's own tests
         run: npm --prefix frontend test

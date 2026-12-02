@@ -7,14 +7,14 @@ import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { A, startAndPlay, stopAudio, toggleAudio } from "../lib/audio";
 import { copyText } from "../lib/copy";
 import { langNameEn, sameLang } from "../lib/lang";
-import { S, post, running, startStation } from "../lib/live";
+import { S, postAction, running, startStation } from "../lib/live";
 import { setCols } from "../lib/router";
 import { type Lamp as LampState, stateOf } from "../lib/station";
 import { emit, useTopics } from "../lib/store";
 import type { Station } from "../lib/types";
 import { Icon } from "../components/Icon";
 import { Button, ConfirmButton, Fold, Lamp, cx } from "../components/ui";
-import { type Any, get } from "../manage/api";
+import { type Any, get } from "../lib/http";
 import { spoken } from "../reading/Column";
 import { T } from "../reading/strings";
 import { ready, whenReady } from "../reading/ready";
@@ -231,7 +231,7 @@ export function StationCard({
             icon="power"
             aria-disabled={!ready() || undefined}
             title={ready() ? undefined : T.stillStarting}
-            onClick={whenReady(() => post(`/api/stations/${st.id}/start`))}
+            onClick={whenReady(() => postAction(`/api/stations/${st.id}/start`))}
           >
             {T.start}
           </Button>
@@ -337,7 +337,7 @@ export function StationCard({
             icon="power"
             confirm={T.stopStationConfirm}
             onConfirm={async () => {
-              await post(`/api/stations/${st.id}/stop`);
+              await postAction(`/api/stations/${st.id}/stop`);
             }}
           >
             {T.stopStation}

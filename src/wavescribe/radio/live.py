@@ -21,7 +21,7 @@ import dataclasses
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -44,9 +44,16 @@ from wavescribe.dsp.channel import NarrowbandDemodulator
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator
 from wavescribe.log import event
-from wavescribe.radio.bandplan import Band, logged_where, lookup, mhz_text, privacy_of
+from wavescribe.radio.bandplan import (
+    Band,
+    kind_given,
+    logged_where,
+    lookup,
+    mhz_text,
+    privacy_of,
+)
 from wavescribe.radio.keeper import claiming, lift
-from wavescribe.radio.service import RadioError, span_mhz
+from wavescribe.radio.service import LIVE_HOLDER, RadioError, span_mhz
 from wavescribe.radio.watch import OVERLOAD_SHOWN_S, overload_report
 from wavescribe.radio.words import joined, receiver_name, sentence, them
 from wavescribe.ready import tool_missing
@@ -404,7 +411,7 @@ def demodulator(cfg: SdrDevice, t: Tuning) -> WfmDemodulator | NarrowbandDemodul
     return NarrowbandDemodulator(cfg.sample_rate, offset, t.mode, t.channel_hz, t.squelch_db)
 
 
-def _band_channel_hz(band: Band | None, mode: str) -> float | None:
+def band_channel_hz(band: Band | None, mode: str) -> float | None:
     """The band plan's channel width for a narrowband mode, if it is one such a channel can
     have. The raster of a broadcast band (100 or 200 kHz) says nothing about an NFM or AM signal
     someone listens for inside it: that gets the mode's default width."""
@@ -514,9 +521,13 @@ class LiveService:
         mhz, name = mhz_text(rx.tuning.freq_hz / 1e6), receiver_name(device_id)
         return f"Receiver {name} is tuned by hand to {mhz} MHz: let it go on Radio first."
 
-    def tune(self, device_id: str, raw: dict[str, Any]) -> dict[str, Any]:
+    def tune(
+        self, device_id: str, raw: dict[str, Any], *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """Open the dongle's live receiver, or retune it. ``from`` says which page view tunes
-        it ("find" or "listen"), for messages that tell the user where to let it go."""
+        it ("find" or "listen"), for messages that tell the user where to let it go. ``kinds``:
+        the kinds of radio the caller may be given (None: every kind), for what its refusal and
+        its answer name as running there (``state``)."""
         if self.app.paused_since is not None:
             raise LiveError("Listening is paused: resume it to listen here.", "paused")
         d = self._config(device_id)
@@ -540,7 +551,7 @@ class LiveService:
             squelch_db = float(squelch) if squelch not in (None, "") else None
         except (TypeError, ValueError) as e:
             raise LiveError("The squelch is a level in dB, e.g. -40.") from e
-        channel_hz = None if mode == "wfm" else _channel_hz(raw) or _band_channel_hz(band, mode)
+        channel_hz = None if mode == "wfm" else _channel_hz(raw) or band_channel_hz(band, mode)
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
         self._check_ack(d.id, freq, mode, region, bool(raw.get("acknowledge")), tuning.width_hz)
         gain, pause = raw.get("gain_db"), bool(raw.get("pause"))
@@ -552,7 +563,7 @@ class LiveService:
                 # up no other receiver's tuning. Inside the window, nothing is claimed.
                 held = claiming(self.app, d.id, "the hand tuner")
                 with held if claimed else contextlib.nullcontext(), self._lock:
-                    if self._tune(d, tuning, gain, pause, view, claimed=claimed):
+                    if self._tune(d, tuning, gain, pause, view, claimed=claimed, kinds=kinds):
                         break
                 claimed = True
         except Exception:
@@ -565,7 +576,7 @@ class LiveService:
             raise
         lift(self.app, d.id)  # the person's use of it: a cover they moved it off may be asked again
         self._start_reaper()
-        return self.state(d.id)
+        return self.state(d.id, kinds=kinds)
 
     def _tune(
         self,
@@ -576,6 +587,7 @@ class LiveService:
         view: str | None,
         *,
         claimed: bool,
+        kinds: Collection[str] | None = None,
     ) -> bool:
         """Tune the dongle's receiver so, under the lock. False, with nothing done, when that
         moves the dongle and the receiver isn't claimed yet."""
@@ -609,7 +621,7 @@ class LiveService:
         elif not claimed:
             return False
         else:
-            self._move(d, cfg, tuning, pause)
+            self._move(d, cfg, tuning, pause, kinds=kinds)
         if view is not None:
             self._views[d.id] = view
         return True
@@ -646,8 +658,17 @@ class LiveService:
             self.close(device_id, resume=resume)
 
     def state(
-        self, device_id: str, *, lo_mhz: Any = None, hi_mhz: Any = None, watch: bool = False
+        self,
+        device_id: str,
+        *,
+        lo_mhz: Any = None,
+        hi_mhz: Any = None,
+        watch: bool = False,
+        kinds: Collection[str] | None = None,
     ) -> dict[str, Any]:
+        """The hand tuner on a receiver. ``kinds``: the kinds of radio the caller may be given
+        (None: every kind): ``holders`` names what runs there as the radio view's ``busy``
+        does, and ``paused`` only stations of those kinds."""
         d = self._config(device_id)
         rx = self._rx.get(d.id)
         cfg = rx.device.config if rx else self._current_config(d)
@@ -658,8 +679,8 @@ class LiveService:
             "center_mhz": cfg.center_hz / 1e6,
             "span_mhz": span_mhz(cfg),
             "gain_db": cfg.gain_db,
-            "holders": self._holders(d.id),
-            "paused": self._names((self._paused.get(d.id) or {}).get("stations", [])),
+            "holders": self._holders(d.id, kinds),
+            "paused": self._names((self._paused.get(d.id) or {}).get("stations", []), kinds),
         }
         if rx is None:
             return out
@@ -738,10 +759,13 @@ class LiveService:
         rx.scan.lock_out(float(mhz) * 1e6, on)
         return self.state(device_id)
 
-    def make_station(self, device_id: str, raw: dict[str, Any]) -> dict[str, Any]:
+    def make_station(
+        self, device_id: str, raw: dict[str, Any], *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """Keep what is tuned as a station (listened to, transcribed, or also translated), as
         Keep as a station does on the air (``RadioService.tune``): the receiver is let go once the
-        station is made, and stays tuned by hand while the page asks about a retune."""
+        station is made, and stays tuned by hand while the page asks about a retune. ``kinds``:
+        the kinds of radio the caller may be given (None: every kind), as ``tune`` takes them."""
         rx = self._rx.get(device_id)
         if rx is None:
             raise LiveError(f"Nothing is tuned on receiver {receiver_name(device_id)}.", "closed")
@@ -750,10 +774,11 @@ class LiveService:
             "device": device_id,
             "mhz": t.freq_hz / 1e6,
             "mode": t.mode,
-            "acknowledge": True,  # given when this frequency was tuned here
             "retune": bool(raw.get("retune")),
-            # languages: those language "auto" may be, as /radio/tune takes them
-            **{k: raw[k] for k in ("name", "language", "languages") if raw.get(k)},
+            # languages: those language "auto" may be, as /radio/tune takes them; acknowledge
+            # only as the caller gives it: tuned here, its kind is confirmed already, and making
+            # the station never confirms one (a station made wider may be of another kind)
+            **{k: raw[k] for k in ("name", "language", "languages", "acknowledge") if raw.get(k)},
         }
         if isinstance(raw.get("translate_to"), list):  # none included: the home's otherwise
             tune["translate_to"] = raw["translate_to"]
@@ -764,7 +789,7 @@ class LiveService:
             tune["transcribe"] = False
         elif does == "transcribe":
             tune["translate"] = False
-        return self.app.radio.tune(tune)
+        return self.app.radio.tune(tune, kinds=kinds)
 
     # -- internals ------------------------------------------------------------------------
 
@@ -774,10 +799,15 @@ class LiveService:
             raise LiveError(f"There is no receiver {device_id!r}.")
         return d  # type: ignore[return-value]
 
-    def _names(self, station_ids: list[str]) -> list[str]:
-        """Stations as the user knows them: by name."""
-        names = {s.id: s.name for s in self.app.config.stations}
-        return [names.get(sid, sid) for sid in station_ids]
+    def _names(self, station_ids: list[str], kinds: Collection[str] | None = None) -> list[str]:
+        """Stations as the user knows them: by name; only those of ``kinds`` (None: every kind;
+        a station gone counts as private)."""
+        by_id = {s.id: s for s in self.app.config.stations}
+        return [
+            by_id[sid].name if sid in by_id else sid
+            for sid in station_ids
+            if kind_given(kinds, getattr(by_id.get(sid), "privacy", None))
+        ]
 
     def _current_config(self, d: SdrDevice) -> SdrDevice:
         from wavescribe.sources import sdr
@@ -788,9 +818,9 @@ class LiveService:
         dev = sdr.find_device(d.serial)
         return dev.config if dev is not None and dev._snapshot() else d
 
-    def _holders(self, device_id: str) -> list[str]:
-        rx = next((r for r in self.app.radio.receivers() if r["id"] == device_id), None)
-        return [h for h in (rx["busy"] if rx else []) if h != "the live receiver"]
+    def _holders(self, device_id: str, kinds: Collection[str] | None = None) -> list[str]:
+        rx = next((r for r in self.app.radio.receivers(kinds=kinds) if r["id"] == device_id), None)
+        return [h for h in (rx["busy"] if rx else []) if h != LIVE_HOLDER]
 
     def _check_ack(
         self,
@@ -872,20 +902,29 @@ class LiveService:
             **logged_where(privacy, mhz=tuning.freq_hz / 1e6, center_mhz=cfg.center_hz / 1e6),
         )
 
-    def _move(self, d: SdrDevice, cfg: SdrDevice, tuning: Tuning, pause: bool) -> None:
+    def _move(
+        self,
+        d: SdrDevice,
+        cfg: SdrDevice,
+        tuning: Tuning,
+        pause: bool,
+        *,
+        kinds: Collection[str] | None = None,
+    ) -> None:
         """Reopen the dongle with another centre or gain; it needs it to itself. The caller
         holds the receiver's claim, so no kept station starts there between this look at what
-        runs there and the reopen."""
+        runs there and the reopen. The refusal names what runs as ``state(kinds=kinds)``."""
         from wavescribe.sources import sdr
 
         holders = self._holders(d.id)
         if holders and not pause:
+            told = self._holders(d.id, kinds)
             raise LiveError(
-                f"Receiver {receiver_name(d.id)} is running {joined(holders)}. That frequency or "
-                f"gain needs the receiver to itself: pause {them(holders)} while you listen, or "
+                f"Receiver {receiver_name(d.id)} is running {joined(told)}. That frequency or "
+                f"gain needs the receiver to itself: pause {them(told)} while you listen, or "
                 "use another receiver.",
                 "busy",
-                holders=holders,
+                holders=told,
             )
         old = self._rx.pop(d.id, None)
         if old is not None:  # first, or pausing the stations waits for it to let go

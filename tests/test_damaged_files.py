@@ -18,8 +18,7 @@ import pytest
 
 from tests.support.app import make_app
 from tests.test_pipeline import ENTRY
-from tests.test_ready import serve_env
-from tests.test_ready import wait_for as ready
+from tests.test_ready import ready_file, serve_env
 from wavescribe import damaged, terms
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import confirmations
@@ -165,7 +164,7 @@ def test_serve_starts_beside_damaged_files_and_says_each_with_its_line(tmp_path:
         env=serve_env(),
     )
     try:
-        url = ready(ready_path, p, tmp_path / "serve.log")["url"]
+        url = ready_file(ready_path, p, tmp_path / "serve.log")["url"]
         said = (tmp_path / "serve.log").read_text()
         for name in wrong:
             assert f"# Line 1 of config/{name} can't be read (" in said, said

@@ -23,8 +23,8 @@ import {
   roomForAll,
   roomText,
   sentence,
-  sizeText,
 } from "../lib/models";
+import { sizeText } from "../lib/words";
 import { S } from "../lib/live";
 import {
   RECHECK_LABEL,
@@ -57,7 +57,9 @@ import {
   cx,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, get, post, refreshPage, useEvery, useLoad } from "./api";
+import { type Any, ApiError, get, post } from "../lib/http";
+import { usePoll } from "../lib/poll";
+import { refreshPage } from "./api";
 import { WhereModels } from "./WhereModels";
 import { AskedAgain } from "./AskedAgain";
 
@@ -95,17 +97,25 @@ const TIER: Record<string, [string, Tone, string]> = {
   byo: ["your own", "muted", "your own model: you're responsible for its licence"],
 };
 
+const downloadsRun = (m: Any) =>
+  !!m &&
+  Object.values(m.downloads || {}).some(
+    (d: Any) => d.state === "running" || d.state === "stopping",
+  );
+
 /** `after` goes under the first section (what this machine can run, and what to download). */
 export function Models({ before, after }: { before?: React.ReactNode; after?: React.ReactNode }) {
-  const { data: m, error, reload } = useLoad(() => get("/models"));
+  // asked for again and again while a download runs
+  const {
+    data: m,
+    error,
+    reload,
+  } = usePoll(
+    () => get("/models"),
+    (v) => (downloadsRun(v) ? 2500 : null),
+  );
   // the languages said at the first start to be spoken on the radio: offered before any station
-  const { data: langs } = useLoad(() => get("/setup/languages").catch(() => null));
-  const downloading =
-    !!m &&
-    Object.values(m.downloads || {}).some(
-      (d: Any) => d.state === "running" || d.state === "stopping",
-    );
-  useEvery(2500, reload, downloading);
+  const { data: langs } = usePoll(() => get("/setup/languages").catch(() => null), null);
   // The home's languages, chosen above, decide whether a translator is recommended.
   useTopics("home");
   const home = H.home ? `${H.home.state} ${H.home.translate_to.join(" ")}` : "";
@@ -399,7 +409,10 @@ function Recheck({ m, reload }: { m: Any; reload: () => Promise<void> }) {
   const [v, setV] = useState(() => recheckOf(m.recheck));
   useEffect(() => setV(recheckOf(m.recheck)), [m.recheck]);
   // Its counts move while it works: asked for now and then while it can.
-  useEvery(15000, async () => setV(recheckOf(await get("/recheck"))), !!v?.on && !!v?.model);
+  const counts = usePoll(() => get("/recheck"), 15000, { on: !!v?.on && !!v?.model });
+  useEffect(() => {
+    if (counts.data) setV(recheckOf(counts.data));
+  }, [counts.data]);
   if (!v) return null;
   const byId = new Map<string, Any>(m.models.map((e: Any) => [e.id, e]));
   const doing = v.model ? byId.get(v.model) : undefined;
@@ -864,7 +877,7 @@ function RemoveWell({
   close: () => void;
   reload: () => Promise<void>;
 }) {
-  const { data: r, error } = useLoad(() => get(`/models/${e.id}/remove`), [e.id]);
+  const { data: r, error } = usePoll(() => get(`/models/${e.id}/remove`), null, { key: e.id });
   const [refused, setRefused] = useState<string | null>(null);
   const why = refused || r?.refusal;
   if (!r)

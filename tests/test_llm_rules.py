@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_alerts import CONFIG, FakeActions, settle
+from tests.test_alerts import CONFIG, FakeActions, latest, settle, watched
 from tests.test_rules import RULES, pack
 from tests.test_store import result
 from wavescribe.alerts import Alerter, merge_page, parse_alerts
@@ -174,13 +174,14 @@ def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Pat
         {"id": "bridge", "severity": "high", "verify": True, "terms": {"pt": ["ponte fechada"]}}
     ]
     alerter, actions, delivered = make_alerter(tmp_path, page)
+    seen = watched(alerter)
     asked: list = []
     alerter.verify = lambda r, hit, rule: asked.append((r, hit, rule))
     r = result("a", "A ponte fechada desde ontem.", 100.0)
     alerter.on_transcript(r)
-    [alert] = settle(alerter)
-    assert alert.severity == "low" and actions.calls == []  # held until the LLM says yes
-    assert alert.place is None  # no model has had a part in it yet
+    [alert] = settle(seen)
+    assert alert["severity"] == "low" and actions.calls == []  # held until the LLM says yes
+    assert "place" not in alert  # no model has had a part in it yet
     [(_, hit, rule)] = asked
     assert hit.severity == "high" and hit.again and rule.id == "bridge"
 
@@ -189,9 +190,10 @@ def test_verified_keyword_rules_wait_for_the_llm_before_announcing(tmp_path: Pat
     for _ in range(100):
         if len(delivered) == 2:
             break
-        settle(alerter)
-    assert alert.severity == "high" and alert.mentions == 1  # same utterance, counted once
-    assert alert.place == "own_computer" and alert.payload()["place_words"] == (
+        settle(seen)
+    alert = latest(seen, "bridge")
+    assert alert["severity"] == "high" and alert["mentions"] == 1  # same utterance, counted once
+    assert alert["place"] == "own_computer" and alert["place_words"] == (
         "on another computer of yours"
     )  # kept as it was, for the record
     assert [c[0] for c in actions.calls] == ["notify"]
@@ -204,13 +206,14 @@ def test_llm_rule_hits_become_alerts_with_their_reason(tmp_path: Path) -> None:
         tmp_path,
         [{"id": "evacuation", "kind": "llm", "prompt": "leave the area", "severity": "medium"}],
     )
+    seen = watched(alerter)
     assert [r.id for r in alerter.config.rules.llm_rules] == ["evacuation"]
     from wavescribe.rules import Hit
 
     r = result("a", "Saiam da zona.", 100.0)
     alerter.on_hits(r, [Hit("evacuation", "medium", [], [], [], kind="llm", reason="leave")])
-    [alert] = settle(alerter)
-    assert (alert.kind, alert.reason, alert.severity) == ("llm", "leave", "medium")
+    [alert] = settle(seen)
+    assert (alert["kind"], alert["reason"], alert["severity"]) == ("llm", "leave", "medium")
     assert delivered == [("evacuation", "medium", "leave")]
     alerter.close()
 
@@ -223,14 +226,15 @@ def test_an_alert_keeps_the_reason_that_goes_with_its_quote(tmp_path: Path) -> N
         {"id": "bridge", "severity": "high", "verify": True, "terms": {"pt": ["ponte fechada"]}},
     ]
     alerter, _actions, _delivered = make_alerter(tmp_path, page)
+    seen = watched(alerter)
     for text, reason in (
         ("Saiam da zona.", "people told to leave"),
         ("A zona foi evacuada.", "the area was cleared"),
     ):
         hit = Hit("evacuation", "medium", [], [], [], kind="llm", reason=reason)
         alerter.on_hits(result("a", text, 100.0), [hit])
-    alert = alerter._open["evacuation"]
-    assert (alert.quote, alert.reason, alert.mentions) == (
+    alert = latest(seen, "evacuation")
+    assert (alert["quote"], alert["reason"], alert["mentions"]) == (
         "Saiam da zona.",
         "people told to leave",
         2,
@@ -242,12 +246,15 @@ def test_an_alert_keeps_the_reason_that_goes_with_its_quote(tmp_path: Path) -> N
     alerter.verify = lambda r, hit, rule: asked.append((r, hit))
     for text in ("A ponte fechada desde ontem.", "Ponte fechada ao trânsito."):
         alerter.on_transcript(result("a", text, 200.0))
-    bridge = alerter._open["bridge"]
-    assert bridge.reason is None
+    assert latest(seen, "bridge")["reason"] is None
     for (r, hit), reason in zip(asked, ("the bridge is closed", "closed to traffic"), strict=True):
         hit.reason = reason
         alerter.on_hits(r, [hit])
-    assert (bridge.quote, bridge.reason) == ("A ponte fechada desde ontem.", "the bridge is closed")
+    bridge = latest(seen, "bridge")
+    assert (bridge["quote"], bridge["reason"]) == (
+        "A ponte fechada desde ontem.",
+        "the bridge is closed",
+    )
     alerter.close()
 
 
@@ -357,6 +364,7 @@ def test_an_alert_keeps_the_marks_of_its_quote(tmp_path: Path) -> None:
         {"id": "shelter", "kind": "llm", "prompt": "go to a shelter", "severity": "medium"},
     ]
     alerter, _actions, _delivered = make_alerter(tmp_path, page, store=store)
+    seen = watched(alerter)
     r = result("a", "Saiam da zona já.", 100.0)
     store.add_transcript(r)
     alerter.on_hits(
@@ -368,12 +376,12 @@ def test_an_alert_keeps_the_marks_of_its_quote(tmp_path: Path) -> None:
             Hit("shelter", "medium", [], [], [], kind="llm", reason="y", exact_words=False),
         ],
     )
-    settle(alerter, 2)
+    settle(seen, 2)
     by_rule = {a["rule"]: a for a in store.alerts()}
     assert by_rule["evacuation"]["spans"] == [[0, 13]]
     assert by_rule["evacuation"]["exact_words"] is True
     assert (by_rule["shelter"]["spans"], by_rule["shelter"]["exact_words"]) == ([], False)
-    live = alerter._open["evacuation"].payload()
+    live = latest(seen, "evacuation")
     assert (live["spans"], live["exact_words"]) == ([[0, 13]], True)
     [u] = store.recent("a")  # the transcript's own marks, as a keyword hit's
     assert {h["rule"]: h["spans"] for h in u["hits"]}["evacuation"] == [[0, 13]]

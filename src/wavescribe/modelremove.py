@@ -32,7 +32,7 @@ from typing import Any
 
 from wavescribe import partfiles
 from wavescribe.modelfetch import dir_bytes, hub_cache, repo_folder
-from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
+from wavescribe.registry import ModelEntry, ModelError, ModelRefusal, ModelRegistry
 
 _BLOB = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a blob's name: its etag (git or sha256)
 
@@ -141,9 +141,10 @@ def _unlinked(folder: Path) -> list[Path]:
 def plan(registry: ModelRegistry, entry: ModelEntry) -> Removal | None:
     """What removing ``entry`` would take off the disk; None when nothing of it is there."""
     if entry.kind == "local":
-        raise ModelError(
+        raise ModelRefusal(
             f"{entry.id} is your own model, at {entry.location}: Wavescribe didn't download it, "
-            "so it doesn't remove it; delete it yourself if you no longer want it"
+            "so it doesn't remove it; delete it yourself if you no longer want it",
+            "own_model",
         )
     removal = Removal(entry)
     if entry.kind == "hf":

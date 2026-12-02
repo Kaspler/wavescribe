@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import os
 import secrets
-import tempfile
 import urllib.parse
 from pathlib import Path
+
+from wavescribe.files import write_atomic
 
 KEY_HEADER = "X-Wavescribe-Key"
 KEY_FILE = "control.key"
@@ -51,15 +52,6 @@ def load_key(data_dir: Path, *, create: bool = False) -> str | None:
         if key and create:
             os.chmod(path, 0o600)  # copied in with looser rights: only the user reads it
         return key or None
-    data_dir.mkdir(parents=True, exist_ok=True)
     key = secrets.token_urlsafe(32)
-    fd, tmp = tempfile.mkstemp(dir=data_dir, prefix=".control-", suffix=".key")
-    try:
-        with os.fdopen(fd, "w", encoding="ascii") as f:
-            f.write(key + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(path, key + "\n")  # only the user reads it
     return key

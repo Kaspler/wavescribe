@@ -10,6 +10,12 @@ const { K, rulesWith } = await import("./kindTable.mjs");
 // the server's table by default: walkie-talkies quiet until listening to them is confirmed
 const RULES = rulesWith();
 const src = (f) => readFileSync(new URL(`../src/radio/${f}`, import.meta.url), "utf8");
+/** The found line as LookAround writes it: the lead, each group after its separator, a full
+ * stop. */
+const foundText = (f) => {
+  const s = L.foundSeps(f);
+  return `${s.lead}${f.parts.map((p, i) => s.before(i) + p.words).join("")}.`;
+};
 
 // as the radio view sends them, in its order (`open` and `asks_first` are retired: always true and
 // false, kept by the server for pages made for an earlier version)
@@ -94,23 +100,23 @@ test("Found N: the view's order, nothing for a group with none, null when the lo
   assert.equal(L.foundWords(look({ phase: "done", found: { broadcast: 0 } }), GROUPS), null);
   // one group found everything: the total would only repeat it
   assert.equal(
-    L.foundText(L.foundWords(look({ phase: "done", found: { broadcast: 6 } }), GROUPS)),
+    foundText(L.foundWords(look({ phase: "done", found: { broadcast: 6 } }), GROUPS)),
     "Found 6 radio stations.",
   );
   assert.equal(
-    L.foundText(L.foundWords(look({ phase: "done", found: { broadcast: 1 } }), GROUPS)),
+    foundText(L.foundWords(look({ phase: "done", found: { broadcast: 1 } }), GROUPS)),
     "Found 1 radio station.",
   );
   assert.equal(
-    L.foundText(L.foundWords(look({ phase: "done", found: { ships: 3 } }), GROUPS)),
+    foundText(L.foundWords(look({ phase: "done", found: { ships: 3 } }), GROUPS)),
     "Found 3 on Ships.",
   );
   assert.equal(
-    L.foundText(L.foundWords(look({ phase: "done", found: { broadcast: 7, ships: 3 } }), GROUPS)),
+    foundText(L.foundWords(look({ phase: "done", found: { broadcast: 7, ships: 3 } }), GROUPS)),
     "Found 10: 7 radio stations and 3 on Ships.",
   );
   assert.equal(
-    L.foundText(L.foundWords(l, GROUPS)),
+    foundText(L.foundWords(l, GROUPS)),
     "Found 12: 7 radio stations, 3 on Ships and 2 on Amateur radio.",
   );
   assert.equal(L.NOTHING_FOUND, "Found nothing this time.");
@@ -164,9 +170,6 @@ test("the looking state: who looks, or plainly what it waits for; no time where 
     "one sweeping its next stretch is looking",
   );
   assert.equal(L.lookingWords(look({ receivers: [] }), [], ["b"]), "B is done with its stretch.");
-  assert.equal(L.leftWords(look({ estimate_s: 270, seconds: 30 })), "About 4 minutes left.");
-  assert.equal(L.leftWords(look({ estimate_s: null })), null);
-  assert.equal(L.leftWords(look({ phase: "waiting" })), null);
   assert.equal(L.aboutWords(null), null);
   // on the scale a person says it, never seconds to a decimal
   assert.equal(L.aboutWords(8), "A few seconds.");
@@ -181,29 +184,6 @@ test("the looking state: who looks, or plainly what it waits for; no time where 
   assert.equal(L.aboutWords(360, "at_most"), "Up to about 6 minutes.");
   assert.equal(L.aboutWords(240, "about"), "About 4 minutes.");
   assert.equal(L.aboutWords(10, "at_most"), "Up to a few seconds.");
-  assert.equal(
-    L.leftWords(look({ estimate_s: 390, seconds: 30, estimate_kind: "at_most" })),
-    "Up to about 6 minutes left.",
-  );
-  // what the server says is left now beats the estimate less the time taken: a minute of naming
-  // found after the sweep never reads as "a few seconds left", and is said to be naming
-  assert.equal(
-    L.leftWords(
-      look({
-        estimate_s: 70,
-        seconds: 64,
-        left_s: 59.5,
-        left_kind: "about",
-        receivers: [{ id: "a", phase: "rds" }],
-      }),
-    ),
-    "Naming the stations found. About a minute left.",
-  );
-  assert.equal(
-    L.leftWords(look({ estimate_s: 70, seconds: 64, left_s: 120, left_kind: "at_most" })),
-    "Up to about 2 minutes left.",
-  );
-  assert.equal(L.leftWords(look({ estimate_s: null, left_s: 30 })), "About half a minute left.");
   assert.equal(look({ left_kind: "soon" }).left_kind, null);
   assert.equal(look({ estimate_kind: "soon" }).estimate_kind, null);
 });
@@ -716,11 +696,6 @@ test("the walk: one receiver window by window after the quick pass, its window g
     c: { center_mhz: 90.505, n: 2, of: 10, finds: l.walk.at[0].finds },
   });
   assert.deepEqual(L.walkingAt(look()), {});
-  assert.equal(L.leftWords(l), "About a minute left.");
-  assert.equal(
-    L.leftWords(look({ phase: "walking", walk: { ...walk, left_s: null } })),
-    "Takes about a minute.",
-  );
   assert.equal(look({ walk: null }).walk, null);
   assert.equal(look().chosen, null);
   // the page: every look walks; Look around with A alone is a look given A

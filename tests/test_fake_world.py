@@ -17,6 +17,7 @@ import pytest
 
 from tests import fake_world
 from tests.fake_world import World
+from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, SdrTuning
 from wavescribe.dsp.activity import ActivityDetector
 from wavescribe.dsp.channel import NarrowbandDemodulator
@@ -305,9 +306,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
             headers=sent,
         )
         urllib.request.urlopen(req, timeout=5)
-        deadline = time.monotonic() + 20
-        while not radio()["c"]["tuner_checked"] and time.monotonic() < deadline:
-            time.sleep(0.3)
+        wait_for(lambda: radio()["c"]["tuner_checked"], 20, every=0.3)
         assert radio()["c"]["tuner"] == "E4000"
         assert radio()["c"]["tunes_mhz"] == [[52, 1100], [1250, 2200]]  # the gap shows
 

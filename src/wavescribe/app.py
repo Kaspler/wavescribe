@@ -19,9 +19,10 @@ import secrets
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import fields, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -45,6 +46,9 @@ from wavescribe.pipeline import (
     plan_available,
     plan_station,
 )
+from wavescribe.radio.bandplan import kind_given
+from wavescribe.radio.found import refused_at
+from wavescribe.radio.words import given_names, told_names
 from wavescribe.refusal import Refusal, said
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.rules import RULE_KEYS, VIEW_KEYS, KeywordRule, LlmRule, parse_rule
@@ -92,6 +96,8 @@ TOKEN_NOTE = (
 # token is filling ui.toml and the page with stations, by mistake or on purpose.
 MAX_PUSH_STATIONS_PER_NODE = 25
 MAX_PUSH_STATIONS = 100
+# Why an event pushed into a station another push token made is refused (``ingest``).
+OTHER_TOKEN = "another push token made that station"
 MAX_BATCH_EVENTS = 500  # a batch holds a few seconds of utterances; the rest is dropped
 MAX_HOME_LANGUAGES = 12  # what new stations translate into: each costs time on every line
 PUSH_ID_CHARS = 40  # a pushed station's id here: <node>-<station>
@@ -163,6 +169,13 @@ def _differing(over: dict[str, Any], s: Station, file: Station | None) -> list[s
 class ChangeError(Refusal):
     """A change from the page that can't be applied; the message is shown to the user, and a
     technical refusal has a ``code`` beside it for the page (wavescribe/refusal.py)."""
+
+
+def starts_by_itself(stopping: object) -> ChangeError:
+    """The refusal of a start made while the station's old source still lets go (``stopping``,
+    the pipeline's sentence): it is started once that source has ended
+    (``Keeper.start_once_let_go``), and the words say so, with code ``stopping``."""
+    return ChangeError(f"{stopping}: it starts again by itself once it has", code="stopping")
 
 
 class NotFound(ChangeError):
@@ -1181,9 +1194,13 @@ class App:
         self._check_name_free(str(raw["name"]))
         return raw
 
-    def update_station(self, sid: str, changes: dict[str, Any]) -> dict[str, Any]:
+    def update_station(
+        self, sid: str, changes: dict[str, Any], *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """Change a station: page stations are edited in place, stations.toml ones get an
-        override (``[overrides.<id>]``) and the file stays as it is."""
+        override (``[overrides.<id>]``) and the file stays as it is. ``kinds``: the kinds of
+        radio the caller may be given (None: every kind); a change that leaves the station of
+        another kind, as it would be made, is refused (``not_given``) and nothing is saved."""
         self.config.get(sid)
         page = any(s.get("id") == sid for s in self.settings.get("station") or [])
         unknown = (
@@ -1220,7 +1237,15 @@ class App:
                         over[k] = v
                 self._drop_unchanged(d, sid, changes)
 
-        heard = self._check_draft(mutate, sid)
+        try:
+            heard = self._check_draft(mutate, sid)
+        except ChangeError as e:  # not confirmed: of a kind the caller isn't given, refused as one
+            kind = e.extra.get("privacy") if e.code == "acknowledge" else None
+            if kind is not None and not kind_given(kinds, str(kind)):
+                raise refused_at(None, str(kind)) from None
+            raise
+        if not kind_given(kinds, heard.privacy):
+            raise refused_at(None, heard.privacy)
         if heard.unconfirmed and "disabled" in changes and not changes["disabled"]:
             # Off till confirmed: switching it on is confirming it, and only that asks.
             raise ChangeError(heard.unconfirmed, "acknowledge", privacy=heard.privacy)
@@ -1309,7 +1334,7 @@ class App:
         self.pipeline.forget_station(sid)
         self._reload()
 
-    def start_station(self, sid: str, *, listen_only: bool = False) -> None:
+    def start_station(self, sid: str, *, listen_only: bool = False) -> None:  # noqa: C901 - each way a start goes (terms, unavailable, paused, held, remote, a receiver's keeper) in turn
         """Start a station in its saved mode, or with ``listen_only`` just for this run: it
         plays and isn't written down until it is stopped or started again without it."""
         station = self.config.get(sid)
@@ -1370,29 +1395,44 @@ class App:
                 running = on is not None and not on["stopping"]
             # On already: switched to the mode asked. A new source stops it.
             moved = running and self.pipeline.update_station(runtime)
-        if station.sdr is not None and not running:  # kept: written by a receiver that
-            self.keeper.reconcile()  # hears it, or waits
-            if sid in self.keeper.failed:
-                raise ChangeError(self.keeper.failed[sid])
-        elif not running or moved:  # off, or still stopping: started once it has let go
-            self._start_when_let_go([sid])
+        later: ChangeError | None = None  # refused for now, started by itself: still kept
+        try:
+            if station.sdr is not None and not running:  # kept: written by a receiver that
+                self.keeper.reconcile()  # hears it, or waits
+                if sid in self.keeper.failed:
+                    why = self.keeper.failed[sid]
+                    if getattr(why, "code", None) == "stopping":  # the keeper starts it then
+                        raise starts_by_itself(why)
+                    raise ChangeError(why)
+            elif not running or moved:  # off, or still stopping: started once it has let go
+                self.start_after_old_sources_end([sid])
+        except ChangeError as e:
+            if e.code != "stopping":
+                raise
+            later = e
         with self._lock:
             if sid in self.keeper.on:  # not if it was stopped meanwhile
                 self._remember_running(sid, True)
+        if later is not None:  # in the run list first: the next start starts it too
+            raise later
 
-    def _start_when_let_go(self, sids: list[str]) -> None:
+    def start_after_old_sources_end(self, sids: list[str]) -> None:
         """Start these switched-on stations once their last runs have let go of their sources
         (after a stop, or a new source: ``Pipeline.update_station``). The wait is outside the
         lock, as the keeper's ``reconcile`` waits, so that a stop or any other request made
         meanwhile is answered at once. Then, under the lock, those still on and not running
         start as they are now; radio is started by the keeper. One whose old source still
-        holds on is refused, as starting it in the middle of its stop is."""
+        holds on is refused with code ``stopping``, in words that say it starts by itself once
+        that source has ended, as the keeper then starts it. None starts once serve is stopping
+        (the keeper closed or the pipeline stopped), even during the wait."""
         if not sids:
             return
         self.pipeline.join_sources(sids)
         stopping: StationStopping | None = None
         radio = False
         with self._lock:
+            if self.keeper.closed or self.pipeline.stopped:
+                return  # serve stopped during the wait: nothing opens now
             by_id = {s.id: s for s in self.config.stations}
             for sid in sids:
                 s = by_id.get(sid)
@@ -1412,8 +1452,9 @@ class App:
                     stopping = stopping or e
         if radio:
             self.keeper.reconcile()
-        if stopping is not None:
-            raise ChangeError(str(stopping)) from stopping
+        if stopping is not None:  # started on the keeper's thread once its old source has ended
+            self.keeper.start_once_let_go(sids)
+            raise starts_by_itself(stopping) from stopping
 
     def stop_station(self, sid: str) -> None:
         set_up = {s.id for s in self.config.stations}
@@ -1818,7 +1859,7 @@ class App:
             self._check_translations()
             self._mark_unavailable()
         event(log, "models_changed", model=model_id, waiting=len(self.listen_only))
-        self._start_when_let_go(restarted)
+        self.start_after_old_sources_end(restarted)
 
     def _writer_arrived(self, model_id: str | None) -> bool:
         """Whether ``model_id``, just downloaded, is the model that writes (``mlx-lm``) and now
@@ -1882,6 +1923,12 @@ class App:
 
     def _reload(self) -> None:
         """Lay the settings over stations.toml again and apply the difference."""
+        self._start_changed(self._apply_settings())
+
+    def _apply_settings(self) -> list[str]:
+        """The first half of ``_reload``, under the lock: the settings laid over stations.toml
+        again, and what changed in place. Returns the stations to start again on a new source
+        once the old one has let go, which ``_start_changed`` does after the lock."""
         restarted: list[str] = []  # a new source: started again once the old has let go
         with self._lock:
             old = {s.id: s for s in self.config.stations}
@@ -1925,9 +1972,13 @@ class App:
                 for sid in set(new) - set(old):
                     self.store.add_station(new[sid])
             self.keeper.on &= set(new)
-        # Outside the lock: the keeper lets go of it while what it stopped ends.
+        return restarted
+
+    def _start_changed(self, restarted: list[str]) -> None:
+        """The second half of ``_reload``, never under the lock: the keeper lets go of it while
+        what it stopped ends, and ``restarted`` waits for its old sources the same way."""
         self.keeper.reconcile()  # what a moved receiver or a changed station starts or stops
-        self._start_when_let_go(restarted)
+        self.start_after_old_sources_end(restarted)
 
     def _publish_config(self) -> None:
         """Tell those who hold the stations what they are now."""
@@ -1969,20 +2020,22 @@ class App:
 
     def _take_followed(self, result: Result) -> None:
         # The class first: outputs and viewers on other machines ask the station for it.
-        self._note_classes({result.station.id: result.station.privacy})
+        if self._keep_classes({result.station.id: result.station.privacy}):
+            self._reload()
         self.pipeline.ingest(result)
 
-    def _note_classes(
+    def _keep_classes(
         self,
         said: dict[str, str],
         new: Iterable[dict[str, Any]] = (),
         senders: dict[str, str] | None = None,
-    ) -> None:
+    ) -> bool:
         """Keep the privacy class another machine gave its stations (``said``, by our id),
         where it isn't the one they have, and add the stations a push brought (``new``), with
         the push token that made each (``senders``): one write of ui.toml for all. Everything
         that asks whether a station's text may be shown to other machines or sent on reads
-        the class from the station."""
+        the class from the station. True when ui.toml was written: the config is then laid
+        again (``_reload``)."""
         from wavescribe.remote import held_as
 
         new = list(new)
@@ -1999,7 +2052,7 @@ class App:
                 or noted.get(sid, cls) != cls
             }
             if not changed and not new:
-                return
+                return False
 
             def mutate(d: dict[str, Any]) -> None:
                 d.setdefault("station", []).extend(new)
@@ -2007,7 +2060,7 @@ class App:
                 d.setdefault("pushed_by", {}).update(senders or {})
 
             self.settings.update(mutate)
-        self._reload()
+        return True
 
     def remote_status(self) -> dict[str, dict[str, Any]]:
         out = {sid: f.status() for sid, f in list(self.followers.items()) if not f.closed}
@@ -2026,21 +2079,28 @@ class App:
             }
         return out
 
-    def ingest(self, batch: dict[str, Any], *, sender: str | None = None) -> dict[str, int]:
+    def ingest(self, batch: dict[str, Any], *, sender: str | None = None) -> dict[str, int]:  # noqa: C901 - every refusal a pushed batch can meet, each with its own code
         """Events pushed by another Wavescribe (its output pointed at our /feed/v1/ingest):
         each of its stations becomes a station here, created on first sight.
 
         A push token reaches only the stations pushing made. An event whose id here belongs to
         any other station is refused, as is one that would take the pushed stations past their
-        caps, or whose values don't check out (``read_utterance``). An event marked ``test``
-        (the sender's Test button) is checked the same way and never kept: no station, no
-        text. Returns how many events were taken and how many were refused, and how many
-        tests passed when there were any.
+        caps, or whose values don't check out (``read_utterance``). A batch of which nothing is
+        kept because another push token made its stations is refused whole, code
+        ``other_token``, with the counts. An event marked ``test`` (the sender's Test button)
+        is checked the same way, the station's owner and the caps included, and never kept: no
+        station, no text. Returns how many events were taken and how many were refused, and
+        how many tests passed when there were any.
 
         ``sender`` is the id of the push token the batch came with. Each station it makes
-        keeps it (``[pushed_by]``), and the cap per sender counts the stations that token
-        made, whatever name its batches give their machine; a station made before senders
-        were kept counts for the machine whose name it carries, as without a sender."""
+        keeps it (``[pushed_by]``): only that token writes into it after, whatever name its
+        batches give their machine, and gives it a class, and the cap per sender counts the
+        stations that token made. A station made before senders were kept takes any token's
+        events but never the class they give it, and counts for the machine whose name it
+        carries, as without a sender. The class such an event gives holds its own line only
+        when it is stricter than the station's: never looser. No ``sender`` (a caller in this
+        process, never the feed) is taken at its word."""
+        from wavescribe.radio.bandplan import stricter
         from wavescribe.remote import MAX_NAME_CHARS, BadEvent, read_utterance, to_result
 
         if not isinstance(batch, dict):
@@ -2060,9 +2120,13 @@ class App:
         tested = 0
         with self._lock:  # one batch at a time decides which stations exist
             made = {s.id: s.remote_station for s in self.config.stations if s.remote == "push"}
+            classes = {s.id: s.privacy for s in self.config.stations if s.remote == "push"}
             saved = {s.get("id") for s in self.settings.get("station") or []}
             others = ({s.id for s in self.config.stations} | saved) - set(made)
-            senders = self.settings.get("pushed_by") or {}
+            live = {str(t.get("id")) for t in self.settings.get("feed_token") or []}
+            senders = {
+                s: t for s, t in (self.settings.get("pushed_by") or {}).items() if t in live
+            }  # a token deleted before deleting freed its stations owns nothing
 
             def counted(sid: str) -> bool:  # toward this sender's cap
                 if sender is not None and sid in senders:
@@ -2071,6 +2135,7 @@ class App:
 
             from_node = sum(counted(sid) for sid in made)
             new: list[dict[str, Any]] = []
+            made_now: set[str] = set()  # made by this batch: its sender's
             said: dict[str, str] = {}  # the class each station's latest event gave it
             for ev in events[:MAX_BATCH_EVENTS]:
                 if not isinstance(ev, dict) or ev.get("type") != "utterance":
@@ -2085,9 +2150,6 @@ class App:
                 if why := heard.refused_by(me):
                     refused[why] += 1  # an echo of what this machine passed on
                     continue
-                if ev.get("test"):
-                    tested += 1  # it would have been taken; that is all a test asks
-                    continue
                 remote_id = slug(heard.station_id)
                 sid = push_id(node, remote_id)
                 legacy = f"{node}-{remote_id}"[:PUSH_ID_CHARS]  # cut short, before the hash
@@ -2096,10 +2158,18 @@ class App:
                 if sid in others or made.get(sid, remote_id) != remote_id:
                     refused["the id belongs to another station here"] += 1
                     continue
+                if sender is not None and senders.get(sid, sender) != sender:
+                    refused[OTHER_TOKEN] += 1
+                    continue
+                if sid not in made and (
+                    from_node >= MAX_PUSH_STATIONS_PER_NODE or len(made) >= MAX_PUSH_STATIONS
+                ):
+                    refused["too many pushed stations"] += 1
+                    continue
+                if ev.get("test"):  # it would have been taken, as a real push is: no more
+                    tested += 1
+                    continue
                 if sid not in made:
-                    if from_node >= MAX_PUSH_STATIONS_PER_NODE or len(made) >= MAX_PUSH_STATIONS:
-                        refused["too many pushed stations"] += 1
-                        continue
                     new.append(
                         {
                             "id": sid,
@@ -2110,21 +2180,34 @@ class App:
                         }
                     )
                     made[sid] = remote_id
+                    made_now.add(sid)
                     from_node += 1
-                if heard.privacy is not None:
+                # The class only from the token that made the station: one made before senders
+                # were kept takes any token's events, never the class they give it. Their line
+                # keeps a stricter class they give, never a looser one than the station's.
+                mine = sender is None or sid in made_now or senders.get(sid) == sender
+                if heard.privacy is not None and mine:
                     said[sid] = heard.privacy
+                elif heard.privacy is not None and not stricter(heard.privacy, classes[sid]):
+                    heard = replace(heard, privacy=None)  # its words go by the station's class
                 self._upstream[sid] = heard.path
                 wanted.append((heard, sid))
             unmade = self._unmakeable(new) if new else set()
             if unmade:
                 refused["its station can't be made here"] = sum(s in unmade for _, s in wanted)
             kept = [e for e in new if e["id"] not in unmade]
-            self._note_classes(
+            wrote = self._keep_classes(
                 {sid: cls for sid, cls in said.items() if sid not in unmade},
                 kept,
                 {e["id"]: sender for e in kept} if sender is not None else None,
             )
+            restarted = self._apply_settings() if wrote else []  # the next batch sees them
             known = {s.id: s for s in self.config.stations}
+        if wrote:  # after the lock: what changed may wait for a source to let go
+            try:
+                self._start_changed(restarted)
+            except ChangeError as e:  # a station laid with it still lets go: the batch stands
+                event(log, "push_restart_refused", level=logging.WARNING, error=str(e))
         taken = 0
         for heard, sid in wanted:
             station = known.get(sid)
@@ -2143,6 +2226,13 @@ class App:
                 refused=dict(refused),
             )
         counts = {"accepted": taken, "rejected": sum(refused.values())}
+        if not wanted and not tested and refused[OTHER_TOKEN]:  # none kept: not the token
+            raise ChangeError(
+                "Another push token made these stations: nothing from this push was kept. Push "
+                "with the token that made them, or delete that token on this machine to free them.",
+                "other_token",
+                **counts,
+            )
         return {**counts, "test": tested} if tests else counts
 
     def _unmakeable(self, entries: list[dict[str, Any]]) -> set[str]:
@@ -2254,7 +2344,8 @@ class App:
     def set_chain(self, capability: str, ids: list[str]) -> None:
         """Put the models of a capability in this order and plan by it: under the lock, as a
         start, a page change or a model arriving plan too; a station whose source changes with
-        it starts again once its old one has let go, after the lock (``_start_when_let_go``)."""
+        it starts again once its old one has let go, after the lock
+        (``start_after_old_sources_end``)."""
         if not ids:
             raise ChangeError(f"keep at least one {capability} model in the order")
         restarted: list[str] = []
@@ -2292,32 +2383,54 @@ class App:
                 if self.plan.mt is None or mt[0] != self.plan.mt[0]:
                     self.pipeline.set_translator(mt)
                     self._check_translations()
-        self._start_when_let_go(restarted)
+        self.start_after_old_sources_end(restarted)
 
     def plan_view(self) -> Plan:
         return self.plan
 
-    def model_users(self, model_id: str) -> tuple[list[str], bool]:
+    def model_users(
+        self, model_id: str, *, kinds: Collection[str] | None = None
+    ) -> tuple[list[str], bool]:
         """What uses a model right now: the names of the running stations that need it (to be
         written down, re-checked or translated, as ``Pipeline.models_in_use`` says, and the
         stations of other machines translated here), and whether the shared translator has it
-        loaded (it stays loaded for questions, rules and summaries)."""
-        names = {s.id: s.name for s in self.config.stations}
-        stations = [names.get(sid, sid) for sid in self.pipeline.models_in_use().get(model_id, [])]
+        loaded (it stays loaded for questions, rules and summaries). ``kinds``: the kinds of
+        radio the caller may be given (None: every kind): the others are "a station", once
+        (``words.told_names``)."""
+        users, loaded = self._model_users(model_id)
+        return told_names(users, kinds), loaded
+
+    def _model_users(self, model_id: str) -> tuple[list[Any], bool]:
+        """``model_users``' stations themselves (each with its ``name`` and ``privacy``; one
+        the stations file no longer has is its id, of no kind), once each by name."""
+        by_id = {s.id: s for s in self.config.stations}
+        stations: list[Any] = [
+            by_id.get(sid) or SimpleNamespace(name=sid, privacy=None)
+            for sid in self.pipeline.models_in_use().get(model_id, [])
+        ]
         for follower in list(self.followers.values()):
             s = follower.station
             mt = self.plan.translator_for(s) if s.translation_targets else None
             if not follower.closed and mt is not None and mt[0].id == model_id:
-                stations.append(s.name)
+                stations.append(s)
         mt = self.plan.mt
         loaded = mt is not None and mt[0].id == model_id
         loaded = loaded and self.pipeline.status()["models"]["mt"] is not None
-        return list(dict.fromkeys(stations)), loaded
+        once: dict[str, Any] = {}
+        for s in stations:
+            once.setdefault(s.name, s)
+        return list(once.values()), loaded
 
-    def _removal_refusal(self, model_id: str) -> ChangeError | None:
-        """Why a model can't be removed now (in use, or being downloaded), or None."""
-        stations, translator = self.model_users(model_id)
-        if stations or translator:
+    def _removal_refusal(
+        self, model_id: str, *, kinds: Collection[str] | None = None
+    ) -> ChangeError | None:
+        """Why a model can't be removed now (in use, or being downloaded), or None. ``kinds``:
+        the kinds of radio the caller may be given (None: every kind): its sentence names
+        only stations of those kinds ("a station", once, for the others), and ``stations``
+        lists only those."""
+        users, translator = self._model_users(model_id)
+        if users or translator:
+            stations = told_names(users, kinds)
             why = []
             if stations:
                 one = len(stations) == 1
@@ -2332,7 +2445,7 @@ class App:
             return ChangeError(
                 f"{model_id} can't be removed while it is in use: " + "; ".join(why),
                 "in_use",
-                stations=stations,
+                stations=given_names(users, kinds),
                 translator=translator,
             )
         job = self.downloads.status().get(model_id)
@@ -2343,15 +2456,18 @@ class App:
             )
         return None
 
-    def removal_view(self, model_id: str) -> dict[str, Any]:
+    def removal_view(
+        self, model_id: str, *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """What removing a model would take off the disk (``size`` bytes freed, ``shared``
         bytes that stay because another entry in the cache has the same files, ``places``), and
-        why it can't be removed now (``refusal`` and its ``code``), for the page to ask first."""
+        why it can't be removed now (``refusal`` and its ``code``), for the page to ask first.
+        ``kinds`` as ``_removal_refusal`` takes it."""
         from wavescribe import modelremove
 
         entry = self.registry.get(model_id)
         removal = modelremove.plan(self.registry, entry)  # refuses a model of your own
-        refused = self._removal_refusal(model_id)
+        refused = self._removal_refusal(model_id, kinds=kinds)
         return {
             "model": entry.id,
             "on_disk": removal is not None,
@@ -2362,16 +2478,18 @@ class App:
             "code": refused.code if refused else None,
         }
 
-    def remove_model(self, model_id: str) -> dict[str, Any]:
+    def remove_model(
+        self, model_id: str, *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """Remove what a model put on this disk (modelremove.py), unless something uses it now
         or it is being downloaded; then nothing plans to use it any more (``models_removed``).
-        Returns the bytes freed."""
+        Returns the bytes freed. ``kinds`` as ``_removal_refusal`` takes it."""
         from wavescribe import modelremove
         from wavescribe.registry import write_credits
 
         entry = self.registry.get(model_id)
         with self._lock:
-            refused = self._removal_refusal(model_id)
+            refused = self._removal_refusal(model_id, kinds=kinds)
             if refused is not None:
                 raise refused
             removal = modelremove.plan(self.registry, entry)
@@ -2932,8 +3050,13 @@ class App:
         }
 
     def delete_token(self, token_id: str) -> None:
+        """Revoke a token. The stations it made by pushing are freed: they take any push
+        token's events after, and no class from them (``ingest``)."""
+
         def mutate(d: dict[str, Any]) -> None:
             d["feed_token"] = [t for t in d.get("feed_token", []) if t.get("id") != token_id]
+            if d.get("pushed_by"):
+                d["pushed_by"] = {s: t for s, t in d["pushed_by"].items() if t != token_id}
 
         self.settings.update(mutate)
         self.hub.revoke(token_id)  # its streams end now, and its unused tickets with them
@@ -3009,7 +3132,7 @@ class App:
             monitor = self._monitor
         try:
             snap = monitor.snapshot(self.pipeline.child_pids())
-        except Exception as e:  # a sensor must never take the panel down
+        except Exception as e:  # noqa: BLE001 - a sensor must never take the panel down
             return {"error": str(e)[:200]}
         self._last_snapshot = snap
         self._resources.append(
@@ -3085,7 +3208,7 @@ def _known(registry: ModelRegistry, model_id: str) -> bool:
 def _lang_name(tag: str) -> str:
     try:
         return language_name(tag)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a language CLDR can't name is shown by its tag
         return tag
 
 

@@ -102,6 +102,4 @@ export const APP_TOOLS_GONE = {
   /** Under "Not working?". */
   finds:
     "Wavescribe finds and tunes USB receivers with the app's own receiver tools, which couldn't be found: reinstall Wavescribe, and report it if it happens again.",
-  /** Where a scan would start. */
-  scan: "Scanning needs the app's own receiver tools, which couldn't be found: reinstall Wavescribe, and report it if it happens again.",
 };

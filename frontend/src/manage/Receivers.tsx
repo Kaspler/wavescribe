@@ -13,7 +13,8 @@ import {
   Table,
   useNeeds,
 } from "../components/ui";
-import { type Any, docUrl, post } from "./api";
+import { type Any, post } from "../lib/http";
+import { docUrl } from "./api";
 import { APP_TOOLS_GONE, NO_USB, type Usb, usbNote } from "../radio/usb";
 
 /** A receiver as the page names it: receiver "c" is Receiver C, as on a front panel. */
@@ -208,18 +209,6 @@ export function NotWorking({ tools, inApp = false }: { tools: boolean; inApp?: b
         program holds is listed but can't be used until that program lets it go.
       </p>
     </Fold>
-  );
-}
-
-/** Scanning can't start without the receiver tools. The Mac app carries its own, so there one
- *  missing means reinstalling; elsewhere, installing them. */
-export function ToolsMissing({ inApp }: { inApp: boolean }) {
-  return inApp ? (
-    <p className="m-trouble">{APP_TOOLS_GONE.scan}</p>
-  ) : (
-    <p className="m-trouble">
-      Scanning needs the rtl-sdr tools: <code>brew install librtlsdr</code>.
-    </p>
   );
 }
 

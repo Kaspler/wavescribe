@@ -1,0 +1,12 @@
+{
+  "name": "wavescribe-page-flows",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "browser": "playwright-core install chromium-headless-shell"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}

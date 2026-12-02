@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
+from tests.support.wait import wait_for
 from wavescribe.config import SdrDevice, SdrTuning, Station
 from wavescribe.sources import open_source, sdr
 from wavescribe.sources.sdr import RtlSdrDevice, SdrChannelSource, shared_device
@@ -76,7 +77,7 @@ def test_two_stations_share_one_rtl_sdr_process(tmp_path: Path, fake_rtl: Path) 
     assert a.health.signal_db == pytest.approx(10 * np.log10(0.2**2), abs=1.5)
     assert a.health.clipped is not None and a.health.clipped < 0.01
     assert fake_rtl.read_text().splitlines() == [f"-d 00001234 -f {CENTER} -s 2400000 -g 20 -"]
-    _wait(lambda: dev._proc is None)  # the last detach stopped rtl_sdr
+    wait_for(lambda: dev._proc is None)  # the last detach stopped rtl_sdr
 
 
 def test_a_dongles_frequency_correction_reaches_rtl_sdr(tmp_path: Path, fake_rtl: Path) -> None:
@@ -112,9 +113,7 @@ def test_a_first_drop_counts_as_one_reconnect(
     source = SdrChannelSource("a", tuning(dev, 300_000), device=dev)
     it = iter(source)
     next(it)
-    deadline = time.monotonic() + 5
-    while source.health.connected and time.monotonic() < deadline:
-        time.sleep(0.02)
+    wait_for(lambda: not source.health.connected)
     # The page reads 0 as "still connecting": a receiver that was working and dropped is not.
     assert not source.health.connected and source.health.reconnects == 1
     source.close()
@@ -136,7 +135,7 @@ def test_missing_dongle_backs_off_and_closes_promptly(
 
     threading.Thread(target=read, daemon=True).start()
     # Waits on what it tests, however slowly a loaded machine starts the fake: two retries.
-    _wait(lambda: dev.reconnects >= 2, timeout=30)
+    wait_for(lambda: dev.reconnects >= 2, timeout=30)
     assert not source.health.connected
     source.close()  # from another thread, while the device waits out its backoff
     assert ended.wait(5) and chunks == []  # at once, not after the next retry
@@ -205,13 +204,6 @@ def test_open_source_prefers_the_sdr() -> None:
     assert isinstance(open_source(st), SdrChannelSource)
     with pytest.raises(ValueError, match="neither"):
         open_source(Station("t", "T", "pt-PT", ("en",), ()))
-
-
-def _wait(cond, timeout: float = 3.0) -> None:
-    end = time.monotonic() + timeout
-    while not cond():
-        assert time.monotonic() < end, "timed out"
-        time.sleep(0.02)
 
 
 class FirstSeconds:

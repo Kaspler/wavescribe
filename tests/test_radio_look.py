@@ -698,6 +698,19 @@ def test_a_kept_station_always_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             f"Receiver {gave['receiver'].upper()} stopped looking around to "
             "write Valley and Hill: your stations come first."
         )
+        # For a caller given only another kind, the broadcast stations are no names.
+        told = r.app.radio.look_view(kinds=frozenset({"amateur"}))
+        assert told is not None and told["gave_up"][0]["for"] == []
+        assert told["note"] == (
+            f"Receiver {gave['receiver'].upper()} stopped looking around to "
+            "write a station: your stations come first."
+        )
+        # Said from the stations as they are when read: those gone since are of no kind known.
+        with monkeypatch.context() as m:
+            m.setattr(r.app.radio, "stations_of", service.unknown)
+            gone = r.app.radio.look_view(kinds=frozenset({"amateur"}))
+        assert gone is not None and "Valley" not in gone["note"], gone["note"]
+        assert "write a station:" in gone["note"]
         wait_for(lambda: heard(r, "valley") == "VALLEY" and heard(r, "hill") == "HILL", 20)
         print(f"covered {took:.1f} s after the unplug")
     finally:

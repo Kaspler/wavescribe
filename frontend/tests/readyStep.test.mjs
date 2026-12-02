@@ -31,6 +31,7 @@ const run = (batches, current, done = []) => ({
   failed: [],
   refused: [],
 });
+const ALL = ["for", "you", "get", "radio", "ready"];
 const two = [
   g("internet_stations", "ready_online"),
   g("translate", "needs_download", [M("big", 5.5)]),
@@ -52,7 +53,7 @@ test("one file for two goals: the first row shows the download with its bar, the
   assert.deepEqual(rows[1].bar, { done: 2.5, total: 5.5 });
   assert.equal(rows[3].bar, null);
   assert.ok(rows.every((r) => !/translator/.test(r.words)));
-  const h = readyHead(rows);
+  const h = readyHead(rows, ALL);
   assert.equal(h.title, "Ready to start");
   assert.deepEqual(h.lead, ["Translations and summaries will start once the download finishes."]);
   assert.deepEqual(h.after, [
@@ -73,13 +74,16 @@ test("two files: one downloading, one waiting its turn; their downloads finish",
   );
   assert.deepEqual(
     rows.map((r) => r.words),
-    ["downloading · 0.9 GB of 2.8 GB", "waiting to download · 5.5 GB"],
+    ["downloading · 900 MB of 2.8 GB", "waiting to download · 5.5 GB"],
   );
   assert.equal(
-    readyHead(rows).lead[0],
+    readyHead(rows, ALL).lead[0],
     "Translations and summaries will start once their downloads finish.",
   );
-  assert.deepEqual(readyHead(rows).after[1], "After that everything here works with no internet.");
+  assert.deepEqual(
+    readyHead(rows, ALL).after[1],
+    "After that everything here works with no internet.",
+  );
 });
 
 test("failed, stopped, never started: Ready, without those, and the way back to Downloads", () => {
@@ -93,12 +97,27 @@ test("failed, stopped, never started: Ready, without those, and the way back to 
   });
   assert.equal(failed[1].words, "download failed");
   assert.equal(failed[3].words, "same download as translations");
-  const h = readyHead(failed);
+  const h = readyHead(failed, ALL);
   assert.equal(h.title, "Ready, without translations and summaries");
   assert.deepEqual(h.lead, [
     "Go back to Downloads to get what's missing while the internet works.",
   ]);
   assert.deepEqual(h.after, ["What's ready works with no internet, except internet stations."]);
+  assert.deepEqual(
+    readyHead(failed, ["for", "you", "ready"]).lead,
+    [],
+    "a journey without Downloads never sends the person back to it",
+  );
+  assert.deepEqual(
+    readyHead([], ["for", "you", "ready"]),
+    {
+      title: "Nothing chosen yet",
+      lead: ["Go back to What for to choose what to listen to and what to do with it."],
+      after: [],
+      yes: true,
+    },
+    "no goal chosen: the way back to choose one, never to Downloads",
+  );
   const stopped = readyRows(two, [O("big", 5.5, "missing", 2.1e9)], {
     state: "stopped",
     batches: [["big"]],
@@ -137,7 +156,7 @@ test("switched off, a receiver missing, a choice missing, this Mac can't: each s
       "this Mac can't",
     ],
   );
-  const h = readyHead(rows);
+  const h = readyHead(rows, ALL);
   assert.equal(
     h.title,
     "Ready, without summaries, FM and medium wave, alerts and aircraft and boats",
@@ -148,6 +167,14 @@ test("switched off, a receiver missing, a choice missing, this Mac can't: each s
     "Go back to Where you are to choose the languages you read.",
     "This Mac can't run aircraft and boats: it needs 16 GB of memory.",
   ]);
+  assert.deepEqual(
+    readyHead(rows, ["for", "ready"]).lead,
+    [
+      "You switched it off: Settings → Languages brings it back.",
+      "This Mac can't run aircraft and boats: it needs 16 GB of memory.",
+    ],
+    "back only to the pages this journey has; Settings is always there",
+  );
 });
 
 test("the page: rows with a native progress bar, the press buttons to the journey's own pages, a closed What's on this Mac, the list of what's still to come", () => {

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest
 from tests.fake_world import World
 from tests.support.app import Running
 from tests.support.wait import wait_for
+from tests.support.withheld import WALKED_HZ, world
 from tests.test_radio_keeper import SKY, A, B, radio_app, sky, stations  # noqa: F401
 from tests.test_radio_receiver import LANDED, RATE, Dongle
 from wavescribe.dsp.wfm import iq_from_u8
@@ -275,3 +277,57 @@ def test_a_voice_already_talking_when_the_window_lands_is_an_active_mark(
     assert m.state == "active" and m.kind == "narrow" and m.privacy == "private"
     assert abs(m.freq_hz - LANDED * 1e6) < 1_500 and m.first_seen < 1000.0 + 1.5
     assert m.first_snr_db == pytest.approx(snr_db, abs=2.5)
+
+
+GIVEN = frozenset({"broadcast", "amateur"})  # as the barred token is given
+
+
+def test_the_marks_give_no_mark_and_no_place_of_a_kind_not_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The marks, for a caller given only some kinds of radio (``MarkKeeper.view`` with
+    ``kinds``), on the world of tests/support/withheld.py, where every place is private radio: no
+    mark of another kind, a receiver's look without its edges where its place isn't told
+    (``bandplan.may_tell_where``), no news of a window or a stretch that says where, nothing asked
+    of such a receiver alone; and a mark of another kind is none to forget or to ignore."""
+    (tmp_path / "world").mkdir()  # its own folder: this file's sky has the tmp_path's
+    with world(tmp_path / "world", monkeypatch) as w:
+        marks = w.node.app.marks
+        every = marks.view(0.0, math.inf)
+        [walked] = [m for m in every["marks"] if abs(m["freq_hz"] - WALKED_HZ) < 12_500]
+        looks = {x["receiver"]: x for x in every["looks"]}
+        assert {"c", "f"} <= set(looks) and all("lo_hz" in x for x in looks.values())
+        assert {(n["by"], n["receiver"]) for n in every["news"]} >= {("look", "d")}
+
+        barred = marks.view(0.0, math.inf, kinds=GIVEN)
+        assert barred["marks"] == [] and barred["news"] == []
+        assert [x["receiver"] for x in barred["looks"]] == list(looks)
+        assert not any({"lo_hz", "hi_hz"} & set(x) for x in barred["looks"])
+        assert barred["wide_ignored"] <= every["wide_ignored"]
+        assert barred["steady_ignored"] <= every["steady_ignored"]
+        text = json.dumps(barred)
+        # Each way a place is written, but those to two decimals, which a time can hold.
+        forms = [f for fs in w.forms.values() for f in fs if len(f.rpartition(".")[2]) != 2]
+        assert [f for f in forms if f in text] == []
+        for rid in ("c", "f"):  # asked of one receiver whose place isn't told: nothing of it
+            one = marks.view(0.0, math.inf, rid, kinds=GIVEN)
+            assert (one["marks"], one["looks"], one["news"]) == ([], [], []), rid
+        # A receiver whose window is told now (as if moved to broadcast) still gives no edges
+        # of its last look, made at a place that isn't.
+        region = w.node.app.radio.region()[0]
+        elsewhere = {
+            k
+            for k, last in marks._looks.items()
+            if not bandplan.may_tell_where(GIVEN, (last.lo_hz + last.hi_hz) / 2, region)
+        }
+        assert elsewhere, "the world's receivers have looked where it isn't told"
+        with monkeypatch.context() as m:
+            m.setattr(marks, "_away", lambda *_: set())
+            moved = marks.view(0.0, math.inf, kinds=GIVEN)["looks"]
+        assert not any({"lo_hz", "hi_hz"} & set(x) for x in moved if x["receiver"] in elsewhere)
+
+        assert not marks.ignore(walked["id"], kinds=GIVEN)
+        assert not marks.dismiss(walked["id"], kinds=GIVEN)
+        [still] = [m for m in marks.view(0.0, math.inf)["marks"] if m["id"] == walked["id"]]
+        assert not still["ignored"]
+        assert marks.ignore(walked["id"])  # given every kind, it is one

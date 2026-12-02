@@ -3,7 +3,7 @@
 // place, is asked of the server as it is said (GET /radio/antenna_reach); "Use this one" keeps it;
 // "Keep …", Esc or closing put it back.
 import { useEffect, useRef, useState } from "react";
-import { get } from "../../manage/api";
+import { get } from "../../lib/http";
 import {
   ActButton,
   Button,

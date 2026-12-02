@@ -39,14 +39,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 from wavescribe.home import current, example
 from wavescribe.invocation import typed
 from wavescribe.sources.stream import tls_verify_default
+from wavescribe.units import GB, MB, size_text
 
 if TYPE_CHECKING:
     from wavescribe.registry import ModelEntry, ModelRegistry
     from wavescribe.service import Launchd
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
-GB = 1024**3
-MB = 1024**2
 # Text, translations and their search index of one busy talk station: the 34 h soak stored
 # 31 MB a day for four (docs/MEASUREMENTS.md).
 TEXT_MB_PER_STATION_DAY = 31 / 4
@@ -196,10 +195,6 @@ def parse_voice_list(listing: str) -> dict[str, str]:
     return out
 
 
-def size_text(n_bytes: float) -> str:
-    return f"{n_bytes / GB:.1f} GB" if n_bytes >= 0.1 * GB else f"{n_bytes / MB:.0f} MB"
-
-
 def program(command: str) -> str:
     """A command line with its program's path dropped: "Python serve.py"."""
     exe, _, rest = command.strip().partition(" ")
@@ -279,7 +274,7 @@ def _service_pid(home: Path | None = None) -> int | None:
 
     try:
         return service.status(service.default_launchd(), home)["pid"]
-    except Exception:
+    except Exception:  # noqa: BLE001 - it only words a message: a launchd that can't be read is no pid
         return None
 
 
@@ -411,7 +406,7 @@ class Doctor:
             with _captured_warnings() as logged:
                 try:
                     step()
-                except Exception as e:  # one broken check mustn't hide the others
+                except Exception as e:  # noqa: BLE001 - one broken check mustn't hide the others
                     self.add(
                         group,
                         "doctor",
@@ -546,7 +541,7 @@ class Doctor:
 
     # -- configuration -------------------------------------------------------------------
 
-    def check_config(self) -> None:
+    def check_config(self) -> None:  # noqa: C901 - one check for each config file and each kind of mistake in it
         from wavescribe.alerts import (
             DEFAULT_KEYWORDS_DIR,
             merge_page,
@@ -1160,7 +1155,7 @@ class Doctor:
             others=others,
             others_without_antenna=tuple(r for r in others if setup.of(r) is None),
             kept=tuple(
-                (s.name, s.sdr.freq_hz)
+                (s.name, s.sdr.freq_hz, s.privacy or "")
                 for s in self._stations()
                 if s.sdr and s.sdr.device.id == d.id
             ),

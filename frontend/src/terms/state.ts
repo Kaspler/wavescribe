@@ -1,8 +1,9 @@
 // The terms of use on the page: the text and whether it is accepted (GET /api/manage/setup/terms),
 // accepting it (POST …/accept, its own explicit call), and the one place every refusal with code
 // "terms" lands, whichever request it came from, so the page asks the same way everywhere.
+import { ApiError, get, onTermsRefusal, post } from "../lib/http";
 import { emit } from "../lib/store";
-import { type Screen, type TermsView, isTermsRefusal, screenFor, whatFor } from "./words";
+import { type Screen, type TermsView, screenFor, whatFor } from "./words";
 
 export const TS: {
   view: TermsView | null;
@@ -14,15 +15,11 @@ export const TS: {
   back: string | null;
 } = { view: null, skipped: false, asked: null, back: null };
 
-const H = { "X-Wavescribe": "1" };
-
 export async function loadTerms(): Promise<TermsView | null> {
   try {
-    const r = await fetch("/api/manage/setup/terms", { headers: H });
-    // An older server, or another device: no terms here, so nothing waits for them.
-    TS.view = r.ok ? ((await r.json()) as TermsView) : null;
+    TS.view = await get<TermsView>("/setup/terms");
   } catch {
-    TS.view = null;
+    TS.view = null; // another device: no terms here, so nothing waits for them
   }
   emit("terms");
   return TS.view;
@@ -32,18 +29,18 @@ export async function loadTerms(): Promise<TermsView | null> {
 export async function acceptTerms(): Promise<{ ok: true } | { ok: false; error: string }> {
   const v = TS.view;
   if (!v?.version || !v.sha256) return { ok: false, error: "There is no text to accept." };
-  const r = await fetch("/api/manage/setup/terms/accept", {
-    method: "POST",
-    headers: { ...H, "Content-Type": "application/json" },
-    body: JSON.stringify({ version: v.version, sha256: v.sha256, via: "page" }),
-  }).catch(() => null);
-  if (!r) return { ok: false, error: "Couldn't reach Wavescribe: is it still running?" };
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
+  try {
+    TS.view = await post<TermsView>("/setup/terms/accept", {
+      version: v.version,
+      sha256: v.sha256,
+      via: "page",
+    });
+  } catch (e) {
+    if (!(e instanceof ApiError))
+      return { ok: false, error: "Couldn't reach Wavescribe: is it still running?" };
     await loadTerms(); // a changed text: show the one on this Mac now
-    return { ok: false, error: data.error || `${r.status} ${r.statusText}` };
+    return { ok: false, error: e.message };
   }
-  TS.view = data as TermsView;
   TS.asked = null;
   emit("terms");
   return { ok: true };
@@ -78,30 +75,10 @@ function asked(url: string) {
   emit("terms");
 }
 
-const urlOf = (input: RequestInfo | URL) =>
-  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-
-let watching = false;
-/** Watches every answer the page gets: a refusal with code "terms" opens the one panel that asks
- * for them, wherever the person was. The answer itself goes on to its caller unchanged. */
+/** Every request refused for the terms opens the one panel that asks for them, wherever the person
+ * was; the refusal itself goes on to its caller. */
 export function watchTerms() {
-  if (watching || typeof window === "undefined") return;
-  watching = true;
-  const real = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const r = await real(input, init);
-    if (r.status === 409) {
-      r.clone()
-        .json()
-        .then(
-          (d) => {
-            if (isTermsRefusal(r.status, d)) asked(urlOf(input));
-          },
-          () => {},
-        );
-    }
-    return r;
-  };
+  onTermsRefusal(asked);
 }
 
 /** The Mac app's own bridge (the shell's `wavescribe` message handler); a browser tab has none. */

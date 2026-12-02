@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { ActButton, Button, act, toast } from "../components/ui";
 import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
-import { ApiError, post } from "./api";
-import { and } from "./bands";
+import { ApiError, post } from "../lib/http";
 import { rxName } from "./Receivers";
+import { andWords } from "../lib/words";
 
 /** What starting a station answers (`POST /api/manage/stations/<id>/start`): after a move, where
  * its receiver went, whether listening by hand on it ended, and why the station didn't start if
@@ -88,7 +88,7 @@ export default function MoveThere({
           <p role="status">{asked.question}</p>
           <div className="m-actions">
             <ActButton size="sm" variant="secondary" run={() => move(true)}>
-              {asked.stops.length ? `Stop ${and(asked.stops)} and move it` : "Move it"}
+              {asked.stops.length ? `Stop ${andWords(asked.stops)} and move it` : "Move it"}
             </ActButton>
             <Button size="sm" variant="ghost" onClick={() => setAsked(null)}>
               Keep it as it is

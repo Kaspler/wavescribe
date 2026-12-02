@@ -7,10 +7,14 @@ import json
 import math
 import threading
 import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from tests.support.wait import wait_for
 from tests.test_pipeline import station
+from wavescribe import httpclient
 from wavescribe.events import iso, to_json, utterance_event
 from wavescribe.remote import (
     MAX_EVENT_BYTES,
@@ -373,6 +377,52 @@ def test_a_follower_outlives_errors_nobody_expected(caplog) -> None:
     assert got == ["dois"] and follower.received == 1
     assert "the store is on fire" in caplog.text
     assert feed.waits == [2.0, 4.0, 2.0]
+
+
+def test_closing_a_follower_ends_its_read_at_once_on_a_feed_that_sends_nothing() -> None:
+    """A feed that has answered and then sends nothing, not even a keepalive, until the test
+    ends: closing the follower doesn't wait for a line. The read its thread is in ends, and the
+    thread closes its connection and ends."""
+    release = threading.Event()  # the feed sends nothing and keeps the connection until then
+
+    class Quiet(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.flush()
+            release.wait()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    real = httpclient.opener(urllib.request.ProxyHandler({})).open
+    opened: list = []
+
+    def open_(request, timeout: float):
+        opened.append(real(request, timeout=timeout))
+        return opened[-1]
+
+    def running() -> bool:
+        return any(t.name == "remote-quiet-far" for t in threading.enumerate())
+
+    try:
+        far = dataclasses.replace(
+            station("quiet-far"), remote=f"http://127.0.0.1:{server.server_port}"
+        )
+        follower = RemoteFollower(far, lambda r: None, opener=open_, sleep=lambda s: True)
+        wait_for(lambda: follower.connected)
+        returned = threading.Event()
+        threading.Thread(target=lambda: (follower.close(), returned.set()), daemon=True).start()
+        wait_for(returned.is_set)  # not after a line: the feed sends none until ``release``
+        wait_for(lambda: not running())
+        assert len(opened) == 1 and opened[0].isclosed()
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.mark.parametrize("code", [302, 307])

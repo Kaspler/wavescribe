@@ -25,7 +25,8 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { needAt } from "../lib/needs";
-import { type Any, ApiError, get, knownLangs, post, readerLang, refreshPage } from "../manage/api";
+import { type Any, ApiError, get, post } from "../lib/http";
+import { knownLangs, readerLang, refreshPage } from "../manage/api";
 import { Refusal } from "../manage/Refusal";
 import { refused } from "../manage/refusals";
 import { addedToast } from "../manage/added";

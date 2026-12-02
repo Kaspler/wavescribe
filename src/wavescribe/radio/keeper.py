@@ -94,6 +94,7 @@ from wavescribe.radio.writer import (
     assign,
     covers,
 )
+from wavescribe.refusal import said
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -223,6 +224,9 @@ class Keeper:
         self._worker: threading.Thread | None = None
         # Stopped stations whose sources the worker waits for before it reconciles (``wake``).
         self._ending: set[str] = set()
+        # Stations whose start was refused while their old sources still let go: started once
+        # those have ended (``start_once_let_go``).
+        self._again: set[str] = set()
         # The receivers covers were made for that weren't known to run or not at the last
         # ``bind`` (``_undecided``): the worker reconciles once one of them is.
         self._unknown: set[str] = set()
@@ -769,7 +773,8 @@ class Keeper:
 
     def _start(self, wanted: list[Station]) -> list[str]:
         """Under the lock, after the wait: move the dongles to their places and start those of
-        ``wanted`` that are still to start (``reconcile``). Returns their ids."""
+        ``wanted`` that are still to start (``reconcile``). Returns their ids. One whose old
+        source still hasn't let go is refused, and started once it has (``start_once_let_go``)."""
         from wavescribe.pipeline import StationStopping
         from wavescribe.sources import sdr
 
@@ -789,7 +794,7 @@ class Keeper:
                 dev.move(d)
         held -= set(self.lent(config))  # it writes what its window holds there
         now = {s.id: s for s in config.stations}
-        started = []
+        started, letting_go = [], []
         for sid in dict.fromkeys(s.id for s in wanted):
             s = now.get(sid)
             if (
@@ -807,8 +812,12 @@ class Keeper:
                 app.pipeline.add_station(app._runtime(s), wait_s=0)
                 started.append(sid)
             except (StationStopping, ValueError) as e:
-                self.failed[sid] = str(e)
+                self.failed[sid] = said(e)  # its code beside it: ``stopping`` starts by itself
                 log.warning("%s not started on receiver %s: %s", sid, s.sdr.device.id, e)
+                if isinstance(e, StationStopping):
+                    letting_go.append(sid)
+        if letting_go:  # started on the keeper's own thread once their old sources have ended
+            self.start_once_let_go(letting_go)
         self._wait_for(a, let_go=True)
         return started
 
@@ -1108,6 +1117,21 @@ class Keeper:
         self._kick.set()
         self._start_worker()
 
+    def start_once_let_go(self, sids: Iterable[str]) -> None:
+        """Start these stations on the keeper's own thread once their old sources have ended:
+        each start was refused while one still let go (``StationStopping``), here (``_start``)
+        or by the app (``App.start_after_old_sources_end``). The wait is outside every lock, as
+        ``reconcile``'s is, and ends when the source does; radio then starts in ``reconcile``, a
+        stream as the app starts one again. One refused again is asked for again, so each
+        starts once its source has ended, unless it was stopped, switched off or paused."""
+        if self._closed:
+            return
+        with self._claims_lock:
+            self._ending.update(sids)
+            self._again.update(sids)
+        self._kick.set()
+        self._start_worker()
+
     def _start_worker(self) -> None:
         with self._claims_lock:  # two dongles at once start one worker
             if self._worker is None:
@@ -1142,12 +1166,32 @@ class Keeper:
                 continue
             with self._claims_lock:
                 ending, self._ending = self._ending, set()
+                again, self._again = self._again, set()
             if ending:  # stopped on the page: they let go of their receivers first
                 pipeline.join_sources(ending)
             try:
                 self.reconcile()
             except Exception:
                 log.exception("the keeper couldn't follow a receiver's trouble")
+            self._start_streams_again(again)
+
+    def _start_streams_again(self, sids: Iterable[str]) -> None:
+        """The streams among ``sids``, refused while their old sources let go, started as the
+        app starts one again, on this thread (``start_once_let_go``): one refused again is
+        asked for again there, and its refusal goes no further. None once the keeper is closed:
+        serve may have stopped during the wait (and the app checks again under its lock)."""
+        from wavescribe.refusal import Refusal
+
+        radio = {s.id for s in self.app.config.stations if s.sdr is not None}
+        streams = sorted(set(sids) - radio)
+        if not streams or self._closed:
+            return
+        try:
+            self.app.start_after_old_sources_end(streams)
+        except Refusal:
+            pass  # still letting go: asked for again (``start_once_let_go``)
+        except Exception:
+            log.exception("the keeper couldn't start a station again")
 
     def _troubled(self) -> bool:
         from wavescribe.sources import sdr

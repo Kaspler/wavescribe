@@ -293,7 +293,7 @@ def test_a_link_placed_in_the_downloaded_copy_is_404(node, tmp_path: Path) -> No
 
 
 def test_listing_and_serving_them_reach_nothing_outside_this_mac(node) -> None:
-    from tests.test_no_outside_call import _outside
+    from tests.support.elsewhere import _outside
 
     tried: list[Any] = []
     connect = __import__("socket").socket.connect

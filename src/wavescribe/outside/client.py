@@ -374,7 +374,7 @@ def _http_error(e: urllib.error.HTTPError, host: str, key: str | None = None) ->
         msg = msg.get("message") if isinstance(msg, dict) else msg
         if isinstance(msg, str):
             detail = f": {_short(scrub(msg, key))}"  # the key out before it is cut short
-    except Exception:
+    except Exception:  # noqa: BLE001 - an error body that can't be read adds no detail
         pass
     if code in (401, 403):
         return Refused(f"{host} refused the key (HTTP {code})")

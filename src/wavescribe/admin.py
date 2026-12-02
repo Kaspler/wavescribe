@@ -14,14 +14,15 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from wavescribe.config import _BCP47, ConfigError
 from wavescribe.dsp import check_tunable, frequency_hz
 from wavescribe.languages import language_name
-from wavescribe.radio.words import joined, receiver_name, sentence, them
+from wavescribe.radio.bandplan import kind_given
+from wavescribe.radio.words import joined, receiver_name, sentence, them, told_names
 from wavescribe.ready import mac_app, tool_missing
 from wavescribe.refusal import Refusal
 from wavescribe.registry import (
@@ -33,6 +34,7 @@ from wavescribe.registry import (
     _parse_entry,
 )
 from wavescribe.settings import device_dict, dumps
+from wavescribe.units import GB
 
 if TYPE_CHECKING:
     from wavescribe.app import App
@@ -273,7 +275,7 @@ RECHECK_SWITCH = "Listen again to lines heard as another language"
 RECHECK_PLACE = "Settings → Languages"
 
 
-def models_plan(
+def models_plan(  # noqa: C901 - one recommendation for each job (speech per language, translation, the assistant), each with its choices
     reg: ModelRegistry,
     want: str | None,
     languages: str | None,
@@ -690,7 +692,7 @@ def models_plan(
         "download": download,
         "download_gb": round(sum(sizes[i] or 0.0 for i in download), 2),
         "unknown_sizes": [i for i in download if sizes[i] is None],
-        "disk_free_gb": round(free / modelfetch.GB, 1),
+        "disk_free_gb": round(free / GB, 1),
         # What the recommended models need together, of what Wavescribe may use on this Mac,
         # and the measurements of models loaded together that it counts.
         "memory_gb": round(gb(best.values()), 1),
@@ -959,7 +961,7 @@ def refresh_station_catalog() -> dict[str, Any]:
                 "state": "done",
                 "error": None,
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - the refresh runs in its own thread: whatever stops it is shown as its error
             ended = {"state": "failed", "error": str(e)[:300]}
         with _refresh_lock:
             _refresh.update(ended, finished=time.time())
@@ -1017,7 +1019,7 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
         return {"error": "language detection needs a Whisper model; fetch whisper-large-v3-turbo"}
     try:
         samples = cat.sample_audio(url, seconds)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - a sample that couldn't be recorded is said back, whatever stopped it
         return {"error": f"could not record a sample: {e}"[:300]}
     samples, music_s = speech_only(reg, samples)
     if samples is None:
@@ -1038,7 +1040,7 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
                 box["error"] = f"{whisper.id} can't identify languages"
             else:
                 box.update(language=heard.language, text=heard.text[:400], model=whisper.id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - runs on the speech worker: whatever the model raises is said back, not lost there
             box["error"] = str(e)[:300]
         finally:
             done.set()
@@ -1054,7 +1056,7 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
 
         try:
             box["language_name"] = language_name(box["language"])
-        except Exception:
+        except Exception:  # noqa: BLE001 - a language CLDR can't name is shown by its tag
             box["language_name"] = box["language"]
     return box
 
@@ -1072,7 +1074,7 @@ def speech_only(reg: Any, samples: Any, chunk_s: float = 4.0) -> tuple[Any, floa
 
         _, path = reg.resolve("gate")
         gate = YamnetGate(path)
-    except Exception:
+    except Exception:  # noqa: BLE001 - without a music gate the sample is kept whole
         return samples, 0.0
     step = int(chunk_s * SAMPLE_RATE)
     keep, music = [], 0.0
@@ -1327,7 +1329,12 @@ def set_aside(app: App, device_id: str, on: Any) -> dict[str, Any]:
 
 
 def update_device(
-    app: App, device_id: str, changes: dict[str, Any], *, retune: bool = False
+    app: App,
+    device_id: str,
+    changes: dict[str, Any],
+    *,
+    retune: bool = False,
+    kinds: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """New centre, gain, sample rate or frequency correction for a dongle (Settings →
     Receivers, the stations file's tools): saved at once, and the dongle goes there with the
@@ -1344,7 +1351,8 @@ def update_device(
 
     A change that retunes it is refused as a move is (``refuse_held``): set aside (code
     ``set_aside``), or held by the hand tuner, a scan, a look around, Hear it or a look there
-    (code ``held``)."""
+    (code ``held``). ``kinds``: the kinds of radio the caller may be given (None: every kind):
+    the question names, in its sentence and its ``holders``, only stations of those kinds."""
     from wavescribe.radio.service import retune_question
     from wavescribe.settings import DEVICE_OVERRIDE_KEYS
 
@@ -1355,7 +1363,7 @@ def update_device(
         rest = {k: v for k, v in changes.items() if k != "antenna"}
         _check_link(app, changes["antenna"])  # before the rest is made
         if rest:
-            update_device(app, device_id, rest, retune=retune)
+            update_device(app, device_id, rest, retune=retune, kinds=kinds)
         link_antenna(app, device_id, changes["antenna"])
         return next(x for x in receivers_view(app)["devices"] if x["id"] == device_id)
     bad = set(changes) - DEVICE_OVERRIDE_KEYS
@@ -1393,7 +1401,7 @@ def update_device(
     if _tuning(moved) != _tuning(d):  # a change that retunes it, not one that leaves it as it is
         refuse_held(app, device_id)
     if unfit and not retune:
-        raise retune_question(device_id, moved.center_hz, unfit, running)
+        raise retune_question(device_id, moved.center_hz, unfit, running, kinds=kinds)
     if moved.center_hz != d.center_hz:
         app.keeper.moved(device_id, d.center_hz)
     app.settings.update(mutate)
@@ -1428,7 +1436,12 @@ def refuse_held(app: App, device_id: str) -> None:
 
 
 def move_receiver(
-    app: App, device_id: str, center_mhz: Any, *, force: bool = False
+    app: App,
+    device_id: str,
+    center_mhz: Any,
+    *,
+    force: bool = False,
+    kinds: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """Move a receiver (``POST /api/manage/receivers/<id>/move``): it goes, and the answer
     says what that changed, for one line with Undo: the kept stations it stopped writing
@@ -1443,7 +1456,9 @@ def move_receiver(
     station unwritten is refused
     with code ``pinned`` (``pinned`` names them) unless ``force``; one set aside for another
     program, with code ``set_aside``. The place is saved once the receiver has rested there
-    (``Keeper.place``)."""
+    (``Keeper.place``). ``kinds``: the kinds of radio the caller may be given (None: every
+    kind): the refusal and the answer name only stations of those kinds, the refusal's
+    sentence saying the others "a station" (``words.told_names``)."""
     from wavescribe.radio import writer
     from wavescribe.radio.service import RadioError
     from wavescribe.sources import sdr
@@ -1463,6 +1478,11 @@ def move_receiver(
     with app._lock:
         config = app.config
         names = {s.id: s.name for s in config.stations}
+        by_id = {s.id: s for s in config.stations}
+
+        def given(sid: str) -> bool:
+            return kind_given(kinds, getattr(by_id.get(sid), "privacy", None))
+
         m = writer.move(
             app.keeper.kept(config),
             app.keeper.receivers(config),
@@ -1474,13 +1494,13 @@ def move_receiver(
         )
         instead = {"id": m.instead[0], "center_mhz": m.instead[1] / 1e6} if m.instead else None
         if m.refused:
-            pinned = [names[sid] for sid in m.refused]
+            pinned = told_names([by_id[sid] for sid in m.refused], kinds)
             raise RadioError(
                 f"Receiver {receiver_name(device_id)} stays where it is: moving it stops "
                 f"{joined(pinned)}, pinned to it. Move it anyway, or unpin "
                 f"{them(pinned)} first.",
                 "pinned",
-                pinned=[{"id": sid, "name": names[sid]} for sid in m.refused],
+                pinned=[{"id": sid, "name": names[sid]} for sid in m.refused if given(sid)],
                 instead=instead,
             )
         if m.to != d.center_hz:
@@ -1501,14 +1521,16 @@ def move_receiver(
     waiting = app.keeper.left_waiting(device_id) if moved else []
     return {
         "receiver": {"id": device_id, "center_mhz": m.to / 1e6, "moved": m.to != d.center_hz},
-        "stopped": [{"id": sid, "name": names[sid]} for sid in m.stopped],
-        "started": [{"id": sid, "name": names[sid]} for sid in m.started],
-        "handed": [{"id": sid, "name": names[sid], "to": to} for sid, to in m.handed],
-        "failed": [{"id": sid, "name": names[sid], "why": why} for sid, why in failed.items()],
+        "stopped": [{"id": sid, "name": names[sid]} for sid in m.stopped if given(sid)],
+        "started": [{"id": sid, "name": names[sid]} for sid in m.started if given(sid)],
+        "handed": [{"id": sid, "name": names[sid], "to": to} for sid, to in m.handed if given(sid)],
+        "failed": [
+            {"id": sid, "name": names[sid], "why": why} for sid, why in failed.items() if given(sid)
+        ],
         "instead": instead,
         "undo": {"center_mhz": d.center_hz / 1e6} if m.to != d.center_hz else None,
         "paused": app.paused_since is not None,  # then what it starts waits for resume
-        "waiting": waiting,
+        "waiting": [sid for sid in waiting if given(sid)],
     }
 
 
@@ -1549,7 +1571,10 @@ def add_device(app: App, raw: dict[str, Any]) -> dict[str, Any]:
     return {**row, **app.radio.shared_warning(device_id)}
 
 
-def delete_device(app: App, device_id: str) -> None:
+def delete_device(app: App, device_id: str, *, kinds: Collection[str] | None = None) -> None:
+    """Remove a receiver set up on the page. Refused while a station uses it (``in_use``),
+    naming the stations as ``words.told_names`` does for a caller given ``kinds`` (None:
+    every kind), and listing only those of these kinds."""
     name = receiver_name(device_id)
     if not any(d.get("id") == device_id for d in app.settings.get("device") or []):
         if not any(d.id == device_id for d in app.config.devices):
@@ -1561,13 +1586,13 @@ def delete_device(app: App, device_id: str) -> None:
             receiver=device_id,
         )
     if users := [s for s in app.config.stations if s.sdr and s.receiver == device_id]:
-        names = joined([s.name for s in users])
+        names = joined(told_names(users, kinds))
         raise ReceiverRefusal(
             f"Receiver {name} is the receiver of {names}: move those stations "
             "to another receiver, or remove them, first.",
             "in_use",
             receiver=device_id,
-            stations=[s.id for s in users],
+            stations=[s.id for s in users if kind_given(kinds, s.privacy)],
         )
     monitor(app, device_id, False)
     app.keeper.set_aside(device_id, False)  # one added again under its id starts afresh

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { langNameEn } from "../lib/lang";
 import { ActButton, Button, Input, Table } from "../components/ui";
 import { openKeep } from "../shell/keep";
-import { type Any, post } from "./api";
+import { type Any, post } from "../lib/http";
 
 /** Another Wavescribe's stations, followed as text: also the Internet place's Other ways. */
 export function RemoteMode() {

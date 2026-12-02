@@ -52,6 +52,7 @@ from wavescribe.search import parse as search_terms
 from wavescribe.search import snippet as search_snippet
 from wavescribe.search import spellings as search_spellings
 from wavescribe.translate.checks import is_left_out, later_flag, left_out_flag, without_flag
+from wavescribe.units import GB, MB
 
 if TYPE_CHECKING:
     from wavescribe.alerts import Alert
@@ -63,7 +64,7 @@ log = logging.getLogger(__name__)
 
 # Free space on the data folder's disk above which what couldn't be kept for want of it is tried
 # as kept again (``Store.cant_keep``): the next write that fails says so again at once.
-FREE_AGAIN_BYTES = 100 * 1024**2
+FREE_AGAIN_BYTES = 100 * MB
 CANT_KEEP = {
     "words": "Nothing new is kept: the disk is full. Free some space on this Mac, or keep less "
     "sound in Settings → Storage and privacy; keeping starts again by itself.",
@@ -798,7 +799,7 @@ class Store:
                 if audio_days > 0:
                     self.archive.max_age_s = audio_days * 86400
             if audio_max_gb is not None and audio_max_gb > 0:
-                self.archive.max_bytes = int(audio_max_gb * 1024**3)
+                self.archive.max_bytes = int(audio_max_gb * GB)
         self.prune_soon()
 
     def prune_soon(self) -> None:
@@ -870,7 +871,7 @@ class Store:
         return {
             "recording": bool(a and a.enabled),
             "audio_days": round(a.max_age_s / 86400, 2) if a else None,
-            "audio_max_gb": round(a.max_bytes / 1024**3, 2) if a else None,
+            "audio_max_gb": round(a.max_bytes / GB, 2) if a else None,
             "text_days": round(self.max_text_age_s / 86400, 2) if self.max_text_age_s else 0,
         }
 
@@ -1169,7 +1170,7 @@ class Store:
             "cant_keep",
             level=logging.WARNING,
             what=what,
-            free_mb=round(self._free() / 1024**2),
+            free_mb=round(self._free() / MB),
             said=said,
         )
         if self.archive is not None:  # what it prunes next may give the room back
@@ -2916,7 +2917,7 @@ class AudioArchive:
         self,
         root: Path,
         *,
-        max_bytes: int = 2 * 1024**3,
+        max_bytes: int = 2 * GB,  # as Finder counts it, as Health does
         max_age_days: float = 7.0,
         bitrate: str = "20k",
         ffmpeg: str = "ffmpeg",

@@ -2,11 +2,13 @@
 // open in this browser (tabs.ts).
 import { takeAlert } from "./alerts";
 import { fetchRead, onWanted, streamWantsToken, ticketed, wanted } from "./auth";
+import { ApiError, request } from "./http";
 import { CAUGHT, feedOf } from "./caught";
 import { sameLang } from "./lang";
 import { withChange } from "./rds";
 import { P, setPrefs } from "./prefs";
 import { switchOnFor } from "./startRefusal";
+import { waitsForTerms } from "./waitsForTerms";
 import { emit } from "./store";
 import { type Conn, type Env, type Shared, type Sink, share } from "./tabs";
 import { type Trial, trialsOf } from "./trials";
@@ -81,26 +83,17 @@ export function setNotice(text: string, switchOn: string | null = null) {
 const STARTS_ON_RESUME = "Saved: it starts when listening resumes.";
 
 /** POSTs a station action; shows the server's reason when it refuses. True when it was done. */
-export async function post(url: string, body?: unknown): Promise<boolean> {
+export async function postAction(url: string, body?: unknown): Promise<boolean> {
   try {
-    const r = await fetch(url, {
-      method: "POST",
-      headers: {
-        "X-Wavescribe": "1",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!r.ok) {
-      const data = await r.json().catch(() => ({}));
-      // Waiting for the terms of use: their own panel asks (terms/TermsAsk.tsx), not this notice.
-      if (data.code !== "terms") setNotice(data.error || r.statusText, switchOnFor(url, data));
-    } else if (paused() && /\/stations\/[^/]+\/start$/.test(url)) setNotice(STARTS_ON_RESUME);
-    return r.ok;
-  } catch {
-    setNotice("Couldn't reach Wavescribe: is it still running?");
+    await request("POST", url, body);
+  } catch (e) {
+    if (!(e instanceof ApiError)) setNotice("Couldn't reach Wavescribe: is it still running?");
+    // Waiting for the terms of use: their own panel asks (terms/TermsAsk.tsx), not this notice.
+    else if (!waitsForTerms(e)) setNotice(e.message, switchOnFor(url, e.data));
     return false;
   }
+  if (paused() && /\/stations\/[^/]+\/start$/.test(url)) setNotice(STARTS_ON_RESUME);
+  return true;
 }
 
 /** The language a first visit reads in: the reader's own, if a station is translated into it,
@@ -464,7 +457,7 @@ export function connect() {
 
 /** Starts a station in its own mode: one started only to play is written down from now on. */
 export async function startStation(id: string) {
-  if (await post(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
+  if (await postAction(`/api/stations/${id}/start`)) await stationsChanged().catch(() => {});
 }
 
 /** Whether all listening is paused on this Wavescribe. */
@@ -473,7 +466,7 @@ export const paused = () => !!S.status?.paused;
 /** Pauses all listening on this machine, or resumes it (POST /api/pause, /api/resume). The
  * status that follows says so too; this shows it at once. */
 export async function setPaused(on: boolean) {
-  if (!(await post(on ? "/api/pause" : "/api/resume")) || !S.status) return;
+  if (!(await postAction(on ? "/api/pause" : "/api/resume")) || !S.status) return;
   S.status = {
     ...S.status,
     paused: on,
@@ -488,7 +481,7 @@ export async function setPaused(on: boolean) {
  * then started, as Start was pressed for. */
 export async function switchOnAndStart(id: string) {
   setNotice("");
-  if (await post(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null }))
+  if (await postAction(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null }))
     await startStation(id);
 }
 

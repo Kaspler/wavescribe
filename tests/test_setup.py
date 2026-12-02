@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.support import v1
 from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from tests.test_models_plan import MAC_16, models
@@ -261,6 +262,43 @@ def test_ready_offline_and_online_once_the_models_are_here(tmp_path: Path) -> No
         r.close()
 
 
+def test_ready_reports_only_on_the_goals_chosen(node: Running, monkeypatch, capsys) -> None:
+    """With no goal chosen the downloads step isn't shown, so Ready says nothing is missing and
+    sends the person to no download, through the API and on the command line; once goals are
+    chosen, it reports on those alone."""
+    from wavescribe.agent import setup_cli
+    from wavescribe.cli import main
+    from wavescribe.invocation import typed
+
+    control = v1.token(node, "control")
+
+    def api(method: str, path: str, body: Any = None) -> Any:
+        status, out, _ = v1.call(node, method, "/setup" + path, control, body)
+        assert status == 200, out
+        return out
+
+    api("POST", "/languages", {"on_air": ["es"]})
+    assert not by_id(api("GET", "")["steps"])["models"]["shown"]
+    r = api("GET", "/ready")
+    assert (r["goals"], r["jobs"], r["order"], r["first"]) == ([], [], [], None)
+    assert r["nothing_installed"] is True and r["languages"]["planned"] == ["es"]
+    monkeypatch.setattr(setup_cli, "server", lambda: None)
+    monkeypatch.setattr(
+        setup_cli, "ask", lambda _c, m, path, body=None: node.call(m, path, body)[1]
+    )
+    assert main(["setup", "ready"]) == 0
+    [line] = capsys.readouterr().out.splitlines()  # no goal's words, no download to make
+    assert typed("setup goals") in line
+
+    api("POST", "/goals", {"goals": ["internet_stations", "alerts"]})
+    r = api("GET", "/ready")
+    assert [g["id"] for g in r["goals"]] == ["internet_stations", "alerts"]
+    assert all(g["chosen"] for g in r["goals"])
+    assert by_id(r["goals"])["internet_stations"]["verdict"] == "needs_download"
+    assert {o["id"] for o in r["order"]} >= {"vad-x", "gate-x", "speech-x"}
+    assert "summaries" not in by_id(r["jobs"]) and "translation" not in by_id(r["jobs"])
+
+
 class FakeDownloads:
     """Downloads that end when told: what started, in which order, and a licence refusal."""
 
@@ -382,6 +420,7 @@ def test_languages_are_suggested_in_this_macs_order_never_chosen(
     # "I don't know yet" is an answer: the speech model that tells languages apart is planned.
     v = ok(node, "POST", "/languages", {"on_air": "detect"})
     assert v["on_air"]["state"] == "detect" and "faster and more accurate" in v["on_air"]["words"]
+    ok(node, "POST", "/goals", {"goals": ["internet_stations"]})
     r = ok(node, "GET", "/ready")
     assert r["languages"]["planned"] == ["auto"] and r["languages"]["on_air"]["state"] == "detect"
     assert [j["id"] for j in r["jobs"]][:2] == ["listening", "speech:auto"]

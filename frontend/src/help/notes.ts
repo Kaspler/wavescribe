@@ -259,11 +259,3 @@ export function lineParts(line: string): LinePart[] {
     )
     .filter((p) => p.text);
 }
-
-/** Every label a note names, for the guard test. */
-export const labelsOf = (n: FirstNote): string[] =>
-  n.lines.flatMap((l) =>
-    lineParts(l)
-      .filter((p) => p.label)
-      .map((p) => p.text),
-  );

@@ -7,7 +7,8 @@ import json
 
 import pytest
 
-from tests.test_outputs import ALERT, UTTERANCE, Endpoint, Recorder, outputs, wait_for
+from tests.support.wait import wait_for
+from tests.test_outputs import ALERT, UTTERANCE, Endpoint, Recorder, outputs
 from wavescribe.events import as_text
 from wavescribe.outputs import OutputConfig, OutputError, sign, urllib_transport
 

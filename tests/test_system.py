@@ -6,15 +6,20 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from tests.support.wait import wait_for
 from wavescribe import system
+from wavescribe.modelfetch import free_bytes
+from wavescribe.store import AudioArchive, Store
 from wavescribe.system import (
     SECTIONS,
     ResourceMonitor,
@@ -30,8 +35,7 @@ from wavescribe.system import (
     physical,
     tree_bytes,
 )
-
-GB = 1024**3
+from wavescribe.units import GB, GIB, MB, size_text
 
 VM_STAT = """\
 Mach Virtual Memory Statistics: (page size of 16384 bytes)
@@ -136,13 +140,52 @@ def test_vm_stat_counts_memory_like_activity_monitor() -> None:
     assert pages["page size"] == 16384
     assert pages["translation faults"] == 2794006020
     assert pages["anonymous pages"] == 2_000_000
-    mem = memory_from_vm_stat(pages, 64 * GB)
-    pages_per_gb = GB // 16384
+    mem = memory_from_vm_stat(pages, 64 * GIB)
+    pages_per_gb = GIB // 16384
     # used = anonymous - purgeable + wired + compressed
     assert mem["used_gb"] == pytest.approx((2_000_000 - 50_000 + 300_000 + 500_000) / pages_per_gb)
     assert mem["available_gb"] == pytest.approx(64 - mem["used_gb"])
     assert mem["compressed_gb"] == pytest.approx(500_000 / pages_per_gb)
-    assert memory_from_vm_stat(parse_vm_stat("garbage"), 64 * GB) == {}
+    assert memory_from_vm_stat(parse_vm_stat("garbage"), 64 * GIB) == {}
+
+
+def test_a_gigabyte_of_memory_is_binary_and_one_of_a_download_decimal() -> None:
+    """The two meanings, each named in ``units``: memory as Apple and Activity Monitor count it,
+    a download or the disk as Finder and models.toml do."""
+    pages = {"page size": 16384, "anonymous pages": GIB // 16384}
+    pages |= {"pages purgeable": 0, "pages wired down": 0, "pages occupied by compressor": 0}
+    assert memory_from_vm_stat(pages, 64 * GIB) == {
+        "used_gb": 1.0,
+        "available_gb": 63.0,
+        "compressed_gb": 0.0,
+    }
+    assert (size_text(GB), size_text(GIB), size_text(GB // 2)) == ("1.0 GB", "1.1 GB", "500 MB")
+
+
+def test_health_counts_free_disk_as_the_download_check_does(tmp_path: Path, monkeypatch) -> None:
+    """The free space on Health and the room a download needs are in one unit, decimal GB, so a
+    model's size compares with what Health shows, as in Finder."""
+    usage = SimpleNamespace(total=500 * GB, used=492.5 * GB, free=7.5 * GB)
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: usage)
+    disk = ResourceMonitor(tmp_path, run=lambda args: None).snapshot()["disk"]
+    assert (disk["free_gb"], disk["total_gb"]) == (7.5, 500.0)
+    assert size_text(free_bytes(tmp_path)) == "7.5 GB"  # what the download check says is free
+
+
+def test_the_audio_cap_and_healths_audio_size_count_a_gigabyte_alike(tmp_path: Path) -> None:
+    """An archive at its cap shows on Health as just that, never above it: both decimal."""
+    store = Store(tmp_path / "wavescribe.db", archive=AudioArchive(tmp_path / "audio"))
+    try:
+        store.set_retention(audio_max_gb=0.25)
+        assert store.retention()["audio_max_gb"] == 0.25
+        (tmp_path / "audio").mkdir(exist_ok=True)
+        with open(tmp_path / "audio" / "full.opus", "wb") as f:  # as much as the cap keeps
+            f.truncate(store.archive.max_bytes)
+        monitor = ResourceMonitor(tmp_path, run=lambda args: None)
+        wait_for(lambda: monitor.snapshot()["disk"]["audio_mb"] is not None)
+        assert monitor.snapshot()["disk"]["audio_mb"] == 0.25 * 1000  # MB, as the cap's GB
+    finally:
+        store.close()
 
 
 def test_sysctl_swap_and_pressure() -> None:
@@ -161,7 +204,7 @@ def test_gpu() -> None:
     gpu = parse_gpu(IOACCELERATOR)
     assert gpu["utilization_percent"] == 33
     assert gpu["in_use_memory_gb"] == pytest.approx(2.0)  # not the "(driver)" key
-    assert gpu["allocated_memory_gb"] == pytest.approx(17922375680 / GB)
+    assert gpu["allocated_memory_gb"] == pytest.approx(17922375680 / GIB)
     assert parse_gpu("") == {}
 
 
@@ -380,8 +423,8 @@ def test_smoke_on_this_mac(tmp_path: Path) -> None:
     disk = snap["disk"]
     assert 0 < disk["free_gb"] <= disk["total_gb"]
     assert 0 <= disk["free_percent"] <= 100
-    assert disk["db_mb"] == pytest.approx(4096 / 1024**2, abs=0.1)
-    assert disk["audio_mb"] == pytest.approx(32000 / 1024**2, abs=0.1)
+    assert disk["db_mb"] == pytest.approx(4096 / MB, abs=0.1)
+    assert disk["audio_mb"] == pytest.approx(32000 / MB, abs=0.1)
 
     net = snap["network"]
     if net["rx_kbps"] is not None:

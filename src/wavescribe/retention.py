@@ -5,9 +5,10 @@
 
 ``audio_days`` is a number of days more than 0, or "never": speech audio is not recorded.
 ``text_days`` is a number of days more than 0, or "keep": text is kept with no age limit.
-``audio_max_gb`` is a number of GB. 0 days is refused wherever it is given, so that a number
-never means something else; an earlier version's 0 in config/ui.toml, which meant "never" for
-audio and "keep" for text, is written so when serve starts (``spell``), and read so until then.
+``audio_max_gb`` is a number of GB as Finder counts them (``units.GB``). 0 days is refused
+wherever it is given, so that a number never means something else; an earlier version's 0 in
+config/ui.toml, which meant "never" for audio and "keep" for text, is written so when serve
+starts (``spell``), and read so until then.
 Inside, the store holds 0 for both (``Store.set_retention``, ``Store.retention``)."""
 
 from __future__ import annotations

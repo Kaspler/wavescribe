@@ -27,6 +27,11 @@ class FakeClock(Clock):
         self.now += seconds
         self.ticks += seconds
 
+    def time(self) -> float:
+        """The wall time, as ``time.time()``: with ``monotonic``, a FakeClock stands in for the
+        ``time`` module of a part that reads the module itself."""
+        return self.now
+
     @staticmethod
     def _pause(seconds: float, until: threading.Event | None) -> bool:
         if until is not None:

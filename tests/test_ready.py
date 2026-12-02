@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from tests.helpers import free_port
+from tests.support.wait import wait_for
 from wavescribe import __version__, ready
 from wavescribe.cli import main
 
@@ -91,10 +92,7 @@ def test_alive_is_false_for_a_process_that_ended_even_before_it_is_reaped() -> N
         assert ready.alive(child.pid)
     finally:
         child.kill()
-    deadline = time.monotonic() + 5
-    while ready.alive(child.pid):  # a zombie: ended, not yet reaped
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
+    wait_for(lambda: not ready.alive(child.pid), 5)  # a zombie: ended, not yet reaped
     child.wait()
     assert not ready.alive(child.pid)
 
@@ -156,7 +154,9 @@ def start_serve(
     return p, tmp_path / "serve.log"
 
 
-def wait_for(path: Path, p: subprocess.Popen, log: Path, timeout: float = 60) -> dict[str, Any]:
+def ready_file(path: Path, p: subprocess.Popen, log: Path, timeout: float = 60) -> dict[str, Any]:
+    """The ready file serve writes once it listens, read; the test fails with serve's log if
+    serve ends first or the file isn't there in time."""
     deadline = time.monotonic() + timeout
     while not path.exists():
         assert p.poll() is None, log.read_text()
@@ -172,7 +172,7 @@ def test_serve_writes_the_ready_file_once_it_listens_and_removes_it_when_it_stop
     path = tmp_path / "ready.json"
     p, log = start_serve(tmp_path, "--ready-file", str(path))
     try:
-        got = wait_for(path, p, log)
+        got = ready_file(path, p, log)
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
         assert got["pid"] == p.pid and got["app"] == "wavescribe" and got["host"] == "127.0.0.1"
         port = got["port"]
@@ -231,7 +231,7 @@ def test_a_new_home_reaches_ready_with_no_stations(tmp_path: Path) -> None:
         env=serve_env(),
     )
     try:
-        got = wait_for(path, p, tmp_path / "serve.log")
+        got = ready_file(path, p, tmp_path / "serve.log")
         assert got["home"] == str(h.resolve()) and got["port"] in AutoPort(first).candidates()
 
         def read(route: str) -> Any:
@@ -268,7 +268,7 @@ def test_serve_writes_the_ready_file_in_the_home_by_default(tmp_path: Path) -> N
     path = tmp_path / "h" / "data" / "serve.json"
     p, log = start_serve(tmp_path)
     try:
-        assert wait_for(path, p, log)["pid"] == p.pid
+        assert ready_file(path, p, log)["pid"] == p.pid
     finally:
         p.send_signal(signal.SIGTERM)
         assert p.wait(30) == 143
@@ -280,7 +280,7 @@ def test_serve_stops_with_code_0_within_2_s_once_its_parent_ends(tmp_path: Path)
     path = tmp_path / "ready.json"
     p, log = start_serve(tmp_path, "--ready-file", str(path), "--parent-pid", str(parent.pid))
     try:
-        wait_for(path, p, log)
+        ready_file(path, p, log)
         t0 = time.monotonic()
         parent.kill()
         assert p.wait(10) == 0, log.read_text()

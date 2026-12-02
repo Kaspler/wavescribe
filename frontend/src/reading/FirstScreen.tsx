@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Lamp } from "../components/ui";
-import { get } from "../manage/api";
+import { get } from "../lib/http";
 import { CHOICES, type Choice, pluggedIn } from "./firstChoices";
 import { T } from "./strings";
 

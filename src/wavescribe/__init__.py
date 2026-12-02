@@ -2,13 +2,17 @@
 """Wavescribe: an offline, language-agnostic radio listener."""
 
 import os
+from importlib import metadata
 
 # No third-party telemetry, ever (docs/LICENSING.md, "Hygiene"). Set before any library loads:
 # onnxruntime reads its switch when it starts, and its own disable call comes too late.
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
-__version__ = "0.1.0a3"
+try:  # pyproject.toml's, as installed (the wheel's metadata, or the checkout's when editable)
+    __version__ = metadata.version("wavescribe")
+except metadata.PackageNotFoundError:  # a checkout run without installing it: no version to say
+    __version__ = "0+unknown"
 
 # A test build of the Mac app carries its own version, this one with its commit (written there
 # by macos/scripts/build-python.sh), so it never passes for the release: in its About, in

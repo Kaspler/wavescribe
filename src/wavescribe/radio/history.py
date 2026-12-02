@@ -399,10 +399,10 @@ class History:
         classes shown from this run only (``memory_only``). Spans of one kind at one place
         closer than ``bucket_s`` are one, their counts summed; at most ``EVENTS_MAX``.
 
-        ``kinds``: the kinds of radio the caller may be given (None: every kind). An event of
-        another kind is left out by its own kind (``_kind``), before it is grouped, so no band is
-        listed for it: a band's kind isn't enough, since a band watch can catch private radio
-        inside a utility band. A receiver's troubles have no frequency and stay."""
+        ``kinds``: the kinds of radio the caller may be given (None: every kind). An event that
+        may not be told (``_told``) is left out before it is grouped, so no band is listed for
+        it: a band's kind isn't enough, since a band watch can catch private radio inside a
+        utility band. A receiver's troubles have no frequency and stay."""
         now = self._clock()
         until = min(until, now)
         since = max(since, until - LONGEST_S)
@@ -459,8 +459,7 @@ class History:
                         }
                     )
         events = [e for e in events if e["kind"] in TROUBLES or e.get("freq_hz") is not None]
-        if kinds is not None:
-            events = [e for e in events if (k := _kind(e, region)) is None or k in kinds]
+        events = [e for e in events if _told(e, kinds, region)]
         span_s = until - since
         bucket = 0.0 if span_s <= 3_600 else 300.0 if span_s <= 86_400 else 3_600.0
         merged = _merged(events, bucket)
@@ -527,16 +526,17 @@ def _span(r: Mapping[str, Any]) -> Span:
     )
 
 
-def _kind(e: Mapping[str, Any], region: str) -> str | None:
-    """The kind of radio an event says something of, for leaving it out: its own; for an
-    overload, its receiver's centre's, which says where the receiver is; for anything else
-    with a frequency and no kind recorded, private, as for every class nobody recorded
-    (``bandplan.privacy_of``). None for a receiver's trouble, which has no frequency."""
+def _told(e: Mapping[str, Any], kinds: Collection[str] | None, region: str) -> bool:
+    """Whether a caller given the kinds of radio ``kinds`` (None: every kind) may be told of an
+    event (``bandplan.may_tell_where``): an overload by its receiver's centre, which says where
+    the receiver is; anything else with a frequency by its own kind, private when none was
+    recorded, as for every class nobody recorded. A receiver's trouble has no frequency and is
+    always told."""
     if e.get("freq_hz") is None:
-        return None
+        return True
     if e["kind"] == "overload":
-        return bandplan.privacy_of(e["freq_hz"], region)
-    return e.get("privacy") or "private"
+        return bandplan.may_tell_where(kinds, e["freq_hz"], region)
+    return bandplan.may_tell_where(kinds, None, region, e.get("privacy") or "private")
 
 
 def _event(s: Span) -> dict[str, Any]:
