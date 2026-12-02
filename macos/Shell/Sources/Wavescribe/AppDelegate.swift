@@ -2,6 +2,7 @@
 
 import AppKit
 import CoreImage.CIFilterBuiltins
+import ShellLogic
 import SystemConfiguration
 import WebKit
 
@@ -274,9 +275,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A route of the page (`/settings`, say) in the window; the window alone while the server
     /// isn't answering, since it then says what is happening.
     private func openRoute(_ route: String) {
-        guard let base = server.url, let page = URL(string: "#" + route, relativeTo: base)
+        guard let base = server.url, let page = Places.address(of: route, on: base)
         else { return main.show() }
-        main.open(page.absoluteURL)
+        main.open(page)
     }
 
     /// The page's Languages and models, where a stopped download is continued.
@@ -304,9 +305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A page link from the server (on localhost): its route, in the window's own address.
     private func openPage(_ page: URL?) {
         guard let page, let base = server.url, let route = page.fragment,
-            let link = URL(string: "#" + route, relativeTo: base)
+            let link = Places.address(of: route, on: base)
         else { return main.show() }
-        main.open(link.absoluteURL)
+        main.open(link)
     }
 
     @objc private func openNotificationSettings() {

@@ -2,6 +2,7 @@
 
 import AppKit
 import Foundation
+import ShellLogic
 
 /// The server's answer to `GET /api/hello`, and the ready file it writes once it listens.
 struct Hello: Decodable, Sendable {
@@ -43,11 +44,8 @@ struct Alert: Sendable {
 /// Starts the Wavescribe server as a child process and keeps it running.
 ///
 /// The server is `python3 -m wavescribe serve` from the bundle, with `--port auto` (from the last
-/// port it had), a ready file and `--parent-pid`, so it exits if the app goes away. Exit codes:
-/// 0, 130 and 143 are clean stops; 2 is a configuration error, 4 a taken port and 5 data a newer
-/// Wavescribe wrote, which this one can't read (not restarted); 3 means another Wavescribe
-/// already serves this home, which the app then uses; anything else is restarted after a delay
-/// that doubles up to a minute.
+/// port it had), a ready file and `--parent-pid`, so it exits if the app goes away. What its exit
+/// means is ``ServerExit``; one to restart is restarted after a delay that doubles up to a minute.
 @MainActor
 final class Server {
     enum Phase: Equatable {
@@ -75,7 +73,7 @@ final class Server {
     private var process: Process?
     /// A server this app started is running.
     var ownsProcess: Bool { process?.isRunning == true }
-    private var stopRequested = false
+    private var asked = ServerExit.Asked.nothing
     private var whenStopped: [() -> Void] = []
     private var failures = 0
     private var launchedAt = Date()
@@ -135,9 +133,24 @@ final class Server {
             done()
             return
         }
-        stopRequested = true
+        asked = .stop
         whenStopped.append(done)
         ShellLog.shared.write("stopping the server (pid \(process.processIdentifier))")
+        terminate(process)
+    }
+
+    /// Stops our server so that it starts again: a clean stop then leads to a restart too
+    /// (``ServerExit/Asked/restart``). A stop asked for meanwhile wins.
+    private func stopToRestart(why: String) {
+        guard asked == .nothing, let process, process.isRunning else { return }
+        ShellLog.shared.write("\(why); restarting it")
+        asked = .restart
+        stopWatching()
+        terminate(process)
+    }
+
+    /// SIGTERM, then SIGKILL if the server hasn't stopped in 15 s.
+    private func terminate(_ process: Process) {
         process.terminate()
         let pid = process.processIdentifier
         Task {
@@ -191,8 +204,14 @@ final class Server {
         watchers.append(Task { await self.waitUntilReady(pid: process.processIdentifier) })
     }
 
+    /// Waits for the server to write its ready file and answer, for as long as ``StartPatience``
+    /// allows; then starts it again. Time asleep doesn't count.
     private func waitUntilReady(pid: Int32) async {
-        for _ in 0..<480 {  // two minutes
+        let clock = SuspendingClock()
+        let launched = clock.now
+        var patience = StartPatience()
+        var nextLook = Duration.zero
+        while true {
             if Task.isCancelled || process?.processIdentifier != pid { return }
             if let ready = readReadyFile(), ready.pid == pid, let url = URL(string: ready.url),
                 let hello = await fetchHello(url)
@@ -207,9 +226,33 @@ final class Server {
                 return
             }
             try? await Task.sleep(for: .milliseconds(250))
+            let waited = launched.duration(to: clock.now)
+            guard waited >= nextLook else { continue }
+            nextLook = waited + .seconds(StartPatience.lookEverySeconds)
+            let seconds = Double(waited.components.seconds)
+            if patience.givesUp(after: seconds, work: Self.work(of: pid)) {
+                stopToRestart(why: "the server wasn't ready after \(Int(seconds)) s")
+                return
+            }
         }
-        ShellLog.shared.write("the server wrote no ready file in two minutes; restarting it")
-        process?.terminate()
+    }
+
+    /// What the process `pid` has done since it started, or nil when macOS doesn't say.
+    private static func work(of pid: Int32) -> StartPatience.Work? {
+        var info = rusage_info_v4()
+        let read = withUnsafeMutablePointer(to: &info) { info in
+            info.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        guard read == 0 else { return nil }
+        // The times are in the Mac's time units, which aren't nanoseconds on Apple silicon.
+        var base = mach_timebase_info_data_t()
+        guard mach_timebase_info(&base) == KERN_SUCCESS, base.denom > 0 else { return nil }
+        let ticks = info.ri_user_time + info.ri_system_time
+        return StartPatience.Work(
+            cpuNanoseconds: ticks * UInt64(base.numer) / UInt64(base.denom),
+            bytesWritten: info.ri_diskio_byteswritten)
     }
 
     private func exited(status: Int32, signalled: Bool) {
@@ -222,21 +265,17 @@ final class Server {
         if let ready = readReadyFile(), kill(ready.pid ?? 0, 0) != 0 {
             try? FileManager.default.removeItem(at: Paths.readyFile)
         }
-        if stopRequested {
-            stopRequested = false
+        let outcome = ServerExit(status: status, signalled: signalled, asked: asked)
+        asked = .nothing
+        switch outcome {
+        case .stopped:
             phase = .stopped
             onChange()
             whenStopped.forEach { $0() }
             whenStopped.removeAll()
-            return
-        }
-        switch (signalled, status) {
-        case (false, 0), (false, 130), (false, 143):
-            phase = .stopped
-        case (false, 2):
+        case .badSettings:
             fail("Wavescribe could not start with its settings.")
-            return
-        case (false, 3):
+        case .homeInUse:
             phase = .starting
             onChange()
             Task {
@@ -248,11 +287,9 @@ final class Server {
                     restartLater()
                 }
             }
-            return
-        case (false, 4):
+        case .portTaken:
             fail("The port Wavescribe asked for is taken by another program.")
-            return
-        case (false, 5):
+        case .newerData:
             // The server's own sentence names the version that wrote the data: shown alone.
             if let said = Self.lastSaid() {
                 fail(said, withLines: false)
@@ -260,13 +297,10 @@ final class Server {
                 fail("Wavescribe can't read its data: a newer version wrote it. Nothing in it was "
                     + "changed. Install the newer version to carry on with it.")
             }
-            return
-        default:
+        case .restart:
             if ranFor > 300 { failures = 0 }
             restartLater()
-            return
         }
-        onChange()
     }
 
     private func restartLater() {
@@ -310,27 +344,34 @@ final class Server {
 
     // MARK: While it runs
 
-    /// Polls hello for the status, and follows the event stream for alerts.
+    /// Polls hello for the status, and follows the event stream for alerts. A server that
+    /// stops answering is restarted when it is ours, and replaced by ours when it isn't
+    /// (``HealthChecks``).
     private func watch(_ url: URL) {
+        let whose: HealthChecks.Whose = phase == .attached ? .attached : .started
         watchers.append(
             Task {
-                var misses = 0
+                var checks = HealthChecks(whose)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(3))
-                    if let hello = await fetchHello(url) {
-                        misses = 0
+                    let hello = await fetchHello(url)
+                    if let hello {
                         self.hello = hello
                         updateKeepAwake()
                         onChange()
-                    } else if phase == .attached {
-                        misses += 1
-                        if misses >= 3 {  // the other Wavescribe went away: start our own
-                            stopWatching()
-                            phase = .stopped
-                            self.url = nil
-                            start()
-                            return
-                        }
+                    }
+                    switch checks.record(answered: hello != nil) {
+                    case nil:
+                        break
+                    case .restart:
+                        stopToRestart(why: "the server stopped answering")
+                        return
+                    case .startOwn:
+                        stopWatching()
+                        phase = .stopped
+                        self.url = nil
+                        start()
+                        return
                     }
                 }
             })
@@ -410,7 +451,7 @@ final class Server {
         // network); the window keeps to its own, so only the alert's route is taken from it.
         let link = (event["page_url"] as? String).flatMap(URL.init(string:)).map { page in
             guard let base = url, let route = page.fragment else { return page }
-            return URL(string: "#" + route, relativeTo: base)?.absoluteURL ?? page
+            return Places.address(of: route, on: base) ?? page
         }
         return Alert(
             id: event["id"] as? Int ?? 0, change: event["change"] as? String ?? "",

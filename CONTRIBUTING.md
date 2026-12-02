@@ -43,7 +43,8 @@ keys).
 The Mac app is built from a clean checkout with `macos/scripts/build-release.sh`. It needs Xcode,
 uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256.
 [macos/README.md](macos/README.md) says what each step builds and how to check a release
-against your own build.
+against your own build. `swift test --package-path macos/Shell` tests the shell's decisions that
+need no window (`Sources/ShellLogic`).
 
 ## Ground rules
 

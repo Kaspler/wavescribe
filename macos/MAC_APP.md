@@ -74,7 +74,8 @@ other devices (below), **Show Data Folder**, **Show Logs** and **Copy Command-Li
 The icon changes while an alert hasn't been seen (until you open the menu) and while listening
 is paused, and it is dimmed while Wavescribe starts, is stopped or has a problem.
 
-If Wavescribe's server stops unexpectedly, the app starts it again by itself.
+If Wavescribe's server stops unexpectedly, or stops answering for about a minute, the app starts
+it again by itself.
 
 ## Models, stations and receivers
 

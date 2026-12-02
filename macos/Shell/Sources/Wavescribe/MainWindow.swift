@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import AppKit
+import ShellLogic
 import WebKit
 
 /// The app's one window: the Wavescribe page from the local server in a web view, or a line
@@ -108,13 +109,10 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// Keeps the place the page shows (`Places`) in the app's defaults whenever it changes, so
     /// the window reopens there next time.
     private func keepPlace() {
-        placeWatch = web.observe(\.url, options: [.new]) { [weak self] web, _ in
+        placeWatch = web.observe(\.url, options: [.new]) { web, _ in
             MainActor.assumeIsolated {
-                guard let self, let url = web.url, ["http", "https"].contains(url.scheme ?? ""),
-                    self.isLocal(url)
-                else { return }
-                UserDefaults.standard.set(
-                    Places.name(of: url.fragment ?? "/"), forKey: Self.lastPlace)
+                guard let url = web.url, let place = Places.kept(for: url) else { return }
+                UserDefaults.standard.set(place, forKey: Self.lastPlace)
             }
         }
     }
@@ -124,7 +122,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     /// The server's address at the place the window was left, or at Read.
     private func reopening(_ base: URL) -> URL {
         let route = Places.route(for: UserDefaults.standard.string(forKey: Self.lastPlace))
-        return URL(string: "#" + route, relativeTo: base)?.absoluteURL ?? base
+        return Places.address(of: route, on: base) ?? base
     }
 
     private func titleBar(_ theme: NSColor?) {
@@ -243,17 +241,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
             && origin.port == server.port
     }
 
-    private func isLocal(_ url: URL) -> Bool {
-        if ["about", "blob", "data"].contains(url.scheme ?? "") { return true }
-        return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(url.host() ?? "")
-    }
-
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
     ) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
         if action.shouldPerformDownload { return .download }
-        if isLocal(url) { return .allow }
+        if Places.opensInWindow(url) { return .allow }
         NSWorkspace.shared.open(url)  // other sites open in the browser
         return .cancel
     }
@@ -286,7 +279,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
     {
         if let url = action.request.url {
-            if isLocal(url) {
+            if Places.opensInWindow(url) {
                 webView.load(action.request)
             } else {
                 NSWorkspace.shared.open(url)

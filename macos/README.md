@@ -136,7 +136,8 @@ macos/scripts/build-app.sh
 
 Builds the shell (Swift, [`Shell/`](Shell)) and puts `build/Wavescribe.app` together from it, the
 Python, ffmpeg and the third-party notices. Every library and program in it is signed ad hoc,
-then the app. Needs Xcode.
+then the app. Needs Xcode. The shell's decisions that need no window are in
+`Shell/Sources/ShellLogic`, and `swift test` in `Shell/` tests them.
 
 - **The shell** is a menu-bar item and one window with the page in a web view. It runs
   `python3 -m wavescribe serve` from the bundle with `--port auto` (from the last port it had),
@@ -226,10 +227,18 @@ then the app. Needs Xcode.
   and 4 (a fixed port taken) are shown and not restarted, and so is 5 (the data was written by a
   newer Wavescribe, which this one can't read), with the server's own sentence alone, which
   names that version; 3 means another Wavescribe serves the same home, which the app then uses.
-  Anything else is restarted after 2 s, then 4, 8 and up to 60 s. Quit sends SIGTERM and SIGKILL after 15 s; SIGTERM to the app quits it the same way. If the
-  app is killed, the server stops by itself (`--parent-pid`).
+  Anything else is restarted after 2 s, then 4, 8 and up to 60 s. A server that isn't ready two
+  minutes after it started and has stopped working (less than a twentieth of a core and under a
+  megabyte written in the last 15 s; it waits half an hour at most, the time asleep left out),
+  or stops answering `/api/hello` (asked every 3 s; ten missed in a row, about a minute), is
+  stopped and restarted the same way: its 0, 130 or 143 then counts as a crash, not a clean
+  stop. A first start after an upgrade keeps working while it copies and updates a large data
+  folder, so it is waited for. Quit sends SIGTERM and SIGKILL after 15 s, and so does a restart;
+  SIGTERM to the app quits it the same way. If the app is killed, the server stops by itself
+  (`--parent-pid`).
 - **A Wavescribe already serving the same home** (started in a terminal) is used instead of
-  starting another, and the app starts its own once that one is gone.
+  starting another, and the app starts its own once that one is gone (three missed
+  `/api/hello` in a row).
 - **Sleep:** while stations are being listened to and not paused, or models download, the Mac
   doesn't sleep when idle. Closing the lid still puts it to sleep.
 - **Applications:** opened from anywhere else (the disk image, Downloads), it asks to be moved.
