@@ -17,7 +17,10 @@ const size = (v: number) => `${v.toFixed(1).replace(/\.0$/, "")} GB`;
 export function memoryLine(memory: unknown): string | null {
   if (!memory || typeof memory !== "object") return null;
   const m = memory as Record<string, unknown>;
-  const now = gb(m.footprint_gb), peak = gb(m.peak_footprint_gb), cache = gb(m.mlx_cache_gb), budget = gb(m.budget_gb);
+  const now = gb(m.footprint_gb),
+    peak = gb(m.peak_footprint_gb),
+    cache = gb(m.mlx_cache_gb),
+    budget = gb(m.budget_gb);
   const over = now != null && budget != null && m.over_budget === true;
   const use = [
     over && `${size(now)} in use, more than this Mac's ${size(budget)} budget for Wavescribe`,

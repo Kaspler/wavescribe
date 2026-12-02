@@ -12,10 +12,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Button, cx } from "../components/ui";
-import { VIDEOS, type GuideVideo, fileOf, lengthWords, loadVideos, playable, spokenLength } from "../lib/guideVideos";
+import {
+  VIDEOS,
+  type GuideVideo,
+  fileOf,
+  lengthWords,
+  loadVideos,
+  playable,
+  spokenLength,
+} from "../lib/guideVideos";
 import { fetchRead, hasToken } from "../lib/auth";
 import { get } from "../manage/api";
-import { NOTE, VISIT, afterNever, afterNotNow, afterShown, keepNotes, notes, showsItself } from "../lib/firstVisit";
+import {
+  NOTE,
+  VISIT,
+  afterNever,
+  afterNotNow,
+  afterShown,
+  keepNotes,
+  notes,
+  showsItself,
+} from "../lib/firstVisit";
 import { emit, useTopics } from "../lib/store";
 import { NOTES, lineParts } from "./notes";
 import { helpHash } from "./links";
@@ -45,7 +62,15 @@ export const guideHref = (doc: string) => {
 
 /** `away`: the screen is now busy with something else (Radio, once something is selected), so
  * the note gives way, as Not now. */
-export function FirstVisit({ screen, away = false, className }: { screen: string; away?: boolean; className?: string }) {
+export function FirstVisit({
+  screen,
+  away = false,
+  className,
+}: {
+  screen: string;
+  away?: boolean;
+  className?: string;
+}) {
   useTopics("notes", "videos");
   const ref = useRef<HTMLElement>(null);
   const note = NOTES[screen];
@@ -53,7 +78,9 @@ export function FirstVisit({ screen, away = false, className }: { screen: string
   const shows = !!note && (opened || showsItself(notes(), screen, VISIT, note.after));
   const itself = shows && !opened;
   // The videos' listing, read once a note shows: none listed, no slot.
-  useEffect(() => { if (shows) loadVideos(() => get("/guides/videos")); }, [shows]);
+  useEffect(() => {
+    if (shows) loadVideos(() => get("/guides/videos"));
+  }, [shows]);
   // A file the proxy refused: no video for this screen in this visit.
   const [gone, setGone] = useState<string | null>(null);
   const video = shows && gone !== screen ? playable(VIDEOS.list, screen) : null;
@@ -69,7 +96,9 @@ export function FirstVisit({ screen, away = false, className }: { screen: string
     if (NOTE.open === screen) NOTE.open = null;
     NOTE.hidden = how === "never" ? screen : NOTE.hidden === screen ? null : NOTE.hidden;
     // The keyboard lands at the start of the screen, not lost where the note was.
-    const main = focus ? ref.current?.closest<HTMLElement>("main, #main") ?? document.getElementById("main") : null;
+    const main = focus
+      ? (ref.current?.closest<HTMLElement>("main, #main") ?? document.getElementById("main"))
+      : null;
     emit("notes");
     if (main) {
       requestAnimationFrame(() => {
@@ -89,12 +118,26 @@ export function FirstVisit({ screen, away = false, className }: { screen: string
     if (NOTE.hidden !== screen) return null;
     return (
       <p className={cx("fv-hidden", className)} role="status">
-        {NOTE_WORDS.hiddenHere} <a href="#/help" onClick={() => { NOTE.toNotes = true; }}>{NOTE_WORDS.hiddenWhere}</a>.
+        {NOTE_WORDS.hiddenHere}{" "}
+        <a
+          href="#/help"
+          onClick={() => {
+            NOTE.toNotes = true;
+          }}
+        >
+          {NOTE_WORDS.hiddenWhere}
+        </a>
+        .
       </p>
     );
   }
   return (
-    <section ref={ref} className={cx("fv", className)} role="note" aria-label={`${NOTE_WORDS.eyebrow}: ${note.title}`}>
+    <section
+      ref={ref}
+      className={cx("fv", className)}
+      role="note"
+      aria-label={`${NOTE_WORDS.eyebrow}: ${note.title}`}
+    >
       <div className={cx("fv-in", video && "has-video")}>
         {video && <Slot key={screen} screen={screen} v={video} onGone={() => setGone(screen)} />}
         <div className="fv-text">
@@ -102,14 +145,30 @@ export function FirstVisit({ screen, away = false, className }: { screen: string
           <p className="fv-title">{note.title}</p>
           <div className="fv-lines">
             {note.lines.map((l, i) => (
-              <p key={i}>{lineParts(l).map((p, j) => (p.label ? <b key={j}>{p.text}</b> : p.example ? <em key={j}>{p.text}</em> : p.text))}</p>
+              <p key={i}>
+                {lineParts(l).map((p, j) =>
+                  p.label ? (
+                    <b key={j}>{p.text}</b>
+                  ) : p.example ? (
+                    <em key={j}>{p.text}</em>
+                  ) : (
+                    p.text
+                  ),
+                )}
+              </p>
             ))}
           </div>
           <div className="fv-acts">
-            <Button variant="ghost" size="sm" onClick={() => close("later")}>{NOTE_WORDS.notNow}</Button>
-            <Button variant="ghost" size="sm" onClick={() => close("never")}>{NOTE_WORDS.never}</Button>
+            <Button variant="ghost" size="sm" onClick={() => close("later")}>
+              {NOTE_WORDS.notNow}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => close("never")}>
+              {NOTE_WORDS.never}
+            </Button>
             <span className="fv-sp" />
-            <a className="fv-guide" href={guideHref(note.guide)}>{NOTE_WORDS.guide}</a>
+            <a className="fv-guide" href={guideHref(note.guide)}>
+              {NOTE_WORDS.guide}
+            </a>
           </div>
         </div>
       </div>
@@ -132,19 +191,31 @@ function Slot({ screen, v, onGone }: { screen: string; v: GuideVideo; onGone: ()
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; for (const u of made.current) URL.revokeObjectURL(u); made.current = []; };
+    return () => {
+      live.current = false;
+      for (const u of made.current) URL.revokeObjectURL(u);
+      made.current = [];
+    };
   }, []);
   /** One file read with the token, as an address in this browser's memory. */
   const kept = async (ext: "mp4" | "vtt" | "jpg") => {
     const r = await fetchRead(fileOf(screen, ext));
     if (!r.ok) throw new Error(`${ext}: ${r.status}`); // a refused token already went to the token screen
     const u = URL.createObjectURL(await r.blob());
-    if (!live.current) { URL.revokeObjectURL(u); throw new Error("closed"); }
+    if (!live.current) {
+      URL.revokeObjectURL(u);
+      throw new Error("closed");
+    }
     made.current.push(u);
     return u;
   };
   useEffect(() => {
-    if (viaToken) kept("jpg").then(setStill).catch(() => { if (live.current) onGone(); });
+    if (viaToken)
+      kept("jpg")
+        .then(setStill)
+        .catch(() => {
+          if (live.current) onGone();
+        });
     // once per slot: a new screen is a new slot
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -161,20 +232,43 @@ function Slot({ screen, v, onGone }: { screen: string; v: GuideVideo; onGone: ()
     }
   };
   // The keyboard stays with what was pressed: the film that took the button's place.
-  useEffect(() => { if (film) el.current?.focus(); }, [film]);
+  useEffect(() => {
+    if (film) el.current?.focus();
+  }, [film]);
   return (
     <div className="fv-slot">
       {film ? (
-        <video ref={el} className="fv-film" controls autoPlay playsInline preload="metadata" poster={still ?? undefined} src={film.mp4}
-               aria-label={NOTE_WORDS.film}>
+        <video
+          ref={el}
+          className="fv-film"
+          controls
+          autoPlay
+          playsInline
+          preload="metadata"
+          poster={still ?? undefined}
+          src={film.mp4}
+          aria-label={NOTE_WORDS.film}
+        >
           <track kind="captions" src={film.vtt} srcLang="en" label="English" default />
         </video>
       ) : (
-        <button type="button" className="fv-play" aria-label={NOTE_WORDS.play(spokenLength(v.duration_s))} aria-busy={busy || undefined} onClick={play}>
+        <button
+          type="button"
+          className="fv-play"
+          aria-label={NOTE_WORDS.play(spokenLength(v.duration_s))}
+          aria-busy={busy || undefined}
+          onClick={play}
+        >
           {still && <img src={still} alt="" />}
-          <span className="fv-play-btn" aria-hidden="true"><Icon name="play" /></span>
-          <span className="fv-play-cc" aria-hidden="true">CC</span>
-          <span className="fv-play-len" aria-hidden="true">{lengthWords(v.duration_s)}</span>
+          <span className="fv-play-btn" aria-hidden="true">
+            <Icon name="play" />
+          </span>
+          <span className="fv-play-cc" aria-hidden="true">
+            CC
+          </span>
+          <span className="fv-play-len" aria-hidden="true">
+            {lengthWords(v.duration_s)}
+          </span>
         </button>
       )}
       {!v.current && <p className="fv-stale">{NOTE_WORDS.stale}</p>}

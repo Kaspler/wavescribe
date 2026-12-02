@@ -9,7 +9,10 @@ const word = (text, [a, b]) => Array.from(text).slice(a, b).join("");
 
 test("an alert keeps its own hit spans and the rules it names", () => {
   assert.deepEqual(alertSpans(fx.late.hits, 7, ["strike"]), [[204, 210]]);
-  assert.deepEqual(alertSpans(fx.late.hits, 7, ["strike", "other"]), [[5, 12], [204, 210]]);
+  assert.deepEqual(alertSpans(fx.late.hits, 7, ["strike", "other"]), [
+    [5, 12],
+    [204, 210],
+  ]);
   assert.deepEqual(alertSpans(fx.late.hits, 3, []), []);
 });
 
@@ -28,13 +31,22 @@ test("an early match, or none, keeps the opening", () => {
 });
 
 test("terms are found at word starts, whole words marked, case and accents aside", () => {
-  assert.deepEqual(findTerms(fx.early.quote, fx.early.terms).map((s) => word(fx.early.quote, s)), ["Flood"]);
-  assert.deepEqual(findTerms(fx.accents.quote, fx.accents.terms).map((s) => word(fx.accents.quote, s)), ["ÉVACUATION", "évacuations"]);
+  assert.deepEqual(
+    findTerms(fx.early.quote, fx.early.terms).map((s) => word(fx.early.quote, s)),
+    ["Flood"],
+  );
+  assert.deepEqual(
+    findTerms(fx.accents.quote, fx.accents.terms).map((s) => word(fx.accents.quote, s)),
+    ["ÉVACUATION", "évacuations"],
+  );
   assert.deepEqual(findTerms(fx.early.quote, ["lood"]), []);
 });
 
 test("spans count code points, as the server does", () => {
   const spans = findTerms(fx.astral.quote, fx.astral.terms);
-  assert.deepEqual(spans.map((s) => word(fx.astral.quote, s)), ["Storms", "storm"]);
+  assert.deepEqual(
+    spans.map((s) => word(fx.astral.quote, s)),
+    ["Storms", "storm"],
+  );
   assert.equal(spans[0][0], 3);
 });

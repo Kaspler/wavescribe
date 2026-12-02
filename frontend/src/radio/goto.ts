@@ -5,40 +5,61 @@ import type { Reach } from "./travel";
 
 export type GoTo = { mhz: number } | { error: string };
 
-const UNITS: Record<string, [number, string]> = { ghz: [1000, "GHz"], mhz: [1, "MHz"], khz: [0.001, "kHz"], hz: [1e-6, "Hz"] };
+const UNITS: Record<string, [number, string]> = {
+  ghz: [1000, "GHz"],
+  mhz: [1, "MHz"],
+  khz: [0.001, "kHz"],
+  hz: [1e-6, "Hz"],
+};
 
 /** The frequency in `text`, in MHz to the hertz, if the receivers (`reaches`, one per receiver)
  * reach it; else why not. Null for nothing typed. With no receiver known, any frequency is taken. */
 export function goTo(text: string, reaches: readonly Reach[]): GoTo | null {
   // spaces between groups of three digits ("145 500 kHz") are a thousands mark
-  const t = text.trim().toLowerCase().replace(/(\d) (?=\d{3}(?!\d))/g, "$1").replace(/\s+/g, " ");
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/(\d) (?=\d{3}(?!\d))/g, "$1")
+    .replace(/\s+/g, " ");
   if (!t) return null;
   const m = /^(\d+(?:[.,]\d*)?|[.,]\d+) ?([gmk]?hz)?$/.exec(t);
-  if (!m) return { error: `${quoted(text)} isn't a frequency. Type one such as 101.5 or 145500 kHz.` };
-  const num = m[1].replace(",", "."), [k, unit] = UNITS[m[2] ?? "mhz"];
+  if (!m)
+    return { error: `${quoted(text)} isn't a frequency. Type one such as 101.5 or 145500 kHz.` };
+  const num = m[1].replace(",", "."),
+    [k, unit] = UNITS[m[2] ?? "mhz"];
   const mhz = Math.round(Number(num) * k * 1e6) / 1e6;
   const ranges = merged(reaches);
   if (!ranges.length || ranges.some(([a, b]) => mhz >= a && mhz <= b)) return { mhz };
-  const said = `${+num} ${unit}`, one = reaches.length === 1;
-  const who = one ? "the receiver reaches" : "the receivers reach", span = `${spans(ranges)} MHz`;
+  const said = `${+num} ${unit}`,
+    one = reaches.length === 1;
+  const who = one ? "the receiver reaches" : "the receivers reach",
+    span = `${spans(ranges)} MHz`;
   const inReach = (f: number) => ranges.some(([a, b]) => f >= a && f <= b);
   // a comma before three digits, out of reach as a decimal mark but in reach as a thousands mark
   // ("145,500 kHz"): what to type for it. "101,500" is in reach as 101.5 and taken as that.
   const grouped = /^\d{1,3},\d{3}$/.test(m[1]) ? Number(m[1].replace(",", "")) : null;
-  const thousands = grouped !== null && inReach(Math.round(grouped * k * 1e6) / 1e6)
-    ? ` If you meant ${grouped} ${unit}, type it without the comma.` : "";
+  const thousands =
+    grouped !== null && inReach(Math.round(grouped * k * 1e6) / 1e6)
+      ? ` If you meant ${grouped} ${unit}, type it without the comma.`
+      : "";
   if (mhz < ranges[0][0]) return { error: `${said} is below what ${who}: ${span}.${thousands}` };
   if (mhz > ranges[ranges.length - 1][1]) {
     // a number with no unit, too high for MHz but in reach as kHz: most likely kHz
     const khz = !m[2] && inReach(mhz / 1000);
-    return { error: `${said} is above what ${who}: ${span}.${khz ? ` If you meant kHz, type ${+num} kHz.` : thousands}` };
+    return {
+      error: `${said} is above what ${who}: ${span}.${khz ? ` If you meant kHz, type ${+num} kHz.` : thousands}`,
+    };
   }
-  return { error: `No receiver reaches ${said}: ${one ? "it reaches" : "they reach"} ${span}.${thousands}` };
+  return {
+    error: `No receiver reaches ${said}: ${one ? "it reaches" : "they reach"} ${span}.${thousands}`,
+  };
 }
 
 /** The receivers' reaches as one, sorted, overlaps joined. */
 function merged(reaches: readonly Reach[]): [number, number][] {
-  const all = reaches.flatMap((r) => r.map(([a, b]) => [a, b] as [number, number])).sort((x, y) => x[0] - y[0]);
+  const all = reaches
+    .flatMap((r) => r.map(([a, b]) => [a, b] as [number, number]))
+    .sort((x, y) => x[0] - y[0]);
   const out: [number, number][] = [];
   for (const [a, b] of all) {
     const last = out[out.length - 1];
@@ -63,9 +84,16 @@ const quoted = (text: string) => {
 /** The digit a key starts Go to with: 1 to 9, by the key itself (e.code: some layouts need Shift
  * for digits), never with Cmd, Ctrl or Option, nor while typing in a field or in a dialog or a menu;
  * null for anything else. */
-export function startDigit(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "defaultPrevented" | "target">): string | null {
+export function startDigit(
+  e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "defaultPrevented" | "target">,
+): string | null {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return null;
   const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? null;
   const t = e.target as Element | null;
-  return d && !t?.closest?.("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']") ? d : null;
+  return d &&
+    !t?.closest?.(
+      "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']",
+    )
+    ? d
+    : null;
 }

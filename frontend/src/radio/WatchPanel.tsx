@@ -23,10 +23,13 @@ let known: Promise<boolean> | null = null;
 
 /** Whether this Wavescribe watches bands: one that doesn't answers 404 for its catches. */
 function watchesHere(): Promise<boolean> {
-  known ||= fetchRead("/api/catches?hours=1&limit=1").then((r) => r.status !== 404, () => {
-    known = null; // not an answer: ask again next time
-    return false;
-  });
+  known ||= fetchRead("/api/catches?hours=1&limit=1").then(
+    (r) => r.status !== 404,
+    () => {
+      known = null; // not an answer: ask again next time
+      return false;
+    },
+  );
   return known;
 }
 
@@ -35,7 +38,9 @@ export function useWatchesHere(): boolean {
   useEffect(() => {
     let live = true;
     watchesHere().then((x) => live && setOn(x));
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, []);
   return on;
 }
@@ -49,14 +54,20 @@ export const bandNamer = (bands: Band[]) => (id: string) => {
 /** What a watch listens to, in words. */
 export const watchWords = (w: Any, bands: Band[]) => windowWords(w.watch, bandNamer(bands));
 
-const WHAT_IT_DOES = "Listens to every channel of the band at once and turns whatever is said into text, with its channel. One receiver is busy with it while it runs.";
+const WHAT_IT_DOES =
+  "Listens to every channel of the band at once and turns whatever is said into text, with its channel. One receiver is busy with it while it runs.";
 
 /** Whether two watch windows are the same: a band's id, or a range in MHz. */
 const sameWindow = (a: string | number[], b: string | number[]) =>
-  typeof a === "string" || typeof b === "string" ? a === b : Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+  typeof a === "string" || typeof b === "string"
+    ? a === b
+    : Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
 
 /** A watch asked for: on which receiver, and the band or the slice of it. */
-interface Want { dev: string; spec: string | [number, number] }
+interface Want {
+  dev: string;
+  spec: string | [number, number];
+}
 
 /** The second action on a band whose channels talk now and then: watch it with a receiver.
  * Asks for the confirmation the kind of radio needs (unless it was asked outside the panel:
@@ -66,7 +77,23 @@ interface Want { dev: string; spec: string | [number, number] }
  * a receiver that doesn't hear the band, and asks first when that leaves stations out. A watch
  * made before for this band (or slice) and receiver is started again, the same way. A refusal is
  * said in words. */
-export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, free, others, needsAck, acked, onNeed, watches, bands, onDone, onCancel }: {
+export function WatchBand({
+  band,
+  device,
+  holders,
+  byHand,
+  letGo,
+  liveClosed,
+  free,
+  others,
+  needsAck,
+  acked,
+  onNeed,
+  watches,
+  bands,
+  onDone,
+  onCancel,
+}: {
   band: Band;
   device: string;
   /** Running stations on the receiver, by name. */
@@ -97,7 +124,8 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
   const [ackFor, setAckFor] = useState<string | null>(needsAck || acked ? band.privacy : null);
   const [says, setSays] = useState<string | null>(null);
   // the band's own kind, ticked outside; another kind the server names is asked here
-  const outside = acked !== undefined && ackFor === band.privacy, ticked = outside ? acked : ack;
+  const outside = acked !== undefined && ackFor === band.privacy,
+    ticked = outside ? acked : ack;
   const [trouble, setTrouble] = useState<Refused | null>(null);
   // A watch of this window switched off on the page, whose start was refused for it, and how it
   // was to start: "Switch it on" switches it on and starts it so.
@@ -106,14 +134,20 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
   const [asked, setAsked] = useState<(Want & { question: string; stops: string[] }) | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // The panel replaces the button that opened it: the focus moves into it.
-  useEffect(() => { box.current?.querySelector<HTMLElement>("input, button")?.focus(); }, []);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("input, button")?.focus();
+  }, []);
   // The question's answers, or the slice offered, replace the buttons, and the other way round:
   // the focus goes along.
   const actions = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
   const sliced = !!trouble?.slice;
   useEffect(() => {
-    if (opened.current) (sliced ? box.current?.querySelector<HTMLElement>(".m-trouble button") : actions.current?.querySelector<HTMLElement>("button"))?.focus();
+    if (opened.current)
+      (sliced
+        ? box.current?.querySelector<HTMLElement>(".m-trouble button")
+        : actions.current?.querySelector<HTMLElement>("button")
+      )?.focus();
     opened.current = true;
   }, [!!asked, sliced]);
   const name = bandName(band);
@@ -130,24 +164,39 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
       if (mine) again = await post(`/stations/${mine.id}/start`, { retune: confirmed });
       else {
         made = await post("/stations", {
-          name: typeof spec === "string" ? name : `${name} ${spec[0]}–${spec[1]}`, device: dev, watch: spec, language: "auto", start: true,
-          retune: confirmed, ...(ackFor && ticked ? { acknowledge: ackFor } : {}),
+          name: typeof spec === "string" ? name : `${name} ${spec[0]}–${spec[1]}`,
+          device: dev,
+          watch: spec,
+          language: "auto",
+          start: true,
+          retune: confirmed,
+          ...(ackFor && ticked ? { acknowledge: ackFor } : {}),
         });
       }
     } catch (e) {
       // waiting for the terms of use: their own panel asks; the panel stays as it was
       if (waitsForTerms(e)) return;
       const no = e instanceof ApiError ? refused(e.message, e.data) : refused((e as Error).message);
-      if (no.code === "retune" && !confirmed) { setAsked({ dev, spec, question: no.text, stops: no.stops }); return; }
-      if (no.privacy && no.privacy !== ackFor) { setAckFor(no.privacy); setSays(no.says); setAck(false); }
+      if (no.code === "retune" && !confirmed) {
+        setAsked({ dev, spec, question: no.text, stops: no.stops });
+        return;
+      }
+      if (no.privacy && no.privacy !== ackFor) {
+        setAckFor(no.privacy);
+        setSays(no.says);
+        setAck(false);
+      }
       setTrouble(no);
       if (no.code === "switched_off" && mine) setOff({ id: mine.id, want: { dev, spec } });
       return;
     }
     if ((made || again)?.live_closed) liveClosed(dev);
     const ok = `Watching ${typeof spec === "string" ? name : windowWords(spec, bandNamer(bands))} with Receiver ${rxName(dev)}`;
-    const said = made ? addedToast(made, ok)
-      : again?.start_error ? { text: `${mine!.name} didn't start: ${again.start_error}`, bad: true } : { text: ok, bad: false };
+    const said = made
+      ? addedToast(made, ok)
+      : again?.start_error
+        ? { text: `${mine!.name} didn't start: ${again.start_error}`, bad: true }
+        : { text: ok, bad: false };
     toast(said.text, said.bad);
     await onDone();
   };
@@ -164,64 +213,116 @@ export function WatchBand({ band, device, holders, byHand, letGo, liveClosed, fr
     else told.tell("rd-watch-tick");
   };
   return (
-    <div ref={box} className="m-panel rd-retune" role="group" aria-labelledby="rd-watch-h"
-         onKeyDown={(e) => {
-           // Escape closes the panel; the page's own Escape (back to reading) must not run too.
-           if (e.key === "Escape") { e.stopPropagation(); onCancel(); }
-         }}>
-      <p id="rd-watch-h" className="m-line">{WHAT_IT_DOES}</p>
+    <div
+      ref={box}
+      className="m-panel rd-retune"
+      role="group"
+      aria-labelledby="rd-watch-h"
+      onKeyDown={(e) => {
+        // Escape closes the panel; the page's own Escape (back to reading) must not run too.
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <p id="rd-watch-h" className="m-line">
+        {WHAT_IT_DOES}
+      </p>
       {busy && (
         <p className="m-line">
-          Receiver {rxName(device)} is {and([...(byHand ? ["tuned by hand"] : []), ...(holders.length ? [`following ${and(holders)}`] : [])])}.
-          {byHand && " Watching with it ends listening by hand."}
-          {holders.length > 0 && ` ${holders.length === 1 ? "It keeps running" : "They keep running"} beside the watch; if the receiver has to move away from ${holders.length === 1 ? "it" : "them"}, you're asked first.`}
+          Receiver {rxName(device)} is{" "}
+          {and([
+            ...(byHand ? ["tuned by hand"] : []),
+            ...(holders.length ? [`following ${and(holders)}`] : []),
+          ])}
+          .{byHand && " Watching with it ends listening by hand."}
+          {holders.length > 0 &&
+            ` ${holders.length === 1 ? "It keeps running" : "They keep running"} beside the watch; if the receiver has to move away from ${holders.length === 1 ? "it" : "them"}, you're asked first.`}
         </p>
       )}
       {ackFor && !outside && says && (
         <div className="m-line">
-          <ListenTick id="rd-watch-tick" says={says} warning={kindWarning(S.kindNames, ackFor)} checked={ack} onChange={setAck} told={told} />
+          <ListenTick
+            id="rd-watch-tick"
+            says={says}
+            warning={kindWarning(S.kindNames, ackFor)}
+            checked={ack}
+            onChange={setAck}
+            told={told}
+          />
         </div>
       )}
-      {asked && <p className="m-line" role="status">{asked.question}</p>}
-      {trouble && (
-        trouble.slice ? (
-          <Refusal raw={trouble.text} said={`${name} is ${width} MHz wide, more than one receiver hears at once. Watch a slice of it instead:`}>
-            <ActButton size="sm" variant="secondary" run={watch({ dev: device, spec: trouble.slice! })}>
+      {asked && (
+        <p className="m-line" role="status">
+          {asked.question}
+        </p>
+      )}
+      {trouble &&
+        (trouble.slice ? (
+          <Refusal
+            raw={trouble.text}
+            said={`${name} is ${width} MHz wide, more than one receiver hears at once. Watch a slice of it instead:`}
+          >
+            <ActButton
+              size="sm"
+              variant="secondary"
+              run={watch({ dev: device, spec: trouble.slice! })}
+            >
               Watch {trouble.slice[0].toFixed(3)}–{trouble.slice[1].toFixed(3)} MHz
             </ActButton>
           </Refusal>
         ) : (
           <Refusal raw={trouble.text}>
             {off && (
-              <ActButton size="sm" variant="secondary" icon="power" run={async () => { await post(`/stations/${off.id}`, { disabled: null }); await start(off.want); }}>
+              <ActButton
+                size="sm"
+                variant="secondary"
+                icon="power"
+                run={async () => {
+                  await post(`/stations/${off.id}`, { disabled: null });
+                  await start(off.want);
+                }}
+              >
                 Switch it on
               </ActButton>
             )}
             {other && trouble.code !== "acknowledge" && !off && (
-              <ActButton size="sm" variant="secondary" run={watch({ dev: other, spec: band.id })}>Use Receiver {rxName(other)}</ActButton>
+              <ActButton size="sm" variant="secondary" run={watch({ dev: other, spec: band.id })}>
+                Use Receiver {rxName(other)}
+              </ActButton>
             )}
           </Refusal>
-        )
-      )}
+        ))}
       <div ref={actions} className="m-actions">
         {asked ? (
           <>
             <ActButton variant="primary" icon="antenna" run={() => start(asked, true)}>
               {asked.stops.length ? `Stop ${and(asked.stops)} and watch` : "Move it and watch"}
             </ActButton>
-            <Button variant="ghost" onClick={() => setAsked(null)}>Keep it as it is</Button>
+            <Button variant="ghost" onClick={() => setAsked(null)}>
+              Keep it as it is
+            </Button>
           </>
         ) : (
           <>
             {!trouble?.slice && (
-              <ActButton variant="primary" icon="antenna" run={watch({ dev: device, spec: band.id })}>
+              <ActButton
+                variant="primary"
+                icon="antenna"
+                run={watch({ dev: device, spec: band.id })}
+              >
                 {byHand ? "Let it go and watch" : "Start watching"}
               </ActButton>
             )}
             {free && busy && (
-              <ActButton variant="secondary" run={watch({ dev: free, spec: band.id })}>Watch with Receiver {rxName(free)}, which is free</ActButton>
+              <ActButton variant="secondary" run={watch({ dev: free, spec: band.id })}>
+                Watch with Receiver {rxName(free)}, which is free
+              </ActButton>
             )}
-            <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+            <Button variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
           </>
         )}
       </div>

@@ -19,10 +19,25 @@ test("why, for the language it was into", () => {
 test("the note, per reason", () => {
   assert.equal(T.noTranslation, "no translation");
   for (const why of ["declined", "remark"]) {
-    assert.equal(T.noTranslationWhy(why, "French"), "No translation: the model couldn't translate this line. These are the words as heard, in French.");
+    assert.equal(
+      T.noTranslationWhy(why, "French"),
+      "No translation: the model couldn't translate this line. These are the words as heard, in French.",
+    );
   }
-  assert.match(T.noTranslationWhy("too_long", "French"), /^No translation: the model's reply was far longer than the line/);
-  assert.match(T.noTranslationWhy("empty", "French"), /^No translation: the model's reply was empty\. /);
-  assert.match(T.noTranslationWhy("failed", "French"), /^No translation: translating this line failed\. /);
-  assert.equal(T.noTranslationWhy("later_reason", "French"), "No translation. These are the words as heard, in French.");
+  assert.match(
+    T.noTranslationWhy("too_long", "French"),
+    /^No translation: the model's reply was far longer than the line/,
+  );
+  assert.match(
+    T.noTranslationWhy("empty", "French"),
+    /^No translation: the model's reply was empty\. /,
+  );
+  assert.match(
+    T.noTranslationWhy("failed", "French"),
+    /^No translation: translating this line failed\. /,
+  );
+  assert.equal(
+    T.noTranslationWhy("later_reason", "French"),
+    "No translation. These are the words as heard, in French.",
+  );
 });

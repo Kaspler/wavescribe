@@ -13,7 +13,8 @@ export type Trouble = "unplugged" | "busy" | "stalled" | "failed";
 const KINDS: readonly string[] = ["unplugged", "busy", "stalled", "failed"];
 
 /** The server's `trouble`, or null for anything this page doesn't know. */
-export const troubleOf = (x: unknown): Trouble | null => (typeof x === "string" && KINDS.includes(x) ? (x as Trouble) : null);
+export const troubleOf = (x: unknown): Trouble | null =>
+  typeof x === "string" && KINDS.includes(x) ? (x as Trouble) : null;
 
 /** Another program holding a receiver, as far as the server can tell: its name, and whether it is
  * another Wavescribe. */
@@ -32,7 +33,12 @@ export function heldOf(x: unknown): HeldElsewhere | null {
 }
 
 /** What the server says of a receiver that tells its trouble. */
-type Said = { trouble?: Trouble | null; held_elsewhere?: unknown; busy_code?: string | null; state?: string | null };
+type Said = {
+  trouble?: Trouble | null;
+  held_elsewhere?: unknown;
+  busy_code?: string | null;
+  state?: string | null;
+};
 
 /** What keeps a receiver from sending, from what the server says of it: its `trouble`, else
  * another program seen holding it, which is "busy" too. Null: nothing. One the person set aside
@@ -59,16 +65,25 @@ export function troublesOf(was: Troubles, receivers: readonly (Said & { id: stri
     if (t) now[rx.id] = t;
   }
   const ids = Object.keys(now);
-  return ids.length === Object.keys(was).length && ids.every((id) => was[id] === now[id]) ? was : now;
+  return ids.length === Object.keys(was).length && ids.every((id) => was[id] === now[id])
+    ? was
+    : now;
 }
 
 /** What a screen reader is told when the troubles go from `was` to `now`: a receiver's sentence
  * once as it goes into trouble (or into another), and once that it is back; nothing while it
  * lasts. `listed`: the receivers there now (one taken away isn't back). */
-export function troubleNews(was: Troubles, now: Troubles, listed: readonly string[], say: (id: string, t: Trouble) => string, back: (id: string) => string): string {
+export function troubleNews(
+  was: Troubles,
+  now: Troubles,
+  listed: readonly string[],
+  say: (id: string, t: Trouble) => string,
+  back: (id: string) => string,
+): string {
   const out: string[] = [];
   for (const id of [...new Set([...Object.keys(was), ...Object.keys(now)])].sort()) {
-    const a = was[id], b = now[id];
+    const a = was[id],
+      b = now[id];
     if (b && a !== b) out.push(say(id, b));
     else if (a && !b && listed.includes(id)) out.push(back(id));
   }

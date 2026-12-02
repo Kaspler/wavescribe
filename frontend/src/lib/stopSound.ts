@@ -12,9 +12,18 @@ import { stoppedWords } from "./stopWords";
 const call: Call = async (method, path, body) => {
   const headers: Record<string, string> = { "X-Wavescribe": "1" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(`/api/manage${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(`/api/manage${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.error || `${r.status} ${r.statusText}`), { status: r.status, code: typeof data.code === "string" ? data.code : null, data });
+  if (!r.ok)
+    throw Object.assign(new Error(data.error || `${r.status} ${r.statusText}`), {
+      status: r.status,
+      code: typeof data.code === "string" ? data.code : null,
+      data,
+    });
   return data;
 };
 const ear = earClient(call);

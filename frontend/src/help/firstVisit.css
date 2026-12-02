@@ -1,45 +1,179 @@
 /* A screen's first-visit note (help/FirstVisit.tsx): one of the page's quiet panels, in the flow.
    Text only until the screens' videos exist; then a still and its play button sit left of the text
    on a wide screen and above it on a phone or in a narrow panel. */
-.fv { max-width: 640px; margin: 0 0 var(--s7, 20px); padding: var(--s6); border-radius: 8px; background: var(--card); font-size: var(--t-ui); line-height: 1.5; }
+.fv {
+  max-width: 640px;
+  margin: 0 0 var(--s7, 20px);
+  padding: var(--s6);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: var(--t-ui);
+  line-height: 1.5;
+}
 /* Its own type wherever it stands, whatever prose rules the screen has (Help's guides). */
-.fv p.fv-eye { margin: 0; font-size: var(--t-sm); color: var(--ink-3); }
-.fv p.fv-title { margin: 1px 0 6px; line-height: 1.35; font-size: var(--t-lg); font-weight: 600; color: var(--ink); }
-.fv .fv-lines p { margin: 0; max-width: 62ch; color: var(--ink-2); }
-.fv .fv-lines p + p { margin-top: var(--s2); }
-.fv .fv-lines p:first-child { color: var(--ink); }
-.fv-lines b { font-weight: 600; color: var(--ink); }
-.fv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s5) 0 0 calc(-1 * var(--s4)); }
-.fv-sp { flex: 1; }
-.fv-guide { font-size: var(--t-ui); color: var(--ink); text-underline-offset: 3px; white-space: nowrap; }
-p.fv-hidden { margin: 0 0 var(--s6); line-height: 1.5; font-size: var(--t-sm); color: var(--ink-3); }
-.fv-hidden a { color: var(--ink-2); }
+.fv p.fv-eye {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+}
+.fv p.fv-title {
+  margin: 1px 0 6px;
+  line-height: 1.35;
+  font-size: var(--t-lg);
+  font-weight: 600;
+  color: var(--ink);
+}
+.fv .fv-lines p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ink-2);
+}
+.fv .fv-lines p + p {
+  margin-top: var(--s2);
+}
+.fv .fv-lines p:first-child {
+  color: var(--ink);
+}
+.fv-lines b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.fv-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin: var(--s5) 0 0 calc(-1 * var(--s4));
+}
+.fv-sp {
+  flex: 1;
+}
+.fv-guide {
+  font-size: var(--t-ui);
+  color: var(--ink);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+p.fv-hidden {
+  margin: 0 0 var(--s6);
+  line-height: 1.5;
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+}
+.fv-hidden a {
+  color: var(--ink-2);
+}
 /* Above Read's columns, results or answer: as wide as the reading, one column of text. */
-.fv.fv-strip { max-width: none; margin: var(--s5) var(--s6) var(--s5); }
-.fv.fv-strip .fv-lines { max-width: 80ch; }
+.fv.fv-strip {
+  max-width: none;
+  margin: var(--s5) var(--s6) var(--s5);
+}
+.fv.fv-strip .fv-lines {
+  max-width: 80ch;
+}
 /* Under the alert a link opened, in the alerts rail or above a phone's column. */
-.fv.fv-in-alert { margin: var(--s5) 0 0; padding: var(--s5); background: var(--surface); border: 1px solid var(--rule); }
+.fv.fv-in-alert {
+  margin: var(--s5) 0 0;
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
 /* Internet's heading sits close to its lead; the note keeps its own distance from it. */
-.inet-h1 + .fv, .inet-h1 + .fv-hidden { margin-top: var(--s5); }
-.fv-hidden.fv-strip { margin: var(--s4) var(--s6); }
+.inet-h1 + .fv,
+.inet-h1 + .fv-hidden {
+  margin-top: var(--s5);
+}
+.fv-hidden.fv-strip {
+  margin: var(--s4) var(--s6);
+}
 
 /* The screen's video, when it is on this Mac: above the text on a narrow note (a phone, Radio's
    panel), left of it at 248px once the note is wide enough. The still is the page in the light
    theme; in dark the slot's line keeps it apart. */
-.fv { container-type: inline-size; }
-.fv-in.has-video .fv-slot { margin-bottom: var(--s5); }
-@container (min-width: 600px) {
-  .fv-in.has-video { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: var(--s6); align-items: start; }
-  .fv-in.has-video .fv-slot { margin-bottom: 0; }
+.fv {
+  container-type: inline-size;
 }
-.fv:has(.fv-in.has-video) { max-width: 920px; }
-.fv-play, .fv-film { display: block; width: 100%; aspect-ratio: 16 / 10; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); overflow: hidden; }
-.fv-play { position: relative; padding: 0; cursor: pointer; }
-.fv-play img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.fv-play-btn { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--ink-inverse); transition: transform var(--fast) var(--ease); }
-.fv-play:hover .fv-play-btn { transform: scale(1.06); }
-.fv-play-cc, .fv-play-len { position: absolute; bottom: 6px; padding: 0 5px; border-radius: 3px; font-size: var(--t-xs); line-height: 18px; font-weight: 600; }
-.fv-play-cc { left: 6px; border: 1px solid var(--ink-3); background: var(--card); color: var(--ink); }
-.fv-play-len { right: 6px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--ink-inverse); font-variant-numeric: tabular-nums; }
-.fv-film { background: #000; }
-.fv p.fv-stale { margin: var(--s2) 0 0; font-size: var(--t-xs); color: var(--ink-3); }
+.fv-in.has-video .fv-slot {
+  margin-bottom: var(--s5);
+}
+@container (min-width: 600px) {
+  .fv-in.has-video {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: var(--s6);
+    align-items: start;
+  }
+  .fv-in.has-video .fv-slot {
+    margin-bottom: 0;
+  }
+}
+.fv:has(.fv-in.has-video) {
+  max-width: 920px;
+}
+.fv-play,
+.fv-film {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.fv-play {
+  position: relative;
+  padding: 0;
+  cursor: pointer;
+}
+.fv-play img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fv-play-btn {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--ink-inverse);
+  transition: transform var(--fast) var(--ease);
+}
+.fv-play:hover .fv-play-btn {
+  transform: scale(1.06);
+}
+.fv-play-cc,
+.fv-play-len {
+  position: absolute;
+  bottom: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: var(--t-xs);
+  line-height: 18px;
+  font-weight: 600;
+}
+.fv-play-cc {
+  left: 6px;
+  border: 1px solid var(--ink-3);
+  background: var(--card);
+  color: var(--ink);
+}
+.fv-play-len {
+  right: 6px;
+  background: color-mix(in srgb, var(--ink) 82%, transparent);
+  color: var(--ink-inverse);
+  font-variant-numeric: tabular-nums;
+}
+.fv-film {
+  background: #000;
+}
+.fv p.fv-stale {
+  margin: var(--s2) 0 0;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}

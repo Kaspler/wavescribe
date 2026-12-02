@@ -2,14 +2,37 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { isHls, keepMissing, keepSays, keptOnAir, kindOf, moveWords, siteOf, streamFields, whereWords } from "../src/shell/keepWords.ts";
+import {
+  isHls,
+  keepMissing,
+  keepSays,
+  keptOnAir,
+  kindOf,
+  moveWords,
+  siteOf,
+  streamFields,
+  whereWords,
+} from "../src/shell/keepWords.ts";
 
-const mark = { mhz: 156.8, mode: "nfm", privacy: "utility", band: "Ships", device: "any", cover: "b", asks: "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so." };
+const mark = {
+  mhz: 156.8,
+  mode: "nfm",
+  privacy: "utility",
+  band: "Ships",
+  device: "any",
+  cover: "b",
+  asks: "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.",
+};
 
 test("each source is told apart by its key", () => {
   assert.equal(kindOf({ trial: "trial.0a1b2c3d" }), "trial");
   assert.equal(kindOf({ address: "https://radio.example/live.mp3" }), "address");
-  assert.equal(kindOf({ follow: { url: "http://other.local:8765", station: "talk", name: "Talk", node: "other" } }), "follow");
+  assert.equal(
+    kindOf({
+      follow: { url: "http://other.local:8765", station: "talk", name: "Talk", node: "other" },
+    }),
+    "follow",
+  );
   assert.equal(kindOf({ mark }), "mark");
 });
 
@@ -17,11 +40,19 @@ test("an HLS address is told by its ending, and sent as one", () => {
   assert.equal(isHls("https://radio.example/live/index.m3u8"), true);
   assert.equal(isHls("https://radio.example/live.m3u8?token=1"), true);
   assert.equal(isHls("https://radio.example/live.mp3"), false);
-  assert.deepEqual(streamFields(" https://radio.example/a.m3u8 "), { stream_hls: "https://radio.example/a.m3u8" });
-  assert.deepEqual(streamFields("https://radio.example/a.mp3"), { stream: "https://radio.example/a.mp3" });
+  assert.deepEqual(streamFields(" https://radio.example/a.m3u8 "), {
+    stream_hls: "https://radio.example/a.m3u8",
+  });
+  assert.deepEqual(streamFields("https://radio.example/a.mp3"), {
+    stream: "https://radio.example/a.mp3",
+  });
   // The probe's word wins over the ending.
-  assert.deepEqual(streamFields("https://radio.example/a", true), { stream_hls: "https://radio.example/a" });
-  assert.deepEqual(streamFields("https://radio.example/a.m3u8", false), { stream: "https://radio.example/a.m3u8" });
+  assert.deepEqual(streamFields("https://radio.example/a", true), {
+    stream_hls: "https://radio.example/a",
+  });
+  assert.deepEqual(streamFields("https://radio.example/a.m3u8", false), {
+    stream: "https://radio.example/a.m3u8",
+  });
 });
 
 test("a stream's site, without www.", () => {
@@ -31,46 +62,103 @@ test("a stream's site, without www.", () => {
 });
 
 test("where it comes from, in the dialog's line", () => {
-  assert.equal(whereWords({ address: "https://www.radio.example/live.mp3" }), "On the internet · radio.example");
+  assert.equal(
+    whereWords({ address: "https://www.radio.example/live.mp3" }),
+    "On the internet · radio.example",
+  );
   assert.equal(whereWords({ trial: "trial.0a1b2c3d" }), "On the internet");
-  assert.equal(whereWords({ follow: { url: "x", station: "talk", name: "Talk", node: "kitchen" } }), "From another Wavescribe · kitchen");
+  assert.equal(
+    whereWords({ follow: { url: "x", station: "talk", name: "Talk", node: "kitchen" } }),
+    "From another Wavescribe · kitchen",
+  );
   assert.equal(whereWords({ mark }, "156.8"), "On the air · 156.8 MHz · Ships");
   assert.equal(whereWords({ mark: { ...mark, band: null } }, "156.8"), "On the air · 156.8 MHz");
 });
 
 test("the tick's sentence is the server's, as the mark carries it or the server names it when it asks", () => {
   const dialog = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
-  assert.match(dialog, /const \[says, setSays\] = useState<string \| null>\(mark\?\.asks \?\? null\), tick = !!says;/);
-  assert.match(dialog, /else if \(no\.code === "acknowledge"\) \{ setSays\(no\.says \?\? says\); setOk\(false\); setTrouble\(no\.text\); \}/);
-  assert.match(dialog, /<ListenTick id="keep-tick" says=\{says \?\? ""\} warning=\{kindWarning\(S\.kindNames, mark\.privacy\)\} checked=\{ok\} onChange=\{setOk\} \/>/, "the one tick everywhere: Radio's listen tick on components/ui's NeedTick");
+  assert.match(
+    dialog,
+    /const \[says, setSays\] = useState<string \| null>\(mark\?\.asks \?\? null\),\s+tick = !!says;/,
+  );
+  assert.match(
+    dialog,
+    /else if \(no\.code === "acknowledge"\) \{\s+setSays\(no\.says \?\? says\);\s+setOk\(false\);\s+setTrouble\(no\.text\);\s+\}/,
+  );
+  assert.match(
+    dialog,
+    /<ListenTick\s+id="keep-tick"\s+says=\{says \?\? ""\}\s+warning=\{kindWarning\(S\.kindNames, mark\.privacy\)\}\s+checked=\{ok\}\s+onChange=\{setOk\}\s+\/>/,
+    "the one tick everywhere: Radio's listen tick on components/ui's NeedTick",
+  );
   assert.doesNotMatch(dialog, /<Check checked=\{ok\}/, "no checkbox of its own");
   assert.doesNotMatch(dialog, /I may receive|tickWords/);
 });
 
 test("kept on the air: one line, whether its text starts now or it waits for a receiver", () => {
   // a receiver writes it now: the one the answer names, moved there or not, or the view's writer
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "c", center_mhz: 156.5, moved: true } }), "Added. Text starts now.");
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: { id: "b", center_mhz: 156.5, moved: false } }), "Added. Text starts now.");
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: "a" }), "Added. Text starts now.");
+  assert.equal(
+    keptOnAir({
+      id: "s1",
+      name: "Channel 16",
+      receiver: { id: "c", center_mhz: 156.5, moved: true },
+    }),
+    "Added. Text starts now.",
+  );
+  assert.equal(
+    keptOnAir({
+      id: "s1",
+      name: "Channel 16",
+      receiver: { id: "b", center_mhz: 156.5, moved: false },
+    }),
+    "Added. Text starts now.",
+  );
+  assert.equal(
+    keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: "a" }),
+    "Added. Text starts now.",
+  );
   // none writes it yet: it waits, and starts once a receiver is there
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: null }), "Added. It's written whenever a receiver is there.");
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: null }), "Added. It's written whenever a receiver is there.");
+  assert.equal(
+    keptOnAir({ id: "s1", name: "Channel 16", receiver: null }),
+    "Added. It's written whenever a receiver is there.",
+  );
+  assert.equal(
+    keptOnAir({ id: "s1", name: "Channel 16", receiver: "any", written_by: null }),
+    "Added. It's written whenever a receiver is there.",
+  );
   // the station view's own receiver (the one it was given) isn't who writes it
-  assert.equal(keptOnAir({ id: "s1", name: "Channel 16", receiver: "b" }), "Added. It's written whenever a receiver is there.");
+  assert.equal(
+    keptOnAir({ id: "s1", name: "Channel 16", receiver: "b" }),
+    "Added. It's written whenever a receiver is there.",
+  );
   for (const st of [{ receiver: null }, { receiver: { id: "b", center_mhz: 1, moved: false } }]) {
-    assert.doesNotMatch(keptOnAir({ id: "s1", name: "x", ...st }), /Terminal|wasn't added|out_of_reach/);
+    assert.doesNotMatch(
+      keptOnAir({ id: "s1", name: "x", ...st }),
+      /Terminal|wasn't added|out_of_reach/,
+    );
   }
 });
 
 test("kept for its sound only: nothing written down", () => {
-  assert.equal(keptOnAir({ id: "s1", name: "Valley FM", receiver: "any" }, true), "Added Valley FM, sound only. Nothing is written down.");
-  assert.equal(keptOnAir({ id: "s1", name: "Valley FM", receiver: { id: "a", center_mhz: 94, moved: true } }, true), "Added Valley FM, sound only: receiver A went there. Nothing is written down.");
+  assert.equal(
+    keptOnAir({ id: "s1", name: "Valley FM", receiver: "any" }, true),
+    "Added Valley FM, sound only. Nothing is written down.",
+  );
+  assert.equal(
+    keptOnAir(
+      { id: "s1", name: "Valley FM", receiver: { id: "a", center_mhz: 94, moved: true } },
+      true,
+    ),
+    "Added Valley FM, sound only: receiver A went there. Nothing is written down.",
+  );
 });
 
 test("the answer to a receiver's move names what it stops", () => {
   assert.equal(moveWords([]), "Move it and add it");
   assert.equal(moveWords(["Valley FM"]), "Stop Valley FM and add it");
-  assert.equal(moveWords(["Valley FM", "Harbour Talk", "Ridge Radio"]), "Stop Valley FM, Harbour Talk and Ridge Radio and add it");
+  assert.equal(
+    moveWords(["Valley FM", "Harbour Talk", "Ridge Radio"]),
+    "Stop Valley FM, Harbour Talk and Ridge Radio and add it",
+  );
 });
 
 // Keep is never greyed out for want of an answer: what it still needs is said where it is asked.
@@ -81,53 +169,97 @@ test("with every question answered, Keep needs nothing", () => {
 });
 
 test("the home's languages, never chosen: Keep says to choose one, or None, at that question", () => {
-  assert.deepEqual(keepMissing({ ...none, into: true }), [{ id: "keep-into", say: "Choose a language to translate into, or None." }]);
+  assert.deepEqual(keepMissing({ ...none, into: true }), [
+    { id: "keep-into", say: "Choose a language to translate into, or None." },
+  ]);
 });
 
 test("several unanswered: in the order the dialog asks them, the first is where Keep goes", () => {
   const all = keepMissing({ name: true, lang: true, into: true, tick: true, receiver: true });
-  assert.deepEqual(all.map((n) => n.id), ["keep-name", "keep-lang", "keep-into", "keep-tick", "keep-rx"]);
+  assert.deepEqual(
+    all.map((n) => n.id),
+    ["keep-name", "keep-lang", "keep-into", "keep-tick", "keep-rx"],
+  );
   for (const n of all) assert.match(n.say, /^[A-Z].*\.$/, "each says in words what it needs");
 });
 
 test("Add as a station: its own button is never disabled: what it waits for is said instead", () => {
   const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
-  const button = src.slice(src.indexOf("<ActButton type=\"submit\""), src.lastIndexOf("Add as a station"));
+  const button = src.slice(
+    src.search(/<ActButton\s+type="submit"/),
+    src.lastIndexOf("Add as a station"),
+  );
   assert.ok(button.length > 0);
   assert.doesNotMatch(button, /disabled=/);
 });
 
 // Keep says its answer back before its button, so what looks chosen and what is chosen can't differ.
-const says = (o) => keepSays({ does: "translate", follow: false, spoken: "European Spanish", detect: false, into: [], none: false, ...o });
+const says = (o) =>
+  keepSays({
+    does: "translate",
+    follow: false,
+    spoken: "European Spanish",
+    detect: false,
+    into: [],
+    none: false,
+    ...o,
+  });
 
 test("nothing chosen to translate into yet: it says so, rather than seeming translated", () => {
-  assert.equal(says({}), "Once added: written down in European Spanish. Nothing is chosen to translate into yet.");
+  assert.equal(
+    says({}),
+    "Once added: written down in European Spanish. Nothing is chosen to translate into yet.",
+  );
 });
 
 test("chosen: written down and translated into what was chosen, by name", () => {
-  assert.equal(says({ into: ["English"] }), "Once added: written down in European Spanish, and translated into English.");
-  assert.equal(says({ into: ["English", "Ukrainian", "French"] }), "Once added: written down in European Spanish, and translated into English, Ukrainian and French.");
+  assert.equal(
+    says({ into: ["English"] }),
+    "Once added: written down in European Spanish, and translated into English.",
+  );
+  assert.equal(
+    says({ into: ["English", "Ukrainian", "French"] }),
+    "Once added: written down in European Spanish, and translated into English, Ukrainian and French.",
+  );
 });
 
 test("None, sound only, a language not given, or detected: each said as it is", () => {
-  assert.equal(says({ does: "transcribe", none: true }), "Once added: written down in European Spanish, not translated.");
+  assert.equal(
+    says({ does: "transcribe", none: true }),
+    "Once added: written down in European Spanish, not translated.",
+  );
   assert.equal(says({ does: "listen" }), "Once added: sound only, nothing is written down.");
-  assert.equal(says({ spoken: "", into: ["English"] }), "Once added: written down once you give the language spoken, and translated into English.");
-  assert.equal(says({ detect: true, spoken: "", does: "transcribe" }), "Once added: written down in whichever language is spoken, not translated.");
+  assert.equal(
+    says({ spoken: "", into: ["English"] }),
+    "Once added: written down once you give the language spoken, and translated into English.",
+  );
+  assert.equal(
+    says({ detect: true, spoken: "", does: "transcribe" }),
+    "Once added: written down in whichever language is spoken, not translated.",
+  );
   assert.equal(says({ follow: true }), "Once added: its text comes from the other Wavescribe.");
 });
 
 test("a suggested language is never drawn as a chosen one", () => {
   const ui = readFileSync(new URL("../src/components/ui.tsx", import.meta.url), "utf8");
-  const chips = ui.slice(ui.indexOf("export function LangChips"), ui.indexOf("/** A titled region"));
+  const chips = ui.slice(
+    ui.indexOf("export function LangChips"),
+    ui.indexOf("/** A titled region"),
+  );
   assert.match(chips, /chip chip-chosen/);
   assert.match(chips, /chip-offers/);
   assert.match(chips, /Suggested/);
-  assert.ok(chips.indexOf("chip-offers") > chips.indexOf("chips-edit"), "suggestions sit outside the box of chosen ones");
+  assert.ok(
+    chips.indexOf("chip-offers") > chips.indexOf("chips-edit"),
+    "suggestions sit outside the box of chosen ones",
+  );
 });
 
 test("Keep leads with the use; Priority, an enthusiast's setting, is folded under Details", () => {
   const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
   const fold = src.indexOf('<Fold id="keep-details"');
-  assert.ok(fold > 0 && src.indexOf('id="keep-prio"') > fold, "Transcribe first when busy is inside the Details fold");
+  assert.ok(
+    fold > 0 && src.indexOf('id="keep-prio"') > fold,
+    "Transcribe first when busy is inside the Details fold",
+  );
 });

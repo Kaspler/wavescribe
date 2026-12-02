@@ -13,8 +13,11 @@ export type Given = { at: number | null; by: string } | null;
  * from its real behaviour and counts (null where it isn't given); `taking_back_count`: how much
  * that removes now, the number its DELETE answers as `count`. */
 export type KindConfirmations = {
-  name: string; acts: Partial<Record<Act, Given>>; says: Partial<Record<Act, string>>;
-  taking_back?: Partial<Record<Act, string | null>>; taking_back_count?: Partial<Record<Act, number | null>>;
+  name: string;
+  acts: Partial<Record<Act, Given>>;
+  says: Partial<Record<Act, string>>;
+  taking_back?: Partial<Record<Act, string | null>>;
+  taking_back_count?: Partial<Record<Act, number | null>>;
 };
 export type Confirmations = {
   kinds: Record<string, KindConfirmations>;
@@ -26,7 +29,12 @@ export type Confirmations = {
   kind_rules?: KindRules;
 };
 /** `back_to_days`: the kind's default days, as the server writes them (a number, "keep" or "never"). */
-export type Waiting = { kind: string; act: Act; line: string; back_to_days?: number | "keep" | "never" | null };
+export type Waiting = {
+  kind: string;
+  act: Act;
+  line: string;
+  back_to_days?: number | "keep" | "never" | null;
+};
 
 const ACTS: readonly string[] = ["listen", "keep_more", "send_out"];
 
@@ -37,7 +45,12 @@ export function askOf(data: unknown): Ask | null {
   const d = data as Record<string, unknown>;
   if (d.code !== "unconfirmed" && d.code !== "acknowledge") return null;
   if (typeof d.kind !== "string" || typeof d.says !== "string" || !d.says) return null;
-  const act = typeof d.act === "string" && ACTS.includes(d.act) ? (d.act as Act) : d.code === "acknowledge" ? "listen" : null;
+  const act =
+    typeof d.act === "string" && ACTS.includes(d.act)
+      ? (d.act as Act)
+      : d.code === "acknowledge"
+        ? "listen"
+        : null;
   return act ? { kind: d.kind, act, says: d.says } : null;
 }
 
@@ -66,13 +79,24 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** Who gave a confirmation and when: "here, 29 Nov", "on the command line", "in the stations file". */
 export function byWords(g: Given): string {
   if (!g) return "";
-  const when = g.at ? (() => { const d = new Date(g.at * 1000); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; })() : null;
-  const who = g.by === "page" ? "here"
-    : g.by === "cli" ? "on the command line"
-      : g.by === "stations file" ? "in the stations file"
-        : g.by === "earlier version" ? "in an earlier version"
-          : g.by.startsWith("token ") ? "by a program with a token"
-            : g.by;
+  const when = g.at
+    ? (() => {
+        const d = new Date(g.at * 1000);
+        return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+      })()
+    : null;
+  const who =
+    g.by === "page"
+      ? "here"
+      : g.by === "cli"
+        ? "on the command line"
+        : g.by === "stations file"
+          ? "in the stations file"
+          : g.by === "earlier version"
+            ? "in an earlier version"
+            : g.by.startsWith("token ")
+              ? "by a program with a token"
+              : g.by;
   return when ? `${who}, ${when}` : who;
 }
 
@@ -81,19 +105,27 @@ export const takeBackHere = (g: Given): boolean => !!g && g.by !== "stations fil
 
 /** What taking one confirmation back does now, as the server says it; null from a server that
  * doesn't say. */
-export const takingBack = (c: Confirmations | null | undefined, kind: string, act: Act): string | null =>
-  c?.kinds?.[kind]?.taking_back?.[act] || null;
+export const takingBack = (
+  c: Confirmations | null | undefined,
+  kind: string,
+  act: Act,
+): string | null => c?.kinds?.[kind]?.taking_back?.[act] || null;
 
 /** How much taking one back removes now, as the server counted it when the view was read; null
  * from a server that doesn't count, where removal can't be ruled out. */
-export const takingBackCount = (c: Confirmations | null | undefined, kind: string, act: Act): number | null => {
+export const takingBackCount = (
+  c: Confirmations | null | undefined,
+  kind: string,
+  act: Act,
+): number | null => {
   const n = c?.kinds?.[kind]?.taking_back_count?.[act];
   return typeof n === "number" ? n : null;
 };
 
 /** The second press's button: it names removing only when something would be removed, or when the
  * server doesn't say. */
-export const removeLabel = (count: number | null) => (count === 0 ? BACK_WORDS.plain : BACK_WORDS.remove);
+export const removeLabel = (count: number | null) =>
+  count === 0 ? BACK_WORDS.plain : BACK_WORDS.remove;
 
 /** Taking back keep-more removes what was kept of the kind: it asks a second press, after its
  * sentence. Listen and leave-this-Mac remove nothing, and take one press. */
@@ -121,13 +153,19 @@ export function daysWords(d: number | "keep" | "never" | null | undefined): stri
 }
 
 /** The second choice beside a waiting line that has one: back to the default days. */
-export const backLabel = (d: number | "keep" | "never" | null | undefined): string => (d == null ? "Back to the default" : `Back to ${daysWords(d)}`);
+export const backLabel = (d: number | "keep" | "never" | null | undefined): string =>
+  d == null ? "Back to the default" : `Back to ${daysWords(d)}`;
 
-const and = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
-const count = (n: number, one: string, many: string) => `${n === 1 ? "1" : n} ${n === 1 ? one : many}`;
+const and = (xs: string[]) =>
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+const count = (n: number, one: string, many: string) =>
+  `${n === 1 ? "1" : n} ${n === 1 ? one : many}`;
 
 /** What taking a confirmation back stopped (the answer's `stopped`), in one sentence. */
-export function stoppedWords(act: Act, stopped: Record<string, unknown> | null | undefined): string {
+export function stoppedWords(
+  act: Act,
+  stopped: Record<string, unknown> | null | undefined,
+): string {
   const s = stopped || {};
   if (act === "listen") {
     const stations = Array.isArray(s.stations) ? s.stations.length : 0;
@@ -147,19 +185,43 @@ export function stoppedWords(act: Act, stopped: Record<string, unknown> | null |
     // with them, so `sound` counts other lines, which stay without it. A find is said as what it
     // keeps everywhere else (found_line): its frequency and time.
     const t = s.text_days; // a number, "keep" or "never" (an older server: 0 or null)
-    const d = t === "never" ? 0 : t === "keep" ? null : typeof t === "number" || t === null ? (t as number | null) : undefined;
-    const rm = (s.removes && typeof s.removes === "object" ? s.removes : {}) as Record<string, unknown>;
+    const d =
+      t === "never"
+        ? 0
+        : t === "keep"
+          ? null
+          : typeof t === "number" || t === null
+            ? (t as number | null)
+            : undefined;
+    const rm = (s.removes && typeof s.removes === "object" ? s.removes : {}) as Record<
+      string,
+      unknown
+    >;
     const n = (k: string) => (typeof rm[k] === "number" ? (rm[k] as number) : 0);
     const gone = [
-      n("lines") ? `${count(n("lines"), "line", "lines")} with ${n("lines") === 1 ? "its" : "their"} translations and sound` : "",
-      n("sound") ? `the sound of ${count(n("sound"), n("lines") ? "more line" : "line", n("lines") ? "more lines" : "lines")}` : "",
+      n("lines")
+        ? `${count(n("lines"), "line", "lines")} with ${n("lines") === 1 ? "its" : "their"} translations and sound`
+        : "",
+      n("sound")
+        ? `the sound of ${count(n("sound"), n("lines") ? "more line" : "line", n("lines") ? "more lines" : "lines")}`
+        : "",
       n("catches") ? count(n("catches"), "catch", "catches") : "",
       n("finds") ? `the frequency and time of ${count(n("finds"), "find", "finds")}` : "",
     ].filter(Boolean);
-    const alerts = n("alerts") ? ` ${n("alerts") === 1 ? "1 alert keeps only that it was" : `${n("alerts")} alerts keep only that they were`} raised.` : "";
-    const text = d === undefined ? "" : d === 0 ? " Its text is no longer kept." : ` Its text is now kept ${daysWords(d)}.`;
+    const alerts = n("alerts")
+      ? ` ${n("alerts") === 1 ? "1 alert keeps only that it was" : `${n("alerts")} alerts keep only that they were`} raised.`
+      : "";
+    const text =
+      d === undefined
+        ? ""
+        : d === 0
+          ? " Its text is no longer kept."
+          : ` Its text is now kept ${daysWords(d)}.`;
     // Counted, and nothing to remove: said once, plainly (a server that doesn't count says nothing).
-    const none = !gone.length && !alerts && s.removes && typeof s.removes === "object" ? " Nothing already kept is removed." : "";
+    const none =
+      !gone.length && !alerts && s.removes && typeof s.removes === "object"
+        ? " Nothing already kept is removed."
+        : "";
     return `Its sound is no longer kept.${gone.length ? ` Within a minute this removes ${and(gone)}.` : ""}${none}${alerts}${text}`;
   }
   return "Nothing of it leaves this Mac now, its alerts included.";

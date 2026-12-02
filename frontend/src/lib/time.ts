@@ -1,6 +1,17 @@
 const clock = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const clockS = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-const dated = new Intl.DateTimeFormat([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const clockS = new Intl.DateTimeFormat([], {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+const dated = new Intl.DateTimeFormat([], {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 const long = new Intl.DateTimeFormat([], { dateStyle: "medium", timeStyle: "short" });
 
 /** A stored time the server couldn't give is null (the store had no finite one): shown as "?",
@@ -14,7 +25,11 @@ export const day = (t: When) => (known(t) && t ? long.format(t * 1000) : "–");
 /** For a <time> element's dateTime; nothing when the time isn't known. */
 export const isoTime = (t: When) => (known(t) ? new Date(t * 1000).toISOString() : undefined);
 export const ago = (s: number) =>
-  s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
+  s < 60
+    ? `${Math.round(s)} s`
+    : s < 3600
+      ? `${Math.round(s / 60)} min`
+      : `${Math.round(s / 3600)} h`;
 
 /** How long before `now` a time was, in words: "5 min ago", "3 h ago", "2 days ago". Null for a
  * time that isn't known (missing, zero, not finite), so the caller leaves the age out instead

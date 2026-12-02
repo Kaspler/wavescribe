@@ -4,7 +4,11 @@
 // the rule the files were drawn by (anchors.json).
 import anchors from "./anchors.json";
 
-const FILES = import.meta.glob("./*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const FILES = import.meta.glob("./*.svg", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
 const file = (name: string): string | undefined => FILES[`./${name}.svg`];
 
 interface Anchor {
@@ -29,7 +33,8 @@ function sections(a: Anchor, cm: number): string {
   const n = Math.ceil(cm / a.section_cm);
   for (const [dx, dy] of Object.values(a.directions)) {
     const [fx, fy] = a.foot;
-    const at = (c: number) => `${f1(fx + dx * c * a.units_per_cm)} ${f1(fy + dy * c * a.units_per_cm)}`;
+    const at = (c: number) =>
+      `${f1(fx + dx * c * a.units_per_cm)} ${f1(fy + dy * c * a.units_per_cm)}`;
     for (let i = n; i >= 1; i--) {
       const w = a.section_widths_from_tip[Math.min(i, a.section_widths_from_tip.length) - 1];
       out += `<path stroke-width="${w}" d="M${at(Math.max(0, cm - i * a.section_cm))} L${at(cm - (i - 1) * a.section_cm)}"/>`;
@@ -54,7 +59,11 @@ function words(key: string, a: Anchor, cm: number): string {
   const at = (c: number) => [f1(fx + dx * c * a.units_per_cm), f1(fy + dy * c * a.units_per_cm)];
   const [tx, ty] = at(cm);
   let out = `<text class="ap-len" x="${f1(tx + 7)}" y="${f1(ty + 4)}">${cm} cm</text>`;
-  for (const [label, c] of [["FM", 75], ["2 m", 52], ["433", 17]] as const) {
+  for (const [label, c] of [
+    ["FM", 75],
+    ["2 m", 52],
+    ["433", 17],
+  ] as const) {
     const [x, y] = at(c);
     out += `<circle class="ap-mark" cx="${f1(x - 6)}" cy="${y}" r="1.2" fill="currentColor" stroke="none"/><text class="ap-mark" x="${f1(x - 10)}" y="${f1(y + 3)}" text-anchor="end">${label}</text>`;
   }
@@ -63,7 +72,12 @@ function words(key: string, a: Anchor, cm: number): string {
 
 /** The picture's markup: no title (the page names it beside the picture), no ids (a page shows
  * many), and the length drawn when the kind has one. */
-export function pictureMarkup(key: string, small: boolean, cm?: number | null, labelled = false): string | null {
+export function pictureMarkup(
+  key: string,
+  small: boolean,
+  cm?: number | null,
+  labelled = false,
+): string | null {
   const name = small ? `${key}-small` : key;
   let svg = file(name);
   if (!svg) return null;
@@ -73,17 +87,37 @@ export function pictureMarkup(key: string, small: boolean, cm?: number | null, l
     const drawn = Math.min(Math.max(cm, 1), 200);
     svg = svg.replace(SECTIONS, "");
     const end = svg.lastIndexOf("</g>");
-    svg = svg.slice(0, end) + sections(a, drawn) + "</g>" + (labelled && !small ? `<g class="words">${words(key, a, drawn)}</g>` : "") + svg.slice(end + 4);
+    svg =
+      svg.slice(0, end) +
+      sections(a, drawn) +
+      "</g>" +
+      (labelled && !small ? `<g class="words">${words(key, a, drawn)}</g>` : "") +
+      svg.slice(end + 4);
   }
   return svg.replace(/\sid="[^"]*"/g, "");
 }
 
 /** The picture at its fixed size, 96 px on a tile and 240 px on a card, so nothing moves while
  * a length changes. A kind without a file shows an empty frame of the same size. */
-export function AntennaPicture({ picture, small = false, cm, labelled = false, className }: { picture: string; small?: boolean; cm?: number | null; labelled?: boolean; className?: string }) {
+export function AntennaPicture({
+  picture,
+  small = false,
+  cm,
+  labelled = false,
+  className,
+}: {
+  picture: string;
+  small?: boolean;
+  cm?: number | null;
+  labelled?: boolean;
+  className?: string;
+}) {
   const svg = pictureMarkup(picture, small, cm, labelled);
   return (
-    <span className={`ap ${small ? "ap-small" : "ap-card"}${className ? ` ${className}` : ""}`} aria-hidden="true"
-          dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
+    <span
+      className={`ap ${small ? "ap-small" : "ap-card"}${className ? ` ${className}` : ""}`}
+      aria-hidden="true"
+      dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
+    />
   );
 }

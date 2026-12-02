@@ -120,16 +120,27 @@ export const GUIDE: Record<string, BandGuide> = {
 };
 
 /** A band as the guide needs it. */
-export interface GuideBand { id: string; start_mhz: number; stop_mhz: number; privacy: string; tunable: boolean }
+export interface GuideBand {
+  id: string;
+  start_mhz: number;
+  stop_mhz: number;
+  privacy: string;
+  tunable: boolean;
+}
 
 /** An antenna that suits a band: its kind, the length to pull it out to where it has one (rabbit
  * ears each arm, the rod its whole length: the server's `set_cm` for the band), and how it is
  * said. */
-export interface GuideAntenna { kind: AntennaKind; cm: number | null; words: string }
+export interface GuideAntenna {
+  kind: AntennaKind;
+  cm: number | null;
+  words: string;
+}
 
 /** Whether the catalogue says an antenna of `kind`, as it comes, is made for band `band` (its
  * reach there is `tuned`). */
-export const madeFor = (kind: AntennaKind, band: string): boolean => kind.reach?.find((r) => r.band === band)?.fit === "tuned";
+export const madeFor = (kind: AntennaKind, band: string): boolean =>
+  kind.reach?.find((r) => r.band === band)?.fit === "tuned";
 
 /** The antennas from the picture set that suit a band, as the guide lists them, from the server's
  * catalogue of `kinds` (none until it is in): one whose length is set where the catalogue gives
@@ -143,8 +154,15 @@ export function guideAntennas(b: GuideBand, kinds: readonly AntennaKind[]): Guid
     const cm = kind.set_cm?.[b.id] ?? null;
     const fits = kind.size ? cm != null : madeFor(kind, b.id);
     if (!fits) continue;
-    const name = kind.group ? `${kind.group.replace(/^White f/, "F")} ${kind.name.replace(/^For /, "for ")}` : kind.name;
-    const words = cm == null ? name : kind.size?.label === "per arm" ? `${name}, each arm about ${cm} cm` : `${name}, about ${cm} cm`;
+    const name = kind.group
+      ? `${kind.group.replace(/^White f/, "F")} ${kind.name.replace(/^For /, "for ")}`
+      : kind.name;
+    const words =
+      cm == null
+        ? name
+        : kind.size?.label === "per arm"
+          ? `${name}, each arm about ${cm} cm`
+          : `${name}, about ${cm} cm`;
     out.push({ kind, cm, words });
   }
   return out;
@@ -165,7 +183,8 @@ export function doesWords(b: GuideBand, policies: Policies, retention: Retention
   // the sound ages out with the store's recordings: said apart where that isn't the words' days
   const soundDays = sound ? recorded : null;
   if (!sound) return `Words kept ${long}; no sound.`;
-  if (soundDays && (!text || Math.abs(soundDays - text) > 1e-6)) return `Words kept ${long}, sound ${days(soundDays)}.`;
+  if (soundDays && (!text || Math.abs(soundDays - text) > 1e-6))
+    return `Words kept ${long}, sound ${days(soundDays)}.`;
   return `Words and sound kept ${long}.`;
 }
 
@@ -183,15 +202,34 @@ export const reachWords = (b: GuideBand): string =>
 
 /** The whole guide for a band, in its order; null for a band it has no words for. `on` is one
  * line (its first sentence); `more`, the rest of it, goes in the fold with what it takes. */
-export interface GuideLines { on: string; more: string | null; busy: string | null; does: string; asks: string | null; reach: string; antennas: GuideAntenna[]; tip: string | null }
-export function guideOf(b: GuideBand, policies: Policies, retention: Retention | null, kinds: readonly AntennaKind[]): GuideLines | null {
+export interface GuideLines {
+  on: string;
+  more: string | null;
+  busy: string | null;
+  does: string;
+  asks: string | null;
+  reach: string;
+  antennas: GuideAntenna[];
+  tip: string | null;
+}
+export function guideOf(
+  b: GuideBand,
+  policies: Policies,
+  retention: Retention | null,
+  kinds: readonly AntennaKind[],
+): GuideLines | null {
   const g = GUIDE[b.id];
   if (!g) return null;
   const antennas = guideAntennas(b, kinds);
   const cut = g.on.search(/[.!?] /);
   return {
-    on: cut < 0 ? g.on : g.on.slice(0, cut + 1), more: cut < 0 ? null : g.on.slice(cut + 2), busy: g.busy ?? null,
-    does: doesWords(b, policies, retention), asks: asksWords(b, policies),
-    reach: reachWords(b), antennas, tip: antennas.length ? g.tip ?? null : null,
+    on: cut < 0 ? g.on : g.on.slice(0, cut + 1),
+    more: cut < 0 ? null : g.on.slice(cut + 2),
+    busy: g.busy ?? null,
+    does: doesWords(b, policies, retention),
+    asks: asksWords(b, policies),
+    reach: reachWords(b),
+    antennas,
+    tip: antennas.length ? (g.tip ?? null) : null,
   };
 }

@@ -6,7 +6,11 @@ import { withoutWordLists } from "../src/reading/rulesNote.ts";
 const st = (language, languages) => ({ language, languages });
 
 test("no running station is in a language with a word list: their languages, once each", () => {
-  assert.deepEqual(withoutWordLists(["nl"], [st("fr-FR"), st("de-DE"), st("fr-CA"), st("it")]), ["fr-FR", "de-DE", "it"]);
+  assert.deepEqual(withoutWordLists(["nl"], [st("fr-FR"), st("de-DE"), st("fr-CA"), st("it")]), [
+    "fr-FR",
+    "de-DE",
+    "it",
+  ]);
   // No word list has the rules' topics at all.
   assert.deepEqual(withoutWordLists([], [st("sv-SE")]), ["sv-SE"]);
 });

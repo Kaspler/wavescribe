@@ -20,7 +20,15 @@ const { S, takeEvent } = await import("../src/lib/live.ts");
 const { on } = await import("../src/lib/store.ts");
 const { TRAFFIC_NOW, rdsOf, trafficNow, whatsOn } = await import("../src/lib/rds.ts");
 
-const RDS = { pi: "C201", ps: "HARBOUR", pty: 10, pty_name: "Pop music", rt: "Made-up radiotext", ta: false, rt_plus: {} };
+const RDS = {
+  pi: "C201",
+  ps: "HARBOUR",
+  pty: 10,
+  pty_name: "Pop music",
+  rt: "Made-up radiotext",
+  ta: false,
+  rt_plus: {},
+};
 const event = (station, changed) => JSON.stringify({ id: 7, station, time: 1800000000, changed });
 
 test("an rds event changes what the station's column shows, and the column is told", () => {

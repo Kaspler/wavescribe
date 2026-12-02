@@ -27,23 +27,36 @@ export const AGAIN: Record<Again, [string, string]> = {
   licences: ["the licences you accepted", "#/settings/languages"],
 };
 
-const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`);
+const and = (l: string[]) =>
+  l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}`;
 
 /** Why the page asks something again, from the files set aside at start that ask it: "asked
  * again because the settings file couldn't be read at start". Null where none does, or the
  * server doesn't say which (an older one): then the page says nothing of it. */
 export function askedAgain(v: unknown, what: Again): string | null {
-  const names = damagedRows(v).filter((f) => Array.isArray(f.asks_again) && f.asks_again.includes(what)).map((f) => f.name || f.file);
-  return names.length ? `asked again because ${and([...new Set(names)])} couldn't be read at start` : null;
+  const names = damagedRows(v)
+    .filter((f) => Array.isArray(f.asks_again) && f.asks_again.includes(what))
+    .map((f) => f.name || f.file);
+  return names.length
+    ? `asked again because ${and([...new Set(names)])} couldn't be read at start`
+    : null;
 }
 
 /** A file's places asked again, known ones only, in the server's order. */
-export const againOf = (f: DamagedFile): Again[] => (f.asks_again ?? []).filter((a): a is Again => a in AGAIN);
+export const againOf = (f: DamagedFile): Again[] =>
+  (f.asks_again ?? []).filter((a): a is Again => a in AGAIN);
 
 /** The rows Health shows, from the status (anything else: none): a person's files first, since
  * they stay wrong until corrected, then the files set aside, each group oldest first. */
 export function damagedRows(v: unknown): DamagedFile[] {
   if (!Array.isArray(v)) return [];
-  const rows = v.filter((f): f is DamagedFile => !!f && typeof f === "object" && typeof f.file === "string" && typeof f.said === "string" && !!f.said);
+  const rows = v.filter(
+    (f): f is DamagedFile =>
+      !!f &&
+      typeof f === "object" &&
+      typeof f.file === "string" &&
+      typeof f.said === "string" &&
+      !!f.said,
+  );
   return [...rows.filter((f) => f.by_hand), ...rows.filter((f) => !f.by_hand)];
 }

@@ -14,7 +14,15 @@ export type MarkKind = "wide" | "narrow" | "am";
  * entry): four rungs (Where, Shape, Sound, What it is), each saying only what was measured, or why
  * it waits. Every word here is the server's; the page writes none about what a signal is. */
 export type LadderStatus = "seen" | "heard" | "confirmed" | "looks_like" | "unknown";
-export type WaitReason = "listening" | "probing" | "next" | "quiet" | "needs_receiver" | "needs_keeping" | "asks_first" | "not_yet";
+export type WaitReason =
+  | "listening"
+  | "probing"
+  | "next"
+  | "quiet"
+  | "needs_receiver"
+  | "needs_keeping"
+  | "asks_first"
+  | "not_yet";
 /** What a free receiver staying on a find would learn: its name (FM), its sound, a voice, or only
  * its shape (it can't or may not listen to it). */
 export type StayTeaches = "name" | "sound" | "voice" | "shape";
@@ -118,7 +126,17 @@ export interface Marks {
   newsKnown: boolean;
 }
 
-export const NO_MARKS: Marks = { available: false, marks: [], steadyIgnored: 0, wideIgnored: 0, letGo: 0, looks: [], ghostLooks: 3, news: [], newsKnown: false };
+export const NO_MARKS: Marks = {
+  available: false,
+  marks: [],
+  steadyIgnored: 0,
+  wideIgnored: 0,
+  letGo: 0,
+  looks: [],
+  ghostLooks: 3,
+  news: [],
+  newsKnown: false,
+};
 
 const KINDS = new Set<string>(["wide", "narrow", "am"]);
 const STATES = new Set<string>(["here", "active", "quiet", "seen", "ghost"]);
@@ -127,43 +145,87 @@ const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ?
 const count = (v: unknown) => Math.max(0, Math.floor(num(v) ?? 0));
 /** A mark's id: a whole number, or one written as digits. */
 const idOf = (v: unknown): number | null =>
-  typeof v === "number" && Number.isSafeInteger(v) ? v : typeof v === "string" && /^\d{1,15}$/.test(v) ? Number(v) : null;
+  typeof v === "number" && Number.isSafeInteger(v)
+    ? v
+    : typeof v === "string" && /^\d{1,15}$/.test(v)
+      ? Number(v)
+      : null;
 
 const LADDER_STATUS = new Set<string>(["seen", "heard", "confirmed", "looks_like", "unknown"]);
-const WAITS = new Set<string>(["listening", "probing", "next", "quiet", "needs_receiver", "needs_keeping", "asks_first", "not_yet"]);
+const WAITS = new Set<string>([
+  "listening",
+  "probing",
+  "next",
+  "quiet",
+  "needs_receiver",
+  "needs_keeping",
+  "asks_first",
+  "not_yet",
+]);
 const TEACHES = new Set<string>(["name", "sound", "voice", "shape"]);
 
 /** A ladder as the server sends it, or null where it can't be read: a rung without words of its
  * own (what it says, or why it waits) is left out, and so is a status without words. */
 export function ladderOf(v: unknown): Ladder | null {
   if (!v || typeof v !== "object") return null;
-  const o = v as Record<string, unknown>, st = (o.status && typeof o.status === "object" ? o.status : {}) as Record<string, unknown>;
+  const o = v as Record<string, unknown>,
+    st = (o.status && typeof o.status === "object" ? o.status : {}) as Record<string, unknown>;
   const words = text(st.words);
   if (!words) return null;
   const rungs: Rung[] = [];
   for (const r of Array.isArray(o.rungs) ? o.rungs : []) {
-    const x = (r && typeof r === "object" ? r : {}) as Record<string, unknown>, n = num(x.n), name = text(x.name), says = text(x.says);
-    const w = (x.waits && typeof x.waits === "object" ? x.waits : {}) as Record<string, unknown>, waits = text(w.words);
+    const x = (r && typeof r === "object" ? r : {}) as Record<string, unknown>,
+      n = num(x.n),
+      name = text(x.name),
+      says = text(x.says);
+    const w = (x.waits && typeof x.waits === "object" ? x.waits : {}) as Record<string, unknown>,
+      waits = text(w.words);
     if (n == null || !name || (!says && !waits)) continue;
-    rungs.push({ n, name, says, waits: says ? null : { reason: typeof w.reason === "string" && WAITS.has(w.reason) ? (w.reason as WaitReason) : null, words: waits! } });
+    rungs.push({
+      n,
+      name,
+      says,
+      waits: says
+        ? null
+        : {
+            reason:
+              typeof w.reason === "string" && WAITS.has(w.reason) ? (w.reason as WaitReason) : null,
+            words: waits!,
+          },
+    });
   }
   return {
-    status: { id: typeof st.id === "string" && LADDER_STATUS.has(st.id) ? (st.id as LadderStatus) : null, words, try: text(st.try) },
+    status: {
+      id: typeof st.id === "string" && LADDER_STATUS.has(st.id) ? (st.id as LadderStatus) : null,
+      words,
+      try: text(st.try),
+    },
     rungs: rungs.sort((a, b) => a.n - b.n),
     rung: num(o.rung),
     name_from: o.name_from === "station" || o.name_from === "you" ? o.name_from : null,
     swept: o.swept === true,
     ignored: o.ignored === true,
     short: text(o.short),
-    stay_teaches: typeof o.stay_teaches === "string" && TEACHES.has(o.stay_teaches) ? (o.stay_teaches as StayTeaches) : "shape",
+    stay_teaches:
+      typeof o.stay_teaches === "string" && TEACHES.has(o.stay_teaches)
+        ? (o.stay_teaches as StayTeaches)
+        : "shape",
   };
 }
 
 function markOf(v: unknown): Mark | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
-  const freq = num(o.freq_hz), id = idOf(o.id);
-  if (freq == null || freq <= 0 || id == null || typeof o.state !== "string" || !STATES.has(o.state)) return null;
+  const freq = num(o.freq_hz),
+    id = idOf(o.id);
+  if (
+    freq == null ||
+    freq <= 0 ||
+    id == null ||
+    typeof o.state !== "string" ||
+    !STATES.has(o.state)
+  )
+    return null;
   return {
     id,
     freq_hz: freq,
@@ -184,7 +246,9 @@ function markOf(v: unknown): Mark | null {
     seen_looks: count(o.seen_looks),
     missed_looks: count(o.missed_looks),
     name: text(o.name),
-    held_by: Array.isArray(o.held_by) ? o.held_by.filter((r) => typeof r === "string" || typeof r === "number").map(String) : [],
+    held_by: Array.isArray(o.held_by)
+      ? o.held_by.filter((r) => typeof r === "string" || typeof r === "number").map(String)
+      : [],
     new: o.new === true,
     appeared: o.appeared === true,
     misses: num(o.misses),
@@ -194,16 +258,38 @@ function markOf(v: unknown): Mark | null {
 /** The marks endpoint's answer, as the screen keeps it: anything malformed is left out. */
 export function parseMarks(body: unknown): Marks {
   const v = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
-  const marks = (Array.isArray(v.marks) ? v.marks : []).map(markOf).filter((m): m is Mark => !!m).sort((a, b) => a.freq_hz - b.freq_hz);
+  const marks = (Array.isArray(v.marks) ? v.marks : [])
+    .map(markOf)
+    .filter((m): m is Mark => !!m)
+    .sort((a, b) => a.freq_hz - b.freq_hz);
   const looks: Look[] = [];
   for (const l of Array.isArray(v.looks) ? v.looks : []) {
     const o = (l && typeof l === "object" ? l : {}) as Record<string, unknown>;
-    const lo = num(o.lo_hz), hi = num(o.hi_hz), t = num(o.t);
+    const lo = num(o.lo_hz),
+      hi = num(o.hi_hz),
+      t = num(o.t);
     if (o.receiver == null || lo == null || hi == null || t == null) continue;
-    looks.push({ receiver: String(o.receiver), lo_hz: lo, hi_hz: hi, t, settled: o.settled !== false, deaf: o.deaf === true });
+    looks.push({
+      receiver: String(o.receiver),
+      lo_hz: lo,
+      hi_hz: hi,
+      t,
+      settled: o.settled !== false,
+      deaf: o.deaf === true,
+    });
   }
   const ghostLooks = count(v.ghost_looks) || 3;
-  return { available: true, marks, steadyIgnored: count(v.steady_ignored), wideIgnored: count(v.wide_ignored), letGo: count(v.let_go), looks, ghostLooks, news: newsListOf(v.news), newsKnown: Array.isArray(v.news) };
+  return {
+    available: true,
+    marks,
+    steadyIgnored: count(v.steady_ignored),
+    wideIgnored: count(v.wide_ignored),
+    letGo: count(v.let_go),
+    looks,
+    ghostLooks,
+    news: newsListOf(v.news),
+    newsKnown: Array.isArray(v.news),
+  };
 }
 
 /** An answer of the marks endpoint: a 404 is a server without marks yet, drawn as none; any other
@@ -211,7 +297,8 @@ export function parseMarks(body: unknown): Marks {
 export function marksFrom(status: number, body: unknown): Marks {
   if (status === 404) return NO_MARKS;
   if (status < 200 || status > 299) {
-    const e = body && typeof body === "object" ? text((body as Record<string, unknown>).error) : null;
+    const e =
+      body && typeof body === "object" ? text((body as Record<string, unknown>).error) : null;
     throw new Error(e || `the marks can't be read (${status})`);
   }
   return parseMarks(body);
@@ -225,7 +312,11 @@ export function marksPath(lo: number, hi: number, receiver?: string): string {
 }
 
 /** Asks for the marks with `get` (the path under /api/manage → its status and body). */
-export async function fetchMarks(get: (path: string) => Promise<{ status: number; body: unknown }>, lo: number, hi: number): Promise<Marks> {
+export async function fetchMarks(
+  get: (path: string) => Promise<{ status: number; body: unknown }>,
+  lo: number,
+  hi: number,
+): Promise<Marks> {
   const r = await get(marksPath(lo, hi));
   return marksFrom(r.status, r.body);
 }
@@ -237,14 +328,37 @@ export async function fetchMarks(get: (path: string) => Promise<{ status: number
 function shownOf(v: Marks): unknown {
   const now = (m: Mark) => m.state === "here" || m.state === "active";
   return [
-    v.available, v.steadyIgnored, v.wideIgnored, v.letGo, v.ghostLooks, v.news.length ? v.news[v.news.length - 1].t : 0,
-    v.marks.map((m) => [m.id, m.freq_hz, m.kind, m.privacy, m.band, m.state, m.steady, m.first_seen, now(m) ? 0 : m.last_seen, m.last_active, m.name, m.held_by, m.new, m.misses, m.ignored, m.ladder]),
+    v.available,
+    v.steadyIgnored,
+    v.wideIgnored,
+    v.letGo,
+    v.ghostLooks,
+    v.news.length ? v.news[v.news.length - 1].t : 0,
+    v.marks.map((m) => [
+      m.id,
+      m.freq_hz,
+      m.kind,
+      m.privacy,
+      m.band,
+      m.state,
+      m.steady,
+      m.first_seen,
+      now(m) ? 0 : m.last_seen,
+      m.last_active,
+      m.name,
+      m.held_by,
+      m.new,
+      m.misses,
+      m.ignored,
+      m.ladder,
+    ]),
     [...v.looks].sort((a, b) => b.t - a.t).map((l) => [l.receiver, l.settled, l.deaf]),
   ];
 }
 
 /** Two answers that would draw the same: kept as the same object, so nothing redraws. */
-export const sameMarks = (a: Marks | null, b: Marks | null) => !!a && !!b && (a === b || JSON.stringify(shownOf(a)) === JSON.stringify(shownOf(b)));
+export const sameMarks = (a: Marks | null, b: Marks | null) =>
+  !!a && !!b && (a === b || JSON.stringify(shownOf(a)) === JSON.stringify(shownOf(b)));
 
 /** Whether a kind's marks stay quiet: "seen", never lit or New, until hearing it is confirmed, and
  * any kind the server's table doesn't carry (offers.ts quiet). */
@@ -257,7 +371,8 @@ export const markWord = (cls: string, rules: Rules | null | undefined) => foundW
 export const kindWords = (k: MarkKind | null) => (k === "wide" ? "wide" : "narrow");
 
 /** What an unnamed mark is called. */
-export const kindTitle = (k: MarkKind | null) => (k === "wide" ? "A wide signal" : "A narrow signal");
+export const kindTitle = (k: MarkKind | null) =>
+  k === "wide" ? "A wide signal" : "A narrow signal";
 
 /** How long a mark the server calls `new` shows New from when it was first seen, in seconds: the
  * page's call. */
@@ -306,8 +421,15 @@ export function ghostFade(ageS: number): number {
  * `covered`: a receiver's window covers it now (else: whether the server says one does);
  * `memoryOnly`: its kind of radio is kept only for this run, so its times say so; `quiet`: its kind
  * stays quiet until hearing it is confirmed (seenOnly, from the server's table). */
-export function markLook(m: Mark, now: number, clock: (t: number) => string, opts: { covered?: boolean; memoryOnly?: boolean; quiet?: boolean } = {}): MarkLook {
-  const only = !!opts.quiet, memoryOnly = !!opts.memoryOnly, covered = opts.covered ?? m.held_by.length > 0;
+export function markLook(
+  m: Mark,
+  now: number,
+  clock: (t: number) => string,
+  opts: { covered?: boolean; memoryOnly?: boolean; quiet?: boolean } = {},
+): MarkLook {
+  const only = !!opts.quiet,
+    memoryOnly = !!opts.memoryOnly,
+    covered = opts.covered ?? m.held_by.length > 0;
   const shape: Shape = m.state === "seen" && covered && m.kind === "wide" ? "missing" : m.state;
   // New for a minute from when it was first seen, where the server calls it a place never found
   // before (that alone decides); a page clock a little behind the server's (a first time just
@@ -315,8 +437,10 @@ export function markLook(m: Mark, now: number, clock: (t: number) => string, opt
   const isNew = !only && m.new && m.first_seen != null && now - m.first_seen < NEW_HOLD_S;
   const since = memoryOnly ? " (since Wavescribe started)" : "";
   const at = (t: number | null) => (t == null ? null : clock(t));
-  const active = at(m.last_active), last = at(m.last_seen);
-  let after = "", words: string;
+  const active = at(m.last_active),
+    last = at(m.last_seen);
+  let after = "",
+    words: string;
   switch (shape) {
     case "here":
       words = "On the air now";
@@ -344,9 +468,29 @@ export function markLook(m: Mark, now: number, clock: (t: number) => string, opt
       break;
   }
   if (isNew) words = `New here · ${words[0].toLowerCase()}${words.slice(1)}`;
-  const dot = shape === "ghost" ? "faint" : shape === "seen" ? "ring" : shape === "quiet" || shape === "missing" ? "dim" : shape === "active" && !only ? "lit" : "fill";
-  const fade = shape === "ghost" ? ghostFade(m.last_seen == null ? Infinity : now - m.last_seen) : 1;
-  return { shape, isNew, seenOnly: only, after, words, dot, fade, dismiss: shape === "ghost", keep: shape !== "ghost" };
+  const dot =
+    shape === "ghost"
+      ? "faint"
+      : shape === "seen"
+        ? "ring"
+        : shape === "quiet" || shape === "missing"
+          ? "dim"
+          : shape === "active" && !only
+            ? "lit"
+            : "fill";
+  const fade =
+    shape === "ghost" ? ghostFade(m.last_seen == null ? Infinity : now - m.last_seen) : 1;
+  return {
+    shape,
+    isNew,
+    seenOnly: only,
+    after,
+    words,
+    dot,
+    fade,
+    dismiss: shape === "ghost",
+    keep: shape !== "ghost",
+  };
 }
 
 /** Which mark tells most, when there is room for one: new first, then talking, on the air,
@@ -357,18 +501,31 @@ export const markRank = (l: MarkLook) => (l.isNew ? 0 : RANK[l.shape]);
 /** How near a frequency is to a mark to be the same signal, in MHz: a quarter of a channel of its
  * kind (wide 50 kHz, else 3 kHz). */
 export const sameTol = (k: MarkKind | null) => (k === "wide" ? 0.05 : 0.003);
-export const sameSignal = (m: Pick<Mark, "mhz" | "kind">, mhz: number) => Math.abs(m.mhz - mhz) <= sameTol(m.kind) + 1e-9;
+export const sameSignal = (m: Pick<Mark, "mhz" | "kind">, mhz: number) =>
+  Math.abs(m.mhz - mhz) <= sameTol(m.kind) + 1e-9;
 
 /** The marks inside a lane showing `lo` to `hi` MHz, never on its very edges. */
-export const inSpan = (marks: readonly Mark[], lo: number, hi: number) => marks.filter((m) => m.mhz > lo && m.mhz < hi);
+export const inSpan = (marks: readonly Mark[], lo: number, hi: number) =>
+  marks.filter((m) => m.mhz > lo && m.mhz < hi);
 
 /** ⌥← ⌥→: the nearest signal below (-1) or above (1) `mhz` among the marks drawn: on the air now
  * (no ghost), in a receiver's window now (`spans`, or a window the server says holds it), never a
  * steady carrier; the one selected now is passed over. Null where there is none that way. */
-export function nextSignal(marks: readonly Mark[], mhz: number, dir: 1 | -1, spans: readonly (readonly [number, number])[]): Mark | null {
-  const held = (m: Mark) => m.held_by.length > 0 || spans.some(([lo, hi]) => m.mhz > lo && m.mhz < hi);
-  const ahead = marks.filter((m) => m.state !== "ghost" && !(m.steady && m.kind !== "wide") && held(m)
-    && (m.mhz - mhz) * dir > sameTol(m.kind) + 1e-9);
+export function nextSignal(
+  marks: readonly Mark[],
+  mhz: number,
+  dir: 1 | -1,
+  spans: readonly (readonly [number, number])[],
+): Mark | null {
+  const held = (m: Mark) =>
+    m.held_by.length > 0 || spans.some(([lo, hi]) => m.mhz > lo && m.mhz < hi);
+  const ahead = marks.filter(
+    (m) =>
+      m.state !== "ghost" &&
+      !(m.steady && m.kind !== "wide") &&
+      held(m) &&
+      (m.mhz - mhz) * dir > sameTol(m.kind) + 1e-9,
+  );
   return ahead.sort((a, b) => (a.mhz - b.mhz) * dir)[0] ?? null;
 }
 
@@ -385,7 +542,12 @@ export interface RulerDot {
 
 /** The ruler's dots: one per mark at its frequency, wherever it is (in a receiver's window or not);
  * marks less than `gap` px apart share one dot. */
-export function rulerDots(marks: readonly Mark[], looks: Readonly<Record<number, MarkLook>>, y: (mhz: number) => number, gap = 4): RulerDot[] {
+export function rulerDots(
+  marks: readonly Mark[],
+  looks: Readonly<Record<number, MarkLook>>,
+  y: (mhz: number) => number,
+  gap = 4,
+): RulerDot[] {
   const placed = marks.map((m) => ({ m, y: y(m.mhz) })).sort((a, b) => a.y - b.y);
   const out: { ms: { m: Mark; y: number }[] }[] = [];
   for (const p of placed) {
@@ -403,8 +565,15 @@ export function rulerDots(marks: readonly Mark[], looks: Readonly<Record<number,
  * (the station's own, else yours), as it is; else the frequency, then " · " and the ladder's few
  * words (`short`: "listening…", "talk, French", "voice"…) when it has some. From a server that
  * sends no ladder: the name it has, else the frequency. */
-export function findLabel(f: string, lad: Ladder | null | undefined, name: string | null): { label: string; named: boolean } {
-  if (lad) return lad.short && lad.name_from ? { label: lad.short, named: true } : { label: lad.short ? `${f} · ${lad.short}` : f, named: false };
+export function findLabel(
+  f: string,
+  lad: Ladder | null | undefined,
+  name: string | null,
+): { label: string; named: boolean } {
+  if (lad)
+    return lad.short && lad.name_from
+      ? { label: lad.short, named: true }
+      : { label: lad.short ? `${f} · ${lad.short}` : f, named: false };
   return name ? { label: name, named: true } : { label: f, named: false };
 }
 
@@ -412,19 +581,34 @@ export function findLabel(f: string, lad: Ladder | null | undefined, name: strin
 export const LATELY = 5;
 
 /** One of the other finds lately: its frequency as its band writes it, and its words. */
-export interface Lately { id: number; mhz: number; f: string; words: string | null }
+export interface Lately {
+  id: number;
+  mhz: number;
+  f: string;
+  words: string | null;
+}
 
 /** The other finds lately: the marks seen most recently, never the one shown, a ghost or one you
  * ignore; each by the name its ladder gives, else the ladder's few words, else where it is (its
  * first rung): all the server's words. */
-export function lately(marks: readonly Mark[], here: number | null, fmt: (m: Mark) => string): Lately[] {
+export function lately(
+  marks: readonly Mark[],
+  here: number | null,
+  fmt: (m: Mark) => string,
+): Lately[] {
   return marks
     .filter((m) => m.id !== here && m.state !== "ghost" && !m.ignored && m.ladder)
     .sort((a, b) => (b.last_seen ?? 0) - (a.last_seen ?? 0))
     .slice(0, LATELY)
     .map((m) => {
-      const f = fmt(m), lad = m.ladder!;
-      return { id: m.id, mhz: m.mhz, f, words: lad.short ?? lad.rungs.find((r) => r.n === 1)?.says ?? null };
+      const f = fmt(m),
+        lad = m.ladder!;
+      return {
+        id: m.id,
+        mhz: m.mhz,
+        f,
+        words: lad.short ?? lad.rungs.find((r) => r.n === 1)?.says ?? null,
+      };
     });
 }
 
@@ -447,35 +631,82 @@ export interface LaneName {
  * what scans heard there that no mark stands for, named first. `fmt` writes a frequency as its band
  * does. */
 export function laneNames(
-  lo: number, hi: number,
-  heard: readonly { mhz: number; band: string | null; privacy: string; name: string | null; ladder?: Ladder | null }[],
+  lo: number,
+  hi: number,
+  heard: readonly {
+    mhz: number;
+    band: string | null;
+    privacy: string;
+    name: string | null;
+    ladder?: Ladder | null;
+  }[],
   keptOn: readonly { id: string; name: string; mhz: number; on: boolean }[],
-  marks: readonly Mark[], looks: Readonly<Record<number, MarkLook>>,
+  marks: readonly Mark[],
+  looks: Readonly<Record<number, MarkLook>>,
   sel: { mhz: number | null; mark: number | null },
   fmt: (mhz: number, band: string | null) => string,
 ): LaneName[] {
-  const out: LaneName[] = [], used = new Set<number>();
+  const out: LaneName[] = [],
+    used = new Set<number>();
   const near = (a: number, b: number) => Math.abs(a - b) < 0.006;
-  const selAt = (mhz: number, id: number | null) => (id != null && sel.mark === id) || (sel.mhz != null && near(sel.mhz, mhz));
+  const selAt = (mhz: number, id: number | null) =>
+    (id != null && sel.mark === id) || (sel.mhz != null && near(sel.mhz, mhz));
   const here = inSpan(marks, lo, hi);
   for (const k of keptOn) {
     if (k.mhz <= lo || k.mhz >= hi) continue;
     const m = here.find((x) => !used.has(x.id) && sameSignal(x, k.mhz)) ?? null;
     if (m) used.add(m.id);
-    out.push({ key: `k-${k.id}`, mhz: k.mhz, label: k.name, kept: k.on, dim: false, sel: selAt(k.mhz, m?.id ?? null), mark: m && { id: m.id, look: looks[m.id] } });
+    out.push({
+      key: `k-${k.id}`,
+      mhz: k.mhz,
+      label: k.name,
+      kept: k.on,
+      dim: false,
+      sel: selAt(k.mhz, m?.id ?? null),
+      mark: m && { id: m.id, look: looks[m.id] },
+    });
   }
-  const rest = here.filter((m) => !used.has(m.id)).sort((a, b) => markRank(looks[a.id]) - markRank(looks[b.id]) || Number(!!b.name) - Number(!!a.name));
+  const rest = here
+    .filter((m) => !used.has(m.id))
+    .sort(
+      (a, b) =>
+        markRank(looks[a.id]) - markRank(looks[b.id]) || Number(!!b.name) - Number(!!a.name),
+    );
   for (const m of rest) {
     const h = heard.find((x) => sameSignal(m, x.mhz));
-    const only = !!looks[m.id]?.seenOnly, name = m.name || h?.name || null;
+    const only = !!looks[m.id]?.seenOnly,
+      name = m.name || h?.name || null;
     const l = findLabel(fmt(m.mhz, m.band ?? h?.band ?? null), m.ladder ?? h?.ladder, name);
-    out.push({ key: `m-${m.id}`, mhz: m.mhz, label: l.label, kept: false, dim: !l.named || only, sel: selAt(m.mhz, m.id), mark: { id: m.id, look: looks[m.id] } });
+    out.push({
+      key: `m-${m.id}`,
+      mhz: m.mhz,
+      label: l.label,
+      kept: false,
+      dim: !l.named || only,
+      sel: selAt(m.mhz, m.id),
+      mark: { id: m.id, look: looks[m.id] },
+    });
   }
-  const others = heard.filter((h) => h.mhz > lo && h.mhz < hi && !keptOn.some((k) => near(k.mhz, h.mhz)) && !here.some((m) => sameSignal(m, h.mhz)))
+  const others = heard
+    .filter(
+      (h) =>
+        h.mhz > lo &&
+        h.mhz < hi &&
+        !keptOn.some((k) => near(k.mhz, h.mhz)) &&
+        !here.some((m) => sameSignal(m, h.mhz)),
+    )
     .sort((a, b) => Number(!!b.name) - Number(!!a.name));
   for (const h of others) {
     const l = findLabel(fmt(h.mhz, h.band), h.ladder, h.name);
-    out.push({ key: `h-${h.mhz}`, mhz: h.mhz, label: l.label, kept: false, dim: !l.named, sel: selAt(h.mhz, null), mark: null });
+    out.push({
+      key: `h-${h.mhz}`,
+      mhz: h.mhz,
+      label: l.label,
+      kept: false,
+      dim: !l.named,
+      sel: selAt(h.mhz, null),
+      mark: null,
+    });
   }
   return out;
 }
@@ -483,8 +714,12 @@ export function laneNames(
 /** The marks to draw: a ghost forgotten on this page stays hidden while it is a ghost (and the
  * server hides it once told); once it is on the air again it shows, and is no longer forgotten.
  * Returns the marks to draw and what is still forgotten. */
-export function unhidden(marks: readonly Mark[], hidden: ReadonlySet<number>): { marks: Mark[]; hidden: Set<number> } {
-  const still = new Set(hidden), shown: Mark[] = [];
+export function unhidden(
+  marks: readonly Mark[],
+  hidden: ReadonlySet<number>,
+): { marks: Mark[]; hidden: Set<number> } {
+  const still = new Set(hidden),
+    shown: Mark[] = [];
   for (const m of marks) {
     if (!hidden.has(m.id)) shown.push(m);
     else if (m.state !== "ghost") {
@@ -498,27 +733,43 @@ export function unhidden(marks: readonly Mark[], hidden: ReadonlySet<number>): {
 /** The finds to count per band: what scans heard, and each mark no heard frequency stands for.
  * Ghosts are left out, and so is what scans heard where only a ghost is now: a count says what is
  * there, not what once was. */
-export function finds<H extends { mhz: number; band: string | null; privacy: string }>(heard: readonly H[], marks: readonly Mark[]): { band: string | null; privacy: string }[] {
-  const there = marks.filter((m) => m.state !== "ghost"), gone = marks.filter((m) => m.state === "ghost");
-  const still = heard.filter((h) => there.some((m) => sameSignal(m, h.mhz)) || !gone.some((m) => sameSignal(m, h.mhz)));
-  return [...still, ...there.filter((m) => !heard.some((h) => sameSignal(m, h.mhz))).map((m) => ({ band: m.band, privacy: m.privacy }))];
+export function finds<H extends { mhz: number; band: string | null; privacy: string }>(
+  heard: readonly H[],
+  marks: readonly Mark[],
+): { band: string | null; privacy: string }[] {
+  const there = marks.filter((m) => m.state !== "ghost"),
+    gone = marks.filter((m) => m.state === "ghost");
+  const still = heard.filter(
+    (h) => there.some((m) => sameSignal(m, h.mhz)) || !gone.some((m) => sameSignal(m, h.mhz)),
+  );
+  return [
+    ...still,
+    ...there
+      .filter((m) => !heard.some((h) => sameSignal(m, h.mhz)))
+      .map((m) => ({ band: m.band, privacy: m.privacy })),
+  ];
 }
 
 /** The quiet line for what is seen and left undrawn (steady carriers, stray wide signals), and
  * what each is, in plain sentences; empty when there is nothing. */
 export function ignoredWords(steady: number, wide: number): { text: string; title: string } {
-  const parts: string[] = [], why: string[] = [];
+  const parts: string[] = [],
+    why: string[] = [];
   if (steady > 0) {
     parts.push(`${steady} steady ${steady === 1 ? "carrier" : "carriers"}`);
-    why.push(steady === 1
-      ? "A steady carrier is a constant tone that carries nothing: a device left on, or one of the receiver's own."
-      : "Steady carriers are constant tones that carry nothing: devices left on, or the receiver's own.");
+    why.push(
+      steady === 1
+        ? "A steady carrier is a constant tone that carries nothing: a device left on, or one of the receiver's own."
+        : "Steady carriers are constant tones that carry nothing: devices left on, or the receiver's own.",
+    );
   }
   if (wide > 0) {
     parts.push(`${wide} stray wide ${wide === 1 ? "signal" : "signals"}`);
-    why.push(wide === 1
-      ? "A stray wide signal is a wide signal where this band has only narrow ones, usually a strong broadcast station leaking in."
-      : "Stray wide signals are wide signals where the band has only narrow ones, usually strong broadcast stations leaking in.");
+    why.push(
+      wide === 1
+        ? "A stray wide signal is a wide signal where this band has only narrow ones, usually a strong broadcast station leaking in."
+        : "Stray wide signals are wide signals where the band has only narrow ones, usually strong broadcast stations leaking in.",
+    );
   }
   if (!parts.length) return { text: "", title: "" };
   why.push(steady + wide === 1 ? "It isn't marked." : "They aren't marked.");
@@ -527,14 +778,23 @@ export function ignoredWords(steady: number, wide: number): { text: string; titl
 
 /** Whether a receiver's window is being looked at just now ("looking"), or can't be ("paused"):
  * from its session in the radio view where the server gives one, else from its latest look. */
-export function lookingOf(id: string, session: { settling: boolean; deaf: boolean } | null | undefined, looks: readonly Look[]): "looking" | "paused" | null {
+export function lookingOf(
+  id: string,
+  session: { settling: boolean; deaf: boolean } | null | undefined,
+  looks: readonly Look[],
+): "looking" | "paused" | null {
   if (session) return session.settling ? "looking" : session.deaf ? "paused" : null;
   const l = looks.filter((x) => x.receiver === id).sort((a, b) => b.t - a.t)[0];
   return !l ? null : !l.settled ? "looking" : l.deaf ? "paused" : null;
 }
 
 /** What a screen reader is told of a new mark, once: only for kinds of radio that may be followed. */
-export function newsOf(m: Mark, look: MarkLook, where: string | null, fmt: (mhz: number) => string): string | null {
+export function newsOf(
+  m: Mark,
+  look: MarkLook,
+  where: string | null,
+  fmt: (mhz: number) => string,
+): string | null {
   if (!look.isNew || look.seenOnly) return null;
   return `New here: ${m.name || kindTitle(m.kind).toLowerCase()} at ${fmt(m.mhz)} MHz${where ? `, ${where}` : ""}`;
 }

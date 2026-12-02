@@ -2,10 +2,64 @@
 // 24px grid, scaled to 16px with currentColor strokes. The page's own mark is drawn below.
 import type { LucideIcon, LucideProps } from "lucide-react";
 import {
-  ALargeSmall, Activity, ArrowDown, ArrowLeft, ArrowUp, Bell, BellOff, Box, Check, ChevronDown, ChevronLeft,
-  ChevronRight, ChevronUp, Code, Columns3, Copy, Download, Ear, Ellipsis, ExternalLink, Eye, EyeOff, Globe, HardDrive, History, Info, Medal,
-  CircleQuestionMark, Keyboard, Languages, Laptop, Link, MessageCircleQuestionMark, PanelRight, Pause, Pencil, Pin, Play, Plus, Minus, Power, Radio,
-  Network, RadioTower, RefreshCw, ScanSearch, ScrollText, Search, Send, Settings, ShieldCheck, Square, SquareTerminal, Trash2, TriangleAlert, Volume2, VolumeX, X,
+  ALargeSmall,
+  Activity,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Bell,
+  BellOff,
+  Box,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Code,
+  Columns3,
+  Copy,
+  Download,
+  Ear,
+  Ellipsis,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Globe,
+  HardDrive,
+  History,
+  Info,
+  Medal,
+  CircleQuestionMark,
+  Keyboard,
+  Languages,
+  Laptop,
+  Link,
+  MessageCircleQuestionMark,
+  PanelRight,
+  Pause,
+  Pencil,
+  Pin,
+  Play,
+  Plus,
+  Minus,
+  Power,
+  Radio,
+  Network,
+  RadioTower,
+  RefreshCw,
+  ScanSearch,
+  ScrollText,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Square,
+  SquareTerminal,
+  Trash2,
+  TriangleAlert,
+  Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 
 const I = {
@@ -71,7 +125,11 @@ const I = {
 
 export type IconName = keyof typeof I;
 
-export function Icon({ name, size = 16, ...rest }: { name: IconName; size?: number } & LucideProps) {
+export function Icon({
+  name,
+  size = 16,
+  ...rest
+}: { name: IconName; size?: number } & LucideProps) {
   const C = I[name];
   return <C size={size} strokeWidth={2} aria-hidden="true" focusable="false" {...rest} />;
 }
@@ -81,7 +139,13 @@ export function Icon({ name, size = 16, ...rest }: { name: IconName; size?: numb
 export function Mark({ size = 20 }: { size?: number }) {
   const small = size <= 24;
   return (
-    <svg width={size} height={size} viewBox={small ? "40 40 432 432" : "60 60 392 392"} aria-hidden="true" focusable="false">
+    <svg
+      width={size}
+      height={size}
+      viewBox={small ? "40 40 432 432" : "60 60 392 392"}
+      aria-hidden="true"
+      focusable="false"
+    >
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={small ? 38 : 24}>
         {small ? (
           <>
@@ -96,7 +160,12 @@ export function Mark({ size = 20 }: { size?: number }) {
           </>
         )}
       </g>
-      <circle cx={small ? 373.1 : 364.8} cy={small ? 382 : 391} r={small ? 19 : 12} fill="var(--accent)" />
+      <circle
+        cx={small ? 373.1 : 364.8}
+        cy={small ? 382 : 391}
+        r={small ? 19 : 12}
+        fill="var(--accent)"
+      />
     </svg>
   );
 }

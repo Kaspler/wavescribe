@@ -43,7 +43,10 @@ export function parseMarkdown(src: string): Block[] {
 export function slugger(): (text: string) => string {
   const seen = new Map<string, number>();
   return (text) => {
-    const base = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
+    const base = text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+      .replace(/ /g, "-");
     let s = base;
     while (seen.has(s)) {
       const n = (seen.get(base) ?? 0) + 1;
@@ -57,7 +60,17 @@ export function slugger(): (text: string) => string {
 
 /** The words of some inlines, without their marks: a heading's for its anchor, an image's alt. */
 export function plainText(c: Inline[]): string {
-  return c.map((x) => (x.t === "text" || x.t === "code" ? x.v : x.t === "br" ? " " : x.t === "img" ? x.alt : plainText(x.c))).join("");
+  return c
+    .map((x) =>
+      x.t === "text" || x.t === "code"
+        ? x.v
+        : x.t === "br"
+          ? " "
+          : x.t === "img"
+            ? x.alt
+            : plainText(x.c),
+    )
+    .join("");
 }
 
 /** Every heading, in order, at every depth (inside quotes and lists too). */
@@ -94,14 +107,30 @@ function untab(l: string): string {
   return " ".repeat(col) + l.slice(m.length);
 }
 
-type Marker = { ordered: boolean; ch: string; start: number; col: number; rest: string; empty: boolean };
+type Marker = {
+  ordered: boolean;
+  ch: string;
+  start: number;
+  col: number;
+  rest: string;
+  empty: boolean;
+};
 function marker(l: string): Marker | null {
   const m = /^( {0,3})([-+*]|(\d{1,9})([.)]))(?:([ \t]+)(.*)|$)/.exec(l);
   if (!m) return null;
-  const lead = m[1].length, width = m[2].length, gap = m[5]?.length ?? 0;
+  const lead = m[1].length,
+    width = m[2].length,
+    gap = m[5]?.length ?? 0;
   const rest = m[6] ?? "";
   const col = lead + width + (gap === 0 || gap > 4 || !rest ? 1 : gap);
-  return { ordered: !!m[3], ch: m[4] ?? m[2], start: m[3] ? Number(m[3]) : 1, col, rest: gap > 4 ? " ".repeat(gap - 1) + rest : rest, empty: !rest.trim() };
+  return {
+    ordered: !!m[3],
+    ch: m[4] ?? m[2],
+    start: m[3] ? Number(m[3]) : 1,
+    col,
+    rest: gap > 4 ? " ".repeat(gap - 1) + rest : rest,
+    empty: !rest.trim(),
+  };
 }
 
 function fenceOpen(l: string): { ind: number; fence: string; lang: string } | null {
@@ -116,11 +145,21 @@ function interrupts(lines: string[], i: number): boolean {
   if (fenceOpen(l) || ATX.test(l) || HR.test(l) || QUOTE.test(l)) return true;
   const mk = marker(l);
   if (mk && !mk.empty && (!mk.ordered || mk.start === 1)) return true;
-  return l.includes("|") && i + 1 < lines.length && DELIM_ROW.test(lines[i + 1]) && isTableStart(lines, i);
+  return (
+    l.includes("|") &&
+    i + 1 < lines.length &&
+    DELIM_ROW.test(lines[i + 1]) &&
+    isTableStart(lines, i)
+  );
 }
 
 function isTableStart(lines: string[], i: number): boolean {
-  return lines[i].includes("|") && i + 1 < lines.length && DELIM_ROW.test(lines[i + 1]) && cells(lines[i]).length === cells(lines[i + 1]).length;
+  return (
+    lines[i].includes("|") &&
+    i + 1 < lines.length &&
+    DELIM_ROW.test(lines[i + 1]) &&
+    cells(lines[i]).length === cells(lines[i + 1]).length
+  );
 }
 
 /** A table row's cells: split at the pipes that aren't escaped, the outer ones dropped. */
@@ -131,9 +170,14 @@ function cells(l: string): string[] {
   const out: string[] = [];
   let cur = "";
   for (let k = 0; k < s.length; k++) {
-    if (s[k] === "\\" && s[k + 1] === "|") { cur += "\\|"; k++; } // the inline pass keeps the pipe
-    else if (s[k] === "|") { out.push(cur.trim()); cur = ""; }
-    else cur += s[k];
+    if (s[k] === "\\" && s[k + 1] === "|") {
+      cur += "\\|";
+      k++;
+    } // the inline pass keeps the pipe
+    else if (s[k] === "|") {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += s[k];
   }
   out.push(cur.trim());
   return out;
@@ -145,14 +189,20 @@ function parseBlocks(lines: string[]): Block[] {
   const n = lines.length;
   while (i < n) {
     const line = lines[i];
-    if (blank(line)) { i++; continue; }
+    if (blank(line)) {
+      i++;
+      continue;
+    }
     const f = fenceOpen(line);
     if (f) {
       const body: string[] = [];
       i++;
       while (i < n) {
         const c = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(lines[i]);
-        if (c && c[1][0] === f.fence[0] && c[1].length >= f.fence.length) { i++; break; }
+        if (c && c[1][0] === f.fence[0] && c[1].length >= f.fence.length) {
+          i++;
+          break;
+        }
         body.push(lines[i].slice(Math.min(f.ind, indentOf(lines[i]))));
         i++;
       }
@@ -165,13 +215,18 @@ function parseBlocks(lines: string[]): Block[] {
       i++;
       continue;
     }
-    if (HR.test(line)) { out.push({ t: "hr" }); i++; continue; }
+    if (HR.test(line)) {
+      out.push({ t: "hr" });
+      i++;
+      continue;
+    }
     if (QUOTE.test(line)) {
       const body: string[] = [];
       while (i < n) {
         const l = lines[i];
         if (QUOTE.test(l)) body.push(l.replace(QUOTE, ""));
-        else if (!blank(l) && body.length && !blank(body[body.length - 1]) && !interrupts(lines, i)) body.push(l); // a lazy line
+        else if (!blank(l) && body.length && !blank(body[body.length - 1]) && !interrupts(lines, i))
+          body.push(l); // a lazy line
         else break;
         i++;
       }
@@ -189,19 +244,35 @@ function parseBlocks(lines: string[]): Block[] {
         i++;
         while (i < n) {
           const l = lines[i];
-          if (blank(l)) { body.push(""); i++; continue; }
-          if (indentOf(l) >= mk.col) { body.push(l.slice(mk.col)); i++; continue; }
+          if (blank(l)) {
+            body.push("");
+            i++;
+            continue;
+          }
+          if (indentOf(l) >= mk.col) {
+            body.push(l.slice(mk.col));
+            i++;
+            continue;
+          }
           const prev = body[body.length - 1];
           const inFence = body.filter((b) => fenceOpen(b)).length % 2 === 1;
-          if (prev !== "" && !inFence && !interrupts(lines, i) && !marker(l)) { body.push(l.trim()); i++; continue; }
+          if (prev !== "" && !inFence && !interrupts(lines, i) && !marker(l)) {
+            body.push(l.trim());
+            i++;
+            continue;
+          }
           break;
         }
         let trailing = 0;
-        while (body.length > 1 && body[body.length - 1] === "") { body.pop(); trailing++; }
+        while (body.length > 1 && body[body.length - 1] === "") {
+          body.pop();
+          trailing++;
+        }
         if (looseInside(body)) loose = true;
         items.push(parseBlocks(body));
         const next = i < n ? marker(lines[i]) : null;
-        const more = !!next && next.ordered === first.ordered && next.ch === first.ch && !HR.test(lines[i]);
+        const more =
+          !!next && next.ordered === first.ordered && next.ch === first.ch && !HR.test(lines[i]);
         if (trailing && more) loose = true;
         if (!more) break;
       }
@@ -210,7 +281,10 @@ function parseBlocks(lines: string[]): Block[] {
     }
     if (indentOf(line) >= 4) {
       const body: string[] = [];
-      while (i < n && (blank(lines[i]) || indentOf(lines[i]) >= 4)) { body.push(lines[i].slice(4)); i++; }
+      while (i < n && (blank(lines[i]) || indentOf(lines[i]) >= 4)) {
+        body.push(lines[i].slice(4));
+        i++;
+      }
       while (body.length && blank(body[body.length - 1])) body.pop();
       out.push({ t: "code", lang: "", v: body.join("\n") });
       continue;
@@ -218,12 +292,17 @@ function parseBlocks(lines: string[]): Block[] {
     if (isTableStart(lines, i)) {
       const head = cells(line);
       const align: Align[] = cells(lines[i + 1]).map((c) => {
-        const l = c.startsWith(":"), r = c.endsWith(":");
+        const l = c.startsWith(":"),
+          r = c.endsWith(":");
         return l && r ? "center" : r ? "right" : l ? "left" : null;
       });
       i += 2;
       const rows: Inline[][][] = [];
-      while (i < n && !blank(lines[i]) && !(fenceOpen(lines[i]) || ATX.test(lines[i]) || HR.test(lines[i]) || QUOTE.test(lines[i]))) {
+      while (
+        i < n &&
+        !blank(lines[i]) &&
+        !(fenceOpen(lines[i]) || ATX.test(lines[i]) || HR.test(lines[i]) || QUOTE.test(lines[i]))
+      ) {
         const row = cells(lines[i]).slice(0, head.length);
         while (row.length < head.length) row.push("");
         rows.push(row.map(inline));
@@ -236,12 +315,19 @@ function parseBlocks(lines: string[]): Block[] {
     i++;
     let setext = 0;
     while (i < n && !blank(lines[i])) {
-      if (SETEXT.test(lines[i])) { setext = lines[i].trim()[0] === "=" ? 1 : 2; i++; break; }
+      if (SETEXT.test(lines[i])) {
+        setext = lines[i].trim()[0] === "=" ? 1 : 2;
+        i++;
+        break;
+      }
       if (interrupts(lines, i)) break;
       para.push(lines[i]);
       i++;
     }
-    const text = para.map((l) => l.trimStart()).join("\n").replace(/[ \t]+$/, "");
+    const text = para
+      .map((l) => l.trimStart())
+      .join("\n")
+      .replace(/[ \t]+$/, "");
     out.push(setext ? heading(setext, text) : { t: "p", c: inline(text) });
   }
   return out;
@@ -253,7 +339,14 @@ function looseInside(body: string[]): boolean {
   let fence = false;
   for (let k = 1; k < body.length; k++) {
     if (fenceOpen(body[k - 1])) fence = !fence;
-    if (!fence && body[k - 1] === "" && body[k] !== "" && indentOf(body[k]) === 0 && !marker(body[k])) return true;
+    if (
+      !fence &&
+      body[k - 1] === "" &&
+      body[k] !== "" &&
+      indentOf(body[k]) === 0 &&
+      !marker(body[k])
+    )
+      return true;
   }
   return false;
 }
@@ -271,8 +364,24 @@ type Node = Inline | Delim | Bracket;
 
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…",
-  copy: "©", reg: "®", trade: "™", times: "×", middot: "·", rarr: "→", larr: "←", deg: "°", euro: "€",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  copy: "©",
+  reg: "®",
+  trade: "™",
+  times: "×",
+  middot: "·",
+  rarr: "→",
+  larr: "←",
+  deg: "°",
+  euro: "€",
 };
 const isSpace = (ch: string | undefined) => !ch || /\s/u.test(ch);
 const isPunct = (ch: string | undefined) => !!ch && /[\p{P}\p{S}]/u.test(ch);
@@ -289,8 +398,17 @@ export function inline(src: string): Inline[] {
     const c = src[i];
     if (c === "\\") {
       const nx = src[i + 1];
-      if (nx === "\n") { flush(); nodes.push({ t: "br" }); i += 2; continue; }
-      if (nx && ESCAPABLE.test(nx)) { text += nx; i += 2; continue; }
+      if (nx === "\n") {
+        flush();
+        nodes.push({ t: "br" });
+        i += 2;
+        continue;
+      }
+      if (nx && ESCAPABLE.test(nx)) {
+        text += nx;
+        i += 2;
+        continue;
+      }
       text += c;
       i++;
       continue;
@@ -298,7 +416,11 @@ export function inline(src: string): Inline[] {
     if (c === "`") {
       const run = /^`+/.exec(src.slice(i))![0];
       const close = findRun(src, i + run.length, run.length);
-      if (close < 0) { text += run; i += run.length; continue; }
+      if (close < 0) {
+        text += run;
+        i += run.length;
+        continue;
+      }
       let v = src.slice(i + run.length, close).replace(/\n/g, " ");
       if (v.length > 1 && v.startsWith(" ") && v.endsWith(" ") && v.trim()) v = v.slice(1, -1);
       flush();
@@ -308,7 +430,9 @@ export function inline(src: string): Inline[] {
     }
     if (c === "<") {
       const rest = src.slice(i);
-      const auto = /^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/.exec(rest) ?? /^<([^\s@<>\\]+@[a-zA-Z0-9.-]+)>/.exec(rest);
+      const auto =
+        /^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/.exec(rest) ??
+        /^<([^\s@<>\\]+@[a-zA-Z0-9.-]+)>/.exec(rest);
       if (auto) {
         flush();
         const href = auto[1].includes(":") ? auto[1] : `mailto:${auto[1]}`;
@@ -321,12 +445,28 @@ export function inline(src: string): Inline[] {
       continue;
     }
     if (c === "&") {
-      const ent = /^&(#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/.exec(src.slice(i));
+      const ent = /^&(#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/.exec(
+        src.slice(i),
+      );
       if (ent) {
         const name = ent[1];
-        const code = name[0] === "#" ? (name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)) : -1;
-        const ch = code >= 0 ? (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "�") : ENTITIES[name];
-        if (ch !== undefined) { text += ch; i += ent[0].length; continue; }
+        const code =
+          name[0] === "#"
+            ? name[1] === "x" || name[1] === "X"
+              ? parseInt(name.slice(2), 16)
+              : parseInt(name.slice(1), 10)
+            : -1;
+        const ch =
+          code >= 0
+            ? code > 0 && code <= 0x10ffff
+              ? String.fromCodePoint(code)
+              : "�"
+            : ENTITIES[name];
+        if (ch !== undefined) {
+          text += ch;
+          i += ent[0].length;
+          continue;
+        }
       }
       text += c;
       i++;
@@ -334,8 +474,13 @@ export function inline(src: string): Inline[] {
     }
     if (c === "*" || c === "_" || c === "~") {
       const run = new RegExp(`^\\${c}+`).exec(src.slice(i))![0];
-      if (c === "~" && run.length > 2) { text += run; i += run.length; continue; }
-      const prev = src[i - 1], next = src[i + run.length];
+      if (c === "~" && run.length > 2) {
+        text += run;
+        i += run.length;
+        continue;
+      }
+      const prev = src[i - 1],
+        next = src[i + run.length];
       const left = !isSpace(next) && (!isPunct(next) || isSpace(prev) || isPunct(prev));
       const right = !isSpace(prev) && (!isPunct(prev) || isSpace(next) || isPunct(next));
       const open = c === "_" ? left && (!right || isPunct(prev)) : left;
@@ -345,12 +490,26 @@ export function inline(src: string): Inline[] {
       i += run.length;
       continue;
     }
-    if (c === "!" && src[i + 1] === "[") { flush(); nodes.push({ t: "bracket", image: true, active: true }); i += 2; continue; }
-    if (c === "[") { flush(); nodes.push({ t: "bracket", image: false, active: true }); i++; continue; }
+    if (c === "!" && src[i + 1] === "[") {
+      flush();
+      nodes.push({ t: "bracket", image: true, active: true });
+      i += 2;
+      continue;
+    }
+    if (c === "[") {
+      flush();
+      nodes.push({ t: "bracket", image: false, active: true });
+      i++;
+      continue;
+    }
     if (c === "]") {
       flush();
       let b = -1;
-      for (let k = nodes.length - 1; k >= 0; k--) if (nodes[k].t === "bracket") { b = k; break; }
+      for (let k = nodes.length - 1; k >= 0; k--)
+        if (nodes[k].t === "bracket") {
+          b = k;
+          break;
+        }
       const br = b >= 0 ? (nodes[b] as Bracket) : null;
       const tail = br?.active && src[i + 1] === "(" ? linkTail(src, i + 1) : null;
       if (!br || !tail) {
@@ -363,9 +522,20 @@ export function inline(src: string): Inline[] {
       nodes.pop(); // the bracket
       emphasis(kids);
       const c2 = finish(kids);
-      if (br.image) nodes.push({ t: "img", src: tail.href, alt: plainText(c2), ...(tail.title ? { title: tail.title } : {}) });
+      if (br.image)
+        nodes.push({
+          t: "img",
+          src: tail.href,
+          alt: plainText(c2),
+          ...(tail.title ? { title: tail.title } : {}),
+        });
       else {
-        nodes.push({ t: "link", href: tail.href, ...(tail.title ? { title: tail.title } : {}), c: c2 });
+        nodes.push({
+          t: "link",
+          href: tail.href,
+          ...(tail.title ? { title: tail.title } : {}),
+          c: c2,
+        });
         for (const x of nodes) if (x.t === "bracket" && !x.image) x.active = false; // no link inside a link
       }
       i = tail.end;
@@ -374,8 +544,10 @@ export function inline(src: string): Inline[] {
     if (c === "\n") {
       const hard = / {2,}$/.test(text);
       text = text.replace(/ +$/, "");
-      if (hard) { flush(); nodes.push({ t: "br" }); }
-      else text += " ";
+      if (hard) {
+        flush();
+        nodes.push({ t: "br" });
+      } else text += " ";
       i++;
       while (src[i] === " ") i++;
       continue;
@@ -384,10 +556,18 @@ export function inline(src: string): Inline[] {
       const m = /^(?:https?:\/\/|www\.)[^\s<]+/.exec(src.slice(i));
       if (m) {
         let url = m[0].replace(/[?!.,:*_~'"]+$/, "");
-        while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1).replace(/[?!.,:*_~'"]+$/, "");
+        while (
+          url.endsWith(")") &&
+          (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)
+        )
+          url = url.slice(0, -1).replace(/[?!.,:*_~'"]+$/, "");
         if (url.length > 7 && /[a-z0-9]/i.test(url.replace(/^(?:https?:\/\/|www\.)/, ""))) {
           flush();
-          nodes.push({ t: "link", href: url.startsWith("www.") ? `http://${url}` : url, c: [{ t: "text", v: url }] });
+          nodes.push({
+            t: "link",
+            href: url.startsWith("www.") ? `http://${url}` : url,
+            c: [{ t: "text", v: url }],
+          });
           i += url.length;
           continue;
         }
@@ -416,7 +596,9 @@ function findRun(src: string, from: number, n: number): number {
 /** An inline link's `(destination "title")` starting at `(`, or null. */
 function linkTail(src: string, at: number): { href: string; title?: string; end: number } | null {
   let k = at + 1;
-  const ws = () => { while (k < src.length && /[ \t\n]/.test(src[k])) k++; };
+  const ws = () => {
+    while (k < src.length && /[ \t\n]/.test(src[k])) k++;
+  };
   ws();
   let href = "";
   if (src[k] === "<") {
@@ -428,9 +610,15 @@ function linkTail(src: string, at: number): { href: string; title?: string; end:
     let depth = 0;
     const s = k;
     while (k < src.length && !/[\s]/.test(src[k])) {
-      if (src[k] === "\\" && k + 1 < src.length) { k += 2; continue; }
+      if (src[k] === "\\" && k + 1 < src.length) {
+        k += 2;
+        continue;
+      }
       if (src[k] === "(") depth++;
-      else if (src[k] === ")") { if (depth === 0) break; depth--; }
+      else if (src[k] === ")") {
+        if (depth === 0) break;
+        depth--;
+      }
       k++;
     }
     href = src.slice(s, k);
@@ -460,7 +648,10 @@ function emphasis(nodes: Node[]): void {
     let closer = -1;
     for (let k = from; k < nodes.length; k++) {
       const d = nodes[k];
-      if (d.t === "delim" && d.close && d.n > 0) { closer = k; break; }
+      if (d.t === "delim" && d.close && d.n > 0) {
+        closer = k;
+        break;
+      }
     }
     if (closer < 0) return;
     const cd = nodes[closer] as Delim;
@@ -468,20 +659,41 @@ function emphasis(nodes: Node[]): void {
     for (let k = closer - 1; k >= 0; k--) {
       const d = nodes[k];
       if (d.t !== "delim" || d.ch !== cd.ch || !d.open || d.n === 0) continue;
-      if (cd.ch === "~") { if (d.n === cd.n) { opener = k; break; } continue; }
-      if ((d.close || cd.open) && (d.orig + cd.orig) % 3 === 0 && !(d.orig % 3 === 0 && cd.orig % 3 === 0)) continue;
+      if (cd.ch === "~") {
+        if (d.n === cd.n) {
+          opener = k;
+          break;
+        }
+        continue;
+      }
+      if (
+        (d.close || cd.open) &&
+        (d.orig + cd.orig) % 3 === 0 &&
+        !(d.orig % 3 === 0 && cd.orig % 3 === 0)
+      )
+        continue;
       opener = k;
       break;
     }
-    if (opener < 0) { cd.close = false; from = closer + 1; continue; }
+    if (opener < 0) {
+      cd.close = false;
+      from = closer + 1;
+      continue;
+    }
     const od = nodes[opener] as Delim;
     const use = cd.ch === "~" ? cd.n : od.n >= 2 && cd.n >= 2 ? 2 : 1;
     const inner = nodes.splice(opener + 1, closer - opener - 1);
-    nodes.splice(opener + 1, 0, { t: cd.ch === "~" ? "del" : use === 2 ? "strong" : "em", c: finish(inner) });
+    nodes.splice(opener + 1, 0, {
+      t: cd.ch === "~" ? "del" : use === 2 ? "strong" : "em",
+      c: finish(inner),
+    });
     od.n -= use;
     cd.n -= use;
     let at = opener + 2; // the closer, now
-    if (od.n === 0) { nodes.splice(opener, 1); at--; }
+    if (od.n === 0) {
+      nodes.splice(opener, 1);
+      at--;
+    }
     if (cd.n === 0) nodes.splice(at, 1);
     from = at;
   }
@@ -491,11 +703,13 @@ function emphasis(nodes: Node[]): void {
 function finish(nodes: Node[]): Inline[] {
   const out: Inline[] = [];
   for (const x of nodes) {
-    const v = x.t === "delim" ? x.ch.repeat(x.n) : x.t === "bracket" ? (x.image ? "![" : "[") : null;
+    const v =
+      x.t === "delim" ? x.ch.repeat(x.n) : x.t === "bracket" ? (x.image ? "![" : "[") : null;
     const node: Inline | null = v === null ? (x as Inline) : v ? { t: "text", v } : null;
     if (!node) continue;
     const last = out[out.length - 1];
-    if (node.t === "text" && last?.t === "text") out[out.length - 1] = { t: "text", v: last.v + node.v };
+    if (node.t === "text" && last?.t === "text")
+      out[out.length - 1] = { t: "text", v: last.v + node.v };
     else out.push(node);
   }
   return out;

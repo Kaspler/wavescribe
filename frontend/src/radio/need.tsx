@@ -18,15 +18,49 @@ export const TAKE_BACK_HASH = "#/settings/storage";
  * policiesOf), never the page's, and never ticked for them; beside it the kind's warning, as the
  * server words it (`warning`), and where it can be taken back. With `told`, a button waits for it;
  * without, ticking it confirms at once. */
-export function ListenTick({ id, says, warning, checked, onChange, told, disabled }: {
-  id: string; says: string; warning?: string | null; checked: boolean; onChange: (v: boolean) => void; told?: Told; disabled?: boolean;
+export function ListenTick({
+  id,
+  says,
+  warning,
+  checked,
+  onChange,
+  told,
+  disabled,
+}: {
+  id: string;
+  says: string;
+  warning?: string | null;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  told?: Told;
+  disabled?: boolean;
 }) {
   return (
-    <NeedTick id={id} checked={checked} onChange={onChange} told={told} say={CONFIRM_SAY} disabled={disabled}>
+    <NeedTick
+      id={id}
+      checked={checked}
+      onChange={onChange}
+      told={told}
+      say={CONFIRM_SAY}
+      disabled={disabled}
+    >
       {says}{" "}
       <span className="rd-hint">
         {warning && <>{warning} </>}
-        Check <a className="rd-link" href={docUrl("RADIO.md#the-law-where-you-are")} target="_blank" rel="noreferrer">The law where you are</a> for this kind of radio; you can take it back in <a className="rd-link" href={TAKE_BACK_HASH}>Settings</a>.
+        Check{" "}
+        <a
+          className="rd-link"
+          href={docUrl("RADIO.md#the-law-where-you-are")}
+          target="_blank"
+          rel="noreferrer"
+        >
+          The law where you are
+        </a>{" "}
+        for this kind of radio; you can take it back in{" "}
+        <a className="rd-link" href={TAKE_BACK_HASH}>
+          Settings
+        </a>
+        .
       </span>
     </NeedTick>
   );
@@ -37,6 +71,20 @@ export function ListenTick({ id, says, warning, checked, onChange, told, disable
  * fact: nothing here asks for more to be kept. */
 export function SettingSays({ says }: { says: string }) {
   const parts = settingParts(says);
-  const link = <a className="rd-link" href={TAKE_BACK_HASH}>{WHATS_KEPT}</a>;
-  return parts ? <>{parts[0]}{link}{parts[1]}</> : <>{says} ({link})</>;
+  const link = (
+    <a className="rd-link" href={TAKE_BACK_HASH}>
+      {WHATS_KEPT}
+    </a>
+  );
+  return parts ? (
+    <>
+      {parts[0]}
+      {link}
+      {parts[1]}
+    </>
+  ) : (
+    <>
+      {says} ({link})
+    </>
+  );
 }

@@ -8,7 +8,11 @@ import { keptPlaces } from "./removal";
 
 export function RemoveWavescribe() {
   const { data } = useLoad(async () => {
-    const [node, status, models] = await Promise.all([get("/node"), get("/status"), get<ModelsView>("/models").catch(() => null)]);
+    const [node, status, models] = await Promise.all([
+      get("/node"),
+      get("/status"),
+      get<ModelsView>("/models").catch(() => null),
+    ]);
     return { node: node as Any, status: status as Any, models };
   });
   if (!data) return null;
@@ -16,26 +20,62 @@ export function RemoveWavescribe() {
   const st = data.status.store;
   const heardBytes = st ? (st.db_bytes || 0) + (st.audio_bytes || 0) : undefined;
   const installed = (data.models?.models || []).filter((e) => e.installed);
-  const modelBytes = installed.length ? installed.reduce((s, e) => s + (e.size_gb || 0) * 1e9, 0) : undefined;
+  const modelBytes = installed.length
+    ? installed.reduce((s, e) => s + (e.size_gb || 0) * 1e9, 0)
+    : undefined;
   const places = keptPlaces({ macApp, heardBytes, modelBytes });
   return (
-    <Section id="st-remove" title="Remove Wavescribe"
-             description={macApp
-               ? "Everything it keeps is on this Mac, in the places below; nothing is sent anywhere. To take it all away, quit Wavescribe (⌘Q), then move these to the Trash: in the Finder, Go → Go to Folder… (⇧⌘G) opens each one."
-               : "Everything it keeps is on this machine, in the places below; nothing is sent anywhere. Most of it is inside the Wavescribe folder; the guide's first two steps, run in that folder, stop the background service and remove the models before the folder goes."}>
+    <Section
+      id="st-remove"
+      title="Remove Wavescribe"
+      description={
+        macApp
+          ? "Everything it keeps is on this Mac, in the places below; nothing is sent anywhere. To take it all away, quit Wavescribe (⌘Q), then move these to the Trash: in the Finder, Go → Go to Folder… (⇧⌘G) opens each one."
+          : "Everything it keeps is on this machine, in the places below; nothing is sent anywhere. Most of it is inside the Wavescribe folder; the guide's first two steps, run in that folder, stop the background service and remove the models before the folder goes."
+      }
+    >
       <ul className="rm-list">
         {places.map((p) => (
           <li key={p.what}>
-            <span className="rm-what">{p.what}{p.shared ? <span className="m-hint"> · shared with other programs: only what Wavescribe downloaded goes</span> : null}</span>
-            <span className="rm-where">{p.where.map((w) => <code key={w} className="rm-path">{w}</code>)}{p.inside && <span className="m-hint">{p.inside}</span>}</span>
+            <span className="rm-what">
+              {p.what}
+              {p.shared ? (
+                <span className="m-hint">
+                  {" "}
+                  · shared with other programs: only what Wavescribe downloaded goes
+                </span>
+              ) : null}
+            </span>
+            <span className="rm-where">
+              {p.where.map((w) => (
+                <code key={w} className="rm-path">
+                  {w}
+                </code>
+              ))}
+              {p.inside && <span className="m-hint">{p.inside}</span>}
+            </span>
             {p.bytes ? <span className="rm-size num">{sizeText(p.bytes)}</span> : null}
           </li>
         ))}
       </ul>
-      <p className="m-hint rm-keep">Keep the settings and what was heard somewhere else if you may come back. To free room and keep Wavescribe, remove a model under Languages instead.</p>
+      <p className="m-hint rm-keep">
+        Keep the settings and what was heard somewhere else if you may come back. To free room and
+        keep Wavescribe, remove a model under Languages instead.
+      </p>
       <div className="m-actions">
-        <LinkButton href={macApp ? docUrl("MAC_APP.md#removing-wavescribe") : docUrl("GETTING_STARTED.md#removing-wavescribe")} variant="primary">How to remove it, step by step</LinkButton>
-        <LinkButton href="#/settings/languages" variant="ghost">Remove a model</LinkButton>
+        <LinkButton
+          href={
+            macApp
+              ? docUrl("MAC_APP.md#removing-wavescribe")
+              : docUrl("GETTING_STARTED.md#removing-wavescribe")
+          }
+          variant="primary"
+        >
+          How to remove it, step by step
+        </LinkButton>
+        <LinkButton href="#/settings/languages" variant="ghost">
+          Remove a model
+        </LinkButton>
       </div>
     </Section>
   );

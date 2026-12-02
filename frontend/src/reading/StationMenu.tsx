@@ -20,9 +20,13 @@ export type CardAsk = { n: number; from: HTMLElement | null };
  * column's head, whose buttons have the focus), not only on the thing itself. */
 export function useCardAsk(within = false) {
   const [ask, setAsk] = useState<CardAsk | null>(null);
-  const skip = (t: EventTarget | null) => keepsSystemMenu(t) || !!(t as Element | null)?.closest?.(".card-pop");
+  const skip = (t: EventTarget | null) =>
+    keepsSystemMenu(t) || !!(t as Element | null)?.closest?.(".card-pop");
   const open = (t: EventTarget | null) =>
-    setAsk((a) => ({ n: (a?.n ?? 0) + 1, from: (t as Element | null)?.closest?.<HTMLElement>("button, a, [tabindex]") ?? null }));
+    setAsk((a) => ({
+      n: (a?.n ?? 0) + 1,
+      from: (t as Element | null)?.closest?.<HTMLElement>("button, a, [tabindex]") ?? null,
+    }));
   return {
     ask,
     context: {
@@ -41,7 +45,17 @@ export function useCardAsk(within = false) {
 }
 
 /** `ask`: a card asked for from the station itself (useCardAsk). */
-export function StationMenu({ st, onlyOne, side, ask }: { st: Station; onlyOne?: boolean; side?: boolean; ask?: CardAsk | null }) {
+export function StationMenu({
+  st,
+  onlyOne,
+  side,
+  ask,
+}: {
+  st: Station;
+  onlyOne?: boolean;
+  side?: boolean;
+  ask?: CardAsk | null;
+}) {
   useTopics("cardask");
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
@@ -63,9 +77,16 @@ export function StationMenu({ st, onlyOne, side, ask }: { st: Station; onlyOne?:
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const shut = () => { setOpen(false); setEdit(false); };
+  const shut = () => {
+    setOpen(false);
+    setEdit(false);
+  };
   // Escape gives the focus back to what opened it: the station itself, or the ⋯
-  const home = { get current() { return back.current?.isConnected ? back.current : btn.current; } };
+  const home = {
+    get current() {
+      return back.current?.isConnected ? back.current : btn.current;
+    },
+  };
   useDismiss(open, shut, [home, menu, btn]);
 
   // From the station list the card opens beside it, outside the list's scrolling box.
@@ -80,7 +101,9 @@ export function StationMenu({ st, onlyOne, side, ask }: { st: Station; onlyOne?:
     };
     place();
     // Hear it first, or the first thing that can be pressed.
-    menu.current?.querySelector<HTMLElement>(".card-acts button:not(:disabled), button:not(:disabled)")?.focus();
+    menu.current
+      ?.querySelector<HTMLElement>(".card-acts button:not(:disabled), button:not(:disabled)")
+      ?.focus();
     if (!side || !menu.current || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(place);
     ro.observe(menu.current);
@@ -95,13 +118,35 @@ export function StationMenu({ st, onlyOne, side, ask }: { st: Station; onlyOne?:
   const labelId = `card-${st.id}${side ? "-side" : ""}`;
   return (
     <span className="menu-anchor">
-      <Button ref={btn} size="sm" variant={side ? "band" : "ghost"} icon="more" className={cx(side && "ch-btn ch-more")}
-              aria-label={`More for ${st.name}`} aria-expanded={open} aria-haspopup="dialog"
-              onClick={() => { back.current = null; setOpen(!open); }} />
+      <Button
+        ref={btn}
+        size="sm"
+        variant={side ? "band" : "ghost"}
+        icon="more"
+        className={cx(side && "ch-btn ch-more")}
+        aria-label={`More for ${st.name}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => {
+          back.current = null;
+          setOpen(!open);
+        }}
+      />
       {open && (
-        <div ref={menu} className={cx("pop", "card-pop", side && "menu-side")} role="dialog" aria-labelledby={labelId}
-             style={side ? { left: pos?.left ?? -9999, top: pos?.top ?? 0 } : undefined}>
-          <StationCard st={st} onlyOne={onlyOne} onClose={close} labelId={labelId} editFirst={edit} />
+        <div
+          ref={menu}
+          className={cx("pop", "card-pop", side && "menu-side")}
+          role="dialog"
+          aria-labelledby={labelId}
+          style={side ? { left: pos?.left ?? -9999, top: pos?.top ?? 0 } : undefined}
+        >
+          <StationCard
+            st={st}
+            onlyOne={onlyOne}
+            onClose={close}
+            labelId={labelId}
+            editFirst={edit}
+          />
         </div>
       )}
     </span>

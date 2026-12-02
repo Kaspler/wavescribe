@@ -4,7 +4,13 @@
 
 /** A guide as the server's index gives it (GET /api/guides). */
 export type GuideSection = { anchor: string; title: string; level: number };
-export type GuideInfo = { id: string; file: string; title: string; audience?: string; sections: GuideSection[] };
+export type GuideInfo = {
+  id: string;
+  file: string;
+  title: string;
+  audience?: string;
+  sections: GuideSection[];
+};
 
 /** The guides' own API: the index, a guide, and the images a guide shows. */
 export const GUIDES_API = "/api/guides";
@@ -18,7 +24,8 @@ export function helpHash(guide?: string, section?: string): string {
 
 /** A shipped guide's id from its file name, as the server names it: GETTING_STARTED.md is
  * getting-started. */
-export const guideId = (file: string) => file.replace(/\.md$/i, "").toLowerCase().replace(/_/g, "-");
+export const guideId = (file: string) =>
+  file.replace(/\.md$/i, "").toLowerCase().replace(/_/g, "-");
 
 /** The address in the page of a shipped guide named by file, with its section if given
  * ("HARDWARE.md#what-to-buy"): the page's own links to the guides. */
@@ -46,7 +53,10 @@ const LOCAL_HOSTS = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|[^/:]+\.local)(?:
 /** Where a link written in guide `here` leads. */
 export function linkTarget(href: string, here: string, guides: GuideInfo[]): Target {
   href = href.trim();
-  if (href.startsWith("#")) return href.length > 1 ? { kind: "page", hash: helpHash(here, decode(href.slice(1))) } : { kind: "page", hash: helpHash(here) };
+  if (href.startsWith("#"))
+    return href.length > 1
+      ? { kind: "page", hash: helpHash(here, decode(href.slice(1))) }
+      : { kind: "page", hash: helpHash(here) };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href)?.[1].toLowerCase();
   if (scheme === "http" || scheme === "https") {
     const host = /^https?:\/\/([^/?#]*)/i.exec(href)?.[1] ?? "";
@@ -73,10 +83,14 @@ export function imageSrc(src: string, here: string): string | null {
   const parts: string[] = [];
   for (const p of path.split("/")) {
     if (p === "" || p === ".") continue;
-    if (p === "..") { if (!parts.length) return null; parts.pop(); }
-    else parts.push(p);
+    if (p === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(p);
   }
-  return parts.length ? `${GUIDES_API}/${encodeURIComponent(here)}/${parts.map(encodeURIComponent).join("/")}` : null;
+  return parts.length
+    ? `${GUIDES_API}/${encodeURIComponent(here)}/${parts.map(encodeURIComponent).join("/")}`
+    : null;
 }
 
 /** A relative path from a guide (all of them sit in docs/) as a file name in docs/, or null when
@@ -85,8 +99,10 @@ function inDocs(path: string): string | null {
   const parts = ["docs"];
   for (const p of path.split("/")) {
     if (p === "" || p === ".") continue;
-    if (p === "..") { if (!parts.length) return null; parts.pop(); }
-    else parts.push(p);
+    if (p === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(p);
   }
   return parts.length === 2 && parts[0] === "docs" ? decode(parts[1]) : null;
 }
@@ -102,7 +118,10 @@ function decode(s: string): string {
 /** The headings' anchors, made the server's: each level-2 or -3 heading takes the anchor of the
  * next section in the index with the same title, so the contents and the text always agree; any
  * other heading keeps its own. Returns the heading texts' anchors in order. */
-export function alignAnchors(heads: { level: number; text: string; id: string }[], sections: GuideSection[]): string[] {
+export function alignAnchors(
+  heads: { level: number; text: string; id: string }[],
+  sections: GuideSection[],
+): string[] {
   const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
   let k = 0;
   return heads.map((h) => {

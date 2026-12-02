@@ -11,7 +11,10 @@ export interface RuleMute extends Mutable {
   enabled?: boolean;
 }
 
-export const RM: { rules: Map<string, RuleMute>; loaded: boolean } = { rules: new Map(), loaded: false };
+export const RM: { rules: Map<string, RuleMute>; loaded: boolean } = {
+  rules: new Map(),
+  loaded: false,
+};
 
 let stop = () => {};
 let asking: Promise<void> | null = null;
@@ -19,8 +22,14 @@ let asking: Promise<void> | null = null;
 /** Takes the rules from an answer that lists them (GET /api/manage/rules, or a change to one). */
 export function takeRules(rules: unknown) {
   if (!Array.isArray(rules)) return;
-  RM.rules = new Map(rules.filter((r: Any) => typeof r?.id === "string")
-    .map((r: Any): [string, RuleMute] => [r.id, { id: r.id, muted: r.muted, muted_until: r.muted_until ?? null, enabled: r.enabled }]));
+  RM.rules = new Map(
+    rules
+      .filter((r: Any) => typeof r?.id === "string")
+      .map((r: Any): [string, RuleMute] => [
+        r.id,
+        { id: r.id, muted: r.muted, muted_until: r.muted_until ?? null, enabled: r.enabled },
+      ]),
+  );
   RM.loaded = true;
   stop();
   stop = whenMuteEnds([...RM.rules.values()], () => void loadMutes());
@@ -30,7 +39,12 @@ export function takeRules(rules: unknown) {
 /** Asks for the rules again, once at a time; nothing on another device. */
 export function loadMutes(): Promise<void> {
   if (!S.manage) return Promise.resolve();
-  asking ??= get("/rules").then((v: Any) => takeRules(v?.rules)).catch(() => {}).finally(() => { asking = null; });
+  asking ??= get("/rules")
+    .then((v: Any) => takeRules(v?.rules))
+    .catch(() => {})
+    .finally(() => {
+      asking = null;
+    });
   return asking;
 }
 

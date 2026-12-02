@@ -11,24 +11,32 @@ export const KINDS: readonly { mode: string; name: string }[] = [
   { mode: "nfm", name: "Two-way radio (narrow FM)" },
   { mode: "am", name: "AM" },
 ];
-const kindName = (mode: string | null | undefined) => KINDS.find((k) => k.mode === mode)?.name ?? null;
+const kindName = (mode: string | null | undefined) =>
+  KINDS.find((k) => k.mode === mode)?.name ?? null;
 
 /** The mode the server takes where none is asked for: the band's, else narrow FM. */
-export const usualMode = (band: Pick<Band, "mode"> | null | undefined): string => band?.mode || "nfm";
+export const usualMode = (band: Pick<Band, "mode"> | null | undefined): string =>
+  band?.mode || "nfm";
 
 /** The choices for Kind of signal: first the band's usual one, named, then each kind. The usual
  * one's value is "" (nothing asked: the server takes the band's). */
 export function kindChoices(band: Pick<Band, "mode"> | null | undefined): [string, string][] {
   const usual = usualMode(band);
-  return [["", `${band ? "Usual for the band" : "Usual here"} (${kindName(usual) ?? usual})`], ...KINDS.map((k) => [k.mode, k.name] as [string, string])];
+  return [
+    ["", `${band ? "Usual for the band" : "Usual here"} (${kindName(usual) ?? usual})`],
+    ...KINDS.map((k) => [k.mode, k.name] as [string, string]),
+  ];
 }
 
 /** Which choice shows for what the ear plays: the usual one wherever it hears the usual way. */
-export const kindValue = (mode: string | null | undefined, band: Pick<Band, "mode"> | null | undefined): string =>
-  !mode || mode === usualMode(band) ? "" : mode;
+export const kindValue = (
+  mode: string | null | undefined,
+  band: Pick<Band, "mode"> | null | undefined,
+): string => (!mode || mode === usualMode(band) ? "" : mode);
 
 /** The mode a choice asks for. */
-export const modeOfKind = (value: string, band: Pick<Band, "mode"> | null | undefined): string => value || usualMode(band);
+export const modeOfKind = (value: string, band: Pick<Band, "mode"> | null | undefined): string =>
+  value || usualMode(band);
 
 /** The channel widths the server can cut, in kHz (dsp: 2.5 to 30), and its own where neither the
  * band nor the person gives one. */
@@ -38,13 +46,17 @@ const DEFAULT_WIDTH_KHZ: Record<string, number> = { nfm: 12.5, am: 8.33 };
 const WIDTHS_KHZ: Record<string, number[]> = { nfm: [5, 6.25, 12.5, 25], am: [5, 8.33, 25] };
 
 /** Narrow FM and AM can be heard wider or narrower than usual; broadcast FM can't. */
-export const hasWidth = (mode: string | null | undefined): boolean => mode === "nfm" || mode === "am";
+export const hasWidth = (mode: string | null | undefined): boolean =>
+  mode === "nfm" || mode === "am";
 
 const khz = (n: number) => +n.toFixed(2);
 
 /** The width the server hears a channel at where none is asked for: the band's channel (or step),
  * where a channel of this kind can be that wide, else the kind's own. */
-export function usualWidth(band: Pick<Band, "channel_khz" | "step_khz"> | null | undefined, mode: string): number | null {
+export function usualWidth(
+  band: Pick<Band, "channel_khz" | "step_khz"> | null | undefined,
+  mode: string,
+): number | null {
   if (!hasWidth(mode)) return null;
   const w = band ? band.channel_khz || band.step_khz : null;
   return khz(w && w >= WIDTH_KHZ.min && w <= WIDTH_KHZ.max ? w : DEFAULT_WIDTH_KHZ[mode]);
@@ -52,37 +64,64 @@ export function usualWidth(band: Pick<Band, "channel_khz" | "step_khz"> | null |
 
 /** The choices for Channel width: first the usual one, named, then the others; "" asks for none
  * (the server's own). */
-export function widthChoices(band: Pick<Band, "channel_khz" | "step_khz"> | null | undefined, mode: string): [string, string][] {
+export function widthChoices(
+  band: Pick<Band, "channel_khz" | "step_khz"> | null | undefined,
+  mode: string,
+): [string, string][] {
   const usual = usualWidth(band, mode);
   if (usual == null) return [];
-  return [["", `${band ? "Usual for the band" : "Usual here"} (${usual} kHz)`],
-    ...WIDTHS_KHZ[mode].filter((w) => w !== usual).map((w) => [String(w), `${w} kHz`] as [string, string])];
+  return [
+    ["", `${band ? "Usual for the band" : "Usual here"} (${usual} kHz)`],
+    ...WIDTHS_KHZ[mode]
+      .filter((w) => w !== usual)
+      .map((w) => [String(w), `${w} kHz`] as [string, string]),
+  ];
 }
 
 /** Narrow FM and AM have a squelch (quiet until a signal comes); broadcast FM has none. */
-export const hasSquelch = (mode: string | null | undefined): boolean => mode === "nfm" || mode === "am";
+export const hasSquelch = (mode: string | null | undefined): boolean =>
+  mode === "nfm" || mode === "am";
 
 /** The squelch slider, in dB: at its left end the automatic squelch (as the hand tuner's), then a
  * level set by hand, from weak signals let through to only strong ones. */
 export const SQUELCH_DB = { auto: -100, max: -20 } as const;
 
 /** The slider's place for a squelch (null: automatic), and the squelch a place asks for. */
-export const squelchPlace = (db: number | null | undefined): number => (db == null ? SQUELCH_DB.auto : Math.min(SQUELCH_DB.max, Math.max(SQUELCH_DB.auto, Math.round(db))));
-export const squelchAt = (place: number): number | null => (place <= SQUELCH_DB.auto ? null : Math.min(SQUELCH_DB.max, Math.round(place)));
+export const squelchPlace = (db: number | null | undefined): number =>
+  db == null
+    ? SQUELCH_DB.auto
+    : Math.min(SQUELCH_DB.max, Math.max(SQUELCH_DB.auto, Math.round(db)));
+export const squelchAt = (place: number): number | null =>
+  place <= SQUELCH_DB.auto ? null : Math.min(SQUELCH_DB.max, Math.round(place));
 
 /** A squelch in words: automatic, or the level it opens at and what that lets through. */
 export function squelchWords(db: number | null | undefined): string {
   if (db == null) return "Automatic: it opens for a signal and stays quiet between them.";
   const t = (db - SQUELCH_DB.auto) / (SQUELCH_DB.max - SQUELCH_DB.auto);
-  const what = t < 0.34 ? "weak signals come through" : t < 0.67 ? "stronger signals come through" : "only strong signals come through";
+  const what =
+    t < 0.34
+      ? "weak signals come through"
+      : t < 0.67
+        ? "stronger signals come through"
+        : "only strong signals come through";
   return `Opens at ${String(Math.round(db)).replace("-", "−")} dB: ${what}.`;
 }
 
 /** How strongly it comes in, as the server judges it over the window's floor: a word and the dB,
  * null until it says. */
-export function levelWords(hears: "clear" | "weak" | "noise" | null | undefined, overFloorDb: number | null | undefined): string | null {
+export function levelWords(
+  hears: "clear" | "weak" | "noise" | null | undefined,
+  overFloorDb: number | null | undefined,
+): string | null {
   if (overFloorDb == null || !Number.isFinite(overFloorDb)) return null;
-  const word = hears === "clear" ? "Clear" : hears === "weak" ? "Weak" : hears === "noise" ? "Only noise" : null;
+  const word =
+    hears === "clear"
+      ? "Clear"
+      : hears === "weak"
+        ? "Weak"
+        : hears === "noise"
+          ? "Only noise"
+          : null;
   const db = `${Math.max(0, Math.round(overFloorDb))} dB over the noise`;
   return word ? `${word}: ${db}` : `${db[0].toUpperCase()}${db.slice(1)}`;
 }
@@ -91,7 +130,9 @@ export function levelWords(hears: "clear" | "weak" | "noise" | null | undefined,
 export const METER_TOP_DB = 40;
 /** The share of the meter a level fills, 0 to 1. */
 export const meterShare = (overFloorDb: number | null | undefined): number =>
-  overFloorDb == null || !Number.isFinite(overFloorDb) ? 0 : Math.min(1, Math.max(0, overFloorDb / METER_TOP_DB));
+  overFloorDb == null || !Number.isFinite(overFloorDb)
+    ? 0
+    : Math.min(1, Math.max(0, overFloorDb / METER_TOP_DB));
 
 /** What the squelch is doing, where the kind has one: open while something comes through. */
 export const squelchState = (open: boolean | null | undefined): string | null =>
@@ -101,17 +142,28 @@ type StepBand = Pick<Band, "start_mhz" | "stop_mhz" | "mode" | "step_khz" | "cha
 
 /** The band a step follows: the one there, where it is heard its way; else none (the mode's own
  * raster). */
-const stepBand = (band: StepBand | null | undefined, mode: string) => (band && band.mode === mode ? band : null);
+const stepBand = (band: StepBand | null | undefined, mode: string) =>
+  band && band.mode === mode ? band : null;
 
 /** The steps offered for the arrow keys, and the one a band starts with. */
-export const stepOptions = (band: StepBand | null | undefined, mode: string): { value: string; label: string }[] =>
+export const stepOptions = (
+  band: StepBand | null | undefined,
+  mode: string,
+): { value: string; label: string }[] =>
   stepChoices(stepBand(band, mode), mode).map((s) => ({ value: String(s), label: stepLabel(s) }));
-export const firstStep = (band: StepBand | null | undefined, mode: string): Step => defaultStep(stepBand(band, mode), mode);
+export const firstStep = (band: StepBand | null | undefined, mode: string): Step =>
+  defaultStep(stepBand(band, mode), mode);
 export const stepOf = (value: string): Step => (value === "channels" ? "channels" : Number(value));
 
 /** Where ← or → (Shift for ten) goes from `mhz`: along the band's channels or raster, within the
  * band where it is heard its way, else the tuner's reach; null where it doesn't move (an end). */
-export function arrowStep(mhz: number, n: number, step: Step, band: StepBand | null | undefined, mode: string): number | null {
+export function arrowStep(
+  mhz: number,
+  n: number,
+  step: Step,
+  band: StepBand | null | undefined,
+  mode: string,
+): number | null {
   const b = stepBand(band, mode);
   const range: [number, number] = b ? [b.start_mhz, b.stop_mhz] : [24, 1766];
   const to = stepFrom(mhz, n, step, b, range);
@@ -120,4 +172,6 @@ export function arrowStep(mhz: number, n: number, step: Step, band: StepBand | n
 
 /** Whether ← → belong to the page here, not to a control that uses them itself. */
 export const ownsArrows = (el: Element | null): boolean =>
-  !el?.closest?.("input, textarea, select, [contenteditable], [role=slider], [role=dialog], [role=tablist], dialog");
+  !el?.closest?.(
+    "input, textarea, select, [contenteditable], [role=slider], [role=dialog], [role=tablist], dialog",
+  );

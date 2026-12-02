@@ -16,7 +16,10 @@ export interface Heard {
 /** The stations' languages, once each, when none of them has a word list; null when one has,
  * when no rule listens for topics (`topicLanguages` null), when no station is being written
  * down, or when a station may speak any language, which nothing can be said about. */
-export function withoutWordLists(topicLanguages: string[] | null | undefined, stations: Heard[]): string[] | null {
+export function withoutWordLists(
+  topicLanguages: string[] | null | undefined,
+  stations: Heard[],
+): string[] | null {
   if (!Array.isArray(topicLanguages) || !stations.length) return null;
   const lists = new Set(topicLanguages.map(primary));
   const out: string[] = [];

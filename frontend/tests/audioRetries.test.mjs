@@ -5,34 +5,65 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-class Node { connect() {} disconnect() {} }
+class Node {
+  connect() {}
+  disconnect() {}
+}
 globalThis.AudioContext = class {
-  constructor() { this.state = "running"; this.currentTime = 0; this.destination = new Node(); this.onstatechange = null; }
-  resume() { return Promise.resolve(); }
-  close() { this.state = "closed"; return Promise.resolve(); }
-  createGain() { const g = new Node(); g.gain = { value: 1 }; return g; }
-  createBuffer(_ch, n, rate) { return { duration: n / rate, getChannelData: () => new Float32Array(n) }; }
-  createBufferSource() { const s = new Node(); s.start = () => {}; return s; }
+  constructor() {
+    this.state = "running";
+    this.currentTime = 0;
+    this.destination = new Node();
+    this.onstatechange = null;
+  }
+  resume() {
+    return Promise.resolve();
+  }
+  close() {
+    this.state = "closed";
+    return Promise.resolve();
+  }
+  createGain() {
+    const g = new Node();
+    g.gain = { value: 1 };
+    return g;
+  }
+  createBuffer(_ch, n, rate) {
+    return { duration: n / rate, getChannelData: () => new Float32Array(n) };
+  }
+  createBufferSource() {
+    const s = new Node();
+    s.start = () => {};
+    return s;
+  }
 };
 // the stand-in server: each read of a stream answers the next of `answers` (the last again after)
-let answers = [], asked = 0;
+let answers = [],
+  asked = 0;
 globalThis.fetch = (url, init) => {
   asked++;
   const a = answers[Math.min(asked - 1, answers.length - 1)];
   return typeof a === "function" ? a(init) : a;
 };
-const { A, DROP_WAITS_MS, DROPPED_WORDS, playSource, refusalWords, stopAudio, stoppedNotice } = await import("../src/lib/audio.ts");
+const { A, DROP_WAITS_MS, DROPPED_WORDS, playSource, refusalWords, stopAudio, stoppedNotice } =
+  await import("../src/lib/audio.ts");
 const { S, setNotice } = await import("../src/lib/live.ts");
 
 const refusal = (status, body) => () => Promise.resolve(new Response(body, { status }));
 const dropped = () => Promise.reject(new TypeError("fetch failed"));
 /** A stream that plays a little sound, then is cut off. */
-const playsThenDrops = () => Promise.resolve(new Response(new ReadableStream({
-  start(c) {
-    c.enqueue(new Uint8Array(3200));
-    setTimeout(() => c.error(new TypeError("network error")), 5);
-  },
-}), { status: 200 }));
+const playsThenDrops = () =>
+  Promise.resolve(
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new Uint8Array(3200));
+          setTimeout(() => c.error(new TypeError("network error")), 5);
+        },
+      }),
+      { status: 200 },
+    ),
+  );
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function ended() {
   for (let i = 0; i < 400 && A.playing; i++) await wait(5);
@@ -56,7 +87,12 @@ test("a refused stream is asked for once, and its reason is said as it is", asyn
   assert.equal(asked, 1, "never asked again: nothing would change by asking");
   assert.equal(S.notice, said);
   // the same for whatever else refuses with a reason: too many listening, a token wanted
-  start(refusal(503, "It is playing on too many pages already: close one of them, then play it here again."));
+  start(
+    refusal(
+      503,
+      "It is playing on too many pages already: close one of them, then play it here again.",
+    ),
+  );
   await playSource("valley", "Valley");
   await ended();
   assert.equal(asked, 1);
@@ -64,12 +100,24 @@ test("a refused stream is asked for once, and its reason is said as it is", asyn
 });
 
 test("the reason in a refusal: its sentence, a JSON answer's error, or the status", () => {
-  assert.equal(refusalWords(409, "Hill isn't on: start it to hear it.\n"), "Hill isn't on: start it to hear it.");
-  assert.equal(refusalWords(401, JSON.stringify({ error: "A read token is needed.", token_required: true })), "A read token is needed.");
+  assert.equal(
+    refusalWords(409, "Hill isn't on: start it to hear it.\n"),
+    "Hill isn't on: start it to hear it.",
+  );
+  assert.equal(
+    refusalWords(401, JSON.stringify({ error: "A read token is needed.", token_required: true })),
+    "A read token is needed.",
+  );
   assert.equal(refusalWords(502, ""), "the server answered 502");
   // an older server's words, not a sentence of their own: after "Audio stopped:", as before
-  assert.equal(stoppedNotice("valley", "station is not running", []), "Audio stopped: station is not running");
-  assert.equal(stoppedNotice("valley", "Hill isn't on: start it to hear it.", []), "Hill isn't on: start it to hear it.");
+  assert.equal(
+    stoppedNotice("valley", "station is not running", []),
+    "Audio stopped: station is not running",
+  );
+  assert.equal(
+    stoppedNotice("valley", "Hill isn't on: start it to hear it.", []),
+    "Hill isn't on: start it to hear it.",
+  );
 });
 
 test("a dropped connection is asked for again, each wait longer, then the page says it stopped", async () => {
@@ -87,7 +135,10 @@ test("a dropped connection is asked for again, each wait longer, then the page s
 test("a connection that drops after it played goes on as long as it comes back and plays", async () => {
   // more drops in all than there are waits, each after it played: it goes on, until a refusal
   const n = DROP_WAITS_MS.length + 3;
-  start([...Array.from({ length: n }, () => playsThenDrops), refusal(409, "Valley isn't on: start it to hear it.")]);
+  start([
+    ...Array.from({ length: n }, () => playsThenDrops),
+    refusal(409, "Valley isn't on: start it to hear it."),
+  ]);
   await playSource("valley", "Valley");
   await ended();
   assert.equal(asked, n + 1);

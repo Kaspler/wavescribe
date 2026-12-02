@@ -4,7 +4,13 @@ import { useEffect, useRef } from "react";
 import { Button, Field, Segmented, toast } from "../components/ui";
 import { SOUND_CHOICES, type SoundChoice, soundHint, soundUrl, soundsOf } from "./soundChoice";
 
-export function AlertSound({ value, onChange }: { value: SoundChoice; onChange: (v: SoundChoice) => void }) {
+export function AlertSound({
+  value,
+  onChange,
+}: {
+  value: SoundChoice;
+  onChange: (v: SoundChoice) => void;
+}) {
   const playing = useRef<HTMLAudioElement | null>(null);
   useEffect(() => () => playing.current?.pause(), []);
   const play = (name: string) => {
@@ -20,7 +26,14 @@ export function AlertSound({ value, onChange }: { value: SoundChoice; onChange: 
         {soundsOf(value).length > 0 && (
           <span className="m-row-pair" role="group" aria-label="Play the sounds">
             {soundsOf(value).map(([name, label]) => (
-              <Button key={name} size="sm" variant="ghost" icon="play" aria-label={`Play the ${label.toLowerCase()} alert sound`} onClick={() => play(name)}>
+              <Button
+                key={name}
+                size="sm"
+                variant="ghost"
+                icon="play"
+                aria-label={`Play the ${label.toLowerCase()} alert sound`}
+                onClick={() => play(name)}
+              >
                 {label}
               </Button>
             ))}

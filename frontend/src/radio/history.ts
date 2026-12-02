@@ -63,8 +63,18 @@ export class History {
   push(row: Row): Kept | null {
     const was = this.own;
     if (was && row.t <= was.t) return null;
-    const on = !!was && sameSpan(row, was) && row.t - was.t <= MAX_GAP && !(row.since != null && was.t < row.since) && !!row.naming === !!was.naming;
-    const kept: Kept = { ...row, k: this.next++, dur: on ? row.t - was!.t : ROW_S, cont: on && this.rows[this.rows.length - 1] === was };
+    const on =
+      !!was &&
+      sameSpan(row, was) &&
+      row.t - was.t <= MAX_GAP &&
+      !(row.since != null && was.t < row.since) &&
+      !!row.naming === !!was.naming;
+    const kept: Kept = {
+      ...row,
+      k: this.next++,
+      dur: on ? row.t - was!.t : ROW_S,
+      cont: on && this.rows[this.rows.length - 1] === was,
+    };
     this.rows.push(kept);
     this.own = kept;
     this.prune(row.t);
@@ -79,7 +89,8 @@ export class History {
   sweep(row: Row, key: string, from: number | null, to: number): Kept | null {
     if (this.rows.some((r) => r.swept === key)) return null;
     const start = from ?? to;
-    let before: Kept | null = null, after: Kept | null = null;
+    let before: Kept | null = null,
+      after: Kept | null = null;
     for (const r of this.rows) {
       if (r.swept) continue;
       if (r.t <= start) before = r;
@@ -89,7 +100,14 @@ export class History {
     let t0 = from ?? t1 - ROW_S;
     if (before && (from == null || before.t >= from - SWEEP_SLACK_S)) t0 = before.t;
     t0 = Math.max(t0, t1 - SWEEP_MAX_S);
-    const kept: Kept = { ...row, t: t1, k: this.next++, dur: Math.max(ROW_S, t1 - t0), cont: false, swept: key };
+    const kept: Kept = {
+      ...row,
+      t: t1,
+      k: this.next++,
+      dur: Math.max(ROW_S, t1 - t0),
+      cont: false,
+      swept: key,
+    };
     this.rows.push(kept);
     this.prune(Math.max(t1, this.newest));
     return kept;
@@ -100,13 +118,21 @@ export class History {
   prune(now: number): void {
     const cut = now - this.maxAge;
     let drop = 0;
-    while (drop < this.rows.length && (this.rows.length - drop > this.maxRows || this.rows[drop].t < cut)) drop++;
+    while (
+      drop < this.rows.length &&
+      (this.rows.length - drop > this.maxRows || this.rows[drop].t < cut)
+    )
+      drop++;
     if (drop) this.rows.splice(0, drop);
   }
 }
 
 /** Which spectrum a swept stretch is: its edges, its length and its levels, folded together. */
-export function sweptKey(s: { start_mhz: number; stop_mhz: number; db: ArrayLike<number> }): string {
+export function sweptKey(s: {
+  start_mhz: number;
+  stop_mhz: number;
+  db: ArrayLike<number>;
+}): string {
   let h = 2166136261;
   for (let i = 0; i < s.db.length; i++) h = Math.imul(h ^ (Math.round(s.db[i] * 10) | 0), 16777619);
   return `${s.start_mhz}:${s.stop_mhz}:${s.db.length}:${(h >>> 0).toString(36)}`;
@@ -125,22 +151,37 @@ export function sweptKey(s: { start_mhz: number; stop_mhz: number; db: ArrayLike
  * every left and right edge falls on a whole device pixel, so no column is left half drawn between
  * two draws, whatever the scale (1, 1.25, 1.5, 2). A row that comes to no width there is covered by
  * its neighbours. */
-export function blitPlan(rows: readonly Pick<Kept, "t" | "k" | "dur" | "cont" | "lo" | "hi">[], tm: TimeMap, now: number, view: Span, hd: number, scale = 1): BlitOp[] {
+export function blitPlan(
+  rows: readonly Pick<Kept, "t" | "k" | "dur" | "cont" | "lo" | "hi">[],
+  tm: TimeMap,
+  now: number,
+  view: Span,
+  hd: number,
+  scale = 1,
+): BlitOp[] {
   const [vlo, vhi] = view;
   if (!rows.length || tm.w <= 0 || !(scale > 0) || !(vhi > vlo) || !(hd > 0)) return [];
-  const px = (x: number) => Math.round(x * scale), f = hd / (vhi - vlo), parts = 16;
+  const px = (x: number) => Math.round(x * scale),
+    f = hd / (vhi - vlo),
+    parts = 16;
   const right = (i: number) => px(tm.x(now - rows[i].t));
-  const left = (i: number) => Math.max(0, rows[i].cont && i > 0 ? right(i - 1) : px(tm.x(now - rows[i].t + rows[i].dur)));
+  const left = (i: number) =>
+    Math.max(0, rows[i].cont && i > 0 ? right(i - 1) : px(tm.x(now - rows[i].t + rows[i].dur)));
   const ops: BlitOp[] = [];
   // the stretch being gathered: its op, the stretch of the time map it is in, its newest row
   let g: { op: BlitOp; part: number; last: number } | null = null;
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i], b = right(i);
+    const r = rows[i],
+      b = right(i);
     if (r.hi <= vlo || r.lo >= vhi || b <= 0) {
       g = null;
       continue;
     }
-    const xr = tm.x(now - r.t), part = xr > tm.old ? -1 : Math.min(parts - 1, Math.max(0, Math.floor((xr / Math.max(1e-9, tm.old)) * parts)));
+    const xr = tm.x(now - r.t),
+      part =
+        xr > tm.old
+          ? -1
+          : Math.min(parts - 1, Math.max(0, Math.floor((xr / Math.max(1e-9, tm.old)) * parts)));
     if (g && part >= 0 && part === g.part && r.cont && g.last === i - 1) {
       g.op.n++;
       g.op.w = b - g.op.x;
@@ -165,7 +206,8 @@ export class Clock {
    * axis back. */
   seen(t: number, wall = Date.now() / 1000) {
     const d = t - wall;
-    this.offset = this.offset == null || d > this.offset ? d : this.offset + (d - this.offset) * 0.1;
+    this.offset =
+      this.offset == null || d > this.offset ? d : this.offset + (d - this.offset) * 0.1;
   }
 
   now(wall = Date.now() / 1000): number {

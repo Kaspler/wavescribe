@@ -23,8 +23,15 @@ export function ReadBar({ when, onWhen }: { when: When; onWhen: (w: When) => voi
   return (
     <div className="rbar">
       {kept && (
-        <Segmented<When> label="Live or earlier" value={when} onChange={onWhen}
-                         options={[{ value: "live", label: "Live" }, { value: "earlier", label: "Earlier" }]} />
+        <Segmented<When>
+          label="Live or earlier"
+          value={when}
+          onChange={onWhen}
+          options={[
+            { value: "live", label: "Live" },
+            { value: "earlier", label: "Earlier" },
+          ]}
+        />
       )}
       {kept && <CommandField />}
       <span className="rbar-end">
@@ -45,8 +52,16 @@ export function ReadingButton() {
   useDismiss(open, () => setOpen(false), [btn, pop]);
   return (
     <span className="menu-anchor">
-      <Button ref={btn} variant="ghost" icon="type" aria-label={READING} title={READING}
-              aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)} />
+      <Button
+        ref={btn}
+        variant="ghost"
+        icon="type"
+        aria-label={READING}
+        title={READING}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      />
       {open && (
         <div ref={pop} className="pop settings" role="dialog" aria-label={READING}>
           <div className="settings-body">

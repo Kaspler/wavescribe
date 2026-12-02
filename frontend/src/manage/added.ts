@@ -15,7 +15,9 @@ export interface Made {
 /** The toast for a station just added: the server's sentence where it fell short (`bad`), else
  * `ok`. */
 export function addedToast(made: Made, ok: string): { text: string; bad: boolean } {
-  if (made.start_error) return { text: `${made.name} was added and didn't start: ${made.start_error}`, bad: true };
-  if (made.listen_only && made.reason) return { text: `${made.name} was added. ${made.reason}`, bad: true };
+  if (made.start_error)
+    return { text: `${made.name} was added and didn't start: ${made.start_error}`, bad: true };
+  if (made.listen_only && made.reason)
+    return { text: `${made.name} was added. ${made.reason}`, bad: true };
   return { text: ok, bad: false };
 }

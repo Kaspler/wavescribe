@@ -47,21 +47,32 @@ export const PAUSED_LABEL = "translation paused: catching up";
 /** The header's word when the load is behind only because a station's translation is paused. */
 export const PAUSED_HEAD = "Translation paused";
 export const LATER_CHIP = "translated later";
-export const LATER_CHIP_WHY = "Translated later, when it was asked for: this line had no translation when it was said.";
+export const LATER_CHIP_WHY =
+  "Translated later, when it was asked for: this line had no translation when it was said.";
 
 const STATES: LaterState[] = ["queued", "translating", "held", "done", "cancelled", "failed"];
-const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+const count = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 
-export const isEnded = (r: Pick<LaterRequest, "state">) => r.state === "done" || r.state === "cancelled" || r.state === "failed";
+export const isEnded = (r: Pick<LaterRequest, "state">) =>
+  r.state === "done" || r.state === "cancelled" || r.state === "failed";
 
 /** A request from the server's answer, or null when it isn't one. */
 export function laterOf(x: unknown): LaterRequest | null {
   const r = x as Record<string, unknown> | null;
-  if (!r || typeof r.id !== "string" || typeof r.station !== "string" || !STATES.includes(r.state as LaterState)) return null;
+  if (
+    !r ||
+    typeof r.id !== "string" ||
+    typeof r.station !== "string" ||
+    !STATES.includes(r.state as LaterState)
+  )
+    return null;
   return {
     id: r.id,
     station: r.station,
-    languages: Array.isArray(r.languages) ? r.languages.filter((l): l is string => typeof l === "string") : [],
+    languages: Array.isArray(r.languages)
+      ? r.languages.filter((l): l is string => typeof l === "string")
+      : [],
     state: r.state as LaterState,
     total: count(r.total),
     done: count(r.done),
@@ -69,7 +80,9 @@ export function laterOf(x: unknown): LaterRequest | null {
     gone: count(r.gone),
     found: count(r.found),
     skipped: count(r.skipped),
-    translated: Array.isArray(r.translated) ? r.translated.filter((n): n is number => Number.isInteger(n)) : [],
+    translated: Array.isArray(r.translated)
+      ? r.translated.filter((n): n is number => Number.isInteger(n))
+      : [],
     message: typeof r.message === "string" ? r.message : "",
   };
 }
@@ -78,13 +91,18 @@ export function laterOf(x: unknown): LaterRequest | null {
 export function pausedOf(x: unknown): Paused | null {
   const p = x as Record<string, unknown> | null | undefined;
   if (!p || typeof p !== "object" || typeof p.message !== "string") return null;
-  return { since: typeof p.since === "number" ? p.since : 0, lines: count(p.lines), message: p.message };
+  return {
+    since: typeof p.since === "number" ? p.since : 0,
+    lines: count(p.lines),
+    message: p.message,
+  };
 }
 
 const lines = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
 
 /** "12 of 40 lines": how far a request got. */
-export const laterProgress = (r: Pick<LaterRequest, "done" | "total">) => `${r.done} of ${lines(r.total)}`;
+export const laterProgress = (r: Pick<LaterRequest, "done" | "total">) =>
+  `${r.done} of ${lines(r.total)}`;
 
 /** What a request is doing, or what came of it, in a sentence or two. */
 export function laterWords(r: LaterRequest, machine = "Mac"): string {
@@ -105,9 +123,15 @@ export function laterWords(r: LaterRequest, machine = "Mac"): string {
     case "done": {
       const parts = [`Translated ${of}.`];
       if (r.failed) parts.push(`The model couldn't translate ${r.failed} of them.`);
-      if (r.gone) parts.push(`${lines(r.gone)} ${r.gone === 1 ? "was" : "were"} no longer kept, or already translated.`);
+      if (r.gone)
+        parts.push(
+          `${lines(r.gone)} ${r.gone === 1 ? "was" : "were"} no longer kept, or already translated.`,
+        );
       const more = r.found - r.total;
-      if (more > 0) parts.push(`${more} more line${more === 1 ? " has" : "s have"} no translation: ask again for them.`);
+      if (more > 0)
+        parts.push(
+          `${more} more line${more === 1 ? " has" : "s have"} no translation: ask again for them.`,
+        );
       return parts.join(" ");
     }
   }
@@ -117,7 +141,13 @@ export function laterWords(r: LaterRequest, machine = "Mac"): string {
 export const moreToAsk = (r: LaterRequest) => r.state !== "done" || r.found > r.total;
 
 /** Why a request was refused, in plain words, by the server's code; its own words otherwise. */
-export function refusalWords(code: string | undefined, name: string, said: string, skipped = 0, machine = "Mac"): string {
+export function refusalWords(
+  code: string | undefined,
+  name: string,
+  said: string,
+  skipped = 0,
+  machine = "Mac",
+): string {
   switch (code) {
     case "nothing_untranslated":
       return skipped
@@ -169,7 +199,15 @@ export function trackPauses(
 /** The load is behind only because stations' translation is paused: the header then says
  * "Translation paused" with the load's own reason, not "Behind" and "Text is reaching the page
  * late". Any other reason (text or translation late, lines lost) keeps "Behind". */
-export function pausedOnly(st: { load?: { state?: string; reason?: string | null } | null; stations?: Record<string, { translation_paused?: unknown } | undefined> } | null | undefined): boolean {
+export function pausedOnly(
+  st:
+    | {
+        load?: { state?: string; reason?: string | null } | null;
+        stations?: Record<string, { translation_paused?: unknown } | undefined>;
+      }
+    | null
+    | undefined,
+): boolean {
   if (st?.load?.state !== "behind") return false;
   if (!Object.values(st.stations || {}).some((s) => pausedOf(s?.translation_paused))) return false;
   const reason = st.load.reason?.trim();
@@ -177,19 +215,28 @@ export function pausedOnly(st: { load?: { state?: string; reason?: string | null
 }
 
 /** The ids, among `ids`, not yet shown translated, and the set with them added. */
-export function newlyTranslated(seen: ReadonlySet<number>, ids: number[]): { fresh: number[]; seen: Set<number> } {
+export function newlyTranslated(
+  seen: ReadonlySet<number>,
+  ids: number[],
+): { fresh: number[]; seen: Set<number> } {
   const fresh = ids.filter((id) => !seen.has(id));
   return { fresh, seen: new Set([...seen, ...fresh]) };
 }
 
 /** Whether a window of older lines (`lines`) shows one of those just translated (`ids`): then it is
  * read again. */
-export const translatedIn = (lines: readonly { id?: number | null }[] | null, ids: ReadonlySet<number> | undefined): boolean =>
-  !!lines && !!ids && lines.some((u) => u.id != null && ids.has(u.id));
+export const translatedIn = (
+  lines: readonly { id?: number | null }[] | null,
+  ids: ReadonlySet<number> | undefined,
+): boolean => !!lines && !!ids && lines.some((u) => u.id != null && ids.has(u.id));
 
 /** Whether a line's flags say its translation into `lang` was made afterwards
  * (`translated:<language>:later`); `same` tells two tags of one language apart from others. */
-export function translatedLater(flags: string[] | undefined, lang: string, same: (a: string, b: string) => boolean): boolean {
+export function translatedLater(
+  flags: string[] | undefined,
+  lang: string,
+  same: (a: string, b: string) => boolean,
+): boolean {
   return (flags || []).some((f) => {
     if (!f.startsWith("translated:")) return false;
     const [, l, when] = f.split(":");

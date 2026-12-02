@@ -27,7 +27,13 @@ export function LadderRows({ lad }: { lad: Ladder }) {
 }
 
 /** "Other finds lately": a click shows that find here; nothing moves, nothing plays. */
-export function OtherFinds({ items, onShow }: { items: readonly Lately[]; onShow: (id: number, mhz: number) => void }) {
+export function OtherFinds({
+  items,
+  onShow,
+}: {
+  items: readonly Lately[];
+  onShow: (id: number, mhz: number) => void;
+}) {
   if (!items.length) return null;
   return (
     <section className="rd-block rd-others">
@@ -36,7 +42,8 @@ export function OtherFinds({ items, onShow }: { items: readonly Lately[]; onShow
         {items.map((x) => (
           <li key={x.id}>
             <button type="button" className="rd-link" onClick={() => onShow(x.id, x.mhz)}>
-              <span className="num rd-mono">{x.f}</span>{x.words && <> {x.words}</>}
+              <span className="num rd-mono">{x.f}</span>
+              {x.words && <> {x.words}</>}
             </button>
           </li>
         ))}

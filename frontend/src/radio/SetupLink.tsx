@@ -8,15 +8,34 @@ import type { Trouble } from "./trouble";
 import { rxName } from "./words";
 
 /** What My setup asks of these receivers, as the radio view and their troubles say. */
-export function setupWhy(v: Pick<RadioView, "receivers" | "antenna_kinds" | "antennas">, trouble: (rx: RadioReceiver) => Trouble | null | undefined): string | null {
-  return setupAsks(v.receivers.filter((rx) => trouble(rx) === "unplugged").map((rx) => rxName(rx.id)), []);
+export function setupWhy(
+  v: Pick<RadioView, "receivers" | "antenna_kinds" | "antennas">,
+  trouble: (rx: RadioReceiver) => Trouble | null | undefined,
+): string | null {
+  return setupAsks(
+    v.receivers.filter((rx) => trouble(rx) === "unplugged").map((rx) => rxName(rx.id)),
+    [],
+  );
 }
 
 export function SetupLink({ why }: { why: string | null }) {
-  if (!why) return <a className="rd-setup" href={SETUP_HASH}>My setup</a>;
+  if (!why)
+    return (
+      <a className="rd-setup" href={SETUP_HASH}>
+        My setup
+      </a>
+    );
   return (
-    <a className="btn btn-secondary btn-sm rd-setup is-ask" href={SETUP_HASH} title={why} aria-describedby="rd-setup-why">
-      My setup<span className="sr-only" id="rd-setup-why">{why}</span>
+    <a
+      className="btn btn-secondary btn-sm rd-setup is-ask"
+      href={SETUP_HASH}
+      title={why}
+      aria-describedby="rd-setup-why"
+    >
+      My setup
+      <span className="sr-only" id="rd-setup-why">
+        {why}
+      </span>
     </a>
   );
 }

@@ -33,7 +33,9 @@ export function Search({ q }: { q: string }) {
       })
       .then((hits: SearchHit[]) => live && setSt({ q, hits, error: null }))
       .catch((e) => live && setSt({ q, hits: [], error: e.message }));
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [q]);
   const n = st.hits?.length ?? 0;
   return (
@@ -42,7 +44,13 @@ export function Search({ q }: { q: string }) {
         <div>
           <h2 id="search-h">Search</h2>
           <p className="panel-sub" aria-live="polite">
-            {st.hits == null ? "Searching…" : st.error ? st.error : n ? `${n >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : n} results for “${q}”, newest first` : `Nothing found for “${q}”.`}
+            {st.hits == null
+              ? "Searching…"
+              : st.error
+                ? st.error
+                : n
+                  ? `${n >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : n} results for “${q}”, newest first`
+                  : `Nothing found for “${q}”.`}
           </p>
         </div>
         <Button variant="ghost" icon="close" aria-label="Close search" onClick={() => go("#/")} />
@@ -50,11 +58,16 @@ export function Search({ q }: { q: string }) {
       <div className="panel-body">
         {st.hits && n > 0 && (
           <ol className="hits">
-            {st.hits.map((h) => <HitRow key={`${h.id}:${h.field}`} h={h} q={st.q} />)}
+            {st.hits.map((h) => (
+              <HitRow key={`${h.id}:${h.field}`} h={h} q={st.q} />
+            ))}
           </ol>
         )}
         {st.hits && !n && !st.error && (
-          <p className="panel-hint">Search finds words, and parts of words, in the original and in every translation. Try fewer words, or a word in the station's own language.</p>
+          <p className="panel-hint">
+            Search finds words, and parts of words, in the original and in every translation. Try
+            fewer words, or a word in the station's own language.
+          </p>
         )}
       </div>
     </section>
@@ -62,39 +75,83 @@ export function Search({ q }: { q: string }) {
 }
 
 function HitRow({ h, q }: { h: SearchHit; q: string }) {
-  const st: Station = S.byId[h.station] || { id: h.station, name: h.station, language: h.language, translate_to: [] } as unknown as Station;
+  const st: Station =
+    S.byId[h.station] ||
+    ({
+      id: h.station,
+      name: h.station,
+      language: h.language,
+      translate_to: [],
+    } as unknown as Station);
   const shown = shownLang(st, P.lang);
   // The hit in the reader's language when it has one and the match was in another; the match
   // itself under it. Otherwise the match first, with the original under a translation's match.
-  const mine = sameLang(h.field_lang, shown) ? null : sameLang(shown, h.language) ? h.text : h.translations[shown] ?? null;
+  const mine = sameLang(h.field_lang, shown)
+    ? null
+    : sameLang(shown, h.language)
+      ? h.text
+      : (h.translations[shown] ?? null);
   const original = !mine && h.field !== "source" ? h.text : null;
   return (
     <li className="hit">
       <div className="hit-meta">
         {S.byId[h.station] ? (
-          <button type="button" className="hit-station" dir="auto" onClick={() => setCols([h.station])}>{st.name}</button>
+          <button
+            type="button"
+            className="hit-station"
+            dir="auto"
+            onClick={() => setCols([h.station])}
+          >
+            {st.name}
+          </button>
         ) : (
-          <span className="hit-station" dir="auto">{st.name}</span>
+          <span className="hit-station" dir="auto">
+            {st.name}
+          </span>
         )}
         {S.byId[h.station] && h.t_start != null ? (
-          <button type="button" className="hit-time num" onClick={() => goToLine(h.station, h.id)} title={T.showInTranscript}>{whenLabel(h.t_start)}</button>
+          <button
+            type="button"
+            className="hit-time num"
+            onClick={() => goToLine(h.station, h.id)}
+            title={T.showInTranscript}
+          >
+            {whenLabel(h.t_start)}
+          </button>
         ) : (
           <time className="num">{whenLabel(h.t_start)}</time>
         )}
         {weakSignal(h) && <HintChip label={T.weakSignal} hint={T.weakSignalWhy} />}
         {h.audio && (
-          <Button size="sm" variant="ghost" icon="play" onClick={() => playReplay([h.id], `${st.name} ${hm(h.t_start)}`)}>Play</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="play"
+            onClick={() => playReplay([h.id], `${st.name} ${hm(h.t_start)}`)}
+          >
+            Play
+          </Button>
         )}
       </div>
       {mine ? (
         <>
-          <p className="hit-text" dir="auto" lang={shown}>{markWords(mine, q)}</p>
-          <p className="hit-other" dir="auto" lang={h.field_lang}>{snippet(h.snippet)}</p>
+          <p className="hit-text" dir="auto" lang={shown}>
+            {markWords(mine, q)}
+          </p>
+          <p className="hit-other" dir="auto" lang={h.field_lang}>
+            {snippet(h.snippet)}
+          </p>
         </>
       ) : (
         <>
-          <p className="hit-text" dir="auto" lang={h.field_lang}>{snippet(h.snippet)}</p>
-          {original && <p className="hit-other" dir="auto" lang={h.language}>{original}</p>}
+          <p className="hit-text" dir="auto" lang={h.field_lang}>
+            {snippet(h.snippet)}
+          </p>
+          {original && (
+            <p className="hit-other" dir="auto" lang={h.language}>
+              {original}
+            </p>
+          )}
         </>
       )}
     </li>

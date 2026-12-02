@@ -8,10 +8,28 @@ export const sameLang = (a: string | null | undefined, b: string | null | undefi
 export const short = (tag: string | null | undefined) => primary(tag).toUpperCase();
 
 // Scripts written right to left, by language (CLDR); Intl.Locale's textInfo isn't in every browser.
-const RTL = new Set(["ar", "arc", "ckb", "dv", "fa", "he", "iw", "ks", "ku-arab", "nqo", "ps", "sd", "syr", "ug", "ur", "yi"]);
+const RTL = new Set([
+  "ar",
+  "arc",
+  "ckb",
+  "dv",
+  "fa",
+  "he",
+  "iw",
+  "ks",
+  "ku-arab",
+  "nqo",
+  "ps",
+  "sd",
+  "syr",
+  "ug",
+  "ur",
+  "yi",
+]);
 /** The base direction for text in this language: set it per block, so a block doesn't flip
  * when its first sentence changes language (a translation arriving). */
-export const dirOf = (tag: string | null | undefined): "rtl" | "ltr" => (RTL.has(primary(tag)) ? "rtl" : "ltr");
+export const dirOf = (tag: string | null | undefined): "rtl" | "ltr" =>
+  RTL.has(primary(tag)) ? "rtl" : "ltr";
 
 const names = new Map<string, string>();
 /** "Ukrainian · українська": the name in English and in the language itself, when they differ. */
@@ -71,12 +89,115 @@ export function leftOut(u: Pick<Utterance, "flags">, shown: string): string | nu
 
 /** The languages a speech model can usually write down (Whisper's list), with the regional forms
  * that read differently enough to matter. Model languages and the stations' own add to them. */
-export const LANGS = ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da",
-  "de", "el", "en", "en-GB", "en-US", "es", "es-ES", "es-419", "et", "eu", "fa", "fi", "fo", "fr", "fr-CA", "gl", "gu",
-  "ha", "haw", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jv", "ka", "kk", "km", "kn", "ko", "la",
-  "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc",
-  "pa", "pl", "ps", "pt", "pt-BR", "pt-PT", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su",
-  "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh"];
+export const LANGS = [
+  "af",
+  "am",
+  "ar",
+  "as",
+  "az",
+  "ba",
+  "be",
+  "bg",
+  "bn",
+  "bo",
+  "br",
+  "bs",
+  "ca",
+  "cs",
+  "cy",
+  "da",
+  "de",
+  "el",
+  "en",
+  "en-GB",
+  "en-US",
+  "es",
+  "es-ES",
+  "es-419",
+  "et",
+  "eu",
+  "fa",
+  "fi",
+  "fo",
+  "fr",
+  "fr-CA",
+  "gl",
+  "gu",
+  "ha",
+  "haw",
+  "he",
+  "hi",
+  "hr",
+  "ht",
+  "hu",
+  "hy",
+  "id",
+  "is",
+  "it",
+  "ja",
+  "jv",
+  "ka",
+  "kk",
+  "km",
+  "kn",
+  "ko",
+  "la",
+  "lb",
+  "ln",
+  "lo",
+  "lt",
+  "lv",
+  "mg",
+  "mi",
+  "mk",
+  "ml",
+  "mn",
+  "mr",
+  "ms",
+  "mt",
+  "my",
+  "ne",
+  "nl",
+  "nn",
+  "no",
+  "oc",
+  "pa",
+  "pl",
+  "ps",
+  "pt",
+  "pt-BR",
+  "pt-PT",
+  "ro",
+  "ru",
+  "sa",
+  "sd",
+  "si",
+  "sk",
+  "sl",
+  "sn",
+  "so",
+  "sq",
+  "sr",
+  "su",
+  "sv",
+  "sw",
+  "ta",
+  "te",
+  "tg",
+  "th",
+  "tk",
+  "tl",
+  "tr",
+  "tt",
+  "uk",
+  "ur",
+  "uz",
+  "vi",
+  "yi",
+  "yo",
+  "yue",
+  "zh",
+];
 
 /** Lower case without accents, so "francais" finds "français". */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -108,8 +229,12 @@ export function findLangs(query: string, tags: string[], max = 8): string[] {
     if ([en, own].some((n) => n.split(/[\s(),-]+/).some((w) => w.startsWith(q)))) return 4;
     return 9;
   };
-  return all.map((t, i) => [rank(t), i, t] as const).filter(([r]) => r < 9)
-    .sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, max).map(([, , t]) => t);
+  return all
+    .map((t, i) => [rank(t), i, t] as const)
+    .filter(([r]) => r < 9)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .slice(0, max)
+    .map(([, , t]) => t);
 }
 
 /** What typed text stands for: a tag Intl knows a name for, or the one language whose name it is
@@ -119,6 +244,10 @@ export function resolveLang(text: string, tags: string[]): string | null {
   if (tag && langName(tag) !== tag) return tag;
   const q = fold(text);
   if (!q) return null;
-  const hit = [...new Set(tags)].filter((t) => langName(t).split(" · ").some((n) => fold(n) === q));
+  const hit = [...new Set(tags)].filter((t) =>
+    langName(t)
+      .split(" · ")
+      .some((n) => fold(n) === q),
+  );
   return hit.length ? hit.sort((a, b) => a.length - b.length)[0] : null;
 }

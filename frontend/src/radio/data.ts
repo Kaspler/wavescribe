@@ -19,8 +19,26 @@ import type { Band } from "../manage/bands";
 import type { Catch, Note } from "../manage/catches";
 import type { EventsAnswer } from "./eventMap";
 import { earClient } from "./ear";
-import { endLook, keepHere, lookAsk, readTake, rememberTake, type RxLoan, rxLoanOf, type TakeChoice } from "./loan";
-import { groupsOf, type Look, type LookAround, lookAroundOf, type LookGroup, lookOf, type ScanJob, scanJobOf } from "./look";
+import {
+  endLook,
+  keepHere,
+  lookAsk,
+  readTake,
+  rememberTake,
+  type RxLoan,
+  rxLoanOf,
+  type TakeChoice,
+} from "./loan";
+import {
+  groupsOf,
+  type Look,
+  type LookAround,
+  lookAroundOf,
+  type LookGroup,
+  lookOf,
+  type ScanJob,
+  scanJobOf,
+} from "./look";
 import { foundApi } from "./found";
 import { fetchMarks, type Ladder, ladderOf, type Marks } from "./marks";
 import { type MoveResult, moveResultOf } from "./moved";
@@ -225,15 +243,22 @@ export class Refused extends Error {
   }
 }
 
-async function manage<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+async function manage<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const headers: Record<string, string> = { "X-Wavescribe": "1" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(`/api/manage${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(`/api/manage${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Refused(data.error || `${r.status} ${r.statusText}`, data, r.status);
   return data as T;
 }
-
 
 const LEVELS = ["likely", "possible", "unlikely"] as const;
 const FITS = ["tuned", "near", "off", "deaf", "unknown"] as const;
@@ -245,16 +270,23 @@ export function reachRowsOf(v: unknown): ReachRow[] | null {
     if (!x || typeof x !== "object") return [];
     const o = x as Record<string, unknown>;
     if (typeof o.band !== "string" || !LEVELS.includes(o.level as ReachRow["level"])) return [];
-    return [{ band: o.band, level: o.level as ReachRow["level"], why: typeof o.why === "string" ? o.why : "",
-              score: typeof o.score === "number" && Number.isFinite(o.score) ? o.score : null,
-              fit: FITS.includes(o.fit as (typeof FITS)[number]) ? (o.fit as ReachRow["fit"]) : null }];
+    return [
+      {
+        band: o.band,
+        level: o.level as ReachRow["level"],
+        why: typeof o.why === "string" ? o.why : "",
+        score: typeof o.score === "number" && Number.isFinite(o.score) ? o.score : null,
+        fit: FITS.includes(o.fit as (typeof FITS)[number]) ? (o.fit as ReachRow["fit"]) : null,
+      },
+    ];
   });
 }
 
 /** An antenna's own lines, as given; null with none. */
 export function textsOf(v: unknown): Texts | null {
   if (!v || typeof v !== "object") return null;
-  const o = v as Record<string, unknown>, s = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
+  const o = v as Record<string, unknown>,
+    s = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
   return { tuned: s(o.tuned), place: s(o.place) };
 }
 
@@ -266,13 +298,18 @@ export async function radioView(dongles = false): Promise<RadioView> {
   if (v.confirmations?.kind_rules) S.kindRules = v.confirmations.kind_rules as KindRules;
   return {
     bands: v.bands || [],
-    heard: (v.heard || []).map((h: Heard & { ladder?: unknown }) => ({ ...h, ladder: ladderOf(h.ladder) })),
+    heard: (v.heard || []).map((h: Heard & { ladder?: unknown }) => ({
+      ...h,
+      ladder: ladderOf(h.ladder),
+    })),
     policies: policiesOf(v.policies, v.confirmations),
     receivers: (v.receivers || []).map((r: any): RadioReceiver => ({
       id: r.id,
       center_mhz: r.center_mhz,
       span_mhz: [r.span_mhz[0], r.span_mhz[1]],
-      saved_span_mhz: Array.isArray(r.saved_span_mhz) ? [r.saved_span_mhz[0], r.saved_span_mhz[1]] : [r.span_mhz[0], r.span_mhz[1]],
+      saved_span_mhz: Array.isArray(r.saved_span_mhz)
+        ? [r.saved_span_mhz[0], r.saved_span_mhz[1]]
+        : [r.span_mhz[0], r.span_mhz[1]],
       tunes_mhz: reachOf(r.tunes_mhz),
       busy: r.busy || [],
       busy_code: r.busy_code ?? null,
@@ -280,9 +317,12 @@ export async function radioView(dongles = false): Promise<RadioView> {
       looking: !!r.looking,
       stations: r.stations || [],
       held_elsewhere: heldOf(r.held_elsewhere),
-      ...("state" in r ? { state: r.state === "set_aside" ? "set_aside" as const : null } : {}),
+      ...("state" in r ? { state: r.state === "set_aside" ? ("set_aside" as const) : null } : {}),
       trouble: troubleOf(r.trouble),
-      session: r.session && typeof r.session === "object" ? { settling: !!r.session.settling, deaf: !!r.session.deaf } : null,
+      session:
+        r.session && typeof r.session === "object"
+          ? { settling: !!r.session.settling, deaf: !!r.session.deaf }
+          : null,
       hears_nothing: hearsNothingOf(r.hears_nothing),
       covering: coveringOf(r.covering),
       ...("loan" in r ? { loan: rxLoanOf(r.loan) } : {}),
@@ -290,12 +330,23 @@ export async function radioView(dongles = false): Promise<RadioView> {
       ...("reach" in r ? { reach: reachRowsOf(r.reach), texts: textsOf(r.texts) } : {}),
       ...(typeof r.serial === "string" ? { serial: r.serial } : {}),
     })),
-    ...(Array.isArray(v.antenna_kinds) ? { antenna_kinds: v.antenna_kinds, antennas: Array.isArray(v.antennas) ? v.antennas : [] } : {}),
+    ...(Array.isArray(v.antenna_kinds)
+      ? { antenna_kinds: v.antenna_kinds, antennas: Array.isArray(v.antennas) ? v.antennas : [] }
+      : {}),
     ...(typeof v.antenna_catalogue === "string" ? { antenna_catalogue: v.antenna_catalogue } : {}),
-    ...(Array.isArray(v.dongles) ? { dongles: v.dongles.filter((d: any) => d && typeof d.serial === "string"), usb: usbOf(v) } : {}),
-    ...(v.tools && typeof v.tools === "object" ? { tools: { rtl_sdr: v.tools.rtl_sdr !== false, mac_app: !!v.tools.mac_app } } : {}),
+    ...(Array.isArray(v.dongles)
+      ? { dongles: v.dongles.filter((d: any) => d && typeof d.serial === "string"), usb: usbOf(v) }
+      : {}),
+    ...(v.tools && typeof v.tools === "object"
+      ? { tools: { rtl_sdr: v.tools.rtl_sdr !== false, mac_app: !!v.tools.mac_app } }
+      : {}),
     ...(Array.isArray(v.groups) ? { groups: groupsOf(v.groups) } : {}),
-    ...(typeof v.region === "string" ? { region: v.region, region_source: typeof v.region_source === "string" ? v.region_source : "" } : {}),
+    ...(typeof v.region === "string"
+      ? {
+          region: v.region,
+          region_source: typeof v.region_source === "string" ? v.region_source : "",
+        }
+      : {}),
     ...("look_around" in v ? { look_around: lookAroundOf(v.look_around) } : {}),
     ...("scan" in v ? { scan: scanJobOf(v.scan) } : {}),
   };
@@ -311,7 +362,16 @@ export async function lookNow(): Promise<Look | null> {
  * it asks no confirmation. Refused with 400 paused, looking, no_receiver, bad_receiver,
  * out_of_band, or set_aside. */
 export async function startLook(groups: string[], receivers?: string[]): Promise<Look | null> {
-  return lookOf((await manage<{ look?: unknown }>("POST", "/radio/look", { groups, rds: true, walk: true, ...(receivers ? { receivers } : {}) })).look);
+  return lookOf(
+    (
+      await manage<{ look?: unknown }>("POST", "/radio/look", {
+        groups,
+        rds: true,
+        walk: true,
+        ...(receivers ? { receivers } : {}),
+      })
+    ).look,
+  );
 }
 
 /** Found's calls (found.ts): the list, Save, Forget, Check again. */
@@ -330,15 +390,33 @@ export async function lookAlone(device: string, groups: string[]): Promise<void>
 }
 
 /** What a receiver set aside, or taken back, ended there, as the server names it. */
-export type AsideStopped = "look" | "hear" | "watch" | "station" | "live" | "monitor" | "scan" | "check";
+export type AsideStopped =
+  "look" | "hear" | "watch" | "station" | "live" | "monitor" | "scan" | "check";
 
 /** Sets receiver `id` aside for another program (`on`), or takes it back: Wavescribe lets go of it
  * at once and doesn't open it until then, a restart included. The answer is what that ended there
  * (setting aside can take some seconds: rtl_sdr is let go first). */
 export async function setAside(id: string, on: boolean): Promise<{ stopped: AsideStopped[] }> {
-  const r = await manage<{ stopped?: unknown }>("POST", `/receivers/${encodeURIComponent(id)}/set-aside`, { on });
-  const known: readonly string[] = ["look", "hear", "watch", "station", "live", "monitor", "scan", "check"];
-  return { stopped: (Array.isArray(r?.stopped) ? r.stopped : []).filter((x): x is AsideStopped => typeof x === "string" && known.includes(x)) };
+  const r = await manage<{ stopped?: unknown }>(
+    "POST",
+    `/receivers/${encodeURIComponent(id)}/set-aside`,
+    { on },
+  );
+  const known: readonly string[] = [
+    "look",
+    "hear",
+    "watch",
+    "station",
+    "live",
+    "monitor",
+    "scan",
+    "check",
+  ];
+  return {
+    stopped: (Array.isArray(r?.stopped) ? r.stopped : []).filter(
+      (x): x is AsideStopped => typeof x === "string" && known.includes(x),
+    ),
+  };
 }
 
 /** Stops the scan running (a receiver looking around alone); what it found so far stays. */
@@ -349,13 +427,22 @@ export async function stopLookAlone(): Promise<void> {
 /** What you can follow from here (plan.ts): the server's proposal, or with `finds` its plan for
  * that choice (in the order ticked). Nothing changes. Null for an answer that can't be read. */
 export async function planNow(finds?: readonly string[]): Promise<PlanAnswer | null> {
-  return planOf(await manage<unknown>("GET", `/radio/plan${finds ? `?finds=${encodeURIComponent(findsQuery(finds))}` : ""}`));
+  return planOf(
+    await manage<unknown>(
+      "GET",
+      `/radio/plan${finds ? `?finds=${encodeURIComponent(findsQuery(finds))}` : ""}`,
+    ),
+  );
 }
 
 /** Follows the finds chosen, as the plan `plan` (its id) has them, with the kinds of radio that
  * ask first the person has confirmed here. Refused as a whole with the server's sentence; 409
  * `changed` carries the plan as it stands now (`data.plan`). */
-export async function followPlan(body: { finds: readonly string[]; acknowledge: readonly string[]; plan: string }): Promise<Followed> {
+export async function followPlan(body: {
+  finds: readonly string[];
+  acknowledge: readonly string[];
+  plan: string;
+}): Promise<Followed> {
   return followedOf(await manage<unknown>("POST", "/radio/plan", body));
 }
 
@@ -379,12 +466,24 @@ export async function confirmListen(kind: string): Promise<void> {
 /** Takes back the person's confirmation that they may listen to a kind of radio (DELETE
  * /radio/confirmations/<kind>/listen), as easily as it was given: the kind as the server names
  * it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
-export async function withdrawListen(kind: string): Promise<{ name: string; withdrawn: boolean; stopped: { stations: string[]; ear: boolean; tuned: string[] } }> {
-  const r = await manage<Record<string, any>>("DELETE", `/radio/confirmations/${encodeURIComponent(kind)}/listen`);
+export async function withdrawListen(kind: string): Promise<{
+  name: string;
+  withdrawn: boolean;
+  stopped: { stations: string[]; ear: boolean; tuned: string[] };
+}> {
+  const r = await manage<Record<string, any>>(
+    "DELETE",
+    `/radio/confirmations/${encodeURIComponent(kind)}/listen`,
+  );
   const s = r?.stopped && typeof r.stopped === "object" ? r.stopped : {};
-  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const strs = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   const name = r?.kinds?.[kind]?.name;
-  return { name: typeof name === "string" ? name : kind, withdrawn: r?.withdrawn !== false, stopped: { stations: strs(s.stations), ear: s.ear === true, tuned: strs(s.tuned) } };
+  return {
+    name: typeof name === "string" ? name : kind,
+    withdrawn: r?.withdrawn !== false,
+    stopped: { stations: strs(s.stations), ear: s.ear === true, tuned: strs(s.tuned) },
+  };
 }
 
 /** What band watches caught in the last `hours` (GET /api/catches): the list Find's Caught here
@@ -415,7 +514,10 @@ export async function radioNotes(): Promise<Note[]> {
 }
 
 /** Notes a frequency: its name, tags and note, as Find's Caught here saves them. */
-export async function saveNote(freq_hz: number, n: { name: string; note: string; tags: string[] }): Promise<void> {
+export async function saveNote(
+  freq_hz: number,
+  n: { name: string; note: string; tags: string[] },
+): Promise<void> {
   await manage("POST", `/radio/notes/${freq_hz}`, n);
 }
 
@@ -456,7 +558,13 @@ export interface FallState {
   looking: "sweeping" | "naming" | "walking" | null;
 }
 
-const sameState = (a: FallState | null, b: FallState) => !!a && a.idle === b.idle && a.viewing === b.viewing && a.paused === b.paused && a.ring === b.ring && a.looking === b.looking;
+const sameState = (a: FallState | null, b: FallState) =>
+  !!a &&
+  a.idle === b.idle &&
+  a.viewing === b.viewing &&
+  a.paused === b.paused &&
+  a.ring === b.ring &&
+  a.looking === b.looking;
 
 /** A receiver's waterfall as it arrives: `onRows` with each answer's new rows, oldest first, and
  * `onState` whenever what it says of the receiver changes. The rows come from the server's
@@ -466,11 +574,29 @@ const sameState = (a: FallState | null, b: FallState) => !!a && a.idle === b.idl
  * asks nothing while the receiver is in trouble (the server tries it again by itself);
  * `hold(false)` asks again, at once. Asks only while the page is visible, never two at once;
  * `stop()` ends it. */
-export function waterfallSource(id: string, onRows: (rows: Row[]) => void, onState: (s: FallState) => void, everyMs = 500, idleMs = 2000): { stop(): void; hold(on: boolean): void } {
-  let timer: ReturnType<typeof setTimeout> | null = null, stopped = false, asking = false, state: FallState | null = null;
-  let ring: boolean | null = null, since: number | null = null, lastRow = 0, empty = 0, held = false;
+export function waterfallSource(
+  id: string,
+  onRows: (rows: Row[]) => void,
+  onState: (s: FallState) => void,
+  everyMs = 500,
+  idleMs = 2000,
+): { stop(): void; hold(on: boolean): void } {
+  let timer: ReturnType<typeof setTimeout> | null = null,
+    stopped = false,
+    asking = false,
+    state: FallState | null = null;
+  let ring: boolean | null = null,
+    since: number | null = null,
+    lastRow = 0,
+    empty = 0,
+    held = false;
   const rx = encodeURIComponent(id);
-  const tell = (got: boolean, viewing = false, paused = false, looking: FallState["looking"] = null) => {
+  const tell = (
+    got: boolean,
+    viewing = false,
+    paused = false,
+    looking: FallState["looking"] = null,
+  ) => {
     const now = Date.now();
     if (got) lastRow = now;
     empty = got ? 0 : empty + 1;
@@ -479,7 +605,10 @@ export function waterfallSource(id: string, onRows: (rows: Row[]) => void, onSta
   };
   const fromRing = async () => {
     try {
-      const v = await manage<Record<string, unknown>>("GET", `/radio/receivers/${rx}/waterfall${since != null ? `?since=${since}` : ""}`);
+      const v = await manage<Record<string, unknown>>(
+        "GET",
+        `/radio/receivers/${rx}/waterfall${since != null ? `?since=${since}` : ""}`,
+      );
       const f = fallOf(v);
       ring = true;
       if (stopped) return;
@@ -555,16 +684,22 @@ export const loanCalls = {
 /** The marks between `lo` and `hi` MHz (the whole dial), polled about once a second. A server
  * without the marks endpoint answers 404: that is no marks (`available` false), not an error. */
 export function marksSource(lo: number, hi: number): Promise<Marks> {
-  return fetchMarks(async (path) => {
-    const r = await fetch(`/api/manage${path}`, { headers: { "X-Wavescribe": "1" } });
-    return { status: r.status, body: await r.json().catch(() => ({})) };
-  }, lo, hi);
+  return fetchMarks(
+    async (path) => {
+      const r = await fetch(`/api/manage${path}`, { headers: { "X-Wavescribe": "1" } });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    },
+    lo,
+    hi,
+  );
 }
 
 /** Ignores a mark (`on`), or takes that back; says whether it is ignored now. Ignoring only stops
  * its New: it stays on the scale and its ladder goes on. */
 export async function ignoreMark(id: number, on: boolean): Promise<boolean> {
-  const r = on ? await manage<{ ignored?: unknown }>("POST", `/radio/marks/${id}/ignore`, {}) : await manage<{ ignored?: unknown }>("DELETE", `/radio/marks/${id}/ignore`);
+  const r = on
+    ? await manage<{ ignored?: unknown }>("POST", `/radio/marks/${id}/ignore`, {})
+    : await manage<{ ignored?: unknown }>("DELETE", `/radio/marks/${id}/ignore`);
   return r.ignored === true;
 }
 
@@ -578,8 +713,17 @@ export async function dismissMark(id: number): Promise<void> {
  * it, unless `force`; with 409 (code "held") while a scan or the hand tuner holds it. With `look`
  * it is a look (loan.ts): lent there until sent back, refused with "would_stop" where it would stop
  * something, unless `look.take` (or the remembered answer is "always"). */
-export async function moveReceiver(id: string, mhz: number, force = false, look?: { take: boolean; stopLook?: boolean }): Promise<MoveResult> {
-  const r = await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/move`, { center_mhz: mhz, force, ...(look ? lookAsk(look.take, look.stopLook) : {}) });
+export async function moveReceiver(
+  id: string,
+  mhz: number,
+  force = false,
+  look?: { take: boolean; stopLook?: boolean },
+): Promise<MoveResult> {
+  const r = await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/move`, {
+    center_mhz: mhz,
+    force,
+    ...(look ? lookAsk(look.take, look.stopLook) : {}),
+  });
   return moveResultOf(r, id, mhz);
 }
 
@@ -591,14 +735,37 @@ export const lookCalls = {
 
 /** Puts a receiver back where it was before its last move; the answer is a move's. */
 export async function undoMove(id: string): Promise<MoveResult> {
-  return moveResultOf(await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/undo`), id);
+  return moveResultOf(
+    await manage<unknown>("POST", `/receivers/${encodeURIComponent(id)}/undo`),
+    id,
+  );
 }
 
 /** What a reader on another machine may see: the stations it may read, and what was caught on
  * the air lately. */
 export interface ReaderView {
-  stations: { id: string; name: string; kind: string; device?: string | null; privacy?: string; running: boolean; available: boolean; out_of_reach?: string | null; reason: string | null; disabled?: boolean; fm_mhz?: number[] | null }[];
-  caught: { key: string; station: string; t_start: number | null; text: string; band?: string | null; label?: string | null; freq_hz?: number | null }[];
+  stations: {
+    id: string;
+    name: string;
+    kind: string;
+    device?: string | null;
+    privacy?: string;
+    running: boolean;
+    available: boolean;
+    out_of_reach?: string | null;
+    reason: string | null;
+    disabled?: boolean;
+    fm_mhz?: number[] | null;
+  }[];
+  caught: {
+    key: string;
+    station: string;
+    t_start: number | null;
+    text: string;
+    band?: string | null;
+    label?: string | null;
+    freq_hz?: number | null;
+  }[];
 }
 
 export async function readerView(): Promise<ReaderView> {

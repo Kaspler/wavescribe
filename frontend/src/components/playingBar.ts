@@ -19,7 +19,8 @@ export interface Sound {
 
 /** An internet address heard before anyone keeps it (Hear it: lib/trials.ts): its id starts so,
  * which no station's does (the server's rule). */
-export const isTrial = (id: string | null | undefined): id is string => !!id && id.startsWith("trial.");
+export const isTrial = (id: string | null | undefined): id is string =>
+  !!id && id.startsWith("trial.");
 
 /** What the bar knows of an address now. */
 export type TrialNow = Pick<Trial, "id" | "name" | "state" | "stopped" | "error">;
@@ -27,9 +28,16 @@ export type TrialNow = Pick<Trial, "id" | "name" | "state" | "stopped" | "error"
 /** An address as the status lists it now (`trials`, S.trials). One the status listed before
  * (`seen`) and lists no more was forgotten, so it ended; null where the status gives no list (an
  * older server), or hasn't listed it yet (just asked for). */
-export function trialNow(trials: readonly Trial[] | null | undefined, id: string | null | undefined, seen: boolean): TrialNow | null {
+export function trialNow(
+  trials: readonly Trial[] | null | undefined,
+  id: string | null | undefined,
+  seen: boolean,
+): TrialNow | null {
   if (!id || !trials) return null;
-  return trials.find((t) => t.id === id) ?? (seen ? { id, name: "", state: "stopped", stopped: "ended", error: null } : null);
+  return (
+    trials.find((t) => t.id === id) ??
+    (seen ? { id, name: "", state: "stopped", stopped: "ended", error: null } : null)
+  );
 }
 
 /** The line under an address heard before it is kept. */
@@ -40,18 +48,25 @@ export const TRIAL_LINE = "From the internet, through Wavescribe · nothing kept
 export function trialStoppedWords(t: Pick<Trial, "stopped" | "error">): string {
   const end = (m: string) => (/[.!?]$/.test(m) ? m : `${m}.`);
   switch (t.stopped) {
-    case "failed": return t.error ? end(t.error) : "It didn't play.";
-    case "ended": return t.error ? end(t.error) : "The address stopped sending sound.";
-    case "replaced": return "Stopped for another address: two play at once at most.";
-    case "paused": return "Listening is paused: resume it to hear anything.";
-    case "unheard": return "Stopped: nothing was listening.";
-    default: return "Stopped.";
+    case "failed":
+      return t.error ? end(t.error) : "It didn't play.";
+    case "ended":
+      return t.error ? end(t.error) : "The address stopped sending sound.";
+    case "replaced":
+      return "Stopped for another address: two play at once at most.";
+    case "paused":
+      return "Listening is paused: resume it to hear anything.";
+    case "unheard":
+      return "Stopped: nothing was listening.";
+    default:
+      return "Stopped.";
   }
 }
 
 /** The ear hearing whoever talks on a band (radio/scan.ts), named as the bar names it: "Hearing
  * whoever talks on Amateurs 2 m". */
-export const scanName = (band: string | null) => (band ? `Hearing whoever talks on ${band}` : "Hearing whoever talks");
+export const scanName = (band: string | null) =>
+  band ? `Hearing whoever talks on ${band}` : "Hearing whoever talks";
 
 /** A refusal of something asked from the bar (a step, Hear again, Back to live, Keep). */
 export interface BarRefusal {
@@ -117,7 +132,19 @@ export interface BarView {
   hears: string | null;
   /** While it hears only noise: the nearest station, one click away. */
   nearest: Nearest | null;
-  can: { step: boolean; down: boolean; up: boolean; keep: boolean; back: boolean; mute: boolean; play: boolean; again: boolean; stop: boolean; close: boolean; volume: boolean };
+  can: {
+    step: boolean;
+    down: boolean;
+    up: boolean;
+    keep: boolean;
+    back: boolean;
+    mute: boolean;
+    play: boolean;
+    again: boolean;
+    stop: boolean;
+    close: boolean;
+    volume: boolean;
+  };
   /** What a screen reader is told when it changes (once: it changes only with the state). */
   say: string;
   /** The internet address the bar speaks of, for Stop and Close; absent otherwise. */
@@ -129,7 +156,19 @@ export interface BarView {
 /** What the bar says while the browser holds the sound back, beside its one press (Hear it). */
 export const HELD_WORDS = "Your browser is holding the sound back.";
 
-const NONE: BarView["can"] = { step: false, down: false, up: false, keep: false, back: false, mute: false, play: false, again: false, stop: false, close: false, volume: false };
+const NONE: BarView["can"] = {
+  step: false,
+  down: false,
+  up: false,
+  keep: false,
+  back: false,
+  mute: false,
+  play: false,
+  again: false,
+  stop: false,
+  close: false,
+  volume: false,
+};
 const near = (a: number, b: number) => Math.abs(a - b) <= 0.006 + 1e-9;
 const RX = (id: string) => id.toUpperCase();
 
@@ -137,24 +176,35 @@ const RX = (id: string) => id.toUpperCase();
 export function stoppedWords(e: Pick<Ear, "stopped" | "receiver">, f: string): string {
   const on = e.receiver ? `receiver ${RX(e.receiver)}` : "its receiver";
   switch (e.stopped) {
-    case "moved": return `No receiver on ${f} now: ${on} moved away.`;
-    case "unplugged": return `No receiver on ${f} now: ${on} was unplugged.`;
-    case "set_aside": return `No receiver on ${f} now: ${on} was set aside for another program.`;
-    case "replaced": return `No receiver on ${f} now: a look around, tuning by hand or another program took ${on}.`;
-    case "unheard": return "Stopped: nothing was listening.";
-    default: return "Stopped.";
+    case "moved":
+      return `No receiver on ${f} now: ${on} moved away.`;
+    case "unplugged":
+      return `No receiver on ${f} now: ${on} was unplugged.`;
+    case "set_aside":
+      return `No receiver on ${f} now: ${on} was set aside for another program.`;
+    case "replaced":
+      return `No receiver on ${f} now: a look around, tuning by hand or another program took ${on}.`;
+    case "unheard":
+      return "Stopped: nothing was listening.";
+    default:
+      return "Stopped.";
   }
 }
 
 /** A refusal of something asked from the bar, in plain words; `f` is its frequency in words. */
 export function barRefusalWords(r: BarRefusal, f: string): string {
   switch (r.code) {
-    case "acknowledge": return `${f} MHz asks you first: tick its sentence on the Radio page.`;
-    case "no_receiver": return `No receiver covers ${f} MHz now: what played goes on.`;
-    case "paused": return "Listening is paused: nothing plays until you resume.";
+    case "acknowledge":
+      return `${f} MHz asks you first: tick its sentence on the Radio page.`;
+    case "no_receiver":
+      return `No receiver covers ${f} MHz now: what played goes on.`;
+    case "paused":
+      return "Listening is paused: nothing plays until you resume.";
     // as radio/ear.ts asideRefusal says it (kept here: this file loads nothing)
     case "set_aside": {
-      const m = r.message.trim() || "That receiver is set aside: Wavescribe isn't using it. Use it again first.";
+      const m =
+        r.message.trim() ||
+        "That receiver is set aside: Wavescribe isn't using it. Use it again first.";
       return `${/[.!?]$/.test(m) ? m : `${m}.`} You'll find Use it again in the receiver's menu, beside its chip.`;
     }
   }
@@ -178,21 +228,49 @@ export function barView(i: BarInput): BarView {
 }
 
 function viewOf(i: BarInput): BarView {
-  const s = i.sound, e = i.ear;
-  const none: BarView = { kind: "none", name: null, freq: null, sub: "", warn: null, note: null, hears: null, nearest: null, can: NONE, say: "" };
+  const s = i.sound,
+    e = i.ear;
+  const none: BarView = {
+    kind: "none",
+    name: null,
+    freq: null,
+    sub: "",
+    warn: null,
+    note: null,
+    hears: null,
+    nearest: null,
+    can: NONE,
+    say: "",
+  };
   const f = e ? i.fmt(e.mhz, e.mode) : "";
   const refused = i.refusal && e ? barRefusalWords(i.refusal, i.fmt(i.refusal.mhz, e.mode)) : null;
   const earSub = (muted: boolean, extra?: string) =>
-    [e ? (e.band ? i.bandName(e.band) : "Not in a known band") : null, e?.receiver ? `on ${RX(e.receiver)}` : null, muted ? "sound off" : null, extra ?? null].filter(Boolean).join(" · ");
+    [
+      e ? (e.band ? i.bandName(e.band) : "Not in a known band") : null,
+      e?.receiver ? `on ${RX(e.receiver)}` : null,
+      muted ? "sound off" : null,
+      extra ?? null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   // a recording, with the live sound it paused (an internet address paused stops by itself a few
   // seconds after: then why, and nothing to go back to)
   if (s.replay) {
-    const w = s.waiting, wf = w && (w.id === i.earSource ? (e ? f : null) : w.label);
+    const w = s.waiting,
+      wf = w && (w.id === i.earSource ? (e ? f : null) : w.label);
     const gone = w && isTrial(w.id) && i.trial?.id === w.id && i.trial.stopped ? i.trial : null;
-    const warn = gone ? `${gone.name || w!.label}: ${trialStoppedWords(gone)}` : w ? `live ${wf ?? w.label} paused while this plays` : null;
+    const warn = gone
+      ? `${gone.name || w!.label}: ${trialStoppedWords(gone)}`
+      : w
+        ? `live ${wf ?? w.label} paused while this plays`
+        : null;
     return {
-      ...none, kind: "recording", name: `Recording · ${s.label}`, sub: "", warn,
+      ...none,
+      kind: "recording",
+      name: `Recording · ${s.label}`,
+      sub: "",
+      warn,
       can: { ...NONE, back: !!w && !gone, stop: true, volume: true },
       say: `Playing a recording: ${s.label}${warn ? `; ${warn}` : ""}.`,
     };
@@ -201,7 +279,12 @@ function viewOf(i: BarInput): BarView {
   const stopped = (): BarView => {
     const why = stoppedWords(e!, f);
     return {
-      ...none, kind: "stopped", name: earName(e!, i.stationName), freq: `${f} MHz`, sub: earSub(false), warn: refused ?? why,
+      ...none,
+      kind: "stopped",
+      name: earName(e!, i.stationName),
+      freq: `${f} MHz`,
+      sub: earSub(false),
+      warn: refused ?? why,
       can: { ...NONE, again: i.here, close: true },
       say: refused ?? why,
     };
@@ -209,50 +292,114 @@ function viewOf(i: BarInput): BarView {
   // hearing whoever talks on a band: the band, the channel someone talks on (held there), Stop;
   // no step or Keep, which would hear one frequency instead
   const scanning = (elsewhere: boolean): BarView => {
-    const sc = e!.scan!, name = scanName(e!.band ? i.bandName(e!.band) : null), held = sc.holding_mhz != null;
+    const sc = e!.scan!,
+      name = scanName(e!.band ? i.bandName(e!.band) : null),
+      held = sc.holding_mhz != null;
     const n = sc.freqs_mhz.length;
-    const sub = [`${n} ${n === 1 ? "channel" : "channels"}`, e!.receiver ? `on ${RX(e!.receiver)}` : null, held ? null : "waiting for someone to talk",
-      !elsewhere && s.muted ? "sound off" : null, elsewhere ? "not playing in this window" : null].filter(Boolean).join(" · ");
+    const sub = [
+      `${n} ${n === 1 ? "channel" : "channels"}`,
+      e!.receiver ? `on ${RX(e!.receiver)}` : null,
+      held ? null : "waiting for someone to talk",
+      !elsewhere && s.muted ? "sound off" : null,
+      elsewhere ? "not playing in this window" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return {
-      ...none, kind: elsewhere ? "elsewhere" : "ear", name, freq: held ? `${f}, held` : null, sub, warn: refused,
-      can: elsewhere ? { ...NONE, play: true, stop: true } : { ...NONE, mute: true, stop: true, volume: true },
-      say: refused ?? `${name}: ${held ? `someone talks on ${f} MHz` : "waiting for someone to talk"}${elsewhere ? ", not in this window" : ""}.`,
+      ...none,
+      kind: elsewhere ? "elsewhere" : "ear",
+      name,
+      freq: held ? `${f}, held` : null,
+      sub,
+      warn: refused,
+      can: elsewhere
+        ? { ...NONE, play: true, stop: true }
+        : { ...NONE, mute: true, stop: true, volume: true },
+      say:
+        refused ??
+        `${name}: ${held ? `someone talks on ${f} MHz` : "waiting for someone to talk"}${elsewhere ? ", not in this window" : ""}.`,
     };
   };
   // the ear, sounding here
   if (s.playing === i.earSource) {
     // asked for, not yet told
-    if (!e) return { ...none, kind: "ear", name: null, freq: s.label, sub: "Tuning in…", can: { ...NONE, stop: true, volume: true }, say: `Tuning in to ${s.label}.` };
+    if (!e)
+      return {
+        ...none,
+        kind: "ear",
+        name: null,
+        freq: s.label,
+        sub: "Tuning in…",
+        can: { ...NONE, stop: true, volume: true },
+        say: `Tuning in to ${s.label}.`,
+      };
     if (e.stopped) return stopped();
     if (e.scan) return scanning(false);
-    const name = earName(e, i.stationName), keep = i.here && i.open === true && !e.kept && (i.kept == null || !near(i.kept, e.mhz));
+    const name = earName(e, i.stationName),
+      keep = i.here && i.open === true && !e.kept && (i.kept == null || !near(i.kept, e.mhz));
     const kept = i.kept != null && near(i.kept, e.mhz);
     // what it hears, in words (nothing for clear), and while only noise the station nearest; the
     // step and Keep stay as they are
-    const hears = i.hears ?? null, nearest = (i.here && i.nearest) || null;
+    const hears = i.hears ?? null,
+      nearest = (i.here && i.nearest) || null;
     const playing = `Playing ${name ? `${name}, ` : ""}${f} MHz${e.receiver ? ` on receiver ${RX(e.receiver)}` : ""}.`;
     return {
-      ...none, kind: "ear", name, freq: `${f} MHz`, sub: earSub(s.muted), warn: refused,
-      note: kept ? "Your station: written whenever a receiver covers it." : null, hears, nearest,
-      can: { ...NONE, step: i.here, down: i.here && i.steps.down != null, up: i.here && i.steps.up != null, keep, mute: true, stop: true, volume: true },
-      say: refused ?? (hears ? `${playing} ${/[.!?]$/.test(hears) ? hears : `${hears}.`}` : playing),
+      ...none,
+      kind: "ear",
+      name,
+      freq: `${f} MHz`,
+      sub: earSub(s.muted),
+      warn: refused,
+      note: kept ? "Your station: written whenever a receiver covers it." : null,
+      hears,
+      nearest,
+      can: {
+        ...NONE,
+        step: i.here,
+        down: i.here && i.steps.down != null,
+        up: i.here && i.steps.up != null,
+        keep,
+        mute: true,
+        stop: true,
+        volume: true,
+      },
+      say:
+        refused ?? (hears ? `${playing} ${/[.!?]$/.test(hears) ? hears : `${hears}.`}` : playing),
     };
   }
   // an internet address heard before anyone keeps it: its name, where it comes from, nothing kept,
   // and Keep (the one Keep, on this machine) while it plays; why it stopped, once it has
   const t = i.trial ?? null;
   const trialStopped = (id: string, label: string | null): BarView => {
-    const why = trialStoppedWords(t!), name = t!.name || label || "The address";
-    return { ...none, kind: "stopped", name, sub: TRIAL_LINE, warn: why, can: { ...NONE, close: true }, say: `${name}: ${why}`, trial: id };
+    const why = trialStoppedWords(t!),
+      name = t!.name || label || "The address";
+    return {
+      ...none,
+      kind: "stopped",
+      name,
+      sub: TRIAL_LINE,
+      warn: why,
+      can: { ...NONE, close: true },
+      say: `${name}: ${why}`,
+      trial: id,
+    };
   };
   if (isTrial(s.playing)) {
     const mine = t?.id === s.playing ? t : null;
     if (mine?.stopped) return trialStopped(s.playing, s.label);
-    const name = mine?.name || s.label, opening = !!i.trialsKnown && (!mine || mine.state === "starting");
+    const name = mine?.name || s.label,
+      opening = !!i.trialsKnown && (!mine || mine.state === "starting");
     return {
-      ...none, kind: "trial", name, sub: [TRIAL_LINE, opening ? "opening…" : null, s.muted ? "sound off" : null].filter(Boolean).join(" · "),
+      ...none,
+      kind: "trial",
+      name,
+      sub: [TRIAL_LINE, opening ? "opening…" : null, s.muted ? "sound off" : null]
+        .filter(Boolean)
+        .join(" · "),
       can: { ...NONE, keep: i.here, mute: true, stop: true, volume: true },
-      say: opening ? `Opening ${name}, from the internet.` : `Playing ${name}, from the internet, through Wavescribe. Nothing is kept.`,
+      say: opening
+        ? `Opening ${name}, from the internet.`
+        : `Playing ${name}, from the internet, through Wavescribe. Nothing is kept.`,
       trial: s.playing,
     };
   }
@@ -260,19 +407,29 @@ function viewOf(i: BarInput): BarView {
   if (s.playing) {
     const sf = i.stationFreq?.(s.playing) ?? null;
     return {
-      ...none, kind: "station", name: s.label, freq: sf ? `${sf} MHz` : null, sub: s.muted ? "Live · sound off" : "Live",
+      ...none,
+      kind: "station",
+      name: s.label,
+      freq: sf ? `${sf} MHz` : null,
+      sub: s.muted ? "Live · sound off" : "Live",
       can: { ...NONE, mute: true, stop: true, volume: true },
       say: `Playing ${s.label}, live.`,
     };
   }
   // the address played here stopped by itself: why, until closed
-  if (!s.playing && i.lastTrial && t?.id === i.lastTrial && t.stopped) return trialStopped(t.id, null);
+  if (!s.playing && i.lastTrial && t?.id === i.lastTrial && t.stopped)
+    return trialStopped(t.id, null);
   if (!e) return none;
   if (e.stopped) return stopped();
   if (e.scan) return scanning(true);
   // the ear plays on the server, but not in this window (after a reload, or from another one)
   return {
-    ...none, kind: "elsewhere", name: earName(e, i.stationName), freq: `${f} MHz`, sub: earSub(false, "not playing in this window"), warn: refused,
+    ...none,
+    kind: "elsewhere",
+    name: earName(e, i.stationName),
+    freq: `${f} MHz`,
+    sub: earSub(false, "not playing in this window"),
+    warn: refused,
     can: { ...NONE, play: true, stop: true },
     say: refused ?? `${f} MHz plays, not in this window.`,
   };

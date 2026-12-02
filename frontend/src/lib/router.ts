@@ -135,7 +135,12 @@ const MOVED: Record<string, string> = {
   "#/radio/kept": "#/settings/storage",
 };
 /** Where any other address under an earlier area goes. */
-const MOVED_AREA: Record<string, string> = { add: "#/internet", manage: "#/settings/health", radio: "#/radio", listen: "#/radio" };
+const MOVED_AREA: Record<string, string> = {
+  add: "#/internet",
+  manage: "#/settings/health",
+  radio: "#/radio",
+  listen: "#/radio",
+};
 
 export function parse(hash: string): Route {
   hash = movedHash(hash) ?? hash; // an older link reads as the page that took its place
@@ -156,7 +161,8 @@ export function parse(hash: string): Route {
   if (hash === "#/ask") return { kind: "ask" };
   if (hash === "#/summary") return { kind: "summary" };
   m = hash.match(/^#\/earlier(?:\/(.*))?$/);
-  if (m) return { kind: "earlier", ids: (m[1] || "").split(",").filter(Boolean).slice(0, MAX_COLS) };
+  if (m)
+    return { kind: "earlier", ids: (m[1] || "").split(",").filter(Boolean).slice(0, MAX_COLS) };
   if (hash === "#/internet") return { kind: "internet" };
   if (hash === "#/internet/link") return { kind: "internet", link: true };
   m = hash.match(/^#\/alert\/(\d+)$/);
@@ -178,7 +184,11 @@ export function parse(hash: string): Route {
   m = hash.match(/^#\/help(?:\/([^/]*)(?:\/(.*))?)?$/);
   if (m) {
     const [guide, section] = [m[1], m[2]].map((x) => (x ? decoded(x) : undefined));
-    return guide ? (section ? { kind: "help", guide, section } : { kind: "help", guide }) : { kind: "help" };
+    return guide
+      ? section
+        ? { kind: "help", guide, section }
+        : { kind: "help", guide }
+      : { kind: "help" };
   }
   m = hash.match(/^#\/settings(?:\/([a-z]+))?/);
   if (m) return { kind: "settings", page: m[1] || "" };
@@ -198,11 +208,26 @@ function decoded(s: string): string {
 export function isReading(hash: string): boolean {
   if (movedHash(hash)) return false;
   const { kind } = parse(hash);
-  return kind === "live" || kind === "cols" || kind === "find" || kind === "ask" || kind === "summary" || kind === "earlier";
+  return (
+    kind === "live" ||
+    kind === "cols" ||
+    kind === "find" ||
+    kind === "ask" ||
+    kind === "summary" ||
+    kind === "earlier"
+  );
 }
 
 /** The Radio screen's own addresses: current, never moved. */
-const RADIO_HASHES = new Set(["#/radio", "#/radio/setup", "#/radio/setup/add", "#/radio/look", "#/radio/plan", "#/radio/caught", "#/radio/events"]);
+const RADIO_HASHES = new Set([
+  "#/radio",
+  "#/radio/setup",
+  "#/radio/setup/add",
+  "#/radio/look",
+  "#/radio/plan",
+  "#/radio/caught",
+  "#/radio/events",
+]);
 
 /** The hash an older link should be replaced with, or null if it is current. */
 export function movedHash(hash: string): string | null {

@@ -19,7 +19,12 @@ export function mergeDays(lists: Day[][]): Day[] {
   for (const list of lists) {
     for (const d of list) {
       const had = by.get(d.date);
-      by.set(d.date, had ? { date: d.date, first: Math.min(had.first, d.first), last: Math.max(had.last, d.last) } : { ...d });
+      by.set(
+        d.date,
+        had
+          ? { date: d.date, first: Math.min(had.first, d.first), last: Math.max(had.last, d.last) }
+          : { ...d },
+      );
     }
   }
   return [...by.values()].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -50,7 +55,9 @@ export function dayWords(date: string, now: number): string {
   if (date === dateOf(now)) return "Today";
   if (date === dateOf(momentOf(dateOf(now), 0) - 3600)) return "Yesterday";
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  return new Date(y, m - 1, d)
+    .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
+    .replace(",", "");
 }
 
 /** The parts of a day, each a time to go to; the part a time of day falls in is the one lit. */
@@ -66,13 +73,15 @@ export function partOf(minutes: number): string {
 }
 
 /** "18:30" for minutes since midnight. */
-export const clockOf = (minutes: number) => `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
+export const clockOf = (minutes: number) =>
+  `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
 
 /** Minutes since midnight for "18:30", or null for anything else. */
 export function minutesFrom(text: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
   if (!m) return null;
-  const h = Number(m[1]), min = Number(m[2]);
+  const h = Number(m[1]),
+    min = Number(m[2]);
   return h < 24 && min < 60 ? h * 60 + min : null;
 }
 
@@ -92,9 +101,14 @@ export function openingMoment(days: Day[], now: number): number {
 export function keptWords(r: Partial<Retention> | null | undefined): string | null {
   if (!r || r.text_days == null) return null;
   const n = (x: number) => +x.toFixed(1);
-  const t = textDaysOf(r), a = audioDaysOf(r);
-  const text = t ? `Text is kept ${n(t)} ${t === 1 ? "day" : "days"}` : "Text is kept with no age limit";
-  if (r.recording === false || !a) return `${text}; the sound of speech isn't kept, so lines don't play.`;
-  const cap = r.audio_max_gb && r.audio_max_gb > 0 ? `, or until it fills ${n(r.audio_max_gb)} GB` : "";
+  const t = textDaysOf(r),
+    a = audioDaysOf(r);
+  const text = t
+    ? `Text is kept ${n(t)} ${t === 1 ? "day" : "days"}`
+    : "Text is kept with no age limit";
+  if (r.recording === false || !a)
+    return `${text}; the sound of speech isn't kept, so lines don't play.`;
+  const cap =
+    r.audio_max_gb && r.audio_max_gb > 0 ? `, or until it fills ${n(r.audio_max_gb)} GB` : "";
   return `${text}; the sound of speech ${n(a)} ${a === 1 ? "day" : "days"}${cap}.`;
 }

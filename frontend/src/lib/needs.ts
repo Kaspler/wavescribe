@@ -9,4 +9,5 @@ export interface Need {
 }
 
 /** The need asked at `id`, if it is still unanswered. */
-export const needAt = (needs: readonly Need[], id: string): Need | undefined => needs.find((n) => n.id === id);
+export const needAt = (needs: readonly Need[], id: string): Need | undefined =>
+  needs.find((n) => n.id === id);

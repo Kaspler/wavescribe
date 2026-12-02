@@ -5,7 +5,17 @@
 // /api/manage/models serves every place that shows it; it looks often only while downloading.
 import { useEffect, useRef, useState } from "react";
 import { S, loadState } from "../lib/live";
-import { type LlmFor, type LlmOffer, type ModelsView, licenceName, llmOffer, llmWords, modelName, progressText, roomText } from "../lib/models";
+import {
+  type LlmFor,
+  type LlmOffer,
+  type ModelsView,
+  licenceName,
+  llmOffer,
+  llmWords,
+  modelName,
+  progressText,
+  roomText,
+} from "../lib/models";
 import { emit, useTopics } from "../lib/store";
 import { get, post } from "../manage/api";
 import { Icon } from "../components/Icon";
@@ -40,7 +50,8 @@ async function look(): Promise<void> {
       /* the next look tries again */
     }
   }
-  if (L.users) L.timer = window.setTimeout(look, llmOffer(L.view)?.kind === "downloading" ? FAST_MS : SLOW_MS);
+  if (L.users)
+    L.timer = window.setTimeout(look, llmOffer(L.view)?.kind === "downloading" ? FAST_MS : SLOW_MS);
 }
 
 /** The offer while `on` (this machine, and the model is what is missing); null before the first
@@ -51,7 +62,9 @@ export function useLlmOffer(on: boolean): LlmOffer | null {
     if (!on) return;
     L.users += 1;
     if (L.users === 1) void look();
-    const back = () => { if (!document.hidden) void look(); };
+    const back = () => {
+      if (!document.hidden) void look();
+    };
     document.addEventListener("visibilitychange", back);
     return () => {
       L.users -= 1;
@@ -63,7 +76,15 @@ export function useLlmOffer(on: boolean): LlmOffer | null {
 }
 
 /** The offer drawn under Summary's or Ask's sentence. */
-export function LlmOfferView({ o, what, className }: { o: LlmOffer; what: LlmFor; className?: string }) {
+export function LlmOfferView({
+  o,
+  what,
+  className,
+}: {
+  o: LlmOffer;
+  what: LlmFor;
+  className?: string;
+}) {
   const [accepting, setAccepting] = useState(false);
   const [nc, setNc] = useState(false);
   const w = llmWords(o, what);
@@ -72,49 +93,101 @@ export function LlmOfferView({ o, what, className }: { o: LlmOffer; what: LlmFor
   const line = useRef<HTMLParagraphElement>(null);
   const was = useRef(o.kind);
   useEffect(() => {
-    if (was.current !== o.kind && (document.activeElement === document.body || !document.activeElement)) line.current?.focus();
+    if (
+      was.current !== o.kind &&
+      (document.activeElement === document.body || !document.activeElement)
+    )
+      line.current?.focus();
     was.current = o.kind;
   }, [o.kind]);
   const e = o.kind === "none" ? null : o.entry;
-  const [fits, room] = o.kind === "get" ? roomText(o.entry.left_bytes, o.entry.free_bytes) : [true, null];
-  const download = async () => { await post(`/models/${e!.id}/fetch`); await look(); };
+  const [fits, room] =
+    o.kind === "get" ? roomText(o.entry.left_bytes, o.entry.free_bytes) : [true, null];
+  const download = async () => {
+    await post(`/models/${e!.id}/fetch`);
+    await look();
+  };
   return (
     <div className={cx("llm-offer", className)}>
       <p ref={line} tabIndex={-1} className="llm-line" aria-live="polite">
         {o.kind === "failed" ? <span className="is-trouble">{w.line}</span> : w.line}
       </p>
-      {o.kind === "downloading" && (() => {
-        const [amount, pace] = progressText(o.job);
-        return (
-          <div className="llm-progress">
-            <progress max={100} value={o.job.percent ?? (o.job.total_bytes ? (100 * (o.job.bytes || 0)) / o.job.total_bytes : undefined)}
-                      aria-label={`${modelName(e!)} downloaded`} />
-            <span>{amount} · {pace}</span>
-          </div>
-        );
-      })()}
+      {o.kind === "downloading" &&
+        (() => {
+          const [amount, pace] = progressText(o.job);
+          return (
+            <div className="llm-progress">
+              <progress
+                max={100}
+                value={
+                  o.job.percent ??
+                  (o.job.total_bytes ? (100 * (o.job.bytes || 0)) / o.job.total_bytes : undefined)
+                }
+                aria-label={`${modelName(e!)} downloaded`}
+              />
+              <span>
+                {amount} · {pace}
+              </span>
+            </div>
+          );
+        })()}
       {!fits && room && <p className="llm-line is-trouble">{room}</p>}
       {accepting && e ? (
         <div className="llm-accept">
           <p className="llm-line">
             {modelName(e)} is under {licenceName(e.license)}.{" "}
-            {e.license_url && <><a href={e.license_url} target="_blank" rel="noopener">Read the licence <Icon name="external" size={12} /></a> before accepting.</>}
+            {e.license_url && (
+              <>
+                <a href={e.license_url} target="_blank" rel="noopener">
+                  Read the licence <Icon name="external" size={12} />
+                </a>{" "}
+                before accepting.
+              </>
+            )}
           </p>
-          {e.tier === "restricted" && <Check checked={nc} onChange={setNc}>I will use it for non-commercial purposes only</Check>}
+          {e.tier === "restricted" && (
+            <Check checked={nc} onChange={setNc}>
+              I will use it for non-commercial purposes only
+            </Check>
+          )}
           <span className="llm-acts">
-            <ActButton size="sm" variant="primary" done="Accepted" disabled={e.tier === "restricted" && !nc}
-                       run={async () => { await post(`/models/${e.id}/accept`, { license: e.license, non_commercial: nc }); setAccepting(false); await look(); }}>
+            <ActButton
+              size="sm"
+              variant="primary"
+              done="Accepted"
+              disabled={e.tier === "restricted" && !nc}
+              run={async () => {
+                await post(`/models/${e.id}/accept`, { license: e.license, non_commercial: nc });
+                setAccepting(false);
+                await look();
+              }}
+            >
               I accept {licenceName(e.license)}
             </ActButton>
-            <Button size="sm" variant="ghost" onClick={() => setAccepting(false)}>Cancel</Button>
+            <Button size="sm" variant="ghost" onClick={() => setAccepting(false)}>
+              Cancel
+            </Button>
           </span>
         </div>
       ) : w.act === "settings" ? (
-        <LinkButton size="sm" variant="secondary" icon="right" href="#/settings/languages">{T.languagesAndModels}</LinkButton>
+        <LinkButton size="sm" variant="secondary" icon="right" href="#/settings/languages">
+          {T.languagesAndModels}
+        </LinkButton>
       ) : w.act === "accept" ? (
-        <Button size="sm" onClick={() => setAccepting(true)}>{w.label}</Button>
+        <Button size="sm" onClick={() => setAccepting(true)}>
+          {w.label}
+        </Button>
       ) : w.act ? (
-        <ActButton size="sm" variant="primary" icon="download" done="Download started" disabled={!fits} run={download}>{w.label}</ActButton>
+        <ActButton
+          size="sm"
+          variant="primary"
+          icon="download"
+          done="Download started"
+          disabled={!fits}
+          run={download}
+        >
+          {w.label}
+        </ActButton>
       ) : null}
     </div>
   );

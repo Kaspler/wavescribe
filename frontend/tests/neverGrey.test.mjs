@@ -8,7 +8,12 @@ import { readFileSync } from "node:fs";
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
 test("no station's Start or Listen is greyed out while the server starts", () => {
-  for (const f of ["reading/PhoneList.tsx", "reading/Rack.tsx", "reading/Column.tsx", "shell/StationCard.tsx"]) {
+  for (const f of [
+    "reading/PhoneList.tsx",
+    "reading/Rack.tsx",
+    "reading/Column.tsx",
+    "shell/StationCard.tsx",
+  ]) {
     assert.doesNotMatch(src(f), /disabled=\{!S\.status\?\.ready\}/, f);
   }
   assert.doesNotMatch(src("reading/Column.tsx"), /disabled=\{!canListen\}/);

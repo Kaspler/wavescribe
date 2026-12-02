@@ -12,9 +12,13 @@ export function takeAlert(prev: Alert | undefined, a: Alert): { alert: Alert; ri
   // A server that doesn't say what changed: an alert not seen before is the only news.
   const rings = a.status !== "muted" && (c ? c === "new" || c === "escalated" : !prev);
   // An incident that ended stays ended; a reminder holds until it is announced again as more serious.
-  const lately = c === "ended" || prev?.lately === "ended" ? "ended"
-    : c === "reminder" ? "reminder"
-    : c === "new" || c === "escalated" ? undefined
-    : prev?.lately;
+  const lately =
+    c === "ended" || prev?.lately === "ended"
+      ? "ended"
+      : c === "reminder"
+        ? "reminder"
+        : c === "new" || c === "escalated"
+          ? undefined
+          : prev?.lately;
   return { alert: { ...a, lately }, rings };
 }

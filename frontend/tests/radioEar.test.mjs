@@ -5,17 +5,48 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  EAR0, NoEar, busyWith, earActions, earBusy, earClient, earLabel, earOf, earRefusalOf, earStep, hearHint, hearRule, hearView, laneHears, sameMhz,
+  EAR0,
+  NoEar,
+  busyWith,
+  earActions,
+  earBusy,
+  earClient,
+  earLabel,
+  earOf,
+  earRefusalOf,
+  earStep,
+  hearHint,
+  hearRule,
+  hearView,
+  laneHears,
+  sameMhz,
 } from "../src/radio/ear.ts";
 import { policiesOf } from "../src/radio/words.ts";
 import { K, confirmationsWith } from "./kindTable.mjs";
 
 /** A made-up answer: the ear on 94.1 MHz, riding receiver A. */
 const EAR = {
-  mhz: 94.1, mode: "wfm", squelch_db: null, receiver: "a", kept: null, privacy: "broadcast", band: "fm",
-  retention: "not kept until you keep it", signal_db: -42.5, squelch_open: true, rds: { ps: "EXAMPLE" }, started: 1000, stopped: null,
+  mhz: 94.1,
+  mode: "wfm",
+  squelch_db: null,
+  receiver: "a",
+  kept: null,
+  privacy: "broadcast",
+  band: "fm",
+  retention: "not kept until you keep it",
+  signal_db: -42.5,
+  squelch_open: true,
+  rds: { ps: "EXAMPLE" },
+  started: 1000,
+  stopped: null,
 };
-const refused = (status, code, message, data = {}) => Object.assign(new Error(message), { status, code, message, data: { error: message, code, ...data } });
+const refused = (status, code, message, data = {}) =>
+  Object.assign(new Error(message), {
+    status,
+    code,
+    message,
+    data: { error: message, code, ...data },
+  });
 const run = (events, m = EAR0) => events.reduce(earStep, m);
 
 /** A stand-in player: records each start (only once the request said yes, as the page's player
@@ -32,7 +63,10 @@ function stand() {
       on = true;
       return true;
     },
-    stop: () => { calls.push(["stop"]); on = false; },
+    stop: () => {
+      calls.push(["stop"]);
+      on = false;
+    },
     playing: () => on,
   };
 }
@@ -56,8 +90,11 @@ function server(script) {
  * would; gives the model after, and what was asked and played. */
 async function acted(script, f, m0 = { ...EAR0, missing: false }) {
   let m = m0;
-  const s = server(script), p = stand();
-  const a = earActions(s.client, p, (e) => { m = earStep(m, e); });
+  const s = server(script),
+    p = stand();
+  const a = earActions(s.client, p, (e) => {
+    m = earStep(m, e);
+  });
   await f(a, p, () => m);
   return { m, asked: s.asked, played: p.calls };
 }
@@ -67,8 +104,34 @@ async function acted(script, f, m0 = { ...EAR0, missing: false }) {
 test("an ear is read from the server's answer, with its name off the air", () => {
   const e = earOf({ ear: EAR });
   assert.deepEqual(
-    [e.mhz, e.mode, e.receiver, e.kept, e.privacy, e.band, e.retention, e.signal_db, e.squelch_open, e.rds, e.started, e.stopped],
-    [94.1, "wfm", "a", null, "broadcast", "fm", "not kept until you keep it", -42.5, true, "EXAMPLE", 1000, null],
+    [
+      e.mhz,
+      e.mode,
+      e.receiver,
+      e.kept,
+      e.privacy,
+      e.band,
+      e.retention,
+      e.signal_db,
+      e.squelch_open,
+      e.rds,
+      e.started,
+      e.stopped,
+    ],
+    [
+      94.1,
+      "wfm",
+      "a",
+      null,
+      "broadcast",
+      "fm",
+      "not kept until you keep it",
+      -42.5,
+      true,
+      "EXAMPLE",
+      1000,
+      null,
+    ],
   );
   // the ear itself reads the same, and a plain-text name too
   assert.equal(earOf(EAR).mhz, 94.1);
@@ -76,16 +139,44 @@ test("an ear is read from the server's answer, with its name off the air", () =>
 });
 
 test("no ear, or one without a frequency, is none; a field of the wrong kind is left out", () => {
-  for (const v of [{ ear: null }, null, undefined, "x", [], { ear: { mode: "wfm" } }, { ear: { ...EAR, mhz: "94.1" } }]) assert.equal(earOf(v), null, JSON.stringify(v));
-  const e = earOf({ ear: { ...EAR, receiver: 3, signal_db: "loud", squelch_open: "yes", stopped: "" } });
+  for (const v of [
+    { ear: null },
+    null,
+    undefined,
+    "x",
+    [],
+    { ear: { mode: "wfm" } },
+    { ear: { ...EAR, mhz: "94.1" } },
+  ])
+    assert.equal(earOf(v), null, JSON.stringify(v));
+  const e = earOf({
+    ear: { ...EAR, receiver: 3, signal_db: "loud", squelch_open: "yes", stopped: "" },
+  });
   assert.deepEqual([e.receiver, e.signal_db, e.squelch_open, e.stopped], [null, null, null, null]);
 });
 
 test("a refusal keeps the server's code and sentence, and the nearest receiver for no_receiver", () => {
-  const r = earRefusalOf(97.5, refused(400, "no_receiver", "No receiver hears 97.5 MHz.", { nearest: { id: "b", center_mhz: 97.2 } }));
-  assert.deepEqual(r, { mhz: 97.5, status: 400, code: "no_receiver", message: "No receiver hears 97.5 MHz.", nearest: { id: "b", center_mhz: 97.2 } });
-  assert.equal(earRefusalOf(97.5, refused(400, "no_receiver", "x", { nearest: null })).nearest, null);
-  assert.equal(earRefusalOf(97.5, refused(400, "no_receiver", "x", { nearest: { id: "b" } })).nearest, null);
+  const r = earRefusalOf(
+    97.5,
+    refused(400, "no_receiver", "No receiver hears 97.5 MHz.", {
+      nearest: { id: "b", center_mhz: 97.2 },
+    }),
+  );
+  assert.deepEqual(r, {
+    mhz: 97.5,
+    status: 400,
+    code: "no_receiver",
+    message: "No receiver hears 97.5 MHz.",
+    nearest: { id: "b", center_mhz: 97.2 },
+  });
+  assert.equal(
+    earRefusalOf(97.5, refused(400, "no_receiver", "x", { nearest: null })).nearest,
+    null,
+  );
+  assert.equal(
+    earRefusalOf(97.5, refused(400, "no_receiver", "x", { nearest: { id: "b" } })).nearest,
+    null,
+  );
 });
 
 // -- the requests -------------------------------------------------------------------------------
@@ -95,7 +186,11 @@ test("Hear asks POST /ear with the frequency, its mode and the tick; GET says wh
   assert.equal((await s.client.hear({ mhz: 94.1, mode: "wfm", acknowledge: true })).mhz, 94.1);
   assert.equal((await s.client.now()).receiver, "a");
   await s.client.stop();
-  assert.deepEqual(s.asked, [["POST", "/ear", { mhz: 94.1, mode: "wfm", acknowledge: true }], ["GET", "/ear", undefined], ["DELETE", "/ear", undefined]]);
+  assert.deepEqual(s.asked, [
+    ["POST", "/ear", { mhz: 94.1, mode: "wfm", acknowledge: true }],
+    ["GET", "/ear", undefined],
+    ["DELETE", "/ear", undefined],
+  ]);
   // no mode is left out, and no tick is false
   await s.client.hear({ mhz: 120.5 });
   assert.deepEqual(s.asked.at(-1)[2], { mhz: 120.5, mode: undefined, acknowledge: false });
@@ -108,17 +203,22 @@ test("a server without the ear (404, no code) is NoEar; stopping one there is no
   await assert.rejects(s.client.now(), NoEar);
   await s.client.stop();
   const t = server({ POST: refused(400, "acknowledge", "Confirm first.") });
-  await assert.rejects(t.client.hear({ mhz: 94.1 }), (e) => e.code === "acknowledge" && !(e instanceof NoEar));
+  await assert.rejects(
+    t.client.hear({ mhz: 94.1 }),
+    (e) => e.code === "acknowledge" && !(e instanceof NoEar),
+  );
 });
 
 test("one act, one request: the same Hear asked again while it is on its way is that one, whichever client asks", async () => {
-  const asked = [], waiting = [];
+  const asked = [],
+    waiting = [];
   const call = (method, path, body) => {
     asked.push(body);
     return new Promise((ok) => waiting.push(() => ok({ ear: { ...EAR, mhz: body.mhz } })));
   };
   const answer = () => waiting.splice(0).forEach((f) => f());
-  const bar = earClient(call), screen = earClient(call);
+  const bar = earClient(call),
+    screen = earClient(call);
   const req = { mhz: 94.1, mode: "wfm", acknowledge: false };
   const all = [bar.hear(req), screen.hear(req), screen.hear({ ...req })];
   assert.equal(asked.length, 1, "sent once: each one sent would start a borrowed receiver again");
@@ -133,7 +233,12 @@ test("one act, one request: the same Hear asked again while it is on its way is 
   assert.equal((await other).mhz, 94.5);
   assert.equal((await again).mhz, 94.1);
   // a refusal is shared alike, and the next act asks afresh
-  const refuse = (method, path, body) => { asked.push(body); return new Promise((_, no) => setTimeout(() => no(refused(400, "no_receiver", "No receiver.")), 5)); };
+  const refuse = (method, path, body) => {
+    asked.push(body);
+    return new Promise((_, no) =>
+      setTimeout(() => no(refused(400, "no_receiver", "No receiver.")), 5),
+    );
+  };
   const c = earClient(refuse);
   const n = asked.length;
   await Promise.all([assert.rejects(c.hear({ mhz: 97.5 })), assert.rejects(c.hear({ mhz: 97.5 }))]);
@@ -141,12 +246,18 @@ test("one act, one request: the same Hear asked again while it is on its way is 
 });
 
 test("one act, one sound: the same Hear asked twice at once readies the page's player once", async () => {
-  const r = await acted({ POST: () => new Promise((ok) => setTimeout(() => ok({ ear: EAR }), 5)) }, async (a) => {
-    const req = { mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" };
-    const [x, y] = await Promise.all([a.hear(req), a.hear({ ...req })]);
-    assert.deepEqual([x, y], [null, null]);
-  });
-  assert.deepEqual(r.played, [["ready", "94.1 MHz"], ["start", "94.1 MHz"]]);
+  const r = await acted(
+    { POST: () => new Promise((ok) => setTimeout(() => ok({ ear: EAR }), 5)) },
+    async (a) => {
+      const req = { mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" };
+      const [x, y] = await Promise.all([a.hear(req), a.hear({ ...req })]);
+      assert.deepEqual([x, y], [null, null]);
+    },
+  );
+  assert.deepEqual(r.played, [
+    ["ready", "94.1 MHz"],
+    ["start", "94.1 MHz"],
+  ]);
   assert.equal(r.asked.length, 1);
 });
 
@@ -164,63 +275,146 @@ test("idle: nothing asked, nothing playing; a server without the ear hides Hear"
 
 test("opening: asked, not yet answered; the sound starts only once the server answers", async () => {
   let during;
-  const r = await acted({ POST: () => { during = "asked"; return { ear: EAR }; } }, async (a, p, m) => {
-    const going = a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
-    assert.equal(m().asking, 94.1);
-    assert.equal(hearView(m(), 94.1, "94.1").state, "opening");
-    assert.equal(hearView(m(), 94.1, "94.1").words, "Tuning in to 94.1 MHz…");
-    assert.deepEqual(p.calls, [["ready", "94.1 MHz"]]); // made ready in the click; nothing plays before the answer
-    assert.equal(earBusy(m()), true);
-    await going;
-  });
+  const r = await acted(
+    {
+      POST: () => {
+        during = "asked";
+        return { ear: EAR };
+      },
+    },
+    async (a, p, m) => {
+      const going = a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
+      assert.equal(m().asking, 94.1);
+      assert.equal(hearView(m(), 94.1, "94.1").state, "opening");
+      assert.equal(hearView(m(), 94.1, "94.1").words, "Tuning in to 94.1 MHz…");
+      assert.deepEqual(p.calls, [["ready", "94.1 MHz"]]); // made ready in the click; nothing plays before the answer
+      assert.equal(earBusy(m()), true);
+      await going;
+    },
+  );
   assert.equal(during, "asked");
-  assert.deepEqual(r.played, [["ready", "94.1 MHz"], ["start", "94.1 MHz"]]);
+  assert.deepEqual(r.played, [
+    ["ready", "94.1 MHz"],
+    ["start", "94.1 MHz"],
+  ]);
   assert.equal(r.m.asking, null);
 });
 
 test("playing: the server's ear at this frequency, sounding here, on which receiver and what is kept of it", () => {
-  const m = run([{ t: "ask", mhz: 94.1 }, { t: "answer", ear: earOf({ ear: EAR }) }, { t: "sound", on: true }], { ...EAR0, missing: false });
-  assert.deepEqual(hearView(m, 94.1, "94.1"), { state: "playing", words: "You hear it on A", hears: null, nearest: null, kept: "· not kept", move: null });
+  const m = run(
+    [
+      { t: "ask", mhz: 94.1 },
+      { t: "answer", ear: earOf({ ear: EAR }) },
+      { t: "sound", on: true },
+    ],
+    { ...EAR0, missing: false },
+  );
+  assert.deepEqual(hearView(m, 94.1, "94.1"), {
+    state: "playing",
+    words: "You hear it on A",
+    hears: null,
+    nearest: null,
+    kept: "· not kept",
+    move: null,
+  });
   // a few kHz off is the same channel; another frequency is idle
   assert.equal(hearView(m, 94.104, "94.1").state, "playing");
   assert.equal(hearView(m, 92.4, "92.4").state, "idle");
   // the server's ear without this page's sound (another sound took its place) isn't "you hear it"
   assert.equal(hearView({ ...m, sound: false }, 94.1, "94.1").state, "idle");
   // private radio: its own line, as the server words it
-  const pv = run([{ t: "answer", ear: earOf({ ear: { ...EAR, privacy: "private", retention: "words shown live, never kept" } }) }, { t: "sound", on: true }], m);
+  const pv = run(
+    [
+      {
+        t: "answer",
+        ear: earOf({
+          ear: { ...EAR, privacy: "private", retention: "words shown live, never kept" },
+        }),
+      },
+      { t: "sound", on: true },
+    ],
+    m,
+  );
   assert.equal(hearView(pv, 94.1, "94.1").kept, "· words shown live, never kept");
 });
 
 test("a receiver taken away: moved away or unplugged, the panel says no receiver is on it now", async () => {
-  const moved = run([{ t: "told", ear: earOf({ ear: { ...EAR, stopped: "moved" } }) }], { ...EAR0, missing: false, sound: true });
-  assert.deepEqual(hearView(moved, 94.1, "94.1"), { state: "away", words: "No receiver on 94.1 now: receiver A moved away.", hears: null, nearest: null, kept: null, move: null });
-  const out = run([{ t: "told", ear: earOf({ ear: { ...EAR, stopped: "unplugged" } }) }], moved);
-  assert.equal(hearView(out, 94.1, "94.1").words, "No receiver on 94.1 now: receiver A was unplugged.");
-  assert.equal(hearView(run([{ t: "told", ear: earOf({ ear: { ...EAR, receiver: null, stopped: "moved" } }) }], moved), 94.1, "94.1").words, "No receiver on 94.1 now: its receiver moved away.");
-  // another ear asked for elsewhere: this frequency is simply not heard any more
-  assert.equal(hearView(run([{ t: "told", ear: earOf({ ear: { ...EAR, mhz: 97.5 } }) }], moved), 94.1, "94.1").state, "idle");
-  // the stream ends when its receiver goes: the page asks why, and keeps the reason, stopping nothing
-  const r = await acted({ POST: { ear: EAR }, GET: { ear: { ...EAR, stopped: "moved" } } }, async (a, p) => {
-    await a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
-    p.stop();
-    await a.soundEnded();
+  const moved = run([{ t: "told", ear: earOf({ ear: { ...EAR, stopped: "moved" } }) }], {
+    ...EAR0,
+    missing: false,
+    sound: true,
   });
+  assert.deepEqual(hearView(moved, 94.1, "94.1"), {
+    state: "away",
+    words: "No receiver on 94.1 now: receiver A moved away.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
+  const out = run([{ t: "told", ear: earOf({ ear: { ...EAR, stopped: "unplugged" } }) }], moved);
+  assert.equal(
+    hearView(out, 94.1, "94.1").words,
+    "No receiver on 94.1 now: receiver A was unplugged.",
+  );
+  assert.equal(
+    hearView(
+      run(
+        [{ t: "told", ear: earOf({ ear: { ...EAR, receiver: null, stopped: "moved" } }) }],
+        moved,
+      ),
+      94.1,
+      "94.1",
+    ).words,
+    "No receiver on 94.1 now: its receiver moved away.",
+  );
+  // another ear asked for elsewhere: this frequency is simply not heard any more
+  assert.equal(
+    hearView(run([{ t: "told", ear: earOf({ ear: { ...EAR, mhz: 97.5 } }) }], moved), 94.1, "94.1")
+      .state,
+    "idle",
+  );
+  // the stream ends when its receiver goes: the page asks why, and keeps the reason, stopping nothing
+  const r = await acted(
+    { POST: { ear: EAR }, GET: { ear: { ...EAR, stopped: "moved" } } },
+    async (a, p) => {
+      await a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
+      p.stop();
+      await a.soundEnded();
+    },
+  );
   assert.equal(r.m.ear.stopped, "moved");
   assert.ok(!r.asked.some(([meth]) => meth === "DELETE"));
 });
 
 test("a sound ended some other way (a recording took it, Stop elsewhere) leaves the server's ear: only the person's Stop ends it", async () => {
-  const r = await acted({ POST: { ear: EAR }, GET: { ear: EAR }, DELETE: { ear: null } }, async (a) => {
-    await a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
-    await a.soundEnded();
-  });
+  const r = await acted(
+    { POST: { ear: EAR }, GET: { ear: EAR }, DELETE: { ear: null } },
+    async (a) => {
+      await a.hear({ mhz: 94.1, mode: "wfm", acknowledge: false, label: "94.1 MHz" });
+      await a.soundEnded();
+    },
+  );
   assert.equal(r.m.ear.mhz, 94.1);
-  assert.deepEqual(r.asked.map(([meth]) => meth), ["POST", "GET"]);
+  assert.deepEqual(
+    r.asked.map(([meth]) => meth),
+    ["POST", "GET"],
+  );
 });
 
 test("unheard: the server ended an ear nothing read, and the panel says so", () => {
-  const m = run([{ t: "told", ear: earOf({ ...EAR, stopped: "unheard" }) }], { ...EAR0, missing: false });
-  assert.deepEqual(hearView(m, 94.1, "94.1"), { state: "away", words: "Stopped: nothing was listening.", hears: null, nearest: null, kept: null, move: null });
+  const m = run([{ t: "told", ear: earOf({ ...EAR, stopped: "unheard" }) }], {
+    ...EAR0,
+    missing: false,
+  });
+  assert.deepEqual(hearView(m, 94.1, "94.1"), {
+    state: "away",
+    words: "Stopped: nothing was listening.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
 });
 
 test("Stop: the sound stops, then the server's ear, and the panel is idle", async () => {
@@ -229,28 +423,74 @@ test("Stop: the sound stops, then the server's ear, and the panel is idle", asyn
     await a.stop();
   });
   assert.deepEqual(sounded(r.played), [["start", "94.1 MHz"], ["stop"]]);
-  assert.deepEqual(r.asked.map(([meth]) => meth), ["POST", "DELETE"]);
+  assert.deepEqual(
+    r.asked.map(([meth]) => meth),
+    ["POST", "DELETE"],
+  );
   assert.deepEqual([r.m.ear, r.m.sound, r.m.asking], [null, false, null]);
   assert.equal(hearView(r.m, 94.1, "94.1").state, "idle");
 });
 
 test("refused for confirmation: the panel asks for the tick, and nothing plays", async () => {
-  const says = "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.";
-  const r = await acted({ POST: refused(409, "acknowledge", "Listening waits until you confirm.", { kind: "utility", act: "listen", says }) }, (a) => a.hear({ mhz: 120.5, mode: "am", acknowledge: false, label: "120.5 MHz" }));
+  const says =
+    "I may listen to aircraft and ship radio where I am, and I take responsibility for doing so.";
+  const r = await acted(
+    {
+      POST: refused(409, "acknowledge", "Listening waits until you confirm.", {
+        kind: "utility",
+        act: "listen",
+        says,
+      }),
+    },
+    (a) => a.hear({ mhz: 120.5, mode: "am", acknowledge: false, label: "120.5 MHz" }),
+  );
   assert.deepEqual(sounded(r.played), []);
   // the refusal carries the server's sentence, which the tick then shows as it is
   assert.equal(r.m.refusal.says, says);
   const v = hearView(r.m, 120.5, "120.500");
   assert.equal(v.state, "confirm");
-  assert.equal(v.words, "Listening to this kind of radio asks you first: tick the sentence above if it's true for you, then Hear it again.");
+  assert.equal(
+    v.words,
+    "Listening to this kind of radio asks you first: tick the sentence above if it's true for you, then Hear it again.",
+  );
   assert.doesNotMatch(v.words, /may receive/);
 });
 
 test("refused for no receiver: none tunes there (one that can goes by itself, a loan), said in the server's words, with no move offered", async () => {
-  const r = await acted({ POST: refused(400, "no_receiver", "No receiver can hear 97.5 MHz: none of them tunes there.", { nearest: null }) }, (a) => a.hear({ mhz: 97.5, mode: "wfm", acknowledge: false, label: "97.5 MHz" }));
-  assert.deepEqual(hearView(r.m, 97.5, "97.5"), { state: "no_receiver", words: "No receiver can hear 97.5 MHz: none of them tunes there.", hears: null, nearest: null, kept: null, move: null });
+  const r = await acted(
+    {
+      POST: refused(
+        400,
+        "no_receiver",
+        "No receiver can hear 97.5 MHz: none of them tunes there.",
+        { nearest: null },
+      ),
+    },
+    (a) => a.hear({ mhz: 97.5, mode: "wfm", acknowledge: false, label: "97.5 MHz" }),
+  );
+  assert.deepEqual(hearView(r.m, 97.5, "97.5"), {
+    state: "no_receiver",
+    words: "No receiver can hear 97.5 MHz: none of them tunes there.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
   // an older server's nearest is no offer any more
-  const old = run([{ t: "refused", refusal: earRefusalOf(97.5, refused(400, "no_receiver", "No receiver hears 97.5 MHz.", { nearest: { id: "b", center_mhz: 97.2 } })) }], r.m);
+  const old = run(
+    [
+      {
+        t: "refused",
+        refusal: earRefusalOf(
+          97.5,
+          refused(400, "no_receiver", "No receiver hears 97.5 MHz.", {
+            nearest: { id: "b", center_mhz: 97.2 },
+          }),
+        ),
+      },
+    ],
+    r.m,
+  );
   assert.equal(hearView(old, 97.5, "97.5").move, null);
   assert.deepEqual(sounded(r.played), []);
 });
@@ -261,22 +501,94 @@ const busy = (rx) => BUSY[rx] ?? null;
 
 test("held by a scan or the hand tuner: before Hear, while it plays, and when the server refuses", () => {
   // the server rides no receiver a scan or the hand tuner has: it answers no_receiver; the page says why
-  const nr = (nearest) => run([{ t: "refused", refusal: earRefusalOf(120.5, refused(400, "no_receiver", "No receiver holds 120.5 MHz where it is now: move one there first.", { nearest })) }]);
-  assert.deepEqual(hearView(nr(null), 120.5, "120.500", { cover: "c", busy }), { state: "held", words: "Receiver C is scanning just now: Hear it once it's free.", hears: null, nearest: null, kept: null, move: null });
-  assert.deepEqual(hearView(nr({ id: "a", center_mhz: 120.3 }), 120.5, "120.500", { cover: "c", busy }),
-    { state: "held", words: "Receiver C is scanning just now: Hear it once it's free.", hears: null, nearest: null, kept: null, move: null });
+  const nr = (nearest) =>
+    run([
+      {
+        t: "refused",
+        refusal: earRefusalOf(
+          120.5,
+          refused(
+            400,
+            "no_receiver",
+            "No receiver holds 120.5 MHz where it is now: move one there first.",
+            { nearest },
+          ),
+        ),
+      },
+    ]);
+  assert.deepEqual(hearView(nr(null), 120.5, "120.500", { cover: "c", busy }), {
+    state: "held",
+    words: "Receiver C is scanning just now: Hear it once it's free.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
+  assert.deepEqual(
+    hearView(nr({ id: "a", center_mhz: 120.3 }), 120.5, "120.500", { cover: "c", busy }),
+    {
+      state: "held",
+      words: "Receiver C is scanning just now: Hear it once it's free.",
+      hears: null,
+      nearest: null,
+      kept: null,
+      move: null,
+    },
+  );
   // the receiver offered is the one covering it, busy: no move, it waits
-  assert.deepEqual(hearView(nr({ id: "c", center_mhz: 120.25 }), 120.5, "120.500", { cover: "c", busy }), { state: "held", words: "Receiver C is scanning just now: Hear it once it's free.", hears: null, nearest: null, kept: null, move: null });
-  assert.deepEqual(hearView(nr({ id: "c", center_mhz: 120.25 }), 120.5, "120.500", { cover: "c" }), { state: "held", words: "Receiver C covers 120.500 MHz but can't take it just now: Hear it again in a moment.", hears: null, nearest: null, kept: null, move: null });
+  assert.deepEqual(
+    hearView(nr({ id: "c", center_mhz: 120.25 }), 120.5, "120.500", { cover: "c", busy }),
+    {
+      state: "held",
+      words: "Receiver C is scanning just now: Hear it once it's free.",
+      hears: null,
+      nearest: null,
+      kept: null,
+      move: null,
+    },
+  );
+  assert.deepEqual(
+    hearView(nr({ id: "c", center_mhz: 120.25 }), 120.5, "120.500", { cover: "c" }),
+    {
+      state: "held",
+      words: "Receiver C covers 120.500 MHz but can't take it just now: Hear it again in a moment.",
+      hears: null,
+      nearest: null,
+      kept: null,
+      move: null,
+    },
+  );
   // a receiver that isn't busy: plainly no receiver
-  assert.equal(hearView(nr(null), 120.5, "120.500", { cover: null, busy }).words, "No receiver holds 120.5 MHz where it is now: move one there first.");
+  assert.equal(
+    hearView(nr(null), 120.5, "120.500", { cover: null, busy }).words,
+    "No receiver holds 120.5 MHz where it is now: move one there first.",
+  );
   // playing, and a scan or the hand tuner takes its receiver ("replaced")
-  const took = run([{ t: "told", ear: earOf({ ear: { ...EAR, receiver: "b", stopped: "replaced" } }) }], { ...EAR0, missing: false, sound: true });
-  assert.deepEqual(hearView(took, 94.1, "94.1", { busy }), { state: "held", words: "No receiver on 94.1 now: receiver B is tuned by hand.", hears: null, nearest: null, kept: null, move: null });
-  assert.equal(hearView(took, 94.1, "94.1").words, "No receiver on 94.1 now: a look around, tuning by hand or another program took receiver B.");
+  const took = run(
+    [{ t: "told", ear: earOf({ ear: { ...EAR, receiver: "b", stopped: "replaced" } }) }],
+    { ...EAR0, missing: false, sound: true },
+  );
+  assert.deepEqual(hearView(took, 94.1, "94.1", { busy }), {
+    state: "held",
+    words: "No receiver on 94.1 now: receiver B is tuned by hand.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
+  assert.equal(
+    hearView(took, 94.1, "94.1").words,
+    "No receiver on 94.1 now: a look around, tuning by hand or another program took receiver B.",
+  );
   // before Hear: the hint says so, and offers another receiver where one could go
-  assert.equal(hearHint("c", false, "scanning"), "Receiver C is scanning just now: Hear it once it's free.");
-  assert.equal(hearHint("c", true, "scanning"), "Receiver C is scanning just now: Hear it borrows another.");
+  assert.equal(
+    hearHint("c", false, "scanning"),
+    "Receiver C is scanning just now: Hear it once it's free.",
+  );
+  assert.equal(
+    hearHint("c", true, "scanning"),
+    "Receiver C is scanning just now: Hear it borrows another.",
+  );
   // what a receiver is busy with comes from its job: only when it can't be moved and isn't free
   assert.equal(busyWith({ words: "scanning", movable: false, free: false }), "scanning");
   assert.equal(busyWith({ words: "writing Example FM", movable: true, free: false }), null);
@@ -285,42 +597,109 @@ test("held by a scan or the hand tuner: before Hear, while it plays, and when th
 });
 
 test("a 409 or the code held: the server's own sentence, or what the page knows", () => {
-  const held = run([{ t: "refused", refusal: earRefusalOf(120.5, refused(409, "held", "Receiver C is scanning: Hear it once the scan ends")) }]);
-  assert.deepEqual(hearView(held, 120.5, "120.500"), { state: "held", words: "Receiver C is scanning: Hear it once the scan ends.", hears: null, nearest: null, kept: null, move: null });
-  assert.equal(hearView(held, 120.5, "120.500", { cover: "c", busy }).words, "Receiver C is scanning just now: Hear it once it's free.");
+  const held = run([
+    {
+      t: "refused",
+      refusal: earRefusalOf(
+        120.5,
+        refused(409, "held", "Receiver C is scanning: Hear it once the scan ends"),
+      ),
+    },
+  ]);
+  assert.deepEqual(hearView(held, 120.5, "120.500"), {
+    state: "held",
+    words: "Receiver C is scanning: Hear it once the scan ends.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
+  assert.equal(
+    hearView(held, 120.5, "120.500", { cover: "c", busy }).words,
+    "Receiver C is scanning just now: Hear it once it's free.",
+  );
   // a 409 without the code reads the same
-  const tuner = run([{ t: "refused", refusal: earRefusalOf(120.5, refused(409, null, "Receiver C is tuned by hand in Listen.")) }]);
+  const tuner = run([
+    {
+      t: "refused",
+      refusal: earRefusalOf(120.5, refused(409, null, "Receiver C is tuned by hand in Listen.")),
+    },
+  ]);
   assert.equal(hearView(tuner, 120.5, "120.500").state, "held");
   assert.equal(hearView(tuner, 120.5, "120.500").words, "Receiver C is tuned by hand in Listen.");
 });
 
 test("paused: refused, or paused while it plays, it says listening is paused; a pause ends the ear", () => {
   const words = "Listening is paused: nothing plays until you resume.";
-  assert.deepEqual(hearView(run([{ t: "refused", refusal: earRefusalOf(94.1, refused(400, "paused", "Listening is paused: resume it to hear anything.")) }]), 94.1, "94.1"), { state: "paused", words, hears: null, nearest: null, kept: null, move: null });
+  assert.deepEqual(
+    hearView(
+      run([
+        {
+          t: "refused",
+          refusal: earRefusalOf(
+            94.1,
+            refused(400, "paused", "Listening is paused: resume it to hear anything."),
+          ),
+        },
+      ]),
+      94.1,
+      "94.1",
+    ),
+    { state: "paused", words, hears: null, nearest: null, kept: null, move: null },
+  );
   // the server's pause ends the ear and leaves nothing: idle (the panel's hint says paused)
-  assert.equal(hearView(run([{ t: "told", ear: null }], { ...EAR0, ear: earOf(EAR) }), 94.1, "94.1", { paused: true }).state, "idle");
-  const playing = run([{ t: "answer", ear: earOf({ ear: EAR }) }, { t: "sound", on: true }]);
+  assert.equal(
+    hearView(run([{ t: "told", ear: null }], { ...EAR0, ear: earOf(EAR) }), 94.1, "94.1", {
+      paused: true,
+    }).state,
+    "idle",
+  );
+  const playing = run([
+    { t: "answer", ear: earOf({ ear: EAR }) },
+    { t: "sound", on: true },
+  ]);
   assert.equal(hearView(playing, 94.1, "94.1", { paused: true }).state, "paused");
   assert.equal(hearView(playing, 94.1, "94.1", { paused: false }).state, "playing");
 });
 
 test("any other refusal is the server's sentence; a request that failed outright says why", async () => {
-  const r = await acted({ POST: refused(400, "range", "120 kHz is below what the receivers tune") }, (a) => a.hear({ mhz: 0.12, mode: null, acknowledge: false, label: "x" }));
-  assert.deepEqual(hearView(r.m, 0.12, "0.120"), { state: "refused", words: "120 kHz is below what the receivers tune.", hears: null, nearest: null, kept: null, move: null });
-  const off = await acted({ POST: new TypeError("Failed to fetch") }, (a) => a.hear({ mhz: 94.1, mode: null, acknowledge: false, label: "x" }));
+  const r = await acted(
+    { POST: refused(400, "range", "120 kHz is below what the receivers tune") },
+    (a) => a.hear({ mhz: 0.12, mode: null, acknowledge: false, label: "x" }),
+  );
+  assert.deepEqual(hearView(r.m, 0.12, "0.120"), {
+    state: "refused",
+    words: "120 kHz is below what the receivers tune.",
+    hears: null,
+    nearest: null,
+    kept: null,
+    move: null,
+  });
+  const off = await acted({ POST: new TypeError("Failed to fetch") }, (a) =>
+    a.hear({ mhz: 94.1, mode: null, acknowledge: false, label: "x" }),
+  );
   assert.equal(hearView(off.m, 94.1, "94.1").words, "Failed to fetch.");
 });
 
 test("a refusal leaves what plays playing; asking again clears it", () => {
-  const playing = run([{ t: "answer", ear: earOf({ ear: EAR }) }, { t: "sound", on: true }]);
-  const r = run([{ t: "refused", refusal: earRefusalOf(120.5, refused(400, "acknowledge", "x")) }], playing);
+  const playing = run([
+    { t: "answer", ear: earOf({ ear: EAR }) },
+    { t: "sound", on: true },
+  ]);
+  const r = run(
+    [{ t: "refused", refusal: earRefusalOf(120.5, refused(400, "acknowledge", "x")) }],
+    playing,
+  );
   assert.equal(hearView(r, 94.1, "94.1").state, "playing");
   assert.equal(hearView(r, 120.5, "120.500").state, "confirm");
   assert.equal(run([{ t: "ask", mhz: 120.5 }], r).refusal, null);
 });
 
 test("a GET sent before Hear's answer doesn't wipe the frequency asked for", () => {
-  const m = run([{ t: "ask", mhz: 94.1 }, { t: "told", ear: null }]);
+  const m = run([
+    { t: "ask", mhz: 94.1 },
+    { t: "told", ear: null },
+  ]);
   assert.equal(m.asking, 94.1);
   assert.equal(hearView(m, 94.1, "94.1").state, "opening");
 });
@@ -342,16 +721,51 @@ const SAYS = { utility: K.says.utility.listen, private: K.says.private.listen };
 const P = policiesOf(K.policies, confirmationsWith());
 
 test("Hear is never offered for digital radio, whose fact is said instead; a kind not confirmed yet has the tick, in the server's words, with its warning", () => {
-  assert.deepEqual(hearRule("digital", P), { offer: false, tick: null, warning: null, fact: K.defaults.digital.fact });
-  assert.deepEqual(hearRule("broadcast", P), { offer: true, tick: null, warning: null, fact: null });
-  assert.deepEqual(hearRule("utility", P), { offer: true, tick: SAYS.utility, warning: K.kind_names.utility.warning, fact: null });
-  assert.deepEqual(hearRule("private", P), { offer: true, tick: SAYS.private, warning: K.kind_names.private.warning, fact: null });
+  assert.deepEqual(hearRule("digital", P), {
+    offer: false,
+    tick: null,
+    warning: null,
+    fact: K.defaults.digital.fact,
+  });
+  assert.deepEqual(hearRule("broadcast", P), {
+    offer: true,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
+  assert.deepEqual(hearRule("utility", P), {
+    offer: true,
+    tick: SAYS.utility,
+    warning: K.kind_names.utility.warning,
+    fact: null,
+  });
+  assert.deepEqual(hearRule("private", P), {
+    offer: true,
+    tick: SAYS.private,
+    warning: K.kind_names.private.warning,
+    fact: null,
+  });
   // off the band plan: as what no band plan lists (private radio)
-  assert.deepEqual(hearRule(null, P), { offer: true, tick: SAYS.private, warning: K.kind_names.private.warning, fact: null });
+  assert.deepEqual(hearRule(null, P), {
+    offer: true,
+    tick: SAYS.private,
+    warning: K.kind_names.private.warning,
+    fact: null,
+  });
   // once confirmed, never again for that kind
-  assert.deepEqual(hearRule("utility", policiesOf(K.policies, confirmationsWith(["utility"]))), { offer: true, tick: null, warning: null, fact: null });
+  assert.deepEqual(hearRule("utility", policiesOf(K.policies, confirmationsWith(["utility"]))), {
+    offer: true,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
   // no table (an answer it couldn't read): nothing is offered, so nothing can be heard by mistake
-  assert.deepEqual(hearRule("broadcast", {}), { offer: false, tick: null, warning: null, fact: null });
+  assert.deepEqual(hearRule("broadcast", {}), {
+    offer: false,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
 });
 
 test("before it is pressed, Hear says which receiver it rides, or that the person is asked before one moves", () => {
@@ -364,12 +778,34 @@ test("before it is pressed, Hear says which receiver it rides, or that the perso
 
 test("nothing the ear says reads as a promise, as encrypted, or as recording", () => {
   const all = [];
-  const add = (m, f = 94.1, o = {}) => { const v = hearView(m, f, "94.1", o); all.push(v.words ?? "", v.kept ?? ""); };
+  const add = (m, f = 94.1, o = {}) => {
+    const v = hearView(m, f, "94.1", o);
+    all.push(v.words ?? "", v.kept ?? "");
+  };
   add(run([{ t: "ask", mhz: 94.1 }]));
-  add(run([{ t: "answer", ear: earOf(EAR) }, { t: "sound", on: true }]));
-  for (const s of ["moved", "unplugged", "replaced"]) for (const o of [{}, { busy }]) add(run([{ t: "told", ear: earOf({ ...EAR, receiver: "c", stopped: s }) }]), 94.1, o);
-  for (const [st, c] of [[400, "acknowledge"], [400, "no_receiver"], [400, "paused"], [409, "held"]]) for (const o of [{}, { cover: "c", busy }]) add(run([{ t: "refused", refusal: earRefusalOf(94.1, refused(st, c, "x")) }]), 94.1, o);
-  all.push(hearHint("a", true), hearHint(null, true), hearHint("c", true, "scanning"), hearHint("c", false, "scanning"));
+  add(
+    run([
+      { t: "answer", ear: earOf(EAR) },
+      { t: "sound", on: true },
+    ]),
+  );
+  for (const s of ["moved", "unplugged", "replaced"])
+    for (const o of [{}, { busy }])
+      add(run([{ t: "told", ear: earOf({ ...EAR, receiver: "c", stopped: s }) }]), 94.1, o);
+  for (const [st, c] of [
+    [400, "acknowledge"],
+    [400, "no_receiver"],
+    [400, "paused"],
+    [409, "held"],
+  ])
+    for (const o of [{}, { cover: "c", busy }])
+      add(run([{ t: "refused", refusal: earRefusalOf(94.1, refused(st, c, "x")) }]), 94.1, o);
+  all.push(
+    hearHint("a", true),
+    hearHint(null, true),
+    hearHint("c", true, "scanning"),
+    hearHint("c", false, "scanning"),
+  );
   for (const s of all) assert.doesNotMatch(s, /encrypt|safe|secure|guarantee|always|record/i, s);
 });
 
@@ -395,17 +831,33 @@ test("the status event's ear is taken as told: one stopped while it sounds here 
   });
   assert.deepEqual(sounded(r.played), [["start", "94.1 MHz"], ["stop"]]);
   assert.equal(r.m.ear.stopped, "moved");
-  assert.deepEqual(r.asked.map(([meth]) => meth), ["POST"]); // nothing asked: the event said it
+  assert.deepEqual(
+    r.asked.map(([meth]) => meth),
+    ["POST"],
+  ); // nothing asked: the event said it
 });
 
 test("a kept station heard says it is kept, under its name", () => {
-  const m = run([{ t: "answer", ear: earOf({ ...EAR, kept: "example-fm", retention: "kept as Example FM" }) }, { t: "sound", on: true }]);
+  const m = run([
+    { t: "answer", ear: earOf({ ...EAR, kept: "example-fm", retention: "kept as Example FM" }) },
+    { t: "sound", on: true },
+  ]);
   assert.equal(hearView(m, 94.1, "94.1").kept, "· kept as Example FM");
 });
 
 test("a click inside a lane hears that point where it may, and only shows it elsewhere", () => {
   const policies = policiesOf(K.policies, confirmationsWith());
-  const at = (over = {}) => laneHears({ ear: true, paused: false, moving: false, busy: null, cls: "broadcast", ghost: false, policies, ...over });
+  const at = (over = {}) =>
+    laneHears({
+      ear: true,
+      paused: false,
+      moving: false,
+      busy: null,
+      cls: "broadcast",
+      ghost: false,
+      policies,
+      ...over,
+    });
   assert.equal(at(), true);
   assert.equal(at({ cls: "amateur" }), true);
   // shown, with its tick on the right: a kind that asks first, one the table doesn't know, a
@@ -426,5 +878,9 @@ test("a click inside a lane hears that point where it may, and only shows it els
   const confirmed = policiesOf(K.policies, confirmationsWith(["utility", "private"]));
   assert.equal(at({ cls: "utility", policies: confirmed }), true);
   assert.equal(at({ cls: "private", policies: confirmed }), true);
-  assert.equal(at({ cls: null, policies: confirmed }), true, "off the band plan: as what no band plan lists");
+  assert.equal(
+    at({ cls: null, policies: confirmed }),
+    true,
+    "off the band plan: as what no band plan lists",
+  );
 });

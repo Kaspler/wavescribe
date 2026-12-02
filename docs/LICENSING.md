@@ -268,6 +268,7 @@ what the bundle contains ships; the build tools run on the developer's machine.
 | vite | Build tool | MIT | Builds the page, and writes its module-preload helper into the bundle | The helper, with Vite's notice in `licenses.txt` |
 | @vitejs/plugin-react | Vite's React plugin | MIT | Build tool | No |
 | typescript | Compiler | Apache-2.0 | Type-checks the page | No |
+| prettier | Formatter | MIT | Lays out the page's sources; development only | No |
 | @types/react, @types/react-dom | Type definitions | MIT | Type-checking | No |
 | lightningcss (+ its platform binary) | CSS minifier | MPL-2.0 | Vite's CSS minifier, run unmodified as a build tool | No |
 | the rest of Vite's toolchain (rolldown, postcss, tinyglobby, tslib, …) | Build tools | MIT, ISC, BSD-3-Clause, Apache-2.0, 0BSD | Build tools | No |

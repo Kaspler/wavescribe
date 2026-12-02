@@ -11,8 +11,17 @@ import type { Route } from "./router";
 
 /** One screen's note: in how many visits it showed by itself, the last of them, whether it was
  * put off or hidden, and the visit it was closed in (closed for the rest of that visit). */
-export interface Seen { visits: number; last?: string; later?: true; never?: true; closed?: string }
-export interface Notes { off?: true; screens: Record<string, Seen> }
+export interface Seen {
+  visits: number;
+  last?: string;
+  later?: true;
+  never?: true;
+  closed?: string;
+}
+export interface Notes {
+  off?: true;
+  screens: Record<string, Seen>;
+}
 
 export const NO_NOTES: Notes = { screens: {} };
 
@@ -32,7 +41,10 @@ export function showsItself(r: Notes, screen: string, visit: string, after?: str
   return s.visits === 0 || (s.visits === 1 && !!s.later);
 }
 
-const at = (r: Notes, screen: string, s: Seen): Notes => ({ ...r, screens: { ...r.screens, [screen]: s } });
+const at = (r: Notes, screen: string, s: Seen): Notes => ({
+  ...r,
+  screens: { ...r.screens, [screen]: s },
+});
 
 /** The record once a note showed by itself in this visit (counted once per visit). */
 export function afterShown(r: Notes, screen: string, visit: string): Notes {
@@ -56,14 +68,25 @@ export function afterNever(r: Notes, screen: string, visit: string): Notes {
 export const hiddenCount = (r: Notes) => Object.values(r.screens).filter((s) => s.never).length;
 
 /** Show them all again: each note shows by itself once more, on its screen. The switch stays. */
-export const allAgain = (r: Notes): Notes => ({ ...(r.off ? { off: true as const } : {}), screens: {} });
+export const allAgain = (r: Notes): Notes => ({
+  ...(r.off ? { off: true as const } : {}),
+  screens: {},
+});
 
 /** The switch in Help: notes show by themselves, or only when opened. */
-export const setOn = (r: Notes, on: boolean): Notes => (on ? { screens: r.screens } : { off: true, screens: r.screens });
+export const setOn = (r: Notes, on: boolean): Notes =>
+  on ? { screens: r.screens } : { off: true, screens: r.screens };
 
 /** Radio's views whose notes Radio's own pages place (radio/): until one is, its screen has no
  * note anywhere, so neither the header's ? nor Help offers one that wouldn't show. */
-export const PLACED_IN_RADIO = new Set<string>(["radio", "tuning", "look", "plan", "caught", "events"]);
+export const PLACED_IN_RADIO = new Set<string>([
+  "radio",
+  "tuning",
+  "look",
+  "plan",
+  "caught",
+  "events",
+]);
 
 /** The screen a route shows, as the notes name it; null where no note belongs (the terms, the
  * first start) or the route is a frequency link (Radio opened at a frequency, already about it). */
@@ -71,12 +94,26 @@ export function screenOf(route: Route): string | null {
   switch (route.kind) {
     case "find":
       return route.q ? "find" : null; // the search's note is about results, shown once there are some
-    case "live": case "cols": case "earlier": case "ask": case "summary":
-    case "internet": case "setup": case "help":
+    case "live":
+    case "cols":
+    case "earlier":
+    case "ask":
+    case "summary":
+    case "internet":
+    case "setup":
+    case "help":
       return route.kind;
     case "radio": {
       if (route.at) return null;
-      const s = route.look ? "look" : route.plan ? "plan" : route.events ? "events" : route.caught ? "caught" : "radio";
+      const s = route.look
+        ? "look"
+        : route.plan
+          ? "plan"
+          : route.events
+            ? "events"
+            : route.caught
+              ? "caught"
+              : "radio";
       return PLACED_IN_RADIO.has(s) ? s : null;
     }
     case "settings":
@@ -100,7 +137,10 @@ export function notes(): Notes {
   if (cache) return cache;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || "null");
-    cache = v && typeof v === "object" && v.screens && typeof v.screens === "object" ? (v as Notes) : NO_NOTES;
+    cache =
+      v && typeof v === "object" && v.screens && typeof v.screens === "object"
+        ? (v as Notes)
+        : NO_NOTES;
   } catch {
     cache = NO_NOTES; // private window or blocked storage: notes show once per visit
   }
@@ -119,4 +159,8 @@ export function keepNotes(r: Notes) {
 /** What the page shows beyond the rules: a note opened from ? or Help (`open`); the screen whose
  * note was just hidden, which says so in one line for the rest of the visit (`hidden`); and Help
  * asked to open at its notes section (`toNotes`, from that line's link). */
-export const NOTE: { open: string | null; hidden: string | null; toNotes: boolean } = { open: null, hidden: null, toNotes: false };
+export const NOTE: { open: string | null; hidden: string | null; toNotes: boolean } = {
+  open: null,
+  hidden: null,
+  toNotes: false,
+};

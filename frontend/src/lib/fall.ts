@@ -5,7 +5,13 @@
 // always reads as brightness.
 export type Rgb = [number, number, number];
 
-const SEA: Rgb[] = [[5, 8, 11], [18, 64, 84], [46, 130, 151], [128, 197, 205], [232, 251, 251]];
+const SEA: Rgb[] = [
+  [5, 8, 11],
+  [18, 64, 84],
+  [46, 130, 151],
+  [128, 197, 205],
+  [232, 251, 251],
+];
 let cached: { key: string; stops: Rgb[] } | null = null;
 
 function read(): Rgb[] {
@@ -30,6 +36,7 @@ export function fallStops(): Rgb[] {
 /** The colour for a strength `t` from 0 (the noise floor) to 1 (as strong as the map shows). */
 export function fallRgb(t: number, stops: Rgb[] = fallStops()): Rgb {
   const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
-  const i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+  const i = Math.min(stops.length - 2, Math.floor(x)),
+    f = x - i;
   return stops[i].map((a, k) => a + (stops[i + 1][k] - a) * f) as Rgb;
 }

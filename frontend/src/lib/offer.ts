@@ -7,7 +7,8 @@ import { S } from "./live";
 import { P } from "./prefs";
 
 /** The languages this person's own system reads, offered first and never chosen for them. */
-export const ownLanguages = (): string[] => systemLanguages(typeof navigator === "undefined" ? [] : navigator.languages || [], P.lang);
+export const ownLanguages = (): string[] =>
+  systemLanguages(typeof navigator === "undefined" ? [] : navigator.languages || [], P.lang);
 
 /** Every language to offer, the person's own first. */
 export function offerLanguages(): string[] {

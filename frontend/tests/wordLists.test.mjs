@@ -13,16 +13,25 @@ const packs = {
 const rule = (id, topics, enabled = true) => ({ id, kind: "keyword", topics, enabled });
 
 test("the languages with a list for a topic of a rule that is on, once each", () => {
-  assert.deepEqual(topicLanguages([rule("w", ["water"]), rule("p", ["power"])], packs), ["nl", "sv"]);
+  assert.deepEqual(topicLanguages([rule("w", ["water"]), rule("p", ["power"])], packs), [
+    "nl",
+    "sv",
+  ]);
   assert.deepEqual(topicLanguages([rule("w", ["water"])], packs), ["nl"]);
   // A topic no list has: the rule listens for topics, and no language can match it.
   assert.deepEqual(topicLanguages([rule("x", ["flood"])], packs), []);
 });
 
 test("a rule switched off doesn't count, nor one without topics", () => {
-  assert.deepEqual(topicLanguages([rule("w", ["water"], false), rule("p", ["power"])], packs), ["nl", "sv"]);
+  assert.deepEqual(topicLanguages([rule("w", ["water"], false), rule("p", ["power"])], packs), [
+    "nl",
+    "sv",
+  ]);
   assert.equal(topicLanguages([rule("w", ["water"], false)], packs), null);
-  assert.equal(topicLanguages([{ id: "quiet", kind: "silence", enabled: true }, rule("own", [])], packs), null);
+  assert.equal(
+    topicLanguages([{ id: "quiet", kind: "silence", enabled: true }, rule("own", [])], packs),
+    null,
+  );
   assert.equal(topicLanguages([], packs), null);
 });
 
@@ -33,7 +42,13 @@ test("no packs at all: the topic rules match nowhere", () => {
 
 test("with the stations being written down, it says what the bell says", () => {
   const st = [{ language: "fr-FR" }, { language: "de-DE" }];
-  assert.deepEqual(withoutWordLists(topicLanguages([rule("w", ["water"])], packs), st), ["fr-FR", "de-DE"]);
-  assert.equal(withoutWordLists(topicLanguages([rule("w", ["water"])], packs), [...st, { language: "nl-BE" }]), null);
+  assert.deepEqual(withoutWordLists(topicLanguages([rule("w", ["water"])], packs), st), [
+    "fr-FR",
+    "de-DE",
+  ]);
+  assert.equal(
+    withoutWordLists(topicLanguages([rule("w", ["water"])], packs), [...st, { language: "nl-BE" }]),
+    null,
+  );
   assert.equal(withoutWordLists(topicLanguages([rule("w", ["water"], false)], packs), st), null);
 });

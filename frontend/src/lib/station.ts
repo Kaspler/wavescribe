@@ -21,7 +21,9 @@ export { noText };
 
 /** "next try in 12 s", from the moment the status was sent. */
 export const nextTry = (s: Pick<Live, "retry_in_s">) =>
-  s.retry_in_s != null && s.retry_in_s >= 1 ? `next try in ${Math.ceil(s.retry_in_s)} s` : "trying again now";
+  s.retry_in_s != null && s.retry_in_s >= 1
+    ? `next try in ${Math.ceil(s.retry_in_s)} s`
+    : "trying again now";
 
 export function stateOf(id: string): StationState {
   const s = S.live[id];
@@ -32,22 +34,42 @@ export function stateOf(id: string): StationState {
     const what = s.signal_db != null ? "receiver" : "stream"; // SDRs report a signal level
     // The source's own words for why are a tooltip here; the column says it in plain words and
     // keeps them under "Details" (reading/colNote.ts).
-    if (s.error) return { label: `${what} down`, lamp: "trouble", detail: `${s.error} · ${nextTry(s)}` };
+    if (s.error)
+      return { label: `${what} down`, lamp: "trouble", detail: `${s.error} · ${nextTry(s)}` };
     if (s.reconnects >= 3)
-      return { label: `${what} down`, lamp: "trouble", detail: `Retrying (${s.reconnects} attempts so far)` };
+      return {
+        label: `${what} down`,
+        lamp: "trouble",
+        detail: `Retrying (${s.reconnects} attempts so far)`,
+      };
     return s.reconnects
       ? { label: "reconnecting", lamp: "trouble", detail: `Attempt ${s.reconnects}` }
       : { label: "connecting", lamp: "wait", detail: "" };
   }
-  if (st?.listen_only_run) return { label: "sound only", lamp: "on", detail: "Start to write it down" };
-  if (noText(st)) return { label: "no text yet", lamp: "on", detail: "Heard now; written down once its speech model is downloaded" };
-  if (st?.transcribe === false) return { label: "sound only", lamp: "on", detail: "Heard, not written down" };
+  if (st?.listen_only_run)
+    return { label: "sound only", lamp: "on", detail: "Start to write it down" };
+  if (noText(st))
+    return {
+      label: "no text yet",
+      lamp: "on",
+      detail: "Heard now; written down once its speech model is downloaded",
+    };
+  if (st?.transcribe === false)
+    return { label: "sound only", lamp: "on", detail: "Heard, not written down" };
   if (s.music) return { label: "music", lamp: "dim", detail: "Music is skipped, not written down" };
   if (s.in_speech) return { label: "speech", lamp: "speech", detail: "Someone is talking" };
   if (s.squelch_open === false)
-    return { label: "channel quiet", lamp: "dim", detail: "Nobody is transmitting on this channel" };
+    return {
+      label: "channel quiet",
+      lamp: "dim",
+      detail: "Nobody is transmitting on this channel",
+    };
   if (s.quiet_s >= QUIET_S)
-    return { label: `quiet ${ago(s.quiet_s)}`, lamp: "dim", detail: "No speech: silence, or music without a voice" };
+    return {
+      label: `quiet ${ago(s.quiet_s)}`,
+      lamp: "dim",
+      detail: "No speech: silence, or music without a voice",
+    };
   return { label: "listening", lamp: "on", detail: "" };
 }
 

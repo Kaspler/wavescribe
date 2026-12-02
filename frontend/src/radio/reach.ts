@@ -4,7 +4,14 @@
 // the page picks whose light to show and draws it as My setup does (setup/light.ts), and works
 // none of it out. Pure functions, so they can be tested without a page.
 import { ALPHA, rowOf } from "./setup/light";
-import { type Antenna, type AntennaKind, type ReachRow, type Texts, antennaWords, lengthUnsaid } from "./setup/model";
+import {
+  type Antenna,
+  type AntennaKind,
+  type ReachRow,
+  type Texts,
+  antennaWords,
+  lengthUnsaid,
+} from "./setup/model";
 
 /** What the light needs of a receiver: its antenna (by id) and, with one, its reach and lines. */
 export interface LightRx {
@@ -44,7 +51,10 @@ export function lightOf(rxs: readonly LightRx[], chosen: string | null): Light |
     else others.push({ antenna: r.antenna ?? null, ids: [r.id], colour: r.id, rows: r.reach! });
   }
   return {
-    ids: rxs.filter(same).map((r) => r.id), colour: main.id, rows: main.reach ?? null, tuned: main.texts?.tuned ?? null,
+    ids: rxs.filter(same).map((r) => r.id),
+    colour: main.id,
+    rows: main.reach ?? null,
+    tuned: main.texts?.tuned ?? null,
     others: others.map(({ antenna: _, ...o }) => o),
   };
 }
@@ -55,7 +65,12 @@ export const lightLabel = (ids: readonly string[]) => ids.map((x) => x.toUpperCa
 /** How bright a band's name is beside the light, 0 to 1: as lit as the band (full, half or dark,
  * as the server rates it), but fully bright where something was heard on it, where it is chosen,
  * and with nothing lit. */
-export function nameLevel(light: Light | null, band: string, heard: boolean, chosen: boolean): number {
+export function nameLevel(
+  light: Light | null,
+  band: string,
+  heard: boolean,
+  chosen: boolean,
+): number {
   if (!light?.rows || heard || chosen) return 1;
   const r = rowOf(light.rows, band);
   return r ? (ALPHA[r.level] ?? 1) : 1;
@@ -64,7 +79,11 @@ export function nameLevel(light: Light | null, band: string, heard: boolean, cho
 /** A band's light for receivers `ids` ("Receiver A · B: likely"), as its hover and its place in
  * Selected say it: the word only; what a band takes is in its guide's fold. Null where the server
  * rates nothing there. */
-export function reachSays(ids: readonly string[], rows: readonly ReachRow[] | null | undefined, band: string): string | null {
+export function reachSays(
+  ids: readonly string[],
+  rows: readonly ReachRow[] | null | undefined,
+  band: string,
+): string | null {
   const r = rowOf(rows, band);
   if (!r) return null;
   return `Receiver ${lightLabel(ids)}: ${r.level}.`;
@@ -72,9 +91,17 @@ export function reachSays(ids: readonly string[], rows: readonly ReachRow[] | nu
 
 /** "Window whip (magnetic whip)", "Rabbit ears, 52 cm each": an antenna as a person would say it
  * (its name, then what it is as My setup says it). */
-export function antennaName(a: Pick<Antenna, "name" | "kind" | "size_cm">, kinds: readonly AntennaKind[]): string {
-  const what = antennaWords(kinds.find((k) => k.key === a.kind), a.size_cm);
-  return a.name && a.name.toLowerCase() !== what.toLowerCase() ? `${a.name} (${what.replace(/^\w/, (c) => c.toLowerCase())})` : what;
+export function antennaName(
+  a: Pick<Antenna, "name" | "kind" | "size_cm">,
+  kinds: readonly AntennaKind[],
+): string {
+  const what = antennaWords(
+    kinds.find((k) => k.key === a.kind),
+    a.size_cm,
+  );
+  return a.name && a.name.toLowerCase() !== what.toLowerCase()
+    ? `${a.name} (${what.replace(/^\w/, (c) => c.toLowerCase())})`
+    : what;
 }
 
 /** The line above the map, read in order: `lead`, each antenna with the receivers it feeds
@@ -94,33 +121,49 @@ export interface AntennaLine {
 }
 
 const L = (ids: readonly string[]) => ids.map((x) => x.toUpperCase());
-const and = (xs: readonly string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const and = (xs: readonly string[]) =>
+  xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** The line for receivers `rxs` (each with its antenna's id, or null for none chosen), from the
  * antennas known: for receiver `focus` and those on its antenna when one is chosen on the screen,
  * else for all of them; with what `light` is tuned for, and the catalogue's `note`. Null with no
  * receiver. */
-export function antennaLine(rxs: readonly { id: string; antenna: string | null }[], antennas: readonly Pick<Antenna, "id" | "name" | "kind" | "size_cm" | "size_known">[],
-  kinds: readonly AntennaKind[], focus: string | null, light: Light | null, note: string | null = null): AntennaLine | null {
+export function antennaLine(
+  rxs: readonly { id: string; antenna: string | null }[],
+  antennas: readonly Pick<Antenna, "id" | "name" | "kind" | "size_cm" | "size_known">[],
+  kinds: readonly AntennaKind[],
+  focus: string | null,
+  light: Light | null,
+  note: string | null = null,
+): AntennaLine | null {
   const f = focus ? rxs.find((r) => r.id === focus) : undefined;
-  const shown = f ? rxs.filter((r) => r.id === f.id || (!!f.antenna && r.antenna === f.antenna)) : rxs;
+  const shown = f
+    ? rxs.filter((r) => r.id === f.id || (!!f.antenna && r.antenna === f.antenna))
+    : rxs;
   if (!shown.length) return null;
   const known = (r: { antenna: string | null }) => antennas.find((a) => a.id === r.antenna) ?? null;
   const groups: { rx: string[]; a: (typeof antennas)[number] | null }[] = [];
   for (const r of shown) {
-    const a = known(r), g = groups.find((x) => (x.a?.id ?? null) === (a?.id ?? null));
+    const a = known(r),
+      g = groups.find((x) => (x.a?.id ?? null) === (a?.id ?? null));
     if (g) g.rx.push(r.id);
     else groups.push({ rx: [r.id], a });
   }
   // the receivers with an antenna first; those without after
   groups.sort((x, y) => Number(!x.a) - Number(!y.a));
-  const set = groups.filter((g) => g.a), unset = groups.filter((g) => !g.a).flatMap((g) => g.rx);
+  const set = groups.filter((g) => g.a),
+    unset = groups.filter((g) => !g.a).flatMap((g) => g.rx);
   const label = (q: string) => `${q} Choose the antenna on ${and(L(unset))} in My setup`;
   if (!set.length) {
     const q = unset.length > 1 ? "Which ones?" : "Which one?";
     return {
-      ask: true, lead: unset.length > 1 ? "Antennas on" : "Antenna on", parts: [{ rx: unset, words: null }],
-      end: ": not chosen", tail: "", link: { text: q, label: label(q) }, note,
+      ask: true,
+      lead: unset.length > 1 ? "Antennas on" : "Antenna on",
+      parts: [{ rx: unset, words: null }],
+      end: ": not chosen",
+      tail: "",
+      link: { text: q, label: label(q) },
+      note,
     };
   }
   // what the light is tuned for; whose it is where the line names more than one antenna. An
@@ -136,7 +179,12 @@ export function antennaLine(rxs: readonly { id: string; antenna: string | null }
     parts: groups.map((g) => ({ rx: g.rx, words: g.a ? antennaName(g.a, kinds) : null })),
     end: "",
     tail: "",
-    link: unset.length ? { text: `Which one is on ${and(L(unset))}?`, label: label(`Which one is on ${and(L(unset))}?`) } : { text: "Change", label: "Change the antennas in My setup" },
+    link: unset.length
+      ? {
+          text: `Which one is on ${and(L(unset))}?`,
+          label: label(`Which one is on ${and(L(unset))}?`),
+        }
+      : { text: "Change", label: "Change the antennas in My setup" },
     note: [whose, tuned ?? "", note ?? ""].filter(Boolean).join(" ") || null,
   };
 }

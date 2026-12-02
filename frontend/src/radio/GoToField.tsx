@@ -9,7 +9,17 @@ import { goTo, startDigit } from "./goto";
 import type { Reach } from "./travel";
 
 /** `onGo` shows the frequency and gives the sentence a screen reader hears for it. */
-export function GoTo({ id, reaches, onGo, digits = false }: { id: string; reaches: readonly Reach[]; onGo: (mhz: number) => string; digits?: boolean }) {
+export function GoTo({
+  id,
+  reaches,
+  onGo,
+  digits = false,
+}: {
+  id: string;
+  reaches: readonly Reach[];
+  onGo: (mhz: number) => string;
+  digits?: boolean;
+}) {
   const [text, setText] = useState("");
   const [said, setSaid] = useState<{ n: number; text: string; bad: boolean } | null>(null);
   const n = useRef(0);
@@ -39,14 +49,39 @@ export function GoTo({ id, reaches, onGo, digits = false }: { id: string; reache
   const bad = !!said?.bad;
   return (
     <form className="rd-goto" onSubmit={go} noValidate>
-      <label htmlFor={id}>Go to<span className="sr-only"> a frequency</span></label>
-      <Input ref={field} id={id} value={text} placeholder="101.5 MHz" autoComplete="off" spellCheck={false} enterKeyHint="go"
-             aria-invalid={bad || undefined} aria-describedby={bad ? `${id}-msg` : undefined}
-             onChange={(e) => { setText(e.target.value); if (bad) setSaid(null); }}
-             onBlur={() => { if (bad) setSaid(null); }}
-             onKeyDown={(e) => { if (e.key === "Escape") { setText(""); setSaid(null); } }} />
+      <label htmlFor={id}>
+        Go to<span className="sr-only"> a frequency</span>
+      </label>
+      <Input
+        ref={field}
+        id={id}
+        value={text}
+        placeholder="101.5 MHz"
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="go"
+        aria-invalid={bad || undefined}
+        aria-describedby={bad ? `${id}-msg` : undefined}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (bad) setSaid(null);
+        }}
+        onBlur={() => {
+          if (bad) setSaid(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setText("");
+            setSaid(null);
+          }
+        }}
+      />
       <p className="rd-goto-msg" id={`${id}-msg`} aria-live="polite">
-        {said && <span key={said.n} className={said.bad ? "rd-goto-err" : "sr-only"}>{said.text}</span>}
+        {said && (
+          <span key={said.n} className={said.bad ? "rd-goto-err" : "sr-only"}>
+            {said.text}
+          </span>
+        )}
       </p>
     </form>
   );

@@ -20,7 +20,10 @@ test("the receiver asked for is taken once", () => {
 
 test("a render that never reaches the screen leaves the receiver for the one that does", () => {
   const shown = [];
-  const Probe = ({ ready }) => { useShownReceiver(ready, (id) => shown.push(id)); return null; };
+  const Probe = ({ ready }) => {
+    useShownReceiver(ready, (id) => shown.push(id));
+    return null;
+  };
   showReceiver("c");
   render(h(Probe, { ready: true })); // rendered, never committed: no effect runs
   render(h(Probe, { ready: false }));

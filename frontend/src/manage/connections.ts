@@ -26,7 +26,9 @@ export const goodTopic = (topic: string) => TOPIC.test(topic.trim());
 
 /** A topic nobody guesses: on a server where anyone may read a topic they know the name of,
  * a long random name is what keeps it to the people it is given to. */
-export function newTopic(random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
+export function newTopic(
+  random: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n)),
+): string {
   const letters = "abcdefghijkmnpqrstuvwxyz23456789"; // no 0/o or 1/l to misread
   return "alerts-" + Array.from(random(14), (b) => letters[b % letters.length]).join("");
 }
@@ -40,7 +42,10 @@ export function nodeId(text: string): string | null {
 
 /** The result of a delivery as the log says it: a mesh node's acknowledgement, or a webhook's
  * HTTP status. */
-export function resultWord(d: { ok?: unknown; status?: unknown; attempts?: unknown }, mesh: boolean): string {
+export function resultWord(
+  d: { ok?: unknown; status?: unknown; attempts?: unknown },
+  mesh: boolean,
+): string {
   if (mesh) return d.ok ? "acknowledged" : d.attempts ? "not acknowledged" : "not sent";
   return d.status != null ? String(d.status) : d.ok ? "ok" : "failed";
 }
@@ -52,12 +57,29 @@ export function bearer(token: string): string {
 
 /** What a connection still needs before it can be saved, where it is asked (lib/needs.ts): an
  * ntfy server and a topic, a mesh node's id, or the address a webhook goes to. */
-export function connectionNeeds(o: { ntfy: boolean; mesh: boolean; server: string; topic: string; node: string; url: string }): Need[] {
-  if (o.mesh) return nodeId(o.node) === null ? [{ id: "o-node", say: "Give the node's id: ! and 8 hexadecimal digits, as the Meshtastic app shows it." }] : [];
+export function connectionNeeds(o: {
+  ntfy: boolean;
+  mesh: boolean;
+  server: string;
+  topic: string;
+  node: string;
+  url: string;
+}): Need[] {
+  if (o.mesh)
+    return nodeId(o.node) === null
+      ? [
+          {
+            id: "o-node",
+            say: "Give the node's id: ! and 8 hexadecimal digits, as the Meshtastic app shows it.",
+          },
+        ]
+      : [];
   if (o.ntfy) {
     return [
       ...(o.server.trim() ? [] : [{ id: "o-server", say: "Give the server's address." }]),
-      ...(goodTopic(o.topic) ? [] : [{ id: "o-topic", say: "Give a topic for the phone to subscribe to." }]),
+      ...(goodTopic(o.topic)
+        ? []
+        : [{ id: "o-topic", say: "Give a topic for the phone to subscribe to." }]),
     ];
   }
   return o.url.trim() ? [] : [{ id: "o-url", say: "Give the address to send to." }];

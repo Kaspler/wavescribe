@@ -1,20 +1,79 @@
 /* Achievements (Achievements.tsx), in Earlier. */
-.su-ach { margin-top: var(--s8); }
-.su-ach-h { margin: 0 0 2px; font-size: var(--t-md); font-weight: 650; }
-.su-ach-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s4); padding: 0; list-style: none; }
-.su-ach-t { display: grid; align-content: start; gap: 4px; min-height: 88px; padding: var(--s3) var(--s4); border: 1px solid var(--rule-strong); border-radius: 8px; font-size: var(--t-sm); color: var(--ink-3); }
-.su-ach-title { font-size: var(--t-ui); font-weight: 600; color: var(--ink-2); }
-.su-ach-t.is-reached { border-color: transparent; background: var(--card); }
-.su-ach-t.is-reached .su-ach-title { color: var(--ink); }
-.su-ach-when { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.su-medal { flex: none; color: var(--ink-3); }
-.su-ach-takes { text-wrap: pretty; }
-.su-ach-foot { margin-top: var(--s4); }
-@media (max-width: 1080px) { .su-ach-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 720px) {
-  .su-ach-list { grid-template-columns: 1fr; }
-  .su-ach-t { min-height: 0; }
+.su-ach {
+  margin-top: var(--s8);
 }
-.er-side .su-ach { margin-top: 0; }
-.er-side .su-ach-list { grid-template-columns: 1fr; }
-.er-side .su-ach-t { min-height: 0; }
+.su-ach-h {
+  margin: 0 0 2px;
+  font-size: var(--t-md);
+  font-weight: 650;
+}
+.su-ach-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding: 0;
+  list-style: none;
+}
+.su-ach-t {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 88px;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+}
+.su-ach-title {
+  font-size: var(--t-ui);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.su-ach-t.is-reached {
+  border-color: transparent;
+  background: var(--card);
+}
+.su-ach-t.is-reached .su-ach-title {
+  color: var(--ink);
+}
+.su-ach-when {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.su-medal {
+  flex: none;
+  color: var(--ink-3);
+}
+.su-ach-takes {
+  text-wrap: pretty;
+}
+.su-ach-foot {
+  margin-top: var(--s4);
+}
+@media (max-width: 1080px) {
+  .su-ach-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .su-ach-list {
+    grid-template-columns: 1fr;
+  }
+  .su-ach-t {
+    min-height: 0;
+  }
+}
+.er-side .su-ach {
+  margin-top: 0;
+}
+.er-side .su-ach-list {
+  grid-template-columns: 1fr;
+}
+.er-side .su-ach-t {
+  min-height: 0;
+}

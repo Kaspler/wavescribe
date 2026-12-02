@@ -48,22 +48,47 @@ export function ctxOn(spec: (target: Element) => CtxSpec | null, before?: () => 
 }
 
 /** A mark on the scale, or a frequency: what Selected shows for it. */
-export const markCtx = (key: string, label: string): CtxSpec =>
-  ({ key: `f:${key}`, label, scopes: () => [document.querySelector(".rd-panel .rd-fv")], acts: MARK_ACTS, copy: true });
+export const markCtx = (key: string, label: string): CtxSpec => ({
+  key: `f:${key}`,
+  label,
+  scopes: () => [document.querySelector(".rd-panel .rd-fv")],
+  acts: MARK_ACTS,
+  copy: true,
+});
 /** A band: what its view in Selected shows under its name. */
-export const bandCtx = (id: string, label: string): CtxSpec =>
-  ({ key: `b:${id}`, label, scopes: () => [document.querySelector(".rd-panel .rd-bacts")], acts: BAND_ACTS });
+export const bandCtx = (id: string, label: string): CtxSpec => ({
+  key: `b:${id}`,
+  label,
+  scopes: () => [document.querySelector(".rd-panel .rd-bacts")],
+  acts: BAND_ACTS,
+});
 /** A row of a list: its own buttons. */
-export const rowCtx = (key: string, label: string, row: Element | null, acts: readonly string[]): CtxSpec =>
-  ({ key: `r:${key}`, label, scopes: () => [row], acts, copy: true });
+export const rowCtx = (
+  key: string,
+  label: string,
+  row: Element | null,
+  acts: readonly string[],
+): CtxSpec => ({ key: `r:${key}`, label, scopes: () => [row], acts, copy: true });
 /** An entry in Caught: the catch clicked on first (its Hear it), then the entry (its newest). */
-export const caughtCtx = (key: string, label: string, spot: Element | null, one: Element | null): CtxSpec =>
-  ({ key: `c:${key}`, label, scopes: () => [one, spot], acts: CAUGHT_ACTS, copy: true });
+export const caughtCtx = (
+  key: string,
+  label: string,
+  spot: Element | null,
+  one: Element | null,
+): CtxSpec => ({
+  key: `c:${key}`,
+  label,
+  scopes: () => [one, spot],
+  acts: CAUGHT_ACTS,
+  copy: true,
+});
 
 /** The menu, drawn once on the screen (wide or narrow). */
 export function CtxHost() {
   const menu = useMenu("rd-ctx");
-  const [open, setOpen] = useState<{ spec: CtxSpec; from: HTMLElement | null; n: number } | null>(null);
+  const [open, setOpen] = useState<{ spec: CtxSpec; from: HTMLElement | null; n: number } | null>(
+    null,
+  );
   const [items, setItems] = useState<Item[] | null>(null);
   const show = useRef(menu.show);
   show.current = menu.show;
@@ -77,14 +102,17 @@ export function CtxHost() {
       show.current(a.spec.key, a.from, a.at);
     };
     hosts.add(take);
-    return () => { hosts.delete(take); };
+    return () => {
+      hosts.delete(take);
+    };
   }, []);
   // what is in sight once it is drawn: what a secondary click just showed takes a frame or two
   // (Selected coming forward, a part of it that asks the server first), so it is looked for two
   // frames on, and a few more while nothing is there; where nothing is there to repeat, no menu
   useEffect(() => {
     if (menu.of == null || !open) return setItems(null);
-    let tries = 0, frame = 0;
+    let tries = 0,
+      frame = 0;
     const look = () => {
       const { found, copy } = ctxFind(open.spec.scopes(), open.spec.acts, !!open.spec.copy);
       const own = (f: Found): Item => ({ key: f.act, title: f.title, last: f.last, el: f.el });
@@ -97,7 +125,9 @@ export function CtxHost() {
       if (++tries < 6) frame = requestAnimationFrame(look);
       else menu.close(false);
     };
-    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(look); });
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(look);
+    });
     return () => cancelAnimationFrame(frame);
   }, [menu.of, open?.n]);
   if (menu.of == null || !open || !items) return null;
@@ -110,7 +140,8 @@ export function CtxHost() {
     it.el!.click();
     // the focus where pressing that button leaves it: on it while it is still there (and takes
     // it: not while it works) and nothing else took the focus, else back on what opened the menu
-    const el = it.el as unknown as HTMLElement, from = open.from;
+    const el = it.el as unknown as HTMLElement,
+      from = open.from;
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (a && a !== document.body && a.isConnected) return;

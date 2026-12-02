@@ -20,14 +20,18 @@ export function FirstScreen() {
   // USB receivers plugged in, read only while none is set up
   const [plugged, setPlugged] = useState(0);
   useEffect(() => {
-    get("/stations").then((v) => setRx(((v.devices || []) as string[]).map((d) => d.toUpperCase()))).catch(() => {});
+    get("/stations")
+      .then((v) => setRx(((v.devices || []) as string[]).map((d) => d.toUpperCase())))
+      .catch(() => {});
   }, []);
   // once per opening, never on a timer; the screen doesn't wait for it: the line changes when it answers
   useEffect(() => {
     if (!rx) return;
     let live = true;
     pluggedIn(rx, get).then((n) => live && setPlugged(n));
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [rx]);
   // none set up: with one plugged in, Radio (where one press puts it to work); else setting one up
   const setUp = !!rx && !rx.length && !plugged;
@@ -48,10 +52,17 @@ export function FirstScreen() {
                 {c.id === "radio" && rx && (
                   <span className="first-door-state">
                     <Lamp state={rx.length ? "on" : "off"} />
-                    {rx.length ? T.firstRadioSet(rx) : plugged ? T.firstRadioPlugged(plugged) : T.firstRadioNone}
+                    {rx.length
+                      ? T.firstRadioSet(rx)
+                      : plugged
+                        ? T.firstRadioPlugged(plugged)
+                        : T.firstRadioNone}
                   </span>
                 )}
-                <span className="first-door-go">{c.id === "radio" && setUp ? T.firstRadioSetUp : go}<Icon name="right" /></span>
+                <span className="first-door-go">
+                  {c.id === "radio" && setUp ? T.firstRadioSetUp : go}
+                  <Icon name="right" />
+                </span>
               </a>
             </li>
           );

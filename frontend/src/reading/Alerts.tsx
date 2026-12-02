@@ -33,12 +33,14 @@ const RECENT_S = 12 * 3600;
  * once, under its lead, with the other rules named. */
 export function alertList(): { list: Alert[]; also: Map<number, string[]> } {
   const also = new Map<number, string[]>();
-  const list = [...S.alerts.values()].sort((x, y) => y.id - x.id).filter((a) => {
-    const lead = a.actions?.covered_by as number | undefined;
-    if (a.status !== "covered" || lead == null || !S.alerts.has(lead)) return true;
-    also.set(lead, [...(also.get(lead) || []), a.rule]);
-    return false;
-  });
+  const list = [...S.alerts.values()]
+    .sort((x, y) => y.id - x.id)
+    .filter((a) => {
+      const lead = a.actions?.covered_by as number | undefined;
+      if (a.status !== "covered" || lead == null || !S.alerts.has(lead)) return true;
+      also.set(lead, [...(also.get(lead) || []), a.rule]);
+      return false;
+    });
   return { list, also };
 }
 
@@ -77,37 +79,66 @@ export function AlertList({ max, compact }: { max?: number; compact?: boolean })
   const [all, setAll] = useState(false);
   const { list, also } = alertList();
   const rec = list.filter(recent);
-  let shown = (all ? list : rec).slice(0, all ? 50 : max ?? 50);
+  let shown = (all ? list : rec).slice(0, all ? 50 : (max ?? 50));
   // The alert a link opened is shown whatever the filter, first when it wouldn't be.
   const target = V.alert && (S.alerts.get(V.alert.id) ?? V.alert);
   if (target && !compact && !shown.some((a) => a.id === target.id)) shown = [target, ...shown];
   // The stations being written down here now, none in a language the topic rules have a word
   // list for: such rules can't match, which an empty list wouldn't say.
-  const heard = S.stations.filter((s) => running(s.id) && s.transcribe && !noText(s) && !s.listen_only_run && s.kind !== "remote");
+  const heard = S.stations.filter(
+    (s) => running(s.id) && s.transcribe && !noText(s) && !s.listen_only_run && s.kind !== "remote",
+  );
   const without = withoutWordLists(S.topicLanguages, heard);
   return (
     <div className={cx("alerts", compact && "is-compact")}>
       <div className="alerts-head">
         <h2 id="alerts-h">{T.alerts}</h2>
         {list.length > 0 && (
-          <Segmented label="Which alerts" value={all ? "all" : "recent"} onChange={(v) => setAll(v === "all")}
-                     options={[{ value: "recent", label: `${T.alertsRecent} ${rec.length}` }, { value: "all", label: `${T.alertsAll} ${list.length}` }]} />
+          <Segmented
+            label="Which alerts"
+            value={all ? "all" : "recent"}
+            onChange={(v) => setAll(v === "all")}
+            options={[
+              { value: "recent", label: `${T.alertsRecent} ${rec.length}` },
+              { value: "all", label: `${T.alertsAll} ${list.length}` },
+            ]}
+          />
         )}
       </div>
       {shown.length ? (
         <ol className="alert-list" aria-labelledby="alerts-h">
-          {shown.map((a) => <AlertItem key={a.id} a={a} also={also.get(a.id) || []} fresh={a.id === S.freshAlert} />)}
+          {shown.map((a) => (
+            <AlertItem key={a.id} a={a} also={also.get(a.id) || []} fresh={a.id === S.freshAlert} />
+          ))}
         </ol>
       ) : (
         <>
           <p className="alerts-none">
-            {!list.length ? T.alertsNoneAtAll : list.some((a) => a.severity === "low") ? T.alertsOnlyLow(list.filter((a) => a.severity === "low").length) : T.alertsNone}
-            {S.manage && !without && <> {T.alertRulesHint} <a href="#/settings/alerts">{T.alertRules}</a>.</>}
+            {!list.length
+              ? T.alertsNoneAtAll
+              : list.some((a) => a.severity === "low")
+                ? T.alertsOnlyLow(list.filter((a) => a.severity === "low").length)
+                : T.alertsNone}
+            {S.manage && !without && (
+              <>
+                {" "}
+                {T.alertRulesHint} <a href="#/settings/alerts">{T.alertRules}</a>.
+              </>
+            )}
           </p>
           {without && (
             <p className="alerts-none alerts-why">
-              {T.alertsNoWordList(without.map(langNameEn), (S.topicLanguages || []).map(langNameEn))} {T.alertsAnyLanguage}
-              {S.manage && <> {T.alertsAddUnder} <a href="#/settings/alerts">{T.alertRules}</a>.</>}
+              {T.alertsNoWordList(
+                without.map(langNameEn),
+                (S.topicLanguages || []).map(langNameEn),
+              )}{" "}
+              {T.alertsAnyLanguage}
+              {S.manage && (
+                <>
+                  {" "}
+                  {T.alertsAddUnder} <a href="#/settings/alerts">{T.alertRules}</a>.
+                </>
+              )}
             </p>
           )}
         </>
@@ -122,8 +153,14 @@ export function AlertList({ max, compact }: { max?: number; compact?: boolean })
   );
 }
 
-export const SEV_WORD = { critical: "Critical", high: "High", medium: "Medium", low: "Low" } as const;
-export const human = (rule: string) => rule.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+export const SEV_WORD = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+} as const;
+export const human = (rule: string) =>
+  rule.replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolean }) {
   useTopics(`utt:${a.stations[0]}`, "focus"); // the quoted utterance's translation may come later
@@ -140,13 +177,18 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
   // The alert's own translations exist only for the languages its actions announce in. Without
   // one, the page shows the quoted utterance's ordinary translation: it's for reading, and never
   // on the alert path.
-  const said = a.quote && a.segment_id != null ? (S.utts[a.stations[0]] || []).find((u) => u.id === a.segment_id) : undefined;
-  const summaryLang = Object.keys(a.summaries || {}).find((l) => sameLang(l, P.lang))
-    || Object.keys(said?.translations || {}).find((l) => sameLang(l, P.lang));
+  const said =
+    a.quote && a.segment_id != null
+      ? (S.utts[a.stations[0]] || []).find((u) => u.id === a.segment_id)
+      : undefined;
+  const summaryLang =
+    Object.keys(a.summaries || {}).find((l) => sameLang(l, P.lang)) ||
+    Object.keys(said?.translations || {}).find((l) => sameLang(l, P.lang));
   const translations = a.summaries?.[summaryLang || ""] ? a.summaries : said?.translations || {};
   const text = summaryLang ? translations[summaryLang] : a.quote;
   const untranslated = !!a.quote && !summaryLang && !sameLang(a.language, P.lang) && !!P.lang;
-  const trouble = a.status === "failed" ? T.notDelivered : a.status === "partial" ? T.partlyDelivered : null;
+  const trouble =
+    a.status === "failed" ? T.notDelivered : a.status === "partial" ? T.partlyDelivered : null;
   const muted = a.status === "muted";
   // Where the matched words are in the quote: the server's spans (a keyword's, or the exact words
   // a rule in words relied on) with the utterance's own hits when it is loaded (alertText.ts).
@@ -158,18 +200,28 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
     if (!marked) return withInaudible(text);
     const from = open ? 0 : excerptStart(a.quote, spans);
     const rest = Array.from(a.quote).slice(from).join("");
-    const marks = spans.filter(([s]) => s >= from).map(([s, e]) => [s - from, e - from, a.severity] as const);
+    const marks = spans
+      .filter(([s]) => s >= from)
+      .map(([s, e]) => [s - from, e - from, a.severity] as const);
     return from ? ["… ", ...withMarks(rest, marks)] : withMarks(rest, marks);
   };
   // Muting its rule, on the Wavescribe machine: the rules' mutes are asked for once it opens.
   useTopics("mutes");
-  useEffect(() => { if (open && S.manage) void loadMutes(); }, [open]);
+  useEffect(() => {
+    if (open && S.manage) void loadMutes();
+  }, [open]);
   const muteMenu = useMenu(`al-mute-${a.id}`);
   const rule = S.manage && RM.loaded ? RM.rules.get(a.rule) : undefined;
   const ruleMuted = !!rule && canMute(rule) && isMuted(rule, Date.now() / 1000);
   const offerMute = !!rule && canMute(rule) && !ruleMuted && rule.enabled !== false;
   const muteButton = offerMute && (
-    <Button id={`al-mute-btn-${a.id}`} size="sm" variant="ghost" icon="bellOff" {...muteMenu.opener(a.rule, `Mute this rule: ${human(a.rule)}`)}>
+    <Button
+      id={`al-mute-btn-${a.id}`}
+      size="sm"
+      variant="ghost"
+      icon="bellOff"
+      {...muteMenu.opener(a.rule, `Mute this rule: ${human(a.rule)}`)}
+    >
       {T.muteThisRule}
     </Button>
   );
@@ -188,41 +240,96 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
   };
   // Its menu, by a secondary click or Shift+F10 / the context-menu key: the alert's own Play and
   // Show in the transcript, where it has them. Without either, the click is left to the system.
-  const play = !noSegment && S.hasStore ? () => playReplay([a.segment_id!], `${names[0]} ${hm(a.first_at)}`) : null;
+  const play =
+    !noSegment && S.hasStore
+      ? () => playReplay([a.segment_id!], `${names[0]} ${hm(a.first_at)}`)
+      : null;
   const show = !noSegment && known.length > 0 ? openLine : null;
   const menu = useMenu(`alert-${a.id}`);
-  const then = (f: () => void) => () => { menu.close(true); f(); };
+  const then = (f: () => void) => () => {
+    menu.close(true);
+    f();
+  };
   const ctx = menu.context("alert");
   return (
-    <li ref={item} className={cx("alert", `sev-${a.severity}`, (fresh || focused) && "is-fresh", open && "is-open", muted && "is-muted")}
-        aria-current={focused || undefined}>
+    <li
+      ref={item}
+      className={cx(
+        "alert",
+        `sev-${a.severity}`,
+        (fresh || focused) && "is-fresh",
+        open && "is-open",
+        muted && "is-muted",
+      )}
+      aria-current={focused || undefined}
+    >
       {(play || show) && (
         <Menu menu={menu} label={human(a.rule)}>
           {play && <MenuItem onSelect={then(play)}>{T.play}</MenuItem>}
           {show && <MenuItem onSelect={then(show)}>{T.showInTranscript}</MenuItem>}
         </Menu>
       )}
-      <button type="button" className="alert-sum" aria-expanded={open} onClick={() => setOpen(!open)}
-              onContextMenu={(e) => { if ((play || show) && !keepsSystemMenu(e.target)) ctx.onContextMenu(e); }}
-              onKeyDown={(e) => { if (play || show) ctx.onKeyDown(e); }}>
+      <button
+        type="button"
+        className="alert-sum"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onContextMenu={(e) => {
+          if ((play || show) && !keepsSystemMenu(e.target)) ctx.onContextMenu(e);
+        }}
+        onKeyDown={(e) => {
+          if (play || show) ctx.onKeyDown(e);
+        }}
+      >
         <span className="alert-line">
-          <span className={`sev sev-${a.severity}`}><i aria-hidden="true" />{SEV_WORD[a.severity]}</span>
+          <span className={`sev sev-${a.severity}`}>
+            <i aria-hidden="true" />
+            {SEV_WORD[a.severity]}
+          </span>
           {muted && <span className="alert-muted">{T.muted}</span>}
-          {a.checked === false && <span className="alert-unchecked" title={a.reason || T.notCheckedWhy}>{T.notChecked}</span>}
-          <span className="alert-rule">{human(a.rule)}{also.length ? ` + ${also.map(human).join(", ")}` : ""}</span>
-          <time className="alert-time num" dateTime={isoTime(a.first_at)}>{whenLabel(a.first_at)}</time>
+          {a.checked === false && (
+            <span className="alert-unchecked" title={a.reason || T.notCheckedWhy}>
+              {T.notChecked}
+            </span>
+          )}
+          <span className="alert-rule">
+            {human(a.rule)}
+            {also.length ? ` + ${also.map(human).join(", ")}` : ""}
+          </span>
+          <time className="alert-time num" dateTime={isoTime(a.first_at)}>
+            {whenLabel(a.first_at)}
+          </time>
         </span>
         {reasoned && <span className="alert-text">{a.reason}</span>}
-        <span className={reasoned ? "alert-said" : "alert-text"} dir="auto" lang={summaryLang || a.language}>{words()}</span>
-        {noSegment && !reasoned && a.reason && <span className="alert-text" dir="auto">{a.reason}</span>}
+        <span
+          className={reasoned ? "alert-said" : "alert-text"}
+          dir="auto"
+          lang={summaryLang || a.language}
+        >
+          {words()}
+        </span>
+        {noSegment && !reasoned && a.reason && (
+          <span className="alert-text" dir="auto">
+            {a.reason}
+          </span>
+        )}
         {!marked && a.terms?.length > 0 && (
           <span className="alert-terms">
             <span className="alert-label">{T.matched}</span>
-            {a.terms.map((t) => <mark key={t} className={`kw kw-${a.severity}`} lang={a.language}>{t}</mark>)}
+            {a.terms.map((t) => (
+              <mark key={t} className={`kw kw-${a.severity}`} lang={a.language}>
+                {t}
+              </mark>
+            ))}
           </span>
         )}
         <span className="alert-meta">
-          {names.map((n, i) => <span key={n}>{i > 0 && ", "}<bdi>{n}</bdi></span>)}
+          {names.map((n, i) => (
+            <span key={n}>
+              {i > 0 && ", "}
+              <bdi>{n}</bdi>
+            </span>
+          ))}
           {a.mentions > 1 && ` · ${T.mentions(a.mentions)}`}
           {a.lately && ` · ${T.lately[a.lately]}`}
           {untranslated && ` · ${T.notTranslated(langNameEn(a.language))}`}
@@ -233,7 +340,9 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
         <div className="alert-more">
           {summaryLang && (
             <p className="alert-quote" dir="auto" lang={a.language}>
-              <span className="alert-label">{T.original} · {langNameEn(a.language)}</span>
+              <span className="alert-label">
+                {T.original} · {langNameEn(a.language)}
+              </span>
               {spans.length ? quoteWords(a.quote, spans, a.severity) : withInaudible(a.quote)}
             </p>
           )}
@@ -258,14 +367,25 @@ function AlertItem({ a, also, fresh }: { a: Alert; also: string[]; fresh: boolea
             </div>
           )}
           {ruleMuted && (
-            <MutedLine rule={a.rule} until={rule.muted_until} unmuteId={`al-unmute-${a.id}`} className="alert-note" then={() => `al-mute-btn-${a.id}`}>
+            <MutedLine
+              rule={a.rule}
+              until={rule.muted_until}
+              unmuteId={`al-unmute-${a.id}`}
+              className="alert-note"
+              then={() => `al-mute-btn-${a.id}`}
+            >
               {T.ruleMutedSays}
             </MutedLine>
           )}
-          {offerMute && <MuteMenu menu={muteMenu} name={human(a.rule)} then={() => `al-unmute-${a.id}`} />}
+          {offerMute && (
+            <MuteMenu menu={muteMenu} name={human(a.rule)} then={() => `al-unmute-${a.id}`} />
+          )}
           {trouble && a.actions && (
             <p className="alert-delivery">
-              {Object.entries(a.actions).filter(([k]) => k !== "covered_by").map(([k, v]) => `${k}: ${v}`).join(" · ")}
+              {Object.entries(a.actions)
+                .filter(([k]) => k !== "covered_by")
+                .map(([k, v]) => `${k}: ${v}`)
+                .join(" · ")}
             </p>
           )}
           {/* The alert a link opened: its first-visit note comes after it, never before. */}
@@ -312,12 +432,20 @@ export function AlertAnnouncer() {
     if (a.severity === "critical") setUrgent(msg);
     else setPolite(msg);
     // Where the rail isn't on screen, a new alert also shows for a moment; the bell keeps the count.
-    if (!railShown() && !V.narrow) toast(T.newAlert(SEV_WORD[a.severity], human(a.rule), where), a.severity === "critical" || a.severity === "high");
+    if (!railShown() && !V.narrow)
+      toast(
+        T.newAlert(SEV_WORD[a.severity], human(a.rule), where),
+        a.severity === "critical" || a.severity === "high",
+      );
   });
   return (
     <>
-      <div className="sr-only" role="status" aria-live="polite">{polite}</div>
-      <div className="sr-only" role="alert" aria-live="assertive">{urgent}</div>
+      <div className="sr-only" role="status" aria-live="polite">
+        {polite}
+      </div>
+      <div className="sr-only" role="alert" aria-live="assertive">
+        {urgent}
+      </div>
     </>
   );
 }
@@ -352,7 +480,8 @@ function Health() {
   return (
     <p className="health num">
       <Icon name="info" size={12} />
-      Speech recognition {pct(st.asr_busy)} busy · translation {pct(st.mt_busy)} busy · {(st.asr_queue ?? 0) + (st.mt_queue ?? 0)} lines waiting
+      Speech recognition {pct(st.asr_busy)} busy · translation {pct(st.mt_busy)} busy ·{" "}
+      {(st.asr_queue ?? 0) + (st.mt_queue ?? 0)} lines waiting
       {dropped ? ` · ${dropped}` : ""}
     </p>
   );

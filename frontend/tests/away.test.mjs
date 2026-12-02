@@ -21,6 +21,12 @@ test("it is offered only when known, fresh, and within reach of a summary", () =
   assert.equal(awaySince(NONE, 9000, 1440), null);
   assert.equal(awaySince(onScreen(NONE, 9000), 9000, 1440), null); // the first look ever
   assert.equal(awaySince(r, 9000 + BACK_FOR_S + 1, 1440), null); // looking for a while already
-  assert.equal(awaySince({ seen: 50_000, back: 50_000, away: 50_000 - 7 * 3600 }, 50_000, 360), null);
-  assert.equal(awaySince({ seen: 50_000, back: 50_000, away: 50_000 - 7 * 3600 }, 50_000, 1440), 50_000 - 7 * 3600);
+  assert.equal(
+    awaySince({ seen: 50_000, back: 50_000, away: 50_000 - 7 * 3600 }, 50_000, 360),
+    null,
+  );
+  assert.equal(
+    awaySince({ seen: 50_000, back: 50_000, away: 50_000 - 7 * 3600 }, 50_000, 1440),
+    50_000 - 7 * 3600,
+  );
 });

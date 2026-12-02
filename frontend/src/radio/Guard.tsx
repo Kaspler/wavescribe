@@ -15,7 +15,10 @@ export interface GuardProps {
   onClose: () => void;
 }
 
-export const Guard = forwardRef<HTMLDivElement, GuardProps>(function Guard({ bar, busy, onAct, onClose }, ref) {
+export const Guard = forwardRef<HTMLDivElement, GuardProps>(function Guard(
+  { bar, busy, onAct, onClose },
+  ref,
+) {
   // taller than the row it sits in, it floats over the dial and says so with a shadow
   const [slot, { h: slotH }] = useSize<HTMLDivElement>();
   const [body, { h }] = useSize<HTMLDivElement>();
@@ -23,22 +26,54 @@ export const Guard = forwardRef<HTMLDivElement, GuardProps>(function Guard({ bar
   const leave = bar.acts.some((a) => a.act.kind === "leave");
   return (
     <div className="rd-gslot" ref={slot}>
-      <div ref={(el) => { body.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }}
-           className={`rd-guard t-${bar.tone}${over ? " over" : ""}`} role="group" aria-label={bar.label ?? "What the last move did"} tabIndex={-1}
-           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      <div
+        ref={(el) => {
+          body.current = el;
+          if (typeof ref === "function") ref(el);
+          else if (ref) ref.current = el;
+        }}
+        className={`rd-guard t-${bar.tone}${over ? " over" : ""}`}
+        role="group"
+        aria-label={bar.label ?? "What the last move did"}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
         {bar.tone !== "none" && <Lamp state={bar.tone} />}
         <p className="rd-g-t">
           <b>{bar.lead}</b>
-          {bar.rest.map((s, i) => <span key={i}> {s}</span>)}
+          {bar.rest.map((s, i) => (
+            <span key={i}> {s}</span>
+          ))}
         </p>
         <span className="rd-g-act">
           {bar.acts.map(({ act, label, title }) => (
-            <Button key={act.kind} size="sm" variant={act.kind === "undo" || act.kind === "leave" ? "ghost" : "secondary"} title={title}
-                    aria-label={title && title !== label ? `${label}: ${title}` : undefined} disabled={busy && act.kind !== "leave"} onClick={() => onAct(act)}>
+            <Button
+              key={act.kind}
+              size="sm"
+              variant={act.kind === "undo" || act.kind === "leave" ? "ghost" : "secondary"}
+              title={title}
+              aria-label={title && title !== label ? `${label}: ${title}` : undefined}
+              disabled={busy && act.kind !== "leave"}
+              onClick={() => onAct(act)}
+            >
               {label}
             </Button>
           ))}
-          {!leave && <Button size="sm" variant="ghost" icon="close" aria-label="Dismiss" title="Dismiss" onClick={onClose} />}
+          {!leave && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="close"
+              aria-label="Dismiss"
+              title="Dismiss"
+              onClick={onClose}
+            />
+          )}
         </span>
       </div>
     </div>

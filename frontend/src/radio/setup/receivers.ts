@@ -18,7 +18,10 @@ export const RX_EVERY_MS = 10000;
 export const rxEvery = (receivers: number | null) => (receivers === 0 ? LOOKING_MS : RX_EVERY_MS);
 
 /** The USB receivers plugged in that no receiver uses yet, as the listing gives them. */
-export function freshDongles<D extends { serial: string }>(dongles: readonly D[] | null | undefined, devices: readonly { serial: string }[]): D[] {
+export function freshDongles<D extends { serial: string }>(
+  dongles: readonly D[] | null | undefined,
+  devices: readonly { serial: string }[],
+): D[] {
   return (dongles || []).filter((d) => !devices.some((x) => x.serial === d.serial));
 }
 
@@ -33,8 +36,12 @@ export function addPlace(receivers: number, fresh: number, tools: boolean): AddP
 
 /** The radio stations a change of region would make less strict, held at their earlier kind of
  * radio until the operator confirms it (`privacy_region` differs from `privacy`). */
-export function heldByRegion<S extends { privacy?: string | null; privacy_region?: string | null }>(stations: readonly S[] | null | undefined): S[] {
-  return (stations || []).filter((s) => s.privacy_region && s.privacy && s.privacy_region !== s.privacy);
+export function heldByRegion<S extends { privacy?: string | null; privacy_region?: string | null }>(
+  stations: readonly S[] | null | undefined,
+): S[] {
+  return (stations || []).filter(
+    (s) => s.privacy_region && s.privacy && s.privacy_region !== s.privacy,
+  );
 }
 
 /** What a receiver has learnt of its own signals, as the radio view's `spurs` gives it per serial:
@@ -45,15 +52,22 @@ export function learntWords(info: { count: number; t: number } | null | undefine
 }
 
 /** The scan job is learning this receiver's own signals (running or just ended). */
-export const learningOn = (job: { learn_spurs?: boolean; device?: string } | null | undefined, id: string) =>
-  !!job?.learn_spurs && job.device === id;
+export const learningOn = (
+  job: { learn_spurs?: boolean; device?: string } | null | undefined,
+  id: string,
+) => !!job?.learn_spurs && job.device === id;
 
 /** A refusal of "Learn them once", as the page shows it: the server's sentence, and what to stop
  * first when the receiver runs stations (its `holders`), so the same press can pause them. A scan
  * already running (one runs at a time) or listening paused has no such way round: only the
  * sentence. */
-export function learnRefusal(e: { message: string; code?: string; data?: { holders?: unknown } }): { sentence: string; pause: string[] } {
-  const holders = Array.isArray(e.data?.holders) ? e.data.holders.filter((h): h is string => typeof h === "string") : [];
+export function learnRefusal(e: { message: string; code?: string; data?: { holders?: unknown } }): {
+  sentence: string;
+  pause: string[];
+} {
+  const holders = Array.isArray(e.data?.holders)
+    ? e.data.holders.filter((h): h is string => typeof h === "string")
+    : [];
   return { sentence: e.message, pause: e.code === "busy" ? holders : [] };
 }
 
@@ -62,13 +76,18 @@ export const OWN_SIGNALS =
   "A receiver picks up a few signals of its own: its crystal's harmonics, the computer's USB noise. Disconnect the antenna and let Wavescribe learn them once; scans then mark them and leave them out.";
 /** Said beside "Learn them once": what learning takes, so a refusal while a look runs isn't a
  * surprise. */
-export const ONE_SCAN = "Learning takes the one scan Wavescribe runs at a time, so no look around or scan can start until it ends.";
+export const ONE_SCAN =
+  "Learning takes the one scan Wavescribe runs at a time, so no look around or scan can start until it ends.";
 
-const andWords = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const andWords = (xs: readonly string[]) =>
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** Whether a receiver set up here isn't plugged in: it sends nothing, and either its last try
  * found it unplugged or the USB listing (when there is one) doesn't show its serial number. */
-export function isGone(d: { serial: string; running?: boolean; trouble?: string | null }, dongles: readonly { serial: string }[] | null | undefined): boolean {
+export function isGone(
+  d: { serial: string; running?: boolean; trouble?: string | null },
+  dongles: readonly { serial: string }[] | null | undefined,
+): boolean {
   if (d.running) return false;
   if (d.trouble === "unplugged") return true;
   return Array.isArray(dongles) && !dongles.some((x) => x.serial === d.serial);
@@ -76,15 +95,32 @@ export function isGone(d: { serial: string; running?: boolean; trouble?: string 
 
 /** What My setup says of a receiver that isn't plugged in, and what Remove does to its stations:
  * they go with it, and what they wrote down stays. One from the stations file goes from there. */
-export function goneWords(rx: string, stations: readonly string[], fromFile: boolean, inFile: readonly string[] = []): { line: string; confirm: string | null; after: string | null } {
+export function goneWords(
+  rx: string,
+  stations: readonly string[],
+  fromFile: boolean,
+  inFile: readonly string[] = [],
+): { line: string; confirm: string | null; after: string | null } {
   const n = stations.length;
   const its = n === 1 ? "its station" : `its ${n} stations`;
-  if (fromFile) return { line: `Receiver ${rx} isn't plugged in. Plug it back in and it carries on; it is set in the stations file, so it is removed there.`, confirm: null, after: null };
+  if (fromFile)
+    return {
+      line: `Receiver ${rx} isn't plugged in. Plug it back in and it carries on; it is set in the stations file, so it is removed there.`,
+      confirm: null,
+      after: null,
+    };
   // a station set in the stations file can't be removed here, and the receiver can't go before it
-  if (inFile.length) return { line: `Receiver ${rx} isn't plugged in. Plug it back in and it carries on; to remove it, first remove ${andWords(inFile)} from the stations file, where ${inFile.length === 1 ? "it is" : "they are"} set.`, confirm: null, after: null };
+  if (inFile.length)
+    return {
+      line: `Receiver ${rx} isn't plugged in. Plug it back in and it carries on; to remove it, first remove ${andWords(inFile)} from the stations file, where ${inFile.length === 1 ? "it is" : "they are"} set.`,
+      confirm: null,
+      after: null,
+    };
   return {
     line: `Receiver ${rx} isn't plugged in. Plug it back in and it carries on${n ? `, with ${its}` : ""}; or remove it, if it's gone for good.`,
     confirm: n ? `Remove it and ${its}` : `Remove Receiver ${rx}`,
-    after: n ? `${n === 1 ? "Its station goes" : "Its stations go"} with it: ${andWords(stations)}. What ${n === 1 ? "it" : "they"} wrote down stays, in Earlier.` : null,
+    after: n
+      ? `${n === 1 ? "Its station goes" : "Its stations go"} with it: ${andWords(stations)}. What ${n === 1 ? "it" : "they"} wrote down stays, in Earlier.`
+      : null,
   };
 }

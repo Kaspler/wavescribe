@@ -5,7 +5,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { History } from "../src/radio/history.ts";
-import { MAX_ROWS, RANGE_DB, RING_CHUNK, bytesOf, drawPlan, fallOf, levelAt, makeLut, noiseFloor, paintColumn, paintRing, parseColour, rowFromLine, rowFromSpectrum, rowFromSweep, traceOf } from "../src/radio/waterfall.ts";
+import {
+  MAX_ROWS,
+  RANGE_DB,
+  RING_CHUNK,
+  bytesOf,
+  drawPlan,
+  fallOf,
+  levelAt,
+  makeLut,
+  noiseFloor,
+  paintColumn,
+  paintRing,
+  parseColour,
+  rowFromLine,
+  rowFromSpectrum,
+  rowFromSweep,
+  traceOf,
+} from "../src/radio/waterfall.ts";
 
 /** A made-up spectrum: 512 bins at -40 dB around 92 MHz, 2.4 MHz wide, with a carrier at bin `peak`. */
 function spectrum({ t = 1000, centre = 92e6, peak = 300, db = 20 } = {}) {
@@ -61,10 +78,24 @@ const line = (n = 1024, base = 40, at = 600, peak = 80) => {
 };
 /** A made-up answer: receiver B around 446.1 MHz, 2.4 MHz wide. */
 const answer = (over = {}) => ({
-  receiver: "b", center_hz: 446_100_000, sample_rate: 2_400_000, lo_hz: 444_900_000, hi_hz: 447_300_000,
-  bins: 1024, floor_db: -120, step_db: 0.5, moved_at: 1990.5,
-  rows: [[2000.125, line()], [2000.25, line()], [2000.375, line()]],
-  viewing: false, paused: false, held_elsewhere: null, ...over,
+  receiver: "b",
+  center_hz: 446_100_000,
+  sample_rate: 2_400_000,
+  lo_hz: 444_900_000,
+  hi_hz: 447_300_000,
+  bins: 1024,
+  floor_db: -120,
+  step_db: 0.5,
+  moved_at: 1990.5,
+  rows: [
+    [2000.125, line()],
+    [2000.25, line()],
+    [2000.375, line()],
+  ],
+  viewing: false,
+  paused: false,
+  held_elsewhere: null,
+  ...over,
 });
 
 test("a line's base64 is its bytes; anything else is none", () => {
@@ -83,7 +114,10 @@ test("a line becomes a row across the receiver's window, each level counted from
   // the floor is the byte a fifth of the line stays under: a few strong bins don't lift it
   const busy = new Uint8Array(1024).fill(40);
   busy.fill(200, 0, 150);
-  assert.equal(rowFromLine(1, busy, 92e6, 90.8e6, 93.2e6, 0.5).level[500], Math.round((3 / RANGE_DB) * 255));
+  assert.equal(
+    rowFromLine(1, busy, 92e6, 90.8e6, 93.2e6, 0.5).level[500],
+    Math.round((3 / RANGE_DB) * 255),
+  );
   // as strong as it shows, and no stronger
   b[601] = 255;
   assert.equal(rowFromLine(2000, b, 446.1e6, 444.9e6, 447.3e6, 0.5).level[601], 255);
@@ -94,7 +128,8 @@ test("the same air reads the same through a waterfall line and through a spectru
   db[100] = -85;
   db[700] = -60;
   const bytes = Uint8Array.from(db, (d) => (d + 120) / 0.5);
-  const a = rowFromLine(5, bytes, 92e6, 90.8e6, 93.2e6, 0.5), b = rowFromSpectrum({ t: 5, center_hz: 92e6, sample_rate: 2.4e6, db });
+  const a = rowFromLine(5, bytes, 92e6, 90.8e6, 93.2e6, 0.5),
+    b = rowFromSpectrum({ t: 5, center_hz: 92e6, sample_rate: 2.4e6, db });
   assert.deepEqual([...a.level], [...b.level]);
   assert.deepEqual([a.lo, a.hi, a.centre], [b.lo, b.hi, b.centre]);
 });
@@ -102,8 +137,14 @@ test("the same air reads the same through a waterfall line and through a spectru
 test("an answer's lines become rows, oldest first, each knowing when the receiver came to its place", () => {
   const f = fallOf(answer());
   assert.equal(f.rows.length, 3);
-  assert.deepEqual(f.rows.map((r) => r.t), [2000.125, 2000.25, 2000.375]);
-  assert.deepEqual(f.rows.map((r) => r.since), [1990.5, 1990.5, 1990.5]);
+  assert.deepEqual(
+    f.rows.map((r) => r.t),
+    [2000.125, 2000.25, 2000.375],
+  );
+  assert.deepEqual(
+    f.rows.map((r) => r.since),
+    [1990.5, 1990.5, 1990.5],
+  );
   assert.deepEqual([f.rows[0].lo, f.rows[0].hi, f.rows[0].centre], [444.9, 447.3, 446.1]);
   assert.deepEqual([f.viewing, f.paused], [false, false]);
   // a receiver never moved since it started has no moved_at
@@ -115,7 +156,10 @@ test("an answer says whether the receiver is open only while looked at, and whet
   assert.deepEqual(fallOf(answer({ viewing: true, rows: [] })).rows, []);
   assert.equal(fallOf(answer({ paused: true })).paused, true);
   // only a true is a yes
-  assert.deepEqual([fallOf(answer({ viewing: "yes" })).viewing, fallOf(answer({ paused: 1 })).paused], [false, false]);
+  assert.deepEqual(
+    [fallOf(answer({ viewing: "yes" })).viewing, fallOf(answer({ paused: 1 })).paused],
+    [false, false],
+  );
 });
 
 test("an answer says what a look does with the receiver; while it names, its rows are marked so", () => {
@@ -123,9 +167,24 @@ test("an answer says what a look does with the receiver; while it names, its row
   const sweeping = fallOf(answer({ looking: "sweeping", rows: [] }));
   assert.deepEqual([sweeping.looking, sweeping.rows.length], ["sweeping", 0]);
   // naming: the cluster's own centre, 2.4 MHz wide; each row marked
-  const naming = fallOf(answer({ looking: "naming", center_hz: 98_400_000, lo_hz: 97_200_000, hi_hz: 99_600_000, viewing: false }));
+  const naming = fallOf(
+    answer({
+      looking: "naming",
+      center_hz: 98_400_000,
+      lo_hz: 97_200_000,
+      hi_hz: 99_600_000,
+      viewing: false,
+    }),
+  );
   assert.equal(naming.looking, "naming");
-  assert.deepEqual(naming.rows.map((r) => [r.naming, r.centre, r.lo, r.hi]), [[true, 98.4, 97.2, 99.6], [true, 98.4, 97.2, 99.6], [true, 98.4, 97.2, 99.6]]);
+  assert.deepEqual(
+    naming.rows.map((r) => [r.naming, r.centre, r.lo, r.hi]),
+    [
+      [true, 98.4, 97.2, 99.6],
+      [true, 98.4, 97.2, 99.6],
+      [true, 98.4, 97.2, 99.6],
+    ],
+  );
   assert.equal(fallOf(answer()).rows[0].naming, undefined);
   // anything else is nothing
   assert.equal(fallOf(answer({ looking: "roaming" })).looking, null);
@@ -145,29 +204,67 @@ test("an answer says what a look does with the receiver; while it names, its row
 });
 
 test("a line that isn't the answer's bins of base64, has no time, or isn't newer than the one before is left out", () => {
-  const f = fallOf(answer({ rows: [
-    [1, line()], [2, line(512)], [3, "not base64!"], ["4", line()], [null, line()], [5], [6, 42], "x",
-    [7, line()], [7, line()], [6.5, line()], [8, line()],
-  ] }));
-  assert.deepEqual(f.rows.map((r) => r.t), [1, 7, 8]);
+  const f = fallOf(
+    answer({
+      rows: [
+        [1, line()],
+        [2, line(512)],
+        [3, "not base64!"],
+        ["4", line()],
+        [null, line()],
+        [5],
+        [6, 42],
+        "x",
+        [7, line()],
+        [7, line()],
+        [6.5, line()],
+        [8, line()],
+      ],
+    }),
+  );
+  assert.deepEqual(
+    f.rows.map((r) => r.t),
+    [1, 7, 8],
+  );
 });
 
 test("an answer without its window, its step or its rows gives no rows; one without lo_hz and hi_hz takes them from the centre and rate", () => {
-  for (const over of [{ center_hz: null }, { step_db: 0 }, { step_db: null }, { rows: null }, { lo_hz: 447_300_000, hi_hz: 444_900_000 }])
+  for (const over of [
+    { center_hz: null },
+    { step_db: 0 },
+    { step_db: null },
+    { rows: null },
+    { lo_hz: 447_300_000, hi_hz: 444_900_000 },
+  ])
     assert.deepEqual(fallOf(answer(over)).rows, [], JSON.stringify(over));
-  for (const v of [null, undefined, "x", 3, []]) assert.deepEqual(fallOf(v), { rows: [], viewing: false, paused: false, looking: null });
+  for (const v of [null, undefined, "x", 3, []])
+    assert.deepEqual(fallOf(v), { rows: [], viewing: false, paused: false, looking: null });
   const r = fallOf(answer({ lo_hz: undefined, hi_hz: undefined })).rows[0];
   assert.deepEqual([r.lo, r.hi], [444.9, 447.3]);
   // without bins, any length goes
-  assert.equal(fallOf(answer({ bins: undefined, rows: [[1, line(256)]] })).rows[0].level.length, 256);
+  assert.equal(
+    fallOf(answer({ bins: undefined, rows: [[1, line(256)]] })).rows[0].level.length,
+    256,
+  );
 });
 
 test("a draw that runs past the ring's end is split there, at a whole pixel, and only stretches are smoothed", () => {
-  const calls = [], g = {
-    imageSmoothingEnabled: true,
-    drawImage(_src, sx, sy, sw, sh, dx, dy, dw, dh) { calls.push({ sx, sy, sw, sh, dx, dy, dw, dh, smooth: this.imageSmoothingEnabled }); },
-  };
-  drawPlan(g, {}, [{ k0: MAX_ROWS - 3, n: 10, x: 5, w: 33, y: 0, h: 80 }, { k0: MAX_ROWS + 7, n: 1, x: 38, w: 2, y: 12.5, h: 20 }], 100);
+  const calls = [],
+    g = {
+      imageSmoothingEnabled: true,
+      drawImage(_src, sx, sy, sw, sh, dx, dy, dw, dh) {
+        calls.push({ sx, sy, sw, sh, dx, dy, dw, dh, smooth: this.imageSmoothingEnabled });
+      },
+    };
+  drawPlan(
+    g,
+    {},
+    [
+      { k0: MAX_ROWS - 3, n: 10, x: 5, w: 33, y: 0, h: 80 },
+      { k0: MAX_ROWS + 7, n: 1, x: 38, w: 2, y: 12.5, h: 20 },
+    ],
+    100,
+  );
   assert.deepEqual(calls, [
     { sx: MAX_ROWS - 3, sy: 0, sw: 3, sh: 100, dx: 5, dy: 0, dw: 10, dh: 80, smooth: true },
     { sx: 0, sy: 0, sw: 7, sh: 100, dx: 15, dy: 0, dw: 23, dh: 80, smooth: true },
@@ -192,10 +289,16 @@ test("a swept stretch becomes a row across it, each level counted from its own n
 });
 
 test("the ring is painted a chunk of columns at a time: each row in its column, the background elsewhere", () => {
-  const bg = [1, 2, 3], lut = makeLut(() => [200, 100, 50]);
+  const bg = [1, 2, 3],
+    lut = makeLut(() => [200, 100, 50]);
   const full = { t: 0, centre: 92, lo: 91, hi: 93, level: Uint8Array.from([255, 255]) };
-  const rows = [{ ...full, k: 1 }, { ...full, k: MAX_ROWS + 2 }];
-  const w = 4, h = 2, out = new Uint8ClampedArray(w * h * 4).fill(9);
+  const rows = [
+    { ...full, k: 1 },
+    { ...full, k: MAX_ROWS + 2 },
+  ];
+  const w = 4,
+    h = 2,
+    out = new Uint8ClampedArray(w * h * 4).fill(9);
   paintRing(rows, 0, w, h, lut, bg, out);
   const px = (x, y) => [...out.slice((y * w + x) * 4, (y * w + x) * 4 + 4)];
   for (const y of [0, 1]) {
@@ -214,7 +317,10 @@ const grey = (t) => [Math.round(10 + 240 * t), Math.round(12 + 238 * t), Math.ro
 
 test("each level takes the page's colour map at its strength, from the noise floor to full", () => {
   const asked = [];
-  const lut = makeLut((t) => { asked.push(t); return grey(t); });
+  const lut = makeLut((t) => {
+    asked.push(t);
+    return grey(t);
+  });
   assert.equal(lut.length, 256 * 3);
   assert.equal(asked.length, 256);
   assert.equal(asked[0], 0);
@@ -236,7 +342,8 @@ test("colours are read the way the page's tokens write them", () => {
 });
 
 test("a column is the row's colour where it covers the lane, the background elsewhere", () => {
-  const bg = [1, 2, 3], lut = makeLut(() => [255, 240, 225]);
+  const bg = [1, 2, 3],
+    lut = makeLut(() => [255, 240, 225]);
   const r = { t: 0, centre: 92, lo: 91, hi: 93, level: Uint8Array.from([255, 255, 255, 255]) };
   const out = new Uint8ClampedArray(4 * 4);
   // the lane shows 90 to 94 MHz in 4 px: the top and bottom px fall outside the row
@@ -261,24 +368,47 @@ test("the level trace follows the row and stops where it doesn't reach", () => {
 test("a lane's caption and names keep 4.5:1 whatever the waterfall draws behind them", () => {
   const css = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
   const page = readFileSync(new URL("../src/radio/radio.css", import.meta.url), "utf8");
-  const sets = [...css.matchAll(/--band:\s*(#[0-9a-f]{6});\s*--band-ink:\s*(#[0-9a-f]{6});\s*--band-ink-2:\s*(#[0-9a-f]{6});/gi)];
-  const tops = [...new Set([...css.matchAll(/--fall-4:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase()))];
+  const sets = [
+    ...css.matchAll(
+      /--band:\s*(#[0-9a-f]{6});\s*--band-ink:\s*(#[0-9a-f]{6});\s*--band-ink-2:\s*(#[0-9a-f]{6});/gi,
+    ),
+  ];
+  const tops = [
+    ...new Set([...css.matchAll(/--fall-4:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase())),
+  ];
   assert.ok(sets.length >= 9 && tops.length >= 2, `${sets.length} looks, ${tops.length} maps`);
-  const back = /\.rd-lane \{ --rd-back: color-mix\(in srgb, var\(--band\) (\d+)%, transparent\); \}/.exec(page);
+  const back =
+    /\.rd-lane \{\s+--rd-back: color-mix\(in srgb, var\(--band\) (\d+)%, transparent\);\s+\}/.exec(
+      page,
+    );
   assert.ok(back, "the lane's backing");
   const a = +back[1] / 100;
-  assert.match(page, /prefers-reduced-transparency: reduce\) \{ \.rd-lane \{ --rd-back: var\(--band\); \}/);
+  assert.match(
+    page,
+    /prefers-reduced-transparency: reduce\) \{\s+\.rd-lane \{\s+--rd-back: var\(--band\);\s+\}/,
+  );
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lin = (v) => {
+    v /= 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
   const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
-  for (const [, band, ink, ink2] of sets) for (const top of tops) {
-    const bg = rgb(band).map((c, i) => c * a + rgb(top)[i] * (1 - a));
-    assert.ok(ratio(rgb(ink2), bg) >= 4.5, `--band-ink-2 on ${band} over ${top}: ${ratio(rgb(ink2), bg).toFixed(2)}`);
-    assert.ok(ratio(rgb(ink), bg) >= 7, `--band-ink on ${band} over ${top}: ${ratio(rgb(ink), bg).toFixed(2)}`);
-  }
+  for (const [, band, ink, ink2] of sets)
+    for (const top of tops) {
+      const bg = rgb(band).map((c, i) => c * a + rgb(top)[i] * (1 - a));
+      assert.ok(
+        ratio(rgb(ink2), bg) >= 4.5,
+        `--band-ink-2 on ${band} over ${top}: ${ratio(rgb(ink2), bg).toFixed(2)}`,
+      );
+      assert.ok(
+        ratio(rgb(ink), bg) >= 7,
+        `--band-ink on ${band} over ${top}: ${ratio(rgb(ink), bg).toFixed(2)}`,
+      );
+    }
   // the caption and the names both use it; the caption no longer leans on a shadow
-  const rule = (sel) => page.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
-  for (const sel of [".rd-cap", ".rd-tname"]) assert.match(rule(sel), /background: var\(--rd-back\)/, sel);
+  const rule = (sel) => page.split(/\n(?=\S)/).find((l) => l.startsWith(`${sel} {`)) ?? "";
+  for (const sel of [".rd-cap", ".rd-tname"])
+    assert.match(rule(sel), /background: var\(--rd-back\)/, sel);
   assert.doesNotMatch(rule(".rd-cap"), /text-shadow/);
 });

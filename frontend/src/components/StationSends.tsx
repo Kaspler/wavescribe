@@ -6,7 +6,19 @@
 // station's own text (lib/rds.ts): drawn as text, never as markup or a link.
 import { useState } from "react";
 import { docHash } from "../help/links";
-import { RDS_EXPLAIN, RDS_GUIDE, type RdsInfo, TRAFFIC_NOW, alsoOn, firstSight, programmeName, sendsMore, stationClock, trafficNow, whatsOn } from "../lib/rds";
+import {
+  RDS_EXPLAIN,
+  RDS_GUIDE,
+  type RdsInfo,
+  TRAFFIC_NOW,
+  alsoOn,
+  firstSight,
+  programmeName,
+  sendsMore,
+  stationClock,
+  trafficNow,
+  whatsOn,
+} from "../lib/rds";
 import { cx } from "./ui";
 
 /** The one line for a newcomer, on the first sight of a station's text on this device. */
@@ -22,7 +34,8 @@ function Explain({ className }: { className?: string }) {
 
 /** The other frequencies and the station's clock, folded: there only when it sends them. */
 function More({ r, mhz }: { r: RdsInfo; mhz?: number | null }) {
-  const af = alsoOn(r, mhz), clock = stationClock(r);
+  const af = alsoOn(r, mhz),
+    clock = stationClock(r);
   if (!af && !clock) return null;
   return (
     <details className="rds-more">
@@ -36,12 +49,21 @@ function More({ r, mhz }: { r: RdsInfo; mhz?: number | null }) {
 /** The parts that sit in a reading column's meta line, as its spans. */
 export function RdsMeta({ r }: { r: RdsInfo | null }) {
   if (!r) return null;
-  const on = whatsOn(r), type = programmeName(r);
+  const on = whatsOn(r),
+    type = programmeName(r);
   return (
     <>
-      {on && <span className="col-rds" dir="auto" title={on}>{on}</span>}
+      {on && (
+        <span className="col-rds" dir="auto" title={on}>
+          {on}
+        </span>
+      )}
       {trafficNow(r) && <span className="rds-ta">{TRAFFIC_NOW}</span>}
-      {type && <span className="rds-type" dir="auto">{type}</span>}
+      {type && (
+        <span className="rds-type" dir="auto">
+          {type}
+        </span>
+      )}
     </>
   );
 }
@@ -60,12 +82,17 @@ export function RdsUnder({ r, mhz }: { r: RdsInfo | null; mhz?: number | null })
 /** On Radio, for a broadcast station heard or kept: each part a quiet line. */
 export function RdsBlock({ r, mhz }: { r: RdsInfo | null; mhz?: number | null }) {
   if (!r || !sendsMore(r, mhz)) return null;
-  const on = whatsOn(r), type = programmeName(r);
+  const on = whatsOn(r),
+    type = programmeName(r);
   return (
     <div className="rds-block">
       {on && <p dir="auto">{on}</p>}
       {trafficNow(r) && <p className="rds-ta">{TRAFFIC_NOW}</p>}
-      {type && <p className="rds-type" dir="auto">{type}</p>}
+      {type && (
+        <p className="rds-type" dir="auto">
+          {type}
+        </p>
+      )}
       <More r={r} mhz={mhz} />
       <Explain />
     </div>

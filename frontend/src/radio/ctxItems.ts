@@ -32,7 +32,12 @@ export interface Root {
 
 /** One item: a button in sight, pressed for you; `last` ones remove something and come after a
  * line, after Copy. */
-export interface Found { act: string; title: string; el: Btn; last: boolean }
+export interface Found {
+  act: string;
+  title: string;
+  el: Btn;
+  last: boolean;
+}
 
 /** Acts that remove something: last, after a line. */
 export const LAST_ACTS: readonly string[] = ["forget"];
@@ -54,21 +59,41 @@ export const CAUGHT_ACTS = ["hear", "read", "keep", "note"] as const;
 
 /** Greyed out or hidden: never repeated (the menu leaves it out, it doesn't grey it). */
 const usable = (b: Btn) =>
-  !b.disabled && b.getAttribute("aria-disabled") !== "true" && !b.closest("[hidden], [inert]") && (b.getClientRects?.().length ?? 1) > 0;
+  !b.disabled &&
+  b.getAttribute("aria-disabled") !== "true" &&
+  !b.closest("[hidden], [inert]") &&
+  (b.getClientRects?.().length ?? 1) > 0;
 
 /** The buttons a menu repeats, those that remove something last; and the frequency it copies.
  * Nothing is found for an act no button in sight does. */
-export function ctxFind(roots: readonly (Root | null)[], acts: readonly string[], copy: boolean): { found: Found[]; copy: string | null } {
-  const btns = roots.flatMap((r) => (r ? (Array.from(r.querySelectorAll("[data-act]")) as Btn[]) : []));
+export function ctxFind(
+  roots: readonly (Root | null)[],
+  acts: readonly string[],
+  copy: boolean,
+): { found: Found[]; copy: string | null } {
+  const btns = roots.flatMap((r) =>
+    r ? (Array.from(r.querySelectorAll("[data-act]")) as Btn[]) : [],
+  );
   const found: Found[] = [];
   for (const act of acts) {
     const b = btns.find((x) => x.dataset.act === act && usable(x));
-    if (b) found.push({ act, title: (b.dataset.menu || b.textContent || "").replace(/\s+/g, " ").trim(), el: b, last: LAST_ACTS.includes(act) });
+    if (b)
+      found.push({
+        act,
+        title: (b.dataset.menu || b.textContent || "").replace(/\s+/g, " ").trim(),
+        el: b,
+        last: LAST_ACTS.includes(act),
+      });
   }
   let text: string | null = null;
   for (const r of copy ? roots : []) {
-    const c = r?.querySelector("[data-copy]") as { dataset: Record<string, string | undefined> } | null;
-    if (c?.dataset.copy) { text = c.dataset.copy; break; }
+    const c = r?.querySelector("[data-copy]") as {
+      dataset: Record<string, string | undefined>;
+    } | null;
+    if (c?.dataset.copy) {
+      text = c.dataset.copy;
+      break;
+    }
   }
   return { found: [...found.filter((f) => !f.last), ...found.filter((f) => f.last)], copy: text };
 }

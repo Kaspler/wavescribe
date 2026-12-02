@@ -24,7 +24,16 @@ export interface Prefs {
 }
 
 const KEY = "wavescribe.prefs";
-export const P: Prefs = { lang: null, size: "m", src: false, theme: "", hidden: [], alerts: true, look: "chart", fall: "" };
+export const P: Prefs = {
+  lang: null,
+  size: "m",
+  src: false,
+  theme: "",
+  hidden: [],
+  alerts: true,
+  look: "chart",
+  fall: "",
+};
 try {
   Object.assign(P, JSON.parse(localStorage.getItem(KEY) || "null") || {});
 } catch {
@@ -64,11 +73,13 @@ export function applyLook() {
 
 export const lookOf = (value: string) => LOOKS.find((l) => l.value === value) ?? LOOKS[0];
 /** The waterfall map in use: the reader's choice, else the look's own. */
-export const fallOf = () => (P.fall || lookOf(P.look).fall);
+export const fallOf = () => P.fall || lookOf(P.look).fall;
 
 // With a look of its own and the system's theme, the title bar follows the system's switch.
 try {
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!P.theme) applyLook(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (!P.theme) applyLook();
+  });
 } catch {
   /* no matchMedia: nothing to follow */
 }

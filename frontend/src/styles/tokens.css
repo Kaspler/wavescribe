@@ -30,7 +30,9 @@
   --band-ink-2: #9fa6ac;
   --band-tick: #474e54;
   --band-hover: #181e23;
-  --band-glass: rgb(13 18 23 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
+  --band-glass: rgb(
+    13 18 23 / 0.64
+  ); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
 
   /* the pointer: what the reader follows, focus, where you are, fresh text */
   --accent: #ab410b;
@@ -55,7 +57,7 @@
   --alert-text: #a02734;
 
   /* floating panels */
-  --shadow-pop: 0 18px 44px -18px rgb(10 16 24 / 0.32), 0 2px 6px -2px rgb(10 16 24 / 0.10);
+  --shadow-pop: 0 18px 44px -18px rgb(10 16 24 / 0.32), 0 2px 6px -2px rgb(10 16 24 / 0.1);
   --pop-border: color-mix(in oklab, var(--ink) 9%, transparent);
 
   /* how a control shows its state: a setting you chose (--sel), where you are (--place) */
@@ -68,8 +70,8 @@
   --place-ring: inset 2px 0 0 var(--accent);
   --place-weight: 650;
   --place-radius: 0;
-  --place-mark: var(--accent);  /* the current tab's underline */
-  --place-ring-strip: inset 0 -2px 0 var(--accent);  /* where you are in a row of places (phones) */
+  --place-mark: var(--accent); /* the current tab's underline */
+  --place-ring-strip: inset 0 -2px 0 var(--accent); /* where you are in a row of places (phones) */
   --scrim: rgb(8 13 18 / 0.34);
   --field: transparent;
   --card: color-mix(in oklab, var(--ink) 3.5%, var(--surface));
@@ -95,9 +97,13 @@
   --fall-4: #e8fbfb;
 
   /* type: IBM Plex (fonts.css); a script it lacks falls back glyph by glyph to the system face */
-  --font: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui,
-    Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font:
+    "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+    system-ui, Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji";
+  --mono:
+    "IBM Plex Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
   --t-xs: 11px;
   --t-sm: 12px;
   --t-ui: 13px;
@@ -131,9 +137,16 @@
   --slow: 320ms;
 }
 
-:root[data-size="s"] { --read: 15px; }
-:root[data-size="l"] { --read: 20px; }
-:root[data-size="xl"] { --read: 24px; --read-lh: 1.5; }
+:root[data-size="s"] {
+  --read: 15px;
+}
+:root[data-size="l"] {
+  --read: 20px;
+}
+:root[data-size="xl"] {
+  --read: 24px;
+  --read-lh: 1.5;
+}
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -162,7 +175,9 @@
     --band-ink-2: #97a0a7;
     --band-tick: #333a40;
     --band-hover: #11171c;
-    --band-glass: rgb(4 8 12 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
+    --band-glass: rgb(
+      4 8 12 / 0.64
+    ); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
 
     /* the pointer: what the reader follows, focus, where you are, fresh text */
     --accent: #f26b2d;
@@ -238,7 +253,9 @@
   --band-ink-2: #97a0a7;
   --band-tick: #333a40;
   --band-hover: #11171c;
-  --band-glass: rgb(4 8 12 / 0.64); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
+  --band-glass: rgb(
+    4 8 12 / 0.64
+  ); /* the band, translucent: chips over the waterfall (solid under Reduce Transparency) */
 
   /* the pointer: what the reader follows, focus, where you are, fresh text */
   --accent: #f26b2d;
@@ -332,7 +349,7 @@
   --alert-ink: #ffffff;
   --alert-tint: rgb(188 38 37 / 0.12);
   --alert-text: #a82a19;
-  --shadow-pop: 0 18px 44px -18px rgb(30 25 20 / 0.32), 0 2px 6px -2px rgb(30 25 20 / 0.10);
+  --shadow-pop: 0 18px 44px -18px rgb(30 25 20 / 0.32), 0 2px 6px -2px rgb(30 25 20 / 0.1);
   --scrim: rgb(20 18 15 / 0.34);
   --rx-a: #20f4bb;
   --rx-b: #468ce8;
@@ -460,7 +477,7 @@
   --alert-ink: #ffffff;
   --alert-tint: rgb(203 69 79 / 0.12);
   --alert-text: #a02734;
-  --shadow-pop: 0 18px 44px -18px rgb(0 0 0 / 0.32), 0 2px 6px -2px rgb(0 0 0 / 0.10);
+  --shadow-pop: 0 18px 44px -18px rgb(0 0 0 / 0.32), 0 2px 6px -2px rgb(0 0 0 / 0.1);
   --scrim: rgb(0 0 0 / 0.34);
   --rx-a: #ccd188;
   --rx-b: #74daff;

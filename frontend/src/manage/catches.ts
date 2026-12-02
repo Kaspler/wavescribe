@@ -75,14 +75,20 @@ export interface CatchFilter {
 }
 
 /** The time ranges offered, in hours. */
-export const RANGES: [number, string][] = [[1, "Last hour"], [24, "Last day"], [168, "Last week"]];
+export const RANGES: [number, string][] = [
+  [1, "Last hour"],
+  [24, "Last day"],
+  [168, "Last week"],
+];
 
 /** Whether anyone spoke: words were written down, or speech was found in its audio. */
 export const hasSpeech = (c: Catch) => c.voice === true || c.utterances.some((u) => u.text.trim());
 
 export function filterCatches(list: Catch[], f: CatchFilter, now: number): Catch[] {
   const since = now - f.hours * 3600;
-  return list.filter((c) => c.t_start >= since && (!f.band || c.band === f.band) && (!f.speech || hasSpeech(c)));
+  return list.filter(
+    (c) => c.t_start >= since && (!f.band || c.band === f.band) && (!f.speech || hasSpeech(c)),
+  );
 }
 
 /** Catches by frequency, the frequency with the newest catch first. A note made here wins over
@@ -95,8 +101,18 @@ export function groupCatches(list: Catch[], notes: Note[] = []): Spot[] {
     if (!s) {
       const n = noted.get(c.freq_hz);
       s = {
-        freq_hz: c.freq_hz, mhz: c.mhz, mode: c.mode, band: c.band, channel: c.channel ?? null, label: c.label, privacy: c.privacy, catches: [], last: c.t_start,
-        name: (n ? n.name : c.name) || "", note: (n ? n.note : c.note) || "", tags: (n ? n.tags : c.tags) || [],
+        freq_hz: c.freq_hz,
+        mhz: c.mhz,
+        mode: c.mode,
+        band: c.band,
+        channel: c.channel ?? null,
+        label: c.label,
+        privacy: c.privacy,
+        catches: [],
+        last: c.t_start,
+        name: (n ? n.name : c.name) || "",
+        note: (n ? n.note : c.note) || "",
+        tags: (n ? n.tags : c.tags) || [],
       };
       spots.set(c.freq_hz, s);
     }
@@ -106,10 +122,13 @@ export function groupCatches(list: Catch[], notes: Note[] = []): Spot[] {
 }
 
 /** The bands catches came from, in the order first seen, for the band filter. */
-export const bandsIn = (list: Catch[]): string[] => [...new Set(list.map((c) => c.band).filter((b): b is string => !!b))];
+export const bandsIn = (list: Catch[]): string[] => [
+  ...new Set(list.map((c) => c.band).filter((b): b is string => !!b)),
+];
 
 /** "voice", "no voice", "not checked". */
-export const voiceWord = (v: boolean | null) => (v === true ? "voice" : v === false ? "no voice" : "not checked");
+export const voiceWord = (v: boolean | null) =>
+  v === true ? "voice" : v === false ? "no voice" : "not checked";
 
 /** Channels that talk now and then: narrowband voice (NFM or AM) that isn't broadcast, which
  * talks all the time, and isn't digital, which gives only noise. What a watch can listen to. */
@@ -117,7 +136,10 @@ export const talksNowAndThen = (b: { mode: string | null; privacy: string }) =>
   (b.mode === "nfm" || b.mode === "am") && b.privacy !== "broadcast" && b.privacy !== "digital";
 
 /** A watch's window in words: a band's name, or "446.000–446.100 MHz". */
-export function windowWords(spec: string | number[], bandName: (id: string) => string | null): string {
+export function windowWords(
+  spec: string | number[],
+  bandName: (id: string) => string | null,
+): string {
   if (typeof spec === "string") return bandName(spec) || spec;
   return `${spec[0].toFixed(3)}–${spec[1].toFixed(3)} MHz`;
 }

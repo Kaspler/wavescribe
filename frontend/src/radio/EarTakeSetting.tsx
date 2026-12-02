@@ -17,7 +17,9 @@ export function EarTakeSetting() {
   useEffect(() => {
     let on = true;
     void loanCalls.take().then((t) => on && setTake(t));
-    return () => { on = false; };
+    return () => {
+      on = false;
+    };
   }, []);
   const choose = (t: TakeChoice) => {
     const was = take;
@@ -29,7 +31,12 @@ export function EarTakeSetting() {
   };
   return (
     <Field label="Borrow a receiver to listen or look">
-      <Segmented label="Borrow a receiver to listen or look" value={take} onChange={choose} options={CHOICES} />
+      <Segmented
+        label="Borrow a receiver to listen or look"
+        value={take}
+        onChange={choose}
+        options={CHOICES}
+      />
     </Field>
   );
 }

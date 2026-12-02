@@ -47,7 +47,10 @@ export function alertSpans(hits: HitLike[], alertId: number, rules: string[]): S
 export function mergeSpans(spans: unknown, length: number): Span[] {
   if (!Array.isArray(spans)) return [];
   const ok = spans
-    .filter((s): s is Span => Array.isArray(s) && s.length === 2 && Number.isInteger(s[0]) && Number.isInteger(s[1]))
+    .filter(
+      (s): s is Span =>
+        Array.isArray(s) && s.length === 2 && Number.isInteger(s[0]) && Number.isInteger(s[1]),
+    )
     .map(([a, b]): Span => [Math.max(0, a), Math.min(length, b)])
     .filter(([a, b]) => a < b)
     .sort((x, y) => x[0] - y[0] || x[1] - y[1]);
@@ -65,12 +68,17 @@ export function mergeSpans(spans: unknown, length: number): Span[] {
  * rules it covers where that utterance is at hand (`said`, when its text is the quote). An alert
  * from before the server kept spans has its terms looked up instead; a rule in words never
  * does, so nothing is marked for it that the model didn't give. */
-export function quoteSpans(a: QuoteLike, said?: { text: string; hits?: HitLike[] } | null, rules: string[] = []): Span[] {
+export function quoteSpans(
+  a: QuoteLike,
+  said?: { text: string; hits?: HitLike[] } | null,
+  rules: string[] = [],
+): Span[] {
   const quote = a.quote || "";
   if (!quote) return [];
   const length = Array.from(quote).length;
   const own = a.exact_words === false ? [] : Array.isArray(a.spans) ? a.spans : [];
-  const fromLine = said && said.text === quote ? alertSpans(said.hits || [], a.id ?? -1, rules) : [];
+  const fromLine =
+    said && said.text === quote ? alertSpans(said.hits || [], a.id ?? -1, rules) : [];
   const marked = mergeSpans([...own, ...fromLine], length);
   if (marked.length || a.kind === "llm" || a.exact_words != null) return marked;
   return findTerms(quote, a.terms || []);
@@ -118,7 +126,8 @@ export function excerptStart(text: string, spans: Span[]): number {
   let before = 0;
   for (let k = 0; k < first && k < chars.length; k++) before += width(chars[k]);
   if (before <= OPENING) return 0;
-  let back = first, lead = 0;
+  let back = first,
+    lead = 0;
   while (back > 0 && lead < LEAD) lead += width(chars[--back]);
   let i = back;
   while (i < first && !space.test(chars[i - 1])) i++;
@@ -127,12 +136,16 @@ export function excerptStart(text: string, spans: Span[]): number {
 
 /** `text` cut into its marked and unmarked runs, in order: each mark a [start, end) span in code
  * points, with what it carries (a severity). A mark that overlaps an earlier one is left out. */
-export function markParts<M>(text: string, marks: readonly (readonly [number, number, M])[]): { text: string; mark: M | null }[] {
+export function markParts<M>(
+  text: string,
+  marks: readonly (readonly [number, number, M])[],
+): { text: string; mark: M | null }[] {
   const chars = Array.from(text); // the server counts code points, not UTF-16 units
   const out: { text: string; mark: M | null }[] = [];
   let pos = 0;
   for (const [a, b, m] of [...marks].sort((x, y) => x[0] - y[0])) {
-    const from = Math.max(a, 0), to = Math.min(b, chars.length);
+    const from = Math.max(a, 0),
+      to = Math.min(b, chars.length);
     if (from < pos || from >= to) continue;
     if (from > pos) out.push({ text: chars.slice(pos, from).join(""), mark: null });
     out.push({ text: chars.slice(from, to).join(""), mark: m });

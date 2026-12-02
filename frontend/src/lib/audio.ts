@@ -34,7 +34,11 @@ function savedVolume(): number {
  * is the live source a recording took the sound from: it plays again when the recording ends,
  * or at once with backToLive(). */
 export const A = {
-  playing: null as string | null, label: "", replay: false, volume: savedVolume(), muted: false,
+  playing: null as string | null,
+  label: "",
+  replay: false,
+  volume: savedVolume(),
+  muted: false,
   waiting: null as { id: string; label: string } | null,
   /** The browser holds the sound back: its audio context stays suspended after the source
    * changed (Safari keeps one made or resumed outside a click so). goOn(), in a click, ends it. */
@@ -46,7 +50,11 @@ export function setVolume(v: number) {
   A.volume = v;
   A.muted = false;
   if (audio) audio.gain.gain.value = v;
-  try { localStorage.setItem(VOLUME_KEY, String(v)); } catch { /* private mode: not remembered */ }
+  try {
+    localStorage.setItem(VOLUME_KEY, String(v));
+  } catch {
+    /* private mode: not remembered */
+  }
   emit("audio");
 }
 
@@ -137,7 +145,11 @@ export async function startAndPlay(id: string) {
  * server for what streams there): the audio context is made first, inside the click, so that a
  * browser's autoplay rule lets it sound after the wait; a no or a throw from `start` ends it.
  * Whether it plays. */
-export async function playSource(id: string, label: string, start?: () => Promise<boolean>): Promise<boolean> {
+export async function playSource(
+  id: string,
+  label: string,
+  start?: () => Promise<boolean>,
+): Promise<boolean> {
   stopAudio();
   const a = begin(id);
   A.label = label;
@@ -160,7 +172,14 @@ export async function playSource(id: string, label: string, start?: () => Promis
 export function switchSource(id: string, label: string): Promise<boolean> {
   const old = audio;
   if (!old || old.ctx.state === "closed") return playSource(id, label, async () => true);
-  const a: Player = { id, ctx: old.ctx, gain: old.gain, abort: new AbortController(), next: 0, rate: old.rate };
+  const a: Player = {
+    id,
+    ctx: old.ctx,
+    gain: old.gain,
+    abort: new AbortController(),
+    next: 0,
+    rate: old.rate,
+  };
   audio = a; // the old stream's end leaves the sound alone: it isn't the player any more
   old.abort.abort();
   A.playing = id;
@@ -221,12 +240,21 @@ const isTrial = (id: string | null): id is string => !!id && id.startsWith("tria
  * never the stream's own words: nothing where its trial says it stopped, since Now playing says
  * why in the trial's words (Check's sentence for one that never played); otherwise the trial's
  * own error where it has one, or a plain sentence. */
-export function stoppedNotice(id: string | null, message: string, trials: readonly Trial[] | null): string | null {
-  if (!isTrial(id)) return /^[A-Z].*[.!?]$/s.test(message.trim()) ? message.trim() : `Audio stopped: ${message}`;
+export function stoppedNotice(
+  id: string | null,
+  message: string,
+  trials: readonly Trial[] | null,
+): string | null {
+  if (!isTrial(id))
+    return /^[A-Z].*[.!?]$/s.test(message.trim()) ? message.trim() : `Audio stopped: ${message}`;
   const t = trialById(trials, id);
   // stopped, or no longer listed (forgotten, so ended): Now playing says why
   if (t?.state === "stopped" || (trials && !t)) return null;
-  return t?.error ? (/[.!?]$/.test(t.error) ? t.error : `${t.error}.`) : "The address stopped playing.";
+  return t?.error
+    ? /[.!?]$/.test(t.error)
+      ? t.error
+      : `${t.error}.`
+    : "The address stopped playing.";
 }
 
 function play(a: Player) {
@@ -249,7 +277,8 @@ function play(a: Player) {
  * its reason is said at once. */
 export const DROP_WAITS_MS = [500, 1000, 2000, 4000, 8000];
 /** What the page says once a dropped connection didn't come back. */
-export const DROPPED_WORDS = "The sound's connection dropped and didn't come back. Nothing else stopped; play it again to hear it.";
+export const DROPPED_WORDS =
+  "The sound's connection dropped and didn't come back. Nothing else stopped; play it again to hear it.";
 
 /** The reason a refusal gives: its sentence, or the `error` of a JSON answer (a token asked for). */
 export function refusalWords(status: number, body: string): string {
@@ -284,7 +313,7 @@ function waitAfterDrop(a: Player, n: number): Promise<void> {
 }
 
 async function pump(a: Player) {
-  for (let drops = 0; ; ) {
+  for (let drops = 0; ;) {
     let r: Response;
     try {
       r = await fetchRead(`/audio/${a.id}.pcm`, { signal: a.abort.signal, cache: "no-store" });
@@ -334,7 +363,9 @@ export function playReplay(ids: number[], label: string) {
       const buf = await r.arrayBuffer();
       schedule(a, new Int16Array(buf.slice(0, buf.byteLength - (buf.byteLength % 2))));
     }
-    await new Promise((done) => setTimeout(done, Math.max(0, a.next - a.ctx.currentTime) * 1000 + 150));
+    await new Promise((done) =>
+      setTimeout(done, Math.max(0, a.next - a.ctx.currentTime) * 1000 + 150),
+    );
   })()
     .catch((e) => {
       if (e.name !== "AbortError" && audio === a) setNotice(`Replay stopped: ${e.message}`);

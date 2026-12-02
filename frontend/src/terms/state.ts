@@ -52,7 +52,8 @@ export async function acceptTerms(): Promise<{ ok: true } | { ok: false; error: 
 export const screen = (): Screen => screenFor(TS.view, TS.skipped);
 
 /** Whether something new would be refused for the terms now (a server that has none: never). */
-export const termsWait = (): boolean => !!TS.view?.available && !!TS.view.required && !TS.view.accepted;
+export const termsWait = (): boolean =>
+  !!TS.view?.available && !!TS.view.required && !TS.view.accepted;
 
 /** Opens the terms to read and accept, coming back to `back` (where the person is) once accepted. */
 export function readTerms(back = location.hash || "#/") {
@@ -77,7 +78,8 @@ function asked(url: string) {
   emit("terms");
 }
 
-const urlOf = (input: RequestInfo | URL) => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+const urlOf = (input: RequestInfo | URL) =>
+  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 
 let watching = false;
 /** Watches every answer the page gets: a refusal with code "terms" opens the one panel that asks
@@ -89,7 +91,14 @@ export function watchTerms() {
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = await real(input, init);
     if (r.status === 409) {
-      r.clone().json().then((d) => { if (isTermsRefusal(r.status, d)) asked(urlOf(input)); }, () => {});
+      r.clone()
+        .json()
+        .then(
+          (d) => {
+            if (isTermsRefusal(r.status, d)) asked(urlOf(input));
+          },
+          () => {},
+        );
     }
     return r;
   };
@@ -97,7 +106,9 @@ export function watchTerms() {
 
 /** The Mac app's own bridge (the shell's `wavescribe` message handler); a browser tab has none. */
 type Bridge = { postMessage: (m: unknown) => void };
-const bridge = (): Bridge | null => (window as unknown as { webkit?: { messageHandlers?: { wavescribe?: Bridge } } }).webkit?.messageHandlers?.wavescribe ?? null;
+const bridge = (): Bridge | null =>
+  (window as unknown as { webkit?: { messageHandlers?: { wavescribe?: Bridge } } }).webkit
+    ?.messageHandlers?.wavescribe ?? null;
 export const canQuit = () => !!bridge();
 export const quitApp = () => bridge()?.postMessage({ action: "quit" });
 

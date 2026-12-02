@@ -11,7 +11,12 @@ const SRC = new URL("../src/", import.meta.url);
 
 function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? files(new URL(`${e.name}/`, dir)) : e.name.endsWith(".tsx") ? [new URL(e.name, dir)] : []);
+    e.isDirectory()
+      ? files(new URL(`${e.name}/`, dir))
+      : e.name.endsWith(".tsx")
+        ? [new URL(e.name, dir)]
+        : [],
+  );
 }
 
 /** In `src`, each component (a function whose name starts with a capital, at the start of a
@@ -35,7 +40,10 @@ export function hooksAfterReturn(src) {
       if (/^ {2}return\b/.test(l) || /^ {2}if \(.*\)\s*return\b/.test(l)) returned ??= j;
       else if (/^ {2}if \(.*\{\s*$/.test(l)) {
         for (let k = j + 1; k < lines.length && !/^ {2}\}/.test(lines[k]); k++) {
-          if (/^ {4}return\b/.test(lines[k])) { returned ??= j; break; }
+          if (/^ {4}return\b/.test(lines[k])) {
+            returned ??= j;
+            break;
+          }
         }
       }
     }
@@ -44,13 +52,34 @@ export function hooksAfterReturn(src) {
 }
 
 test("the finder sees a hook after an early return, and nothing in a hook-safe component", () => {
-  const bad = ["export function Late() {", "  const a = useLoad(get);", "  if (!a) {", "    return null;", "  }",
-    "  const { told } = useNeeds([]);", "  return <p />;", "}"].join("\n");
+  const bad = [
+    "export function Late() {",
+    "  const a = useLoad(get);",
+    "  if (!a) {",
+    "    return null;",
+    "  }",
+    "  const { told } = useNeeds([]);",
+    "  return <p />;",
+    "}",
+  ].join("\n");
   assert.deepEqual(hooksAfterReturn(bad), [{ component: "Late", hook: 6, after: 3 }]);
-  const one = ["function Short() {", "  if (!x) return null;", "  useEffect(() => {});", "  return null;", "}"].join("\n");
+  const one = [
+    "function Short() {",
+    "  if (!x) return null;",
+    "  useEffect(() => {});",
+    "  return null;",
+    "}",
+  ].join("\n");
   assert.deepEqual(hooksAfterReturn(one), [{ component: "Short", hook: 3, after: 2 }]);
-  const good = ["export function Fine() {", "  const a = useLoad(get);", "  const n = useNeeds([]);", "  if (!a) return null;",
-    "  const f = () => useless(1);", "  return <p />;", "}"].join("\n");
+  const good = [
+    "export function Fine() {",
+    "  const a = useLoad(get);",
+    "  const n = useNeeds([]);",
+    "  if (!a) return null;",
+    "  const f = () => useless(1);",
+    "  return <p />;",
+    "}",
+  ].join("\n");
   assert.deepEqual(hooksAfterReturn(good), []);
 });
 
@@ -60,6 +89,11 @@ test("Summaries on a schedule asks for its needs before it can return while load
 });
 
 test("no component on the page calls a hook after an early return", () => {
-  const late = files(SRC).flatMap((f) => hooksAfterReturn(readFileSync(f, "utf8")).map((x) => `${f.pathname.split("/src/")[1]}:${x.hook} ${x.component} (after the return at ${x.after})`));
+  const late = files(SRC).flatMap((f) =>
+    hooksAfterReturn(readFileSync(f, "utf8")).map(
+      (x) =>
+        `${f.pathname.split("/src/")[1]}:${x.hook} ${x.component} (after the return at ${x.after})`,
+    ),
+  );
   assert.deepEqual(late, []);
 });

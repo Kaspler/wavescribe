@@ -37,14 +37,26 @@ test("tags are written as BCP-47 writes them", () => {
   assert.equal(canonicalTag("not a tag"), null);
 });
 
-
 test("a line is shown in the reader's language: translated, or as heard when it was said in it", () => {
-  const line = (language, translations = {}) => ({ language, text: `in ${language}`, translations, pending: [] });
+  const line = (language, translations = {}) => ({
+    language,
+    text: `in ${language}`,
+    translations,
+    pending: [],
+  });
   const auto = { language: "auto", translate_to: ["en"] };
   assert.deepEqual(pick(line("es", { en: "in English" }), auto, "en"), ["in English", "en", ""]);
-  assert.deepEqual(pick(line("en"), auto, "en"), ["in en", "en", ""], "heard in English: nothing to translate");
+  assert.deepEqual(
+    pick(line("en"), auto, "en"),
+    ["in en", "en", ""],
+    "heard in English: nothing to translate",
+  );
   assert.deepEqual(pick(line("pt"), auto, "en"), ["in pt", "pt", "untranslated"]);
   const spanish = { language: "es-ES", translate_to: ["en"] };
-  assert.deepEqual(pick(line("es-ES"), spanish, "es-ES"), ["in es-ES", "es-ES", ""], "in its own language");
+  assert.deepEqual(
+    pick(line("es-ES"), spanish, "es-ES"),
+    ["in es-ES", "es-ES", ""],
+    "in its own language",
+  );
   assert.deepEqual(pick(line("es-ES"), spanish, "en"), ["in es-ES", "es-ES", "untranslated"]);
 });

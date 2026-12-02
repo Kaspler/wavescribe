@@ -4,20 +4,39 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Clock, History, MAX_GAP, ROW_S, SWEEP_MAX_S, blitPlan, historyOf, pruneAll, sweptKey } from "../src/radio/history.ts";
+import {
+  Clock,
+  History,
+  MAX_GAP,
+  ROW_S,
+  SWEEP_MAX_S,
+  blitPlan,
+  historyOf,
+  pruneAll,
+  sweptKey,
+} from "../src/radio/history.ts";
 import { timeMap } from "../src/radio/scale.ts";
 import { MAX_ROWS, rowFromSweep } from "../src/radio/waterfall.ts";
 
 /** A made-up line at `t` from a window 2.4 MHz wide around `centre`. */
-const row = (t, centre = 92, over = {}) => ({ t, centre, lo: centre - 1.2, hi: centre + 1.2, level: new Uint8Array(4), ...over });
+const row = (t, centre = 92, over = {}) => ({
+  t,
+  centre,
+  lo: centre - 1.2,
+  hi: centre + 1.2,
+  level: new Uint8Array(4),
+  ...over,
+});
 /** Lines eight a second from just after `from` to `to`, around `centre`, kept in `h`. */
 const lines = (h, from, to, centre = 92, over = {}) => {
-  for (let n = Math.round(from * 8) + 1; n <= Math.round(to * 8); n++) h.push(row(n / 8, centre, over));
+  for (let n = Math.round(from * 8) + 1; n <= Math.round(to * 8); n++)
+    h.push(row(n / 8, centre, over));
 };
 const near = (a, b, at = "") => assert.ok(Math.abs(a - b) < 1e-6, `${at} ${a} ≠ ${b}`);
 /** The part of a lane `w` px wide each draw covers, left to right, as [x, x + w]. */
 const spans = (ops) => ops.map((o) => [o.x, o.x + o.w]);
-const W92 = [90.8, 93.2], W95 = [93.8, 96.2];
+const W92 = [90.8, 93.2],
+  W95 = [93.8, 96.2];
 
 test("lines are kept in order; an old or repeated line is dropped", () => {
   const h = new History();
@@ -25,7 +44,10 @@ test("lines are kept in order; an old or repeated line is dropped", () => {
   assert.equal(h.push(row(11)).k, 1);
   assert.equal(h.push(row(11)), null);
   assert.equal(h.push(row(9)), null);
-  assert.deepEqual(h.rows.map((r) => r.t), [10, 11]);
+  assert.deepEqual(
+    h.rows.map((r) => r.t),
+    [10, 11],
+  );
   assert.equal(h.latest.t, 11);
 });
 
@@ -57,11 +79,15 @@ test("a line from after a move never carries on from rows from before it, even b
   // lines after that, from the same place, carry on as usual
   assert.equal(h.push(row(11.625, 92, { since: 11.25 })).cont, true);
   assert.equal(h.push(row(11.75, 92, { since: null })).cont, true);
-  assert.deepEqual(h.rows.map((r) => r.t), [10, 11, 11.5, 11.625, 11.75]);
+  assert.deepEqual(
+    h.rows.map((r) => r.t),
+    [10, 11, 11.5, 11.625, 11.75],
+  );
 });
 
 test("each row is drawn at its own frequencies: a window the receiver moves to shows at once what was seen there", () => {
-  const h = new History(), tm = timeMap(480);
+  const h = new History(),
+    tm = timeMap(480);
   lines(h, 0, 4);
   // the lane's window now 1 MHz higher, 240 px tall: 100 px a MHz; the rows from before lie lower,
   // their top 1 MHz under the lane's
@@ -81,13 +107,18 @@ test("each row is drawn at its own frequencies: a window the receiver moves to s
 });
 
 test("a lane over a whole stretch shows all of it scaled down to fit; places never visited stay empty", () => {
-  const h = new History(), tm = timeMap(480);
+  const h = new History(),
+    tm = timeMap(480);
   lines(h, 0, 10, 92);
   lines(h, 10, 20, 95);
   // 88 to 108 MHz in 200 px: 10 px a MHz
   const ops = blitPlan(h.rows, tm, 20, [88, 108], 200);
   const at = new Set(ops.map((o) => `${o.y.toFixed(3)}+${o.h.toFixed(3)}`));
-  assert.deepEqual([...at].sort(), ["118.000+24.000", "148.000+24.000"], "the two windows, in their places, each 2.4 MHz tall");
+  assert.deepEqual(
+    [...at].sort(),
+    ["118.000+24.000", "148.000+24.000"],
+    "the two windows, in their places, each 2.4 MHz tall",
+  );
   // nothing anywhere else: at 100 MHz (80 px down) not one draw
   assert.ok(ops.every((o) => o.y > 80 || o.y + o.h < 80));
   // each window over the time it was there
@@ -97,7 +128,8 @@ test("a lane over a whole stretch shows all of it scaled down to fit; places nev
 });
 
 test("one time axis for every frequency: a place come back to shows its earlier rows further along, the blank between", () => {
-  const h = new History(), tm = timeMap(480);
+  const h = new History(),
+    tm = timeMap(480);
   lines(h, 0, 10, 92);
   lines(h, 10, 20, 95);
   lines(h, 20, 30, 92);
@@ -105,24 +137,31 @@ test("one time axis for every frequency: a place come back to shows its earlier 
   const here = spans(blitPlan(h.rows, tm, 30, W92, 100));
   assert.deepEqual(here[0][0], 240, "the first visit, 30 s ago");
   // the rows of each visit meet, and between the visits nothing is drawn: the ten seconds away
-  const first = here.filter(([, b]) => b <= 320), again = here.filter(([a]) => a >= 400);
+  const first = here.filter(([, b]) => b <= 320),
+    again = here.filter(([a]) => a >= 400);
   assert.equal(first.length + again.length, here.length);
   assert.equal(first.at(-1)[1], 320);
   assert.equal(again[0][0], 400);
   assert.equal(again.at(-1)[1], 480);
-  for (const part of [first, again]) for (let i = 1; i < part.length; i++) assert.equal(part[i][0], part[i - 1][1]);
+  for (const part of [first, again])
+    for (let i = 1; i < part.length; i++) assert.equal(part[i][0], part[i - 1][1]);
   // the other window holds just the time the receiver was there
   const there = spans(blitPlan(h.rows, tm, 30, W95, 100));
   assert.deepEqual([there[0][0], there.at(-1)[1]], [320, 400]);
 });
 
 test("time keeps moving while nothing comes: what was seen drifts left, nothing is drawn since", () => {
-  const h = new History(), tm = timeMap(480);
+  const h = new History(),
+    tm = timeMap(480);
   lines(h, 0, 10);
-  const then = spans(blitPlan(h.rows, tm, 10, W92, 100)), later = spans(blitPlan(h.rows, tm, 15, W92, 100));
+  const then = spans(blitPlan(h.rows, tm, 10, W92, 100)),
+    later = spans(blitPlan(h.rows, tm, 15, W92, 100));
   assert.equal(then.at(-1)[1], 480);
   assert.equal(later.at(-1)[1], 440, "five seconds later, 40 px from the edge");
-  assert.deepEqual(later, then.map(([a, b]) => [a - 40, b - 40]));
+  assert.deepEqual(
+    later,
+    then.map(([a, b]) => [a - 40, b - 40]),
+  );
 });
 
 test("a swept stretch stands for the time no line came, and is kept once", () => {
@@ -132,7 +171,8 @@ test("a swept stretch stands for the time no line came, and is kept once", () =>
   // listens for names around a made-up 98.4 MHz from 18 s; the spectrum is seen at 20 s
   h.push(row(18, 98.4, { naming: true }));
   h.push(row(18.125, 98.4, { naming: true }));
-  const db = new Array(101).fill(-60), s = { start_mhz: 88, stop_mhz: 108, db };
+  const db = new Array(101).fill(-60),
+    s = { start_mhz: 88, stop_mhz: 108, db };
   const got = h.sweep(rowFromSweep(s, 0), sweptKey(s), 10.5, 20);
   near(got.t, 17.875, "ends where the naming begins");
   near(got.dur, 7.875, "begins at the last line before");
@@ -142,7 +182,8 @@ test("a swept stretch stands for the time no line came, and is kept once", () =>
   assert.equal(h.sweep(rowFromSweep(s, 0), sweptKey(s), 10.5, 21), null);
   assert.equal(h.rows.filter((r) => r.swept).length, 1);
   // drawn across the stretch, over its time, and nowhere else
-  const tm = timeMap(480), ops = blitPlan(h.rows, tm, 20, [88, 108], 200).filter((o) => o.k0 === got.k);
+  const tm = timeMap(480),
+    ops = blitPlan(h.rows, tm, 20, [88, 108], 200).filter((o) => o.k0 === got.k);
   assert.equal(ops.length, 1);
   near(ops[0].y, -1);
   near(ops[0].h, 202);
@@ -163,10 +204,16 @@ test("rows older than ten minutes, or more than the most kept, are let go, so no
   h.push(row(0));
   h.push(row(300));
   h.push(row(601));
-  assert.deepEqual(h.rows.map((r) => r.t), [300, 601]);
+  assert.deepEqual(
+    h.rows.map((r) => r.t),
+    [300, 601],
+  );
   // and while nothing comes, by the time now
   h.prune(1000);
-  assert.deepEqual(h.rows.map((r) => r.t), [601]);
+  assert.deepEqual(
+    h.rows.map((r) => r.t),
+    [601],
+  );
   h.prune(1300);
   assert.deepEqual(h.rows, []);
   const many = new History(1e9);
@@ -175,7 +222,10 @@ test("rows older than ten minutes, or more than the most kept, are let go, so no
   assert.equal(many.rows[0].t, 11);
   assert.equal(new Set(many.rows.map((r) => r.k % MAX_ROWS)).size, MAX_ROWS);
   // a row older than the time axis reaches is never drawn
-  assert.deepEqual(blitPlan([{ ...row(0), k: 0, dur: ROW_S, cont: false }], timeMap(480), 700, W92, 100), []);
+  assert.deepEqual(
+    blitPlan([{ ...row(0), k: 0, dur: ROW_S, cont: false }], timeMap(480), 700, W92, 100),
+    [],
+  );
 });
 
 test("nothing to draw, nothing drawn", () => {
@@ -190,7 +240,8 @@ test("nothing to draw, nothing drawn", () => {
 /** Lines as the server sends them: eight a second, each a little early or late (a fixed
  * pseudo-random jitter), arriving four at a time; kept as a lane keeps them (History). */
 function served(seconds, rate = 8) {
-  const kept = new History(600), batches = [];
+  const kept = new History(600),
+    batches = [];
   let seed = 7;
   const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.02;
   for (let n = 0; n < seconds * rate; n++) {
@@ -206,43 +257,67 @@ function served(seconds, rate = 8) {
 // whole device pixel, so not one column is left unpainted, at any scale, at any moment.
 test("neighbouring draws always meet on a whole device pixel, at scale 1, 1.25, 1.5 and 2", () => {
   const batches = served(700).slice(-24); // the last twelve seconds, a batch at a time
-  for (const scale of [1, 1.25, 1.5, 2]) for (const w of [480, 700, 700.5, 913]) {
-    const tm = timeMap(w), edge = Math.round(w * scale);
-    for (const rows of batches) {
-      const ops = blitPlan(rows, tm, rows.at(-1).t, W92, 100 * scale, scale), at = `scale ${scale}, ${w} px`;
-      assert.ok(ops.length > 16, at);
-      assert.equal(ops.at(-1).x + ops.at(-1).w, edge, `${at}: the newest row ends at the right edge`);
-      for (const o of ops) assert.ok(Number.isInteger(o.x) && Number.isInteger(o.w) && o.w > 0, `${at}: ${JSON.stringify(o)}`);
-      for (let q = 1; q < ops.length; q++) {
-        const gap = ops[q].x - (ops[q - 1].x + ops[q - 1].w);
-        assert.equal(gap, 0, `${at}: ${gap} px between draws ${q - 1} and ${q} (${JSON.stringify(ops[q - 1])}, ${JSON.stringify(ops[q])})`);
-      }
-      // ten minutes kept at eight rows a second: drawn out to the left edge, "10 min"
-      assert.equal(ops[0].x, 0, `${at}: the oldest row reaches the left edge`);
-      // older rows squeezed: far fewer draws than rows, each row drawn once
-      assert.ok(ops.length < 400, `${at}: ${ops.length} draws`);
-      const seen = new Set();
-      for (const o of ops) for (let k = o.k0; k < o.k0 + o.n; k++) {
-        assert.ok(!seen.has(k), `${at}: row ${k} twice`);
-        seen.add(k);
+  for (const scale of [1, 1.25, 1.5, 2])
+    for (const w of [480, 700, 700.5, 913]) {
+      const tm = timeMap(w),
+        edge = Math.round(w * scale);
+      for (const rows of batches) {
+        const ops = blitPlan(rows, tm, rows.at(-1).t, W92, 100 * scale, scale),
+          at = `scale ${scale}, ${w} px`;
+        assert.ok(ops.length > 16, at);
+        assert.equal(
+          ops.at(-1).x + ops.at(-1).w,
+          edge,
+          `${at}: the newest row ends at the right edge`,
+        );
+        for (const o of ops)
+          assert.ok(
+            Number.isInteger(o.x) && Number.isInteger(o.w) && o.w > 0,
+            `${at}: ${JSON.stringify(o)}`,
+          );
+        for (let q = 1; q < ops.length; q++) {
+          const gap = ops[q].x - (ops[q - 1].x + ops[q - 1].w);
+          assert.equal(
+            gap,
+            0,
+            `${at}: ${gap} px between draws ${q - 1} and ${q} (${JSON.stringify(ops[q - 1])}, ${JSON.stringify(ops[q])})`,
+          );
+        }
+        // ten minutes kept at eight rows a second: drawn out to the left edge, "10 min"
+        assert.equal(ops[0].x, 0, `${at}: the oldest row reaches the left edge`);
+        // older rows squeezed: far fewer draws than rows, each row drawn once
+        assert.ok(ops.length < 400, `${at}: ${ops.length} draws`);
+        const seen = new Set();
+        for (const o of ops)
+          for (let k = o.k0; k < o.k0 + o.n; k++) {
+            assert.ok(!seen.has(k), `${at}: row ${k} twice`);
+            seen.add(k);
+          }
       }
     }
-  }
 });
 
 test("ten minutes of the server's rows are kept, so the oldest part of the lane is drawn", () => {
   const rows = served(700).at(-1);
   const age = rows.at(-1).t - rows[0].t;
   assert.ok(age > 599.8 && age <= 600, `${age} s kept`);
-  assert.ok(rows.length <= MAX_ROWS && MAX_ROWS >= 600 * 8, `${rows.length} rows, ${MAX_ROWS} most`);
+  assert.ok(
+    rows.length <= MAX_ROWS && MAX_ROWS >= 600 * 8,
+    `${rows.length} rows, ${MAX_ROWS} most`,
+  );
 });
 
 test("a plan is in device pixels: at scale 2 every edge is twice as far", () => {
-  const h = new History(), tm = timeMap(480);
+  const h = new History(),
+    tm = timeMap(480);
   for (let k = 0; k < 10; k++) h.push(row(100 + k * 0.5));
-  const one = blitPlan(h.rows, tm, 104.5, [91.8, 94.2], 100, 1), two = blitPlan(h.rows, tm, 104.5, [91.8, 94.2], 200, 2);
+  const one = blitPlan(h.rows, tm, 104.5, [91.8, 94.2], 100, 1),
+    two = blitPlan(h.rows, tm, 104.5, [91.8, 94.2], 200, 2);
   assert.equal(one.length, 10);
-  assert.deepEqual(two.map((o) => [o.x, o.w, Math.round(o.y), Math.round(o.h)]), one.map((o) => [o.x * 2, o.w * 2, Math.round(o.y * 2), Math.round(o.h * 2)]));
+  assert.deepEqual(
+    two.map((o) => [o.x, o.w, Math.round(o.y), Math.round(o.h)]),
+    one.map((o) => [o.x * 2, o.w * 2, Math.round(o.y * 2), Math.round(o.h * 2)]),
+  );
 });
 
 test("the page's clock is the server's as the rows tell it, and keeps moving between them", () => {
@@ -274,11 +349,17 @@ test("the lane keeps no rows of its own: it draws the receiver's history at its 
   assert.match(lane, /const hist = useRef\(historyOf\(p\.id\)\);/);
   assert.doesNotMatch(lane, /\.clear\(\)|new Rows|rows = \[\]/);
   // drawn at the lane's span, at the server's time now, and again whenever the span moves
-  assert.match(lane, /drawPlan\(g, r\.ring, blitPlan\(hs\.rows, timeMap\(w\), now, span, hd, s\), r\.hd\);/);
+  assert.match(
+    lane,
+    /drawPlan\(g, r\.ring, blitPlan\(hs\.rows, timeMap\(w\), now, span, hd, s\), r\.hd\);/,
+  );
   assert.match(lane, /\}, \[wfW, p\.h, lo, hi\]\);/);
   // time keeps moving, and nothing is picked up per row in the page's state
   assert.match(lane, /setInterval\(/);
   assert.doesNotMatch(lane, /setRowCentre|rowCentre/);
   // a swept stretch is kept once, from when the lane saw it begin
-  assert.match(lane, /hist\.current\.sweep\(rowFromSweep\(swSpec, 0\), sweptKey\(swSpec\), from, clock\.now\(\)\)/);
+  assert.match(
+    lane,
+    /hist\.current\.sweep\(rowFromSweep\(swSpec, 0\), sweptKey\(swSpec\), from, clock\.now\(\)\)/,
+  );
 });

@@ -17,7 +17,11 @@ import "./setup/setup.css";
 
 const EVERY_MS = 4000;
 
-export function AddReceiver({ taken, plugged, onAdded }: {
+export function AddReceiver({
+  taken,
+  plugged,
+  onAdded,
+}: {
   /** The receivers set up, by id. */
   taken: string[];
   /** How many of them are plugged in (macOS counts them among what it sees). */
@@ -28,15 +32,25 @@ export function AddReceiver({ taken, plugged, onAdded }: {
   const [open, setOpen] = useState(false);
   const [v, setV] = useState<RadioView | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const btn = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null),
+    box = useRef<HTMLDivElement>(null);
   // where the button sits too near an edge (the narrow list's head), the popover slides back
   // inside the window, the page's gutter kept
   const [shift, setShift] = useState(0);
   useLayoutEffect(() => {
     if (!open || !box.current) return setShift(0);
     // its own width, not the drawn one: it opens growing from its corner
-    const at = box.current.getBoundingClientRect().left - shift, width = box.current.offsetWidth, gutter = 16, w = document.documentElement.clientWidth;
-    setShift(at < gutter ? gutter - at : at + width > w - gutter ? Math.max(gutter - at, w - gutter - (at + width)) : 0);
+    const at = box.current.getBoundingClientRect().left - shift,
+      width = box.current.offsetWidth,
+      gutter = 16,
+      w = document.documentElement.clientWidth;
+    setShift(
+      at < gutter
+        ? gutter - at
+        : at + width > w - gutter
+          ? Math.max(gutter - at, w - gutter - (at + width))
+          : 0,
+    );
   }, [open]);
   const look = async () => {
     try {
@@ -54,7 +68,9 @@ export function AddReceiver({ taken, plugged, onAdded }: {
   useEffect(() => {
     if (!open) return;
     look();
-    const t = setInterval(() => { if (!document.hidden) look(); }, EVERY_MS);
+    const t = setInterval(() => {
+      if (!document.hidden) look();
+    }, EVERY_MS);
     return () => clearInterval(t);
   }, [open]);
   // a press outside closes it; Escape, wherever the focus is, closes it and gives the focus back
@@ -74,7 +90,10 @@ export function AddReceiver({ taken, plugged, onAdded }: {
     document.addEventListener("pointerdown", away, true);
     document.addEventListener("keydown", esc, true);
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>("h2")?.focus());
-    return () => { document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc, true); };
+    return () => {
+      document.removeEventListener("pointerdown", away, true);
+      document.removeEventListener("keydown", esc, true);
+    };
   }, [open]);
   // what had the focus went away (a button replaced by its form): the focus stays inside, on the
   // first field there, else the heading
@@ -82,7 +101,10 @@ export function AddReceiver({ taken, plugged, onAdded }: {
     if (e.relatedTarget) return;
     requestAnimationFrame(() => {
       if (document.activeElement !== document.body || !box.current) return;
-      (box.current.querySelector<HTMLElement>("input, select, textarea") ?? box.current.querySelector<HTMLElement>("h2"))?.focus();
+      (
+        box.current.querySelector<HTMLElement>("input, select, textarea") ??
+        box.current.querySelector<HTMLElement>("h2")
+      )?.focus();
     });
   };
   const added = async () => {
@@ -90,26 +112,64 @@ export function AddReceiver({ taken, plugged, onAdded }: {
     close();
   };
   const fresh = v?.dongles ?? [];
-  const tools = v?.tools?.rtl_sdr ?? true, inApp = !!v?.tools?.mac_app;
+  const tools = v?.tools?.rtl_sdr ?? true,
+    inApp = !!v?.tools?.mac_app;
   return (
     <span className="rd-add">
-      <Button ref={btn} size="sm" variant="ghost" icon="plus" aria-expanded={open} aria-controls={open ? "rd-addpop" : undefined}
-              onClick={() => (open ? close() : setOpen(true))}>
+      <Button
+        ref={btn}
+        size="sm"
+        variant="ghost"
+        icon="plus"
+        aria-expanded={open}
+        aria-controls={open ? "rd-addpop" : undefined}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
         Add a receiver
       </Button>
       {open && (
-        <div ref={box} id="rd-addpop" className="pop rd-addpop" role="dialog" aria-labelledby="rd-addpop-h" onBlur={kept}
-             style={shift ? { translate: `${shift}px 0` } : undefined}>
-          <h2 id="rd-addpop-h" tabIndex={-1}>Add a receiver</h2>
+        <div
+          ref={box}
+          id="rd-addpop"
+          className="pop rd-addpop"
+          role="dialog"
+          aria-labelledby="rd-addpop-h"
+          onBlur={kept}
+          style={shift ? { translate: `${shift}px 0` } : undefined}
+        >
+          <h2 id="rd-addpop-h" tabIndex={-1}>
+            Add a receiver
+          </h2>
           {!v ? (
-            <p className="m-line" role="status">{error ? `Couldn't look for receivers: ${error}` : "Looking for receivers…"}</p>
+            <p className="m-line" role="status">
+              {error ? `Couldn't look for receivers: ${error}` : "Looking for receivers…"}
+            </p>
           ) : (
             <>
-              <FirstReceiver dongles={fresh} tools={tools} inApp={inApp} usb={usbBeyond(v.usb ?? NO_USB, plugged)} taken={taken} look={look} onAdded={added} />
+              <FirstReceiver
+                dongles={fresh}
+                tools={tools}
+                inApp={inApp}
+                usb={usbBeyond(v.usb ?? NO_USB, plugged)}
+                taken={taken}
+                look={look}
+                onAdded={added}
+              />
               {tools && fresh.length > 0 && (
-                <div className="m-actions"><ActButton size="sm" variant="ghost" icon="refresh" run={look}>Look again</ActButton></div>
+                <div className="m-actions">
+                  <ActButton size="sm" variant="ghost" icon="refresh" run={look}>
+                    Look again
+                  </ActButton>
+                </div>
               )}
-              <AddLine tools={tools} inApp={inApp} taken={taken} look={look} onAdded={added} offered />
+              <AddLine
+                tools={tools}
+                inApp={inApp}
+                taken={taken}
+                look={look}
+                onAdded={added}
+                offered
+              />
             </>
           )}
         </div>

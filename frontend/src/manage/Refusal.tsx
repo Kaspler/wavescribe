@@ -3,7 +3,15 @@
 // (`said`), the server's sentence goes under Details.
 import type { ReactNode } from "react";
 
-export function Refusal({ said, raw, children }: { said?: ReactNode; raw: string; children?: ReactNode }) {
+export function Refusal({
+  said,
+  raw,
+  children,
+}: {
+  said?: ReactNode;
+  raw: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="m-trouble" role="alert">
       <p>{said ?? raw}</p>

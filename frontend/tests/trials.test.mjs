@@ -4,9 +4,18 @@ import { test } from "node:test";
 import { trialById, trialsOf } from "../src/lib/trials.ts";
 
 const trial = (over = {}) => ({
-  id: "trial.0a1b2c3d", url: "https://radio.example.test/live", name: "radio.example.test", from: "internet",
-  written: false, audio_url: "/audio/trial.0a1b2c3d.pcm", state: "playing", stopped: null, error: null,
-  started: 1764300000, listeners: 1, ...over,
+  id: "trial.0a1b2c3d",
+  url: "https://radio.example.test/live",
+  name: "radio.example.test",
+  from: "internet",
+  written: false,
+  audio_url: "/audio/trial.0a1b2c3d.pcm",
+  state: "playing",
+  stopped: null,
+  error: null,
+  started: 1764300000,
+  listeners: 1,
+  ...over,
 });
 
 test("a status without trials says nothing of them; an empty list is none", () => {
@@ -18,8 +27,15 @@ test("a status without trials says nothing of them; an empty list is none", () =
 });
 
 test("trials are kept as sent, in order; what isn't one is left out", () => {
-  const stopped = trial({ id: "trial.ffff0000", state: "stopped", stopped: "failed", error: "Connection refused" });
-  const got = trialsOf({ trials: [stopped, null, 3, { id: "x" }, trial({ state: "nonsense" }), trial()] });
+  const stopped = trial({
+    id: "trial.ffff0000",
+    state: "stopped",
+    stopped: "failed",
+    error: "Connection refused",
+  });
+  const got = trialsOf({
+    trials: [stopped, null, 3, { id: "x" }, trial({ state: "nonsense" }), trial()],
+  });
   assert.deepEqual(got, [stopped, trial()]);
 });
 

@@ -78,33 +78,55 @@ export interface Looking {
   words: string;
 }
 
-const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : []);
+const names = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
 
 /** The ear's view's loan; null for none. */
 export function loanOf(ear: unknown): Loan | null {
-  const o = obj(obj(ear)?.[LOAN.view]), rx = o ? str(o.receiver) : null;
-  return o && rx ? { receiver: rx, was_mhz: num(o.was_mhz), center_mhz: num(o.center_mhz), paused: names(o.paused) } : null;
+  const o = obj(obj(ear)?.[LOAN.view]),
+    rx = o ? str(o.receiver) : null;
+  return o && rx
+    ? {
+        receiver: rx,
+        was_mhz: num(o.was_mhz),
+        center_mhz: num(o.center_mhz),
+        paused: names(o.paused),
+      }
+    : null;
 }
 
 /** A receiver's loan in the radio view; null for none, or one this page doesn't know. */
 export function rxLoanOf(x: unknown): RxLoan | null {
-  const o = obj(x), f = o?.for === "look" || o?.for === "ear" ? o.for : null;
-  return o && f ? { for: f, was_mhz: num(o.was_mhz), center_mhz: num(o.center_mhz), paused: names(o.paused) } : null;
+  const o = obj(x),
+    f = o?.for === "look" || o?.for === "ear" ? o.for : null;
+  return o && f
+    ? { for: f, was_mhz: num(o.was_mhz), center_mhz: num(o.center_mhz), paused: names(o.paused) }
+    : null;
 }
 
 /** A look's receiver, sent back where it was (`back`) or kept where it is now: what keeping it
  * changed, in the server's words ("" for none, and on sending it back). */
 export async function endLook(call: Post, id: string, back: boolean): Promise<string> {
-  const o = obj(await call(back ? "DELETE" : "POST", back ? rxLoanPath(id) : `${rxLoanPath(id)}/keep`, back ? undefined : {}));
-  return back ? "" : str(o?.words) ?? "";
+  const o = obj(
+    await call(
+      back ? "DELETE" : "POST",
+      back ? rxLoanPath(id) : `${rxLoanPath(id)}/keep`,
+      back ? undefined : {},
+    ),
+  );
+  return back ? "" : (str(o?.words) ?? "");
 }
 
 /** A move's own fields for a look: always a look, taken although it stops something only when
  * told, and ending the look around that holds it only when told. */
-export const lookAsk = (take: boolean, stopLook = false): Record<string, boolean> => ({ [LOAN.look]: true, ...loanAsk({ take, stopLook }) });
+export const lookAsk = (take: boolean, stopLook = false): Record<string, boolean> => ({
+  [LOAN.look]: true,
+  ...loanAsk({ take, stopLook }),
+});
 
 /** A refusal's would_stop (its data, or the data's own `would_stop` where it came with another
  * code, the kind's question first); null for none. */
@@ -112,18 +134,32 @@ export function wouldStopOf(code: string | null, data: Record<string, unknown>):
   const o = code === LOAN.wouldStop ? data : obj(data[LOAN.wouldStop]);
   const rx = o ? str(o.receiver) : null;
   if (!o || !rx) return null;
-  return { receiver: rx, words: str(o.error) ?? "", center_mhz: num(o.center_mhz), stations: names(o.stations), watches: names(o.watches), alerts: o.alerts === true };
+  return {
+    receiver: rx,
+    words: str(o.error) ?? "",
+    center_mhz: num(o.center_mhz),
+    stations: names(o.stations),
+    watches: names(o.watches),
+    alerts: o.alerts === true,
+  };
 }
 
 /** A refusal's looking; null for none. */
-export function lookingOf(code: string | null, data: Record<string, unknown>, message: string): Looking | null {
+export function lookingOf(
+  code: string | null,
+  data: Record<string, unknown>,
+  message: string,
+): Looking | null {
   if (code !== LOAN.looking) return null;
   const rx = str(data.receiver);
   return rx ? { receiver: rx, left_s: num(data.left_s), words: message } : null;
 }
 
 /** A refusal's held: the receiver and who holds it; null for none. */
-export function heldOf(code: string | null, data: Record<string, unknown>): { receiver: string; holder: string | null } | null {
+export function heldOf(
+  code: string | null,
+  data: Record<string, unknown>,
+): { receiver: string; holder: string | null } | null {
   const rx = code === LOAN.held ? str(data.receiver) : null;
   return rx ? { receiver: rx, holder: str(data.holder) } : null;
 }
@@ -132,11 +168,14 @@ type Post = (m: "GET" | "POST" | "DELETE", path: string, body?: unknown) => Prom
 
 /** The remembered answer; "ask" where the server says nothing else (an older one never borrows a
  * receiver, so it asks nothing either). */
-export const takeChoiceOf = (answer: unknown): TakeChoice => (obj(answer)?.take === "always" ? "always" : "ask");
-export const readTake = (call: Post) => call("GET", LOAN.settingPath).then(takeChoiceOf, () => "ask" as TakeChoice);
+export const takeChoiceOf = (answer: unknown): TakeChoice =>
+  obj(answer)?.take === "always" ? "always" : "ask";
+export const readTake = (call: Post) =>
+  call("GET", LOAN.settingPath).then(takeChoiceOf, () => "ask" as TakeChoice);
 
 /** Remembers the answer (Don't ask again, or Settings). */
-export const rememberTake = (call: Post, take: TakeChoice) => call("POST", LOAN.settingPath, { take });
+export const rememberTake = (call: Post, take: TakeChoice) =>
+  call("POST", LOAN.settingPath, { take });
 
 /** Keeps the lent receiver where it is: a move of its own; the server's words say what waits now. */
 export async function keepHere(call: Post): Promise<{ words: string; stopped: string[] }> {
@@ -155,22 +194,39 @@ export const loanAsk = (o: { take?: boolean; stopLook?: boolean }): Record<strin
  * and alerts on them can't fire. It goes back when you stop." For a look, "while you look here"
  * and "It goes back when you send it back." */
 export function leavesWords(w: WouldStop, verb: "listen" | "look" = "listen"): string {
-  const rx = w.receiver.toUpperCase(), n = w.stations.length, k = w.watches.length;
-  const what = [n ? `its ${n === 1 ? "station" : `${n} stations`}` : null, k ? `${k === 1 ? "its watch" : `its ${k} watches`}` : null].filter(Boolean).join(" and ");
-  const stops = what ? ` ${what[0].toUpperCase()}${what.slice(1)} ${n + k === 1 ? "isn't" : "aren't"} heard or written down meanwhile${w.alerts ? ", and alerts on them can't fire" : ""}.` : "";
+  const rx = w.receiver.toUpperCase(),
+    n = w.stations.length,
+    k = w.watches.length;
+  const what = [
+    n ? `its ${n === 1 ? "station" : `${n} stations`}` : null,
+    k ? `${k === 1 ? "its watch" : `its ${k} watches`}` : null,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  const stops = what
+    ? ` ${what[0].toUpperCase()}${what.slice(1)} ${n + k === 1 ? "isn't" : "aren't"} heard or written down meanwhile${w.alerts ? ", and alerts on them can't fire" : ""}.`
+    : "";
   return `Receiver ${rx} leaves where it is while you ${verb} here.${stops} It goes back when you ${verb === "look" ? "send it back" : "stop"}.`;
 }
 
 /** A look's line, under its receiver's lane: "Looking here for now · 3 stations paused". */
 export function lookLine(l: Pick<RxLoan, "paused">): string {
   const n = l.paused.length;
-  return ["Looking here for now", n ? `${n} ${n === 1 ? "station" : "stations"} paused` : null].filter(Boolean).join(" · ");
+  return ["Looking here for now", n ? `${n} ${n === 1 ? "station" : "stations"} paused` : null]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** The listening bar's line for a loan: "Receiver A is here for now · 3 stations paused". */
 export function loanLine(l: Loan): string {
-  const n = l.paused.length, rx = l.receiver.toUpperCase();
-  return [`Receiver ${rx} is here for now`, n ? `${n} ${n === 1 ? "station" : "stations"} paused` : null].filter(Boolean).join(" · ");
+  const n = l.paused.length,
+    rx = l.receiver.toUpperCase();
+  return [
+    `Receiver ${rx} is here for now`,
+    n ? `${n} ${n === 1 ? "station" : "stations"} paused` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** How long a look or scan has left, in words: "about 40 s", "about 3 min"; null where unknown. */
@@ -181,7 +237,11 @@ export function leftWords(s: number | null): string | null {
 }
 
 /** The (d) choice's sentence: "Receiver C is looking around, about 40 s left." */
-export function lookingWords(rx: string, what: "looking around" | "scanning", left: number | null): string {
+export function lookingWords(
+  rx: string,
+  what: "looking around" | "scanning",
+  left: number | null,
+): string {
   const w = leftWords(left);
   return `Receiver ${rx.toUpperCase()} is ${what}${w ? `, ${w} left` : ""}.`;
 }

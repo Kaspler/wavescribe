@@ -55,7 +55,14 @@ export interface KeepFollow {
  * frequency on the air. */
 export type KeepSource =
   | { trial: string }
-  | { address: string; name?: string | null; language?: string | null; hls?: boolean; checked?: boolean; detected?: boolean }
+  | {
+      address: string;
+      name?: string | null;
+      language?: string | null;
+      hls?: boolean;
+      checked?: boolean;
+      detected?: boolean;
+    }
   | { follow: KeepFollow }
   | { mark: KeepMark };
 
@@ -91,8 +98,11 @@ export const kindOf = (s: KeepSource): KeepKind =>
 export const isHls = (url: string) => /\.m3u8(\?|#|$)/i.test(url.trim());
 
 /** What a new internet station sends for its sound. */
-export const streamFields = (url: string, hls?: boolean): { stream: string } | { stream_hls: string } =>
-  hls ?? isHls(url) ? { stream_hls: url.trim() } : { stream: url.trim() };
+export const streamFields = (
+  url: string,
+  hls?: boolean,
+): { stream: string } | { stream_hls: string } =>
+  (hls ?? isHls(url)) ? { stream_hls: url.trim() } : { stream: url.trim() };
 
 /** A stream's site, without "www.": "radio.example" from "https://www.radio.example/live.mp3";
  * the address as it is when it isn't one. */
@@ -127,7 +137,8 @@ export const writtenNow = (st: Pick<KeptStation, "receiver" | "written_by">): st
 export function keptOnAir(st: KeptStation, listen = false): string {
   const r = st.receiver;
   const went = r && typeof r === "object" && r.moved ? r.id.toUpperCase() : null;
-  if (listen) return `Added ${st.name}, sound only${went ? `: receiver ${went} went there` : ""}. Nothing is written down.`;
+  if (listen)
+    return `Added ${st.name}, sound only${went ? `: receiver ${went} went there` : ""}. Nothing is written down.`;
   return writtenNow(st) ? ADDED_NOW : ADDED_WAITS;
 }
 
@@ -138,30 +149,58 @@ export const ADDED_WAITS = "Added. It's written whenever a receiver is there.";
 
 /** The answer to the server's question before a receiver moves: what the move stops, if anything. */
 export const moveWords = (stops: readonly string[]) =>
-  stops.length ? `Stop ${stops.length > 1 ? `${stops.slice(0, -1).join(", ")} and ${stops[stops.length - 1]}` : stops[0]} and add it` : "Move it and add it";
+  stops.length
+    ? `Stop ${stops.length > 1 ? `${stops.slice(0, -1).join(", ")} and ${stops[stops.length - 1]}` : stops[0]} and add it`
+    : "Move it and add it";
 
 /** What adding still needs before the station can be added, in the order the dialog asks: the
  * station's name (an address has none of its own), the language spoken, the home's languages
  * while they were never chosen, the person's tick for a kind of radio that asks for it, and the
  * receiver that tunes a frequency. Keep's button stays pressable; it says these instead. */
-export const keepMissing = (o: { name: boolean; lang: boolean; into: boolean; tick: boolean; receiver: boolean }): Need[] =>
-  ([
-    o.name && { id: "keep-name", say: "Give it a name: it's how it's shown on the reading page." },
-    o.lang && { id: "keep-lang", say: "Choose the language spoken, or tick Detect it." },
-    o.into && { id: "keep-into", say: "Choose a language to translate into, or None." },
-    o.tick && { id: "keep-tick", say: "Tick this to add it." },
-    o.receiver && { id: "keep-rx", say: "Choose the receiver that tunes it." },
-  ] as (Need | false)[]).filter((n): n is Need => !!n);
+export const keepMissing = (o: {
+  name: boolean;
+  lang: boolean;
+  into: boolean;
+  tick: boolean;
+  receiver: boolean;
+}): Need[] =>
+  (
+    [
+      o.name && {
+        id: "keep-name",
+        say: "Give it a name: it's how it's shown on the reading page.",
+      },
+      o.lang && { id: "keep-lang", say: "Choose the language spoken, or tick Detect it." },
+      o.into && { id: "keep-into", say: "Choose a language to translate into, or None." },
+      o.tick && { id: "keep-tick", say: "Tick this to add it." },
+      o.receiver && { id: "keep-rx", say: "Choose the receiver that tunes it." },
+    ] as (Need | false)[]
+  ).filter((n): n is Need => !!n);
 
-const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const andList = (xs: readonly string[]) =>
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
 /** The dialog's answer back, before its button: what adding it does with the choices as they stand, in
  * one plain line, so what looks chosen and what is chosen can't differ. `spoken`: the language's
  * name, "" while none is given; `into`: the names of the languages chosen to translate into. */
-export function keepSays(o: { does: string; follow: boolean; spoken: string; detect: boolean; into: readonly string[]; none: boolean }): string {
-  if (o.follow) return o.into.length ? `Once added: its text comes from the other Wavescribe, translated into ${andList(o.into)}.` : "Once added: its text comes from the other Wavescribe.";
+export function keepSays(o: {
+  does: string;
+  follow: boolean;
+  spoken: string;
+  detect: boolean;
+  into: readonly string[];
+  none: boolean;
+}): string {
+  if (o.follow)
+    return o.into.length
+      ? `Once added: its text comes from the other Wavescribe, translated into ${andList(o.into)}.`
+      : "Once added: its text comes from the other Wavescribe.";
   if (o.does === "listen") return "Once added: sound only, nothing is written down.";
-  const words = o.detect ? "written down in whichever language is spoken" : o.spoken ? `written down in ${o.spoken}` : "written down once you give the language spoken";
+  const words = o.detect
+    ? "written down in whichever language is spoken"
+    : o.spoken
+      ? `written down in ${o.spoken}`
+      : "written down once you give the language spoken";
   if (o.does !== "translate") return `Once added: ${words}, not translated.`;
   if (o.into.length) return `Once added: ${words}, and translated into ${andList(o.into)}.`;
   return `Once added: ${words}. Nothing is chosen to translate into yet.`;

@@ -66,6 +66,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --prefix frontend
+      - name: The page's sources are laid out by Prettier
+        run: npm --prefix frontend run format:check
       # Node's own test runner on the TypeScript sources: no test packages to install.
       - name: The page's own tests
         run: npm --prefix frontend test

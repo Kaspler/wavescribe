@@ -7,8 +7,18 @@ import type { MarkLook } from "./marks";
 /** A mark's state in two or three words. */
 export function markState(l: MarkLook): string {
   const after = l.after.replace(/^ · /, "");
-  const s = l.shape === "here" ? "on the air now" : l.shape === "active" ? "active now" : l.shape === "missing" ? "not seen just now"
-    : l.shape === "ghost" ? "seen here before" : l.shape === "seen" ? after || "seen before" : after || "quiet now";
+  const s =
+    l.shape === "here"
+      ? "on the air now"
+      : l.shape === "active"
+        ? "active now"
+        : l.shape === "missing"
+          ? "not seen just now"
+          : l.shape === "ghost"
+            ? "seen here before"
+            : l.shape === "seen"
+              ? after || "seen before"
+              : after || "quiet now";
   return l.isNew ? `new · ${s}` : s;
 }
 
@@ -37,16 +47,26 @@ const MARGIN = { edge: "at the window's edge", centre: "at the window's centre" 
 
 /** Where a point inside a window `span` isn't heard: its edge, or its centre's spike (null where
  * it is heard). */
-export function marginAt(span: readonly [number, number], mhz: number, heard: boolean): "edge" | "centre" | null {
+export function marginAt(
+  span: readonly [number, number],
+  mhz: number,
+  heard: boolean,
+): "edge" | "centre" | null {
   if (heard) return null;
-  const c = (span[0] + span[1]) / 2, half = (span[1] - span[0]) / 2;
+  const c = (span[0] + span[1]) / 2,
+    half = (span[1] - span[0]) / 2;
   return Math.abs(mhz - c) < half / 2 ? "centre" : "edge";
 }
 
 /** The antenna's word where the light rates the band below likely; null where it is likely or
  * not rated. */
-export const weakWords = (level: string | null | undefined, antenna: string | null): string | null =>
-  !antenna || !level || level === "likely" ? null : `${level === "unlikely" ? "weak" : "may be weak"} with ${antenna.replace(/^\w/, (c) => c.toLowerCase())}`;
+export const weakWords = (
+  level: string | null | undefined,
+  antenna: string | null,
+): string | null =>
+  !antenna || !level || level === "likely"
+    ? null
+    : `${level === "unlikely" ? "weak" : "may be weak"} with ${antenna.replace(/^\w/, (c) => c.toLowerCase())}`;
 
 /** The pointer's label at a point. */
 export function pointTip(p: PointAt): string {
@@ -54,9 +74,18 @@ export function pointTip(p: PointAt): string {
   if (p.off) return `${at} · ${p.off}`;
   const there = p.name != null || p.kept || p.look || p.found;
   const margin = p.margin ? MARGIN[p.margin] : null;
-  if (!there) return [at, p.notPlayed ? `${p.notPlayed}: not played` : null, margin, p.weak].filter(Boolean).join(" · ");
+  if (!there)
+    return [at, p.notPlayed ? `${p.notPlayed}: not played` : null, margin, p.weak]
+      .filter(Boolean)
+      .join(" · ");
   const what = p.name && p.name !== p.f ? `${p.name}, ${at}` : at;
-  const state = p.look ? markState(p.look) : p.kept ? "your station" : p.found ? "found by a look" : null;
+  const state = p.look
+    ? markState(p.look)
+    : p.kept
+      ? "your station"
+      : p.found
+        ? "found by a look"
+        : null;
   const act = p.notPlayed ? `${p.notPlayed}: not played` : "click to hear";
   return [what, state, margin, p.weak, act].filter(Boolean).join(" · ");
 }

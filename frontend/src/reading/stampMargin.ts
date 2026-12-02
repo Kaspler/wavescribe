@@ -18,7 +18,8 @@ export function fitStampMargin(doc: Document = document) {
   const measure = () => {
     const ruler = doc.createElement("div");
     ruler.setAttribute("aria-hidden", "true");
-    ruler.style.cssText = "position:absolute;top:0;left:0;display:grid;visibility:hidden;pointer-events:none;white-space:nowrap;font-size:var(--t-sm)";
+    ruler.style.cssText =
+      "position:absolute;top:0;left:0;display:grid;visibility:hidden;pointer-events:none;white-space:nowrap;font-size:var(--t-sm)";
     for (const form of stampForms()) {
       const span = doc.createElement("span");
       span.className = "num";

@@ -7,8 +7,11 @@ import "./shell.css";
 
 export function DisplayPage() {
   return (
-    <Section id="display-h" title="How the page looks here"
-             description="How the page looks on this device: light or dark, its look, and the colours of the waterfall. Kept in this browser; other devices choose their own.">
+    <Section
+      id="display-h"
+      title="How the page looks here"
+      description="How the page looks on this device: light or dark, its look, and the colours of the waterfall. Kept in this browser; other devices choose their own."
+    >
       <div className="settings-body display-body">
         <LookChoices />
       </div>

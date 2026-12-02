@@ -5,15 +5,36 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ONE_SCAN, OWN_SIGNALS, addPlace, freshDongles, heldByRegion, learnRefusal, learningOn, learntWords, rxName, takesInWords } from "../src/radio/setup/receivers.ts";
+import {
+  ONE_SCAN,
+  OWN_SIGNALS,
+  addPlace,
+  freshDongles,
+  heldByRegion,
+  learnRefusal,
+  learningOn,
+  learntWords,
+  rxName,
+  takesInWords,
+} from "../src/radio/setup/receivers.ts";
 
 const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-const SETUP = ["MySetup.tsx", "Details.tsx", "Add.tsx", "ReceiverParts.tsx", "receivers.ts", "Picker.tsx"].map((f) => `radio/setup/${f}`);
+const SETUP = [
+  "MySetup.tsx",
+  "Details.tsx",
+  "Add.tsx",
+  "ReceiverParts.tsx",
+  "receivers.ts",
+  "Picker.tsx",
+].map((f) => `radio/setup/${f}`);
 
 test("what a receiver takes in, said as Settings → Receivers says it", () => {
   assert.equal(takesInWords([90.8, 93.2]), "Takes in 90.8–93.2 MHz around its centre.");
   assert.equal(takesInWords([444.9000001, 447.3]), "Takes in 444.9–447.3 MHz around its centre.");
-  assert.equal(takesInWords([119.0625, 121.4625]), "Takes in 119.063–121.463 MHz around its centre.");
+  assert.equal(
+    takesInWords([119.0625, 121.4625]),
+    "Takes in 119.063–121.463 MHz around its centre.",
+  );
   assert.equal(rxName("a"), "A");
   assert.equal(rxName("rx12"), "rx12");
 });
@@ -41,16 +62,32 @@ test("what it has learnt of its own signals, and whether the scan job is learnin
   assert.match(learntWords({ count: 12, t: 1764300000 }), /^12 lines, \S+$/);
   assert.equal(learningOn({ learn_spurs: true, device: "c" }, "c"), true);
   assert.equal(learningOn({ learn_spurs: true, device: "c" }, "b"), false);
-  assert.equal(learningOn({ learn_spurs: false, device: "c" }, "c"), false, "a scan is not learning");
+  assert.equal(
+    learningOn({ learn_spurs: false, device: "c" }, "c"),
+    false,
+    "a scan is not learning",
+  );
   assert.equal(learningOn(null, "c"), false);
 });
 
 test("a refused learn says the server's sentence; only running stations can be paused for it", () => {
-  const busy = { message: "Receiver A is running Example FM. Pause it for the scan, or scan with another receiver.", code: "busy", data: { holders: ["Example FM", 3] } };
+  const busy = {
+    message:
+      "Receiver A is running Example FM. Pause it for the scan, or scan with another receiver.",
+    code: "busy",
+    data: { holders: ["Example FM", 3] },
+  };
   assert.deepEqual(learnRefusal(busy), { sentence: busy.message, pause: ["Example FM"] });
-  const one = { message: "Receiver C is already scanning: one scan runs at a time. Wait for it, or stop it.", code: "scanning", data: {} };
+  const one = {
+    message: "Receiver C is already scanning: one scan runs at a time. Wait for it, or stop it.",
+    code: "scanning",
+    data: {},
+  };
   assert.deepEqual(learnRefusal(one), { sentence: one.message, pause: [] });
-  assert.deepEqual(learnRefusal({ message: "Listening is paused." }), { sentence: "Listening is paused.", pause: [] });
+  assert.deepEqual(learnRefusal({ message: "Listening is paused." }), {
+    sentence: "Listening is paused.",
+    pause: [],
+  });
 });
 
 test("learning says, on the control, that it takes the one scan slot", () => {
@@ -59,7 +96,11 @@ test("learning says, on the control, that it takes the one scan slot", () => {
   assert.match(OWN_SIGNALS, /Disconnect the antenna/);
   const details = src("radio/setup/Details.tsx");
   assert.match(details, /\{OWN_SIGNALS\} \{ONE_SCAN\}/);
-  assert.match(details, /role="status">\{refused\.sentence\}/, "the server's own sentence, said in place");
+  assert.match(
+    details,
+    /role="status">\s*\{refused\.sentence\}/,
+    "the server's own sentence, said in place",
+  );
   assert.match(details, /Learnt signals: /);
 });
 
@@ -69,23 +110,60 @@ test("the radio stations a region change holds are the ones whose kind it would 
     { id: "y", privacy: "broadcast", privacy_region: "broadcast" },
     { id: "z", privacy: "broadcast" },
   ];
-  assert.deepEqual(heldByRegion(st).map((s) => s.id), ["x"]);
+  assert.deepEqual(
+    heldByRegion(st).map((s) => s.id),
+    ["x"],
+  );
   assert.deepEqual(heldByRegion(undefined), []);
-  assert.match(src("manage/Radio.tsx"), /const held = heldByRegion\(/, "the region's choice names them, counted the same way");
+  assert.match(
+    src("manage/Radio.tsx"),
+    /const held = heldByRegion\(/,
+    "the region's choice names them, counted the same way",
+  );
 });
 
 test("My setup mounts the receiver pieces kept in manage/, copied nowhere", () => {
-  const add = src("radio/setup/Add.tsx"), details = src("radio/setup/Details.tsx"), my = src("radio/setup/MySetup.tsx");
-  assert.match(add, /import \{ DeviceForm, FirstReceiver, NotWorking, nextId \} from "\.\.\/\.\.\/manage\/Receivers";/);
+  const add = src("radio/setup/Add.tsx"),
+    details = src("radio/setup/Details.tsx"),
+    my = src("radio/setup/MySetup.tsx");
+  assert.match(
+    add,
+    /import \{ DeviceForm, FirstReceiver, NotWorking, nextId \} from "\.\.\/\.\.\/manage\/Receivers";/,
+  );
   assert.match(my, /import \{ FirstReceiver \} from "\.\.\/\.\.\/manage\/Receivers";/);
-  assert.match(my, /import \{ REGION_WHY, RegionChoice, useRadio \} from "\.\.\/\.\.\/manage\/Radio";/);
+  assert.match(
+    my,
+    /import \{ REGION_WHY, RegionChoice, useRadio \} from "\.\.\/\.\.\/manage\/Radio";/,
+  );
   assert.match(details, /from "\.\/ReceiverParts";/);
   // each piece is defined once in the page's sources
   const all = ["manage/Receivers.tsx", "manage/Radio.tsx", ...SETUP].map(src).join("\n");
-  for (const def of ["function drawSpectrum", "function drawFall", "function useTuning", "function Spectrum", "function StationsTable", "const RATES", "function DeviceForm", "function FirstReceiver", "function NotWorking", "function RegionChoice"]) {
+  for (const def of [
+    "function drawSpectrum",
+    "function drawFall",
+    "function useTuning",
+    "function Spectrum",
+    "function StationsTable",
+    "const RATES",
+    "function DeviceForm",
+    "function FirstReceiver",
+    "function NotWorking",
+    "function RegionChoice",
+  ]) {
     assert.equal(all.split(def).length - 1, 1, def);
   }
-  for (const used of ["useTuning(d, reload)", "<TuningFields", "<WidthFields", "<ApplyBar", "<AwayNotes", "<StatusTags", "<AntennaTest", "<RemoveReceiver", "{open && <Spectrum", "<StationsTable"]) {
+  for (const used of [
+    "useTuning(d, reload)",
+    "<TuningFields",
+    "<WidthFields",
+    "<ApplyBar",
+    "<AwayNotes",
+    "<StatusTags",
+    "<AntennaTest",
+    "<RemoveReceiver",
+    "{open && <Spectrum",
+    "<StationsTable",
+  ]) {
     assert.ok(details.includes(used), `My setup: ${used}`);
   }
   // one call starts learning a receiver's own signals
@@ -94,15 +172,27 @@ test("My setup mounts the receiver pieces kept in manage/, copied nowhere", () =
 
 test("each receiver's technical side waits behind one Details fold; width and correction behind Advanced in it", () => {
   const details = src("radio/setup/Details.tsx");
-  assert.match(details, /<Fold id=\{`su-rx\.\$\{d\.id\}`\} summary=\{<>Details<span className="sr-only"> of Receiver \{name\}<\/span><\/>\}/);
+  assert.match(
+    details,
+    /<Fold\s+id=\{`su-rx\.\$\{d\.id\}`\}\s+summary=\{\s*<>\s*Details<span className="sr-only"> of Receiver \{name\}<\/span>\s*<\/>\s*\}/,
+  );
   // each receiver's Advanced is named with its receiver, for a screen reader among three of them
-  assert.match(details, /<Advanced id=\{`su-rx-\$\{d\.id\}`\} label=\{<>Advanced<span className="sr-only"> settings of Receiver \{name\}<\/span><\/>\}>\s*<WidthFields d=\{d\} t=\{t\} \/>/);
-  assert.match(src("components/ui.tsx"), /export const Advanced = \(\{ id, children, label = "Advanced" \}: \{ id: string; children: FoldBody; label\?: ReactNode \}\)/);
+  assert.match(
+    details,
+    /<Advanced\s+id=\{`su-rx-\$\{d\.id\}`\}\s+label=\{\s*<>\s*Advanced<span className="sr-only"> settings of Receiver \{name\}<\/span>\s*<\/>\s*\}\s*>\s*<WidthFields d=\{d\} t=\{t\} \/>/,
+  );
+  assert.match(
+    src("components/ui.tsx"),
+    /export const Advanced = \(\{\s+id,\s+children,\s+label = "Advanced",?\s+\}: \{\s+id: string;\s+children: FoldBody;\s+label\?: ReactNode;?\s+\}\)/,
+  );
   // the spectrum polls only while the fold is open; its stations out of reach show either way
   assert.match(details, /\{open && <Spectrum d=\{d\} bands=\{bands\} \/>\}/);
   assert.ok(details.indexOf("<AwayNotes") < details.indexOf("<Fold"));
   // Remove only for a receiver added on the page
-  assert.match(details, /d\.origin === "page" && <div className="m-actions su-dt-remove"><RemoveReceiver/);
+  assert.match(
+    details,
+    /d\.origin === "page" &&\s+\(?\s*<div className="m-actions su-dt-remove">\s*<RemoveReceiver/,
+  );
   const parts = src("radio/setup/ReceiverParts.tsx");
   assert.match(parts, /label="Width it takes in"/);
   assert.match(parts, /label="Frequency correction"/);
@@ -114,27 +204,38 @@ test("My setup is where receivers are added and the region chosen: no way out to
   for (const f of SETUP) assert.doesNotMatch(src(f), /#\/settings\/receivers/, f);
   const my = src("radio/setup/MySetup.tsx");
   assert.doesNotMatch(my, /RegionLine/);
-  assert.match(my, /<RegionChoice v=\{v\}/);
-  assert.match(my, /\{place === "top" && <AddOffer/);
-  assert.match(my, /\{place && <AddLine/);
+  assert.match(my, /<RegionChoice\s+v=\{v\}/);
+  assert.match(my, /\{place === "top" &&\s+\(?\s*<AddOffer/);
+  assert.match(my, /\{place &&\s+\(?\s*<AddLine/);
   // the receiver parts other pages mount send a person to My setup, never to Settings → Receivers
   const rx = src("manage/Receivers.tsx");
   const useDongle = rx.slice(rx.indexOf("export function UseDongle"), rx.indexOf("const PLUG_IN"));
   // one line, a label: what it listens to is My setup's, through Choose by serial
-  assert.match(useDongle, /plugged in, not in use yet\.\n\s*<\/p>/);
-  assert.match(useDongle, /<LinkButton href="#\/radio\/setup" variant="ghost">Choose by serial<\/LinkButton>/);
+  assert.match(useDongle, /plugged in, not in use\s+yet\.\n\s*<\/p>/);
+  assert.match(
+    useDongle,
+    /<LinkButton href="#\/radio\/setup" variant="ghost">\s*Choose by serial\s*<\/LinkButton>/,
+  );
   assert.doesNotMatch(rx, /#\/settings\/receivers|>Settings → Receivers</);
   const add = src("radio/setup/Add.tsx");
-  assert.match(add, />Add a receiver by its serial number</);
-  assert.match(add, />Look again</);
+  assert.match(add, />\s*Add a receiver by its serial number\s*</);
+  assert.match(add, />\s*Look again\s*</);
   assert.match(add, /<NotWorking tools=\{tools\} inApp=\{inApp\} \/>/);
 });
 
 test("the page's words: USB receiver, never dongle, where a person reads it", () => {
   const words = [ONE_SCAN, OWN_SIGNALS, takesInWords([1, 2])];
   // JSX text and quoted words with a space in them, each on one line: what a person reads
-  const shown = (f) => [...src(f).matchAll(/>([^<>{}\n]+)</g)].map((m) => m[1]).concat([...src(f).matchAll(/"([^"\n]*\s[^"\n]*)"/g)].map((m) => m[1]));
-  for (const f of ["radio/setup/Details.tsx", "radio/setup/Add.tsx", "radio/setup/ReceiverParts.tsx"]) words.push(...shown(f));
+  const shown = (f) =>
+    [...src(f).matchAll(/>([^<>{}]+)</g)]
+      .map((m) => m[1].replace(/\s+/g, " "))
+      .concat([...src(f).matchAll(/"([^"\n]*\s[^"\n]*)"/g)].map((m) => m[1]));
+  for (const f of [
+    "radio/setup/Details.tsx",
+    "radio/setup/Add.tsx",
+    "radio/setup/ReceiverParts.tsx",
+  ])
+    words.push(...shown(f));
   for (const w of words) assert.doesNotMatch(w, /dongle|demodulat|band plan(?! \))|spur/i, w);
 });
 
@@ -142,18 +243,37 @@ test("a receiver not plugged in: its last try said so, or the USB listing doesn'
   const { isGone } = await import("../src/radio/setup/receivers.ts");
   assert.equal(isGone({ serial: "X1", running: false, trouble: "unplugged" }, null), true);
   assert.equal(isGone({ serial: "X1", running: false, trouble: null }, [{ serial: "Y2" }]), true);
-  assert.equal(isGone({ serial: "X1", running: false, trouble: null }, [{ serial: "X1" }]), false, "plugged in and idle");
-  assert.equal(isGone({ serial: "X1", running: false, trouble: null }, null), false, "no listing: nothing is claimed");
-  assert.equal(isGone({ serial: "X1", running: true, trouble: "unplugged" }, []), false, "sending now");
+  assert.equal(
+    isGone({ serial: "X1", running: false, trouble: null }, [{ serial: "X1" }]),
+    false,
+    "plugged in and idle",
+  );
+  assert.equal(
+    isGone({ serial: "X1", running: false, trouble: null }, null),
+    false,
+    "no listing: nothing is claimed",
+  );
+  assert.equal(
+    isGone({ serial: "X1", running: true, trouble: "unplugged" }, []),
+    false,
+    "sending now",
+  );
 });
 
 test("Remove on an unplugged receiver says what happens to its stations before it is pressed", async () => {
   const { goneWords } = await import("../src/radio/setup/receivers.ts");
   const w = goneWords("B", ["Valley FM", "Harbour Talk"], false);
   assert.equal(w.confirm, "Remove it and its 2 stations");
-  assert.equal(w.after, "Its stations go with it: Valley FM and Harbour Talk. What they wrote down stays, in Earlier.");
+  assert.equal(
+    w.after,
+    "Its stations go with it: Valley FM and Harbour Talk. What they wrote down stays, in Earlier.",
+  );
   assert.equal(goneWords("C", [], false).confirm, "Remove Receiver C");
-  assert.equal(goneWords("A", ["X"], true).confirm, null, "one from the stations file is removed there");
+  assert.equal(
+    goneWords("A", ["X"], true).confirm,
+    null,
+    "one from the stations file is removed there",
+  );
   const f = goneWords("B", ["Valley FM", "Harbour Talk"], false, ["Harbour Talk"]);
   assert.equal(f.confirm, null, "a station set in the stations file can't be removed here");
   assert.match(f.line, /first remove Harbour Talk from the stations file, where it is set\.$/);

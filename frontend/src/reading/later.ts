@@ -5,7 +5,16 @@
 // the lines it translated are read again from the store and shown translated where they are, since
 // no event carries a translation made afterwards.
 import { useEffect, useRef } from "react";
-import { type LaterRequest, type Paused, type Resumed, isEnded, laterOf, newlyTranslated, trackPauses, translatedIn } from "../lib/later";
+import {
+  type LaterRequest,
+  type Paused,
+  type Resumed,
+  isEnded,
+  laterOf,
+  newlyTranslated,
+  trackPauses,
+  translatedIn,
+} from "../lib/later";
 import { S, refreshLines } from "../lib/live";
 import { emit, on, useTopics } from "../lib/store";
 import type { Utterance } from "../lib/types";
@@ -26,8 +35,14 @@ let timer = 0;
 let asking: Promise<void> | null = null;
 
 on("status", () => {
-  const next = trackPauses(LT.paused, S.live as Record<string, { translation_paused?: unknown }>, LT.resumed, Date.now() / 1000);
-  const changed = JSON.stringify(next) !== JSON.stringify({ paused: LT.paused, resumed: LT.resumed });
+  const next = trackPauses(
+    LT.paused,
+    S.live as Record<string, { translation_paused?: unknown }>,
+    LT.resumed,
+    Date.now() / 1000,
+  );
+  const changed =
+    JSON.stringify(next) !== JSON.stringify({ paused: LT.paused, resumed: LT.resumed });
   LT.paused = next.paused;
   LT.resumed = next.resumed;
   if (changed) emit("later");
@@ -48,7 +63,8 @@ function take(list: unknown) {
   for (const r of LT.requests) showTranslated(r);
   emit("later");
   clearTimeout(timer);
-  if (LT.requests.some((r) => !isEnded(r))) timer = window.setTimeout(() => void loadLater(), POLL_MS);
+  if (LT.requests.some((r) => !isEnded(r)))
+    timer = window.setTimeout(() => void loadLater(), POLL_MS);
 }
 
 /** Lines a request translated since last looked at, read again where they are loaded. */
@@ -66,7 +82,11 @@ const justTranslated = new Map<string, Set<number>>();
 
 /** Calls `reload` when a line of `lines`, a window of older lines of `station` that isn't kept
  * with the live ones, has just been translated afterwards. */
-export function useLaterIn(station: string, lines: readonly Utterance[] | null, reload: () => void) {
+export function useLaterIn(
+  station: string,
+  lines: readonly Utterance[] | null,
+  reload: () => void,
+) {
   const v = useTopics(`later:${station}`);
   const at = useRef(v); // what came before the window opened is already in it
   useEffect(() => {
@@ -77,7 +97,12 @@ export function useLaterIn(station: string, lines: readonly Utterance[] | null, 
 /** Asks for the requests, once at a time; nothing on another device. */
 export function loadLater(): Promise<void> {
   if (!S.manage) return Promise.resolve();
-  asking ??= get("/translate-later").then((v: Any) => take(v?.requests)).catch(() => {}).finally(() => { asking = null; });
+  asking ??= get("/translate-later")
+    .then((v: Any) => take(v?.requests))
+    .catch(() => {})
+    .finally(() => {
+      asking = null;
+    });
   return asking;
 }
 

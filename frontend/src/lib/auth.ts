@@ -68,7 +68,10 @@ export function withToken(init: RequestInit = {}): RequestInit {
 /** Whether an answer says a token is needed: 401 with `token_required`. */
 export async function asksForToken(r: Response): Promise<boolean> {
   if (r.status !== 401) return false;
-  const body = await r.clone().json().catch(() => null);
+  const body = await r
+    .clone()
+    .json()
+    .catch(() => null);
   return !!body?.token_required;
 }
 

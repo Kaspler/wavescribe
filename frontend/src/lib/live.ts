@@ -85,7 +85,10 @@ export async function post(url: string, body?: unknown): Promise<boolean> {
   try {
     const r = await fetch(url, {
       method: "POST",
-      headers: { "X-Wavescribe": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: {
+        "X-Wavescribe": "1",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!r.ok) {
@@ -141,7 +144,9 @@ export async function loadState() {
     if (lang) setPrefs({ lang });
   }
   // Stored alerts don't say what changed lately; what this page heard of that is kept.
-  S.alerts = new Map((state.alerts || []).map((a) => [a.id, { ...a, lately: S.alerts.get(a.id)?.lately }]));
+  S.alerts = new Map(
+    (state.alerts || []).map((a) => [a.id, { ...a, lately: S.alerts.get(a.id)?.lately }]),
+  );
   S.utts = {};
   S.index.clear();
   for (const u of state.recent) {
@@ -169,14 +174,19 @@ function applyStatus(status: Status) {
   S.live = status.stations || {};
   S.trials = trialsOf(status);
   const now = Date.now() / 1000;
-  S.upSince = Object.fromEntries(Object.entries(S.live).filter(([, s]) => s?.connected && !s.stopping)
-    .map(([id]) => [id, S.upSince[id] ?? now]));
+  S.upSince = Object.fromEntries(
+    Object.entries(S.live)
+      .filter(([, s]) => s?.connected && !s.stopping)
+      .map(([id]) => [id, S.upSince[id] ?? now]),
+  );
   // Stations added or removed elsewhere (another tab, a phone, the command line) reach the page
   // without a reload: by the server's count of station changes where it sends one, else by a
   // running station this page doesn't know, looked up once.
   if (S.loaded) {
     const rev = status.stations_rev;
-    const unknown = Object.keys(S.live).filter((id) => !Object.hasOwn(S.byId, id) && !lookedUp.has(id));
+    const unknown = Object.keys(S.live).filter(
+      (id) => !Object.hasOwn(S.byId, id) && !lookedUp.has(id),
+    );
     if ((rev !== undefined && seenRev !== undefined && rev !== seenRev) || unknown.length) {
       unknown.forEach((id) => lookedUp.add(id));
       loadState().catch(() => {});
@@ -206,7 +216,10 @@ function upsert(u: Utterance) {
     setTimeout(() => S.fresh.delete(u.key), FRESH_MS);
   }
   // Trim old text only while nobody is reading it (or past a hard cap).
-  if (list.length > HARD_MAX_PER_STATION || (list.length > MAX_PER_STATION && !S.reading.has(feed))) {
+  if (
+    list.length > HARD_MAX_PER_STATION ||
+    (list.length > MAX_PER_STATION && !S.reading.has(feed))
+  ) {
     list.splice(0, list.length - MAX_PER_STATION + 50).forEach((old) => S.index.delete(old.key));
   }
   emit(`utt:${feed}`, "utt");
@@ -243,7 +256,9 @@ export async function loadEarlier(id: string): Promise<number> {
   const list = S.utts[id] || [];
   const oldest = list.find((u) => u.id != null);
   if (!oldest) return 0;
-  const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&before_id=${oldest.id}`);
+  const r = await fetchRead(
+    `/api/history?station=${encodeURIComponent(id)}&before_id=${oldest.id}`,
+  );
   if (!r.ok) throw new Error(`the server answered ${r.status}`);
   const older: Utterance[] = await r.json();
   if (!older.length) return 0;
@@ -267,7 +282,9 @@ export async function refreshLines(id: string, ids: number[]): Promise<number> {
     const hi = Math.max(...loaded.map((u) => u.id!));
     const lo = Math.min(...loaded.map((u) => u.id!));
     const span = Math.min(100, list.filter((u) => u.id != null && u.id >= lo && u.id <= hi).length);
-    const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&before_id=${hi + 1}&limit=${span}`);
+    const r = await fetchRead(
+      `/api/history?station=${encodeURIComponent(id)}&before_id=${hi + 1}&limit=${span}`,
+    );
     if (!r.ok) break;
     const fresh: Utterance[] = await r.json();
     if (!Array.isArray(fresh) || !fresh.length) break;
@@ -297,10 +314,13 @@ const RETRY_MS = 3000;
 
 /** The events stream, reopened after the browser gives up on it. */
 function openStream(sink: Sink) {
-  ticketed("/api/events").then((url) => stream(sink, url), () => {
-    sink.conn("reconnecting");
-    setTimeout(() => openStream(sink), RETRY_MS);
-  });
+  ticketed("/api/events").then(
+    (url) => stream(sink, url),
+    () => {
+      sink.conn("reconnecting");
+      setTimeout(() => openStream(sink), RETRY_MS);
+    },
+  );
 }
 
 function stream(sink: Sink, url: string) {
@@ -310,7 +330,9 @@ function stream(sink: Sink, url: string) {
   let stuck = 0;
   const arm = () => {
     clearTimeout(stuck);
-    stuck = window.setTimeout(() => { if (es.readyState === EventSource.CONNECTING) sink.conn("blocked"); }, STUCK_MS);
+    stuck = window.setTimeout(() => {
+      if (es.readyState === EventSource.CONNECTING) sink.conn("blocked");
+    }, STUCK_MS);
   };
   arm();
   es.onopen = () => {
@@ -325,7 +347,9 @@ function stream(sink: Sink, url: string) {
       // ticket: try again ourselves, unless reading now needs a token
       clearTimeout(stuck);
       es.close();
-      streamWantsToken().then((wants) => { if (!wants) setTimeout(() => openStream(sink), RETRY_MS); });
+      streamWantsToken().then((wants) => {
+        if (!wants) setTimeout(() => openStream(sink), RETRY_MS);
+      });
     } else arm();
   };
   for (const name of ["utterance", "status", "alert", "rds"])
@@ -354,14 +378,19 @@ function browserEnv(): Env {
               return holdForGood();
             }
             follow();
-            locks.request(LOCK, () => { lead(); return holdForGood(); });
+            locks.request(LOCK, () => {
+              lead();
+              return holdForGood();
+            });
             return undefined;
           });
         }
       : null,
     channel: bc && {
       post: (m) => bc.postMessage(m),
-      listen: (f) => { bc.onmessage = (e) => f(e.data); },
+      listen: (f) => {
+        bc.onmessage = (e) => f(e.data);
+      },
     },
     open: openStream,
   };
@@ -382,8 +411,14 @@ let shared: Shared | null = null;
 
 /** The lines around one stored segment, for showing a line that is no longer loaded; null where
  * the server doesn't serve them (an older one ignores around_id and sends the newest instead). */
-export async function linesAround(id: string, seg: number, limit = 60): Promise<Utterance[] | null> {
-  const r = await fetchRead(`/api/history?station=${encodeURIComponent(id)}&around_id=${seg}&limit=${limit}`);
+export async function linesAround(
+  id: string,
+  seg: number,
+  limit = 60,
+): Promise<Utterance[] | null> {
+  const r = await fetchRead(
+    `/api/history?station=${encodeURIComponent(id)}&around_id=${seg}&limit=${limit}`,
+  );
   if (!r.ok) return null;
   const list: Utterance[] = await r.json();
   return Array.isArray(list) && list.some((u) => u.id === seg) ? list : null;
@@ -405,7 +440,10 @@ export function takeEvent(name: string, data: string) {
 
 export function connect() {
   onWanted(() => emit("auth"));
-  const reload = () => loadState().catch((e) => { if (!wanted()) setNotice(`Couldn't load the stations: ${e.message}`); });
+  const reload = () =>
+    loadState().catch((e) => {
+      if (!wanted()) setNotice(`Couldn't load the stations: ${e.message}`);
+    });
   shared = share(browserEnv(), {
     event: takeEvent,
     conn(c) {
@@ -436,7 +474,11 @@ export const paused = () => !!S.status?.paused;
  * status that follows says so too; this shows it at once. */
 export async function setPaused(on: boolean) {
   if (!(await post(on ? "/api/pause" : "/api/resume")) || !S.status) return;
-  S.status = { ...S.status, paused: on, paused_since: on ? S.status.paused_since ?? Date.now() / 1000 : null };
+  S.status = {
+    ...S.status,
+    paused: on,
+    paused_since: on ? (S.status.paused_since ?? Date.now() / 1000) : null,
+  };
   if (on) S.live = {};
   else if (S.notice === STARTS_ON_RESUME) setNotice("");
   emit("status");
@@ -446,7 +488,8 @@ export async function setPaused(on: boolean) {
  * then started, as Start was pressed for. */
 export async function switchOnAndStart(id: string) {
   setNotice("");
-  if (await post(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null })) await startStation(id);
+  if (await post(`/api/manage/stations/${encodeURIComponent(id)}`, { disabled: null }))
+    await startStation(id);
 }
 
 /** Start, pressed in a station list on a station its receiver doesn't hear where it is tuned:

@@ -3,7 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RadioReceiver } from "./data";
 import { OPENING_MS, troubleNews, type Troubles, troublesOf } from "./trouble";
-import { type Covering, coverReturns, hearingNothing, hearsNothingNews, troubleBack, troubleSentence } from "./words";
+import {
+  type Covering,
+  coverReturns,
+  hearingNothing,
+  hearsNothingNews,
+  troubleBack,
+  troubleSentence,
+} from "./words";
 
 /** The focus on `sel` once it is on the page (what was chosen or changed shows on a later
  * render: a few frames are waited for), else on `fallback`. */
@@ -18,7 +25,12 @@ export function focusSoon(sel: string, fallback?: string, frames = 60) {
  * again); never two at once. Keeps the last good answer; `error` is the last failure's message,
  * cleared by the next success. An answer `same` as the last keeps the last one, so nothing that
  * reads it draws again. `reload()` asks now. */
-export function usePoll<T>(fn: () => Promise<T>, ms: number, on = true, same?: (a: T, b: T) => boolean) {
+export function usePoll<T>(
+  fn: () => Promise<T>,
+  ms: number,
+  on = true,
+  same?: (a: T, b: T) => boolean,
+) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ask = useRef(fn);
@@ -46,10 +58,17 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, on = true, same?: (
   }, []);
   useEffect(() => {
     alive.current = true;
-    if (!on) return () => { alive.current = false; };
+    if (!on)
+      return () => {
+        alive.current = false;
+      };
     reload();
-    const id = setInterval(() => { if (!document.hidden) reload(); }, ms);
-    const wake = () => { if (!document.hidden) reload(); };
+    const id = setInterval(() => {
+      if (!document.hidden) reload();
+    }, ms);
+    const wake = () => {
+      if (!document.hidden) reload();
+    };
     document.addEventListener("visibilitychange", wake);
     return () => {
       alive.current = false;
@@ -65,7 +84,9 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number, on = true, same?: (
 export function useClock(ms: number): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
-    const tick = () => { if (!document.hidden) setNow(Date.now() / 1000); };
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now() / 1000);
+    };
     const id = setInterval(tick, ms);
     document.addEventListener("visibilitychange", tick);
     return () => {
@@ -77,14 +98,18 @@ export function useClock(ms: number): number {
 }
 
 /** An element's size in CSS px, following it as it changes. */
-export function useSize<E extends HTMLElement>(): [React.RefObject<E | null>, { w: number; h: number }] {
+export function useSize<E extends HTMLElement>(): [
+  React.RefObject<E | null>,
+  { w: number; h: number },
+] {
   const ref = useRef<E>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
-      const w = Math.round(e.contentRect.width), h = Math.round(e.contentRect.height);
+      const w = Math.round(e.contentRect.width),
+        h = Math.round(e.contentRect.height);
       setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
     });
     ro.observe(el);
@@ -98,7 +123,8 @@ export function useWide(px: number): boolean {
   const q = `(min-width: ${px}px)`;
   const [wide, setWide] = useState(() => matchMedia(q).matches);
   useEffect(() => {
-    const m = matchMedia(q), on = () => setWide(m.matches);
+    const m = matchMedia(q),
+      on = () => setWide(m.matches);
     m.addEventListener("change", on);
     on();
     return () => m.removeEventListener("change", on);
@@ -117,12 +143,21 @@ export function useTroubles(receivers: readonly RadioReceiver[] | undefined) {
   useEffect(() => {
     if (!receivers) return;
     opened.current ??= Date.now();
-    const was = held.current, now = troublesOf(was, receivers);
+    const was = held.current,
+      now = troublesOf(was, receivers);
     if (now === was) return;
     held.current = now;
     setTroubles(now);
     const told = Date.now() - opened.current >= OPENING_MS;
-    const text = told ? troubleNews(was, now, receivers.map((r) => r.id), troubleSentence, troubleBack) : "";
+    const text = told
+      ? troubleNews(
+          was,
+          now,
+          receivers.map((r) => r.id),
+          troubleSentence,
+          troubleBack,
+        )
+      : "";
     if (text) setNews((n) => ({ n: (n?.n ?? 0) + 1, text }));
   }, [receivers]);
   return { troubles, news };
@@ -131,7 +166,10 @@ export function useTroubles(receivers: readonly RadioReceiver[] | undefined) {
 /** The receivers that hear nothing (words.ts: not those in trouble), and what a screen reader is
  * told: each one's sentence once as it appears, nothing as it goes, nothing for those already so
  * as the page opens (OPENING_MS): their chips say it. */
-export function useHearsNothing(receivers: readonly RadioReceiver[] | undefined, troubles: Troubles) {
+export function useHearsNothing(
+  receivers: readonly RadioReceiver[] | undefined,
+  troubles: Troubles,
+) {
   const ids = hearingNothing(receivers ?? [], (id) => !!troubles[id]);
   const key = ids.join(" ");
   const was = useRef<string[]>([]);
@@ -140,7 +178,8 @@ export function useHearsNothing(receivers: readonly RadioReceiver[] | undefined,
   useEffect(() => {
     if (!receivers) return;
     opened.current ??= Date.now();
-    const now = key ? key.split(" ") : [], before = was.current;
+    const now = key ? key.split(" ") : [],
+      before = was.current;
     was.current = now;
     const text = Date.now() - opened.current >= OPENING_MS ? hearsNothingNews(before, now) : "";
     if (text) setNews((n) => ({ n: (n?.n ?? 0) + 1, text }));
@@ -154,7 +193,10 @@ export const OWN_MOVE_MS = 15000;
 /** What a screen reader is told as a receiver sent to cover goes back where it was by itself
  * ("B went back to 446.1 MHz."): once, as the radio view shows it there with no cover; nothing
  * for a move of the person's (`mine`), nor for the covers already there as the page opens. */
-export function useCoverReturns(receivers: readonly RadioReceiver[] | undefined, mine?: (id: string) => boolean) {
+export function useCoverReturns(
+  receivers: readonly RadioReceiver[] | undefined,
+  mine?: (id: string) => boolean,
+) {
   const was = useRef<Record<string, Covering | null> | null>(null);
   const [news, setNews] = useState<{ n: number; text: string } | null>(null);
   useEffect(() => {

@@ -19,17 +19,31 @@ test("every 2 s while no receiver is set up, every 10 s once one is or before it
 test("both setup pages poll at that pace and ask the first-receiver step to say it is looking", () => {
   for (const f of ["radio/setup/MySetup.tsx", "radio/setup/OneByOne.tsx"]) {
     const s = src(f);
-    assert.match(s, /useEvery\(rxEvery\(setup \? setup\.receivers\.length : null\), reloadRx\);/, f);
+    assert.match(
+      s,
+      /useEvery\(rxEvery\(setup \? setup\.receivers\.length : null\), reloadRx\);/,
+      f,
+    );
     assert.doesNotMatch(s, /useEvery\(10000, reloadRx\)/, f);
-    assert.match(s, /<FirstReceiver [^>]*looking \/>/, f);
+    assert.match(s, /<FirstReceiver\s+[^>]*looking\s+\/>/, f);
   }
 });
 
 test("the looking line: only where the page asks often, only when receivers can be seen, quiet", () => {
   const r = src("manage/Receivers.tsx");
-  assert.match(r, /const LOOKING = "Looking for receivers: one shows here a few seconds after it's plugged in\.";/);
-  assert.match(r, /\{tools && looking && <p className="rx-looking" role="status"><span className="rx-looking-dot" aria-hidden="true" \/>\{LOOKING\}<\/p>\}/);
-  assert.match(r, /looking = false \}/, "off unless the page asks often");
+  assert.match(
+    r,
+    /const LOOKING = "Looking for receivers: one shows here a few seconds after it's plugged in\.";/,
+  );
+  assert.match(
+    r,
+    /\{tools && looking &&\s+\(?\s*<p className="rx-looking" role="status">\s*<span className="rx-looking-dot" aria-hidden="true" \/>\s*\{LOOKING\}\s*<\/p>\s*\)?\s*\}/,
+  );
+  assert.match(r, /looking = false,?\s+\}/, "off unless the page asks often");
   const css = src("manage/manage.css");
-  assert.match(css, /\.rx-looking-dot \{[^}]*background: var\(--ink-3\);[^}]*animation: lamp-wait/, "neutral, not the amber waiting lamp");
+  assert.match(
+    css,
+    /\.rx-looking-dot \{[^}]*background: var\(--ink-3\);[^}]*animation: lamp-wait/,
+    "neutral, not the amber waiting lamp",
+  );
 });

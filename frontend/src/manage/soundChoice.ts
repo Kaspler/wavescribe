@@ -22,7 +22,10 @@ export function soundChoice(v: unknown): SoundChoice {
  * none for the system's sound or none. */
 export function soundsOf(choice: SoundChoice): [string, string][] {
   if (choice !== "valve" && choice !== "wood") return [];
-  return [[`${choice}-high`, "High"], [`${choice}-critical`, "Critical"]];
+  return [
+    [`${choice}-high`, "High"],
+    [`${choice}-critical`, "Critical"],
+  ];
 }
 
 /** Where the page gets a sound's WAV: on this machine only, as the setting is. */

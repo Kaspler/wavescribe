@@ -9,7 +9,8 @@ import type { Station, Utterance } from "./types";
 export const CAUGHT = "caught.air";
 
 /** The feed a line is read in: Caught on the air, or its station's column. */
-export const feedOf = (u: Pick<Utterance, "station" | "caught">): string => (u.caught === true ? CAUGHT : u.station);
+export const feedOf = (u: Pick<Utterance, "station" | "caught">): string =>
+  u.caught === true ? CAUGHT : u.station;
 
 /** Whether a column can be shown: a station this page has, or Caught on the air once the page
  * has loaded (before that, an empty feed would say that nothing was caught). */

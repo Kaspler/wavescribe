@@ -117,7 +117,12 @@ export function optionalOffer(m: ModelsView): { entry: ModelEntry; uses: string 
   const translates = picks.some((p) => byId.get(p.id)?.installed);
   const writer = m.llm ? byId.get(m.llm) : undefined;
   if (writer && !writer.installed) {
-    return { entry: writer, uses: translates ? "For summaries and questions" : "For translations, summaries and questions" };
+    return {
+      entry: writer,
+      uses: translates
+        ? "For summaries and questions"
+        : "For translations, summaries and questions",
+    };
   }
   if (translates || writer) return null;
   const first = byId.get(picks[0].id);
@@ -139,7 +144,8 @@ export function awaitedModels(languages: string[], needs: Need[]): Awaited[] {
     const need = needs.find((n) => n.what.includes(lang));
     if (!need) continue;
     const have = out.get(need.entry.id);
-    if (!have) out.set(need.entry.id, { id: need.entry.id, languages: [lang], gb: need.entry.size_gb });
+    if (!have)
+      out.set(need.entry.id, { id: need.entry.id, languages: [lang], gb: need.entry.size_gb });
     else if (!have.languages.includes(lang)) have.languages.push(lang);
   }
   return [...out.values()];
@@ -158,7 +164,9 @@ export function speaks(e: { languages?: string[] }, language: string): boolean {
  * server tells it once the model is here (detects_languages); before, by what that test looks for,
  * a Whisper that knows more than one language (asr/language.py, can_detect). */
 export const tellsLanguages = (e: ModelEntry): boolean =>
-  e.capability === "asr" && (e.installed ? !!e.detects_languages
+  e.capability === "asr" &&
+  (e.installed
+    ? !!e.detects_languages
     : e.backend === "mlx-audio" && /whisper/i.test(e.id) && (e.languages || []).length > 1);
 
 /** The languages said at the first start to be spoken on the radio (GET /setup/languages'
@@ -166,14 +174,23 @@ export const tellsLanguages = (e: ModelEntry): boolean =>
  * this machine, as for a station kept in it (keepNeeds). Only those no station speaks yet: the
  * stations' own come in `recommended`. `entry` null: no model here speaks it. "auto" (not known
  * yet) is left out: nothing can be named for it. */
-export function onAirSpeech(m: ModelsView, onAir: string[]): { lang: string; entry: ModelEntry | null }[] {
+export function onAirSpeech(
+  m: ModelsView,
+  onAir: string[],
+): { lang: string; entry: ModelEntry | null }[] {
   const byId = new Map(m.models.map((e) => [e.id, e]));
   const covered = new Set(Object.keys(m.recommended));
-  return [...new Set(onAir)].filter((l) => l && l !== "auto" && !covered.has(l)).map((lang) => {
-    const fit = (m.chains.asr || []).map((id) => byId.get(id)).filter((e): e is ModelEntry =>
-      !!e && e.capability === "asr" && speaks(e, lang) && e.fit?.level !== "too_big");
-    return { lang, entry: fit.find((e) => e.installed) || fit[0] || null };
-  });
+  return [...new Set(onAir)]
+    .filter((l) => l && l !== "auto" && !covered.has(l))
+    .map((lang) => {
+      const fit = (m.chains.asr || [])
+        .map((id) => byId.get(id))
+        .filter(
+          (e): e is ModelEntry =>
+            !!e && e.capability === "asr" && speaks(e, lang) && e.fit?.level !== "too_big",
+        );
+      return { lang, entry: fit.find((e) => e.installed) || fit[0] || null };
+    });
 }
 
 /** What keeping a station to write down needs that isn't downloaded, before it is kept: the speech
@@ -206,10 +223,18 @@ export function keepNeeds(m: ModelsView, language: string, translate: boolean): 
   if (!has("gate")) want(m.chains.gate?.[0]);
   const lang = language.trim();
   const unknown = !lang;
-  let speech = false, unspoken = false;
+  let speech = false,
+    unspoken = false;
   if (!unknown) {
-    const fit = (m.chains.asr || []).map((id) => byId.get(id)).filter((e): e is ModelEntry =>
-      !!e && e.capability === "asr" && (lang === "auto" ? tellsLanguages(e) : speaks(e, lang)) && e.fit?.level !== "too_big");
+    const fit = (m.chains.asr || [])
+      .map((id) => byId.get(id))
+      .filter(
+        (e): e is ModelEntry =>
+          !!e &&
+          e.capability === "asr" &&
+          (lang === "auto" ? tellsLanguages(e) : speaks(e, lang)) &&
+          e.fit?.level !== "too_big",
+      );
     if (!fit.length) unspoken = true;
     else if (!fit.some((e) => e.installed)) speech = want(fit[0].id);
   }
@@ -218,7 +243,15 @@ export function keepNeeds(m: ModelsView, language: string, translate: boolean): 
     const picks = [...(m.recommended.translation || []), ...(m.optional?.translation || [])];
     if (!picks.some((p) => byId.get(p.id)?.installed)) translator = want(picks[0]?.id);
   }
-  return { missing, speech, translator, unspoken, unknown, later: unknown && !has("asr"), detect: lang === "auto" };
+  return {
+    missing,
+    speech,
+    translator,
+    unspoken,
+    unknown,
+    later: unknown && !has("asr"),
+    detect: lang === "auto",
+  };
 }
 
 /** The one line under Keep's choice while what it keeps can't be written down yet: what it waits
@@ -232,37 +265,50 @@ export function keepNeedsLine(n: KeepNeeds, languageName: string): string | null
     return `No speech model here ${which} yet: it plays without text until one is added under Settings → Languages.`;
   }
   if (!n.missing.length && !n.later) return null;
-  const bytes = (es: ModelEntry[]) => es.reduce((sum, e) => sum + (e.left_bytes ?? (e.size_gb || 0) * 1e9), 0);
+  const bytes = (es: ModelEntry[]) =>
+    es.reduce((sum, e) => sum + (e.left_bytes ?? (e.size_gb || 0) * 1e9), 0);
   const sized = (es: ModelEntry[]) => (bytes(es) >= 1e8 ? sizeText(bytes(es)) : null);
   const asks = n.missing.find(needsLicence);
   const [fits, room] = roomForAll(n.missing);
-  const blocked = asks ? `${modelName(asks)} asks you to accept its licence first, under Settings → Languages; until then it plays without text.` : fits ? null : room;
+  const blocked = asks
+    ? `${modelName(asks)} asks you to accept its licence first, under Settings → Languages; until then it plays without text.`
+    : fits
+      ? null
+      : room;
   if (n.later) {
     const tr = n.translator ? n.missing.find((e) => e.capability === "translate") : undefined;
     const trSize = tr && sized([tr]);
     const what = `Its words appear once the speech model for its language has downloaded${tr ? `, and their translation once the translator${trSize ? ` (${trSize})` : ""} has` : ""}`;
     if (blocked) return `${what}. ${blocked}`;
-    return tr ? `${what}: both start when you add it, and the speech model's size shows once you give the language spoken.`
+    return tr
+      ? `${what}: both start when you add it, and the speech model's size shows once you give the language spoken.`
       : `${what}: it starts when you add it, and its size shows once you give the language spoken.`;
   }
-  const what = n.speech && n.translator ? "Its words appear once the speech model has downloaded, and their translation once the translator has"
-    : n.speech ? "Its words appear once the speech model has downloaded"
-    : n.translator ? "Its translation appears once the translator has downloaded"
-    : "Its words appear once the speech detector has downloaded";
+  const what =
+    n.speech && n.translator
+      ? "Its words appear once the speech model has downloaded, and their translation once the translator has"
+      : n.speech
+        ? "Its words appear once the speech model has downloaded"
+        : n.translator
+          ? "Its translation appears once the translator has downloaded"
+          : "Its words appear once the speech detector has downloaded";
   if (blocked) return `${what}. ${blocked}`;
   const size = sized(n.missing);
   return `${what}: ${size ? `${size}${n.speech && n.translator ? " in all" : ""}, ` : ""}started when you add it.`;
 }
 
 /** Whether a model can be downloaded with one click, or needs its licence accepted first. */
-export const needsLicence = (e: ModelEntry) => (e.tier === "opt-in" || e.tier === "restricted") && !e.accepted;
+export const needsLicence = (e: ModelEntry) =>
+  (e.tier === "opt-in" || e.tier === "restricted") && !e.accepted;
 
 /** How the page names a model: its name from the registry, else its id (`id` when the model
  * isn't in the list at all, as a download of one just removed). */
-export const modelName = (e: { id: string; name?: string } | undefined, id = ""): string => e?.name || e?.id || id;
+export const modelName = (e: { id: string; name?: string } | undefined, id = ""): string =>
+  e?.name || e?.id || id;
 
 /** A model's download size as the page says it everywhere (sizeText), or null when not known. */
-export const modelSize = (e: { size_gb: number | null }): string | null => (e.size_gb != null ? sizeText(e.size_gb * 1e9) : null);
+export const modelSize = (e: { size_gb: number | null }): string | null =>
+  e.size_gb != null ? sizeText(e.size_gb * 1e9) : null;
 
 /** The line that leads a model's row: what it does for the person, and its size. A model with no
  * summary (added from the catalogue, or your own) says `languages` instead. */
@@ -279,7 +325,8 @@ export const FIT_WORDS: Record<string, [string, FitTone]> = {
   too_big: ["Too big for this Mac", "warn"],
   unknown: ["Size unknown", "muted"],
 };
-export const fitWords = (level: string | undefined): [string, FitTone] => FIT_WORDS[level ?? "unknown"] || FIT_WORDS.unknown;
+export const fitWords = (level: string | undefined): [string, FitTone] =>
+  FIT_WORDS[level ?? "unknown"] || FIT_WORDS.unknown;
 
 /** A model's fit in numbers (catalog/models.py, fit): what it needs of the memory models can use. */
 export function memoryText(fit: { need_gb: number | null; available_gb: number }): string {
@@ -289,15 +336,23 @@ export function memoryText(fit: { need_gb: number | null; available_gb: number }
 
 /** A licence's id as a person reads it: SPDX's prefix for a licence of its own ("LicenseRef-Gemma")
  * left out. Accepting one still sends the id itself. */
-export const licenceName = (id: string | undefined): string => (id || "").replace(/^LicenseRef-/, "");
+export const licenceName = (id: string | undefined): string =>
+  (id || "").replace(/^LicenseRef-/, "");
 
 /** What a licence with terms (opt-in, or restricted to non-commercial use) asks before a
  * download, said beside the Download button so it is never hidden: the words before the
  * licence's name and after it. Null for a licence that asks nothing, or a model on disk. */
 export function licenceNeed(e: ModelEntry): [string, string] | null {
   if (e.installed || (e.tier !== "opt-in" && e.tier !== "restricted")) return null;
-  if (e.accepted) return ["You accepted its licence", e.tier === "restricted" ? ", for non-commercial use only" : ""];
-  return ["Needs you to accept its licence", e.tier === "restricted" ? ", for non-commercial use only" : ""];
+  if (e.accepted)
+    return [
+      "You accepted its licence",
+      e.tier === "restricted" ? ", for non-commercial use only" : "",
+    ];
+  return [
+    "Needs you to accept its licence",
+    e.tier === "restricted" ? ", for non-commercial use only" : "",
+  ];
 }
 
 /** The download size of a list of models in GB; models whose size isn't known count as nothing
@@ -319,17 +374,31 @@ export interface DownloadJob {
 
 /** The downloads of the models the stations wait for (`ids`), as the reading view's notice says
  * them: those running added up into one (for progressText), and the first that failed. */
-export function awaitedDownload(downloads: Record<string, DownloadJob> | undefined, ids: string[]): { running: DownloadJob | null; failed: DownloadJob | null } {
+export function awaitedDownload(
+  downloads: Record<string, DownloadJob> | undefined,
+  ids: string[],
+): { running: DownloadJob | null; failed: DownloadJob | null } {
   const jobs = ids.map((id) => downloads?.[id]).filter((j): j is DownloadJob => !!j);
   const running = jobs.filter((j) => j.state === "running" || j.state === "stopping");
   const failed = jobs.find((j) => j.state === "failed") || null;
   if (!running.length) return { running: null, failed };
-  const sum = (f: (j: DownloadJob) => number | null | undefined) => running.reduce((s, j) => s + (f(j) || 0), 0);
+  const sum = (f: (j: DownloadJob) => number | null | undefined) =>
+    running.reduce((s, j) => s + (f(j) || 0), 0);
   const bytes = sum((j) => j.bytes);
   const total = running.every((j) => j.total_bytes) ? sum((j) => j.total_bytes) : null;
   const speed = running.every((j) => j.speed != null) ? sum((j) => j.speed) : null;
   const eta_s = total != null && speed ? Math.round(Math.max(0, total - bytes) / speed) : null;
-  return { running: { model: running.map((j) => j.model).join(", "), state: "running", bytes, total_bytes: total, speed, eta_s }, failed };
+  return {
+    running: {
+      model: running.map((j) => j.model).join(", "),
+      state: "running",
+      bytes,
+      total_bytes: total,
+      speed,
+      eta_s,
+    },
+    failed,
+  };
 }
 
 /** A download's speed: 12 MB/s, 2.4 MB/s, 800 kB/s. */
@@ -344,7 +413,8 @@ export function timeLeft(s: number): string {
   if (s < 60) return `about ${Math.max(5, Math.round(s / 5) * 5)} s left`;
   const min = Math.round(s / 60);
   if (min < 60) return `about ${min} min left`;
-  const h = Math.floor(min / 60), rest = min % 60;
+  const h = Math.floor(min / 60),
+    rest = min % 60;
   return `about ${h} h${rest ? ` ${rest} min` : ""} left`;
 }
 
@@ -359,13 +429,17 @@ export function ofText(part: number, whole: number): string {
 export function keptText(e: ModelEntry): string | null {
   const have = e.have_bytes || 0;
   if (e.installed || have < 0.5e6) return null;
-  return e.left_bytes != null ? `${ofText(have, have + e.left_bytes)} downloaded` : `${sizeText(have)} downloaded`;
+  return e.left_bytes != null
+    ? `${ofText(have, have + e.left_bytes)} downloaded`
+    : `${sizeText(have)} downloaded`;
 }
 
 /** A model that isn't whole on this Mac, as the server says it, with the way out: null when it is
  * whole, or not downloaded at all. */
 export function damagedText(e: ModelEntry): string | null {
-  return !e.installed && e.damaged ? `${modelName(e)} isn't whole on this Mac (${e.damaged}): download it again.` : null;
+  return !e.installed && e.damaged
+    ? `${modelName(e)} isn't whole on this Mac (${e.damaged}): download it again.`
+    : null;
 }
 
 /** What a download that was cut off left of a model that no download continues, said plainly;
@@ -380,7 +454,9 @@ export function cutText(e: ModelEntry): string | null {
  * (only once the speed is measured: nothing is guessed). */
 export function progressText(j: DownloadJob): [string, string] {
   const done = j.bytes || 0;
-  const amount = j.total_bytes ? ofText(done, j.total_bytes) : `${done < 0.5e6 ? "0 MB" : sizeText(done)} so far`;
+  const amount = j.total_bytes
+    ? ofText(done, j.total_bytes)
+    : `${done < 0.5e6 ? "0 MB" : sizeText(done)} so far`;
   if (j.speed == null) return [amount, "measuring the speed…"];
   if (j.speed === 0) return [amount, "nothing arriving"];
   return [amount, speedText(j.speed) + (j.eta_s != null ? ` · ${timeLeft(j.eta_s)}` : "")];
@@ -388,15 +464,24 @@ export function progressText(j: DownloadJob): [string, string] {
 
 /** Whether what is left to download fits the free space on its disk, and the sentence that
  * says so: the free space when it fits, the shortfall when it doesn't. Sizes unknown: fits. */
-export function roomText(left: number | null | undefined, free: number | null | undefined): [boolean, string | null] {
+export function roomText(
+  left: number | null | undefined,
+  free: number | null | undefined,
+): [boolean, string | null] {
   if (free == null) return [true, null];
-  if (left != null && left > free) return [false, `Not enough room: ${sizeText(left)} to download and ${sizeText(free)} free on this disk. Make room first.`];
+  if (left != null && left > free)
+    return [
+      false,
+      `Not enough room: ${sizeText(left)} to download and ${sizeText(free)} free on this disk. Make room first.`,
+    ];
   return [true, `${sizeText(free)} free on this disk`];
 }
 
 /** The same for several models at once (Download what's missing), added up per disk; the first
  * disk without room, else the free space when they share one disk. */
-export function roomForAll(entries: { left_bytes?: number | null; free_bytes?: number | null; disk?: string | null }[]): [boolean, string | null] {
+export function roomForAll(
+  entries: { left_bytes?: number | null; free_bytes?: number | null; disk?: string | null }[],
+): [boolean, string | null] {
   const disks = new Map<string, { left: number; free: number }>();
   for (const e of entries) {
     if (e.disk == null || e.free_bytes == null) continue;
@@ -409,7 +494,8 @@ export function roomForAll(entries: { left_bytes?: number | null; free_bytes?: n
 }
 
 /** A sentence the server sends in lower case without its full stop, as the page shows it. */
-export const sentence = (s: string) => s[0].toUpperCase() + s.slice(1) + (/[.?]$/.test(s) ? "" : ".");
+export const sentence = (s: string) =>
+  s[0].toUpperCase() + s.slice(1) + (/[.?]$/.test(s) ? "" : ".");
 
 /** Bytes as the command line says them (modelfetch.size_text): 7.9 GB, 340 MB, under 1 MB.
  * Decimal, as models.toml's sizes and the Finder are. */
@@ -422,11 +508,16 @@ export function sizeText(n: number): string {
  * such sentence. Said only when something plans to use it. */
 export function afterRemoval(capability: string): string | null {
   switch (capability) {
-    case "asr": return "Stations that use it switch to the next installed model in the order, or play without text until one is downloaded.";
-    case "vad": return "Unless another speech detector is installed, stations play without text until one is downloaded.";
-    case "translate": return "Unless another translator is installed, nothing is translated until one is downloaded.";
-    case "gate": return "Unless another music filter is installed, songs are written down too.";
-    default: return null;
+    case "asr":
+      return "Stations that use it switch to the next installed model in the order, or play without text until one is downloaded.";
+    case "vad":
+      return "Unless another speech detector is installed, stations play without text until one is downloaded.";
+    case "translate":
+      return "Unless another translator is installed, nothing is translated until one is downloaded.";
+    case "gate":
+      return "Unless another music filter is installed, songs are written down too.";
+    default:
+      return null;
   }
 }
 
@@ -434,11 +525,16 @@ export function afterRemoval(capability: string): string | null {
  * the next download does with what a stopped one kept. */
 export function downloadState(j: DownloadJob): [string, string | null] {
   switch (j.state) {
-    case "running": return ["downloading", null];
-    case "stopping": return ["stopping…", null];
-    case "stopped": return ["stopped", j.note ? sentence(j.note) : null];
-    case "failed": return ["failed", j.error ? sentence(j.error) : null];
-    default: return [j.state, null];
+    case "running":
+      return ["downloading", null];
+    case "stopping":
+      return ["stopping…", null];
+    case "stopped":
+      return ["stopped", j.note ? sentence(j.note) : null];
+    case "failed":
+      return ["failed", j.error ? sentence(j.error) : null];
+    default:
+      return [j.state, null];
   }
 }
 
@@ -454,13 +550,19 @@ export type LlmOffer =
   | { kind: "failed"; entry: ModelEntry; job: DownloadJob }
   | { kind: "here"; entry: ModelEntry };
 
-export function llmOffer(m: { models: ModelEntry[]; llm?: string | null; downloads?: Record<string, DownloadJob> } | null | undefined): LlmOffer | null {
+export function llmOffer(
+  m:
+    | { models: ModelEntry[]; llm?: string | null; downloads?: Record<string, DownloadJob> }
+    | null
+    | undefined,
+): LlmOffer | null {
   if (!m || m.llm === undefined) return null;
   const entry = m.llm ? m.models.find((e) => e.id === m.llm) : undefined;
   if (!entry) return { kind: "none" };
   if (entry.installed) return { kind: "here", entry };
   const job = m.downloads?.[entry.id];
-  if (job && (job.state === "running" || job.state === "stopping")) return { kind: "downloading", entry, job };
+  if (job && (job.state === "running" || job.state === "stopping"))
+    return { kind: "downloading", entry, job };
   if (job?.state === "failed") return { kind: "failed", entry, job };
   return { kind: "get", entry, accept: needsLicence(entry), kept: !!keptText(entry) };
 }
@@ -471,20 +573,53 @@ export type LlmFor = "summaries" | "questions";
 /** What Summary and Ask say under their "off" sentence on this machine, and the one thing to do
  * there: download (`label`: the button's words), accept the licence first, retry, or look under
  * Languages. A running download's numbers go under its bar, not in `line`. */
-export function llmWords(o: LlmOffer, what: LlmFor): { line: string; act: "download" | "accept" | "retry" | "settings" | null; label: string | null } {
+export function llmWords(
+  o: LlmOffer,
+  what: LlmFor,
+): {
+  line: string;
+  act: "download" | "accept" | "retry" | "settings" | null;
+  label: string | null;
+} {
   const does = what === "summaries" ? "writes summaries" : "answers questions";
-  if (o.kind === "none") return { line: `No model that ${does} fits this machine.`, act: "settings", label: null };
+  if (o.kind === "none")
+    return { line: `No model that ${does} fits this machine.`, act: "settings", label: null };
   const name = modelName(o.entry);
   if (o.kind === "downloading") {
-    return { line: `Downloading ${name}. ${what === "summaries" ? "Summaries can be made" : "You can ask"} once it's here.`, act: null, label: null };
+    return {
+      line: `Downloading ${name}. ${what === "summaries" ? "Summaries can be made" : "You can ask"} once it's here.`,
+      act: null,
+      label: null,
+    };
   }
-  if (o.kind === "failed") return { line: `The download of ${name} failed: ${o.job.error ? o.job.error.replace(/[.]$/, "") : "it didn't say why"}.`, act: "retry", label: "Retry" };
+  if (o.kind === "failed")
+    return {
+      line: `The download of ${name} failed: ${o.job.error ? o.job.error.replace(/[.]$/, "") : "it didn't say why"}.`,
+      act: "retry",
+      label: "Retry",
+    };
   if (o.kind === "here") {
-    return { line: o.entry.error ? `${name} is downloaded but failed to load: ${o.entry.error.replace(/[.]$/, "")}.` : `${name} is downloaded, but this run isn't using it.`, act: "settings", label: null };
+    return {
+      line: o.entry.error
+        ? `${name} is downloaded but failed to load: ${o.entry.error.replace(/[.]$/, "")}.`
+        : `${name} is downloaded, but this run isn't using it.`,
+      act: "settings",
+      label: null,
+    };
   }
   const line = `${name} ${does} on this machine, offline. It is downloaded once.`;
-  if (o.accept) return { line: `${line} Its licence (${licenceName(o.entry.license)}) asks you to accept it first.`, act: "accept", label: "Accept the licence…" };
-  if (o.kept) return { line: `${name} ${does} on this machine, offline. ${keptText(o.entry)} already: Continue goes on from there.`, act: "download", label: `Continue${o.entry.left_bytes ? ` · ${sizeText(o.entry.left_bytes)}` : ""}` };
+  if (o.accept)
+    return {
+      line: `${line} Its licence (${licenceName(o.entry.license)}) asks you to accept it first.`,
+      act: "accept",
+      label: "Accept the licence…",
+    };
+  if (o.kept)
+    return {
+      line: `${name} ${does} on this machine, offline. ${keptText(o.entry)} already: Continue goes on from there.`,
+      act: "download",
+      label: `Continue${o.entry.left_bytes ? ` · ${sizeText(o.entry.left_bytes)}` : ""}`,
+    };
   const size = modelSize(o.entry);
   return { line, act: "download", label: `Download${size ? ` · ${size}` : ""}` };
 }

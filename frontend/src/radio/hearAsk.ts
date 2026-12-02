@@ -70,14 +70,21 @@ export type Busy = Looking & { what: "looking around" | "scanning" };
 
 /** Hears `req` by the rules: plays it, or asks the one panel, or says why in the bar. Whether it
  * plays now. */
-export async function hearByRules(d: HearDeps, req: HearReq, pre: { busy?: Busy | null; warning?: string | null } = {}): Promise<boolean> {
+export async function hearByRules(
+  d: HearDeps,
+  req: HearReq,
+  pre: { busy?: Busy | null; warning?: string | null } = {},
+): Promise<boolean> {
   if (pre.busy) {
     openPanel(d, req, null, null, pre.busy, null);
     return false;
   }
   const r = await d.hear(req);
   if (!r) return true;
-  const tick = r.code === "acknowledge" ? { says: r.says || r.message, warning: pre.warning ?? null, kind: req.kind ?? null } : null;
+  const tick =
+    r.code === "acknowledge"
+      ? { says: r.says || r.message, warning: pre.warning ?? null, kind: req.kind ?? null }
+      : null;
   const looking = r.looking ? { ...r.looking, what: "looking around" as const } : null;
   if (tick || r.wouldStop || looking) {
     openPanel(d, req, tick, r.wouldStop ?? null, looking, pre.warning ?? null);
@@ -89,7 +96,12 @@ export async function hearByRules(d: HearDeps, req: HearReq, pre: { busy?: Busy 
 
 /** What a click says at once, without asking the server: the server has no ear, listening is
  * paused, or a fact rules its kind out (no decoder for it); null where it asks. */
-export function clickSays(o: { missing: boolean; paused: boolean; fact: string | null; f: string }): string | null {
+export function clickSays(o: {
+  missing: boolean;
+  paused: boolean;
+  fact: string | null;
+  f: string;
+}): string | null {
   if (o.missing) return "This Wavescribe can't play a frequency yet.";
   if (o.paused) return PAUSED_WORDS;
   if (o.fact) return `${o.f} MHz: ${o.fact}`;
@@ -97,25 +109,53 @@ export function clickSays(o: { missing: boolean; paused: boolean; fact: string |
 }
 
 /** Who holds a receiver, in the page's words. */
-const HOLDERS: Record<string, string> = { live: "tuned by hand", check: "checking its setup", monitor: "testing its antenna", ear: "lent to what you hear", look: "lent for a look" };
+const HOLDERS: Record<string, string> = {
+  live: "tuned by hand",
+  check: "checking its setup",
+  monitor: "testing its antenna",
+  ear: "lent to what you hear",
+  look: "lent for a look",
+};
 
 /** A refusal the bar says, short: who has the receiver, else the server's own words. */
-export function refusedWords(r: Pick<EarRefusal, "code" | "message" | "status"> & { data?: Record<string, unknown> }, f: string): string {
+export function refusedWords(
+  r: Pick<EarRefusal, "code" | "message" | "status"> & { data?: Record<string, unknown> },
+  f: string,
+): string {
   const held = r.code === LOAN.held && r.data ? heldOf(r.code, r.data) : null;
-  if (held) return `${f} MHz: Receiver ${held.receiver.toUpperCase()} is ${(held.holder && HOLDERS[held.holder]) || "used by another program"} just now.`;
+  if (held)
+    return `${f} MHz: Receiver ${held.receiver.toUpperCase()} is ${(held.holder && HOLDERS[held.holder]) || "used by another program"} just now.`;
   if (r.code === "no_ear") return "This Wavescribe can't play a frequency yet.";
   return r.message || `${f} MHz can't be heard just now.`;
 }
 
-function openPanel(d: HearDeps, req: HearReq, tick: HearPanel["tick"], wouldStop: WouldStop | null, looking: Busy | null, warning: string | null) {
+function openPanel(
+  d: HearDeps,
+  req: HearReq,
+  tick: HearPanel["tick"],
+  wouldStop: WouldStop | null,
+  looking: Busy | null,
+  warning: string | null,
+) {
   openHearPanel({
-    f: req.f, name: req.name, tick, wouldStop, looking,
+    f: req.f,
+    name: req.name,
+    tick,
+    wouldStop,
+    looking,
     go: (o) => {
       closeHearPanel();
       if (o.always) d.remember("always");
-      const again: HearReq = { ...req, acknowledge: req.acknowledge || o.acknowledge, take: req.take || o.take, stopLook: o.stopLook };
+      const again: HearReq = {
+        ...req,
+        acknowledge: req.acknowledge || o.acknowledge,
+        take: req.take || o.take,
+        stopLook: o.stopLook,
+      };
       if (looking && o.stopLook && d.stopLook) {
-        void d.stopLook(looking.receiver).then(() => hearByRules(d, { ...again, stopLook: false }, { warning }));
+        void d
+          .stopLook(looking.receiver)
+          .then(() => hearByRules(d, { ...again, stopLook: false }, { warning }));
       } else if (looking && o.whenDone && d.whenDone) {
         d.say(`${req.f} MHz plays once Receiver ${looking.receiver.toUpperCase()} is done.`);
         void d.whenDone(looking.receiver).then(() => hearByRules(d, again, { warning }));
@@ -125,7 +165,8 @@ function openPanel(d: HearDeps, req: HearReq, tick: HearPanel["tick"], wouldStop
 }
 
 /** The panel's heading: what will play. */
-export const panelTitle = (p: Pick<HearPanel, "f" | "name">) => (p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`);
+export const panelTitle = (p: Pick<HearPanel, "f" | "name">) =>
+  p.name ? `${p.name} · ${p.f} MHz` : `${p.f} MHz`;
 
 /** The (d) line, as the panel says it. */
 export const busyLine = (b: Busy) => lookingWords(b.receiver, b.what, b.left_s);

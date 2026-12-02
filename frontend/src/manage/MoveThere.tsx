@@ -22,15 +22,26 @@ interface Started {
 
 /** `s`: the station, by id and name. `device`: its receiver. `onLiveClosed`: listening by hand
  * on `device` ended for the move, for a page that shows it. */
-export default function MoveThere({ s, device, onDone, onLiveClosed }: {
-  s: { id: string; name: string }; device: string; onDone: () => Promise<unknown> | void; onLiveClosed?: (dev: string) => void;
+export default function MoveThere({
+  s,
+  device,
+  onDone,
+  onLiveClosed,
+}: {
+  s: { id: string; name: string };
+  device: string;
+  onDone: () => Promise<unknown> | void;
+  onLiveClosed?: (dev: string) => void;
 }) {
   const [asked, setAsked] = useState<{ question: string; stops: string[] } | null>(null);
   // The question replaces the button, and the button the question: the focus goes along.
   const box = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (first.current) {
+      first.current = false;
+      return;
+    }
     box.current?.querySelector<HTMLElement>("button")?.focus();
   }, [!!asked]);
   const move = async (confirmed: boolean) => {
@@ -39,13 +50,22 @@ export default function MoveThere({ s, device, onDone, onLiveClosed }: {
     try {
       a = await post<Started>(`/stations/${s.id}/start`, { retune: confirmed });
     } catch (e) {
-      if (e instanceof ApiError && e.code === "retune" && !confirmed) { setAsked({ question: e.message, stops: e.data.holders || [] }); return; }
+      if (e instanceof ApiError && e.code === "retune" && !confirmed) {
+        setAsked({ question: e.message, stops: e.data.holders || [] });
+        return;
+      }
       throw e;
     }
     if (a.live_closed) onLiveClosed?.(device);
-    const went = a.receiver?.moved ? `Receiver ${rxName(device)} moved to ${+a.receiver.center_mhz.toFixed(3)} MHz` : null;
-    if (a.start_error) toast(`${went ? `${went}, but ` : ""}${s.name} didn't start: ${a.start_error}`, true);
-    else toast(`${went ? `${went}: ` : ""}${s.name} is running${a.live_closed ? `, and listening by hand on Receiver ${rxName(device)} ended` : ""}`);
+    const went = a.receiver?.moved
+      ? `Receiver ${rxName(device)} moved to ${+a.receiver.center_mhz.toFixed(3)} MHz`
+      : null;
+    if (a.start_error)
+      toast(`${went ? `${went}, but ` : ""}${s.name} didn't start: ${a.start_error}`, true);
+    else
+      toast(
+        `${went ? `${went}: ` : ""}${s.name} is running${a.live_closed ? `, and listening by hand on Receiver ${rxName(device)} ended` : ""}`,
+      );
     await onDone();
   };
   // Start pressed for it in a station list (`startThere`): the same press.
@@ -58,13 +78,21 @@ export default function MoveThere({ s, device, onDone, onLiveClosed }: {
   return (
     <div ref={box}>
       {!asked ? (
-        <div className="m-actions"><ActButton size="sm" variant="secondary" run={() => move(false)}>Move Receiver {rxName(device)} there</ActButton></div>
+        <div className="m-actions">
+          <ActButton size="sm" variant="secondary" run={() => move(false)}>
+            Move Receiver {rxName(device)} there
+          </ActButton>
+        </div>
       ) : (
         <>
           <p role="status">{asked.question}</p>
           <div className="m-actions">
-            <ActButton size="sm" variant="secondary" run={() => move(true)}>{asked.stops.length ? `Stop ${and(asked.stops)} and move it` : "Move it"}</ActButton>
-            <Button size="sm" variant="ghost" onClick={() => setAsked(null)}>Keep it as it is</Button>
+            <ActButton size="sm" variant="secondary" run={() => move(true)}>
+              {asked.stops.length ? `Stop ${and(asked.stops)} and move it` : "Move it"}
+            </ActButton>
+            <Button size="sm" variant="ghost" onClick={() => setAsked(null)}>
+              Keep it as it is
+            </Button>
           </div>
         </>
       )}

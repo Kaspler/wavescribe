@@ -7,10 +7,22 @@ import { useTopics } from "../lib/store";
 import { type Again, askedAgain } from "./damaged";
 
 /** `before`: for something that may have been given before ("If you confirmed this before: …"). */
-export function AskedAgain({ what, before, className = "m-hint" }: { what: Again; before?: string; className?: string }) {
+export function AskedAgain({
+  what,
+  before,
+  className = "m-hint",
+}: {
+  what: Again;
+  before?: string;
+  className?: string;
+}) {
   useTopics("status");
   const why = askedAgain(S.status?.damaged_files, what);
   if (!why) return null;
   const said = before ? `${before}: ${why}.` : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`;
-  return <p className={className} role="note">{said} <a href="#/settings/health">Details in Health</a>.</p>;
+  return (
+    <p className={className} role="note">
+      {said} <a href="#/settings/health">Details in Health</a>.
+    </p>
+  );
 }

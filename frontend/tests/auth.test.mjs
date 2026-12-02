@@ -8,13 +8,17 @@ import { test } from "node:test";
 function server({ needs = true, tokens = ["good"] } = {}) {
   const log = [];
   let n = 0;
-  const refuse = () => new Response(JSON.stringify({ error: "a feed token is needed", token_required: true }), { status: 401 });
+  const refuse = () =>
+    new Response(JSON.stringify({ error: "a feed token is needed", token_required: true }), {
+      status: 401,
+    });
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get("Authorization");
     const token = auth?.startsWith("Bearer ") ? auth.slice(7) : null;
     log.push(`${init.method || "GET"} ${url} ${token || "-"}`);
     const ok = tokens.includes(token);
-    if (url === "/feed/v1/ticket") return ok ? Response.json({ ticket: `wsk_${++n}`, expires_in: 60 }) : refuse();
+    if (url === "/feed/v1/ticket")
+      return ok ? Response.json({ ticket: `wsk_${++n}`, expires_in: 60 }) : refuse();
     if (needs && !ok) return refuse();
     return Response.json([]);
   };
@@ -59,8 +63,15 @@ test("a token that is accepted is kept, sent with reads, and traded for a ticket
   await auth.fetchRead("/api/history?station=x", { cache: "no-store" });
   assert.equal(log.at(-1), "GET /api/history?station=x good");
   assert.equal(await auth.ticketed("/api/events"), "/api/events?ticket=wsk_1");
-  assert.equal(await auth.ticketed("/api/events?since_id=7"), "/api/events?since_id=7&ticket=wsk_2", "a new ticket each time");
-  assert.ok(log.every((l) => !l.includes("?token=")), "the token never goes into an address");
+  assert.equal(
+    await auth.ticketed("/api/events?since_id=7"),
+    "/api/events?since_id=7&ticket=wsk_2",
+    "a new ticket each time",
+  );
+  assert.ok(
+    log.every((l) => !l.includes("?token=")),
+    "the token never goes into an address",
+  );
 });
 
 test("a kept token that was revoked is forgotten, and the screen says it isn't accepted any more", async () => {
@@ -87,17 +98,24 @@ test("where reading needs no token, a stale one changes nothing", async () => {
   server({ needs: false, tokens: [] });
   const { auth, told } = await page({ "wavescribe.token": "old" });
   assert.equal(await auth.ticketed("/api/events"), "/api/events");
-  assert.equal(await auth.streamWantsToken(), false, "the stream failed for another reason: it tries again");
+  assert.equal(
+    await auth.streamWantsToken(),
+    false,
+    "the stream failed for another reason: it tries again",
+  );
   assert.equal(auth.wanted(), null);
   assert.equal(told(), 0);
 });
 
 test("other refusals are not mistaken for a token being needed", async () => {
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: "too many pages" }), { status: 503 });
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ error: "too many pages" }), { status: 503 });
   const { auth } = await page();
   const r = await auth.fetchRead("/api/state");
   assert.equal(r.status, 503);
   assert.equal(auth.wanted(), null);
-  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
   assert.equal(await auth.streamWantsToken(), false);
 });

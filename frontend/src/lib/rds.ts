@@ -4,7 +4,8 @@
  * shown as text only, never as markup or a link, and its clock is its claim. Plain functions, so
  * they can be tested without a page. */
 
-export type RdsLike = { pi?: string | null; pty?: number | null; pty_name?: string | null } | null | undefined;
+export type RdsLike =
+  { pi?: string | null; pty?: number | null; pty_name?: string | null } | null | undefined;
 
 /** A station's RDS as the server sends it (`/api/state`, the status, the Listen receiver):
  * every field optional, those it hasn't confirmed left out or null. */
@@ -38,7 +39,10 @@ export function programmeType(rds: RdsLike): string | null {
  * characters that reorder text (which could make it read as something else) become spaces. */
 export function stationText(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const s = v.replace(/[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim();
+  const s = v
+    .replace(/[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   return s || null;
 }
 
@@ -56,7 +60,9 @@ export function rdsOf(v: unknown): RdsInfo | null {
     }
   }
   const seen: Record<string, number> = {};
-  if (o.seen && typeof o.seen === "object") for (const [k, t] of Object.entries(o.seen as Record<string, unknown>)) if (num(t) != null) seen[k] = t as number;
+  if (o.seen && typeof o.seen === "object")
+    for (const [k, t] of Object.entries(o.seen as Record<string, unknown>))
+      if (num(t) != null) seen[k] = t as number;
   return {
     pi: stationText(o.pi),
     ps: stationText(o.ps),
@@ -67,7 +73,9 @@ export function rdsOf(v: unknown): RdsInfo | null {
     ta: o.ta === true,
     rt: stationText(o.rt),
     rt_plus: plus,
-    af: Array.isArray(o.af) ? o.af.filter((f): f is number => num(f) != null && (f as number) > 0) : [],
+    af: Array.isArray(o.af)
+      ? o.af.filter((f): f is number => num(f) != null && (f as number) > 0)
+      : [],
     ms: o.ms === "music" || o.ms === "speech" ? o.ms : null,
     stereo: typeof o.stereo === "boolean" ? o.stereo : null,
     ecc: stationText(o.ecc),
@@ -79,7 +87,10 @@ export function rdsOf(v: unknown): RdsInfo | null {
 
 /** A change event (`rds`: {station, changed: {field: value}}) laid over what the page had. */
 export function withChange(was: unknown, changed: unknown): Record<string, unknown> | null {
-  const c = changed && typeof changed === "object" && !Array.isArray(changed) ? (changed as Record<string, unknown>) : null;
+  const c =
+    changed && typeof changed === "object" && !Array.isArray(changed)
+      ? (changed as Record<string, unknown>)
+      : null;
   if (!c) return (was as Record<string, unknown>) ?? null;
   const base = was && typeof was === "object" ? (was as Record<string, unknown>) : {};
   return { ...base, ...c };
@@ -88,8 +99,12 @@ export function withChange(was: unknown, changed: unknown): Record<string, unkno
 /** What Radio's panel shows for a frequency: a kept station's while it runs (`kept`, its live
  * status's rds), else what the ear sends while it plays that frequency (`near` says whether two
  * frequencies are the same channel). */
-export function rdsHere(kept: unknown, ear: { mhz: number; rds_info?: unknown } | null | undefined, mhz: number,
-                        near: (a: number, b: number) => boolean): RdsInfo | null {
+export function rdsHere(
+  kept: unknown,
+  ear: { mhz: number; rds_info?: unknown } | null | undefined,
+  mhz: number,
+  near: (a: number, b: number) => boolean,
+): RdsInfo | null {
   return rdsOf(kept) ?? (ear && near(ear.mhz, mhz) ? rdsOf(ear.rds_info) : null);
 }
 
@@ -97,7 +112,8 @@ export function rdsHere(kept: unknown, ear: { mhz: number; rds_info?: unknown } 
  * neither. */
 export function nowPlaying(r: RdsInfo | null | undefined): string | null {
   if (!r) return null;
-  const title = r.rt_plus["item.title"], artist = r.rt_plus["item.artist"];
+  const title = r.rt_plus["item.title"],
+    artist = r.rt_plus["item.artist"];
   if (title || artist) return `Now: ${[title, artist].filter(Boolean).join(" · ")}`;
   const on = r.rt_plus["programme.now"];
   return on ? `Now: ${on}` : null;
@@ -105,7 +121,8 @@ export function nowPlaying(r: RdsInfo | null | undefined): string | null {
 
 /** What the station says is on, in one line: RadioText Plus where it names it, else its
  * radiotext as it is. */
-export const whatsOn = (r: RdsInfo | null | undefined): string | null => nowPlaying(r) ?? r?.rt ?? null;
+export const whatsOn = (r: RdsInfo | null | undefined): string | null =>
+  nowPlaying(r) ?? r?.rt ?? null;
 
 export const TRAFFIC_NOW = "Traffic announcement now";
 /** Only while the station flags one on now, and only from a station whose PI has repeated. */
@@ -113,15 +130,19 @@ export const trafficNow = (r: RdsInfo | null | undefined): boolean => !!r?.pi &&
 
 /** The programme type: the station's own word for it where it sends one, else the standard's
  * name for its number. */
-export const programmeName = (r: RdsInfo | null | undefined): string | null => (r?.pi ? r.ptyn : null) ?? programmeType(r);
+export const programmeName = (r: RdsInfo | null | undefined): string | null =>
+  (r?.pi ? r.ptyn : null) ?? programmeType(r);
 
 const mhz = (f: number) => f.toFixed(1);
 
 /** "Also on 98.1, 101.3 MHz": the other frequencies it says carry the same programme, the one
  * heard left out; null for none. */
 export function alsoOn(r: RdsInfo | null | undefined, heardMhz?: number | null): string | null {
-  const other = [...new Set((r?.af ?? []).filter((f) => heardMhz == null || Math.abs(f - heardMhz) > 0.05).map(mhz))]
-    .sort((a, b) => Number(a) - Number(b));
+  const other = [
+    ...new Set(
+      (r?.af ?? []).filter((f) => heardMhz == null || Math.abs(f - heardMhz) > 0.05).map(mhz),
+    ),
+  ].sort((a, b) => Number(a) - Number(b));
   return other.length ? `Also on ${other.join(", ")} MHz` : null;
 }
 
@@ -129,7 +150,10 @@ const CLOCK_FRESH_S = 300; // a clock not confirmed in five minutes isn't shown:
 
 /** "The station's own clock says 14:02": its time of day as it sends it, at its own offset from
  * UTC; null when it sends none, it is malformed, or it hasn't been confirmed for a while. */
-export function stationClock(r: RdsInfo | null | undefined, now = Date.now() / 1000): string | null {
+export function stationClock(
+  r: RdsInfo | null | undefined,
+  now = Date.now() / 1000,
+): string | null {
   const m = r?.ct?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})Z$/);
   if (!r || !m) return null;
   const seen = r.seen.ct;
@@ -137,7 +161,8 @@ export function stationClock(r: RdsInfo | null | undefined, now = Date.now() / 1
   const utc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   if (!Number.isFinite(utc)) return null;
   const local = new Date(utc + (r.ct_offset_min ?? 0) * 60_000);
-  const hh = String(local.getUTCHours()).padStart(2, "0"), mm = String(local.getUTCMinutes()).padStart(2, "0");
+  const hh = String(local.getUTCHours()).padStart(2, "0"),
+    mm = String(local.getUTCMinutes()).padStart(2, "0");
   return `The station's own clock says ${hh}:${mm}`;
 }
 
@@ -153,7 +178,15 @@ let thisVisit = false;
 
 /** The explanation is for a first sight: shown through the visit in which this device first
  * shows a station's text, then no more. `store`: where that is remembered (none: every visit). */
-export function firstSight(store: Pick<Storage, "getItem" | "setItem"> | null = (() => { try { return localStorage; } catch { return null; } })()): boolean {
+export function firstSight(
+  store: Pick<Storage, "getItem" | "setItem"> | null = (() => {
+    try {
+      return localStorage;
+    } catch {
+      return null;
+    }
+  })(),
+): boolean {
   if (thisVisit) return true;
   try {
     if (store?.getItem(SEEN_KEY)) return false;
@@ -166,4 +199,6 @@ export function firstSight(store: Pick<Storage, "getItem" | "setItem"> | null = 
 }
 
 /** For the tests: forget this visit's first sight. */
-export const _resetSight = () => { thisVisit = false; };
+export const _resetSight = () => {
+  thisVisit = false;
+};

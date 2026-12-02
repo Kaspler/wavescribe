@@ -10,7 +10,8 @@ let kept: MoveResult | null = null;
 
 /** Tells the Radio screen what an add's answer says the kept loan changed, where it says so. */
 export function tellKeptMove(answer: unknown): void {
-  const o = answer && typeof answer === "object" ? (answer as Record<string, unknown>).loan_kept : null;
+  const o =
+    answer && typeof answer === "object" ? (answer as Record<string, unknown>).loan_kept : null;
   const lk = o && typeof o === "object" ? (o as Record<string, unknown>) : null;
   const rx = typeof lk?.receiver === "string" ? lk.receiver : null;
   if (!lk || !rx || !lk.moved || typeof lk.moved !== "object") return;

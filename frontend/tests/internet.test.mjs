@@ -2,13 +2,33 @@
 // kept, and what Hear it can do now.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatWords, hearState, keptAt, linkKind, rowMeta, sameAddress } from "../src/shell/internet.ts";
+import {
+  formatWords,
+  hearState,
+  keptAt,
+  linkKind,
+  rowMeta,
+  sameAddress,
+} from "../src/shell/internet.ts";
 
 const names = { es: "Spanish", ca: "Catalan", fr: "French" };
 const lang = (t) => names[t] || t;
 
 test("a directory station's line", () => {
-  assert.equal(rowMeta({ name: "Radio Mundo", url: "x", country: "Spain", languages: ["es", "ca", "fr"], codec: "mp3", bitrate_kbps: 128 }, lang), "Spain · Spanish, Catalan · MP3, 128 kbit/s");
+  assert.equal(
+    rowMeta(
+      {
+        name: "Radio Mundo",
+        url: "x",
+        country: "Spain",
+        languages: ["es", "ca", "fr"],
+        codec: "mp3",
+        bitrate_kbps: 128,
+      },
+      lang,
+    ),
+    "Spain · Spanish, Catalan · MP3, 128 kbit/s",
+  );
   assert.equal(rowMeta({ name: "x", url: "x", countrycode: "PT", hls: true }, lang), "PT · HLS");
   assert.equal(rowMeta({ name: "x", url: "x" }, lang), "");
   assert.equal(formatWords("aac", 0, false), "AAC");
@@ -20,7 +40,10 @@ test("a pasted link tells itself apart", () => {
   assert.equal(linkKind("https://radio.example/live/index.m3u8"), "address");
   assert.equal(linkKind("https://radio.example/stations.m3u"), "playlist");
   assert.equal(linkKind("http://radio.example/listen.pls?id=4"), "playlist");
-  assert.equal(linkKind("#EXTM3U\n#EXTINF:-1,Radio Mundo\nhttps://radio.example/live.mp3\n"), "text");
+  assert.equal(
+    linkKind("#EXTM3U\n#EXTINF:-1,Radio Mundo\nhttps://radio.example/live.mp3\n"),
+    "text",
+  );
   assert.equal(linkKind("[playlist]\nFile1=https://radio.example/live.mp3"), "text");
   assert.equal(linkKind("radio mundo"), "bad");
   assert.equal(linkKind("ftp://radio.example/a.mp3"), "bad");
@@ -28,10 +51,19 @@ test("a pasted link tells itself apart", () => {
 });
 
 test("the same stream, however the address is written", () => {
-  assert.equal(sameAddress("https://Radio.Example/live.mp3", "https://radio.example/live.mp3/"), true);
-  assert.equal(sameAddress("https://radio.example/Live.mp3", "https://radio.example/live.mp3"), false);
+  assert.equal(
+    sameAddress("https://Radio.Example/live.mp3", "https://radio.example/live.mp3/"),
+    true,
+  );
+  assert.equal(
+    sameAddress("https://radio.example/Live.mp3", "https://radio.example/live.mp3"),
+    false,
+  );
   assert.equal(sameAddress(null, "https://radio.example/"), false);
-  const kept = [{ id: "mundo", name: "Radio Mundo", stream: "https://radio.example/live.mp3" }, { id: "coast", name: "Coast", stream_hls: "https://coast.example/a.m3u8", disabled: true }];
+  const kept = [
+    { id: "mundo", name: "Radio Mundo", stream: "https://radio.example/live.mp3" },
+    { id: "coast", name: "Coast", stream_hls: "https://coast.example/a.m3u8", disabled: true },
+  ];
   assert.equal(keptAt("https://radio.example/live.mp3", kept).id, "mundo");
   assert.equal(keptAt("https://coast.example/a.m3u8", kept).disabled, true);
   assert.equal(keptAt("https://other.example/", kept), null);
@@ -47,9 +79,22 @@ test("Hear it: hear, wait while it starts, stop", () => {
 });
 
 test("Hear it says why it stopped, in the server's words", () => {
-  assert.equal(hearState({ state: "stopped", stopped: "failed", error: "The address answered 404." }, false, false).why, "The address answered 404.");
-  assert.equal(hearState({ state: "stopped", stopped: "ended", error: null }, false, false).why, "The station stopped sending sound.");
-  assert.match(hearState({ state: "stopped", stopped: "paused" }, false, false).why, /^Listening is paused/);
+  assert.equal(
+    hearState(
+      { state: "stopped", stopped: "failed", error: "The address answered 404." },
+      false,
+      false,
+    ).why,
+    "The address answered 404.",
+  );
+  assert.equal(
+    hearState({ state: "stopped", stopped: "ended", error: null }, false, false).why,
+    "The station stopped sending sound.",
+  );
+  assert.match(
+    hearState({ state: "stopped", stopped: "paused" }, false, false).why,
+    /^Listening is paused/,
+  );
   // Nobody listened, or another took its place: nothing to say.
   assert.equal(hearState({ state: "stopped", stopped: "unheard" }, false, false).why, null);
   assert.equal(hearState({ state: "stopped", stopped: "replaced" }, false, false).why, null);

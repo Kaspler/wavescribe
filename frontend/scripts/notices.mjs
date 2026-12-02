@@ -27,11 +27,27 @@ for (const name of SHIPPED) {
 // tools it bundles for the build, none of which reach the page.
 const vite = dirname(require.resolve("vite/package.json"));
 const viteMeta = JSON.parse(readFileSync(join(vite, "package.json"), "utf8"));
-const viteLicence = readFileSync(join(vite, "LICENSE.md"), "utf8").split(/^# Licenses of bundled dependencies/m)[0];
-out.push(`${"=".repeat(72)}`, `vite ${viteMeta.version} (${viteMeta.license}), its helpers in the bundle`, "");
+const viteLicence = readFileSync(join(vite, "LICENSE.md"), "utf8").split(
+  /^# Licenses of bundled dependencies/m,
+)[0];
+out.push(
+  `${"=".repeat(72)}`,
+  `vite ${viteMeta.version} (${viteMeta.license}), its helpers in the bundle`,
+  "",
+);
 out.push(viteLicence.replace(/^# .*\n/, "").trim(), "");
 // The fonts: IBM's own Plex files, unmodified, under the SIL Open Font License, whose text must
 // travel with them.
-out.push(`${"=".repeat(72)}`, "IBM Plex Sans 2.0.0 and IBM Plex Mono 2.5.0 (OFL-1.1), the page's typefaces", "");
-out.push(readFileSync(new URL("../src/styles/fonts/IBM-Plex-LICENSE.txt", import.meta.url), "utf8").trim(), "");
-writeFileSync(new URL("../../src/wavescribe/web/dist/licenses.txt", import.meta.url), out.join("\n"));
+out.push(
+  `${"=".repeat(72)}`,
+  "IBM Plex Sans 2.0.0 and IBM Plex Mono 2.5.0 (OFL-1.1), the page's typefaces",
+  "",
+);
+out.push(
+  readFileSync(new URL("../src/styles/fonts/IBM-Plex-LICENSE.txt", import.meta.url), "utf8").trim(),
+  "",
+);
+writeFileSync(
+  new URL("../../src/wavescribe/web/dist/licenses.txt", import.meta.url),
+  out.join("\n"),
+);

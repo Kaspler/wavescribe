@@ -9,19 +9,38 @@ function clock() {
   let next = 1;
   const due = new Map();
   return {
-    set(f, ms) { due.set(next, { f, at: now + ms }); return next++; },
-    clear(h) { due.delete(h); },
+    set(f, ms) {
+      due.set(next, { f, at: now + ms });
+      return next++;
+    },
+    clear(h) {
+      due.delete(h);
+    },
     tick(ms) {
       now += ms;
-      for (const [h, t] of [...due]) if (t.at <= now) { due.delete(h); t.f(); }
+      for (const [h, t] of [...due])
+        if (t.at <= now) {
+          due.delete(h);
+          t.f();
+        }
     },
   };
 }
 
 const stations = [{ id: "one" }, { id: "two" }, { id: "three" }];
 const rows = (live, held) => {
-  const p = placeRows(stations, (id) => id in live, (id) => !!live[id]?.connected, (id) => held.has(id));
-  return { on: p.on.map((s) => s.id), off: p.off.map((s) => s.id), live: p.live, stopped: p.stopped };
+  const p = placeRows(
+    stations,
+    (id) => id in live,
+    (id) => !!live[id]?.connected,
+    (id) => held.has(id),
+  );
+  return {
+    on: p.on.map((s) => s.id),
+    off: p.off.map((s) => s.id),
+    live: p.live,
+    stopped: p.stopped,
+  };
 };
 
 test("a started station moves to the running ones by itself, with the pointer still on its row", () => {

@@ -23,15 +23,23 @@ const finite = (x: unknown): x is number => typeof x === "number" && Number.isFi
  * of the wrong shape counts as absent. */
 export function refused(message: string, data?: Record<string, unknown> | null): Refused {
   const code = typeof data?.code === "string" ? data.code : null;
-  const holders = Array.isArray(data?.holders) ? data.holders.filter((h): h is string => typeof h === "string") : [];
+  const holders = Array.isArray(data?.holders)
+    ? data.holders.filter((h): h is string => typeof h === "string")
+    : [];
   const s = data?.slice_mhz;
-  const slice = Array.isArray(s) && s.length === 2 && finite(s[0]) && finite(s[1]) && s[0] < s[1] ? [s[0], s[1]] as [number, number] : null;
+  const slice =
+    Array.isArray(s) && s.length === 2 && finite(s[0]) && finite(s[1]) && s[0] < s[1]
+      ? ([s[0], s[1]] as [number, number])
+      : null;
   return {
     text: message,
     code,
     stops: code === "retune" || code === "busy" ? holders : [],
     slice: code === "too_wide" ? slice : null,
     privacy: code === "acknowledge" && typeof data?.privacy === "string" ? data.privacy : null,
-    says: code === "acknowledge" && typeof data?.says === "string" && data.says.trim() ? data.says : null,
+    says:
+      code === "acknowledge" && typeof data?.says === "string" && data.says.trim()
+        ? data.says
+        : null,
   };
 }

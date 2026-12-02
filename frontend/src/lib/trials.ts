@@ -36,11 +36,19 @@ export function trialsOf(status: { trials?: unknown } | null | undefined): Trial
   if (!Array.isArray(list)) return null;
   return list.filter((x): x is Trial => {
     const t = x as Partial<Trial> | null;
-    return !!t && typeof t === "object" && typeof t.id === "string" && typeof t.url === "string"
-      && typeof t.audio_url === "string" && (t.state === "starting" || t.state === "playing" || t.state === "stopped");
+    return (
+      !!t &&
+      typeof t === "object" &&
+      typeof t.id === "string" &&
+      typeof t.url === "string" &&
+      typeof t.audio_url === "string" &&
+      (t.state === "starting" || t.state === "playing" || t.state === "stopped")
+    );
   });
 }
 
 /** The trial with this id, among those the last status carried; null when it is gone or unknown. */
-export const trialById = (trials: readonly Trial[] | null, id: string | null | undefined): Trial | null =>
-  (id && trials?.find((t) => t.id === id)) || null;
+export const trialById = (
+  trials: readonly Trial[] | null,
+  id: string | null | undefined,
+): Trial | null => (id && trials?.find((t) => t.id === id)) || null;

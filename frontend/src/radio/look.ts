@@ -156,30 +156,55 @@ export interface Look {
 }
 
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
-const strs = (v: unknown): string[] => arr<unknown>(v).filter((x): x is string => typeof x === "string");
+const strs = (v: unknown): string[] =>
+  arr<unknown>(v).filter((x): x is string => typeof x === "string");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 export function groupsOf(raw: unknown): LookGroup[] {
   return arr<Record<string, unknown>>(raw)
     .filter((g) => g && typeof g.id === "string")
-    .map((g) => ({ id: g.id as string, name: typeof g.name === "string" ? g.name : (g.id as string), classes: strs(g.classes) }));
+    .map((g) => ({
+      id: g.id as string,
+      name: typeof g.name === "string" ? g.name : (g.id as string),
+      classes: strs(g.classes),
+    }));
 }
 
 export function lookAroundOf(raw: unknown): LookAround | null {
   if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>, refused = r.refused as Record<string, unknown> | null;
+  const r = raw as Record<string, unknown>,
+    refused = r.refused as Record<string, unknown> | null;
   return {
-    groups: Array.isArray(r.groups) ? strs(r.groups) : null, default: strs(r.default),
-    looked: strs(r.looked), not_looked: strs(r.not_looked),
-    refused: refused && typeof refused.error === "string" ? { error: refused.error, code: String(refused.code ?? "") } : null,
-    free: strs(r.free), set_aside: strs(r.set_aside), estimate_s: num(r.estimate_s), estimate_kind: kindOfEstimate(r.estimate_kind),
+    groups: Array.isArray(r.groups) ? strs(r.groups) : null,
+    default: strs(r.default),
+    looked: strs(r.looked),
+    not_looked: strs(r.not_looked),
+    refused:
+      refused && typeof refused.error === "string"
+        ? { error: refused.error, code: String(refused.code ?? "") }
+        : null,
+    free: strs(r.free),
+    set_aside: strs(r.set_aside),
+    estimate_s: num(r.estimate_s),
+    estimate_kind: kindOfEstimate(r.estimate_kind),
   };
 }
 
 export function spectrumOf(raw: unknown): Spectrum | null {
   const s = raw as Partial<Spectrum> | null;
-  if (!s || typeof s.start_mhz !== "number" || typeof s.stop_mhz !== "number" || !Array.isArray(s.db) || s.db.length < 2) return null;
-  return { start_mhz: s.start_mhz, stop_mhz: s.stop_mhz, db: s.db.filter((x) => typeof x === "number") };
+  if (
+    !s ||
+    typeof s.start_mhz !== "number" ||
+    typeof s.stop_mhz !== "number" ||
+    !Array.isArray(s.db) ||
+    s.db.length < 2
+  )
+    return null;
+  return {
+    start_mhz: s.start_mhz,
+    stop_mhz: s.stop_mhz,
+    db: s.db.filter((x) => typeof x === "number"),
+  };
 }
 
 const PHASES: LookPhase[] = ["starting", "looking", "walking", "waiting", "done", "error"];
@@ -187,51 +212,109 @@ const PHASES: LookPhase[] = ["starting", "looking", "walking", "waiting", "done"
 function walkOf(raw: unknown): Walk | null {
   if (!raw || typeof raw !== "object") return null;
   const w = raw as Record<string, unknown>;
-  const finds = (v: unknown): WalkFind[] => arr<Record<string, unknown>>(v).filter((f) => f && num(f.mhz) != null)
-    .map((f) => ({ mhz: num(f.mhz)!, rung: num(f.rung) ?? 0, waits: typeof f.waits === "string" ? f.waits : null, last_seen: num(f.last_seen) }));
+  const finds = (v: unknown): WalkFind[] =>
+    arr<Record<string, unknown>>(v)
+      .filter((f) => f && num(f.mhz) != null)
+      .map((f) => ({
+        mhz: num(f.mhz)!,
+        rung: num(f.rung) ?? 0,
+        waits: typeof f.waits === "string" ? f.waits : null,
+        last_seen: num(f.last_seen),
+      }));
   return {
-    windows_done: num(w.windows_done) ?? 0, windows_total: num(w.windows_total) ?? 0, expected_s: num(w.expected_s), left_s: num(w.left_s),
-    at: arr<Record<string, unknown>>(w.at).filter((a) => a && typeof a.receiver === "string" && num(a.center_mhz) != null)
-      .map((a) => ({ receiver: a.receiver as string, center_mhz: num(a.center_mhz)!, span_mhz: num(a.span_mhz) ?? 2.28, since: num(a.since), finds: finds(a.finds) })),
-    places: arr<Record<string, unknown>>(w.places).filter((p) => p && num(p.mhz) != null)
-      .map((p) => ({ mhz: num(p.mhz)!, seen: typeof p.seen === "boolean" ? p.seen : null, rung: num(p.rung) ?? 0, waits: typeof p.waits === "string" ? p.waits : null })),
+    windows_done: num(w.windows_done) ?? 0,
+    windows_total: num(w.windows_total) ?? 0,
+    expected_s: num(w.expected_s),
+    left_s: num(w.left_s),
+    at: arr<Record<string, unknown>>(w.at)
+      .filter((a) => a && typeof a.receiver === "string" && num(a.center_mhz) != null)
+      .map((a) => ({
+        receiver: a.receiver as string,
+        center_mhz: num(a.center_mhz)!,
+        span_mhz: num(a.span_mhz) ?? 2.28,
+        since: num(a.since),
+        finds: finds(a.finds),
+      })),
+    places: arr<Record<string, unknown>>(w.places)
+      .filter((p) => p && num(p.mhz) != null)
+      .map((p) => ({
+        mhz: num(p.mhz)!,
+        seen: typeof p.seen === "boolean" ? p.seen : null,
+        rung: num(p.rung) ?? 0,
+        waits: typeof p.waits === "string" ? p.waits : null,
+      })),
   };
 }
 
 /** A stretch's edges as numbers, or null; its bands a list. */
-const edged = <T extends LookRun>(r: T): T => ({ ...r, lo_mhz: num(r.lo_mhz), hi_mhz: num(r.hi_mhz), bands: strs(r.bands) });
+const edged = <T extends LookRun>(r: T): T => ({
+  ...r,
+  lo_mhz: num(r.lo_mhz),
+  hi_mhz: num(r.hi_mhz),
+  bands: strs(r.bands),
+});
 
 /** A stretch with both edges, the low one first. */
-export const hasEdges = (r: LookRun): r is LookRun & { lo_mhz: number; hi_mhz: number } => r.lo_mhz != null && r.hi_mhz != null && r.hi_mhz > r.lo_mhz;
+export const hasEdges = (r: LookRun): r is LookRun & { lo_mhz: number; hi_mhz: number } =>
+  r.lo_mhz != null && r.hi_mhz != null && r.hi_mhz > r.lo_mhz;
 
 export function lookOf(raw: unknown): Look | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (!PHASES.includes(r.phase as LookPhase)) return null;
   const found: Record<string, number> = {};
-  for (const [k, v] of Object.entries((r.found as Record<string, unknown>) || {})) if (typeof v === "number") found[k] = v;
+  for (const [k, v] of Object.entries((r.found as Record<string, unknown>) || {}))
+    if (typeof v === "number") found[k] = v;
   return {
-    phase: r.phase as LookPhase, error: typeof r.error === "string" ? r.error : null, what: typeof r.what === "string" ? r.what : "",
-    looked: strs(r.looked), not_looked: strs(r.not_looked), started: num(r.started) ?? 0, seconds: num(r.seconds) ?? 0,
-    estimate_s: num(r.estimate_s), estimate_kind: kindOfEstimate(r.estimate_kind), swept: Math.min(Math.max(num(r.swept) ?? 0, 0), 1),
-    left_s: num(r.left_s), left_kind: kindOfEstimate(r.left_kind),
-    runs_done: num(r.runs_done) ?? 0, runs_total: num(r.runs_total) ?? 0,
-    runs: arr<LookRun>(r.runs).map(edged), receivers: arr<Look["receivers"][number]>(r.receivers).filter((x) => x && typeof x.id === "string").map(edged), found,
-    signals: arr<LookFind>(r.signals).filter((s) => s && typeof s.freq_hz === "number").map((s) => ({ ...s, short: typeof s.short === "string" && s.short.trim() ? s.short.trim() : null })),
+    phase: r.phase as LookPhase,
+    error: typeof r.error === "string" ? r.error : null,
+    what: typeof r.what === "string" ? r.what : "",
+    looked: strs(r.looked),
+    not_looked: strs(r.not_looked),
+    started: num(r.started) ?? 0,
+    seconds: num(r.seconds) ?? 0,
+    estimate_s: num(r.estimate_s),
+    estimate_kind: kindOfEstimate(r.estimate_kind),
+    swept: Math.min(Math.max(num(r.swept) ?? 0, 0), 1),
+    left_s: num(r.left_s),
+    left_kind: kindOfEstimate(r.left_kind),
+    runs_done: num(r.runs_done) ?? 0,
+    runs_total: num(r.runs_total) ?? 0,
+    runs: arr<LookRun>(r.runs).map(edged),
+    receivers: arr<Look["receivers"][number]>(r.receivers)
+      .filter((x) => x && typeof x.id === "string")
+      .map(edged),
+    found,
+    signals: arr<LookFind>(r.signals)
+      .filter((s) => s && typeof s.freq_hz === "number")
+      .map((s) => ({
+        ...s,
+        short: typeof s.short === "string" && s.short.trim() ? s.short.trim() : null,
+      })),
     spectra: arr<unknown>(r.spectra).map(spectrumOf),
-    gave_up: arr(r.gave_up), heard_nothing: [...new Set(strs(r.heard_nothing))].sort(),
+    gave_up: arr(r.gave_up),
+    heard_nothing: [...new Set(strs(r.heard_nothing))].sort(),
     note: typeof r.note === "string" && r.note.trim() ? r.note.trim() : null,
-    chosen: Array.isArray(r.chosen) ? strs(r.chosen) : null, walk: walkOf(r.walk),
+    chosen: Array.isArray(r.chosen) ? strs(r.chosen) : null,
+    walk: walkOf(r.walk),
   };
 }
 
 /** Where each receiver the walk has is now, by id: the window it is at, how many windows of how
  * many (this one counted), and the finds there; none unless the look walks. */
-export function walkingAt(l: Look | null): Record<string, { center_mhz: number; n: number; of: number; finds: WalkFind[] }> {
+export function walkingAt(
+  l: Look | null,
+): Record<string, { center_mhz: number; n: number; of: number; finds: WalkFind[] }> {
   const out: Record<string, { center_mhz: number; n: number; of: number; finds: WalkFind[] }> = {};
   if (!l || l.phase !== "walking" || !l.walk) return out;
   const w = l.walk;
-  for (const a of w.at) out[a.receiver] = { center_mhz: a.center_mhz, n: Math.min(w.windows_done + 1, w.windows_total || w.windows_done + 1), of: w.windows_total, finds: a.finds };
+  for (const a of w.at)
+    out[a.receiver] = {
+      center_mhz: a.center_mhz,
+      n: Math.min(w.windows_done + 1, w.windows_total || w.windows_done + 1),
+      of: w.windows_total,
+      finds: a.finds,
+    };
   return out;
 }
 
@@ -253,17 +336,36 @@ export interface ScanJob {
 
 export function scanJobOf(raw: unknown): ScanJob | null {
   if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>, lo = num(r.start_mhz), hi = num(r.stop_mhz);
+  const r = raw as Record<string, unknown>,
+    lo = num(r.start_mhz),
+    hi = num(r.stop_mhz);
   if (typeof r.device !== "string" || lo == null || hi == null || !(hi > lo)) return null;
   return {
-    device: r.device, what: typeof r.what === "string" ? r.what : "", start_mhz: lo, stop_mhz: hi, phase: typeof r.phase === "string" ? r.phase : "starting",
-    done: num(r.done) ?? 0, total: num(r.total) ?? 0, started: num(r.started) ?? 0, spectrum: spectrumOf(r.spectrum),
-    signals: arr<LookFind>(r.signals).filter((s) => s && typeof s.freq_hz === "number").map((s) => ({ ...s, short: typeof s.short === "string" && s.short.trim() ? s.short.trim() : null })),
+    device: r.device,
+    what: typeof r.what === "string" ? r.what : "",
+    start_mhz: lo,
+    stop_mhz: hi,
+    phase: typeof r.phase === "string" ? r.phase : "starting",
+    done: num(r.done) ?? 0,
+    total: num(r.total) ?? 0,
+    started: num(r.started) ?? 0,
+    spectrum: spectrumOf(r.spectrum),
+    signals: arr<LookFind>(r.signals)
+      .filter((s) => s && typeof s.freq_hz === "number")
+      .map((s) => ({
+        ...s,
+        short: typeof s.short === "string" && s.short.trim() ? s.short.trim() : null,
+      })),
   };
 }
 
 /** A look still at it: starting, sweeping, walking, or waiting for a receiver to come free. */
-export const isLooking = (l: Look | null | undefined): boolean => !!l && (l.phase === "starting" || l.phase === "looking" || l.phase === "walking" || l.phase === "waiting");
+export const isLooking = (l: Look | null | undefined): boolean =>
+  !!l &&
+  (l.phase === "starting" ||
+    l.phase === "looking" ||
+    l.phase === "walking" ||
+    l.phase === "waiting");
 
 /** "B", "B and C", "A, B and C". */
 export function letters(ids: readonly string[]): string {
@@ -279,9 +381,12 @@ const halves = (n: number) => `${Math.floor(n / 2) || ""}${n % 2 ? "½" : ""}`;
  * it at most, "Up to about 1½ minutes."; nothing at all where the server can't tell (null). */
 export function aboutWords(s: number | null | undefined, kind: EstimateKind = null): string | null {
   if (s == null || !Number.isFinite(s) || s < 0) return null;
-  const h = Math.round(s / 30), m = Math.round(s / 60);
-  const t = s < 15 ? "a few seconds"
-    : `about ${h === 1 ? "half a minute" : h === 2 ? "a minute" : h < 6 ? `${halves(h)} minutes` : m < 90 ? `${m} minutes` : `${halves(Math.round(s / 1800))} hours`}`;
+  const h = Math.round(s / 30),
+    m = Math.round(s / 60);
+  const t =
+    s < 15
+      ? "a few seconds"
+      : `about ${h === 1 ? "half a minute" : h === 2 ? "a minute" : h < 6 ? `${halves(h)} minutes` : m < 90 ? `${m} minutes` : `${halves(Math.round(s / 1800))} hours`}`;
   return kind === "at_most" ? `Up to ${t}.` : `${t[0].toUpperCase()}${t.slice(1)}.`;
 }
 
@@ -289,13 +394,21 @@ export function aboutWords(s: number | null | undefined, kind: EstimateKind = nu
  * with, and each the radio view says it holds: `held`), or what it waits for; and each receiver
  * whose lane still shows the stretch it finished (`done`, sweep.ts) said to be done with it, so
  * the line names every receiver the scale shows in the look. */
-export function lookingWords(l: Look, held: readonly string[] = [], done: readonly string[] = []): string {
+export function lookingWords(
+  l: Look,
+  held: readonly string[] = [],
+  done: readonly string[] = [],
+): string {
   if (l.phase === "waiting") return "Waiting for a receiver to come free.";
   // one being let go is on its way out: not named, though the radio view still says it holds it
   const going = new Set(l.receivers.filter((r) => r.phase === "letting_go").map((r) => r.id));
-  const who = [...new Set([...l.receivers.map((r) => r.id), ...held])].filter((id) => !going.has(id)).sort();
+  const who = [...new Set([...l.receivers.map((r) => r.id), ...held])]
+    .filter((id) => !going.has(id))
+    .sort();
   const over = [...new Set(done)].filter((id) => !who.includes(id)).sort();
-  const doneWords = over.length ? `${letters(over)} ${over.length === 1 ? "is" : "are"} done with ${over.length === 1 ? "its stretch" : "their stretches"}.` : null;
+  const doneWords = over.length
+    ? `${letters(over)} ${over.length === 1 ? "is" : "are"} done with ${over.length === 1 ? "its stretch" : "their stretches"}.`
+    : null;
   if (l.phase === "starting" || (!who.length && !doneWords)) return "Starting to look around.";
   if (!who.length) return doneWords!;
   return `Looking around with ${letters(who)}.${doneWords ? ` ${doneWords}` : ""}`;
@@ -310,7 +423,9 @@ export function leftWords(l: Look): string | null {
   if (l.phase === "walking" && l.walk) {
     const w = l.walk;
     if (w.left_s != null) return aboutWords(w.left_s, "about")?.replace(/\.$/, " left.") ?? null;
-    return w.expected_s != null ? aboutWords(w.expected_s, "about")?.replace(/^About/, "Takes about") ?? null : null;
+    return w.expected_s != null
+      ? (aboutWords(w.expected_s, "about")?.replace(/^About/, "Takes about") ?? null)
+      : null;
   }
   if (l.phase !== "looking") return null;
   const now = l.left_s != null;
@@ -325,10 +440,19 @@ export function leftWords(l: Look): string | null {
  * about 1 min" as a walk begins (before it can tell what is left), "naming the stations found ·
  * about 2 min left" while a receiver names them; null where the server can't tell. */
 export function leftLabel(l: Look): string | null {
-  const span = (s: number) => (s < 15 ? "a few seconds" : s < 5400 ? `about ${Math.max(1, Math.round(s / 60))} min` : `about ${Math.round(s / 3600)} h`);
+  const span = (s: number) =>
+    s < 15
+      ? "a few seconds"
+      : s < 5400
+        ? `about ${Math.max(1, Math.round(s / 60))} min`
+        : `about ${Math.round(s / 3600)} h`;
   if (l.phase === "walking" && l.walk) {
     const w = l.walk;
-    return w.left_s != null ? `${span(w.left_s)} left` : w.expected_s != null ? `takes ${span(w.expected_s)}` : null;
+    return w.left_s != null
+      ? `${span(w.left_s)} left`
+      : w.expected_s != null
+        ? `takes ${span(w.expected_s)}`
+        : null;
   }
   if (l.phase !== "looking") return null;
   const now = l.left_s != null;
@@ -357,8 +481,13 @@ export function countWords(g: Pick<LookGroup, "id" | "name">, n: number): string
  * Ships and 2 on Amateur radio", or with one group only "Found 6 radio stations" (foundSeps).
  * Null while it found nothing. Its own spurs aren't counted (the server's count leaves them out
  * too). */
-export function foundWords(l: Look, groups: readonly LookGroup[]): { total: number; parts: { id: string; words: string }[] } | null {
-  const parts = groups.filter((g) => (l.found[g.id] ?? 0) > 0).map((g) => ({ id: g.id, words: countWords(g, l.found[g.id]) }));
+export function foundWords(
+  l: Look,
+  groups: readonly LookGroup[],
+): { total: number; parts: { id: string; words: string }[] } | null {
+  const parts = groups
+    .filter((g) => (l.found[g.id] ?? 0) > 0)
+    .map((g) => ({ id: g.id, words: countWords(g, l.found[g.id]) }));
   const total = groups.reduce((n, g) => n + (l.found[g.id] ?? 0), 0);
   return total ? { total, parts } : null;
 }
@@ -366,7 +495,10 @@ export function foundWords(l: Look, groups: readonly LookGroup[]): { total: numb
 /** How the found line reads around its groups: what comes before the first ("Found 12: ", or
  * "Found " where one group found everything, which the total would only repeat), what goes
  * before each of the others (", ", and " and " before the last), and the full stop. */
-export function foundSeps(f: { total: number; parts: readonly unknown[] }): { lead: string; before: (i: number) => string } {
+export function foundSeps(f: { total: number; parts: readonly unknown[] }): {
+  lead: string;
+  before: (i: number) => string;
+} {
   const n = f.parts.length;
   return {
     lead: n === 1 ? "Found " : `Found ${f.total}: `,
@@ -386,7 +518,10 @@ export const NOTHING_FOUND = "Found nothing this time.";
 /** What to try then. Radio stations are on all the time, so a look at them that found nothing
  * points at the antenna (My setup is offered beside it); other bands can be quiet for hours, which
  * Look around's note says (help/notes.ts), so there it is nothing. */
-export function nothingAdvice(receivers: readonly string[], looked: readonly string[]): string | null {
+export function nothingAdvice(
+  receivers: readonly string[],
+  looked: readonly string[],
+): string | null {
   if (!looked.includes("broadcast")) return null;
   return `Check ${receivers.length === 1 ? `${letters(receivers)}'s` : "each receiver's"} antenna and cable.`;
 }
@@ -410,15 +545,28 @@ export function endedAdvice(l: Look, found: boolean): { advice: string | null; s
 export function finalRuns(l: Pick<Look, "runs" | "heard_nothing">): { r: LookRun; i: number }[] {
   const out: { r: LookRun; i: number }[] = [];
   l.runs.forEach((r, i) => {
-    const again = r.state === "handed_on" || (!!r.receiver && l.heard_nothing.includes(r.receiver) && l.runs.some((o, j) => j > i && o.receiver !== r.receiver
-      && o.bands.some((b) => r.bands.includes(b)) && hasEdges(o) && hasEdges(r) && o.lo_mhz < r.hi_mhz && r.lo_mhz < o.hi_mhz));
+    const again =
+      r.state === "handed_on" ||
+      (!!r.receiver &&
+        l.heard_nothing.includes(r.receiver) &&
+        l.runs.some(
+          (o, j) =>
+            j > i &&
+            o.receiver !== r.receiver &&
+            o.bands.some((b) => r.bands.includes(b)) &&
+            hasEdges(o) &&
+            hasEdges(r) &&
+            o.lo_mhz < r.hi_mhz &&
+            r.lo_mhz < o.hi_mhz,
+        ));
     if (!again) out.push({ r, i });
   });
   return out;
 }
 
 /** The receivers a look swept with: each stretch's, as the server last said. */
-export const sweptWith = (l: Look) => [...new Set(l.runs.map((r) => r.receiver).filter((x): x is string => !!x))].sort();
+export const sweptWith = (l: Look) =>
+  [...new Set(l.runs.map((r) => r.receiver).filter((x): x is string => !!x))].sort();
 
 /** What a finished stretch found, beside its state: "6 found", "nothing found"; its own spurs
  * left out, a kind that stays quiet until hearing it is confirmed seen (offers.ts, `rules`). Null
@@ -427,7 +575,8 @@ export function stretchFound(l: Look, r: LookRun, rules: Rules | null | undefine
   if (r.state !== "done" || !hasEdges(r)) return null;
   const here = l.signals.filter((s) => !s.spur && s.mhz >= r.lo_mhz && s.mhz <= r.hi_mhz);
   if (!here.length) return "nothing found";
-  const seen = here.filter((s) => quiet(rules, s.privacy)).length, found = here.length - seen;
+  const seen = here.filter((s) => quiet(rules, s.privacy)).length,
+    found = here.length - seen;
   return [found ? `${found} found` : "", seen ? `${seen} seen` : ""].filter(Boolean).join(", ");
 }
 
@@ -439,10 +588,17 @@ const REGION_NAMES: Record<string, string> = {
   "3": "Asia and the Pacific (Region 3)",
   jp: "Japan",
 };
-const REGION_FROM: Record<string, string> = { config: ", from the stations file", zone: ", from this Mac's time zone", locale: ", from this Mac's region" };
+const REGION_FROM: Record<string, string> = {
+  config: ", from the stations file",
+  zone: ", from this Mac's time zone",
+  locale: ", from this Mac's region",
+};
 /** Where you are, as its detail says it: the band plan and where it was taken from ("band plan for
  * Europe (CEPT), from this Mac's region."), under the label "Where you are". */
-export function regionWords(region: string | null | undefined, source: string | null | undefined): string | null {
+export function regionWords(
+  region: string | null | undefined,
+  source: string | null | undefined,
+): string | null {
   if (!region) return null;
   return `band plan for ${REGION_NAMES[region] ?? region}${(source && REGION_FROM[source]) || ""}.`;
 }
@@ -451,55 +607,88 @@ export function regionWords(region: string | null | undefined, source: string | 
  * later, or what it found and when (`at` writes the time). The finds of a kind that stays quiet
  * until hearing it is confirmed are seen, never found (offers.ts, `rules`); null where the look
  * doesn't sweep the band. */
-export function bandLookLine(l: Look, band: { id: string; privacy: string }, at: (t: number) => string, rules: Rules | null | undefined): string | null {
+export function bandLookLine(
+  l: Look,
+  band: { id: string; privacy: string },
+  at: (t: number) => string,
+  rules: Rules | null | undefined,
+): string | null {
   const runs = l.runs.filter((r) => r.bands.includes(band.id) && r.state !== "handed_on");
   if (!runs.length) return null;
   const n = l.signals.filter((s) => s.band === band.id && !s.spur).length;
-  const seen = quiet(rules, band.privacy), word = seen ? "seen" : "found";
+  const seen = quiet(rules, band.privacy),
+    word = seen ? "seen" : "found";
   const none = seen ? "saw nothing here" : "found nothing here";
   if (isLooking(l)) {
-    if (runs.some((r) => r.state === "sweeping" || r.state === "naming")) return `The look is here now: ${n} ${word} so far.`;
-    if (runs.every((r) => r.state === "done")) return n ? `${n} ${word} by this look.` : `This look ${none}.`;
+    if (runs.some((r) => r.state === "sweeping" || r.state === "naming"))
+      return `The look is here now: ${n} ${word} so far.`;
+    if (runs.every((r) => r.state === "done"))
+      return n ? `${n} ${word} by this look.` : `This look ${none}.`;
     return runs.some((r) => r.state === "waiting") ? "The look comes here later." : null;
   }
   if (!runs.some((r) => r.state === "done")) return null;
-  return n ? `${n} ${word} by the look at ${at(l.started)}.` : `The look at ${at(l.started)} ${none}.`;
+  return n
+    ? `${n} ${word} by the look at ${at(l.started)}.`
+    : `The look at ${at(l.started)} ${none}.`;
 }
 
 /** The stretches to light on the scale while a look runs: those done, the one being swept, and
  * those still to come; never those it leaves out. */
-export function sweepOf(l: Look | null): { lo: number; hi: number; state: "done" | "now" | "wait" }[] {
+export function sweepOf(
+  l: Look | null,
+): { lo: number; hi: number; state: "done" | "now" | "wait" }[] {
   if (!l || !isLooking(l)) return [];
   return l.runs.flatMap((r) => {
-    const state = r.state === "done" ? "done" : r.state === "sweeping" || r.state === "naming" ? "now" : r.state === "waiting" ? "wait" : null;
+    const state =
+      r.state === "done"
+        ? "done"
+        : r.state === "sweeping" || r.state === "naming"
+          ? "now"
+          : r.state === "waiting"
+            ? "wait"
+            : null;
     return state && hasEdges(r) ? [{ lo: r.lo_mhz, hi: r.hi_mhz, state }] : [];
   });
 }
 
 /** What the look found that the dial counts in its bands while it runs, before each stretch's
  * finds are marked: every find of any kind, never its own spurs. */
-export function lookCounted(l: Look | null): { mhz: number; band: string | null; privacy: string }[] {
+export function lookCounted(
+  l: Look | null,
+): { mhz: number; band: string | null; privacy: string }[] {
   if (!l) return [];
-  return l.signals.filter((s) => !s.spur).map((s) => ({ mhz: s.mhz, band: s.band, privacy: s.privacy }));
+  return l.signals
+    .filter((s) => !s.spur)
+    .map((s) => ({ mhz: s.mhz, band: s.band, privacy: s.privacy }));
 }
 
 /** A stretch of a look in plain words, by its state: who sweeps it, or why it isn't swept. */
 export function stretchWords(r: LookRun): string {
   const who = r.receiver ? r.receiver.toUpperCase() : null;
   switch (r.state) {
-    case "waiting": return "Waiting for a receiver";
-    case "sweeping": return who ? `Being swept by ${who}` : "Being swept";
-    case "naming": return who ? `Naming its stations, with ${who}` : "Naming its stations";
-    case "done": return "Done";
-    case "left_out": return "Left out: no receiver here reaches it";
-    case "unswept": return "Not looked at: no receiver came free";
-    case "handed_on": return who ? `Given to another receiver: ${who} heard too little here` : "Given to another receiver";
-    default: return String(r.state);
+    case "waiting":
+      return "Waiting for a receiver";
+    case "sweeping":
+      return who ? `Being swept by ${who}` : "Being swept";
+    case "naming":
+      return who ? `Naming its stations, with ${who}` : "Naming its stations";
+    case "done":
+      return "Done";
+    case "left_out":
+      return "Left out: no receiver here reaches it";
+    case "unswept":
+      return "Not looked at: no receiver came free";
+    case "handed_on":
+      return who
+        ? `Given to another receiver: ${who} heard too little here`
+        : "Given to another receiver";
+    default:
+      return String(r.state);
   }
 }
 
 /** The groups ticked: the choice kept, else the default. */
-export const chosenOf = (la: LookAround | null): string[] => (la ? la.groups ?? la.default : []);
+export const chosenOf = (la: LookAround | null): string[] => (la ? (la.groups ?? la.default) : []);
 
 /** What each group is, for someone curious: by its id, the name being the server's. */
 export const GROUP_WHAT: Record<string, string> = {
@@ -515,25 +704,43 @@ export const GROUP_WHAT: Record<string, string> = {
 /** The chooser's lead: what a look does, and which kinds' finds last only until Wavescribe stops,
  * as the server's table keeps them now (`rules`, offers.ts keptNothing), each named in a sentence
  * (`nameOf`: the server's, lib/kinds.ts). */
-export function lookLead(nameOf: (kind: string) => string, rules: Rules | null | undefined): string {
-  const brief = Object.keys(rules ?? {}).filter((k) => keptNothing(rules, k)).map(nameOf);
-  const list = brief.length > 1 ? `${brief.slice(0, -1).join(", ")} or ${brief[brief.length - 1]}` : brief[0];
+export function lookLead(
+  nameOf: (kind: string) => string,
+  rules: Rules | null | undefined,
+): string {
+  const brief = Object.keys(rules ?? {})
+    .filter((k) => keptNothing(rules, k))
+    .map(nameOf);
+  const list =
+    brief.length > 1 ? `${brief.slice(0, -1).join(", ")} or ${brief[brief.length - 1]}` : brief[0];
   return `Your free receivers sweep the bands you tick. Finds show on the scale${brief.length ? `; those on ${list} last until Wavescribe stops` : ""}.`;
 }
 export const KEPT_WIN = "Your stations always get a receiver back.";
 
 /** The line under Look around for me: how long and with which receivers, which keep writing
  * what; nothing about time where the server can't tell. */
-export function startWords(la: LookAround, writing: readonly { rx: string; names: string[] }[]): string {
+export function startWords(
+  la: LookAround,
+  writing: readonly { rx: string; names: string[] }[],
+): string {
   const time = la.free.length ? aboutWords(la.estimate_s, la.estimate_kind) : null;
-  const who = !la.free.length ? "No receiver is free just now: it waits for one." : time ? `${time.replace(/\.$/, "")} with ${letters(la.free)}.` : `With ${letters(la.free)}.`;
+  const who = !la.free.length
+    ? "No receiver is free just now: it waits for one."
+    : time
+      ? `${time.replace(/\.$/, "")} with ${letters(la.free)}.`
+      : `With ${letters(la.free)}.`;
   // those set aside for another program are skipped, and said so
-  const aside = la.set_aside ?? [], one = aside.length === 1;
-  const skipped = aside.length ? `${letters(aside)} ${one ? "is" : "are"} set aside for another program, so ${one ? "it isn't" : "they aren't"} used.` : null;
-  const keeps = writing.filter((w) => w.names.length && !la.free.includes(w.rx)).map((w) => {
-    const n = w.names;
-    return `${w.rx.toUpperCase()} keeps writing ${n.length > 2 ? `${n[0]}, ${n[1]} and ${n.length - 2} more` : n.join(" and ")}.`;
-  });
+  const aside = la.set_aside ?? [],
+    one = aside.length === 1;
+  const skipped = aside.length
+    ? `${letters(aside)} ${one ? "is" : "are"} set aside for another program, so ${one ? "it isn't" : "they aren't"} used.`
+    : null;
+  const keeps = writing
+    .filter((w) => w.names.length && !la.free.includes(w.rx))
+    .map((w) => {
+      const n = w.names;
+      return `${w.rx.toUpperCase()} keeps writing ${n.length > 2 ? `${n[0]}, ${n[1]} and ${n.length - 2} more` : n.join(" and ")}.`;
+    });
   return [who, ...(skipped ? [skipped] : []), ...keeps, KEPT_WIN].join(" ");
 }
 
@@ -542,7 +749,10 @@ export function startWords(la: LookAround, writing: readonly { rx: string; names
  * in:" says them, in the order they were chosen (the order the server sweeps them in). Null the
  * first time (nothing chosen yet), where the choice can't be used now (`refused`) or where none of
  * it is left: then the button asks, as Where shall I look? does. */
-export function lookingIn(la: Pick<LookAround, "groups" | "refused"> | null, groups: readonly LookGroup[]): { ids: string[]; words: string } | null {
+export function lookingIn(
+  la: Pick<LookAround, "groups" | "refused"> | null,
+  groups: readonly LookGroup[],
+): { ids: string[]; words: string } | null {
   if (!la?.groups || la.refused) return null;
   const on = inOrder(la.groups, groups);
   return on.length ? { ids: on.map((g) => g.id), words: on.map((g) => g.name).join(", ") } : null;
@@ -555,4 +765,6 @@ const inOrder = (ids: readonly string[], groups: readonly LookGroup[]): LookGrou
 /** The groups a look looks in, by name, in the order it sweeps them, which is the order they were
  * chosen in ("Looking in:" while it runs). */
 export const groupNames = (ids: readonly string[], groups: readonly LookGroup[]): string =>
-  inOrder(ids, groups).map((g) => g.name).join(", ");
+  inOrder(ids, groups)
+    .map((g) => g.name)
+    .join(", ");

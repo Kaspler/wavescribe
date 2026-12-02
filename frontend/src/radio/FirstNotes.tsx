@@ -11,7 +11,14 @@ import { useTopics } from "../lib/store";
 /** Radio's note for `about` (aboutNote.ts noteOf): Caught's or Events' as it is, by itself; The
  * radio around you and Tuning by hand (where there is a scale, `tuning`) only when asked for, so
  * the scale's panel stays labels and states. Asked for, a note stays until it is closed. */
-export function RadioNote({ about, tuning = true }: { about: string | null; busy?: boolean; tuning?: boolean }) {
+export function RadioNote({
+  about,
+  tuning = true,
+}: {
+  about: string | null;
+  busy?: boolean;
+  tuning?: boolean;
+}) {
   useTopics("notes");
   if (about !== "radio") return about ? <FirstVisit key={about} screen={about} /> : null;
   return (

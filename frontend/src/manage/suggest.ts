@@ -18,14 +18,22 @@ export interface Suggested {
   note: string | null;
 }
 
-const words = (v: unknown): string[] => (Array.isArray(v) ? v.filter((w): w is string => typeof w === "string" && !!w.trim()).map((w) => w.trim()) : []);
+const words = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.filter((w): w is string => typeof w === "string" && !!w.trim()).map((w) => w.trim())
+    : [];
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const sentence = (s: string) => s.replace(/^./, (c) => c.toUpperCase()).replace(/([^.!?])$/, "$1.");
 
 /** `lists`: the editor's text per language; `asked`: the languages asked for; `answer`: the
  * server's answer, or the fields beside a refusal that says none came back (`code`
  * no_suggestions), whose sentence is in `error`. `name` names a language for the person. */
-export function takeSuggestions(lists: Record<string, string>, asked: string[], answer: unknown, name: (lang: string) => string = (l) => l): Suggested {
+export function takeSuggestions(
+  lists: Record<string, string>,
+  asked: string[],
+  answer: unknown,
+  name: (lang: string) => string = (l) => l,
+): Suggested {
   const a: Answer = answer && typeof answer === "object" ? (answer as Answer) : {};
   const terms = a.terms && typeof a.terms === "object" ? (a.terms as Answer) : {};
   const per = a.languages && typeof a.languages === "object" ? (a.languages as Answer) : {};
@@ -44,13 +52,18 @@ export function takeSuggestions(lists: Record<string, string>, asked: string[], 
       count += ws.length;
     }
     const why = text(entry.message);
-    if (why) notes[lang] = ws.length ? sentence(why) : `No suggestions in ${name(lang)}: ${why.replace(/[.]$/, "")}.`;
+    if (why)
+      notes[lang] = ws.length
+        ? sentence(why)
+        : `No suggestions in ${name(lang)}: ${why.replace(/[.]$/, "")}.`;
   }
   const missing = asked.filter((l) => !got.includes(l));
   const said = text(a.message) ?? text(a.error);
-  const toast = said ? sentence(said)
-    : !count ? "No suggestions came back."
-    : `Suggestions added in ${got.map(name).join(", ")}: check them before saving.${missing.length ? ` None came back for ${missing.map(name).join(", ")}.` : ""}`;
+  const toast = said
+    ? sentence(said)
+    : !count
+      ? "No suggestions came back."
+      : `Suggestions added in ${got.map(name).join(", ")}: check them before saving.${missing.length ? ` None came back for ${missing.map(name).join(", ")}.` : ""}`;
   const note = text(a.note);
   return { terms: out, toast, bad: !count, notes, note: note && !/^[[{]/.test(note) ? note : null };
 }

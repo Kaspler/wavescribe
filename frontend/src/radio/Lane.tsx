@@ -12,7 +12,17 @@ import { type FallState, waterfallSource } from "./data";
 import type { LaneName } from "./marks";
 import { type Span, laneMhz, laneTicks, laneY, placeLabels, timeMap } from "./scale";
 import { blitPlan, clock, historyOf, type Kept, pruneAll, sweptKey } from "./history";
-import { drawPlan, MAX_ROWS, makeLut, paintColumn, paintRing, parseColour, RING_CHUNK, rowFromSweep, traceOf } from "./waterfall";
+import {
+  drawPlan,
+  MAX_ROWS,
+  makeLut,
+  paintColumn,
+  paintRing,
+  parseColour,
+  RING_CHUNK,
+  rowFromSweep,
+  traceOf,
+} from "./waterfall";
 import { fmtRange, hearsNothingSentence, type Job, rxName } from "./words";
 import { Icon } from "../components/Icon";
 import { Lamp } from "../components/ui";
@@ -107,7 +117,14 @@ export function Lane(p: LaneProps) {
   const wf = useRef<HTMLCanvasElement>(null);
   const lv = useRef<HTMLCanvasElement>(null);
   const hist = useRef(historyOf(p.id));
-  const paint = useRef<{ ring: HTMLCanvasElement; hd: number; bg: string; stops: Rgb[]; lut: Uint8ClampedArray; rgb: [number, number, number] } | null>(null);
+  const paint = useRef<{
+    ring: HTMLCanvasElement;
+    hd: number;
+    bg: string;
+    stops: Rgb[];
+    lut: Uint8ClampedArray;
+    rgb: [number, number, number];
+  } | null>(null);
   // the part a look listens to while it names FM stations, where the rows are of that (lo, hi)
   const [nameAt, setNameAt] = useState<Span | null>(null);
   const [fall, setFall] = useState<FallState | null>(null);
@@ -128,12 +145,15 @@ export function Lane(p: LaneProps) {
     const c = wf.current;
     if (!c) return null;
     const hd = Math.max(1, Math.round(geo.current.h * dpr()));
-    const bg = getComputedStyle(c).getPropertyValue("--band").trim(), stops = fallStops();
+    const bg = getComputedStyle(c).getPropertyValue("--band").trim(),
+      stops = fallStops();
     let r = paint.current;
     const fresh = !r || r.bg !== bg || r.stops !== stops || force;
     if (!fresh && r && r.hd !== hd) {
       clearTimeout(resting.current);
-      resting.current = setTimeout(() => { if (ensureRing(true)) blit(); }, RESIZE_REST_MS);
+      resting.current = setTimeout(() => {
+        if (ensureRing(true)) blit();
+      }, RESIZE_REST_MS);
     }
     if (fresh) {
       const rgb = parseColour(bg) || [12, 12, 11];
@@ -142,9 +162,11 @@ export function Lane(p: LaneProps) {
       ring.height = hd;
       r = paint.current = { ring, hd, bg, stops, lut: makeLut((t) => fallRgb(t, stops)), rgb };
       // painted a chunk of columns at a time: a few images, not one per row kept
-      const g = ring.getContext("2d")!, kept = hist.current.rows;
+      const g = ring.getContext("2d")!,
+        kept = hist.current.rows;
       for (let c0 = 0; c0 < MAX_ROWS; c0 += RING_CHUNK) {
-        const w = Math.min(RING_CHUNK, MAX_ROWS - c0), img = new ImageData(w, hd);
+        const w = Math.min(RING_CHUNK, MAX_ROWS - c0),
+          img = new ImageData(w, hd);
         paintRing(kept, c0, w, hd, r.lut, rgb, img.data);
         g.putImageData(img, c0, 0);
       }
@@ -162,10 +184,14 @@ export function Lane(p: LaneProps) {
   // time as the page reckons it, so what was seen drifts left while nothing new comes.
   const lastBlit = useRef(0);
   const blit = () => {
-    const c = wf.current, r = ensureRing();
+    const c = wf.current,
+      r = ensureRing();
     if (!c || !r) return;
     lastBlit.current = performance.now();
-    const { wfW: w, h, span } = geo.current, s = dpr(), cw = Math.max(1, Math.round(w * s)), hd = Math.max(1, Math.round(h * s));
+    const { wfW: w, h, span } = geo.current,
+      s = dpr(),
+      cw = Math.max(1, Math.round(w * s)),
+      hd = Math.max(1, Math.round(h * s));
     if (c.width !== cw || c.height !== hd) {
       c.width = cw;
       c.height = hd;
@@ -173,15 +199,19 @@ export function Lane(p: LaneProps) {
     const g = c.getContext("2d")!;
     g.fillStyle = `rgb(${r.rgb.join(" ")})`;
     g.fillRect(0, 0, c.width, c.height);
-    const hs = hist.current, now = Math.max(clock.now(), hs.newest);
+    const hs = hist.current,
+      now = Math.max(clock.now(), hs.newest);
     hs.prune(now);
     drawPlan(g, r.ring, blitPlan(hs.rows, timeMap(w), now, span, hd, s), r.hd);
   };
   // the level now: the newest line, where it lies in the lane, while it is recent
   const trace = () => {
-    const c = lv.current, last = hist.current.latest;
+    const c = lv.current,
+      last = hist.current.latest;
     if (!c) return;
-    const s = dpr(), W = c.clientWidth, H = geo.current.h;
+    const s = dpr(),
+      W = c.clientWidth,
+      H = geo.current.h;
     if (c.width !== Math.round(W * s) || c.height !== Math.round(H * s)) {
       c.width = Math.round(W * s);
       c.height = Math.round(H * s);
@@ -190,7 +220,8 @@ export function Lane(p: LaneProps) {
     g.setTransform(s, 0, 0, s, 0, 0);
     g.clearRect(0, 0, W, H);
     if (!last || Math.max(clock.now(), last.t) - last.t > LEVEL_S) return;
-    const [lo, hi] = geo.current.span, xs = traceOf(last, lo, hi, Math.round(H), W - 4);
+    const [lo, hi] = geo.current.span,
+      xs = traceOf(last, lo, hi, Math.round(H), W - 4);
     g.beginPath();
     g.moveTo(0, 0);
     xs.forEach((x, y) => g.lineTo(x ?? 0, y));
@@ -213,22 +244,34 @@ export function Lane(p: LaneProps) {
   const source = useRef<ReturnType<typeof waterfallSource> | null>(null);
   useEffect(() => {
     hist.current = historyOf(p.id);
-    const src = (source.current = waterfallSource(p.id, (batch) => {
-      const hs = hist.current, added: Kept[] = [];
-      for (const row of batch) {
-        const got = hs.push(row);
-        if (got) added.push(got);
-      }
-      if (!added.length) return;
-      const last = added[added.length - 1], centre = last.centre;
-      clock.seen(last.t);
-      if (ensureRing()) for (const row of added) paintRow(row);
-      blit();
-      trace();
-      setNameAt((was) => (!last.naming ? null : was && was[0] === last.lo && was[1] === last.hi ? was : [last.lo, last.hi]));
-      // a look's naming is no move of the receiver's own
-      if (!last.naming) cb.current.onRows(cb.current.id, centre);
-    }, setFall));
+    const src = (source.current = waterfallSource(
+      p.id,
+      (batch) => {
+        const hs = hist.current,
+          added: Kept[] = [];
+        for (const row of batch) {
+          const got = hs.push(row);
+          if (got) added.push(got);
+        }
+        if (!added.length) return;
+        const last = added[added.length - 1],
+          centre = last.centre;
+        clock.seen(last.t);
+        if (ensureRing()) for (const row of added) paintRow(row);
+        blit();
+        trace();
+        setNameAt((was) =>
+          !last.naming
+            ? null
+            : was && was[0] === last.lo && was[1] === last.hi
+              ? was
+              : [last.lo, last.hi],
+        );
+        // a look's naming is no move of the receiver's own
+        if (!last.naming) cb.current.onRows(cb.current.id, centre);
+      },
+      setFall,
+    ));
     src.hold(!!cb.current.job.trouble || !!cb.current.job.aside);
     return () => {
       src.stop();
@@ -242,7 +285,9 @@ export function Lane(p: LaneProps) {
   }, [looking]);
   // a stretch a look or a scan swept: kept once, as a row over the time it took, from when this
   // lane saw it begin
-  const sw = p.sweep ?? null, swAt = sw?.phase === "sweep" ? `${sw.lo}:${sw.hi}` : null, swSpec = sw?.spectrum ?? null;
+  const sw = p.sweep ?? null,
+    swAt = sw?.phase === "sweep" ? `${sw.lo}:${sw.hi}` : null,
+    swSpec = sw?.spectrum ?? null;
   const sweptFrom = useRef<{ at: string; t: number } | null>(null);
   useEffect(() => {
     if (swAt && sweptFrom.current?.at !== swAt) sweptFrom.current = { at: swAt, t: clock.now() };
@@ -257,7 +302,9 @@ export function Lane(p: LaneProps) {
   }, [swSpec]);
   // in trouble, or set aside for another program (Wavescribe doesn't open it), it asks for no rows
   const held = !!p.job.trouble || !!p.job.aside;
-  useEffect(() => { source.current?.hold(held); }, [held]);
+  useEffect(() => {
+    source.current?.hold(held);
+  }, [held]);
 
   // A new size, a new span (the receiver moving, a look's stretch), or a new theme, draws again
   // from the rows kept: a window the receiver comes to shows at once what was seen there.
@@ -280,11 +327,20 @@ export function Lane(p: LaneProps) {
   }, []);
   useEffect(() => {
     const m = matchMedia("(prefers-color-scheme: dark)");
-    const again = () => requestAnimationFrame(() => { if (paint.current || hist.current.rows.length) { blit(); trace(); } });
+    const again = () =>
+      requestAnimationFrame(() => {
+        if (paint.current || hist.current.rows.length) {
+          blit();
+          trace();
+        }
+      });
     m.addEventListener("change", again);
     const mo = new MutationObserver(again);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => { m.removeEventListener("change", again); mo.disconnect(); };
+    return () => {
+      m.removeEventListener("change", again);
+      mo.disconnect();
+    };
   }, []);
 
   // The wheel steps the window; the page doesn't scroll under it.
@@ -294,15 +350,26 @@ export function Lane(p: LaneProps) {
   const capEl = useRef<HTMLSpanElement>(null);
   const menuAt = (e: React.MouseEvent) => {
     const r = capEl.current?.getBoundingClientRect();
-    if (!p.onMenu || !r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    if (
+      !p.onMenu ||
+      !r ||
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    )
+      return;
     e.preventDefault();
     p.onMenu({ x: e.clientX, y: e.clientY });
   };
   // the pointer's line across the lane and its label: drawn straight onto the page as the pointer
   // moves, so the lane isn't drawn again for it
-  const ptLine = useRef<HTMLSpanElement>(null), ptLab = useRef<HTMLSpanElement>(null);
+  const ptLine = useRef<HTMLSpanElement>(null),
+    ptLab = useRef<HTMLSpanElement>(null);
   const pointer = (at: { x: number; y: number; text: string; mark: boolean } | null) => {
-    const l = ptLine.current, t = ptLab.current, el = host.current;
+    const l = ptLine.current,
+      t = ptLab.current,
+      el = host.current;
     if (!l || !t || !el) return;
     el.classList.toggle("on-mark", !!at?.mark);
     l.hidden = t.hidden = !at;
@@ -310,7 +377,8 @@ export function Lane(p: LaneProps) {
     l.style.top = `${at.y}px`;
     t.textContent = at.text;
     // beside the pointer, above the line; turned to the left near the right edge
-    const w = t.offsetWidth, x = at.x + 14 + w > wfW ? Math.max(4, at.x - 14 - w) : at.x + 14;
+    const w = t.offsetWidth,
+      x = at.x + 14 + w > wfW ? Math.max(4, at.x - 14 - w) : at.x + 14;
     t.style.left = `${x}px`;
     t.style.top = `${Math.max(2, at.y - 24)}px`;
   };
@@ -357,8 +425,19 @@ export function Lane(p: LaneProps) {
   // names in the order given (what matters most first), none crowding one already placed, and
   // none up beside the caption: under its line where over it would reach there
   // swept by a look: its finds there in place of the names (New first), of every kind
-  const fresh = new Set(sw?.finds.filter((f) => f.isNew).map((f) => f.key)), seen = new Set(sw?.finds.filter((f) => f.seenOnly).map((f) => f.key));
-  const names: LaneName[] = sw ? sw.finds.map((f) => ({ key: f.key, mhz: f.mhz, label: f.label, kept: false, dim: f.seenOnly || /^\d/.test(f.label), sel: false, mark: null })) : p.names;
+  const fresh = new Set(sw?.finds.filter((f) => f.isNew).map((f) => f.key)),
+    seen = new Set(sw?.finds.filter((f) => f.seenOnly).map((f) => f.key));
+  const names: LaneName[] = sw
+    ? sw.finds.map((f) => ({
+        key: f.key,
+        mhz: f.mhz,
+        label: f.label,
+        kept: false,
+        dim: f.seenOnly || /^\d/.test(f.label),
+        sel: false,
+        mark: null,
+      }))
+    : p.names;
   const ys = names.map((n) => laneY(n.mhz, lo, hi, p.h));
   const shown = placeLabels(ys, p.h).map((o) => ({ ...o, n: names[o.i], y: ys[o.i] }));
   const spec = sw?.spectrum ? spectrumPath(sw.spectrum, lo, hi, wfW, p.h) : null;
@@ -366,34 +445,72 @@ export function Lane(p: LaneProps) {
   // (its rows are drawn there, as every row is, at its own frequencies)
   const nm = namingStrip(sw, nameAt, lo, hi, p.h);
   // in trouble, the lane says so instead of a picture; else, while it moves, "settling…" says enough
-  const t = p.job.trouble, aside = !t ? p.job.aside ?? null : null;
+  const t = p.job.trouble,
+    aside = !t ? (p.job.aside ?? null) : null;
   // not plugged in: dimmed, named so, nothing tuned, looked at or heard in it until it's back;
   // set aside for another program, the same, calmly, with Use it again
   const gone = t?.kind === "unplugged" || !!aside;
-  const q = t ? { title: t.sentence, text: t.next } : aside ? { title: aside.line, text: aside.next } : sw || fall === null ? null : p.quiet({ ...fall, idle: fall.idle && p.phase === "still" });
-  const cap = !t && (p.job.writing.length || p.job.showing.length)
-    ? [p.job.writing.length ? `writing ${p.job.writing.join(", ")}` : "", p.job.showing.length ? `showing ${p.job.showing.join(", ")} live` : "", p.job.hearing ?? ""].filter(Boolean).join(" · ")
-    : p.job.words;
+  const q = t
+    ? { title: t.sentence, text: t.next }
+    : aside
+      ? { title: aside.line, text: aside.next }
+      : sw || fall === null
+        ? null
+        : p.quiet({ ...fall, idle: fall.idle && p.phase === "still" });
+  const cap =
+    !t && (p.job.writing.length || p.job.showing.length)
+      ? [
+          p.job.writing.length ? `writing ${p.job.writing.join(", ")}` : "",
+          p.job.showing.length ? `showing ${p.job.showing.join(", ")} live` : "",
+          p.job.hearing ?? "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : p.job.words;
   // "looking…" once the window is at rest; while it moves, "settling…" says enough
-  const look = p.phase === "still" && !q ? p.looking : null, viewing = !t && p.job.free && fall?.viewing;
+  const look = p.phase === "still" && !q ? p.looking : null,
+    viewing = !t && p.job.free && fall?.viewing;
   // what is under the pointer: a mark, hit on its name or within HIT_PX of it (a target at least
   // 24 px high), or a mark a few px from the point (SNAP_PX); else the frequency at that height
   function pointAt(e: { clientX: number; clientY: number }) {
-    const r = host.current!.getBoundingClientRect(), y = e.clientY - r.top;
-    let n: LaneName | null = null, best = Infinity;
+    const r = host.current!.getBoundingClientRect(),
+      y = e.clientY - r.top;
+    let n: LaneName | null = null,
+      best = Infinity;
     if (!q) {
       for (const el of host.current!.querySelectorAll<HTMLElement>(".rd-tname[data-k]")) {
-        const b = el.getBoundingClientRect(), o = shown.find((s) => s.n.key === el.dataset.k);
+        const b = el.getBoundingClientRect(),
+          o = shown.find((s) => s.n.key === el.dataset.k);
         if (!o) continue;
-        const padY = Math.max(0, (HIT_PX - b.height) / 2) + 2, padX = 6;
-        const inside = e.clientX >= b.left - padX && e.clientX <= b.right + padX && e.clientY >= b.top - padY && e.clientY <= b.bottom + padY;
+        const padY = Math.max(0, (HIT_PX - b.height) / 2) + 2,
+          padX = 6;
+        const inside =
+          e.clientX >= b.left - padX &&
+          e.clientX <= b.right + padX &&
+          e.clientY >= b.top - padY &&
+          e.clientY <= b.bottom + padY;
         const d = Math.abs(o.y - y);
-        if ((inside || d <= SNAP_PX) && d < best) { n = o.n; best = d; }
+        if ((inside || d <= SNAP_PX) && d < best) {
+          n = o.n;
+          best = d;
+        }
       }
       // a mark too crowded to be named here, a few px away
-      if (!n) names.forEach((x, i) => { const d = Math.abs(ys[i] - y); if (d <= SNAP_PX && d < best) { n = x; best = d; } });
+      if (!n)
+        names.forEach((x, i) => {
+          const d = Math.abs(ys[i] - y);
+          if (d <= SNAP_PX && d < best) {
+            n = x;
+            best = d;
+          }
+        });
     }
-    return { n, mhz: n ? n.mhz : laneMhz(y, lo, hi, p.h), y: n ? laneY(n.mhz, lo, hi, p.h) : y, x: e.clientX - r.left };
+    return {
+      n,
+      mhz: n ? n.mhz : laneMhz(y, lo, hi, p.h),
+      y: n ? laneY(n.mhz, lo, hi, p.h) : y,
+      x: e.clientX - r.left,
+    };
   }
   const hover = (e: React.PointerEvent) => {
     if (drag.current) return;
@@ -405,13 +522,34 @@ export function Lane(p: LaneProps) {
       ref={host}
       className={`rd-lane${p.phase !== "still" ? " moving" : ""}${p.job.movable ? "" : " fixed"}${t ? " in-trouble" : ""}${aside ? " in-trouble is-aside" : ""}${gone ? " gone" : ""}${sw && !t ? " sweeping" : ""}`}
       style={{ "--c": p.colour, top: p.top, height: p.h, width: p.w } as React.CSSProperties}
-      role="group" onContextMenu={menuAt}
-      aria-label={aside ? `Receiver ${rxName(p.id)}'s lane: set aside, Wavescribe isn't using it` : gone ? `Receiver ${rxName(p.id)}'s lane: not plugged in` : sw && !t ? `Receiver ${rxName(p.id)}'s lane: ${sweepWords(sw, fmtRange)}${nm && nameAt ? `, listening at ${fmtRange(nameAt[0], nameAt[1])} MHz` : ""}, for the look around` : `Receiver ${rxName(p.id)}'s lane: ${fmtRange(lo, hi)} MHz, ${p.job.words}${viewing ? ", what it shows isn't kept" : ""}`}
+      role="group"
+      onContextMenu={menuAt}
+      aria-label={
+        aside
+          ? `Receiver ${rxName(p.id)}'s lane: set aside, Wavescribe isn't using it`
+          : gone
+            ? `Receiver ${rxName(p.id)}'s lane: not plugged in`
+            : sw && !t
+              ? `Receiver ${rxName(p.id)}'s lane: ${sweepWords(sw, fmtRange)}${nm && nameAt ? `, listening at ${fmtRange(nameAt[0], nameAt[1])} MHz` : ""}, for the look around`
+              : `Receiver ${rxName(p.id)}'s lane: ${fmtRange(lo, hi)} MHz, ${p.job.words}${viewing ? ", what it shows isn't kept" : ""}`
+      }
     >
-      <div className="rd-wf" onPointerDown={down} onPointerMove={(e) => { move(e); hover(e); }} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={() => pointer(null)}>
+      <div
+        className="rd-wf"
+        onPointerDown={down}
+        onPointerMove={(e) => {
+          move(e);
+          hover(e);
+        }}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onPointerLeave={() => pointer(null)}
+      >
         <canvas ref={wf} aria-hidden="true" />
         <div className="rd-desat" aria-hidden="true" />
-        {nm && !t && <span className="rd-naming" aria-hidden="true" style={{ top: nm.top, height: nm.h }} />}
+        {nm && !t && (
+          <span className="rd-naming" aria-hidden="true" style={{ top: nm.top, height: nm.h }} />
+        )}
         {spec && !t && (
           <svg className="rd-spec" aria-hidden="true" width={wfW} height={p.h}>
             <path className="f" d={spec.fill} />
@@ -419,42 +557,109 @@ export function Lane(p: LaneProps) {
           </svg>
         )}
       </div>
-      <div className="rd-lvl" onPointerDown={down} onPointerMove={(e) => { move(e); hover(e); }} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={() => pointer(null)}>
+      <div
+        className="rd-lvl"
+        onPointerDown={down}
+        onPointerMove={(e) => {
+          move(e);
+          hover(e);
+        }}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onPointerLeave={() => pointer(null)}
+      >
         <canvas ref={lv} aria-hidden="true" />
       </div>
-      <div className="rd-tks" aria-hidden="true" onPointerDown={down} onPointerMove={(e) => { move(e); hover(e); }} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={() => pointer(null)}>
+      <div
+        className="rd-tks"
+        aria-hidden="true"
+        onPointerDown={down}
+        onPointerMove={(e) => {
+          move(e);
+          hover(e);
+        }}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onPointerLeave={() => pointer(null)}
+      >
         {ticks.map((t) => (
-          <span key={t.label} style={{ top: t.y }}><i />{t.label}</span>
+          <span key={t.label} style={{ top: t.y }}>
+            <i />
+            {t.label}
+          </span>
         ))}
       </div>
       <div className="rd-ov" aria-hidden="true">
         <span ref={capEl} className="rd-cap">
           <span className="rd-rxc">{rxName(p.id)}</span>
-          {aside ? <span className="rd-cap-w">Receiver {rxName(p.id)} · set aside</span> : gone ? <span className="rd-cap-w">Receiver {rxName(p.id)} · not plugged in</span> : sw && !t ? <span className="rd-cap-sw">{sweepWords(sw, fmtRange)}</span> : <>
-            <span className="num">{fmtRange(lo, hi)} MHz</span>
-            <span className="rd-cap-w">· {cap}</span>
-            {p.walk && !t && p.walk.of > 0 && <span className="rd-cap-l">· window {p.walk.n} of {p.walk.of}</span>}
-            {look === "looking" && <span className="rd-cap-l">· looking…</span>}
-            {look === "paused" && <span className="rd-cap-w" title="The detector can't look here just now. Nothing is called gone meanwhile.">· looking paused</span>}
-          </>}
+          {aside ? (
+            <span className="rd-cap-w">Receiver {rxName(p.id)} · set aside</span>
+          ) : gone ? (
+            <span className="rd-cap-w">Receiver {rxName(p.id)} · not plugged in</span>
+          ) : sw && !t ? (
+            <span className="rd-cap-sw">{sweepWords(sw, fmtRange)}</span>
+          ) : (
+            <>
+              <span className="num">{fmtRange(lo, hi)} MHz</span>
+              <span className="rd-cap-w">· {cap}</span>
+              {p.walk && !t && p.walk.of > 0 && (
+                <span className="rd-cap-l">
+                  · window {p.walk.n} of {p.walk.of}
+                </span>
+              )}
+              {look === "looking" && <span className="rd-cap-l">· looking…</span>}
+              {look === "paused" && (
+                <span
+                  className="rd-cap-w"
+                  title="The detector can't look here just now. Nothing is called gone meanwhile."
+                >
+                  · looking paused
+                </span>
+              )}
+            </>
+          )}
         </span>
         {look === "looking" && !sw && <i className="rd-look" />}
-        {p.walk && !t && p.walk.finds.filter((f) => f.mhz >= lo && f.mhz <= hi).map((f) => (
-          // how far each find there is identified, a dot a rung (where, shape, sound, what it is),
-          // the next one pulsing while it waits on being listened to
-          <span key={f.mhz} className={`rd-wk${f.waits === "probing" ? " wait" : ""}`} style={{ top: laneY(f.mhz, lo, hi, p.h), left: Math.max(0, wfW - 44) }}>
-            {[1, 2, 3, 4].map((k) => <i key={k} className={k <= f.rung ? "on" : k === f.rung + 1 ? "next" : undefined} />)}
-          </span>
-        ))}
+        {p.walk &&
+          !t &&
+          p.walk.finds
+            .filter((f) => f.mhz >= lo && f.mhz <= hi)
+            .map((f) => (
+              // how far each find there is identified, a dot a rung (where, shape, sound, what it is),
+              // the next one pulsing while it waits on being listened to
+              <span
+                key={f.mhz}
+                className={`rd-wk${f.waits === "probing" ? " wait" : ""}`}
+                style={{ top: laneY(f.mhz, lo, hi, p.h), left: Math.max(0, wfW - 44) }}
+              >
+                {[1, 2, 3, 4].map((k) => (
+                  <i
+                    key={k}
+                    className={k <= f.rung ? "on" : k === f.rung + 1 ? "next" : undefined}
+                  />
+                ))}
+              </span>
+            ))}
         {!q && !sw && <span className="rd-dcl" style={{ top: laneY(p.centre, lo, hi, p.h) }} />}
-        {p.ear && p.ear.mhz >= lo && p.ear.mhz <= hi && [
-          <span key="el" className="rd-ear-l" style={{ top: laneY(p.ear.mhz, lo, hi, p.h) }} />,
-          // left of the picture, clear of the finds' names (on the right); near the top, just under
-          // the caption
-          <span key="ec" className="rd-ear-chip" style={{ top: laneY(p.ear.mhz, lo, hi, p.h), transform: `translateY(${Math.max(3, 26 - laneY(p.ear.mhz, lo, hi, p.h))}px)` }} title={`What you hear: ${p.ear.words} MHz`}>
-            <Icon name="ear" size={13} aria-hidden="true" /><b>{p.ear.words}</b>
-          </span>,
-        ]}
+        {p.ear &&
+          p.ear.mhz >= lo &&
+          p.ear.mhz <= hi && [
+            <span key="el" className="rd-ear-l" style={{ top: laneY(p.ear.mhz, lo, hi, p.h) }} />,
+            // left of the picture, clear of the finds' names (on the right); near the top, just under
+            // the caption
+            <span
+              key="ec"
+              className="rd-ear-chip"
+              style={{
+                top: laneY(p.ear.mhz, lo, hi, p.h),
+                transform: `translateY(${Math.max(3, 26 - laneY(p.ear.mhz, lo, hi, p.h))}px)`,
+              }}
+              title={`What you hear: ${p.ear.words} MHz`}
+            >
+              <Icon name="ear" size={13} aria-hidden="true" />
+              <b>{p.ear.words}</b>
+            </span>,
+          ]}
         <span ref={ptLine} className="rd-pt" hidden />
         <span ref={ptLab} className="rd-pt-l" hidden />
         {q && !t && !aside && (
@@ -467,29 +672,82 @@ export function Lane(p: LaneProps) {
       {!q && shown.length > 0 && (
         // the names: each one a stop for the keys, top to bottom, that Enter hears (a click on the
         // picture finds them by where they are: pointAt); the pointer's line shows where one is
-        <div className="rd-ov rd-nm" role="group" aria-label={`Finds in Receiver ${rxName(p.id)}'s lane`}>
-          {[...shown].sort((a, b) => a.y - b.y).map(({ n, y, top, below }) => {
-            const l = n.mark?.look;
-            const cls = `rd-tname${n.kept ? " kept" : ""}${n.dim ? " dim" : ""}${n.sel ? " sel" : ""}${below ? " below" : ""}${l ? ` mk s-${l.shape}${l.seenOnly ? " only" : ""}${l.isNew ? " new" : ""}` : ""}`;
-            const tip = p.tip(p.id, n.mhz, n);
-            return (
-              <span key={n.key} data-k={n.key} className={cls} style={{ top: below ? top : y - 2, "--fade": l && l.fade < 1 ? l.fade : undefined } as React.CSSProperties}
-                    role="button" tabIndex={0} aria-label={tip}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); p.onHear(p.id, n.mhz, n); } }}
-                    onFocus={() => pointer({ x: Math.max(4, wfW - 260), y: laneY(n.mhz, lo, hi, p.h), text: tip, mark: true })} onBlur={() => pointer(null)}>
-                {(l?.isNew || fresh.has(n.key)) && <b className="rd-new" aria-hidden="true">New</b>}
-                <span className="tn-l" aria-hidden="true">{n.label}</span>
-                {l?.after && <span className="rd-after" aria-hidden="true">{l.after}</span>}
-                {seen.has(n.key) && <span className="rd-after" aria-hidden="true"> · seen</span>}
-                {l?.dismiss && (
-                  // a mouse's shortcut: the keys have Forget it in Selected
-                  <button type="button" className="rd-x" tabIndex={-1} aria-hidden="true" title="Forget it: it shows again if it comes back on the air" onClick={() => p.onForget(n.mark!.id)}>
-                    <Icon name="close" size={11} aria-hidden="true" />
-                  </button>
-                )}
-              </span>
-            );
-          })}
+        <div
+          className="rd-ov rd-nm"
+          role="group"
+          aria-label={`Finds in Receiver ${rxName(p.id)}'s lane`}
+        >
+          {[...shown]
+            .sort((a, b) => a.y - b.y)
+            .map(({ n, y, top, below }) => {
+              const l = n.mark?.look;
+              const cls = `rd-tname${n.kept ? " kept" : ""}${n.dim ? " dim" : ""}${n.sel ? " sel" : ""}${below ? " below" : ""}${l ? ` mk s-${l.shape}${l.seenOnly ? " only" : ""}${l.isNew ? " new" : ""}` : ""}`;
+              const tip = p.tip(p.id, n.mhz, n);
+              return (
+                <span
+                  key={n.key}
+                  data-k={n.key}
+                  className={cls}
+                  style={
+                    {
+                      top: below ? top : y - 2,
+                      "--fade": l && l.fade < 1 ? l.fade : undefined,
+                    } as React.CSSProperties
+                  }
+                  role="button"
+                  tabIndex={0}
+                  aria-label={tip}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      p.onHear(p.id, n.mhz, n);
+                    }
+                  }}
+                  onFocus={() =>
+                    pointer({
+                      x: Math.max(4, wfW - 260),
+                      y: laneY(n.mhz, lo, hi, p.h),
+                      text: tip,
+                      mark: true,
+                    })
+                  }
+                  onBlur={() => pointer(null)}
+                >
+                  {(l?.isNew || fresh.has(n.key)) && (
+                    <b className="rd-new" aria-hidden="true">
+                      New
+                    </b>
+                  )}
+                  <span className="tn-l" aria-hidden="true">
+                    {n.label}
+                  </span>
+                  {l?.after && (
+                    <span className="rd-after" aria-hidden="true">
+                      {l.after}
+                    </span>
+                  )}
+                  {seen.has(n.key) && (
+                    <span className="rd-after" aria-hidden="true">
+                      {" "}
+                      · seen
+                    </span>
+                  )}
+                  {l?.dismiss && (
+                    // a mouse's shortcut: the keys have Forget it in Selected
+                    <button
+                      type="button"
+                      className="rd-x"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      title="Forget it: it shows again if it comes back on the air"
+                      onClick={() => p.onForget(n.mark!.id)}
+                    >
+                      <Icon name="close" size={11} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
         </div>
       )}
       {sw && !t && (
@@ -499,17 +757,40 @@ export function Lane(p: LaneProps) {
       )}
       {!sw && (p.covering || ((p.hearsNothing || p.lent || p.news) && !t)) && (
         <div className="rd-notes">
-          {p.news && !t && <p key={p.news.n} className={`rd-note rd-said k-${p.news.kind}`} aria-hidden="true">{p.news.text}</p>}
+          {p.news && !t && (
+            <p key={p.news.n} className={`rd-note rd-said k-${p.news.kind}`} aria-hidden="true">
+              {p.news.text}
+            </p>
+          )}
           {p.covering && <p className="rd-note rd-cov">{p.covering}</p>}
           {p.lent && !t && (
             <p className="rd-note rd-lent">
-              {p.lent.words} · <button type="button" className="rd-link" data-act="look-keep" onClick={p.lent.onKeep}>Keep it here</button>
-              {" · "}<button type="button" className="rd-link" data-act="look-back" onClick={p.lent.onBack}>Send it back</button>
+              {p.lent.words} ·{" "}
+              <button
+                type="button"
+                className="rd-link"
+                data-act="look-keep"
+                onClick={p.lent.onKeep}
+              >
+                Keep it here
+              </button>
+              {" · "}
+              <button
+                type="button"
+                className="rd-link"
+                data-act="look-back"
+                onClick={p.lent.onBack}
+              >
+                Send it back
+              </button>
             </p>
           )}
           {p.hearsNothing && !t && (
             <p className="rd-note rd-hn">
-              {hearsNothingSentence(p.id)} <a className="rd-hn-a" href="#/radio/setup">Choose its antenna</a>
+              {hearsNothingSentence(p.id)}{" "}
+              <a className="rd-hn-a" href="#/radio/setup">
+                Choose its antenna
+              </a>
             </p>
           )}
         </div>
@@ -520,8 +801,12 @@ export function Lane(p: LaneProps) {
             <b>{aside.line}</b>
             {aside.next}
             {p.onUseAgain && (
-              <button type="button" className="btn btn-secondary btn-sm rd-gone-rm" onClick={p.onUseAgain}
-                      title={`Wavescribe opens Receiver ${rxName(p.id)} again, and its stations come back to it`}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm rd-gone-rm"
+                onClick={p.onUseAgain}
+                title={`Wavescribe opens Receiver ${rxName(p.id)} again, and its stations come back to it`}
+              >
                 Use it again
               </button>
             )}
@@ -531,11 +816,19 @@ export function Lane(p: LaneProps) {
       {t && (
         <div className="rd-ov">
           <p className="rd-quiet">
-            <b><Lamp state="trouble" onBand />{t.sentence}</b>
+            <b>
+              <Lamp state="trouble" onBand />
+              {t.sentence}
+            </b>
             {t.next}
             {gone && p.onRemove && (
-              <button type="button" className="btn btn-secondary btn-sm rd-gone-rm" onClick={p.onRemove} aria-label={`Remove Receiver ${rxName(p.id)}…`}
-                      title={`Opens My setup at Receiver ${rxName(p.id)}, where removing it says what happens to its stations before anything is done`}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm rd-gone-rm"
+                onClick={p.onRemove}
+                aria-label={`Remove Receiver ${rxName(p.id)}…`}
+                title={`Opens My setup at Receiver ${rxName(p.id)}, where removing it says what happens to its stations before anything is done`}
+              >
                 Remove…
               </button>
             )}

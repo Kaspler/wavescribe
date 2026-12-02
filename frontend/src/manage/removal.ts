@@ -18,23 +18,52 @@ const ID = "io.github.kaspler.wavescribe";
 
 /** The places, largest first where counted: what was heard and the models, then settings, the
  * app and its small files. */
-export function keptPlaces(o: { macApp: boolean; heardBytes?: number; modelBytes?: number }): Kept[] {
+export function keptPlaces(o: {
+  macApp: boolean;
+  heardBytes?: number;
+  modelBytes?: number;
+}): Kept[] {
   if (o.macApp) {
     return [
       { what: "The models it downloaded", where: [`${SUPPORT}/models`], bytes: o.modelBytes },
-      { what: "What was heard, the alerts and the logs", where: [`${SUPPORT}/data`], bytes: o.heardBytes },
+      {
+        what: "What was heard, the alerts and the logs",
+        where: [`${SUPPORT}/data`],
+        bytes: o.heardBytes,
+      },
       { what: "Your stations and settings", where: [`${SUPPORT}/config`] },
-      { what: "The app", where: ["/Applications/Wavescribe.app"], inside: "or in ~/Applications, wherever you put it" },
+      {
+        what: "The app",
+        where: ["/Applications/Wavescribe.app"],
+        inside: "or in ~/Applications, wherever you put it",
+      },
       {
         what: "Its caches, the window's data and preferences",
-        where: [`~/Library/Caches/Wavescribe`, `~/Library/Caches/${ID}`, `~/Library/WebKit/${ID}`, `~/Library/HTTPStorages/${ID}`,
-          `~/Library/Preferences/${ID}.plist`, `~/Library/Saved Application State/${ID}.savedState`],
+        where: [
+          `~/Library/Caches/Wavescribe`,
+          `~/Library/Caches/${ID}`,
+          `~/Library/WebKit/${ID}`,
+          `~/Library/HTTPStorages/${ID}`,
+          `~/Library/Preferences/${ID}.plist`,
+          `~/Library/Saved Application State/${ID}.savedState`,
+        ],
       },
     ];
   }
   return [
-    { what: "The models it downloaded", where: ["~/.cache/huggingface/hub", "models"], bytes: o.modelBytes, shared: true, inside: "the second in the Wavescribe folder" },
-    { what: "What was heard, the alerts and the logs", where: ["data"], inside: "in the Wavescribe folder", bytes: o.heardBytes },
+    {
+      what: "The models it downloaded",
+      where: ["~/.cache/huggingface/hub", "models"],
+      bytes: o.modelBytes,
+      shared: true,
+      inside: "the second in the Wavescribe folder",
+    },
+    {
+      what: "What was heard, the alerts and the logs",
+      where: ["data"],
+      inside: "in the Wavescribe folder",
+      bytes: o.heardBytes,
+    },
     { what: "Your stations and settings", where: ["config"], inside: "in the Wavescribe folder" },
     { what: "Its Python libraries", where: [".venv"], inside: "in the Wavescribe folder" },
     { what: "The background service, if you installed it", where: ["~/Library/LaunchAgents"] },

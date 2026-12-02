@@ -14,26 +14,40 @@ export function useCatalogue(version: string | null | undefined): Catalogue | nu
   const fits = (c: Catalogue | null) => !!c && (!version || c.version === version);
   const [c, setC] = useState<Catalogue | null>(fits(catalogue) ? catalogue : null);
   useEffect(() => {
-    if (fits(catalogue)) { setC(catalogue); return; }
+    if (fits(catalogue)) {
+      setC(catalogue);
+      return;
+    }
     let live = true;
     if (!loading) {
       loading = get<Catalogue>("/radio/antenna_kinds")
         .then((x) => (catalogue = x))
         .catch(() => null)
-        .finally(() => { loading = null; });
+        .finally(() => {
+          loading = null;
+        });
     }
-    loading.then((x) => { if (live) setC(x); });
-    return () => { live = false; };
+    loading.then((x) => {
+      if (live) setC(x);
+    });
+    return () => {
+      live = false;
+    };
   }, [version]);
   return c;
 }
 
 /** Everything the antenna pages show, from what GET /radio says now and the catalogue. */
-export const setupOf = (radio: Parameters<typeof setupFrom>[0], cat: Catalogue | null = null): Setup => setupFrom(radio, cat);
+export const setupOf = (
+  radio: Parameters<typeof setupFrom>[0],
+  cat: Catalogue | null = null,
+): Setup => setupFrom(radio, cat);
 
 /** A draft as the server takes it: what isn't said is left out, a length taken back is null. */
 const bodyOf = (d: Draft, editing: boolean) => ({
-  name: d.name, kind: d.kind, chargers_near: d.chargers_near,
+  name: d.name,
+  kind: d.kind,
+  chargers_near: d.chargers_near,
   ...(d.size_cm != null ? { size_cm: d.size_cm } : editing ? { size_cm: null } : {}),
   ...(d.place ? { place: d.place } : {}),
   ...(d.filtered != null ? { filtered: d.filtered } : {}),
@@ -42,9 +56,15 @@ const bodyOf = (d: Draft, editing: boolean) => ({
 });
 
 /** Saves a new antenna (or changes `id`) and gives it to `rx` when one is named. */
-export async function saveAntenna(d: Draft, opts: { id?: string; rx?: string } = {}): Promise<string> {
+export async function saveAntenna(
+  d: Draft,
+  opts: { id?: string; rx?: string } = {},
+): Promise<string> {
   const { antenna } = opts.id
-    ? await post<{ antenna: Antenna }>(`/radio/antennas/${encodeURIComponent(opts.id)}`, bodyOf(d, true))
+    ? await post<{ antenna: Antenna }>(
+        `/radio/antennas/${encodeURIComponent(opts.id)}`,
+        bodyOf(d, true),
+      )
     : await post<{ antenna: Antenna }>("/radio/antennas", bodyOf(d, false));
   if (opts.rx) await post(`/receivers/${encodeURIComponent(opts.rx)}`, { antenna: antenna.id });
   return antenna.id;
@@ -57,5 +77,7 @@ export async function linkAntenna(rx: string, id: string | null): Promise<void> 
 
 /** Forgets an antenna; the receivers that had it have none. */
 export async function forgetAntenna(id: string): Promise<string[]> {
-  return (await del<{ unlinked: string[] }>(`/radio/antennas/${encodeURIComponent(id)}`)).unlinked || [];
+  return (
+    (await del<{ unlinked: string[] }>(`/radio/antennas/${encodeURIComponent(id)}`)).unlinked || []
+  );
 }

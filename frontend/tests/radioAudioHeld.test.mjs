@@ -19,14 +19,36 @@ registerHooks({
 });
 
 // a context as Safari leaves one made outside a click: suspended until resumed inside one
-let made = 0, startAs = "suspended";
+let made = 0,
+  startAs = "suspended";
 const contexts = [];
-class Node { connect() {} disconnect() {} }
+class Node {
+  connect() {}
+  disconnect() {}
+}
 globalThis.AudioContext = class {
-  constructor() { made++; contexts.push(this); this.state = startAs; this.currentTime = 0; this.destination = new Node(); this.onstatechange = null; this.resumes = 0; }
-  resume() { this.resumes++; return new Promise(() => {}); } // what Safari does outside a click
-  close() { this.state = "closed"; return Promise.resolve(); }
-  createGain() { const g = new Node(); g.gain = { value: 1 }; return g; }
+  constructor() {
+    made++;
+    contexts.push(this);
+    this.state = startAs;
+    this.currentTime = 0;
+    this.destination = new Node();
+    this.onstatechange = null;
+    this.resumes = 0;
+  }
+  resume() {
+    this.resumes++;
+    return new Promise(() => {});
+  } // what Safari does outside a click
+  close() {
+    this.state = "closed";
+    return Promise.resolve();
+  }
+  createGain() {
+    const g = new Node();
+    g.gain = { value: 1 };
+    return g;
+  }
 };
 globalThis.fetch = () => new Promise(() => {}); // the stream never answers: nothing plays
 const { A, goOn, playSource, stopAudio, switchSource } = await import("../src/lib/audio.ts");
@@ -54,13 +76,30 @@ test("a context the browser keeps suspended: the bar says so, and one press goes
   await playSource("example-fm", "Example FM");
   await wait(900);
   assert.equal(A.held, true);
-  const sound = { playing: A.playing, label: A.label, replay: false, muted: false, waiting: null, held: A.held };
-  const v = barView({ sound, earSource: "ear", ear: null, lastTrial: null, trial: null, trialsKnown: true, fmt: (m) => String(m), bandName: () => "" });
+  const sound = {
+    playing: A.playing,
+    label: A.label,
+    replay: false,
+    muted: false,
+    waiting: null,
+    held: A.held,
+  };
+  const v = barView({
+    sound,
+    earSource: "ear",
+    ear: null,
+    lastTrial: null,
+    trial: null,
+    trialsKnown: true,
+    fmt: (m) => String(m),
+    bandName: () => "",
+  });
   assert.equal(v.held, true);
   assert.equal(v.warn, HELD_WORDS);
   assert.match(v.say, /holding the sound back/);
   // the press: resumed inside it, and once running the bar no longer says it
-  const ctx = contexts.at(-1), asked = ctx.resumes;
+  const ctx = contexts.at(-1),
+    asked = ctx.resumes;
   goOn();
   assert.equal(ctx.resumes, asked + 1);
   ctx.state = "running";
@@ -68,12 +107,24 @@ test("a context the browser keeps suspended: the bar says so, and one press goes
   assert.equal(A.held, false);
   stopAudio();
   // nothing playing: nothing said
-  const none = barView({ sound: { ...sound, playing: null, held: true }, earSource: "ear", ear: null, lastTrial: null, trial: null, trialsKnown: true, fmt: String, bandName: () => "" });
+  const none = barView({
+    sound: { ...sound, playing: null, held: true },
+    earSource: "ear",
+    ear: null,
+    lastTrial: null,
+    trial: null,
+    trialsKnown: true,
+    fmt: String,
+    bandName: () => "",
+  });
   assert.notEqual(none.held, true);
 });
 
 test("the bar's press and the words: Hear it, the one verb for sound", () => {
   const src = readFileSync(new URL("../src/components/NowPlaying.tsx", import.meta.url), "utf8");
-  assert.match(src, /\{v\.held && \(\s*<div className="np-near">\s*<Button size="sm" icon="play" onClick=\{goOn\}>Hear it<\/Button>/);
+  assert.match(
+    src,
+    /\{v\.held && \(\s*<div className="np-near">\s*<Button size="sm" icon="play" onClick=\{goOn\}>\s*Hear it\s*<\/Button>/,
+  );
   assert.doesNotMatch(HELD_WORDS, /listen/i);
 });

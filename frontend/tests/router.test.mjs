@@ -4,13 +4,24 @@ import { test } from "node:test";
 import { alertHash, isReading, movedHash, parse, radioAt } from "../src/lib/router.ts";
 
 test("reading views are the live columns, chosen columns, a search, a question and a summary", () => {
-  for (const h of ["", "#/", "#/s/a,b", "#/find/storm", "#/ask", "#/summary"]) assert.equal(isReading(h), true, h);
+  for (const h of ["", "#/", "#/s/a,b", "#/find/storm", "#/ask", "#/summary"])
+    assert.equal(isReading(h), true, h);
   assert.deepEqual(parse("#/summary"), { kind: "summary" });
 });
 
 test("Radio, Settings and the older links to them are not reading views", () => {
-  for (const h of ["#/listen", "#/add", "#/add/air", "#/add/internet", "#/settings", "#/settings/health",
-    "#/manage/stations", "#/radio/find", "#/radio"]) assert.equal(isReading(h), false, h);
+  for (const h of [
+    "#/listen",
+    "#/add",
+    "#/add/air",
+    "#/add/internet",
+    "#/settings",
+    "#/settings/health",
+    "#/manage/stations",
+    "#/radio/find",
+    "#/radio",
+  ])
+    assert.equal(isReading(h), false, h);
 });
 
 test("older links open the page that took their place", () => {
@@ -27,7 +38,10 @@ test("older links open the page that took their place", () => {
   assert.deepEqual(parse("#/radio/look"), { kind: "radio", look: true });
   assert.equal(isReading("#/radio/look"), false);
   // Radio at a frequency: its own address, with or without a kind of signal
-  assert.deepEqual(parse("#/radio/at/145.5125/nfm"), { kind: "radio", at: { mhz: 145.5125, mode: "nfm" } });
+  assert.deepEqual(parse("#/radio/at/145.5125/nfm"), {
+    kind: "radio",
+    at: { mhz: 145.5125, mode: "nfm" },
+  });
   assert.deepEqual(parse("#/radio/at/92.4"), { kind: "radio", at: { mhz: 92.4 } });
   assert.deepEqual(parse("#/radio/at/0.666/am"), { kind: "radio", at: { mhz: 0.666, mode: "am" } });
   assert.deepEqual(parse("#/radio/at/101.5/usb"), { kind: "radio", at: { mhz: 101.5 } }); // a kind it doesn't know
@@ -36,7 +50,14 @@ test("older links open the page that took their place", () => {
     assert.equal(isReading(h), false, h);
   }
   // one that names no frequency Radio could show opens Radio, and its address is put right
-  for (const h of ["#/radio/at/", "#/radio/at/abc", "#/radio/at/0", "#/radio/at/-5", "#/radio/at/1.1234567", "#/radio/at/92.4/nfm/x"]) {
+  for (const h of [
+    "#/radio/at/",
+    "#/radio/at/abc",
+    "#/radio/at/0",
+    "#/radio/at/-5",
+    "#/radio/at/1.1234567",
+    "#/radio/at/92.4/nfm/x",
+  ]) {
     assert.deepEqual(parse(h), { kind: "radio" }, h);
     assert.equal(movedHash(h), "#/radio", h);
   }
@@ -44,7 +65,10 @@ test("older links open the page that took their place", () => {
   assert.equal(radioAt(92.4), "#/radio/at/92.4");
   assert.equal(radioAt(446.00625, "dmr"), "#/radio/at/446.00625"); // a kind Radio doesn't know is left out
   assert.equal(radioAt(118.0000001, null), "#/radio/at/118");
-  assert.deepEqual(parse(radioAt(162.025, "nfm")), { kind: "radio", at: { mhz: 162.025, mode: "nfm" } });
+  assert.deepEqual(parse(radioAt(162.025, "nfm")), {
+    kind: "radio",
+    at: { mhz: 162.025, mode: "nfm" },
+  });
   assert.equal(movedHash("#/radio/caught"), null); // so has Caught
   assert.deepEqual(parse("#/radio/caught"), { kind: "radio", caught: true });
   assert.equal(isReading("#/radio/caught"), false);
@@ -98,14 +122,36 @@ test("every address of the earlier layouts lands where its content went", () => 
     assert.equal(isReading(old), false, old);
   }
   // current addresses stay, these among them
-  for (const h of ["", "#/", "#/s/a", "#/find/x", "#/ask", "#/summary", "#/earlier", "#/internet", "#/internet/link",
-    "#/radio", "#/radio/setup", "#/radio/look", "#/radio/caught", "#/radio/events", "#/radio/at/145.5125/nfm",
-    "#/settings", "#/settings/alerts", "#/settings/languages", "#/settings/display", "#/settings/storage",
-    "#/settings/connections", "#/settings/health", "#/alert/3"]) {
+  for (const h of [
+    "",
+    "#/",
+    "#/s/a",
+    "#/find/x",
+    "#/ask",
+    "#/summary",
+    "#/earlier",
+    "#/internet",
+    "#/internet/link",
+    "#/radio",
+    "#/radio/setup",
+    "#/radio/look",
+    "#/radio/caught",
+    "#/radio/events",
+    "#/radio/at/145.5125/nfm",
+    "#/settings",
+    "#/settings/alerts",
+    "#/settings/languages",
+    "#/settings/display",
+    "#/settings/storage",
+    "#/settings/connections",
+    "#/settings/health",
+    "#/alert/3",
+  ]) {
     assert.equal(movedHash(h), null, h);
   }
   // look-alikes of an earlier area are not it
-  for (const h of ["#/added", "#/manager", "#/radios", "#/settingsx"]) assert.equal(movedHash(h), null, h);
+  for (const h of ["#/added", "#/manager", "#/radios", "#/settingsx"])
+    assert.equal(movedHash(h), null, h);
 });
 
 test("a link to an alert opens at the column of its first station the page has", () => {
@@ -150,9 +196,21 @@ test("Help: the guides, one guide, a guide at a section; never a reading view, n
   assert.deepEqual(parse("#/help/"), { kind: "help" });
   assert.deepEqual(parse("#/help/hardware"), { kind: "help", guide: "hardware" });
   assert.deepEqual(parse("#/help/hardware/"), { kind: "help", guide: "hardware" });
-  assert.deepEqual(parse("#/help/radio/the-law-where-you-are"), { kind: "help", guide: "radio", section: "the-law-where-you-are" });
-  assert.deepEqual(parse("#/help/radio/%CE%B5%CE%BB"), { kind: "help", guide: "radio", section: "ελ" });
-  assert.deepEqual(parse("#/help/radio/%E0%A4%A"), { kind: "help", guide: "radio", section: "%E0%A4%A" }); // kept raw
+  assert.deepEqual(parse("#/help/radio/the-law-where-you-are"), {
+    kind: "help",
+    guide: "radio",
+    section: "the-law-where-you-are",
+  });
+  assert.deepEqual(parse("#/help/radio/%CE%B5%CE%BB"), {
+    kind: "help",
+    guide: "radio",
+    section: "ελ",
+  });
+  assert.deepEqual(parse("#/help/radio/%E0%A4%A"), {
+    kind: "help",
+    guide: "radio",
+    section: "%E0%A4%A",
+  }); // kept raw
   for (const h of ["#/help", "#/help/hardware", "#/help/radio/looking-around"]) {
     assert.equal(isReading(h), false, h);
     assert.equal(movedHash(h), null, h);
@@ -164,7 +222,11 @@ test("the Mac app's menu: #/find is the search box with nothing typed; #/radio/s
   assert.deepEqual(parse("#/find"), { kind: "find", q: "" });
   assert.equal(isReading("#/find"), true);
   assert.deepEqual(parse("#/radio/setup/add"), { kind: "setup", add: true });
-  assert.equal(movedHash("#/radio/setup/add"), null, "an address of its own, never moved elsewhere");
+  assert.equal(
+    movedHash("#/radio/setup/add"),
+    null,
+    "an address of its own, never moved elsewhere",
+  );
 });
 
 test("#/terms is the terms of use read again; the terms guide in Help opens it", () => {
@@ -189,8 +251,21 @@ test("each screen that has a section of its own in the guides points at it, not 
   assert.equal(DESCRIBED.earlier, "GETTING_STARTED.md#earlier");
   assert.equal(DESCRIBED.setup, "RADIO.md#my-setup");
   assert.deepEqual(
-    { display: SETTINGS_DESCRIBED.display, storage: SETTINGS_DESCRIBED.storage, connections: SETTINGS_DESCRIBED.connections, health: SETTINGS_DESCRIBED.health },
-    { display: "GETTING_STARTED.md#display", storage: "GETTING_STARTED.md#storage-and-privacy", connections: "GETTING_STARTED.md#connections", health: "GETTING_STARTED.md#health" });
-  const pages = Object.entries(SETTINGS_DESCRIBED).filter(([k]) => k !== "about").map(([, v]) => v);
+    {
+      display: SETTINGS_DESCRIBED.display,
+      storage: SETTINGS_DESCRIBED.storage,
+      connections: SETTINGS_DESCRIBED.connections,
+      health: SETTINGS_DESCRIBED.health,
+    },
+    {
+      display: "GETTING_STARTED.md#display",
+      storage: "GETTING_STARTED.md#storage-and-privacy",
+      connections: "GETTING_STARTED.md#connections",
+      health: "GETTING_STARTED.md#health",
+    },
+  );
+  const pages = Object.entries(SETTINGS_DESCRIBED)
+    .filter(([k]) => k !== "about")
+    .map(([, v]) => v);
   assert.equal(new Set(pages).size, pages.length, "no two Settings pages share a section");
 });

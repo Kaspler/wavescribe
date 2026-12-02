@@ -13,7 +13,10 @@ export interface Retention {
   audio_off?: string | null;
 }
 
-type Days = { audio_days?: Retention["audio_days"] | 0; text_days?: Retention["text_days"] | 0 } | null | undefined;
+type Days =
+  | { audio_days?: Retention["audio_days"] | 0; text_days?: Retention["text_days"] | 0 }
+  | null
+  | undefined;
 
 /** Speech audio's days as a number; null where none is recorded ("never", or none this run). */
 export function audioDaysOf(r: Days): number | null {
@@ -35,10 +38,14 @@ export const textKeptAlways = (r: Days): boolean => r?.text_days === "keep" || r
 export const audioNever = (r: Days): boolean => r?.audio_days === "never" || r?.audio_days === 0;
 
 // What the form says when Save can't send what it holds; nothing is changed then.
-export const AUDIO_ZERO = "Days kept must be more than 0, so nothing was changed. To record no speech audio, tick Never.";
-export const TEXT_ZERO = "Days kept must be more than 0, so nothing was changed. To keep text with no age limit, tick No age limit.";
-export const AUDIO_EMPTY = "No number of days was given for speech audio, so nothing was changed. Type the days, or tick Never.";
-export const TEXT_EMPTY = "No number of days was given for text, so nothing was changed. Type the days, or tick No age limit.";
+export const AUDIO_ZERO =
+  "Days kept must be more than 0, so nothing was changed. To record no speech audio, tick Never.";
+export const TEXT_ZERO =
+  "Days kept must be more than 0, so nothing was changed. To keep text with no age limit, tick No age limit.";
+export const AUDIO_EMPTY =
+  "No number of days was given for speech audio, so nothing was changed. Type the days, or tick Never.";
+export const TEXT_EMPTY =
+  "No number of days was given for text, so nothing was changed. Type the days, or tick No age limit.";
 
 /** The form as the person left it: each number as typed, and the two ticks. */
 export interface RetentionForm {
@@ -53,26 +60,45 @@ export interface RetentionForm {
 export function retentionForm(r: Partial<Retention> | null | undefined): RetentionForm {
   const n = (v: number | null) => (v === null ? "" : String(v));
   return {
-    audioNever: audioNever(r), audioDays: n(audioDaysOf(r)),
+    audioNever: audioNever(r),
+    audioDays: n(audioDaysOf(r)),
     audioGb: String(r?.audio_max_gb ?? 0),
-    textKeep: textKeptAlways(r), textDays: n(textDaysOf(r)),
+    textKeep: textKeptAlways(r),
+    textDays: n(textDaysOf(r)),
   };
 }
 
-export type RetentionBody = { audio_days: number | "never" | null; audio_max_gb: number | null; text_days: number | "keep" | null };
+export type RetentionBody = {
+  audio_days: number | "never" | null;
+  audio_max_gb: number | null;
+  text_days: number | "keep" | null;
+};
 
 /** What Save sends (`POST /retention`), or the sentence that says why nothing is sent: 0 days is
  * refused, as the server refuses it, so that a number never means something else. An emptied
  * field keeps its value; one emptied with nothing to keep says so. Where this run records no
  * speech audio, its days aren't sent, and an audio cap the server doesn't give isn't either. */
-export function retentionBody(f: RetentionForm, r: Partial<Retention> | null | undefined): RetentionBody | { refused: string } {
-  const days = <W extends string>(typed: string, ticked: boolean, word: W, old: number | null, zero: string, empty: string): number | W | { refused: string } => {
+export function retentionBody(
+  f: RetentionForm,
+  r: Partial<Retention> | null | undefined,
+): RetentionBody | { refused: string } {
+  const days = <W extends string>(
+    typed: string,
+    ticked: boolean,
+    word: W,
+    old: number | null,
+    zero: string,
+    empty: string,
+  ): number | W | { refused: string } => {
     if (ticked) return word;
     if (typed.trim() === "") return old ?? { refused: empty };
     const v = +typed;
     return Number.isFinite(v) && v > 0 ? v : { refused: zero };
   };
-  const audio = r?.audio_days == null ? null : days(f.audioDays, f.audioNever, "never", audioDaysOf(r), AUDIO_ZERO, AUDIO_EMPTY);
+  const audio =
+    r?.audio_days == null
+      ? null
+      : days(f.audioDays, f.audioNever, "never", audioDaysOf(r), AUDIO_ZERO, AUDIO_EMPTY);
   if (audio !== null && typeof audio === "object") return audio;
   const text = days(f.textDays, f.textKeep, "keep", textDaysOf(r), TEXT_ZERO, TEXT_EMPTY);
   if (typeof text === "object") return text;

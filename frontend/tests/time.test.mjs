@@ -32,5 +32,6 @@ test("an age is said in minutes, hours, then days", () => {
 });
 
 test("an age that isn't known is left out, never printed as NaN", () => {
-  for (const t of [null, undefined, 0, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(agoWords(t, 1_800_000_000), null);
+  for (const t of [null, undefined, 0, Number.NaN, Number.POSITIVE_INFINITY])
+    assert.equal(agoWords(t, 1_800_000_000), null);
 });

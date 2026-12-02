@@ -3,7 +3,11 @@
 import { emit } from "../lib/store";
 import type { Journey } from "./words";
 
-export const JS: { view: Journey | null; loaded: boolean; left: boolean } = { view: null, loaded: false, left: false };
+export const JS: { view: Journey | null; loaded: boolean; left: boolean } = {
+  view: null,
+  loaded: false,
+  left: false,
+};
 
 export async function loadJourney(): Promise<Journey | null> {
   try {

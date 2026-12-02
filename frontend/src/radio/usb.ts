@@ -35,7 +35,9 @@ export function usbBeyond(u: Usb, ours: number): Usb {
 export function listingOf(x: unknown): Listing | null {
   if (!x || typeof x !== "object") return null;
   const { error, detail } = x as Record<string, unknown>;
-  return typeof error === "string" && error.trim() ? { error: error.trim(), detail: typeof detail === "string" ? detail : "" } : null;
+  return typeof error === "string" && error.trim()
+    ? { error: error.trim(), detail: typeof detail === "string" ? detail : "" }
+    : null;
 }
 
 /** The server's `listing`, `usb_seen` and `usb_held`, from a view that lists the receivers. */
@@ -46,13 +48,20 @@ export function usbOf(v: unknown): Usb {
   // Each as the server's `held_elsewhere` (trouble.ts heldOf): the program, or another Wavescribe.
   const held = (Array.isArray(o.usb_held) ? o.usb_held : [])
     .filter((h): h is Record<string, unknown> => !!h && typeof h === "object")
-    .map((h) => (h.other_wavescribe === true ? "another Wavescribe" : typeof h.program === "string" && h.program.trim() ? h.program.trim() : "a program"));
+    .map((h) =>
+      h.other_wavescribe === true
+        ? "another Wavescribe"
+        : typeof h.program === "string" && h.program.trim()
+          ? h.program.trim()
+          : "a program",
+    );
   return { listing: listingOf(o.listing), seen, held };
 }
 
 /** Said after "Plug one in…" where macOS itself sees no receiver: for whoever has one plugged in,
  * what to check; no fault for whoever has none yet. */
-export const UNSEEN = "If one is plugged in, the Mac itself doesn't see it: check the plug, the adapter or the hub.";
+export const UNSEEN =
+  "If one is plugged in, the Mac itself doesn't see it: check the plug, the adapter or the hub.";
 
 /** What is said where no receiver is offered and the radio tools are there:
  * - `unreachable`: macOS sees one, but the tools listed none or failed;
@@ -60,14 +69,27 @@ export const UNSEEN = "If one is plugged in, the Mac itself doesn't see it: chec
  * - `unseen`: macOS sees none: "plug one in", and what to check if one is;
  * null: nothing more than "plug one in" (macOS can't tell, and the listing worked).
  * `detail` is the tool's own line, for a Details fold ("" for none). */
-export type UsbNote = { kind: "unseen"; text: string } | { kind: "unreachable" | "failed"; text: string; detail: string };
+export type UsbNote =
+  | { kind: "unseen"; text: string }
+  | { kind: "unreachable" | "failed"; text: string; detail: string };
 
 export function usbNote(u: Usb): UsbNote | null {
   if (u.seen != null && u.seen > 0) {
-    const why = u.listing?.error ?? (u.held.length ? `another program holds it (${u.held[0]})` : "the radio tools don't find it");
-    return { kind: "unreachable", text: `The Mac sees a receiver, but Wavescribe can't reach it: ${why}.`, detail: u.listing?.detail ?? "" };
+    const why =
+      u.listing?.error ??
+      (u.held.length ? `another program holds it (${u.held[0]})` : "the radio tools don't find it");
+    return {
+      kind: "unreachable",
+      text: `The Mac sees a receiver, but Wavescribe can't reach it: ${why}.`,
+      detail: u.listing?.detail ?? "",
+    };
   }
-  if (u.listing) return { kind: "failed", text: `Wavescribe couldn't ask USB for receivers: ${u.listing.error}.`, detail: u.listing.detail };
+  if (u.listing)
+    return {
+      kind: "failed",
+      text: `Wavescribe couldn't ask USB for receivers: ${u.listing.error}.`,
+      detail: u.listing.detail,
+    };
   return u.seen === 0 ? { kind: "unseen", text: UNSEEN } : null;
 }
 
@@ -78,7 +100,8 @@ export const APP_TOOLS_GONE = {
   /** Where a receiver would be offered. */
   see: "Wavescribe can't see USB receivers yet: the app's own receiver tools couldn't be found. Reinstall Wavescribe, and report it if it happens again.",
   /** Under "Not working?". */
-  finds: "Wavescribe finds and tunes USB receivers with the app's own receiver tools, which couldn't be found: reinstall Wavescribe, and report it if it happens again.",
+  finds:
+    "Wavescribe finds and tunes USB receivers with the app's own receiver tools, which couldn't be found: reinstall Wavescribe, and report it if it happens again.",
   /** Where a scan would start. */
   scan: "Scanning needs the app's own receiver tools, which couldn't be found: reinstall Wavescribe, and report it if it happens again.",
 };

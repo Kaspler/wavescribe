@@ -4,18 +4,29 @@
 
 type Fields = Record<string, unknown>;
 
-const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+const count = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
 const alerts = (n: number) => `${n} ${n === 1 ? "alert" : "alerts"}`;
 /** "40 s", "3 min", "5 h": how long ago, as the page says it elsewhere (lib/time's ago). */
-const age = (s: number) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
+const age = (s: number) =>
+  s < 60
+    ? `${Math.round(s)} s`
+    : s < 3600
+      ? `${Math.round(s / 60)} min`
+      : `${Math.round(s / 3600)} h`;
 
 /** "2 alerts waiting, oldest 3 min · 1 alert given up as too old · 1 alert dropped from a full
  * queue": each part only when its count isn't 0 (the last two since the output started or was
  * changed); null when there is nothing to say. */
 export function alertsLine(status: unknown): string | null {
   const st = status && typeof status === "object" ? (status as Fields) : {};
-  const waiting = count(st.alerts_waiting), expired = count(st.alerts_expired), dropped = count(st.alerts_dropped);
-  const oldest = typeof st.alerts_oldest_age_s === "number" && Number.isFinite(st.alerts_oldest_age_s) ? Math.max(0, st.alerts_oldest_age_s) : null;
+  const waiting = count(st.alerts_waiting),
+    expired = count(st.alerts_expired),
+    dropped = count(st.alerts_dropped);
+  const oldest =
+    typeof st.alerts_oldest_age_s === "number" && Number.isFinite(st.alerts_oldest_age_s)
+      ? Math.max(0, st.alerts_oldest_age_s)
+      : null;
   const parts = [
     waiting ? `${alerts(waiting)} waiting${oldest != null ? `, oldest ${age(oldest)}` : ""}` : "",
     expired ? `${alerts(expired)} given up as too old` : "",
@@ -33,7 +44,10 @@ export function meshLine(mesh: unknown, at: (t: number) => string): string | nul
   if (!m || !cap) return null;
   const used = `${count(m.sent_24h)} of ${cap} ${cap === 1 ? "message" : "messages"} in the last 24 h`;
   if (!m.cap_reached) return used;
-  const next = typeof m.next_at === "number" && Number.isFinite(m.next_at) ? `; the next can go at ${at(m.next_at)}` : "";
+  const next =
+    typeof m.next_at === "number" && Number.isFinite(m.next_at)
+      ? `; the next can go at ${at(m.next_at)}`
+      : "";
   return `Daily cap reached: ${used}. Alerts wait${next}.`;
 }
 
@@ -47,7 +61,11 @@ export function maxAge(hours: unknown): string | null {
 
 /** The feed's event names in the page's words: a line, as Read calls it; a batch is only ever
  * lines (alerts go one at a time, outputs.py). Any other name as the server sends it. */
-const EVENT_WORD: Record<string, [string, string]> = { alert: ["alert", "alerts"], utterance: ["line", "lines"], batch: ["lines", "lines"] };
+const EVENT_WORD: Record<string, [string, string]> = {
+  alert: ["alert", "alerts"],
+  utterance: ["line", "lines"],
+  batch: ["lines", "lines"],
+};
 
 /** What a delivery was about, for the log: "alert 12", "line 12", "lines 7, 8", or "test alert"
  * for the one the Test button sent (outputs.py marks it ``test``). */
@@ -56,7 +74,10 @@ export function eventLabel(d: Fields): string {
   const [one, many] = EVENT_WORD[ev] ?? [ev, ev];
   if (d.test === true) return `test ${one}`;
   if (d.ref == null || d.ref === "") return one;
-  const refs = String(d.ref).split(",").map((r) => r.trim()).filter(Boolean);
+  const refs = String(d.ref)
+    .split(",")
+    .map((r) => r.trim())
+    .filter(Boolean);
   return `${refs.length > 1 ? many : one} ${refs.join(", ")}`;
 }
 

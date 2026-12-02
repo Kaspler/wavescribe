@@ -85,11 +85,20 @@ export function bodyOf(f: Form, enabled: boolean): Record<string, unknown> {
  * schedule as a whole (unknown keys, alerts off, anything new). */
 export type Where = "every" | "stations" | "language" | "speak" | "quiet" | "form";
 const FIELDS: Record<string, Where> = {
-  every_minutes: "every", stations: "stations", language: "language", speak: "speak", quiet_hours: "quiet",
+  every_minutes: "every",
+  stations: "stations",
+  language: "language",
+  speak: "speak",
+  quiet_hours: "quiet",
 };
 const CODES: Record<string, Where> = {
-  bad_every: "every", bad_stations: "stations", unknown_station: "stations", bad_language: "language",
-  bad_speak: "speak", no_voice: "speak", bad_quiet_hours: "quiet",
+  bad_every: "every",
+  bad_stations: "stations",
+  unknown_station: "stations",
+  bad_language: "language",
+  bad_speak: "speak",
+  no_voice: "speak",
+  bad_quiet_hours: "quiet",
 };
 export function whereOf(data: unknown): Where {
   const d = (data && typeof data === "object" ? data : {}) as { field?: unknown; code?: unknown };

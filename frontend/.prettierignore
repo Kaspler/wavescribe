@@ -1,0 +1,3 @@
+# Data files stay exactly as the scripts and tests that write them leave them.
+*.json
+public/

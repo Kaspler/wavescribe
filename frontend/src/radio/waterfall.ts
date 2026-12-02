@@ -31,7 +31,9 @@ export interface Row {
 
 /** The noise floor of a spectrum: the level a fifth of its bins stay under. */
 export function noiseFloor(db: ArrayLike<number>): number {
-  const v = Array.from(db).filter(Number.isFinite).sort((a, b) => a - b);
+  const v = Array.from(db)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
   return v.length ? v[Math.floor((v.length - 1) * 0.2)] : 0;
 }
 
@@ -42,12 +44,20 @@ export const RANGE_DB = 40;
  * antenna and a strong one both show their stations against the same dark. */
 export function rowFromSpectrum(s: Spectrum): Row {
   const half = s.sample_rate / 2;
-  return { t: s.t, centre: s.center_hz / 1e6, lo: (s.center_hz - half) / 1e6, hi: (s.center_hz + half) / 1e6, level: levelsOf(s.db) };
+  return {
+    t: s.t,
+    centre: s.center_hz / 1e6,
+    lo: (s.center_hz - half) / 1e6,
+    hi: (s.center_hz + half) / 1e6,
+    level: levelsOf(s.db),
+  };
 }
 
 /** Levels in dB as a row's: each from their noise floor, 0 to 255 (a bin with no number dark). */
 function levelsOf(db: ArrayLike<number>): Uint8Array {
-  const floor = noiseFloor(db), n = db.length, level = new Uint8Array(n);
+  const floor = noiseFloor(db),
+    n = db.length,
+    level = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     const t = (db[i] - floor + 3) / RANGE_DB;
     level[i] = Number.isFinite(t) ? Math.round(Math.min(1, Math.max(0, t)) * 255) : 0;
@@ -72,7 +82,8 @@ export interface Fall {
 /** The bytes of a base64 string; null when it isn't one. */
 export function bytesOf(b64: string): Uint8Array | null {
   try {
-    const s = atob(b64), out = new Uint8Array(s.length);
+    const s = atob(b64),
+      out = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
     return out;
   } catch {
@@ -83,13 +94,24 @@ export function bytesOf(b64: string): Uint8Array | null {
 /** A row from one waterfall line: bytes that each say `step` dB more than byte 0, counted like a
  * spectrum's levels (rowFromSpectrum), from the line's own noise floor (the byte a fifth of the
  * line stays under), so the lanes and the Listen scope colour the same strength alike. */
-export function rowFromLine(t: number, bytes: Uint8Array, centre_hz: number, lo_hz: number, hi_hz: number, step: number): Row {
-  const n = bytes.length, count = new Uint32Array(256);
+export function rowFromLine(
+  t: number,
+  bytes: Uint8Array,
+  centre_hz: number,
+  lo_hz: number,
+  hi_hz: number,
+  step: number,
+): Row {
+  const n = bytes.length,
+    count = new Uint32Array(256);
   for (let i = 0; i < n; i++) count[bytes[i]]++;
   let floor = 0;
-  for (let seen = 0, want = Math.floor((n - 1) * 0.2); floor < 255; floor++) if ((seen += count[floor]) > want) break;
-  const map = new Uint8Array(256), level = new Uint8Array(n);
-  for (let b = 0; b < 256; b++) map[b] = Math.round(Math.min(1, Math.max(0, ((b - floor) * step + 3) / RANGE_DB)) * 255);
+  for (let seen = 0, want = Math.floor((n - 1) * 0.2); floor < 255; floor++)
+    if ((seen += count[floor]) > want) break;
+  const map = new Uint8Array(256),
+    level = new Uint8Array(n);
+  for (let b = 0; b < 256; b++)
+    map[b] = Math.round(Math.min(1, Math.max(0, ((b - floor) * step + 3) / RANGE_DB)) * 255);
   for (let i = 0; i < n; i++) level[i] = map[bytes[i]];
   return { t, centre: centre_hz / 1e6, lo: lo_hz / 1e6, hi: hi_hz / 1e6, level };
 }
@@ -100,19 +122,30 @@ export function rowFromLine(t: number, bytes: Uint8Array, centre_hz: number, lo_
 export function fallOf(v: unknown): Fall {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
-  const centre = num(o.center_hz), rate = num(o.sample_rate), bins = num(o.bins);
+  const centre = num(o.center_hz),
+    rate = num(o.sample_rate),
+    bins = num(o.bins);
   const lo = num(o.lo_hz) ?? (centre != null && rate != null ? centre - rate / 2 : null);
   const hi = num(o.hi_hz) ?? (centre != null && rate != null ? centre + rate / 2 : null);
-  const step = num(o.step_db) ?? 0, since = num(o.moved_at);
-  const looking = o.looking === "sweeping" || o.looking === "naming" || o.looking === "walking" ? o.looking : null;
+  const step = num(o.step_db) ?? 0,
+    since = num(o.moved_at);
+  const looking =
+    o.looking === "sweeping" || o.looking === "naming" || o.looking === "walking"
+      ? o.looking
+      : null;
   const rows: Row[] = [];
   if (centre != null && lo != null && hi != null && hi > lo && step > 0 && Array.isArray(o.rows)) {
     for (const r of o.rows) {
       if (!Array.isArray(r) || typeof r[1] !== "string") continue;
-      const t = num(r[0]), bytes = bytesOf(r[1]);
+      const t = num(r[0]),
+        bytes = bytesOf(r[1]);
       if (t == null || !bytes || !bytes.length || (bins != null && bytes.length !== bins)) continue;
       if (rows.length && t <= rows[rows.length - 1].t) continue;
-      rows.push({ ...rowFromLine(t, bytes, centre, lo, hi, step), since, ...(looking === "naming" ? { naming: true } : {}) });
+      rows.push({
+        ...rowFromLine(t, bytes, centre, lo, hi, step),
+        since,
+        ...(looking === "naming" ? { naming: true } : {}),
+      });
     }
   }
   return { rows, viewing: o.viewing === true, paused: o.paused === true, looking };
@@ -124,7 +157,9 @@ export function levelAt(row: Row, mhz: number): number | null {
   const n = row.level.length;
   if (!n || mhz < row.lo || mhz > row.hi) return null;
   const b = ((mhz - row.lo) / (row.hi - row.lo)) * n - 0.5;
-  const i = Math.max(0, Math.min(n - 1, Math.floor(b))), j = Math.min(n - 1, i + 1), f = Math.max(0, Math.min(1, b - i));
+  const i = Math.max(0, Math.min(n - 1, Math.floor(b))),
+    j = Math.min(n - 1, i + 1),
+    f = Math.max(0, Math.min(1, b - i));
   return row.level[i] * (1 - f) + row.level[j] * f;
 }
 
@@ -135,9 +170,19 @@ export const MAX_ROWS = 5000;
 /** A row from a stretch a look or a scan swept (look.ts Spectrum: the strongest level each
  * frequency reached, its first and last values at the stretch's edges), each level counted from
  * the stretch's own noise floor as a spectrum's are, at time `t`. */
-export function rowFromSweep(s: { start_mhz: number; stop_mhz: number; db: ArrayLike<number> }, t: number): Row {
-  const n = s.db.length, half = n > 1 ? (s.stop_mhz - s.start_mhz) / (n - 1) / 2 : 0;
-  return { t, centre: (s.start_mhz + s.stop_mhz) / 2, lo: s.start_mhz - half, hi: s.stop_mhz + half, level: levelsOf(s.db) };
+export function rowFromSweep(
+  s: { start_mhz: number; stop_mhz: number; db: ArrayLike<number> },
+  t: number,
+): Row {
+  const n = s.db.length,
+    half = n > 1 ? (s.stop_mhz - s.start_mhz) / (n - 1) / 2 : 0;
+  return {
+    t,
+    centre: (s.start_mhz + s.stop_mhz) / 2,
+    lo: s.start_mhz - half,
+    hi: s.stop_mhz + half,
+    level: levelsOf(s.db),
+  };
 }
 
 /** One draw (history.ts blitPlan): rows `k0` to `k0 + n − 1`, their ring columns, stretched over
@@ -155,10 +200,16 @@ export interface BlitOp {
  * keeps row k in column k % MAX_ROWS, painted `hd` px tall across the row's own frequencies; each
  * draw lands where its rows' frequencies lie in the lane. A draw that runs past the ring's end is
  * split there, at a whole pixel. Squeezed stretches are smoothed; a single row is drawn sharp. */
-export function drawPlan(g: CanvasRenderingContext2D, ring: CanvasImageSource, ops: readonly BlitOp[], hd: number) {
+export function drawPlan(
+  g: CanvasRenderingContext2D,
+  ring: CanvasImageSource,
+  ops: readonly BlitOp[],
+  hd: number,
+) {
   for (const op of ops) {
     g.imageSmoothingEnabled = op.n > 1;
-    const p0 = op.k0 % MAX_ROWS, first = Math.min(op.n, MAX_ROWS - p0);
+    const p0 = op.k0 % MAX_ROWS,
+      first = Math.min(op.n, MAX_ROWS - p0);
     const w1 = first < op.n ? Math.round((op.w * first) / op.n) : op.w;
     g.drawImage(ring, p0, 0, first, hd, op.x, op.y, w1, op.h);
     if (first < op.n) g.drawImage(ring, 0, 0, op.n - first, hd, op.x + w1, op.y, op.w - w1, op.h);
@@ -169,7 +220,9 @@ export function drawPlan(g: CanvasRenderingContext2D, ring: CanvasImageSource, o
  * (lib/fall.ts), which gives a strength from 0 (the noise floor) to 1 (as strong as it shows).
  * A level is already counted that way (rowFromSpectrum), so the lanes and the Listen scope
  * colour the same strength alike. */
-export function makeLut(colour: (t: number) => readonly [number, number, number]): Uint8ClampedArray {
+export function makeLut(
+  colour: (t: number) => readonly [number, number, number],
+): Uint8ClampedArray {
   const lut = new Uint8ClampedArray(256 * 3);
   for (let v = 0; v < 256; v++) lut.set(colour(v / 255), v * 3);
   return lut;
@@ -181,7 +234,13 @@ export function parseColour(css: string): [number, number, number] | null {
   const s = css.trim();
   let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
   if (m) {
-    const h = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+    const h =
+      m[1].length === 3
+        ? m[1]
+            .split("")
+            .map((c) => c + c)
+            .join("")
+        : m[1];
     return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
   }
   m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(s);
@@ -191,14 +250,30 @@ export function parseColour(css: string): [number, number, number] | null {
 /** One column of a lane `h` px tall that shows `lo` to `hi` MHz (highest at the top), as RGBA into
  * `out` from byte `at`, each pixel `stride` bytes below the one above (4: a column on its own):
  * the row's level where it covers the lane, the background elsewhere. */
-export function paintColumn(row: Row, lo: number, hi: number, h: number, lut: Uint8ClampedArray, bg: readonly [number, number, number], out: Uint8ClampedArray, at = 0, stride = 4) {
+export function paintColumn(
+  row: Row,
+  lo: number,
+  hi: number,
+  h: number,
+  lut: Uint8ClampedArray,
+  bg: readonly [number, number, number],
+  out: Uint8ClampedArray,
+  at = 0,
+  stride = 4,
+) {
   for (let y = 0; y < h; y++) {
-    const f = hi - ((y + 0.5) / h) * (hi - lo), v = levelAt(row, f), o = at + y * stride;
+    const f = hi - ((y + 0.5) / h) * (hi - lo),
+      v = levelAt(row, f),
+      o = at + y * stride;
     if (v == null) {
-      out[o] = bg[0]; out[o + 1] = bg[1]; out[o + 2] = bg[2];
+      out[o] = bg[0];
+      out[o + 1] = bg[1];
+      out[o + 2] = bg[2];
     } else {
       const q = Math.round(v) * 3;
-      out[o] = lut[q]; out[o + 1] = lut[q + 1]; out[o + 2] = lut[q + 2];
+      out[o] = lut[q];
+      out[o + 1] = lut[q + 1];
+      out[o + 2] = lut[q + 2];
     }
     out[o + 3] = 255;
   }
@@ -211,9 +286,20 @@ export const RING_CHUNK = 512;
 /** The ring's columns `c0` to `c0 + w − 1`, `h` px tall, as RGBA into `out` (w × h × 4 bytes): each
  * row of `rows` whose column (k % MAX_ROWS) falls there, from its own lowest to highest frequency,
  * and the background in every column no row has. */
-export function paintRing(rows: readonly (Row & { k: number })[], c0: number, w: number, h: number, lut: Uint8ClampedArray, bg: readonly [number, number, number], out: Uint8ClampedArray) {
+export function paintRing(
+  rows: readonly (Row & { k: number })[],
+  c0: number,
+  w: number,
+  h: number,
+  lut: Uint8ClampedArray,
+  bg: readonly [number, number, number],
+  out: Uint8ClampedArray,
+) {
   for (let o = 0; o < w * h * 4; o += 4) {
-    out[o] = bg[0]; out[o + 1] = bg[1]; out[o + 2] = bg[2]; out[o + 3] = 255;
+    out[o] = bg[0];
+    out[o + 1] = bg[1];
+    out[o + 2] = bg[2];
+    out[o + 3] = 255;
   }
   for (const row of rows) {
     const c = (row.k % MAX_ROWS) - c0;

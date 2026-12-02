@@ -33,7 +33,8 @@ export function screenFor(v: TermsView | null, skipped: boolean): Screen {
 
 /** What the page says wherever a request refused for the terms would show its words. Never the
  * server's: they tell a Terminal or an agent how to accept, and here the panel asks (TermsAsk). */
-export const TERMS_WAIT = "What you asked for waits until you accept the terms of use. Read and accept them first.";
+export const TERMS_WAIT =
+  "What you asked for waits until you accept the terms of use. Read and accept them first.";
 
 /** An error thrown for a request refused until the terms are accepted, by any of the page's fetch
  * helpers (ApiError and the like carry the answer as `data`; others copy its `code`). */
@@ -44,7 +45,12 @@ export function waitsForTerms(e: unknown): boolean {
 
 /** A refusal that waits for the terms: always 409 with code "terms". */
 export function isTermsRefusal(status: number, data: unknown): boolean {
-  return status === 409 && !!data && typeof data === "object" && (data as { code?: unknown }).code === "terms";
+  return (
+    status === 409 &&
+    !!data &&
+    typeof data === "object" &&
+    (data as { code?: unknown }).code === "terms"
+  );
 }
 
 /** What the person tried to do, in words after "To …", from the refused address. */
@@ -56,9 +62,11 @@ export function whatFor(url: string): string {
   if (/\/receivers\/[^/]+\/move$/.test(path)) return "move a receiver";
   if (/\/receivers\/[^/]+\/monitor$/.test(path)) return "listen with a receiver";
   if (/\/receivers\/[^/]+\/check$/.test(path)) return "check a receiver";
-  if (/\/radio\/(look|scan)$/.test(path) || /\/live\/[^/]+\/scan$/.test(path)) return "look around with a receiver";
+  if (/\/radio\/(look|scan)$/.test(path) || /\/live\/[^/]+\/scan$/.test(path))
+    return "look around with a receiver";
   if (/\/radio\/tune$/.test(path) || /\/live\/[^/]+$/.test(path)) return "listen with a receiver";
-  if (/\/models\/[^/]+\/fetch$/.test(path) || /\/setup\/downloads$/.test(path)) return "download a model";
+  if (/\/models\/[^/]+\/fetch$/.test(path) || /\/setup\/downloads$/.test(path))
+    return "download a model";
   if (/^\/api\/ask(\/|$)/.test(path)) return "ask about what was said";
   if (/^\/api\/digest(\/|$)/.test(path)) return "make a summary";
   if (/\/outputs\/[^/]+\/test$/.test(path)) return "send a test";
@@ -103,7 +111,8 @@ export function changedLead(v: TermsView): string {
   const p = v.accepted_previous;
   const when = p ? dayWords(p.at) : null;
   const now = v.version ? `Version ${v.version}` : "This version";
-  if (p?.version) return `${now} replaces version ${p.version}${when ? `, which you accepted on ${when}` : ""}.`;
+  if (p?.version)
+    return `${now} replaces version ${p.version}${when ? `, which you accepted on ${when}` : ""}.`;
   return `${now} replaces the version you accepted${when ? ` on ${when}` : " before"}.`;
 }
 
@@ -113,10 +122,12 @@ export const W = {
   changed: "The terms of use have changed",
   read: "Terms of use",
   leadFirst: "Please read this once. It's always in Help.",
-  leadNotYet: "Wavescribe starts receiving, downloading and writing once you've read and accepted these.",
+  leadNotYet:
+    "Wavescribe starts receiving, downloading and writing once you've read and accepted these.",
   whatChanged: "What changed:",
   // the first sentence is the server's own (terms.py KEEP_RUNNING), word for word
-  carriesOn: "Stations that are already running keep running. Starting anything new waits until you accept.",
+  carriesOn:
+    "Stations that are already running keep running. Starting anything new waits until you accept.",
   tick: "I have read the terms of use and I accept them.",
   tickFirst: "Tick the box first.",
   acceptContinue: "Accept and continue",
@@ -133,7 +144,8 @@ export const W = {
   askRead: "Read the terms",
   /** Said on the first run's downloads before the press, so the panel isn't a surprise. */
   downloadWaits: "Downloading waits until you accept the terms of use. Read and accept them first.",
-  banner: "The terms of use have changed. Stations that are already running keep running; starting anything new waits until you accept.",
+  banner:
+    "The terms of use have changed. Stations that are already running keep running; starting anything new waits until you accept.",
   bannerSee: "See what changed",
   failed: "Couldn't load the terms of use: is Wavescribe still running?",
   saveFailed: "Couldn't save a copy here: the terms are also in Help.",

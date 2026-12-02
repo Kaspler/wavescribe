@@ -27,7 +27,13 @@ export interface LiveLike {
 export type ColNote =
   /** Its source can't be reached: nothing heard since `since`, the source's own words for why
    * (kept for a "details" disclosure) and how soon it is tried again. */
-  | { kind: "down"; what: "stream" | "receiver" | "remote"; since: number | null; error: string | null; retryIn: number | null }
+  | {
+      kind: "down";
+      what: "stream" | "receiver" | "remote";
+      since: number | null;
+      error: string | null;
+      retryIn: number | null;
+    }
   | { kind: "connecting" }
   /** Music is playing and the gate skips it; no speech since `since`. */
   | { kind: "music"; since: number }
@@ -45,7 +51,8 @@ export const UNWRITTEN_S = 120;
 /** Text more than this far behind is late, not left out; the head says how late. */
 const LATE_S = 30;
 
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+const num = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 
 /** `kind`: the station's ("stream", "sdr", "remote"); `writes`: whether its speech is written down
  * at all (not listen-only, and its speech model is there); `lastText`: when its newest line on
@@ -53,7 +60,14 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
  * connected without a break (null: not known); `now` likewise. Null when there is nothing to
  * say: the station isn't running, is being stopped, or text is coming. */
 export function colNote(
-  s: LiveLike | null | undefined, o: { kind: string; writes: boolean; lastText: number | null; watched: number | null; now: number },
+  s: LiveLike | null | undefined,
+  o: {
+    kind: string;
+    writes: boolean;
+    lastText: number | null;
+    watched: number | null;
+    now: number;
+  },
 ): ColNote | null {
   if (!s || s.stopping) return null;
   const quiet = num(s.quiet_s);
@@ -61,7 +75,12 @@ export function colNote(
     if (!s.error && !s.reconnects) return { kind: "connecting" };
     const age = num(s.last_data_age);
     const since = age != null ? o.now - age : quiet != null ? o.now - quiet : null;
-    const what = o.kind === "remote" ? "remote" : o.kind === "sdr" || s.signal_db != null ? "receiver" : "stream";
+    const what =
+      o.kind === "remote"
+        ? "remote"
+        : o.kind === "sdr" || s.signal_db != null
+          ? "receiver"
+          : "stream";
     return { kind: "down", what, since, error: s.error || null, retryIn: num(s.retry_in_s) };
   }
   if (!o.writes || quiet == null) return null;
@@ -74,7 +93,9 @@ export function colNote(
   if (o.watched == null) return null;
   const since = Math.max(o.lastText ?? o.watched, o.watched);
   const late = num(s.behind_s?.text);
-  return o.now - since >= UNWRITTEN_S && (late == null || late < LATE_S) ? { kind: "unwritten", since } : null;
+  return o.now - since >= UNWRITTEN_S && (late == null || late < LATE_S)
+    ? { kind: "unwritten", since }
+    : null;
 }
 
 /** The time a note names, held steady: the status comes every second with whole seconds, so the

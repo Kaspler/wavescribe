@@ -11,14 +11,21 @@ import type { Rules } from "./offers";
  * Caught on the air for a kind it shows now (the server's table, `caught`: its own rule,
  * web/server.py caught_line); and the line to bring into view, the first with words. Null where
  * nothing was written down, or where Read has no column for it. */
-export function catchLine(c: Pick<Catch, "station" | "utterances" | "privacy">, kept: (id: string) => boolean, rules: Rules | null | undefined): { feed: string; id: number } | null {
+export function catchLine(
+  c: Pick<Catch, "station" | "utterances" | "privacy">,
+  kept: (id: string) => boolean,
+  rules: Rules | null | undefined,
+): { feed: string; id: number } | null {
   const u = c.utterances.find((x) => x.text.trim() && Number.isFinite(x.id));
   const feed = kept(c.station) ? c.station : openNow(rules, c.privacy, "caught") ? CAUGHT : null;
   return u && feed ? { feed, id: u.id } : null;
 }
 
 /** Of the lines around a moment, the one to bring into view: the nearest with words. */
-export function nearestLine<T extends { id: number | null; t_start: number | null; text: string }>(lines: readonly T[], t: number): T | null {
+export function nearestLine<T extends { id: number | null; t_start: number | null; text: string }>(
+  lines: readonly T[],
+  t: number,
+): T | null {
   let best: T | null = null;
   for (const u of lines) {
     if (u.id == null || u.t_start == null || !u.text.trim()) continue;

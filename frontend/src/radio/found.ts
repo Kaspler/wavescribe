@@ -40,18 +40,31 @@ export interface FoundList {
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+const obj = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" ? (v as Record<string, unknown>) : {};
 const STATES: readonly FoundState[] = ["here", "active", "quiet", "seen", "ghost", "saved"];
 
 /** A row as the server sends it, or null where it can't be read. */
 export function foundRowOf(v: unknown): FoundRow | null {
-  const o = obj(v), f = num(o.freq_hz) ?? num(o.id);
+  const o = obj(v),
+    f = num(o.freq_hz) ?? num(o.id);
   if (f == null) return null;
   const s = o.saved && typeof o.saved === "object" ? obj(o.saved) : null;
   return {
-    id: num(o.id) ?? f, freq_hz: f, mhz: f / 1e6, band: str(o.band), kind: str(o.kind), privacy: str(o.privacy) ?? UNLISTED,
-    words: str(o.words), name: str(o.name), state: STATES.includes(o.state as FoundState) ? (o.state as FoundState) : "seen",
-    new: o.new === true, first_seen: num(o.first_seen), last_seen: num(o.last_seen), last_active: num(o.last_active), mark: num(o.mark),
+    id: num(o.id) ?? f,
+    freq_hz: f,
+    mhz: f / 1e6,
+    band: str(o.band),
+    kind: str(o.kind),
+    privacy: str(o.privacy) ?? UNLISTED,
+    words: str(o.words),
+    name: str(o.name),
+    state: STATES.includes(o.state as FoundState) ? (o.state as FoundState) : "seen",
+    new: o.new === true,
+    first_seen: num(o.first_seen),
+    last_seen: num(o.last_seen),
+    last_active: num(o.last_active),
+    mark: num(o.mark),
     saved: s ? { t: num(s.t) ?? 0, name: str(s.name), note: str(s.note) } : null,
   };
 }
@@ -61,16 +74,27 @@ export function foundListOf(v: unknown): FoundList | null {
   const o = obj(v);
   if (!Array.isArray(o.found)) return null;
   const rows = o.found.map(foundRowOf).filter((r): r is FoundRow => !!r);
-  return { rows, total: num(o.total) ?? rows.length, offset: num(o.offset) ?? 0, limit: num(o.limit) ?? rows.length };
+  return {
+    rows,
+    total: num(o.total) ?? rows.length,
+    offset: num(o.offset) ?? 0,
+    limit: num(o.limit) ?? rows.length,
+  };
 }
 
 /** A row's state as its label: "on the air", "quiet", "not seen since 14:02", "saved by you"; a
  * place found and saved too says both. `at` writes a time. */
 export function foundState(r: FoundRow, at: (t: number) => string): string {
-  const base = r.state === "here" || r.state === "active" ? "on the air"
-    : r.state === "quiet" ? "quiet"
-    : r.state === "saved" ? "saved by you"
-    : r.last_seen != null ? `not seen since ${at(r.last_seen)}` : "not seen just now";
+  const base =
+    r.state === "here" || r.state === "active"
+      ? "on the air"
+      : r.state === "quiet"
+        ? "quiet"
+        : r.state === "saved"
+          ? "saved by you"
+          : r.last_seen != null
+            ? `not seen since ${at(r.last_seen)}`
+            : "not seen just now";
   return r.saved && r.state !== "saved" ? `${base} · saved by you` : base;
 }
 
@@ -79,7 +103,9 @@ export function foundState(r: FoundRow, at: (t: number) => string): string {
 export const foundName = (r: FoundRow): string | null => r.saved?.name ?? r.name ?? r.words;
 
 /** The bands the rows are in, in the order first met, for the band filter. */
-export const foundBands = (rows: readonly FoundRow[]): string[] => [...new Set(rows.map((r) => r.band).filter((b): b is string => !!b))];
+export const foundBands = (rows: readonly FoundRow[]): string[] => [
+  ...new Set(rows.map((r) => r.band).filter((b): b is string => !!b)),
+];
 
 /** Found's path: a band only, and how many from where. */
 export const foundPath = (band: string | null = null, limit = 200, offset = 0) =>
@@ -89,13 +115,29 @@ type Call = (method: "GET" | "POST" | "DELETE", path: string, body?: unknown) =>
 
 /** Found's calls, through the page's own request (data.ts foundCalls). */
 export const foundApi = (call: Call) => ({
-  list: async (band: string | null = null): Promise<FoundList | null> => foundListOf(await call("GET", foundPath(band))),
+  list: async (band: string | null = null): Promise<FoundList | null> =>
+    foundListOf(await call("GET", foundPath(band))),
   /** Saves a place by hand to look at later, with a name if given: nothing listens to it. */
   save: async (mhz: number, name?: string | null, note?: string | null): Promise<FoundRow | null> =>
-    foundRowOf(obj(await call("POST", "/radio/found", { mhz, ...(name?.trim() ? { name: name.trim() } : {}), ...(note?.trim() ? { note: note.trim() } : {}) })).saved),
+    foundRowOf(
+      obj(
+        await call("POST", "/radio/found", {
+          mhz,
+          ...(name?.trim() ? { name: name.trim() } : {}),
+          ...(note?.trim() ? { note: note.trim() } : {}),
+        }),
+      ).saved,
+    ),
   /** Forgets a place: its mark until it is on the air again, what scans found there, and that it was saved. */
-  forget: async (id: number): Promise<void> => { await call("DELETE", `/radio/found/${id}`); },
+  forget: async (id: number): Promise<void> => {
+    await call("DELETE", `/radio/found/${id}`);
+  },
   /** Looks again at these places only (the walk, over the windows that hold them). */
   check: async (ids: readonly number[], receivers?: readonly string[]): Promise<unknown> =>
-    obj(await call("POST", "/radio/found/check", { ids, ...(receivers?.length ? { receivers } : {}) })).look,
+    obj(
+      await call("POST", "/radio/found/check", {
+        ids,
+        ...(receivers?.length ? { receivers } : {}),
+      }),
+    ).look,
 });

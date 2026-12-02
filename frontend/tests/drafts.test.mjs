@@ -18,13 +18,29 @@ const fromFile = {
 };
 // The keys each kind takes, as the rules view sends them (rules.RULE_KEYS).
 const TAKES = {
-  keyword: ["id", "kind", "min_mentions", "near", "regex", "severity", "stations", "terms", "topics", "unverified", "verify"],
+  keyword: [
+    "id",
+    "kind",
+    "min_mentions",
+    "near",
+    "regex",
+    "severity",
+    "stations",
+    "terms",
+    "topics",
+    "unverified",
+    "verify",
+  ],
   silence: ["after_minutes", "id", "kind", "level_db", "severity", "stations"],
   traffic: ["id", "kind", "severity", "stations"],
 };
 
 test("a rule saved without changes keeps every field its kind takes", () => {
-  const { body } = ruleBody(fromFile, { id: "road-closed", severity: "high", terms: { en: ["ring road"] }, min_mentions: 1 }, TAKES.keyword);
+  const { body } = ruleBody(
+    fromFile,
+    { id: "road-closed", severity: "high", terms: { en: ["ring road"] }, min_mentions: 1 },
+    TAKES.keyword,
+  );
   assert.deepEqual(body, {
     id: "road-closed",
     terms: { en: ["ring road"] },
@@ -37,44 +53,73 @@ test("a key the rule's kind doesn't take is left out and named, else the rule wo
   const { body, dropped } = ruleBody(fromFile, { severity: "critical" }, TAKES.keyword);
   assert.deepEqual(dropped, ["later", "note"]);
   assert.equal("note" in body || "later" in body, false);
-  assert.deepEqual(ruleBody({ ...fromFile, note: undefined, later: undefined }, {}, TAKES.keyword).dropped, []);
+  assert.deepEqual(
+    ruleBody({ ...fromFile, note: undefined, later: undefined }, {}, TAKES.keyword).dropped,
+    [],
+  );
   // Told nothing about the keys (a server that doesn't say), everything passes.
   assert.deepEqual(ruleBody(fromFile, {}).body.note, "a field this page doesn't know");
 });
 
 test("what the page is told about a rule isn't saved back, nor the defaults", () => {
-  const { body, dropped } = ruleBody(fromFile, { verify: false, min_mentions: 1, stations: [], near: [] }, TAKES.keyword);
-  for (const k of ["origin", "enabled", "kind", "verify", "min_mentions", "stations", "near"]) assert.equal(k in body, false, k);
-  assert.equal(dropped.includes("origin") || dropped.includes("enabled"), false, "what the page was told isn't counted as dropped");
+  const { body, dropped } = ruleBody(
+    fromFile,
+    { verify: false, min_mentions: 1, stations: [], near: [] },
+    TAKES.keyword,
+  );
+  for (const k of ["origin", "enabled", "kind", "verify", "min_mentions", "stations", "near"])
+    assert.equal(k in body, false, k);
+  assert.equal(
+    dropped.includes("origin") || dropped.includes("enabled"),
+    false,
+    "what the page was told isn't counted as dropped",
+  );
 });
 
 test("the languages the view says a rule has words for aren't saved back, nor counted as dropped", () => {
   const told = { ...fromFile, languages: ["en"] };
-  const { body, dropped } = ruleBody(told, { id: "road-closed", severity: "high", terms: { en: ["ring road"] } }, TAKES.keyword);
+  const { body, dropped } = ruleBody(
+    told,
+    { id: "road-closed", severity: "high", terms: { en: ["ring road"] } },
+    TAKES.keyword,
+  );
   assert.equal("languages" in body, false);
   assert.equal(dropped.includes("languages"), false);
-  const anyLanguage = ruleBody({ ...fromFile, languages: null }, { id: "road-closed" }, TAKES.keyword);
+  const anyLanguage = ruleBody(
+    { ...fromFile, languages: null },
+    { id: "road-closed" },
+    TAKES.keyword,
+  );
   assert.equal("languages" in anyLanguage.body, false);
 });
 
 test("a rule's mute isn't saved back with it, nor counted as dropped", () => {
   for (const until of [1767250800, null]) {
     const told = { ...fromFile, muted: true, muted_until: until };
-    const { body, dropped } = ruleBody(told, { id: "road-closed", severity: "high", terms: { en: ["ring road"] } }, TAKES.keyword);
+    const { body, dropped } = ruleBody(
+      told,
+      { id: "road-closed", severity: "high", terms: { en: ["ring road"] } },
+      TAKES.keyword,
+    );
     assert.equal("muted" in body || "muted_until" in body, false);
     assert.deepEqual(dropped, ["later", "note"]);
   }
 });
 
 test("an edited field replaces the old one, and an emptied one is left out", () => {
-  const { body } = ruleBody(fromFile, { severity: "critical", regex: lines("  \\bbridge closed\\b \n\n") }, TAKES.keyword);
+  const { body } = ruleBody(
+    fromFile,
+    { severity: "critical", regex: lines("  \\bbridge closed\\b \n\n") },
+    TAKES.keyword,
+  );
   assert.equal(body.severity, "critical");
   assert.deepEqual(body.regex, ["\\bbridge closed\\b"]);
   assert.equal("regex" in ruleBody(fromFile, { regex: lines("") }, TAKES.keyword).body, false);
 });
 
 // The check's two keys, as a body has them.
-const pick = (body) => Object.fromEntries(["verify", "unverified"].filter((k) => k in body).map((k) => [k, body[k]]));
+const pick = (body) =>
+  Object.fromEntries(["verify", "unverified"].filter((k) => k in body).map((k) => [k, body[k]]));
 
 test("a rule whose check is switched off is saved without what becomes of an unchecked match", () => {
   // The server refuses `unverified` without `verify = true`; unticking the check dropped only verify.
@@ -83,44 +128,91 @@ test("a rule whose check is switched off is saved without what becomes of an unc
     const { body, dropped } = ruleBody(held, off, TAKES.keyword);
     assert.equal("verify" in body, false, JSON.stringify(off));
     assert.equal("unverified" in body, false, JSON.stringify(off));
-    assert.equal(dropped.includes("unverified"), false, "left out on purpose, not as a key this version doesn't take");
+    assert.equal(
+      dropped.includes("unverified"),
+      false,
+      "left out on purpose, not as a key this version doesn't take",
+    );
   }
   // A file rule with unverified and no verify at all (refused at start) is saved without it too.
-  assert.equal("unverified" in ruleBody({ ...fromFile, unverified: "announce" }, {}, TAKES.keyword).body, false);
+  assert.equal(
+    "unverified" in ruleBody({ ...fromFile, unverified: "announce" }, {}, TAKES.keyword).body,
+    false,
+  );
 });
 
 test("with the check on, the choice goes with it, and the default is left out", () => {
-  assert.deepEqual(pick(ruleBody(fromFile, { verify: true, unverified: "hold" }, TAKES.keyword).body), { verify: true, unverified: "hold" });
-  assert.deepEqual(pick(ruleBody(fromFile, { verify: true, unverified: "announce" }, TAKES.keyword).body), { verify: true, unverified: "announce" });
+  assert.deepEqual(
+    pick(ruleBody(fromFile, { verify: true, unverified: "hold" }, TAKES.keyword).body),
+    { verify: true, unverified: "hold" },
+  );
+  assert.deepEqual(
+    pick(ruleBody(fromFile, { verify: true, unverified: "announce" }, TAKES.keyword).body),
+    { verify: true, unverified: "announce" },
+  );
   // Back to one step lower, the server's default: nothing to say.
   const held = { ...fromFile, verify: true, unverified: "hold" };
-  assert.deepEqual(pick(ruleBody(held, { verify: true, unverified: "lower" }, TAKES.keyword).body), { verify: true });
+  assert.deepEqual(
+    pick(ruleBody(held, { verify: true, unverified: "lower" }, TAKES.keyword).body),
+    { verify: true },
+  );
 });
 
 test("a station rule keeps its kind and its own fields", () => {
-  const silent = { id: "quiet", kind: "silence", after_minutes: 5, level_db: -60, severity: "medium", origin: "page", enabled: false };
-  assert.deepEqual(ruleBody(silent, { severity: "high", after_minutes: 2.5 }, TAKES.silence),
-    { body: { id: "quiet", kind: "silence", after_minutes: 2.5, level_db: -60, severity: "high" }, dropped: [] });
-  assert.deepEqual(ruleBody(null, { id: "ta", kind: "traffic", severity: "low", stations: [] }, TAKES.traffic).body, { id: "ta", kind: "traffic", severity: "low" });
+  const silent = {
+    id: "quiet",
+    kind: "silence",
+    after_minutes: 5,
+    level_db: -60,
+    severity: "medium",
+    origin: "page",
+    enabled: false,
+  };
+  assert.deepEqual(ruleBody(silent, { severity: "high", after_minutes: 2.5 }, TAKES.silence), {
+    body: { id: "quiet", kind: "silence", after_minutes: 2.5, level_db: -60, severity: "high" },
+    dropped: [],
+  });
+  assert.deepEqual(
+    ruleBody(null, { id: "ta", kind: "traffic", severity: "low", stations: [] }, TAKES.traffic)
+      .body,
+    { id: "ta", kind: "traffic", severity: "low" },
+  );
 });
 
-const station = { name: "Coast FM", language: "es-ES", translate_to: ["en"], priority: 3, disabled: null };
+const station = {
+  name: "Coast FM",
+  language: "es-ES",
+  translate_to: ["en"],
+  priority: 3,
+  disabled: null,
+};
 
 test("a station saved unchanged sends nothing", () => {
   assert.deepEqual(changedFields(station, { ...station, translate_to: ["en"] }), {});
 });
 
 test("only the fields that changed are sent", () => {
-  assert.deepEqual(changedFields(station, { ...station, name: "Coast FM 2", translate_to: ["en", "fr"] }),
-    { name: "Coast FM 2", translate_to: ["en", "fr"] });
+  assert.deepEqual(
+    changedFields(station, { ...station, name: "Coast FM 2", translate_to: ["en", "fr"] }),
+    { name: "Coast FM 2", translate_to: ["en", "fr"] },
+  );
 });
 
 test("a confirmation to receive a kind of radio goes back as it came, in each of its forms", () => {
   for (const ack of [true, "utility", ["utility", "private"]]) {
     const saved = { ...station, acknowledge: ack };
-    assert.deepEqual(changedFields(saved, { ...saved, acknowledge: structuredClone(ack) }), {}, JSON.stringify(ack));
+    assert.deepEqual(
+      changedFields(saved, { ...saved, acknowledge: structuredClone(ack) }),
+      {},
+      JSON.stringify(ack),
+    );
   }
   const saved = { ...station, acknowledge: "utility" };
-  assert.deepEqual(changedFields(saved, { ...saved, acknowledge: ["utility", "private"] }), { acknowledge: ["utility", "private"] });
-  assert.deepEqual(changedFields({ ...station, acknowledge: ["utility"] }, { ...station, acknowledge: "private" }), { acknowledge: "private" });
+  assert.deepEqual(changedFields(saved, { ...saved, acknowledge: ["utility", "private"] }), {
+    acknowledge: ["utility", "private"],
+  });
+  assert.deepEqual(
+    changedFields({ ...station, acknowledge: ["utility"] }, { ...station, acknowledge: "private" }),
+    { acknowledge: "private" },
+  );
 });

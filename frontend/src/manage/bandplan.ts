@@ -11,9 +11,15 @@ let plan: Promise<Band[] | null> | null = null;
 function load(): Promise<Band[] | null> {
   plan ||= fetch("/api/manage/radio", { headers: { "X-Wavescribe": "1" } })
     .then((r) => (r.ok ? r.json() : null))
-    .then((v) => (Array.isArray(v?.bands) ? (v.bands as Band[]) : null), () => null)
+    .then(
+      (v) => (Array.isArray(v?.bands) ? (v.bands as Band[]) : null),
+      () => null,
+    )
     // Not loaded: asked for again by the next column that wants it.
-    .then((b) => { if (!b) plan = null; return b; });
+    .then((b) => {
+      if (!b) plan = null;
+      return b;
+    });
   return plan;
 }
 
@@ -28,8 +34,12 @@ export function useBandPlan(wanted: boolean): Band[] | null {
   useEffect(() => {
     if (!wanted || !S.manage) return;
     let live = true;
-    load().then((b) => { if (live) setBands(b); });
-    return () => { live = false; };
+    load().then((b) => {
+      if (live) setBands(b);
+    });
+    return () => {
+      live = false;
+    };
   }, [wanted, S.manage]);
   return bands;
 }

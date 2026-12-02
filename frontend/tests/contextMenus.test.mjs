@@ -36,45 +36,89 @@ test("Play from here plays from that line to the end of its paragraph, only what
 });
 
 test("Copy the line is the words as heard; with time and station adds both on lines of their own", () => {
-  const c = lineCopy({ heard: "La carretera <unk> sigue cortada.", translation: "The road is still closed.", station: "Radio Litoral", when: "29 Nov 2026, 14:21" });
+  const c = lineCopy({
+    heard: "La carretera <unk> sigue cortada.",
+    translation: "The road is still closed.",
+    station: "Radio Litoral",
+    when: "29 Nov 2026, 14:21",
+  });
   assert.equal(c.line, "La carretera … sigue cortada.");
   assert.equal(c.translation, "The road is still closed.");
-  assert.equal(c.withTime, "Radio Litoral, 29 Nov 2026, 14:21\nLa carretera … sigue cortada.\nThe road is still closed.");
+  assert.equal(
+    c.withTime,
+    "Radio Litoral, 29 Nov 2026, 14:21\nLa carretera … sigue cortada.\nThe road is still closed.",
+  );
   const same = lineCopy({ heard: "Bonjour", translation: "Bonjour", station: "Onda", when: "x" });
   assert.equal(same.translation, null, "no translation offered when it reads the same");
-  assert.equal(lineCopy({ heard: "Hola", translation: null, station: "Onda", when: "x" }).withTime, "Onda, x\nHola");
+  assert.equal(
+    lineCopy({ heard: "Hola", translation: null, station: "Onda", when: "x" }).withTime,
+    "Onda, x\nHola",
+  );
 });
 
 test("a line's menu: Play from here, Copy the line, Copy the translation, Copy with time and station", () => {
   const s = src("reading/Column.tsx");
   const m = s.slice(s.indexOf("function LineMenu"), s.indexOf("function UttView"));
-  const at = (w) => m.indexOf(`>${w}</MenuItem>`);
-  for (const w of ["Play from here", "Copy the line", "Copy the translation", "Copy with time and station"]) assert.ok(at(w) > 0, w);
-  assert.ok(at("Play from here") < at("Copy the line") && at("Copy the line") < at("Copy the translation") && at("Copy the translation") < at("Copy with time and station"));
+  const at = (w) => m.search(new RegExp(`>\\s*${w}\\s*</MenuItem>`));
+  for (const w of [
+    "Play from here",
+    "Copy the line",
+    "Copy the translation",
+    "Copy with time and station",
+  ])
+    assert.ok(at(w) > 0, w);
+  assert.ok(
+    at("Play from here") < at("Copy the line") &&
+      at("Copy the line") < at("Copy the translation") &&
+      at("Copy the translation") < at("Copy with time and station"),
+  );
   assert.match(s, /className="para-text"[^>]*onContextMenu=\{onMenu\}/);
-  assert.match(s, /if \(!k \|\| keepsSystemMenu\(e\.target\)\) return;/, "selected text keeps the system's menu");
+  assert.match(
+    s,
+    /if \(!k \|\| keepsSystemMenu\(e\.target\)\) return;/,
+    "selected text keeps the system's menu",
+  );
 });
 
 test("a station's row and a column's head open its card, as its ⋯ does", () => {
   assert.match(src("reading/Rack.tsx"), /className="ch-main"[^>]*\{\.\.\.card\.context\}/);
   assert.match(src("reading/Rack.tsx"), /<StationMenu st=\{st\} side ask=\{card\.ask\} \/>/);
   assert.match(src("reading/Column.tsx"), /<div className="col-title" \{\.\.\.card\.context\}>/);
-  assert.match(src("reading/Column.tsx"), /<StationMenu st=\{st\} onlyOne=\{onlyOne\} ask=\{card\.ask\} \/>/);
-  assert.match(src("reading/StationMenu.tsx"), /closest\?\.\("\.card-pop"\)/, "a click inside the open card is left alone");
+  assert.match(
+    src("reading/Column.tsx"),
+    /<StationMenu st=\{st\} onlyOne=\{onlyOne\} ask=\{card\.ask\} \/>/,
+  );
+  assert.match(
+    src("reading/StationMenu.tsx"),
+    /closest\?\.\("\.card-pop"\)/,
+    "a click inside the open card is left alone",
+  );
 });
 
 test("the card's copies sit after its actions and before Stop", () => {
   const s = src("shell/StationCard.tsx");
   const foot = s.slice(s.indexOf('<div className="card-foot">'));
-  const edit = foot.indexOf('"Edit"'), name = foot.indexOf("Copy its name"), addr = foot.indexOf("Copy its address"), stop = foot.indexOf("T.stopStation");
+  const edit = foot.indexOf('"Edit"'),
+    name = foot.indexOf("Copy its name"),
+    addr = foot.indexOf("Copy its address"),
+    stop = foot.indexOf("T.stopStation");
   assert.ok(edit > 0 && edit < name && name < addr && addr < stop);
 });
 
 test("an internet row's menu: Hear it or Stop, Add as a station…, Details, then the copies", () => {
   const s = src("shell/InternetPage.tsx");
-  const m = s.slice(s.indexOf("<Menu menu={menu} label={st.name}>"), s.indexOf("</Menu>", s.indexOf("<Menu menu={menu} label={st.name}>")));
+  const m = s.slice(
+    s.indexOf("<Menu menu={menu} label={st.name}>"),
+    s.indexOf("</Menu>", s.indexOf("<Menu menu={menu} label={st.name}>")),
+  );
   const at = (w) => m.indexOf(w);
-  assert.ok(at('"Hear it"') > 0 && at('"Hear it"') < at("Add as a station…") && at("Add as a station…") < at(">Details<") && at(">Details<") < at("Copy its name") && at("Copy its name") < at("Copy its address"));
+  assert.ok(
+    at('"Hear it"') > 0 &&
+      at('"Hear it"') < at("Add as a station…") &&
+      at("Add as a station…") < at(">Details<") &&
+      at(">Details<") < at("Copy its name") &&
+      at("Copy its name") < at("Copy its address"),
+  );
   assert.match(s, /closest\("\.inet-inline, \.menu-pop"\)/, "the card under the row keeps its own");
 });
 
@@ -82,5 +126,8 @@ test("a caught alert's menu is its own Play and Show in the transcript, only whe
   const s = src("reading/Alerts.tsx");
   assert.match(s, /\{\(play \|\| show\) && \(\s*<Menu/);
   assert.match(s, /\{play && <MenuItem onSelect=\{then\(play\)\}>\{T\.play\}<\/MenuItem>\}/);
-  assert.match(s, /\{show && <MenuItem onSelect=\{then\(show\)\}>\{T\.showInTranscript\}<\/MenuItem>\}/);
+  assert.match(
+    s,
+    /\{show && <MenuItem onSelect=\{then\(show\)\}>\{T\.showInTranscript\}<\/MenuItem>\}/,
+  );
 });

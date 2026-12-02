@@ -32,14 +32,30 @@ export function TokenGate() {
     <main className="gate" id="main" tabIndex={-1}>
       <form className="gate-box" onSubmit={submit} aria-labelledby="gate-h">
         <h1 id="gate-h">{T.tokenTitle}</h1>
-        <p>{T.tokenBody.ask} <code>{T.tokenBody.command(S.invocation)}</code> {T.tokenBody.or}</p>
+        <p>
+          {T.tokenBody.ask} <code>{T.tokenBody.command(S.invocation)}</code> {T.tokenBody.or}
+        </p>
         <Field id="gate-token" label={T.tokenLabel}>
-          <Input id="gate-token" type="password" value={token} autoFocus autoComplete="off" spellCheck={false}
-                 aria-invalid={why ? true : undefined} aria-describedby={why ? "gate-why" : undefined}
-                 onChange={(e) => setToken(e.target.value)} />
+          <Input
+            id="gate-token"
+            type="password"
+            value={token}
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={why ? true : undefined}
+            aria-describedby={why ? "gate-why" : undefined}
+            onChange={(e) => setToken(e.target.value)}
+          />
         </Field>
-        {why && <p id="gate-why" className="gate-why" role="alert">{why}</p>}
-        <Button type="submit" variant="primary" busy={busy} disabled={!token.trim()}>{T.tokenGo}</Button>
+        {why && (
+          <p id="gate-why" className="gate-why" role="alert">
+            {why}
+          </p>
+        )}
+        <Button type="submit" variant="primary" busy={busy} disabled={!token.trim()}>
+          {T.tokenGo}
+        </Button>
       </form>
     </main>
   );

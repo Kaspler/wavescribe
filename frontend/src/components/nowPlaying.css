@@ -12,58 +12,178 @@
   background: var(--raised);
   color: var(--ink);
 }
-.np-ic { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-text); }
-.np-ic.off { background: var(--sunken); color: var(--ink-3); }
-.np-what { min-width: 0; display: grid; gap: 1px; }
-.np-what b { font-size: var(--t-ui); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.np-f { font-family: var(--mono); font-weight: 600; }
+.np-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+.np-ic.off {
+  background: var(--sunken);
+  color: var(--ink-3);
+}
+.np-what {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.np-what b {
+  font-size: var(--t-ui);
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.np-f {
+  font-family: var(--mono);
+  font-weight: 600;
+}
 /* the tuner's frequency: large, typed over in place (Enter goes there) */
-.np-tune { display: inline-flex; align-items: baseline; gap: 4px; }
+.np-tune {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
 /* as wide as its number, the unit right after it; a field to type in on hover and focus, and a
    dotted underline before, so it reads as one */
-.np-fin { box-sizing: content-box; min-width: 0; padding: 0 3px; border: 1px solid transparent; border-bottom: 1px dashed var(--rule-strong); border-radius: 4px 4px 0 0; background: transparent; color: var(--ink); font: 650 1.25em/1.2 var(--mono); cursor: text; }
-.np-fin:hover { border-color: var(--rule-strong); border-style: solid; border-radius: 4px; background: var(--sunken); }
-.np-fin:focus, .np-fin:focus-visible { border-color: var(--accent); border-style: solid; border-radius: 4px; outline: 2px solid var(--accent); outline-offset: 1px; background: var(--surface); }
-.np-unit { font-family: var(--mono); color: var(--ink-2); }
-.np-step select { min-height: 28px; font-size: var(--t-sm); }
-.np-sub { font-size: var(--t-sm); color: var(--ink-3); line-height: 1.4; text-wrap: pretty; }
-.np-warn { color: var(--trouble-ink); font-weight: 600; }
-.np-note { color: var(--ink-2); }
+.np-fin {
+  box-sizing: content-box;
+  min-width: 0;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-bottom: 1px dashed var(--rule-strong);
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: var(--ink);
+  font: 650 1.25em/1.2 var(--mono);
+  cursor: text;
+}
+.np-fin:hover {
+  border-color: var(--rule-strong);
+  border-style: solid;
+  border-radius: 4px;
+  background: var(--sunken);
+}
+.np-fin:focus,
+.np-fin:focus-visible {
+  border-color: var(--accent);
+  border-style: solid;
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: var(--surface);
+}
+.np-unit {
+  font-family: var(--mono);
+  color: var(--ink-2);
+}
+.np-step select {
+  min-height: 28px;
+  font-size: var(--t-sm);
+}
+.np-sub {
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.np-warn {
+  color: var(--trouble-ink);
+  font-weight: 600;
+}
+.np-note {
+  color: var(--ink-2);
+}
 /* why a click didn't play (barSaid.ts), and a receiver lent to what you hear: quiet lines of their own */
-.np-told { color: var(--ink); }
-.np-loan { color: var(--ink-2); }
+.np-told {
+  color: var(--ink);
+}
+.np-loan {
+  color: var(--ink-2);
+}
 /* what the ear hears, beside what plays: quiet words, not a warning */
-.np-hears { color: var(--ink-2); }
+.np-hears {
+  color: var(--ink-2);
+}
 /* while it hears only noise: the station nearest, between what plays and the buttons */
-.np:has(.np-near) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.np-near { display: flex; }
-.np-ctl { display: flex; align-items: center; justify-content: flex-end; gap: var(--s3); }
-.np-vol { width: 96px; accent-color: var(--accent); }
-.np-short { display: none; }
+.np:has(.np-near) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.np-near {
+  display: flex;
+}
+.np-ctl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s3);
+}
+.np-vol {
+  width: 96px;
+  accent-color: var(--accent);
+}
+.np-short {
+  display: none;
+}
 /* the toasts sit above it */
-.app:has(.np) .toasts { bottom: calc(56px + var(--s5) + env(safe-area-inset-bottom, 0px)); }
+.app:has(.np) .toasts {
+  bottom: calc(56px + var(--s5) + env(safe-area-inset-bottom, 0px));
+}
 
 /* a narrow window or a phone: what plays on a row of its own, the full width, then the station
    nearest (while only noise), then the buttons on a row under them; the volume and Mute are the
    device's own */
 @media (max-width: 640px) {
-  .np, .np:has(.np-near) { grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding-inline: var(--s4); }
-  .np-ic, .np .np-mute, .np-vol { display: none; }
-  .np-what b { white-space: normal; }
-  .np-ctl { flex-wrap: wrap; }
+  .np,
+  .np:has(.np-near) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    padding-inline: var(--s4);
+  }
+  .np-ic,
+  .np .np-mute,
+  .np-vol {
+    display: none;
+  }
+  .np-what b {
+    white-space: normal;
+  }
+  .np-ctl {
+    flex-wrap: wrap;
+  }
   /* the toasts sit above it, two rows high now */
-  .app:has(.np) .toasts { bottom: calc(112px + var(--s5) + env(safe-area-inset-bottom, 0px)); }
+  .app:has(.np) .toasts {
+    bottom: calc(112px + var(--s5) + env(safe-area-inset-bottom, 0px));
+  }
 }
 /* the narrowest phones: Stop and Back to live short */
 @media (max-width: 360px) {
-  .np-long { display: none; }
-  .np-short { display: inline; }
+  .np-long {
+    display: none;
+  }
+  .np-short {
+    display: inline;
+  }
 }
 /* touch: every target at least 44 px */
 @media (pointer: coarse) {
-  .np .btn { min-height: 44px; min-width: 44px; }
+  .np .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 
 /* Save (radio/SaveHere.tsx), in the bar and in a find's panel: kept here, since the bar is on every page */
-.rd-save { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
-.rd-save-in { width: 16ch; min-height: 28px; }
+.rd-save {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.rd-save-in {
+  width: 16ch;
+  min-height: 28px;
+}

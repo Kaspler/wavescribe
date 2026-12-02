@@ -3,11 +3,32 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { bandCounts, bottomNote, fmtMhz, fmtRange, foundWord, heardName, jobOf, keepRule, keepText, keepVia, keepWith, keptFor, keptState, policiesOf, rxColours, rxName, shownLive, stoppedWords, topNote } from "../src/radio/words.ts";
+import {
+  bandCounts,
+  bottomNote,
+  fmtMhz,
+  fmtRange,
+  foundWord,
+  heardName,
+  jobOf,
+  keepRule,
+  keepText,
+  keepVia,
+  keepWith,
+  keptFor,
+  keptState,
+  policiesOf,
+  rxColours,
+  rxName,
+  shownLive,
+  stoppedWords,
+  topNote,
+} from "../src/radio/words.ts";
 
 import { K, confirmationsWith } from "./kindTable.mjs";
 
-const AIR = K.says.utility.listen, WALKIE = K.says.private.listen;
+const AIR = K.says.utility.listen,
+  WALKIE = K.says.private.listen;
 const DIGITAL = K.defaults.digital.fact;
 // the policies as the radio view gives them, the server's table folded in: by default, and once
 // listening to walkie-talkies is confirmed
@@ -16,30 +37,85 @@ const P_LISTEN = policiesOf(K.policies, confirmationsWith(["private"]));
 const KEEPS = { recording: true, audio_days: 7, text_days: 365 };
 
 test("Add as a station is offered where the server's table says so now, else behind its tick, in the server's words, with the kind's warning", () => {
-  assert.deepEqual(keepRule("broadcast", P), { offer: true, tick: null, warning: null, fact: null });
+  assert.deepEqual(keepRule("broadcast", P), {
+    offer: true,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
   assert.deepEqual(keepRule("amateur", P), { offer: true, tick: null, warning: null, fact: null });
-  assert.deepEqual(keepRule("utility", P), { offer: true, tick: AIR, warning: K.kind_names.utility.warning, fact: null });
+  assert.deepEqual(keepRule("utility", P), {
+    offer: true,
+    tick: AIR,
+    warning: K.kind_names.utility.warning,
+    fact: null,
+  });
   // walkie-talkies too: behind their own tick, never pre-ticked, with the plain warning
-  assert.deepEqual(keepRule("private", P), { offer: true, tick: WALKIE, warning: K.kind_names.private.warning, fact: null });
+  assert.deepEqual(keepRule("private", P), {
+    offer: true,
+    tick: WALKIE,
+    warning: K.kind_names.private.warning,
+    fact: null,
+  });
 });
 
 test("digital radio has the server's fact in place of Add; what no band plan lists isn't offered", () => {
-  assert.deepEqual(keepRule("digital", P), { offer: false, tick: null, warning: null, fact: DIGITAL });
-  for (const cls of [null, undefined, "", "unknown"]) assert.deepEqual(keepRule(cls, P), { offer: false, tick: null, warning: null, fact: null }, String(cls));
+  assert.deepEqual(keepRule("digital", P), {
+    offer: false,
+    tick: null,
+    warning: null,
+    fact: DIGITAL,
+  });
+  for (const cls of [null, undefined, "", "unknown"])
+    assert.deepEqual(
+      keepRule(cls, P),
+      { offer: false, tick: null, warning: null, fact: null },
+      String(cls),
+    );
 });
 
 test("the tick follows the confirmation for a kind: once confirmed, never asked again", () => {
-  assert.deepEqual(keepRule("private", P_LISTEN), { offer: true, tick: null, warning: null, fact: null });
-  assert.deepEqual(keepRule("utility", policiesOf(K.policies, confirmationsWith(["utility"]))), { offer: true, tick: null, warning: null, fact: null });
+  assert.deepEqual(keepRule("private", P_LISTEN), {
+    offer: true,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
+  assert.deepEqual(keepRule("utility", policiesOf(K.policies, confirmationsWith(["utility"]))), {
+    offer: true,
+    tick: null,
+    warning: null,
+    fact: null,
+  });
 });
 
 test("each kind's sentence from the radio view's confirmations, only while listening to it isn't confirmed", () => {
-  const raw = { broadcast: { needs_ack: false, text_days: null, audio: true }, utility: { needs_ack: true, text_days: 3, audio: false }, private: { needs_ack: true, text_days: 0, audio: false }, digital: { needs_ack: false, text_days: 0, audio: false } };
-  const confirmations = { kinds: {
-    utility: { name: "aircraft and ship radio", acts: { listen: null, keep_more: null, send_out: null }, says: { listen: AIR, keep_more: "keep", send_out: "send" } },
-    private: { name: "walkie-talkies", acts: { listen: { at: 1, by: "page" }, keep_more: null, send_out: null }, says: { listen: "I may listen to walkie-talkies.", keep_more: "k", send_out: "s" } },
-    digital: { name: "digital radio", acts: { keep_more: null, send_out: null }, says: { keep_more: "k", send_out: "s" } },
-  }, waiting: [] };
+  const raw = {
+    broadcast: { needs_ack: false, text_days: null, audio: true },
+    utility: { needs_ack: true, text_days: 3, audio: false },
+    private: { needs_ack: true, text_days: 0, audio: false },
+    digital: { needs_ack: false, text_days: 0, audio: false },
+  };
+  const confirmations = {
+    kinds: {
+      utility: {
+        name: "aircraft and ship radio",
+        acts: { listen: null, keep_more: null, send_out: null },
+        says: { listen: AIR, keep_more: "keep", send_out: "send" },
+      },
+      private: {
+        name: "walkie-talkies",
+        acts: { listen: { at: 1, by: "page" }, keep_more: null, send_out: null },
+        says: { listen: "I may listen to walkie-talkies.", keep_more: "k", send_out: "s" },
+      },
+      digital: {
+        name: "digital radio",
+        acts: { keep_more: null, send_out: null },
+        says: { keep_more: "k", send_out: "s" },
+      },
+    },
+    waiting: [],
+  };
   const p = policiesOf(raw, confirmations);
   assert.equal(p.utility.asks, AIR);
   assert.equal(p.private.asks, null, "confirmed: it asks nothing again");
@@ -48,7 +124,12 @@ test("each kind's sentence from the radio view's confirmations, only while liste
   assert.equal(p.utility.text_days, 3, "what is kept stays as it was");
   // the table and the warnings ride along where the view carries them
   const q = policiesOf(K.policies, confirmationsWith(["private"]));
-  assert.deepEqual(q.private.offers.hear, { now: true, after: "listen", fact: null, setting: null });
+  assert.deepEqual(q.private.offers.hear, {
+    now: true,
+    after: "listen",
+    fact: null,
+    setting: null,
+  });
   assert.equal(q.private.warning, K.kind_names.private.warning);
   assert.equal(q.digital.fact, DIGITAL);
   assert.equal(p.private.offers, undefined, "no table, no offers: the server asks");
@@ -59,27 +140,46 @@ test("each kind's sentence from the radio view's confirmations, only while liste
 
 test("what taking back listening stopped, in words; what was found or heard stays", () => {
   const name = "aircraft and ship radio";
-  assert.equal(stoppedWords(name, { stations: ["air1", "air2"], ear: true, tuned: ["b"] }),
-    "Taken back: listening to aircraft and ship radio asks you again. Stopped: Hear it and listening by hand on B. Its 2 stations are switched off until you confirm again. What was found or heard stays.");
-  assert.equal(stoppedWords(name, { stations: ["air1"], ear: false, tuned: [] }),
-    "Taken back: listening to aircraft and ship radio asks you again. Its station is switched off until you confirm again. What was found or heard stays.");
-  assert.equal(stoppedWords(name, {}), "Taken back: listening to aircraft and ship radio asks you again. What was found or heard stays.");
-  assert.match(stoppedWords(name, { ear: true, tuned: ["a", "c"] }), / Stopped: Hear it, listening by hand on A and listening by hand on C\./);
+  assert.equal(
+    stoppedWords(name, { stations: ["air1", "air2"], ear: true, tuned: ["b"] }),
+    "Taken back: listening to aircraft and ship radio asks you again. Stopped: Hear it and listening by hand on B. Its 2 stations are switched off until you confirm again. What was found or heard stays.",
+  );
+  assert.equal(
+    stoppedWords(name, { stations: ["air1"], ear: false, tuned: [] }),
+    "Taken back: listening to aircraft and ship radio asks you again. Its station is switched off until you confirm again. What was found or heard stays.",
+  );
+  assert.equal(
+    stoppedWords(name, {}),
+    "Taken back: listening to aircraft and ship radio asks you again. What was found or heard stays.",
+  );
+  assert.match(
+    stoppedWords(name, { ear: true, tuned: ["a", "c"] }),
+    / Stopped: Hear it, listening by hand on A and listening by hand on C\./,
+  );
 });
 
 test("what is kept comes from the kind's policy and the store's own retention", () => {
   assert.equal(keptFor("broadcast", P, KEEPS), "text kept 365 days · sound kept 7 days");
   assert.equal(keptFor("amateur", P, KEEPS), "text kept 7 days · sound not kept");
   assert.equal(keptFor("utility", P, KEEPS), "text kept 3 days · sound not kept");
-  assert.equal(keptFor("broadcast", { ...P, broadcast: { ...P.broadcast, text_days: 1 } }, KEEPS), "text kept 1 day · sound kept 7 days");
+  assert.equal(
+    keptFor("broadcast", { ...P, broadcast: { ...P.broadcast, text_days: 1 } }, KEEPS),
+    "text kept 1 day · sound kept 7 days",
+  );
   // text kept for good, sound not recorded on this run
-  assert.equal(keptFor("broadcast", P, { recording: false, audio_days: 7, text_days: 0 }), "text kept · sound not kept");
+  assert.equal(
+    keptFor("broadcast", P, { recording: false, audio_days: 7, text_days: 0 }),
+    "text kept · sound not kept",
+  );
   // the store's retention not known
   assert.equal(keptFor("broadcast", P, null), "text kept · sound kept");
 });
 
 test("the keeping line says what a band would keep, and that nothing is kept by hand", () => {
-  assert.equal(keepText("broadcast", "band", P, KEEPS), "Once added: text kept 365 days · sound kept 7 days");
+  assert.equal(
+    keepText("broadcast", "band", P, KEEPS),
+    "Once added: text kept 365 days · sound kept 7 days",
+  );
   assert.equal(keepText("broadcast", "hand", P, KEEPS), "Nothing is kept until you add it");
   assert.equal(keepText("amateur", "kept", P, KEEPS), "Text kept 7 days · sound not kept");
 });
@@ -91,7 +191,11 @@ test("what is kept of private radio and digital radio is the server's own line, 
   }
   assert.equal(shownLive("private", P), true);
   assert.equal(shownLive("broadcast", P), false);
-  assert.equal(shownLive("digital", P), false, "a digital find's frequency and time are kept, so it isn't only shown live");
+  assert.equal(
+    shownLive("digital", P),
+    false,
+    "a digital find's frequency and time are kept, so it isn't only shown live",
+  );
   // with the digital finds' keeping set to nothing, the server says so, and they are shown for the run only
   const none = structuredClone(P);
   none.digital.kept = { line: "Nothing kept", days: 0, sound: false, leaves: false };
@@ -101,7 +205,8 @@ test("what is kept of private radio and digital radio is the server's own line, 
 
 test("the words never say what protects a signal, nor promise that anything is safe", () => {
   const all = [];
-  for (const cls of Object.keys(P)) for (const kind of ["band", "hand", "kept"]) all.push(keepText(cls, kind, P, KEEPS));
+  for (const cls of Object.keys(P))
+    for (const kind of ["band", "hand", "kept"]) all.push(keepText(cls, kind, P, KEEPS));
   for (const s of all) assert.doesNotMatch(s, /crypt|safe|secure|legal/i, s);
 });
 
@@ -110,20 +215,30 @@ test("a find stays only seen while hearing its kind waits on a tick; every other
   assert.equal(foundWord("private", P_LISTEN), "found", "once listening is confirmed");
   assert.equal(foundWord("digital", P), "found");
   assert.equal(foundWord("broadcast", P), "found");
-  assert.equal(foundWord("utility", P), "found", "hearing it waits on its tick, but a find of it is shown as found");
+  assert.equal(
+    foundWord("utility", P),
+    "found",
+    "hearing it waits on its tick, but a find of it is shown as found",
+  );
 });
 
 test("the counts on the band names count every find, whatever its kind", () => {
   const heard = [
-    { band: "fm", privacy: "broadcast" }, { band: "fm", privacy: "broadcast" },
-    { band: "pmr446", privacy: "private" }, { band: "dab", privacy: "digital" }, { band: null, privacy: "broadcast" },
+    { band: "fm", privacy: "broadcast" },
+    { band: "fm", privacy: "broadcast" },
+    { band: "pmr446", privacy: "private" },
+    { band: "dab", privacy: "digital" },
+    { band: null, privacy: "broadcast" },
   ];
   assert.deepEqual(bandCounts(heard), { fm: 2, pmr446: 1, dab: 1 });
   assert.deepEqual(bandCounts([]), {});
 });
 
 test("a heard frequency is called by the name given to it, else the one it sends", () => {
-  assert.equal(heardName({ user_name: "Example FM", name: "EXAMPLE", rds: { ps: "EX" } }), "Example FM");
+  assert.equal(
+    heardName({ user_name: "Example FM", name: "EXAMPLE", rds: { ps: "EX" } }),
+    "Example FM",
+  );
   assert.equal(heardName({ name: "EXAMPLE", rds: { ps: "EX" } }), "EXAMPLE");
   assert.equal(heardName({ rds: { ps: " SAMPLE  " } }), "SAMPLE");
   assert.equal(heardName({ rds: { ps: "   " } }), null);
@@ -145,8 +260,22 @@ test("frequencies to the 10 Hz they need, trailing zeros dropped: broadcast FM f
   assert.equal(rxName("b"), "B");
 });
 
-const st = (name, running, mhz = 92) => ({ id: name.toLowerCase(), name, mhz, running, out_of_reach: null, reach_center_mhz: null });
-const rx = (over = {}) => ({ id: "a", busy_code: null, held_elsewhere: null, scanning: false, stations: [], ...over });
+const st = (name, running, mhz = 92) => ({
+  id: name.toLowerCase(),
+  name,
+  mhz,
+  running,
+  out_of_reach: null,
+  reach_center_mhz: null,
+});
+const rx = (over = {}) => ({
+  id: "a",
+  busy_code: null,
+  held_elsewhere: null,
+  scanning: false,
+  stations: [],
+  ...over,
+});
 const none = () => false;
 
 test("a receiver with nothing on it is free, and may be moved", () => {
@@ -158,9 +287,18 @@ test("a receiver with nothing on it is free, and may be moved", () => {
 
 test("a receiver says what it writes, and what it only shows live", () => {
   assert.equal(jobOf(rx({ stations: [st("Example FM", true)] }), none).words, "writing Example FM");
-  assert.equal(jobOf(rx({ stations: [st("Example FM", true), st("Sample Radio", true), st("Idle", false)] }), none).words, "writing 2 stations");
+  assert.equal(
+    jobOf(
+      rx({ stations: [st("Example FM", true), st("Sample Radio", true), st("Idle", false)] }),
+      none,
+    ).words,
+    "writing 2 stations",
+  );
   const live = (s) => s.name.startsWith("Channel");
-  const j = jobOf(rx({ stations: [st("Example FM", true), st("Channel 1", true), st("Channel 2", true)] }), live);
+  const j = jobOf(
+    rx({ stations: [st("Example FM", true), st("Channel 1", true), st("Channel 2", true)] }),
+    live,
+  );
   assert.equal(j.words, "writing Example FM · showing 2 channels live");
   assert.deepEqual(j.writing, ["Example FM"]);
   assert.deepEqual(j.showing, ["Channel 1", "Channel 2"]);
@@ -172,65 +310,146 @@ test("a receiver scanning, tuned by hand or testing can't be moved", () => {
   assert.equal(jobOf(rx({ scanning: true }), none).words, "scanning");
   assert.equal(jobOf(rx({ busy_code: "live" }), none).words, "tuned by hand");
   assert.equal(jobOf(rx({ busy_code: "monitor" }), none).words, "testing its antenna");
-  for (const over of [{ scanning: true }, { busy_code: "live" }, { busy_code: "monitor" }]) assert.equal(jobOf(rx(over), none).movable, false);
+  for (const over of [{ scanning: true }, { busy_code: "live" }, { busy_code: "monitor" }])
+    assert.equal(jobOf(rx(over), none).movable, false);
 });
 
-const kept = (over = {}) => ({ id: "x", name: "Example FM", kind: "sdr", device: "a", privacy: "broadcast", running: true, available: true, reason: null, out_of_reach: null, ...over });
+const kept = (over = {}) => ({
+  id: "x",
+  name: "Example FM",
+  kind: "sdr",
+  device: "a",
+  privacy: "broadcast",
+  running: true,
+  available: true,
+  reason: null,
+  out_of_reach: null,
+  ...over,
+});
 
 test("a kept station is written now by its receiver, or shown live", () => {
   assert.deepEqual(keptState(kept(), false), { lamp: "on", words: "Written now by A" });
-  assert.deepEqual(keptState(kept({ written_by: "c" }), false), { lamp: "on", words: "Written now by C" });
-  assert.deepEqual(keptState(kept({ privacy: "private" }), true), { lamp: "on", words: "Shown live now by A" });
+  assert.deepEqual(keptState(kept({ written_by: "c" }), false), {
+    lamp: "on",
+    words: "Written now by C",
+  });
+  assert.deepEqual(keptState(kept({ privacy: "private" }), true), {
+    lamp: "on",
+    words: "Shown live now by A",
+  });
 });
 
 test("a kept station out of every window waits, one switched off is off", () => {
-  assert.deepEqual(keptState(kept({ running: false, out_of_reach: "outside the window" }), false), { lamp: "wait", words: "Waiting: no receiver covers it" });
-  assert.deepEqual(keptState(kept({ running: false }), false), { lamp: "off", words: "Switched off" });
-  assert.deepEqual(keptState(kept({ running: false, available: false, reason: "its receiver is unplugged" }), false), { lamp: "off", words: "Off: its receiver is unplugged" });
+  assert.deepEqual(keptState(kept({ running: false, out_of_reach: "outside the window" }), false), {
+    lamp: "wait",
+    words: "Waiting: no receiver covers it",
+  });
+  assert.deepEqual(keptState(kept({ running: false }), false), {
+    lamp: "off",
+    words: "Switched off",
+  });
+  assert.deepEqual(
+    keptState(
+      kept({ running: false, available: false, reason: "its receiver is unplugged" }),
+      false,
+    ),
+    { lamp: "off", words: "Off: its receiver is unplugged" },
+  );
   // not kept on, whatever else it says
-  assert.deepEqual(keptState(kept({ kept: false, running: false, out_of_reach: "outside the window" }), false), { lamp: "off", words: "Switched off" });
+  assert.deepEqual(
+    keptState(kept({ kept: false, running: false, out_of_reach: "outside the window" }), false),
+    { lamp: "off", words: "Switched off" },
+  );
 });
 
 test("why a kept station isn't written right now, in plain words, for each reason the server gives", () => {
   const why = (over) => keptState(kept({ running: false, written_by: null, ...over }), false);
   assert.deepEqual(why({ waiting: "off", kept: false }), { lamp: "off", words: "Switched off" });
-  assert.deepEqual(why({ waiting: "confirm" }), { lamp: "wait", words: "Waiting: needs your confirmation that you may receive it" });
-  assert.deepEqual(why({ waiting: "no_receiver" }), { lamp: "wait", words: "Waiting: no receiver covers it" });
-  assert.deepEqual(why({ waiting: "turn" }), { lamp: "wait", words: "Waiting its turn: Wavescribe writes no more at once" });
+  assert.deepEqual(why({ waiting: "confirm" }), {
+    lamp: "wait",
+    words: "Waiting: needs your confirmation that you may receive it",
+  });
+  assert.deepEqual(why({ waiting: "no_receiver" }), {
+    lamp: "wait",
+    words: "Waiting: no receiver covers it",
+  });
+  assert.deepEqual(why({ waiting: "turn" }), {
+    lamp: "wait",
+    words: "Waiting its turn: Wavescribe writes no more at once",
+  });
   // a receiver's trouble in the server's sentence; from an older server without one, the same
   // words for the receiver it is pinned to, else the one it was given, else whichever covers it
   // (radioTrouble.test.mjs has the rest)
-  assert.equal(why({ waiting: "unplugged", waiting_why: "Receiver B isn't plugged in.", pinned: "b" }).words, "Waiting: Receiver B isn't plugged in.");
-  assert.equal(why({ waiting: "unplugged", pinned: "b", receiver: "a" }).words, "Waiting: Receiver B isn't plugged in.");
-  assert.equal(why({ waiting: "unplugged", pinned: null, receiver: "a" }).words, "Waiting: Receiver A isn't plugged in.");
-  assert.equal(why({ waiting: "unplugged", pinned: "any", receiver: "any" }).words, "Waiting: The receiver that covers it isn't plugged in.");
-  assert.equal(why({ waiting: "held", pinned: "c" }).words, "Waiting: Receiver C is in use by another program.");
-  assert.equal(why({ waiting: "held", receiver: "any", pinned: null }).words, "Waiting: The receiver that covers it is in use by another program.");
+  assert.equal(
+    why({ waiting: "unplugged", waiting_why: "Receiver B isn't plugged in.", pinned: "b" }).words,
+    "Waiting: Receiver B isn't plugged in.",
+  );
+  assert.equal(
+    why({ waiting: "unplugged", pinned: "b", receiver: "a" }).words,
+    "Waiting: Receiver B isn't plugged in.",
+  );
+  assert.equal(
+    why({ waiting: "unplugged", pinned: null, receiver: "a" }).words,
+    "Waiting: Receiver A isn't plugged in.",
+  );
+  assert.equal(
+    why({ waiting: "unplugged", pinned: "any", receiver: "any" }).words,
+    "Waiting: The receiver that covers it isn't plugged in.",
+  );
+  assert.equal(
+    why({ waiting: "held", pinned: "c" }).words,
+    "Waiting: Receiver C is in use by another program.",
+  );
+  assert.equal(
+    why({ waiting: "held", receiver: "any", pinned: null }).words,
+    "Waiting: The receiver that covers it is in use by another program.",
+  );
   // every waiting reason lights the waiting lamp but off; and the server's reason wins over the old fields
-  for (const w of ["confirm", "no_receiver", "unplugged", "held", "turn"]) assert.equal(why({ waiting: w, out_of_reach: "x", available: false }).lamp, "wait", w);
+  for (const w of ["confirm", "no_receiver", "unplugged", "held", "turn"])
+    assert.equal(why({ waiting: w, out_of_reach: "x", available: false }).lamp, "wait", w);
   // nothing reads as heard or a promise
-  for (const w of ["off", "confirm", "no_receiver", "unplugged", "held", "turn"]) assert.doesNotMatch(why({ waiting: w }).words, /heard|encrypt|safe|secure|guarantee/i, w);
+  for (const w of ["off", "confirm", "no_receiver", "unplugged", "held", "turn"])
+    assert.doesNotMatch(why({ waiting: w }).words, /heard|encrypt|safe|secure|guarantee/i, w);
 });
 
 test("written now names the receiver writing it, on any receiver too", () => {
-  assert.equal(keptState(kept({ receiver: "any", pinned: null, written_by: "b", device: "a" }), false).words, "Written now by B");
+  assert.equal(
+    keptState(kept({ receiver: "any", pinned: null, written_by: "b", device: "a" }), false).words,
+    "Written now by B",
+  );
 });
 
-test("Keep sends \"any\" where a receiver covers the frequency; else a free receiver goes there, by its id", () => {
-  assert.deepEqual(keepWith("a", "b", "a"), { device: "any", cover: "a", hint: "Written while A covers it." });
-  assert.deepEqual(keepWith(null, "b", "a"), { device: "b", cover: null, hint: "B goes there to write it." });
+test('Keep sends "any" where a receiver covers the frequency; else a free receiver goes there, by its id', () => {
+  assert.deepEqual(keepWith("a", "b", "a"), {
+    device: "any",
+    cover: "a",
+    hint: "Written while A covers it.",
+  });
+  assert.deepEqual(keepWith(null, "b", "a"), {
+    device: "b",
+    cover: null,
+    hint: "B goes there to write it.",
+  });
   // no free one: one that may move goes
-  assert.deepEqual(keepWith(null, null, "c"), { device: "c", cover: null, hint: "C goes there to write it." });
+  assert.deepEqual(keepWith(null, null, "c"), {
+    device: "c",
+    cover: null,
+    hint: "C goes there to write it.",
+  });
   assert.equal(keepWith(null, null, null), null);
 });
 
-test("Keep sends a receiver lent where it plays by its own id, so it stays there to write it; never \"any\"", () => {
-  assert.deepEqual(keepWith("a", null, null, "a"), { device: "a", cover: "a", hint: "A stays here to write it, rather than going back where it was." });
+test('Keep sends a receiver lent where it plays by its own id, so it stays there to write it; never "any"', () => {
+  assert.deepEqual(keepWith("a", null, null, "a"), {
+    device: "a",
+    cover: "a",
+    hint: "A stays here to write it, rather than going back where it was.",
+  });
   assert.equal(keepWith("b", "c", "c", "b").device, "b");
   assert.equal(keepWith("a", null, null, null).device, "any");
 });
 
-test("a server that doesn't take \"any\" yet is asked again on the receiver that covers it; nothing else is retried", async () => {
+test('a server that doesn\'t take "any" yet is asked again on the receiver that covers it; nothing else is retried', async () => {
   const asked = [];
   const refused = (code) => Object.assign(new Error("refused"), { code });
   const ask = (no) => async (device) => {
@@ -254,20 +473,25 @@ test("adding never answers that no receiver covers it: Keep words no such refusa
   const words = readFileSync(new URL("../src/radio/words.ts", import.meta.url), "utf8");
   const dialog = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
   const bar = readFileSync(new URL("../src/components/playingBar.ts", import.meta.url), "utf8");
-  for (const s of [words, dialog, bar]) assert.doesNotMatch(s, /keepRefusal|"out_of_reach"|wasn't added/);
+  for (const s of [words, dialog, bar])
+    assert.doesNotMatch(s, /keepRefusal|"out_of_reach"|wasn't added/);
   assert.match(dialog, /else setTrouble\(no\.text\);/);
 });
 
 test("each receiver reads its own colour token by its letter, with a neutral until the theme has it", () => {
   assert.deepEqual(rxColours(["a", "b", "c"]), {
-    a: "var(--rx-a, var(--band-ink))", b: "var(--rx-b, var(--band-ink-2))", c: "var(--rx-c, var(--band-lamp-off))",
+    a: "var(--rx-a, var(--band-ink))",
+    b: "var(--rx-b, var(--band-ink-2))",
+    c: "var(--rx-c, var(--band-lamp-off))",
   });
   // listed in another order, or with one missing, a receiver keeps its own colour
   assert.equal(rxColours(["c", "a"]).c, "var(--rx-c, var(--band-lamp-off))");
   assert.equal(rxColours(["B"]).B, "var(--rx-b, var(--band-ink-2))");
   // other ids take the tokens no receiver has, in order, and never share one while one is free
   assert.deepEqual(rxColours(["a", "left", "right"]), {
-    a: "var(--rx-a, var(--band-ink))", left: "var(--rx-b, var(--band-ink-2))", right: "var(--rx-c, var(--band-lamp-off))",
+    a: "var(--rx-a, var(--band-ink))",
+    left: "var(--rx-b, var(--band-ink-2))",
+    right: "var(--rx-c, var(--band-lamp-off))",
   });
   assert.equal(rxColours(["x", "a"]).x, "var(--rx-b, var(--band-ink-2))");
   assert.equal(Object.keys(rxColours(["a", "b", "c", "d"])).length, 4);
@@ -281,12 +505,17 @@ test("the ruler's end notes name the frequencies at its ends", () => {
 
 test("a frequency in no band the page knows is said to be in no known band, in the same words everywhere", async () => {
   const { readFileSync } = await import("node:fs");
-  for (const f of ["../src/radio/List.tsx", "../src/radio/Panel.tsx", "../src/components/playingBar.ts"]) {
+  for (const f of [
+    "../src/radio/List.tsx",
+    "../src/radio/Panel.tsx",
+    "../src/components/playingBar.ts",
+  ]) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     assert.match(src, /"Not in a known band"/, f);
     // the page's words, not the trade's: no band plan, dongle or demodulation in what it shows (its
     // strings; the code's own names may say what they hold)
     for (const line of src.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)))
-      for (const s of line.match(/"[^"]*"|`[^`]*`/g) ?? []) assert.doesNotMatch(s, /band plan|dongle|demodulation|\bspurs?\b/i, `${f}: ${line.trim()}`);
+      for (const s of line.match(/"[^"]*"|`[^`]*`/g) ?? [])
+        assert.doesNotMatch(s, /band plan|dongle|demodulation|\bspurs?\b/i, `${f}: ${line.trim()}`);
   }
 });

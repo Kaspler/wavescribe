@@ -31,7 +31,8 @@ export interface MarkFacts {
 
 /** Whether Radio offers Add as a station here at all (as its kind's rule says, on a known band:
  * open, or behind its tick). */
-export const keepOffered = (f: Pick<MarkFacts, "cls" | "band" | "policies">) => keepRule(f.band ? f.cls : null, f.policies).offer;
+export const keepOffered = (f: Pick<MarkFacts, "cls" | "band" | "policies">) =>
+  keepRule(f.band ? f.cls : null, f.policies).offer;
 
 /** The mark the one Keep keeps: written by the receiver lent where it plays, which stays there;
  * else by whichever receiver covers it ("any", with the one covering it now as the fallback),
@@ -44,9 +45,16 @@ export function keepMark(f: MarkFacts): KeepMark | null {
   const plan = keepWith(f.cover, f.free, f.movable, f.lent ?? null);
   if (!rule.offer || !plan) return null;
   return {
-    mhz: f.mhz, mode: f.mode, name: f.name || null, privacy: f.cls, band: f.band,
-    device: plan.device, cover: plan.cover, asks: rule.tick,
-    kept: keepText(f.cls, "band", f.policies, f.retention), note: f.playing && plan.cover ? KEEP_PLAYING : plan.hint,
+    mhz: f.mhz,
+    mode: f.mode,
+    name: f.name || null,
+    privacy: f.cls,
+    band: f.band,
+    device: plan.device,
+    cover: plan.cover,
+    asks: rule.tick,
+    kept: keepText(f.cls, "band", f.policies, f.retention),
+    note: f.playing && plan.cover ? KEEP_PLAYING : plan.hint,
   };
 }
 
@@ -61,13 +69,18 @@ export function keptSaying(
   receivers: readonly { id: string; covering?: { for: string | null } | null }[],
   kept: readonly { id: string; name: string; waiting_on?: string | null }[],
 ): string {
-  const r = st.receiver, went = r && typeof r === "object" && r.moved ? r.id : null;
+  const r = st.receiver,
+    went = r && typeof r === "object" && r.moved ? r.id : null;
   if (!went) return writtenNow(st) ? ADDED_NOW : ADDED_WAITS;
   const coveredFor = receivers.find((x) => x.id === went)?.covering?.for ?? null;
-  const waits = waitingWords(idsOf(st.waiting), (id) => kept.find((k) => k.id === id)?.name ?? id, (id) => {
-    const on = kept.find((k) => k.id === id)?.waiting_on?.trim();
-    return on && on !== "any" ? on : coveredFor;
-  });
+  const waits = waitingWords(
+    idsOf(st.waiting),
+    (id) => kept.find((k) => k.id === id)?.name ?? id,
+    (id) => {
+      const on = kept.find((k) => k.id === id)?.waiting_on?.trim();
+      return on && on !== "any" ? on : coveredFor;
+    },
+  );
   return [`${ADDED_NOW} Receiver ${rxName(went)} went there to write it.`, ...waits].join(" ");
 }
 

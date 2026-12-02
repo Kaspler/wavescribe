@@ -17,10 +17,22 @@ test("a link to the dial can carry its moment, and reads back the same", () => {
   assert.equal(R.radioAt(92.4, "wfm", NOW - 600), `#/radio/at/92.4/wfm/${NOW - 600}`);
   assert.equal(R.radioAt(145.5125, null, NOW + 0.7), `#/radio/at/145.5125/${NOW}`);
   assert.equal(R.radioAt(92.4), "#/radio/at/92.4"); // as before
-  assert.deepEqual(R.parse(`#/radio/at/92.4/wfm/${NOW}`), { kind: "radio", at: { mhz: 92.4, mode: "wfm", t: NOW } });
-  assert.deepEqual(R.parse(`#/radio/at/145.5125/${NOW}`), { kind: "radio", at: { mhz: 145.5125, t: NOW } });
-  assert.deepEqual(R.parse(`#/radio/at/101.5/usb/${NOW}`), { kind: "radio", at: { mhz: 101.5, t: NOW } }); // a kind it doesn't know
-  assert.deepEqual(R.parse("#/radio/at/92.4/wfm"), { kind: "radio", at: { mhz: 92.4, mode: "wfm" } });
+  assert.deepEqual(R.parse(`#/radio/at/92.4/wfm/${NOW}`), {
+    kind: "radio",
+    at: { mhz: 92.4, mode: "wfm", t: NOW },
+  });
+  assert.deepEqual(R.parse(`#/radio/at/145.5125/${NOW}`), {
+    kind: "radio",
+    at: { mhz: 145.5125, t: NOW },
+  });
+  assert.deepEqual(R.parse(`#/radio/at/101.5/usb/${NOW}`), {
+    kind: "radio",
+    at: { mhz: 101.5, t: NOW },
+  }); // a kind it doesn't know
+  assert.deepEqual(R.parse("#/radio/at/92.4/wfm"), {
+    kind: "radio",
+    at: { mhz: 92.4, mode: "wfm" },
+  });
 });
 
 test("Show on the dial for a line in Read: its frequency and moment; none for a stream's line", () => {
@@ -31,19 +43,48 @@ test("Show on the dial for a line in Read: its frequency and moment; none for a 
 });
 
 test("Read this moment for a catch: its station's column where kept, else Caught on the air for a kind it shows now", () => {
-  const said = [{ id: 7, t: NOW, language: "en", text: "  " }, { id: 8, t: NOW + 3, language: "en", text: "Calling the valley" }];
+  const said = [
+    { id: 7, t: NOW, language: "en", text: "  " },
+    { id: 8, t: NOW + 3, language: "en", text: "Calling the valley" },
+  ];
   const kept = (id) => id === "valley-watch";
-  assert.deepEqual(L.catchLine({ station: "valley-watch", privacy: "amateur", utterances: said }, kept, RULES), { feed: "valley-watch", id: 8 });
-  assert.deepEqual(L.catchLine({ station: "look-1", privacy: "utility", utterances: said }, kept, RULES), { feed: "caught.air", id: 8 });
+  assert.deepEqual(
+    L.catchLine({ station: "valley-watch", privacy: "amateur", utterances: said }, kept, RULES),
+    { feed: "valley-watch", id: 8 },
+  );
+  assert.deepEqual(
+    L.catchLine({ station: "look-1", privacy: "utility", utterances: said }, kept, RULES),
+    { feed: "caught.air", id: 8 },
+  );
   // nothing written down: no link
-  assert.equal(L.catchLine({ station: "look-1", privacy: "amateur", utterances: [{ id: 7, t: NOW, language: "en", text: "" }] }, kept, RULES), null);
+  assert.equal(
+    L.catchLine(
+      {
+        station: "look-1",
+        privacy: "amateur",
+        utterances: [{ id: 7, t: NOW, language: "en", text: "" }],
+      },
+      kept,
+      RULES,
+    ),
+    null,
+  );
   // a kind Caught on the air doesn't show now (walkie-talkies while their words aren't kept,
   // digital radio): no link that would lead nowhere
-  assert.equal(L.catchLine({ station: "look-1", privacy: "private", utterances: said }, kept, RULES), null);
-  assert.equal(L.catchLine({ station: "look-1", privacy: "digital", utterances: said }, kept, RULES), null);
+  assert.equal(
+    L.catchLine({ station: "look-1", privacy: "private", utterances: said }, kept, RULES),
+    null,
+  );
+  assert.equal(
+    L.catchLine({ station: "look-1", privacy: "digital", utterances: said }, kept, RULES),
+    null,
+  );
   const more = structuredClone(RULES);
   more.private.offers.caught = { now: true, after: "keep_more", fact: null };
-  assert.deepEqual(L.catchLine({ station: "look-1", privacy: "private", utterances: said }, kept, more), { feed: "caught.air", id: 8 });
+  assert.deepEqual(
+    L.catchLine({ station: "look-1", privacy: "private", utterances: said }, kept, more),
+    { feed: "caught.air", id: 8 },
+  );
   assert.equal(K.defaults.private.offers.caught.after, "keep_more");
 });
 
@@ -69,14 +110,20 @@ test("the range of Events that holds a moment; none older than a week", () => {
 
 test("arriving with a moment opens Events at that range, marked; the address gives way to Events", () => {
   const screen = src("radio/Screen.tsx");
-  const arrive = screen.slice(screen.indexOf("const at = useArrival(hash, !!v, (a) => {"), screen.indexOf("\n  });", screen.indexOf("const at = useArrival(hash, !!v, (a) => {")));
+  const arrive = screen.slice(
+    screen.indexOf("const at = useArrival(hash, !!v, (a) => {"),
+    screen.indexOf("\n  });", screen.indexOf("const at = useArrival(hash, !!v, (a) => {")),
+  );
   assert.match(arrive, /const h = a\.t \? rangeFor\(a\.t, Date\.now\(\) \/ 1000\) : null;/);
   assert.match(arrive, /setMode\("events"\);\s*caught\.setHours\(h\);\s*setMoment\(a\.t!\);/);
   assert.doesNotMatch(arrive, /\.hear\(|\.retune\(|moveReceiver|send\(/);
-  assert.match(screen, /at\.leave\([^;]*, mode === "events" \? EVENTS_HASH : RADIO_HASH\);/);
+  assert.match(screen, /at\.leave\([^;]*,\s+mode === "events" \? EVENTS_HASH : RADIO_HASH,?\s*\);/);
   assert.match(screen, /moment=\{moment\}/);
   // a frequency without its moment still opens Signal
-  assert.match(screen, /hash\.startsWith\("#\/radio\/at\/"\) && !atMoment\(hash\)\)\) setMode\("signal"\)/);
+  assert.match(
+    screen,
+    /hash\.startsWith\("#\/radio\/at\/"\) && !atMoment\(hash\)\)\s*\)\s+setMode\("signal"\)/,
+  );
   const ev = src("radio/Events.tsx");
   assert.match(ev, /\{whenLabel\(moment!\)\}, from Read/);
 });
@@ -84,18 +131,33 @@ test("arriving with a moment opens Events at that range, marked; the address giv
 test("Show on the dial in a line's menu in Read, for a line heard on the radio", () => {
   const col = readFileSync(new URL("../src/reading/Column.tsx", import.meta.url), "utf8");
   assert.match(col, /const dial = dialHash\(u\);/);
-  assert.match(col, /\{dial && <MenuItem onSelect=\{then\(\(\) => \{ location\.hash = dial; \}\)\}>Show on the dial<\/MenuItem>\}/);
+  assert.match(
+    col,
+    /\{dial &&\s+\(?\s*<MenuItem\s+onSelect=\{then\(\(\) => \{\s+location\.hash = dial;\s+\}\)\}\s*>\s*Show on the dial\s*<\/MenuItem>\s*\)?\s*\}/,
+  );
   // after Play from here, before the copies
-  assert.ok(col.indexOf(">Show on the dial<") > col.indexOf(">Play from here<") && col.indexOf(">Show on the dial<") < col.indexOf(">Copy the line<"));
+  assert.ok(
+    col.search(/>\s*Show on the dial\s*</) > col.search(/>\s*Play from here\s*</) &&
+      col.search(/>\s*Show on the dial\s*</) < col.search(/>\s*Copy the line\s*</),
+  );
 });
 
 test("Read this moment on a Caught entry, Read from on a kept station's hours: Read's own hook, no sound", () => {
   const list = src("radio/CaughtList.tsx");
   assert.match(list, /const line = catchLine\(c, \(id\) => !!S\.byId\[id\], S\.kindRules\);/);
-  assert.match(list, /onClick=\{\(\) => goToLine\(line\.feed, line\.id\)\}>Read this moment<\/button>/);
+  assert.match(
+    list,
+    /onClick=\{\(\) => goToLine\(line\.feed, line\.id\)\}\s*>\s*Read this moment\s*<\/button>/,
+  );
   const ev = src("radio/Events.tsx");
-  assert.match(ev, /onClick=\{\(\) => readFrom\(e\.station!, e\.t\)\}>Read from \{whenLabel\(e\.t\)\}/);
-  const fn = ev.slice(ev.indexOf("async function readFrom"), ev.indexOf("/** The card for an alert"));
+  assert.match(
+    ev,
+    /onClick=\{\(\) => readFrom\(e\.station!, e\.t\)\}>\s*Read from \{whenLabel\(e\.t\)\}/,
+  );
+  const fn = ev.slice(
+    ev.indexOf("async function readFrom"),
+    ev.indexOf("/** The card for an alert"),
+  );
   assert.match(fn, /\/api\/history\?station=\$\{encodeURIComponent\(station\)\}&at=/);
   assert.match(fn, /return goToLine\(station, u\.id\);/);
   assert.doesNotMatch(fn, /play|hear|retune/i);

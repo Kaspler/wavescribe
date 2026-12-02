@@ -12,7 +12,15 @@ import { Button, NeedLine, toast } from "./ui";
 
 /** The menu, while open for a rule (`menu.of` is its id). `name`: the rule as people read it.
  * `then`: the rules view the change answered with, and the id of what takes the focus. */
-export function MuteMenu({ menu, name, then }: { menu: MenuApi; name: string; then?: (view: Any, id: string) => string | null }) {
+export function MuteMenu({
+  menu,
+  name,
+  then,
+}: {
+  menu: MenuApi;
+  name: string;
+  then?: (view: Any, id: string) => string | null;
+}) {
   const [busy, setBusy] = useState<MuteChoice | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   useEffect(() => setWhy(null), [menu.of]);
@@ -38,11 +46,20 @@ export function MuteMenu({ menu, name, then }: { menu: MenuApi; name: string; th
   };
   return (
     <Menu menu={menu} label={`Mute ${name}`} className="mute-menu">
-      <p className="menu-pop-note" id={note}>{MUTE_SAYS}</p>
+      <p className="menu-pop-note" id={note}>
+        {MUTE_SAYS}
+      </p>
       {MUTE_CHOICES.map((c) => {
         const line = choiceLine(c.value, now, hm);
         return (
-          <MenuItem key={c.value} onSelect={() => { if (!busy) void press(c.value); }} aria-busy={busy === c.value || undefined} aria-describedby={note}>
+          <MenuItem
+            key={c.value}
+            onSelect={() => {
+              if (!busy) void press(c.value);
+            }}
+            aria-busy={busy === c.value || undefined}
+            aria-describedby={note}
+          >
             <span className="menu-pop-title">{c.title}</span>
             {line && <span className="menu-pop-sub num">{line}</span>}
           </MenuItem>
@@ -55,9 +72,20 @@ export function MuteMenu({ menu, name, then }: { menu: MenuApi; name: string; th
 
 /** Where a muted rule is shown: its mute in words and the way to switch it back on. `unmuteId`
  * names the button, so the focus can be brought to it once muted; `then` as for MuteMenu. */
-export function MutedLine({ rule, until, unmuteId, className, then, children }: {
-  rule: string; until: number | null | undefined; unmuteId: string; className?: string;
-  then?: (view: Any, id: string) => string | null; children?: React.ReactNode;
+export function MutedLine({
+  rule,
+  until,
+  unmuteId,
+  className,
+  then,
+  children,
+}: {
+  rule: string;
+  until: number | null | undefined;
+  unmuteId: string;
+  className?: string;
+  then?: (view: Any, id: string) => string | null;
+  children?: React.ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const back = async () => {
@@ -75,8 +103,12 @@ export function MutedLine({ rule, until, unmuteId, className, then, children }: 
   };
   return (
     <div className={className ? `muted-line ${className}` : "muted-line"}>
-      <span><strong>{mutedWords(until, hm)}.</strong> {children}</span>
-      <Button id={unmuteId} size="sm" variant="secondary" busy={busy} onClick={back}>Switch it back on</Button>
+      <span>
+        <strong>{mutedWords(until, hm)}.</strong> {children}
+      </span>
+      <Button id={unmuteId} size="sm" variant="secondary" busy={busy} onClick={back}>
+        Switch it back on
+      </Button>
     </div>
   );
 }

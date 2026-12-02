@@ -7,7 +7,12 @@
 /** `guide`: the part of the guides it opens (Read the guide); for a screen in the router's
  * DESCRIBED or SETTINGS_DESCRIBED, the same one. `after`: a note that waits for another to have
  * shown in an earlier visit. */
-export interface FirstNote { title: string; lines: [string, string, string]; guide: string; after?: string }
+export interface FirstNote {
+  title: string;
+  lines: [string, string, string];
+  guide: string;
+  after?: string;
+}
 
 export const NOTES: Record<string, FirstNote> = {
   // Read
@@ -88,7 +93,7 @@ export const NOTES: Record<string, FirstNote> = {
   radio: {
     title: "The radio around you",
     lines: [
-      "With a small USB receiver (sold as \"RTL-SDR\") and its antenna, Wavescribe hears the radio near you, with no internet at all.",
+      'With a small USB receiver (sold as "RTL-SDR") and its antenna, Wavescribe hears the radio near you, with no internet at all.',
       "**Look around for me** finds what is on the air, with every receiver that is free.",
       "Click anything to hear it. **Add as a station…** writes it down whenever a receiver covers it.",
     ],
@@ -237,12 +242,28 @@ export const NOTES: Record<string, FirstNote> = {
 
 /** A line in pieces: plain text, the page's labels (`**…**`, shown bold) and example words
  * (`*…*`, shown in italics). */
-export interface LinePart { text: string; label?: true; example?: true }
+export interface LinePart {
+  text: string;
+  label?: true;
+  example?: true;
+}
 export function lineParts(line: string): LinePart[] {
-  return line.split("**").flatMap((part, i): LinePart[] =>
-    i % 2 === 1 ? [{ text: part, label: true }]
-      : part.split("*").map((text, j): LinePart => (j % 2 === 1 ? { text, example: true } : { text }))).filter((p) => p.text);
+  return line
+    .split("**")
+    .flatMap((part, i): LinePart[] =>
+      i % 2 === 1
+        ? [{ text: part, label: true }]
+        : part
+            .split("*")
+            .map((text, j): LinePart => (j % 2 === 1 ? { text, example: true } : { text })),
+    )
+    .filter((p) => p.text);
 }
 
 /** Every label a note names, for the guard test. */
-export const labelsOf = (n: FirstNote): string[] => n.lines.flatMap((l) => lineParts(l).filter((p) => p.label).map((p) => p.text));
+export const labelsOf = (n: FirstNote): string[] =>
+  n.lines.flatMap((l) =>
+    lineParts(l)
+      .filter((p) => p.label)
+      .map((p) => p.text),
+  );

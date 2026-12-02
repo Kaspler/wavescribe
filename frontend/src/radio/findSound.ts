@@ -13,26 +13,48 @@ export const FIND_SOUND_KEY = "wavescribe.radio.findSound";
 
 /** Whether the find sound is on: it is, unless muted here. */
 export function findSoundOn(): boolean {
-  try { return localStorage.getItem(FIND_SOUND_KEY) !== "off"; } catch { return true; }
+  try {
+    return localStorage.getItem(FIND_SOUND_KEY) !== "off";
+  } catch {
+    return true;
+  }
 }
 export function setFindSound(on: boolean) {
-  try { localStorage.setItem(FIND_SOUND_KEY, on ? "on" : "off"); } catch { /* for this visit only */ }
+  try {
+    localStorage.setItem(FIND_SOUND_KEY, on ? "on" : "off");
+  } catch {
+    /* for this visit only */
+  }
 }
 
 /** Whether a sound may play now: the page is shown and its window has the focus. */
-export const inFront = () => typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
+export const inFront = () =>
+  typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
 
 /** Each kind's notes (Hz, and when each starts, in s) and how loud, against the alerts' 0.37. */
 export const FIND_NOTES: Record<NewsKind, { notes: [number, number][]; gain: number }> = {
-  new: { notes: [[587.33, 0], [880, 0.12]], gain: 0.07 },
+  new: {
+    notes: [
+      [587.33, 0],
+      [880, 0.12],
+    ],
+    gain: 0.07,
+  },
   back: { notes: [[880, 0]], gain: 0.06 },
   gone: { notes: [[440, 0]], gain: 0.05 },
   still: { notes: [[587.33, 0]], gain: 0.035 },
 };
 
-const HARMONICS: [number, number][] = [[1, 1.0], [2, 0.32], [3, 0.1], [4, 0.05]];
+const HARMONICS: [number, number][] = [
+  [1, 1.0],
+  [2, 0.32],
+  [3, 0.1],
+  [4, 0.05],
+];
 const DETUNE = 2 ** (4 / 1200);
-const LENGTH_S = 0.45, DECAY_S = 0.14, ATTACK_S = 0.012;
+const LENGTH_S = 0.45,
+  DECAY_S = 0.14,
+  ATTACK_S = 0.012;
 
 let ctx: AudioContext | null = null;
 
@@ -42,27 +64,31 @@ export function playFind(kind: NewsKind): boolean {
   try {
     ctx ??= new AudioContext();
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    const { notes, gain } = FIND_NOTES[kind], t0 = ctx.currentTime + 0.01;
+    const { notes, gain } = FIND_NOTES[kind],
+      t0 = ctx.currentTime + 0.01;
     const lp = ctx.createBiquadFilter();
     lp.type = "lowpass";
     lp.frequency.value = 2300;
     lp.connect(ctx.destination);
     for (const [pitch, at] of notes) {
-      const env = ctx.createGain(), s = t0 + at;
+      const env = ctx.createGain(),
+        s = t0 + at;
       env.gain.setValueAtTime(0, s);
       env.gain.linearRampToValueAtTime(gain, s + ATTACK_S);
       // exp(-t / decay), as the valve note decays
       env.gain.setTargetAtTime(0, s + ATTACK_S, DECAY_S);
       env.connect(lp);
       const sum = HARMONICS.reduce((a, [, l]) => a + l, 0) * 2;
-      for (const d of [1, DETUNE]) for (const [h, level] of HARMONICS) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = pitch * d * h;
-        g.gain.value = level / sum;
-        o.connect(g).connect(env);
-        o.start(s);
-        o.stop(s + LENGTH_S + 0.05);
-      }
+      for (const d of [1, DETUNE])
+        for (const [h, level] of HARMONICS) {
+          const o = ctx.createOscillator(),
+            g = ctx.createGain();
+          o.frequency.value = pitch * d * h;
+          g.gain.value = level / sum;
+          o.connect(g).connect(env);
+          o.start(s);
+          o.stop(s + LENGTH_S + 0.05);
+        }
     }
     return true;
   } catch {

@@ -8,6 +8,12 @@ const ask = readFileSync(new URL("../src/reading/Ask.tsx", import.meta.url), "ut
 
 test("the waiting event's sentence stands in for the first line until anything else arrives", () => {
   assert.match(ask, /waiting\?: string \| null;/);
-  assert.match(ask, /if \(name !== "waiting"\) turn\.waiting = null;\n\s+if \(name === "waiting"\) turn\.waiting = typeof data\.says === "string" && data\.says\.trim\(\) \? data\.says : null;\n\s+else if \(name === "plan"\)/);
-  assert.match(ask, /\{t\.plan \? planLabel\(t\.plan\) : t\.done \? "" : t\.waiting \|\| "Working out where to look…"\}/);
+  assert.match(
+    ask,
+    /if \(name !== "waiting"\) turn\.waiting = null;\n\s+if \(name === "waiting"\)\s+turn\.waiting = typeof data\.says === "string" && data\.says\.trim\(\) \? data\.says : null;\n\s+else if \(name === "plan"\)/,
+  );
+  assert.match(
+    ask,
+    /\{t\.plan \? planLabel\(t\.plan\) : t\.done \? "" : t\.waiting \|\| "Working out where to look…"\}/,
+  );
 });

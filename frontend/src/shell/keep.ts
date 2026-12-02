@@ -56,5 +56,8 @@ export function closeKeep(): void {
   if (!K.req) return;
   K.req = null;
   emit("keep");
-  if (back) requestAnimationFrame(() => { if (back.isConnected) back.focus(); });
+  if (back)
+    requestAnimationFrame(() => {
+      if (back.isConnected) back.focus();
+    });
 }

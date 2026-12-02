@@ -17,7 +17,8 @@ export function achievementsFrom(answer: unknown): Achievement[] | null {
   const out: Achievement[] = [];
   for (const a of list) {
     const { id, title, takes, reached_at } = (a || {}) as Record<string, unknown>;
-    if (typeof id !== "string" || typeof title !== "string" || typeof takes !== "string") return null;
+    if (typeof id !== "string" || typeof title !== "string" || typeof takes !== "string")
+      return null;
     const at = typeof reached_at === "number" && Number.isFinite(reached_at) ? reached_at : null;
     out.push({ id, title, takes, reached_at: at });
   }

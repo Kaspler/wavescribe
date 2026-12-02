@@ -3,12 +3,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { takeAlert } from "../src/lib/alerts.ts";
 
-const alert = (change, extra = {}) => ({ id: 7, rule: "road-closed", severity: "medium", change, ...extra });
+const alert = (change, extra = {}) => ({
+  id: 7,
+  rule: "road-closed",
+  severity: "medium",
+  change,
+  ...extra,
+});
 
 test("a new alert and one grown more serious ring; nothing else does", () => {
   let held;
   const seen = [];
-  for (const [change, severity] of [["new", "medium"], ["update", "medium"], ["reminder", "medium"], ["escalated", "high"], ["update", "high"], ["ended", "high"]]) {
+  for (const [change, severity] of [
+    ["new", "medium"],
+    ["update", "medium"],
+    ["reminder", "medium"],
+    ["escalated", "high"],
+    ["update", "high"],
+    ["ended", "high"],
+  ]) {
     const { alert: a, rings } = takeAlert(held, alert(change, { severity }));
     held = a;
     seen.push(`${change}:${rings ? "rings" : "quiet"}:${a.lately ?? "-"}`);

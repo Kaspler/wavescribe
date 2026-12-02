@@ -3,5 +3,7 @@
 
 export function stoppedWords(playing: boolean, label: string): string {
   if (!playing) return "Nothing is playing in this window.";
-  return label.trim() ? `Stopped ${label.trim()}. Writing goes on.` : "Stopped the sound. Writing goes on.";
+  return label.trim()
+    ? `Stopped ${label.trim()}. Writing goes on.`
+    : "Stopped the sound. Writing goes on.";
 }

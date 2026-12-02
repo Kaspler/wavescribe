@@ -31,7 +31,10 @@ function browser({ locks = true, channel = true } = {}) {
         : null,
       channel: channel
         ? {
-            post: (m) => tabs.filter((o) => o !== t && o.open).forEach((o) => o.listeners.forEach((f) => f(structuredClone(m)))),
+            post: (m) =>
+              tabs
+                .filter((o) => o !== t && o.open)
+                .forEach((o) => o.listeners.forEach((f) => f(structuredClone(m)))),
             listen: (f) => t.listeners.push(f),
           }
         : null,

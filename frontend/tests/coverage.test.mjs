@@ -24,8 +24,16 @@ test("a server that doesn't say leaves the rule's line as it was", () => {
 });
 
 test("an uncovered language names its first station and how many more", () => {
-  const [one] = uncoveredLines([{ language: "fr", stations: ["radio-example", "coast"] }], null, lang, station);
-  assert.equal(one.sentence, "No keyword rule matches French yet (Radio Example, and 1 more). Add words in French, or use a rule in words.");
+  const [one] = uncoveredLines(
+    [{ language: "fr", stations: ["radio-example", "coast"] }],
+    null,
+    lang,
+    station,
+  );
+  assert.equal(
+    one.sentence,
+    "No keyword rule matches French yet (Radio Example, and 1 more). Add words in French, or use a rule in words.",
+  );
   assert.equal(one.lead, "No keyword rule matches French yet (Radio Example, and 1 more).");
   assert.equal(one.add, "Add words in French");
   assert.equal(one.words, true);
@@ -39,12 +47,26 @@ test("one station is named alone", () => {
 test("a rule in words isn't offered while no model can read for one", () => {
   const [one] = uncoveredLines([{ language: "fr", stations: ["coast"] }], "no_llm", lang, station);
   assert.equal(one.words, false);
-  assert.equal(one.sentence, "No keyword rule matches French yet (Coast Line). Add words in French.");
+  assert.equal(
+    one.sentence,
+    "No keyword rule matches French yet (Coast Line). Add words in French.",
+  );
 });
 
 test("one line per language, in the server's order; none when every language is covered", () => {
-  const out = uncoveredLines([{ language: "fr", stations: ["coast"] }, { language: "nl", stations: ["harbour", "radio-example", "x"] }], undefined, lang, station);
-  assert.deepEqual(out.map((l) => l.language), ["fr", "nl"]);
+  const out = uncoveredLines(
+    [
+      { language: "fr", stations: ["coast"] },
+      { language: "nl", stations: ["harbour", "radio-example", "x"] },
+    ],
+    undefined,
+    lang,
+    station,
+  );
+  assert.deepEqual(
+    out.map((l) => l.language),
+    ["fr", "nl"],
+  );
   assert.equal(out[1].lead, "No keyword rule matches Dutch yet (Harbour Talk, and 2 more).");
   assert.deepEqual(uncoveredLines([], null, lang, station), []);
   assert.deepEqual(uncoveredLines(undefined, null, lang, station), []);
@@ -58,10 +80,27 @@ test("a station not known by name is named by its id", () => {
 test("while a word rule is made, it says which stations' languages it has no words for yet, since matching never translates", async () => {
   const { wordsGap } = await import("../src/manage/coverage.ts");
   const name = (t) => ({ es: "Spanish", fr: "French", de: "German" })[t] || t;
-  assert.equal(wordsGap(["es", "fr"], [], false, name), null, "no words yet: the form's Needed says so");
-  assert.equal(wordsGap(["es", "fr"], ["es"], true, name), null, "a pattern matches in any language");
-  assert.equal(wordsGap(["es", "es", "auto"], ["es"], false, name), null, "every station's language has words");
-  assert.equal(wordsGap(["es", "fr"], ["es"], false, name),
-    "It matches only in the languages it has words for: none yet in French, so French stations won't match it. Suggest in each language can fill them.");
-  assert.match(wordsGap(["es", "fr", "de"], ["en"], false, name), /none yet in Spanish, French and German, so stations speaking them won't match it/);
+  assert.equal(
+    wordsGap(["es", "fr"], [], false, name),
+    null,
+    "no words yet: the form's Needed says so",
+  );
+  assert.equal(
+    wordsGap(["es", "fr"], ["es"], true, name),
+    null,
+    "a pattern matches in any language",
+  );
+  assert.equal(
+    wordsGap(["es", "es", "auto"], ["es"], false, name),
+    null,
+    "every station's language has words",
+  );
+  assert.equal(
+    wordsGap(["es", "fr"], ["es"], false, name),
+    "It matches only in the languages it has words for: none yet in French, so French stations won't match it. Suggest in each language can fill them.",
+  );
+  assert.match(
+    wordsGap(["es", "fr", "de"], ["en"], false, name),
+    /none yet in Spanish, French and German, so stations speaking them won't match it/,
+  );
 });

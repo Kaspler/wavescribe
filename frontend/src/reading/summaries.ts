@@ -15,7 +15,18 @@ import { emit } from "../lib/store";
 import { V, showLine } from "../lib/view";
 import { heard } from "./aloud";
 import {
-  type Answer, type Choice, type Coverable, type Failure, answerOf, coveredStations, digestBody, failure, failureOf, newId, nowBody, speechOf,
+  type Answer,
+  type Choice,
+  type Coverable,
+  type Failure,
+  answerOf,
+  coveredStations,
+  digestBody,
+  failure,
+  failureOf,
+  newId,
+  nowBody,
+  speechOf,
 } from "./digest";
 import { T } from "./strings";
 
@@ -76,7 +87,8 @@ function keep() {
 /** The stations the reader follows: every running station this device's list shows, whether or
  * not its column is on screen (the columns show only as many as fit). */
 export function followedStations(): Coverable[] {
-  return S.stations.filter((s) => visible(s.id) && !!S.live[s.id] && !S.live[s.id].stopping)
+  return S.stations
+    .filter((s) => visible(s.id) && !!S.live[s.id] && !S.live[s.id].stopping)
     .map((s) => ({ id: s.id, watch: s.watch != null }));
 }
 
@@ -157,8 +169,10 @@ const SETTLE_MS = 5000;
  * `keepalive` lets it go out while the page is being left. */
 async function tellCancel(id: string, keepalive = false): Promise<string | null> {
   try {
-    const r = await fetch(`/api/digest/${encodeURIComponent(id)}/cancel`,
-      withToken({ method: "POST", headers: { "X-Wavescribe": "1" }, keepalive }));
+    const r = await fetch(
+      `/api/digest/${encodeURIComponent(id)}/cancel`,
+      withToken({ method: "POST", headers: { "X-Wavescribe": "1" }, keepalive }),
+    );
     const data = await r.json().catch(() => null);
     if (r.ok && data?.cancelled) return "cancelled";
     return typeof data?.code === "string" ? data.code : null;
@@ -169,12 +183,26 @@ async function tellCancel(id: string, keepalive = false): Promise<string | null>
 
 /** Asks for a summary of `stations` over `choice`; the answer opens beside the columns.
  * `followed`: how many running stations the reader's list has, when the summary is of them. */
-export async function askSummary(choice: Choice, stations: string[], followed?: number, language?: string) {
+export async function askSummary(
+  choice: Choice,
+  stations: string[],
+  followed?: number,
+  language?: string,
+) {
   if (Sm.job?.state === "working") return;
   const speak = Sm.speak && S.canControl;
   const id = newId();
   const job: Job = {
-    id, stations, followed, choice, asked: Date.now(), took: null, state: "working", cancel: null, answer: null, failure: null,
+    id,
+    stations,
+    followed,
+    choice,
+    asked: Date.now(),
+    took: null,
+    state: "working",
+    cancel: null,
+    answer: null,
+    failure: null,
     speak,
   };
   const mine = new AbortController();
@@ -183,7 +211,16 @@ export async function askSummary(choice: Choice, stations: string[], followed?: 
   Sm.open = true;
   emit("summary");
   if (language) Sm.lang = language;
-  await fetchAnswer(job, digestBody(choice, { id, stations, language: language ?? readerLanguage(stations) ?? Sm.lang ?? undefined, speak }), mine.signal);
+  await fetchAnswer(
+    job,
+    digestBody(choice, {
+      id,
+      stations,
+      language: language ?? readerLanguage(stations) ?? Sm.lang ?? undefined,
+      speak,
+    }),
+    mine.signal,
+  );
   const speech = job.answer && speechOf(job.answer);
   if (job.answer && speech) heard(job.answer, speech);
   if (ctl === mine) ctl = null;
@@ -233,11 +270,22 @@ export async function askNow(station: string) {
   if (Now[station]?.state === "working") return;
   const id = newId();
   const job: NowJob = {
-    id, asked: Date.now(), took: null, state: "working", cancel: null, answer: null, failure: null, ctl: new AbortController(),
+    id,
+    asked: Date.now(),
+    took: null,
+    state: "working",
+    cancel: null,
+    answer: null,
+    failure: null,
+    ctl: new AbortController(),
   };
   Now[station] = job;
   emit(`now:${station}`);
-  await fetchAnswer(job, nowBody(id, station, readerLanguage([station]) ?? Sm.lang ?? undefined), job.ctl.signal);
+  await fetchAnswer(
+    job,
+    nowBody(id, station, readerLanguage([station]) ?? Sm.lang ?? undefined),
+    job.ctl.signal,
+  );
   emit(`now:${station}`);
 }
 

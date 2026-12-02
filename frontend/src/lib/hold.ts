@@ -60,7 +60,10 @@ export function makeHolds<H>(timers: Timers<H>, changed: () => void): Holds {
  * count, which a held row doesn't change: a station that runs counts as running wherever its
  * row is. */
 export function placeRows<S extends { id: string }>(
-  stations: S[], running: (id: string) => boolean, connected: (id: string) => boolean, held: (id: string) => boolean,
+  stations: S[],
+  running: (id: string) => boolean,
+  connected: (id: string) => boolean,
+  held: (id: string) => boolean,
 ): { on: S[]; off: S[]; live: number; stopped: number } {
   return {
     on: stations.filter((s) => running(s.id) && !held(s.id)),

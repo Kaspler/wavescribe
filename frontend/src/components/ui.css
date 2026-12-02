@@ -14,29 +14,79 @@
   white-space: nowrap;
   text-decoration: none;
   user-select: none;
-  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease),
-    color var(--fast) var(--ease), transform var(--fast) var(--ease);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
 }
-.btn:active:not(:disabled) { transform: translateY(0.5px); }
-.btn:disabled { opacity: 0.45; }
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.btn:disabled {
+  opacity: 0.45;
+}
 /* Can't act yet but says why when pressed (reading/ready.ts): quieter, still a button. */
-.btn[aria-disabled="true"] { opacity: 0.6; }
-.btn svg { flex: none; }
-.btn-sm { height: 26px; padding: 0 9px; font-size: var(--t-sm); gap: 5px; }
-.btn-icon { width: 30px; padding: 0; }
-.btn-sm.btn-icon { width: 26px; }
+.btn[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.btn svg {
+  flex: none;
+}
+.btn-sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: var(--t-sm);
+  gap: 5px;
+}
+.btn-icon {
+  width: 30px;
+  padding: 0;
+}
+.btn-sm.btn-icon {
+  width: 26px;
+}
 
-.btn-primary { background: var(--ink); color: var(--ink-inverse); }
-.btn-primary:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 84%, var(--body)); }
-.btn-secondary { background: var(--btn2); border-color: var(--btn2-edge); color: var(--ink); }
-.btn-secondary:hover:not(:disabled) { background: var(--btn2-hover); border-color: var(--btn2-edge-hover); }
-.btn-ghost { background: transparent; color: var(--ink-2); }
-.btn-ghost:hover:not(:disabled) { background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); }
+.btn-primary {
+  background: var(--ink);
+  color: var(--ink-inverse);
+}
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ink) 84%, var(--body));
+}
+.btn-secondary {
+  background: var(--btn2);
+  border-color: var(--btn2-edge);
+  color: var(--ink);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--btn2-hover);
+  border-color: var(--btn2-edge-hover);
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-2);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
 /* Destructive actions are confirmed in words, in ink: red belongs to alerts. */
-.btn-danger { background: var(--ink); color: var(--ink-inverse); }
-.btn-band { background: transparent; color: var(--band-ink-2); }
-.btn-band:hover:not(:disabled) { background: var(--band-hover); color: var(--band-ink); }
-.btn.is-busy { cursor: progress; }
+.btn-danger {
+  background: var(--ink);
+  color: var(--ink-inverse);
+}
+.btn-band {
+  background: transparent;
+  color: var(--band-ink-2);
+}
+.btn-band:hover:not(:disabled) {
+  background: var(--band-hover);
+  color: var(--band-ink);
+}
+.btn.is-busy {
+  cursor: progress;
+}
 .btn.is-busy::after {
   content: "";
   width: 10px;
@@ -46,16 +96,32 @@
   border-right-color: transparent;
   animation: spin 0.7s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-
-@media (pointer: coarse) {
-  .btn { height: 40px; padding: 0 14px; }
-  .btn-sm { height: 36px; }
-  .btn-icon { width: 40px; }
-  .btn-sm.btn-icon { width: 36px; }
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-.confirm { display: inline-flex; gap: 4px; }
+@media (pointer: coarse) {
+  .btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+  .btn-sm {
+    height: 36px;
+  }
+  .btn-icon {
+    width: 40px;
+  }
+  .btn-sm.btn-icon {
+    width: 36px;
+  }
+}
+
+.confirm {
+  display: inline-flex;
+  gap: 4px;
+}
 
 .kbd {
   display: inline-grid;
@@ -84,17 +150,42 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  transition: background-color var(--med) var(--ease), box-shadow var(--slow) var(--ease);
+  transition:
+    background-color var(--med) var(--ease),
+    box-shadow var(--slow) var(--ease);
 }
-.lamp.on-band { --on: var(--band-lamp-speech); --sp: var(--band-lamp-speech); --tr: var(--band-lamp-trouble); --off: var(--band-lamp-off); }
-.lamp-off { box-shadow: inset 0 0 0 1.5px var(--off); }
-.lamp-dim { box-shadow: inset 0 0 0 1.5px var(--on); }
-.lamp-on { background: var(--on); }
-.lamp-trouble { background: var(--tr); }
-.lamp-wait { box-shadow: inset 0 0 0 1.5px var(--tr); animation: lamp-wait 1.6s ease-in-out infinite; }
+.lamp.on-band {
+  --on: var(--band-lamp-speech);
+  --sp: var(--band-lamp-speech);
+  --tr: var(--band-lamp-trouble);
+  --off: var(--band-lamp-off);
+}
+.lamp-off {
+  box-shadow: inset 0 0 0 1.5px var(--off);
+}
+.lamp-dim {
+  box-shadow: inset 0 0 0 1.5px var(--on);
+}
+.lamp-on {
+  background: var(--on);
+}
+.lamp-trouble {
+  background: var(--tr);
+}
+.lamp-wait {
+  box-shadow: inset 0 0 0 1.5px var(--tr);
+  animation: lamp-wait 1.6s ease-in-out infinite;
+}
 /* A lit lamp glows a little; the level itself is on the station list's scale. */
-.lamp-speech { background: var(--sp); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sp) 22%, transparent); }
-@keyframes lamp-wait { 50% { opacity: 0.35; } }
+.lamp-speech {
+  background: var(--sp);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sp) 22%, transparent);
+}
+@keyframes lamp-wait {
+  50% {
+    opacity: 0.35;
+  }
+}
 
 /* -- segmented, check, switch --------------------------------------------------------------- */
 .seg {
@@ -114,17 +205,45 @@
   background: transparent;
   color: var(--ink-2);
   font-weight: 550;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
 }
-.seg button:hover { color: var(--ink); }
-.seg button { white-space: nowrap; }
+.seg button:hover {
+  color: var(--ink);
+}
+.seg button {
+  white-space: nowrap;
+}
 /* A setting you chose: in ink on light, a raised box on dark (tokens.css, --sel). */
-.seg button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); box-shadow: var(--sel-ring); }
+.seg button[aria-pressed="true"] {
+  background: var(--sel);
+  color: var(--sel-ink);
+  box-shadow: var(--sel-ring);
+}
 /* Too many choices for a phone's width: they wrap onto a second line instead of running off. */
-@media (max-width: 719px) { .seg { flex-wrap: wrap; } .seg button { min-height: 32px; } }
+@media (max-width: 719px) {
+  .seg {
+    flex-wrap: wrap;
+  }
+  .seg button {
+    min-height: 32px;
+  }
+}
 
-.check { display: inline-flex; align-items: flex-start; gap: 8px; cursor: pointer; line-height: 18px; }
-.check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  line-height: 18px;
+}
+.check input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
 .check-box {
   display: grid;
   place-items: center;
@@ -136,14 +255,36 @@
   border: 1.5px solid var(--ink-3);
   background: var(--raised);
   color: transparent;
-  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
 }
-.check input:checked + .check-box { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
-.check input:focus-visible + .check-box { outline: 2px solid var(--accent); outline-offset: 2px; }
-.check.is-disabled { opacity: 0.5; cursor: default; }
+.check input:checked + .check-box {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ink-inverse);
+}
+.check input:focus-visible + .check-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.check.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
-.switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
 .switch-track {
   position: relative;
   width: 28px;
@@ -163,26 +304,86 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   transition: transform var(--med) var(--ease);
 }
-.switch input:checked + .switch-track { background: var(--ink); }
-.switch input:checked + .switch-track .switch-knob { transform: translateX(12px); background: var(--surface); }
-.switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch input:checked + .switch-track {
+  background: var(--ink);
+}
+.switch input:checked + .switch-track .switch-knob {
+  transform: translateX(12px);
+  background: var(--surface);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* -- fields --------------------------------------------------------------------------------- */
-.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.field-wide { grid-column: 1 / -1; }
-.field-label { font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
-.field-hint { font-size: var(--t-sm); color: var(--ink-3); max-width: 64ch; line-height: 1.45; text-wrap: pretty; }
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-wide {
+  grid-column: 1 / -1;
+}
+.field-label {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.field-hint {
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+  max-width: 64ch;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
 /* A question still unanswered (lib/needs.ts): marked from the start, said as a problem once the
    form's button was pressed. Words and an icon carry it, not the colour alone. */
-.field-need { margin-left: 8px; padding: 0 6px; border: 1px solid var(--rule-strong); border-radius: 999px; color: var(--ink-2); font-size: var(--t-xs); font-weight: 600; letter-spacing: 0.02em; vertical-align: 1px; }
-.need-line { display: flex; align-items: flex-start; gap: 6px; max-width: 64ch; font-size: var(--t-sm); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
-.need-line > svg { flex: none; margin-top: 2px; color: var(--ink-3); }
-.need-line.is-told { color: var(--trouble-ink); font-weight: 600; }
-.need-line.is-told > svg { color: var(--trouble-ink); }
+.field-need {
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+.need-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 64ch;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.need-line > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+.need-line.is-told {
+  color: var(--trouble-ink);
+  font-weight: 600;
+}
+.need-line.is-told > svg {
+  color: var(--trouble-ink);
+}
 /* the person's own tick (ui.tsx NeedTick), with what a button waiting for it needs under it */
-.need-tick { display: grid; gap: var(--s2); }
-.need-tick > .need-line { padding-left: 24px; }
-.field.is-needed:has(.need-line.is-told) :is(.input, .chips-edit) { border-color: var(--trouble-ink); }
+.need-tick {
+  display: grid;
+  gap: var(--s2);
+}
+.need-tick > .need-line {
+  padding-left: 24px;
+}
+.field.is-needed:has(.need-line.is-told) :is(.input, .chips-edit) {
+  border-color: var(--trouble-ink);
+}
 
 .input {
   width: 100%;
@@ -195,14 +396,41 @@
   color: var(--ink);
   transition: border-color var(--fast) var(--ease);
 }
-.input:hover:not(:disabled) { border-color: var(--ink-3); }
-.input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
-.input:disabled { background: var(--sunken); color: var(--ink-3); }
-.textarea { height: auto; min-height: 64px; padding: 7px 10px; resize: vertical; line-height: 1.45; }
-input[type="number"].input { font-variant-numeric: tabular-nums; }
-@media (pointer: coarse) { .input { height: 40px; font-size: 16px; } }
+.input:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+.input:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+.input:disabled {
+  background: var(--sunken);
+  color: var(--ink-3);
+}
+.textarea {
+  height: auto;
+  min-height: 64px;
+  padding: 7px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+input[type="number"].input {
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .input {
+    height: 40px;
+    font-size: 16px;
+  }
+}
 
-.select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
 .select select {
   appearance: none;
   width: 100%;
@@ -213,10 +441,26 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   background: var(--field);
   color: var(--ink);
 }
-.select select:hover { border-color: var(--ink-3); }
-.select select:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
-.select svg { position: absolute; right: 9px; pointer-events: none; color: var(--ink-3); }
-@media (pointer: coarse) { .select select { height: 40px; font-size: 16px; } }
+.select select:hover {
+  border-color: var(--ink-3);
+}
+.select select:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+.select svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  color: var(--ink-3);
+}
+@media (pointer: coarse) {
+  .select select {
+    height: 40px;
+    font-size: 16px;
+  }
+}
 
 /* -- tags and chips ------------------------------------------------------------------------- */
 .tag {
@@ -234,14 +478,40 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   white-space: nowrap;
   vertical-align: middle;
 }
-.tag::before { content: none; width: 6px; height: 6px; border-radius: 50%; flex: none; }
-.tag-good::before { content: ""; background: var(--lamp-on); }
-.tag-warn::before { content: ""; background: var(--lamp-trouble); }
-.tag-alert::before { content: ""; background: var(--alert); }
-.tag-accent::before { content: ""; background: var(--accent); }
-.tag-muted { color: var(--ink-3); background: transparent; }
+.tag::before {
+  content: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.tag-good::before {
+  content: "";
+  background: var(--lamp-on);
+}
+.tag-warn::before {
+  content: "";
+  background: var(--lamp-trouble);
+}
+.tag-alert::before {
+  content: "";
+  background: var(--alert);
+}
+.tag-accent::before {
+  content: "";
+  background: var(--accent);
+}
+.tag-muted {
+  color: var(--ink-3);
+  background: transparent;
+}
 
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -255,9 +525,19 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   font-size: var(--t-sm);
   font-weight: 500;
 }
-.chip-toggle { color: var(--ink-2); transition: background-color var(--fast) var(--ease); }
-.chip-toggle:hover { border-color: var(--ink-3); color: var(--ink); }
-.chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
+.chip-toggle {
+  color: var(--ink-2);
+  transition: background-color var(--fast) var(--ease);
+}
+.chip-toggle:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+.chip-toggle[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ink-inverse);
+}
 .chip-x {
   display: grid;
   place-items: center;
@@ -269,7 +549,10 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   background: transparent;
   color: var(--ink-3);
 }
-.chip-x:hover { background: var(--sunken); color: var(--ink); }
+.chip-x:hover {
+  background: var(--sunken);
+  color: var(--ink);
+}
 .chips-edit {
   min-height: 30px;
   padding: 2px 4px;
@@ -277,69 +560,250 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   border-radius: var(--r-control);
   background: var(--field);
 }
-.chips-edit:focus-within { border-color: var(--accent); outline: 1px solid var(--accent); }
-.chips-edit .chip { height: 22px; background: var(--sunken); border-color: var(--rule); }
+.chips-edit:focus-within {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+.chips-edit .chip {
+  height: 22px;
+  background: var(--sunken);
+  border-color: var(--rule);
+}
 /* Chosen: filled and ticked, inside the box. Offered: outside it, outlined and dashed, with +. */
-.chips-edit .chip-chosen { gap: 5px; padding-left: 8px; background: var(--ink); border-color: var(--ink); color: var(--ink-inverse); }
-.chip-chosen .chip-x { color: color-mix(in oklab, var(--ink-inverse) 72%, transparent); }
-.chip-chosen .chip-x:hover { background: color-mix(in oklab, var(--ink-inverse) 18%, transparent); color: var(--ink-inverse); }
-.chip-offers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.chip-offers-label { font-size: var(--t-sm); color: var(--ink-3); margin-right: 2px; }
-.chip-input { flex: 1; min-width: 64px; height: 24px; border: 0; background: transparent; padding: 0 4px; }
-.chip-offer { height: 24px; padding: 0 9px 0 6px; background: transparent; border: 1px dashed var(--rule-strong); color: var(--ink-2); transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
-.chip-offer:hover { border-style: solid; border-color: var(--ink-3); color: var(--ink); }
-
-/* The language picker: an input with its list of matches under it. */
-.lang-pick { position: relative; display: block; min-width: 0; }
-/* In a chips box the list hangs from the whole box, so it stays on screen beside the last chip. */
-.chips-edit { position: relative; }
-.lang-pick.chip-input { display: flex; position: static; padding: 0; min-width: 12ch; }
-.chip-input .input { height: 24px; border: 0; outline: 0; background: transparent; padding: 0 4px; }
-.lang-list { top: calc(100% + 4px); left: 0; min-width: max(100%, 260px); max-height: 280px; overflow-y: auto; padding: 4px; margin: 0; list-style: none; transform-origin: top left; }
-.lang-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 10px; border-radius: var(--r-control); color: var(--ink); cursor: default; }
-.lang-list li.is-active { background: var(--sunken); }
-.lang-tag { font-family: var(--mono); font-size: var(--t-xs); color: var(--ink-3); }
-/* One choice from a long list (ListPick): the input reads as a select, its list under it. */
-.list-pick { width: min(100%, 360px); }
-.list-pick .input { width: 100%; padding-right: 28px; }
-.list-pick > svg { position: absolute; right: 9px; top: 50%; translate: 0 -50%; pointer-events: none; color: var(--ink-3); }
-.list-pick [hidden] { display: none; }
-.list-pick li.is-chosen { font-weight: 600; }
-.list-pick-none { padding: 8px 12px; color: var(--ink-2); font-size: var(--t-ui); }
-
-/* -- sections and tables -------------------------------------------------------------------- */
-.section { padding: var(--s8) 0 var(--s9); border-top: 1px solid var(--rule); }
-.section:first-child { border-top: 0; padding-top: 0; }
-.section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s6); margin-bottom: var(--s6); }
-.section-head h3 { font-size: var(--t-lg); font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
-.section-desc { margin-top: 4px; color: var(--ink-3); max-width: 62ch; text-wrap: pretty; }
-.section-actions { display: flex; gap: var(--s4); flex-wrap: wrap; flex: none; }
-/* On a phone the actions go under the heading, where they have the full width to wrap in. */
-@media (max-width: 719px) {
-  .section-head { flex-direction: column; gap: var(--s5); }
-  .section-actions { flex: 0 1 auto; max-width: 100%; }
+.chips-edit .chip-chosen {
+  gap: 5px;
+  padding-left: 8px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ink-inverse);
+}
+.chip-chosen .chip-x {
+  color: color-mix(in oklab, var(--ink-inverse) 72%, transparent);
+}
+.chip-chosen .chip-x:hover {
+  background: color-mix(in oklab, var(--ink-inverse) 18%, transparent);
+  color: var(--ink-inverse);
+}
+.chip-offers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.chip-offers-label {
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+  margin-right: 2px;
+}
+.chip-input {
+  flex: 1;
+  min-width: 64px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+}
+.chip-offer {
+  height: 24px;
+  padding: 0 9px 0 6px;
+  background: transparent;
+  border: 1px dashed var(--rule-strong);
+  color: var(--ink-2);
+  transition:
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+.chip-offer:hover {
+  border-style: solid;
+  border-color: var(--ink-3);
+  color: var(--ink);
 }
 
-.table-wrap { overflow-x: auto; margin: 0 calc(var(--s5) * -1); padding: 0 var(--s5); }
+/* The language picker: an input with its list of matches under it. */
+.lang-pick {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+/* In a chips box the list hangs from the whole box, so it stays on screen beside the last chip. */
+.chips-edit {
+  position: relative;
+}
+.lang-pick.chip-input {
+  display: flex;
+  position: static;
+  padding: 0;
+  min-width: 12ch;
+}
+.chip-input .input {
+  height: 24px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0 4px;
+}
+.lang-list {
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: max(100%, 260px);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  margin: 0;
+  list-style: none;
+  transform-origin: top left;
+}
+.lang-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  color: var(--ink);
+  cursor: default;
+}
+.lang-list li.is-active {
+  background: var(--sunken);
+}
+.lang-tag {
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+/* One choice from a long list (ListPick): the input reads as a select, its list under it. */
+.list-pick {
+  width: min(100%, 360px);
+}
+.list-pick .input {
+  width: 100%;
+  padding-right: 28px;
+}
+.list-pick > svg {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  color: var(--ink-3);
+}
+.list-pick [hidden] {
+  display: none;
+}
+.list-pick li.is-chosen {
+  font-weight: 600;
+}
+.list-pick-none {
+  padding: 8px 12px;
+  color: var(--ink-2);
+  font-size: var(--t-ui);
+}
+
+/* -- sections and tables -------------------------------------------------------------------- */
+.section {
+  padding: var(--s8) 0 var(--s9);
+  border-top: 1px solid var(--rule);
+}
+.section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s6);
+  margin-bottom: var(--s6);
+}
+.section-head h3 {
+  font-size: var(--t-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.section-desc {
+  margin-top: 4px;
+  color: var(--ink-3);
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+.section-actions {
+  display: flex;
+  gap: var(--s4);
+  flex-wrap: wrap;
+  flex: none;
+}
+/* On a phone the actions go under the heading, where they have the full width to wrap in. */
+@media (max-width: 719px) {
+  .section-head {
+    flex-direction: column;
+    gap: var(--s5);
+  }
+  .section-actions {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+  margin: 0 calc(var(--s5) * -1);
+  padding: 0 var(--s5);
+}
 /* A table wider than its place scrolls sideways: the edge it continues past fades, so the cut-off
    reads as "more this way". Nothing fades on a table that fits (its scroll timeline is inactive). */
-@property --edge-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@property --edge-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --edge-l {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --edge-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 @keyframes table-edge {
-  from { --edge-l: 0px; --edge-r: 32px; }
-  8% { --edge-l: 32px; }
-  92% { --edge-r: 32px; }
-  to { --edge-l: 32px; --edge-r: 0px; }
+  from {
+    --edge-l: 0px;
+    --edge-r: 32px;
+  }
+  8% {
+    --edge-l: 32px;
+  }
+  92% {
+    --edge-r: 32px;
+  }
+  to {
+    --edge-l: 32px;
+    --edge-r: 0px;
+  }
 }
 @supports (animation-timeline: scroll()) {
   .table-wrap {
     animation: table-edge linear both;
     animation-timeline: scroll(self inline);
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--edge-l), #000 calc(100% - var(--edge-r)), transparent);
-    mask-image: linear-gradient(to right, transparent, #000 var(--edge-l), #000 calc(100% - var(--edge-r)), transparent);
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge-l),
+      #000 calc(100% - var(--edge-r)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--edge-l),
+      #000 calc(100% - var(--edge-r)),
+      transparent
+    );
   }
 }
-.table { width: 100%; border-collapse: collapse; font-size: var(--t-ui); }
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-ui);
+}
 .table th {
   padding: 0 12px 8px;
   border-bottom: 1px solid var(--rule-strong);
@@ -349,12 +813,30 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   text-align: left;
   white-space: nowrap;
 }
-.table td { padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
-.table th:first-child, .table td:first-child { padding-left: 0; }
-.table th:last-child, .table td:last-child { padding-right: 0; }
-.table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.table tbody tr:hover td { background: color-mix(in oklab, var(--ink) 2.5%, transparent); }
-.table-empty { color: var(--ink-3); }
+.table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.table th:first-child,
+.table td:first-child {
+  padding-left: 0;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table tbody tr:hover td {
+  background: color-mix(in oklab, var(--ink) 2.5%, transparent);
+}
+.table-empty {
+  color: var(--ink-3);
+}
 
 /* A disclosure: a quiet line with a turning chevron; what it holds sits under it, unboxed. */
 .fold > summary {
@@ -370,15 +852,39 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   cursor: pointer;
   user-select: none;
 }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary:hover { color: var(--ink); }
-.fold-chev { flex: none; color: var(--ink-3); transition: transform var(--fast) var(--ease); }
-.fold[open] > summary .fold-chev { transform: rotate(90deg); }
-.fold-body { padding-top: var(--s4); }
-@media (prefers-reduced-motion: reduce) { .fold-chev { transition: none; } }
-.adv { margin-top: var(--s6); }
-.adv > .fold-body { padding: var(--s5) 0 0 20px; border-left: 1px solid var(--rule); margin-left: 6px; }
-.adv > .fold-body > .section:first-child { padding-top: var(--s4); }
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary:hover {
+  color: var(--ink);
+}
+.fold-chev {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform var(--fast) var(--ease);
+}
+.fold[open] > summary .fold-chev {
+  transform: rotate(90deg);
+}
+.fold-body {
+  padding-top: var(--s4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-chev {
+    transition: none;
+  }
+}
+.adv {
+  margin-top: var(--s6);
+}
+.adv > .fold-body {
+  padding: var(--s5) 0 0 20px;
+  border-left: 1px solid var(--rule);
+  margin-left: 6px;
+}
+.adv > .fold-body > .section:first-child {
+  padding-top: var(--s4);
+}
 
 /* -- toasts --------------------------------------------------------------------------------- */
 .toasts {
@@ -406,8 +912,16 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   font-size: var(--t-md);
   animation: toast-in var(--med) var(--ease);
 }
-.toast-bad svg { color: var(--band-lamp-trouble); flex: none; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+.toast-bad svg {
+  color: var(--band-lamp-trouble);
+  flex: none;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 
 /* -- popovers ------------------------------------------------------------------------------- */
 .pop {
@@ -420,7 +934,12 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   animation: pop-in var(--med) var(--ease);
   transform-origin: top right;
 }
-@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
 
 /* A menu of actions about one thing (lib/menu.tsx): by its opener, or at the pointer for a
    secondary click; placed by the script, kept inside the window. */
@@ -451,42 +970,147 @@ input[type="number"].input { font-variant-numeric: tabular-nums; }
   text-align: start;
   cursor: pointer;
 }
-.menu-pop-item:hover { background: var(--sunken); }
-.menu-pop-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--sunken); }
-.menu-pop-item[aria-busy="true"] { cursor: progress; }
-@media (prefers-reduced-motion: reduce) { .menu-pop { animation: none; } }
+.menu-pop-item:hover {
+  background: var(--sunken);
+}
+.menu-pop-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--sunken);
+}
+.menu-pop-item[aria-busy="true"] {
+  cursor: progress;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-pop {
+    animation: none;
+  }
+}
 /* An item with a second line under its title (when it would end, what it does). */
-.menu-pop-title { display: block; font-weight: 600; }
-.menu-pop-sub { display: block; margin-top: 2px; color: var(--ink-2); line-height: 1.35; }
+.menu-pop-title {
+  display: block;
+  font-weight: 600;
+}
+.menu-pop-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
 /* A line in a menu that isn't an item: what its items do, said once above them. */
-.menu-pop-note { margin: 0 0 4px; padding: 6px 10px 8px; border-bottom: 1px solid var(--rule); font-size: var(--t-sm); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
-.menu-pop .need-line { margin: 4px 10px 6px; }
-.later-menu { width: 320px; max-width: calc(100vw - 16px); }
-.mute-menu { width: 300px; }
+.menu-pop-note {
+  margin: 0 0 4px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.menu-pop .need-line {
+  margin: 4px 10px 6px;
+}
+.later-menu {
+  width: 320px;
+  max-width: calc(100vw - 16px);
+}
+.mute-menu {
+  width: 300px;
+}
 
 /* A muted rule, where it is shown (components/MuteMenu.tsx): until when, what it means, and the
    way back, in ink: a mute is a choice, not trouble. */
-.muted-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.muted-line > span { flex: 1 1 28ch; text-wrap: pretty; }
-.muted-line strong { color: var(--ink); font-weight: 600; }
+.muted-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.muted-line > span {
+  flex: 1 1 28ch;
+  text-wrap: pretty;
+}
+.muted-line strong {
+  color: var(--ink);
+  font-weight: 600;
+}
 
 /* A receiver overloaded by a transmitter close by (components/Overload.tsx): a note about the
    reception in the server's words, quiet, never in an alert's colour. What keeps a watch deaf
    meanwhile is a lamp's trouble, so it takes that ink. */
-.ovl { display: grid; }
-.ovl-note { display: flex; align-items: flex-start; gap: 6px; max-width: var(--measure); margin-top: 4px; font-size: var(--t-sm); line-height: 1.4; color: var(--ink-2); text-wrap: pretty; }
-.ovl-note svg { flex: none; margin-top: 2px; color: var(--ink-3); }
-.ovl-warning { max-width: var(--measure); margin-top: 4px; font-size: var(--t-sm); line-height: 1.4; color: var(--trouble-ink); text-wrap: pretty; }
+.ovl {
+  display: grid;
+}
+.ovl-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: var(--measure);
+  margin-top: 4px;
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.ovl-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+.ovl-warning {
+  max-width: var(--measure);
+  margin-top: 4px;
+  font-size: var(--t-sm);
+  line-height: 1.4;
+  color: var(--trouble-ink);
+  text-wrap: pretty;
+}
 
 /* What an FM station sends along with its sound (RDS, components/StationSends.tsx): its own text,
    quiet; a traffic announcement on now in plain ink, never the alert or trouble colour. */
-.rds-ta { color: var(--ink); font-weight: 600; }
-.rds-more { font-size: var(--t-sm); color: var(--ink-3); }
-.rds-more summary { width: fit-content; cursor: pointer; color: var(--ink-2); }
-.rds-more summary:hover { color: var(--ink); }
-.rds-more p { margin-top: var(--s2); }
-.rds-explain { font-size: var(--t-sm); line-height: 18px; color: var(--ink-3); text-wrap: pretty; }
-.rds-explain a { color: var(--ink-2); }
-.rds-under { display: grid; gap: 2px; margin-top: 4px; padding-left: 16px; }
-.rds-block { display: grid; gap: 4px; margin-top: var(--s3); max-width: 60ch; font-size: var(--t-ui); color: var(--ink-2); overflow-wrap: anywhere; }
-.rds-block .rds-type { color: var(--ink-3); }
+.rds-ta {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rds-more {
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+}
+.rds-more summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.rds-more summary:hover {
+  color: var(--ink);
+}
+.rds-more p {
+  margin-top: var(--s2);
+}
+.rds-explain {
+  font-size: var(--t-sm);
+  line-height: 18px;
+  color: var(--ink-3);
+  text-wrap: pretty;
+}
+.rds-explain a {
+  color: var(--ink-2);
+}
+.rds-under {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+  padding-left: 16px;
+}
+.rds-block {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--s3);
+  max-width: 60ch;
+  font-size: var(--t-ui);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.rds-block .rds-type {
+  color: var(--ink-3);
+}

@@ -3,7 +3,12 @@
 
 /** An id for a new rule of `kind` from `text`, the words or description it was given. */
 export function ruleId(text: string, kind: string, taken: readonly string[]): string {
-  const words = text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().match(/[a-z0-9]+/g) || [];
+  const words =
+    text
+      .normalize("NFKD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) || [];
   let base = "";
   for (const w of words) {
     const next = base ? `${base}-${w}` : w;

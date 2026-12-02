@@ -10,7 +10,15 @@ import { ToolSaid, UseDongle } from "../manage/Receivers";
 import { pictureMarkup } from "./antennas/Picture";
 import type { Dongle } from "./data";
 import type { ReactNode } from "react";
-import { INTERNET_HASH, MEANWHILE, NONE_LEAD, NONE_TITLE, type NoneKind, noneNote, WHAT_TO_GET } from "./none";
+import {
+  INTERNET_HASH,
+  MEANWHILE,
+  NONE_LEAD,
+  NONE_TITLE,
+  type NoneKind,
+  noneNote,
+  WHAT_TO_GET,
+} from "./none";
 import { NO_USB, type Usb, usbNote } from "./usb";
 
 /** The receiver's two pictures in the antenna set's manner (antennas/receiver-*.svg): plugged
@@ -18,28 +26,72 @@ import { NO_USB, type Usb, usbNote } from "./usb";
 export type ReceiverScene = "laptop" | "hand";
 /** Which goes where: the state's own picture answers "what do I do with it", the one in What to
  * get "how big is it". Swapping them is this line. */
-export const PICTURES: { main: ReceiverScene; get: ReceiverScene } = { main: "laptop", get: "hand" };
+export const PICTURES: { main: ReceiverScene; get: ReceiverScene } = {
+  main: "laptop",
+  get: "hand",
+};
 const SCENES: Record<ReceiverScene, { label: string; big: string; small: string }> = {
-  laptop: { label: "A small USB radio receiver plugged into a laptop, its cable running to rabbit ears on the desk", big: "2 74 236 92", small: "0.5 28 95 38" },
-  hand: { label: "A small USB radio receiver held between finger and thumb, its antenna cable trailing off", big: "0 68 226 172", small: "0 27 92 69" },
+  laptop: {
+    label:
+      "A small USB radio receiver plugged into a laptop, its cable running to rabbit ears on the desk",
+    big: "2 74 236 92",
+    small: "0.5 28 95 38",
+  },
+  hand: {
+    label:
+      "A small USB radio receiver held between finger and thumb, its antenna cable trailing off",
+    big: "0 68 226 172",
+    small: "0 27 92 69",
+  },
 };
 /** The picture, framed to what is drawn (the files leave room around it for a card): the big
  * drawing for the state, the small one, with its thicker lines, where it is shown small. */
-export function receiverPicture(which: ReceiverScene, small = false): { svg: string; label: string } | null {
-  const svg = pictureMarkup(`receiver-${which}`, small), s = SCENES[which];
-  return svg ? { svg: svg.replace(/viewBox="[^"]*"/, `viewBox="${small ? s.small : s.big}"`), label: s.label } : null;
+export function receiverPicture(
+  which: ReceiverScene,
+  small = false,
+): { svg: string; label: string } | null {
+  const svg = pictureMarkup(`receiver-${which}`, small),
+    s = SCENES[which];
+  return svg
+    ? {
+        svg: svg.replace(/viewBox="[^"]*"/, `viewBox="${small ? s.small : s.big}"`),
+        label: s.label,
+      }
+    : null;
 }
 
-function Picture({ which, small = false, className }: { which: ReceiverScene; small?: boolean; className: string }) {
+function Picture({
+  which,
+  small = false,
+  className,
+}: {
+  which: ReceiverScene;
+  small?: boolean;
+  className: string;
+}) {
   const pic = receiverPicture(which, small);
-  return pic && (
-    <figure className={`rd-none-pic ${className}`} role="img" aria-label={pic.label}>
-      <span className="ap" aria-hidden="true" dangerouslySetInnerHTML={{ __html: pic.svg }} />
-    </figure>
+  return (
+    pic && (
+      <figure className={`rd-none-pic ${className}`} role="img" aria-label={pic.label}>
+        <span className="ap" aria-hidden="true" dangerouslySetInnerHTML={{ __html: pic.svg }} />
+      </figure>
+    )
   );
 }
 
-export function NoneState({ kind, rx = [], waiting = [], dongles = [], tools = true, inApp = false, usb = NO_USB, look, head, list, asked }: {
+export function NoneState({
+  kind,
+  rx = [],
+  waiting = [],
+  dongles = [],
+  tools = true,
+  inApp = false,
+  usb = NO_USB,
+  look,
+  head,
+  list,
+  asked,
+}: {
   kind: NoneKind;
   /** The receivers set up, by letter (none while nothing is). */
   rx?: string[];
@@ -78,11 +130,22 @@ export function NoneState({ kind, rx = [], waiting = [], dongles = [], tools = t
       )}
       <div className="rd-none-note" role="status">
         {offer ? (
-          <UseDongle dongles={dongles} tools={tools} inApp={inApp} what="Show it here" look={look}
-                     then={async () => { await look(); }} />
+          <UseDongle
+            dongles={dongles}
+            tools={tools}
+            inApp={inApp}
+            what="Show it here"
+            look={look}
+            then={async () => {
+              await look();
+            }}
+          />
         ) : (
           <>
-            <p><b>{note.head}</b>{note.rest && ` ${note.rest}`}</p>
+            <p>
+              <b>{note.head}</b>
+              {note.rest && ` ${note.rest}`}
+            </p>
             {note.detail && <ToolSaid detail={note.detail} />}
           </>
         )}
@@ -92,15 +155,26 @@ export function NoneState({ kind, rx = [], waiting = [], dongles = [], tools = t
         <div className="rd-none-get">
           <Picture which={PICTURES.get} small className="rd-none-side" />
           <p>
-            {WHAT_TO_GET} The <a className="rd-link" href={docUrl("HARDWARE.md#what-to-buy")}>hardware guide</a> says which
-            to buy.
+            {WHAT_TO_GET} The{" "}
+            <a className="rd-link" href={docUrl("HARDWARE.md#what-to-buy")}>
+              hardware guide
+            </a>{" "}
+            says which to buy.
           </p>
         </div>
       </Fold>
       <div className="rd-none-acts">
         {/* one main button: with a receiver plugged in it is Use one, above; then this is the slower way */}
-        <LinkButton href="#/radio/setup" variant={offer && tools && dongles.length > 0 ? "secondary" : "primary"} icon="antenna">Set up my radio</LinkButton>
-        <LinkButton href={INTERNET_HASH} variant="secondary" icon="globe">{MEANWHILE}</LinkButton>
+        <LinkButton
+          href="#/radio/setup"
+          variant={offer && tools && dongles.length > 0 ? "secondary" : "primary"}
+          icon="antenna"
+        >
+          Set up my radio
+        </LinkButton>
+        <LinkButton href={INTERNET_HASH} variant="secondary" icon="globe">
+          {MEANWHILE}
+        </LinkButton>
       </div>
     </div>
   );

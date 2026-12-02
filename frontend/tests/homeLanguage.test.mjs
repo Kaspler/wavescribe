@@ -2,7 +2,23 @@
 // new station starts with, what is sent, and the order languages are offered in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answered, asks, followLine, changes, choiceAfter, choiceOf, firstThen, homeBody, homeFrom, homeOnAdd, modeAfter, startMode, startTargets, systemLanguages, waits } from "../src/lib/homeLanguage.ts";
+import {
+  answered,
+  asks,
+  followLine,
+  changes,
+  choiceAfter,
+  choiceOf,
+  firstThen,
+  homeBody,
+  homeFrom,
+  homeOnAdd,
+  modeAfter,
+  startMode,
+  startTargets,
+  systemLanguages,
+  waits,
+} from "../src/lib/homeLanguage.ts";
 
 const unset = homeFrom(200, { state: "unset", translate_to: [], source: null });
 const none = homeFrom(200, { state: "none", translate_to: [], source: "page" });
@@ -11,7 +27,12 @@ const set = homeFrom(200, { state: "set", translate_to: ["fr", "de"], source: "f
 test("the three states are read as the server says them", () => {
   assert.deepEqual(unset, { state: "unset", translate_to: [], source: null, following: [] });
   assert.deepEqual(none, { state: "none", translate_to: [], source: "page", following: [] });
-  assert.deepEqual(set, { state: "set", translate_to: ["fr", "de"], source: "file", following: [] });
+  assert.deepEqual(set, {
+    state: "set",
+    translate_to: ["fr", "de"],
+    source: "file",
+    following: [],
+  });
 });
 
 test("a server without the route, or an answer that can't be read, leaves the page as it was", () => {
@@ -20,9 +41,16 @@ test("a server without the route, or an answer that can't be read, leaves the pa
   assert.equal(homeFrom(200, null), null);
   assert.equal(homeFrom(200, "<html>"), null);
   assert.equal(homeFrom(200, { state: "maybe", translate_to: [] }), null);
-  assert.equal(homeFrom(200, { state: "set", translate_to: [] }), null, "set with no language isn't set");
+  assert.equal(
+    homeFrom(200, { state: "set", translate_to: [] }),
+    null,
+    "set with no language isn't set",
+  );
   assert.equal(homeFrom(200, { state: "set", translate_to: "fr" }), null);
-  assert.deepEqual(homeFrom(200, { state: "set", translate_to: ["fr", " fr ", "", 3, "de"] })?.translate_to, ["fr", "de"]);
+  assert.deepEqual(
+    homeFrom(200, { state: "set", translate_to: ["fr", " fr ", "", 3, "de"] })?.translate_to,
+    ["fr", "de"],
+  );
 });
 
 test("only a home never asked asks: None is an answer", () => {
@@ -48,7 +76,11 @@ test("None is sent as no languages; languages keep their order, the first the ma
 });
 
 test("saving changes something only when the answer differs", () => {
-  assert.equal(changes(unset, { langs: [], none: false }), false, "nothing answered, nothing to save");
+  assert.equal(
+    changes(unset, { langs: [], none: false }),
+    false,
+    "nothing answered, nothing to save",
+  );
   assert.equal(changes(unset, { langs: [], none: true }), true);
   assert.equal(changes(none, { langs: [], none: true }), false);
   assert.equal(changes(none, { langs: ["fr"], none: false }), true);
@@ -72,7 +104,11 @@ test("the person's own languages are offered first, each once, and never chosen"
   assert.deepEqual(firstThen(["de"], ["ar", "de", "en", "es"]), ["de", "ar", "en", "es"]);
   assert.deepEqual(firstThen(["pt-PT"], ["pl", "pt", "ro"]), ["pt-PT", "pl", "ro"]);
   assert.deepEqual(firstThen([], ["ar", "en"]), ["ar", "en"]);
-  assert.deepEqual(firstThen([], ["fr-CA", "fr"]), ["fr-CA", "fr"], "Canadian French, sorted first, doesn't hide French");
+  assert.deepEqual(
+    firstThen([], ["fr-CA", "fr"]),
+    ["fr-CA", "fr"],
+    "Canadian French, sorted first, doesn't hide French",
+  );
   assert.deepEqual(firstThen(["de"], ["fr-CA", "fr", "de"]), ["de", "fr-CA", "fr"]);
 });
 
@@ -84,11 +120,21 @@ test("a new station's form starts on the original words with None, else translat
 });
 
 test("answering None stops a translated station at its original words, and languages translate it again", () => {
-  const nothing = { langs: [], none: false }, noneC = { langs: [], none: true }, fr = { langs: ["fr"], none: false };
+  const nothing = { langs: [], none: false },
+    noneC = { langs: [], none: true },
+    fr = { langs: ["fr"], none: false };
   assert.equal(modeAfter("translate", nothing, noneC), "transcribe");
   assert.equal(modeAfter("transcribe", noneC, fr), "translate");
-  assert.equal(modeAfter("listen", nothing, noneC), "listen", "a station only listened to stays so");
-  assert.equal(modeAfter("transcribe", nothing, fr), "transcribe", "a mode the person picked stays");
+  assert.equal(
+    modeAfter("listen", nothing, noneC),
+    "listen",
+    "a station only listened to stays so",
+  );
+  assert.equal(
+    modeAfter("transcribe", nothing, fr),
+    "transcribe",
+    "a mode the person picked stays",
+  );
   assert.deepEqual(choiceAfter(noneC, "translate"), nothing, "translating again takes None back");
   assert.deepEqual(choiceAfter(noneC, "listen"), noneC);
   assert.deepEqual(choiceAfter(fr, "translate"), fr);
@@ -107,7 +153,10 @@ test("only a station to be translated waits for the answer, and only while it wa
 
 test("the answer given while adding becomes the home's, once, and None is an answer", () => {
   assert.deepEqual(homeOnAdd(unset, { langs: [], none: true }), { langs: [], none: true });
-  assert.deepEqual(homeOnAdd(unset, { langs: ["de"], none: false }), { langs: ["de"], none: false });
+  assert.deepEqual(homeOnAdd(unset, { langs: ["de"], none: false }), {
+    langs: ["de"],
+    none: false,
+  });
   assert.equal(homeOnAdd(unset, { langs: [], none: false }), null, "no answer, nothing saved");
   assert.equal(homeOnAdd(none, { langs: ["de"], none: false }), null, "asked already");
   assert.equal(homeOnAdd(set, { langs: ["it"], none: false }), null);
@@ -115,12 +164,22 @@ test("the answer given while adding becomes the home's, once, and None is an ans
 });
 
 test("who a change takes along: read from the route, said by count, nothing from an older server", () => {
-  assert.deepEqual(homeFrom(200, { state: "set", translate_to: ["fr"], following: ["Uno", "", 3, "Dos"] })?.following, ["Uno", "Dos"]);
-  assert.deepEqual(homeFrom(200, { state: "none", translate_to: [], following: "Uno" })?.following, []);
+  assert.deepEqual(
+    homeFrom(200, { state: "set", translate_to: ["fr"], following: ["Uno", "", 3, "Dos"] })
+      ?.following,
+    ["Uno", "Dos"],
+  );
+  assert.deepEqual(
+    homeFrom(200, { state: "none", translate_to: [], following: "Uno" })?.following,
+    [],
+  );
   assert.deepEqual(set.following, [], "a server that doesn't say");
   assert.equal(followLine([]), null);
   assert.equal(followLine(["Uno"]), "Uno follows this.");
   assert.equal(followLine(["Uno", "Dos"]), "Uno and Dos follow this.");
   assert.equal(followLine(["Uno", "Dos", "Tres"]), "Uno, Dos and 1 more follow this.");
-  assert.equal(followLine(["Uno", "Dos", "Tres", "Cuatro", "Cinco"]), "Uno, Dos and 3 more follow this.");
+  assert.equal(
+    followLine(["Uno", "Dos", "Tres", "Cuatro", "Cinco"]),
+    "Uno, Dos and 3 more follow this.",
+  );
 });

@@ -7,12 +7,24 @@ import { RELOAD_GUARD_MS, RELOAD_KEY, reloadOnce, retrying } from "../src/lib/re
 function page(stored = {}) {
   const kept = { ...stored };
   return {
-    reloads: 0, waited: [], t: 1_000_000, kept,
-    reload() { this.reloads++; },
-    now() { return this.t; },
+    reloads: 0,
+    waited: [],
+    t: 1_000_000,
+    kept,
+    reload() {
+      this.reloads++;
+    },
+    now() {
+      return this.t;
+    },
     get: (k) => (k in kept ? kept[k] : null),
-    set: (k, v) => { kept[k] = v; },
-    wait(ms) { this.waited.push(ms); return Promise.resolve(); },
+    set: (k, v) => {
+      kept[k] = v;
+    },
+    wait(ms) {
+      this.waited.push(ms);
+      return Promise.resolve();
+    },
   };
 }
 
@@ -39,7 +51,10 @@ test("one that fails twice reloads the page once instead of showing the error", 
   const f = failing(new TypeError("reset"), new TypeError("reset"));
   const pending = retrying(f.load, p)();
   let settled = false;
-  pending.then(() => (settled = true), () => (settled = true));
+  pending.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(p.reloads, 1);
   assert.equal(settled, false); // the reload replaces the page: nothing to show meanwhile

@@ -24,19 +24,33 @@ export interface HomeChoice {
 }
 
 const tagsOf = (v: unknown): string[] | null =>
-  Array.isArray(v) ? [...new Set(v.filter((t): t is string => typeof t === "string" && !!t.trim()).map((t) => t.trim()))] : null;
+  Array.isArray(v)
+    ? [
+        ...new Set(
+          v.filter((t): t is string => typeof t === "string" && !!t.trim()).map((t) => t.trim()),
+        ),
+      ]
+    : null;
 
 /** The home's language from the route's answer, or null when there is no such route (a server
  * from before it answers 404) or the answer can't be read: the page then does what it did
  * before. */
 export function homeFrom(status: number, body: unknown): Home | null {
   if (status < 200 || status >= 300 || !body || typeof body !== "object") return null;
-  const b = body as { state?: unknown; translate_to?: unknown; source?: unknown; following?: unknown };
+  const b = body as {
+    state?: unknown;
+    translate_to?: unknown;
+    source?: unknown;
+    following?: unknown;
+  };
   const tags = b.translate_to === undefined ? [] : tagsOf(b.translate_to);
   if (!tags) return null;
   const source = b.source === "page" || b.source === "file" ? b.source : null;
-  const following = Array.isArray(b.following) ? b.following.filter((n): n is string => typeof n === "string" && !!n.trim()) : [];
-  if (b.state === "set") return tags.length ? { state: "set", translate_to: tags, source, following } : null;
+  const following = Array.isArray(b.following)
+    ? b.following.filter((n): n is string => typeof n === "string" && !!n.trim())
+    : [];
+  if (b.state === "set")
+    return tags.length ? { state: "set", translate_to: tags, source, following } : null;
   if (b.state === "none") return { state: "none", translate_to: [], source, following };
   if (b.state === "unset") return { state: "unset", translate_to: [], source: null, following };
   return null;
@@ -65,7 +79,7 @@ export const answered = (c: HomeChoice): boolean => c.none || c.langs.length > 0
 
 /** What to send: the languages, the first the main one, or [] for None. */
 export function homeBody(c: HomeChoice): { translate_to: string[] } {
-  return { translate_to: c.none ? [] : tagsOf(c.langs) ?? [] };
+  return { translate_to: c.none ? [] : (tagsOf(c.langs) ?? []) };
 }
 
 /** Whether saving `c` would change `h`. */
@@ -94,7 +108,8 @@ export function systemLanguages(browser: readonly string[], readIn: string | nul
   for (const t of [readIn, ...browser]) {
     if (!t) continue;
     const p = primaryOf(t);
-    if (p && p !== "auto" && !out.some((o) => primaryOf(o) === p)) out.push(readIn && primaryOf(readIn) === p ? readIn : p);
+    if (p && p !== "auto" && !out.some((o) => primaryOf(o) === p))
+      out.push(readIn && primaryOf(readIn) === p ? readIn : p);
   }
   return out;
 }
@@ -115,7 +130,8 @@ export type Does = "listen" | "transcribe" | "translate";
 
 /** The mode a new station's form starts in, before it knows whether a speech model is there:
  * with the home's None, its original words (transcribed only); else transcribed and translated. */
-export const startMode = (h: Home | null): Does => (h?.state === "none" ? "transcribe" : "translate");
+export const startMode = (h: Home | null): Does =>
+  h?.state === "none" ? "transcribe" : "translate";
 
 /** The mode once the person answers the home's question in the form: None stops a station being
  * translated at its original words; languages again after None translate it again. */
@@ -126,15 +142,18 @@ export function modeAfter(does: Does, was: HomeChoice, now: HomeChoice): Does {
 }
 
 /** The answer once the person picks a mode: translating again takes None back. */
-export const choiceAfter = (c: HomeChoice, does: Does): HomeChoice => (does === "translate" && c.none ? { langs: [], none: false } : c);
+export const choiceAfter = (c: HomeChoice, does: Does): HomeChoice =>
+  does === "translate" && c.none ? { langs: [], none: false } : c;
 
 /** Whether adding waits for the home's answer: only while it was never asked, and only for a
  * station to be translated (a station listened to or transcribed doesn't need a language). */
-export const waits = (h: Home | null, does: Does, c: HomeChoice): boolean => asks(h) && does === "translate" && !answered(c);
+export const waits = (h: Home | null, does: Does, c: HomeChoice): boolean =>
+  asks(h) && does === "translate" && !answered(c);
 
 /** What becomes the home's as the station is added: the answer given in the form, while it was
  * never asked; null otherwise. */
-export const homeOnAdd = (h: Home | null, c: HomeChoice): HomeChoice | null => (asks(h) && answered(c) ? c : null);
+export const homeOnAdd = (h: Home | null, c: HomeChoice): HomeChoice | null =>
+  asks(h) && answered(c) ? c : null;
 
 // -- a station that follows the home, or has its own ----------------------------------------
 // A station carries languages of its own only when the person chose something other than the
@@ -142,18 +161,26 @@ export const homeOnAdd = (h: Home | null, c: HomeChoice): HomeChoice | null => (
 // home's, None included); [] is its own: none; a list is its own. An edit sends translate_to
 // null to follow again. Every form builds its request here.
 
-const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((t, i) => t === b[i]);
 
 /** The home's languages: none for None or not chosen. */
-export const homeLangs = (h: Home | null): string[] => (h?.state === "set" ? [...h.translate_to] : []);
+export const homeLangs = (h: Home | null): string[] =>
+  h?.state === "set" ? [...h.translate_to] : [];
 
 /** The home as it will be once a station is added: the answer given in the form becomes it
  * while it was never chosen. */
 export function homeAfter(h: Home | null, c: HomeChoice): Home | null {
   const answer = homeOnAdd(h, c);
   if (!answer) return h;
-  return answer.none ? { state: "none", translate_to: [], source: "page", following: h?.following ?? [] }
-    : { state: "set", translate_to: homeBody(answer).translate_to, source: "page", following: h?.following ?? [] };
+  return answer.none
+    ? { state: "none", translate_to: [], source: "page", following: h?.following ?? [] }
+    : {
+        state: "set",
+        translate_to: homeBody(answer).translate_to,
+        source: "page",
+        following: h?.following ?? [],
+      };
 }
 
 /** Whether a station that does `does`, translated into `into`, is the same as the home: then it
@@ -189,14 +216,25 @@ export function newStationFields(h: Home | null, does: Does, c: HomeChoice): New
 
 /** The one Keep says the mode as `does` (transcribe: not translated): following, a station
  * transcribed for the home's None is sent as translating, into the home's languages. */
-export function keepFields(h: Home | null, does: Does, c: HomeChoice): { does: Does; translate_to?: string[] } {
+export function keepFields(
+  h: Home | null,
+  does: Does,
+  c: HomeChoice,
+): { does: Does; translate_to?: string[] } {
   const f = newStationFields(h, does, c);
-  return { does: f.transcribe === false ? "listen" : f.translate === false ? "transcribe" : "translate", ...(f.translate_to ? { translate_to: f.translate_to } : {}) };
+  return {
+    does: f.transcribe === false ? "listen" : f.translate === false ? "transcribe" : "translate",
+    ...(f.translate_to ? { translate_to: f.translate_to } : {}),
+  };
 }
 
 /** The mode a station's editor shows: one that follows the home's None translates into nothing,
  * which is transcribing. */
-export function shownMode(h: Home | null, follows: boolean, s: { transcribe?: boolean; translate?: boolean }): Does {
+export function shownMode(
+  h: Home | null,
+  follows: boolean,
+  s: { transcribe?: boolean; translate?: boolean },
+): Does {
   if (s.transcribe === false) return "listen";
   if (s.translate === false) return "transcribe";
   return follows && h?.state === "none" ? "transcribe" : "translate";
@@ -208,9 +246,19 @@ export function shownMode(h: Home | null, follows: boolean, s: { transcribe?: bo
  * own languages; `saved` the mode and `savedTargets` the languages it had. Saved unchanged, a
  * following station stays so. */
 export function editFields(o: {
-  home: Home | null; was: boolean | null; own: boolean; mode: Does; saved: Does; targets: string[]; savedTargets: string[];
+  home: Home | null;
+  was: boolean | null;
+  own: boolean;
+  mode: Does;
+  saved: Does;
+  targets: string[];
+  savedTargets: string[];
 }): { translate_to?: string[] | null; translate?: false | null; transcribe?: false | null } {
-  const out: { translate_to?: string[] | null; translate?: false | null; transcribe?: false | null } = {};
+  const out: {
+    translate_to?: string[] | null;
+    translate?: false | null;
+    transcribe?: false | null;
+  } = {};
   if (o.mode !== o.saved) {
     out.transcribe = o.mode === "listen" ? false : null;
     out.translate = o.mode === "transcribe" ? false : null;
@@ -235,7 +283,13 @@ export function editFields(o: {
 /** Whether a station in the editor follows the home: the same as the home, and either following
  * already or put back to it ("Use your languages"). A station with languages of its own stays
  * its own until then, even where they match: saving a name doesn't change what it follows. */
-export function editFollows(h: Home | null, was: boolean | null, own: boolean, mode: Does, targets: string[]): boolean {
+export function editFollows(
+  h: Home | null,
+  was: boolean | null,
+  own: boolean,
+  mode: Does,
+  targets: string[],
+): boolean {
   if (!h || was === null) return false;
   const into = mode === "translate" ? (own ? targets : homeLangs(h)) : [];
   return sameAsHome(h, mode, into) && (was || !own);
@@ -251,23 +305,43 @@ export const alertField = (h: Home | null, follows: boolean, alerts: string[]): 
 export function followSentence(h: Home, follows: boolean, names: string): string {
   const yours = h.state === "set" ? names : "none, so the original words";
   if (!follows) return `Its own languages: changing yours (${yours}) leaves this station as it is.`;
-  return h.state === "set" ? `Follows your languages (${yours}). Change them under Settings → Languages.`
+  return h.state === "set"
+    ? `Follows your languages (${yours}). Change them under Settings → Languages.`
     : `Follows your choice (${yours}). Change it under Settings → Languages.`;
 }
 
 /** One station as Translate into's reach counts it, from GET /api/manage/stations. */
-export interface ReachStation { id: string; name?: string; translate_to?: string[] | null; follows_home?: boolean }
+export interface ReachStation {
+  id: string;
+  name?: string;
+  translate_to?: string[] | null;
+  follows_home?: boolean;
+}
 
 /** What Translate into reaches: each language stations are translated into, with how many are
  * (yours first, then the others, the most used first), out of how many stations; and the
  * stations with languages of their own, which changing yours leaves as they are. Only a station
  * the server says doesn't follow (`follows_home` false) is named: an older server that doesn't
  * say names none. With nothing chosen yet there is nothing to follow, so none is named either. */
-export function reachOf(stations: ReachStation[] | null | undefined, h: Home | null): { rows: { lang: string; n: number }[]; total: number; own: { id: string; name: string }[] } {
+export function reachOf(
+  stations: ReachStation[] | null | undefined,
+  h: Home | null,
+): { rows: { lang: string; n: number }[]; total: number; own: { id: string; name: string }[] } {
   const list = Array.isArray(stations) ? stations : [];
   const count = (t: string) => list.filter((s) => (s.translate_to || []).includes(t)).length;
   const yours = h?.state === "set" ? h.translate_to : [];
-  const others = [...new Set(list.flatMap((s) => s.translate_to || []))].filter((t) => !yours.includes(t)).sort((a, b) => count(b) - count(a));
-  const own = h && h.state !== "unset" ? list.filter((s) => s.follows_home === false).map((s) => ({ id: s.id, name: s.name || s.id })) : [];
-  return { rows: [...yours, ...others].map((lang) => ({ lang, n: count(lang) })), total: list.length, own };
+  const others = [...new Set(list.flatMap((s) => s.translate_to || []))]
+    .filter((t) => !yours.includes(t))
+    .sort((a, b) => count(b) - count(a));
+  const own =
+    h && h.state !== "unset"
+      ? list
+          .filter((s) => s.follows_home === false)
+          .map((s) => ({ id: s.id, name: s.name || s.id }))
+      : [];
+  return {
+    rows: [...yours, ...others].map((lang) => ({ lang, n: count(lang) })),
+    total: list.length,
+    own,
+  };
 }

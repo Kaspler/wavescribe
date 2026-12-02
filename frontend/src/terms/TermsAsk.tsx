@@ -16,7 +16,9 @@ export function TermsAsk() {
   useEffect(() => {
     if (!a) return;
     read.current?.focus({ preventScroll: true });
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") closeAsk(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeAsk();
+    };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [a]);
@@ -27,12 +29,21 @@ export function TermsAsk() {
     go("#/terms");
   };
   return (
-    <section className="terms-ask" role="dialog" aria-labelledby="terms-ask-h" aria-describedby="terms-ask-p">
+    <section
+      className="terms-ask"
+      role="dialog"
+      aria-labelledby="terms-ask-h"
+      aria-describedby="terms-ask-p"
+    >
       <h2 id="terms-ask-h">{W.askHead}</h2>
       <p id="terms-ask-p">{W.ask(a.what)}</p>
       <div className="terms-ask-acts">
-        <Button ref={read} variant="primary" onClick={open}>{W.askRead}</Button>
-        <Button variant="ghost" onClick={closeAsk}>{W.notNow}</Button>
+        <Button ref={read} variant="primary" onClick={open}>
+          {W.askRead}
+        </Button>
+        <Button variant="ghost" onClick={closeAsk}>
+          {W.notNow}
+        </Button>
       </div>
     </section>
   );
@@ -46,7 +57,15 @@ export function TermsBanner() {
   return (
     <div className="terms-banner" role="status">
       <span>{W.banner}</span>
-      <Button size="sm" onClick={() => { TS.skipped = false; emit("terms"); }}>{W.bannerSee}</Button>
+      <Button
+        size="sm"
+        onClick={() => {
+          TS.skipped = false;
+          emit("terms");
+        }}
+      >
+        {W.bannerSee}
+      </Button>
     </div>
   );
 }

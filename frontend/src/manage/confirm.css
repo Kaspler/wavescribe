@@ -1,27 +1,129 @@
 /* What Wavescribe asks once per kind of radio: the person's tick with the server's sentence, the
    lines of what waits, and what was confirmed with Take back. Calm: nothing here is an alarm. */
-.cf-tick { display: grid; gap: var(--s2); max-width: 66ch; }
-.cf-by { font-size: var(--t-sm); color: var(--ink-3); }
-.cf-warn { margin: 0; font-size: var(--t-sm); color: var(--ink-2); max-width: 66ch; }
-.cf-tick > .cf-by { padding-left: 24px; }
-.cf-said { font-size: var(--t-ui); color: var(--ink-2); }
-.cf-link { padding: 0; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-ui); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-strong); cursor: pointer; }
-.cf-link:hover { color: var(--ink); }
-.cf-link:disabled { cursor: default; opacity: .6; }
-.cf-ask { display: grid; gap: var(--s3); justify-items: start; padding: var(--s4) var(--s5); border-radius: var(--r-control); background: var(--sunken); }
-.cf-waiting { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
-.cf-waiting > li { display: grid; gap: var(--s3); justify-items: start; padding-left: var(--s4); border-left: 2px solid var(--rule-strong); font-size: var(--t-ui); }
-.cf-choices { display: flex; flex-wrap: wrap; gap: var(--s3); }
-.cf-givens { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
-.rd-kept-row.has-more > td { border-bottom: 0; }
-.rd-kept-asks > td { padding-top: 0; }
-.rd-kept-asks > td > * + * { margin-top: var(--s4); }
+.cf-tick {
+  display: grid;
+  gap: var(--s2);
+  max-width: 66ch;
+}
+.cf-by {
+  font-size: var(--t-sm);
+  color: var(--ink-3);
+}
+.cf-warn {
+  margin: 0;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  max-width: 66ch;
+}
+.cf-tick > .cf-by {
+  padding-left: 24px;
+}
+.cf-said {
+  font-size: var(--t-ui);
+  color: var(--ink-2);
+}
+.cf-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--rule-strong);
+  cursor: pointer;
+}
+.cf-link:hover {
+  color: var(--ink);
+}
+.cf-link:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cf-ask {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  padding: var(--s4) var(--s5);
+  border-radius: var(--r-control);
+  background: var(--sunken);
+}
+.cf-waiting {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s4);
+}
+.cf-waiting > li {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  padding-left: var(--s4);
+  border-left: 2px solid var(--rule-strong);
+  font-size: var(--t-ui);
+}
+.cf-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+.cf-givens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s4);
+}
+.rd-kept-row.has-more > td {
+  border-bottom: 0;
+}
+.rd-kept-asks > td {
+  padding-top: 0;
+}
+.rd-kept-asks > td > * + * {
+  margin-top: var(--s4);
+}
 /* A confirmation given: its row, then what taking it back does (one press), or, for keep-more,
    which removes what was kept, that sentence whole in place before a second press. */
-.cf-given { display: grid; gap: var(--s2); font-size: var(--t-ui); }
-.cf-given-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s4); }
-.cf-back-what { margin: 0; max-width: 66ch; font-size: var(--t-sm); color: var(--ink-2); text-wrap: pretty; }
-.cf-back-lead { font-weight: 600; }
-.cf-back-ask { display: grid; gap: var(--s3); justify-items: start; max-width: 66ch; padding: var(--s4) var(--s5); border-radius: var(--r-control); background: var(--sunken); }
-.cf-back-ask > p { margin: 0; color: var(--ink); text-wrap: pretty; outline: none; }
-.cf-tick > .cf-back-what, .cf-tick > .cf-back-ask { margin-left: 24px; }
+.cf-given {
+  display: grid;
+  gap: var(--s2);
+  font-size: var(--t-ui);
+}
+.cf-given-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--s4);
+}
+.cf-back-what {
+  margin: 0;
+  max-width: 66ch;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.cf-back-lead {
+  font-weight: 600;
+}
+.cf-back-ask {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+  max-width: 66ch;
+  padding: var(--s4) var(--s5);
+  border-radius: var(--r-control);
+  background: var(--sunken);
+}
+.cf-back-ask > p {
+  margin: 0;
+  color: var(--ink);
+  text-wrap: pretty;
+  outline: none;
+}
+.cf-tick > .cf-back-what,
+.cf-tick > .cf-back-ask {
+  margin-left: 24px;
+}

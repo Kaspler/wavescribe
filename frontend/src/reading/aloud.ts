@@ -37,7 +37,10 @@ export function heard(a: Answer, r: SpeakResult) {
   else set(a.id, { state: r.kind, code: r.code, text: r.text });
 }
 
-async function send(url: string, body?: unknown): Promise<{ status: number; data: unknown } | null> {
+async function send(
+  url: string,
+  body?: unknown,
+): Promise<{ status: number; data: unknown } | null> {
   try {
     const r = await fetchRead(url, {
       method: "POST",
@@ -66,7 +69,8 @@ export async function stopReading(id: string) {
   const other = Aloud[id]?.state === "refused";
   set(id, { ...Aloud[id], state: "stopping" });
   const r = await send("/api/digest/speech/stop");
-  if (!r || r.status !== 200) return set(id, { state: "failed", text: r ? speakResult(r.status, r.data).text : T.cantReach });
+  if (!r || r.status !== 200)
+    return set(id, { state: "failed", text: r ? speakResult(r.status, r.data).text : T.cantReach });
   const stopped = (r.data as { stopped?: unknown } | null)?.stopped === true;
   for (const [was, rec] of Object.entries(Aloud)) {
     if (was !== id && rec.state === "reading") Aloud[was] = { ...rec, state: "stopped", at: now() };

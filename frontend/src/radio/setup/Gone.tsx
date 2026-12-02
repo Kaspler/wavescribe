@@ -9,17 +9,28 @@ export function GoneReceiver({ d, reload }: { d: Any; reload: () => Promise<void
   // its own stations, wherever they run or wait now: the receiver can't go while one is left
   const stations: Any[] = d.assigned || [];
   const inFile = stations.filter((s) => s.origin === "file").map((s) => s.name || s.id);
-  const w = goneWords(rxName(d.id), stations.map((s) => s.name || s.id), d.origin !== "page", inFile);
+  const w = goneWords(
+    rxName(d.id),
+    stations.map((s) => s.name || s.id),
+    d.origin !== "page",
+    inFile,
+  );
   return (
     <div className="su-gone" role="status">
       <p>{w.line}</p>
       {w.confirm && (
         <div className="su-gone-act">
-          <ConfirmButton icon="trash" confirm={w.confirm} onConfirm={() => act(async () => {
-            for (const s of stations) await del(`/stations/${s.id}`);
-            await del(`/receivers/${d.id}`);
-            await reload();
-          }, "Removed")}>
+          <ConfirmButton
+            icon="trash"
+            confirm={w.confirm}
+            onConfirm={() =>
+              act(async () => {
+                for (const s of stations) await del(`/stations/${s.id}`);
+                await del(`/receivers/${d.id}`);
+                await reload();
+              }, "Removed")
+            }
+          >
             Remove Receiver {rxName(d.id)}
           </ConfirmButton>
           {w.after && <p className="m-hint">{w.after}</p>}

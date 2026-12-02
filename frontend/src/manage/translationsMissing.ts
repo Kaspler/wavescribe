@@ -3,8 +3,10 @@
 // as "translations wait for a model". Plain functions with no imports, tested without a page.
 
 // As lib/lang.ts says it: one language whatever its region.
-const primary = (t: string | null | undefined) => (t || "").replace("_", "-").split("-")[0].toLowerCase();
-const sameLang = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && primary(a) === primary(b);
+const primary = (t: string | null | undefined) =>
+  (t || "").replace("_", "-").split("-")[0].toLowerCase();
+const sameLang = (a: string | null | undefined, b: string | null | undefined) =>
+  !!a && !!b && primary(a) === primary(b);
 
 export interface Translating {
   language: string;

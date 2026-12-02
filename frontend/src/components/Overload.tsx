@@ -18,7 +18,11 @@ export function OverloadNote({ o }: { o: Overload }) {
     <p className="ovl-note">
       <Icon name="info" size={14} />
       <span>
-        <span className="num"><time dateTime={isoTime(o.t)}>{hm(o.t)}</time>{where && ` · ${where}`}</span> · {o.message}
+        <span className="num">
+          <time dateTime={isoTime(o.t)}>{hm(o.t)}</time>
+          {where && ` · ${where}`}
+        </span>{" "}
+        · {o.message}
       </span>
     </p>
   );

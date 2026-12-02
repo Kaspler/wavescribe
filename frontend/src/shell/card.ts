@@ -73,11 +73,17 @@ export function whereFrom(s: CardStation): string {
 /** That it is one of your stations, said once: whether it is written down, and where that is read.
  * `stopped`: known to be stopped now (the page is connected and it isn't running), so it isn't
  * being written down; `canStart`: this page can start it, so its two buttons are told apart. */
-export function keptWords(s: CardStation, o: { stopped?: boolean; canStart?: boolean } = {}): string {
+export function keptWords(
+  s: CardStation,
+  o: { stopped?: boolean; canStart?: boolean } = {},
+): string {
   if (s.disabled) return "Your station, switched off";
   if (s.transcribe === false) return "Your station · sound only, not written down";
   if (s.listen_only_run && s.running) return "Sound only: not written down until you start it";
-  if (o.stopped) return o.canStart ? "Your station · stopped. Hear it plays it without writing it down; Start writes it down." : "Your station · stopped";
+  if (o.stopped)
+    return o.canStart
+      ? "Your station · stopped. Hear it plays it without writing it down; Start writes it down."
+      : "Your station · stopped";
   return "Your station · written down, in Read";
 }
 
@@ -90,12 +96,24 @@ export interface HearNow {
 
 export function hearNow(
   s: CardStation,
-  o: { on: boolean; playing: boolean; live: boolean; canControl: boolean; ready: boolean; connected?: boolean; detail?: string | null },
+  o: {
+    on: boolean;
+    playing: boolean;
+    live: boolean;
+    canControl: boolean;
+    ready: boolean;
+    connected?: boolean;
+    detail?: string | null;
+  },
 ): HearNow {
   if (o.playing) return { act: "stop", why: null };
-  if (s.kind === "remote") return { act: "none", why: "Text only: no sound comes from another Wavescribe." };
+  if (s.kind === "remote")
+    return { act: "none", why: "Text only: no sound comes from another Wavescribe." };
   if (!o.live) return { act: "none", why: "Not connected to Wavescribe right now." };
-  if (o.on) return o.connected === false ? { act: "none", why: o.detail || "Not connected yet." } : { act: "play", why: null };
+  if (o.on)
+    return o.connected === false
+      ? { act: "none", why: o.detail || "Not connected yet." }
+      : { act: "play", why: null };
   if (!o.canControl) return { act: "none", why: "Only the Wavescribe machine can start stations." };
   if (s.disabled) return { act: "none", why: "Switched off: Edit switches it on again." };
   if (s.available === false) return { act: "none", why: s.reason || "Unavailable." };
@@ -117,18 +135,52 @@ const SIGNAL: Record<string, string> = {
 export function detailRows(s: CardStation, kinds?: KindNames | null): [string, string][] {
   const rows: [string, string | null | undefined | false][] = [
     ["Frequency", s.kind === "sdr" && s.watch == null && freqs(s)],
-    ["Listens across", s.kind === "sdr" && s.watch != null && (Array.isArray(s.watch) ? `${s.watch[0]}–${s.watch[1]} MHz` : s.watch)],
-    ["Kind of signal", s.kind === "sdr" && (s.mode ? SIGNAL[s.mode.toLowerCase()] || s.mode : SIGNAL.wfm)],
-    ["Receiver", s.kind === "sdr" && (s.receiver === "any" || !s.receiver ? (s.written_by ? `${rxName(s.written_by)} now; any free one that hears it` : "any free one that hears it") : rxName(s.receiver))],
+    [
+      "Listens across",
+      s.kind === "sdr" &&
+        s.watch != null &&
+        (Array.isArray(s.watch) ? `${s.watch[0]}–${s.watch[1]} MHz` : s.watch),
+    ],
+    [
+      "Kind of signal",
+      s.kind === "sdr" && (s.mode ? SIGNAL[s.mode.toLowerCase()] || s.mode : SIGNAL.wfm),
+    ],
+    [
+      "Receiver",
+      s.kind === "sdr" &&
+        (s.receiver === "any" || !s.receiver
+          ? s.written_by
+            ? `${rxName(s.written_by)} now; any free one that hears it`
+            : "any free one that hears it"
+          : rxName(s.receiver)),
+    ],
     // The server's label for the kind (lib/kinds.ts, kindLabel, done here: this module imports
     // nothing at run time), else the kind's id as a title.
-    ["Kind of radio", s.kind === "sdr" && s.privacy && (kinds?.[s.privacy]?.label || s.privacy.charAt(0).toUpperCase() + s.privacy.slice(1))],
+    [
+      "Kind of radio",
+      s.kind === "sdr" &&
+        s.privacy &&
+        (kinds?.[s.privacy]?.label || s.privacy.charAt(0).toUpperCase() + s.privacy.slice(1)),
+    ],
     ["Address", s.kind === "stream" && (s.stream || s.stream_hls)],
     ["From", s.kind === "remote" && [s.remote, s.remote_station].filter(Boolean).join(" → ")],
-    ["Speech model", s.transcribe !== false && (s.asr_model || (s.kind === "remote" ? "at the source" : "none downloaded"))],
+    [
+      "Speech model",
+      s.transcribe !== false &&
+        (s.asr_model || (s.kind === "remote" ? "at the source" : "none downloaded")),
+    ],
     ["Translation model", s.transcribe !== false && s.translate !== false && s.mt_model],
     ["Priority when busy", s.priority != null && `${s.priority} (1 comes first; 5 is the usual)`],
-    ["Set in", s.origin === "page" ? "this page" : s.origin === "file" ? (s.overridden?.length ? "the stations file, changed here" : "the stations file (stations.toml)") : null],
+    [
+      "Set in",
+      s.origin === "page"
+        ? "this page"
+        : s.origin === "file"
+          ? s.overridden?.length
+            ? "the stations file, changed here"
+            : "the stations file (stations.toml)"
+          : null,
+    ],
     ["Station id", s.id],
   ];
   return rows.filter((r): r is [string, string] => typeof r[1] === "string" && r[1] !== "");

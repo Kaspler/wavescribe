@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "build": "tsc --noEmit && vite build && node scripts/notices.mjs && python3 ../scripts/commit_checks.py stamp",
     "test": "node --disable-warning=ExperimentalWarning --import ./tests/resolve.mjs --test \"tests/*.test.mjs\""
   },
@@ -19,6 +21,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "prettier": "3.10.1",
     "typescript": "7.0.2",
     "vite": "8.4.0"
   }

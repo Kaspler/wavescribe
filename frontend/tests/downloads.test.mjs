@@ -1,25 +1,62 @@
 // The Downloads table on the models page: a download's state in a word, and the sentence under it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterRemoval, awaitedDownload, cutText, downloadState, keptText, progressText, roomForAll, roomText, sizeText, speedText, timeLeft } from "../src/lib/models.ts";
+import {
+  afterRemoval,
+  awaitedDownload,
+  cutText,
+  downloadState,
+  keptText,
+  progressText,
+  roomForAll,
+  roomText,
+  sizeText,
+  speedText,
+  timeLeft,
+} from "../src/lib/models.ts";
 
 test("a running download says nothing of its speed until it is measured", () => {
   const j = { model: "m", state: "running", bytes: 1_200_000_000, total_bytes: 5_500_000_000 };
   assert.deepEqual(progressText(j), ["1.2 of 5.5 GB", "measuring the speed…"]);
   assert.deepEqual(progressText({ ...j, speed: 0 }), ["1.2 of 5.5 GB", "nothing arriving"]);
-  assert.deepEqual(progressText({ ...j, speed: 12_400_000, eta_s: 347 }), ["1.2 of 5.5 GB", "12 MB/s · about 6 min left"]);
-  assert.deepEqual(progressText({ ...j, bytes: 340_000_000 }), ["340 MB of 5.5 GB", "measuring the speed…"]);
-  assert.deepEqual(progressText({ model: "m", state: "running", bytes: 100, speed: 800_000 }), ["0 MB so far", "800 kB/s"]);
+  assert.deepEqual(progressText({ ...j, speed: 12_400_000, eta_s: 347 }), [
+    "1.2 of 5.5 GB",
+    "12 MB/s · about 6 min left",
+  ]);
+  assert.deepEqual(progressText({ ...j, bytes: 340_000_000 }), [
+    "340 MB of 5.5 GB",
+    "measuring the speed…",
+  ]);
+  assert.deepEqual(progressText({ model: "m", state: "running", bytes: 100, speed: 800_000 }), [
+    "0 MB so far",
+    "800 kB/s",
+  ]);
 });
 
 test("a part-finished download says how much it kept, and what can't be continued", () => {
-  const e = { id: "m", capability: "asr", installed: false, size_gb: 5.5, tier: "default", accepted: true, in_use: [] };
-  assert.equal(keptText({ ...e, have_bytes: 2_100_000_000, left_bytes: 3_400_000_000 }), "2.1 of 5.5 GB downloaded");
-  assert.equal(keptText({ ...e, have_bytes: 2_100_000_000, left_bytes: null }), "2.1 GB downloaded");
+  const e = {
+    id: "m",
+    capability: "asr",
+    installed: false,
+    size_gb: 5.5,
+    tier: "default",
+    accepted: true,
+    in_use: [],
+  };
+  assert.equal(
+    keptText({ ...e, have_bytes: 2_100_000_000, left_bytes: 3_400_000_000 }),
+    "2.1 of 5.5 GB downloaded",
+  );
+  assert.equal(
+    keptText({ ...e, have_bytes: 2_100_000_000, left_bytes: null }),
+    "2.1 GB downloaded",
+  );
   assert.equal(keptText({ ...e, have_bytes: 40 }), null); // nothing worth saying
   assert.equal(keptText({ ...e, installed: true, have_bytes: 2_100_000_000 }), null);
-  assert.equal(cutText({ ...e, cut_bytes: 300_000_000 }),
-               "300 MB of a file that was cut off can't be continued: that file downloads again from its beginning.");
+  assert.equal(
+    cutText({ ...e, cut_bytes: 300_000_000 }),
+    "300 MB of a file that was cut off can't be continued: that file downloads again from its beginning.",
+  );
   assert.equal(cutText({ ...e, cut_bytes: 0 }), null);
 });
 
@@ -34,7 +71,10 @@ test("the reading view's notice adds up the downloads the stations wait for, or 
   assert.equal(failed, d.mt); // said beside the ones running
   assert.deepEqual(progressText(running), ["1.0 of 3.0 GB", "11 MB/s · about 3 min left"]);
   assert.equal(running.model, "asr, vad");
-  assert.equal(progressText(awaitedDownload({ asr: { ...d.asr, speed: null } }, ["asr"]).running)[1], "measuring the speed…");
+  assert.equal(
+    progressText(awaitedDownload({ asr: { ...d.asr, speed: null } }, ["asr"]).running)[1],
+    "measuring the speed…",
+  );
   assert.deepEqual(awaitedDownload(d, ["mt"]), { running: null, failed: d.mt });
   assert.deepEqual(awaitedDownload(undefined, ["asr"]), { running: null, failed: null });
 });
@@ -50,14 +90,20 @@ test("speeds and times left as a person says them", () => {
 
 test("the room on the disk before a download: the free space, or why it won't fit", () => {
   assert.deepEqual(roomText(5_500_000_000, 80_000_000_000), [true, "80.0 GB free on this disk"]);
-  assert.deepEqual(roomText(5_500_000_000, 2_100_000_000), [false, "Not enough room: 5.5 GB to download and 2.1 GB free on this disk. Make room first."]);
+  assert.deepEqual(roomText(5_500_000_000, 2_100_000_000), [
+    false,
+    "Not enough room: 5.5 GB to download and 2.1 GB free on this disk. Make room first.",
+  ]);
   assert.deepEqual(roomText(null, 2_100_000_000), [true, "2.1 GB free on this disk"]);
   assert.deepEqual(roomText(5_500_000_000, null), [true, null]);
 });
 
 test("several downloads are added up on the disk they share", () => {
   const a = { left_bytes: 3e9, free_bytes: 5e9, disk: "1" };
-  assert.deepEqual(roomForAll([a, { left_bytes: 1e9, free_bytes: 5e9, disk: "1" }]), [true, "5.0 GB free on this disk"]);
+  assert.deepEqual(roomForAll([a, { left_bytes: 1e9, free_bytes: 5e9, disk: "1" }]), [
+    true,
+    "5.0 GB free on this disk",
+  ]);
   assert.equal(roomForAll([a, { left_bytes: 3e9, free_bytes: 5e9, disk: "1" }])[0], false);
   assert.deepEqual(roomForAll([a, { left_bytes: 3e9, free_bytes: 5e9, disk: "2" }]), [true, null]);
   assert.deepEqual(roomForAll([{ left_bytes: 1e9, free_bytes: null, disk: null }]), [true, null]);
@@ -79,7 +125,8 @@ test("what becomes of what used a removed model, by its job", () => {
 });
 
 test("a stopped download says what the next one does with what was kept", () => {
-  const note = "what was downloaded is kept: start the download again and it continues where it stopped";
+  const note =
+    "what was downloaded is kept: start the download again and it continues where it stopped";
   assert.deepEqual(downloadState({ model: "m", state: "stopped", note }), [
     "stopped",
     "What was downloaded is kept: start the download again and it continues where it stopped.",

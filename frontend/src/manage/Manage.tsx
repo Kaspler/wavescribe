@@ -31,20 +31,49 @@ const SETTINGS: { label: string; pages: Page[] } = {
     ["alerts", "Alerts", "bell", () => <AlertRules />],
     ["languages", "Languages", "languages", () => <Models before={<HomeLanguage />} />],
     ["display", "Display", "eye", () => <DisplayPage />],
-    ["storage", "Storage and privacy", "storage", () => <><Storage /><RadioKept /><ForgetHeard /><RemoveWavescribe /></>],
-    ["connections", "Connections", "send", () => <><Outputs /><Advanced id="connections" label="For other programs"><FeedApi /></Advanced></>],
+    [
+      "storage",
+      "Storage and privacy",
+      "storage",
+      () => (
+        <>
+          <Storage />
+          <RadioKept />
+          <ForgetHeard />
+          <RemoveWavescribe />
+        </>
+      ),
+    ],
+    [
+      "connections",
+      "Connections",
+      "send",
+      () => (
+        <>
+          <Outputs />
+          <Advanced id="connections" label="For other programs">
+            <FeedApi />
+          </Advanced>
+        </>
+      ),
+    ],
     ["health", "Health", "pulse", () => <Status />],
     ["about", "About", "info", () => <About />],
   ],
 };
 
 /** Another device has Settings → Display only: how the page looks there is its own. */
-const ELSEWHERE: { label: string; pages: Page[] } = { label: "Settings", pages: SETTINGS.pages.filter(([id]) => id === "display") };
+const ELSEWHERE: { label: string; pages: Page[] } = {
+  label: "Settings",
+  pages: SETTINGS.pages.filter(([id]) => id === "display"),
+};
 
 /** Settings, its one area (`area`, as the router names it). */
 export default function Manage({ page }: { area: "settings"; page: string }) {
   useTopics("langs", "narrow", "state");
-  useEffect(() => { if (S.manage) loadModelLangs(); }, []);
+  useEffect(() => {
+    if (S.manage) loadModelLangs();
+  }, []);
   const a = S.manage ? SETTINGS : ELSEWHERE;
   const current = a.pages.find(([id]) => id === page) || a.pages[0];
   const single = a.pages.length === 1;
@@ -55,19 +84,29 @@ export default function Manage({ page }: { area: "settings"; page: string }) {
     // A new page starts at its top for the keyboard and screen readers too, not on the link left behind.
     body.current?.focus({ preventScroll: true });
     // A short window at a large text size scrolls the list: keep the current page in view.
-    nav.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    nav.current
+      ?.querySelector("[aria-current]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
     document.title = single ? `${a.label} · Wavescribe` : `${current[1]} · ${a.label} · Wavescribe`;
-    return () => { document.title = "Wavescribe"; };
+    return () => {
+      document.title = "Wavescribe";
+    };
   }, [current, a, single]);
   return (
     <div className={cx("manage", single && "is-single")}>
       {!single && (
         <nav ref={nav} className="m-nav" aria-labelledby="m-nav-h">
-          <h2 id="m-nav-h" className="m-nav-h">{a.label}</h2>
+          <h2 id="m-nav-h" className="m-nav-h">
+            {a.label}
+          </h2>
           <ul>
             {a.pages.map(([id, label, icon]) => (
               <li key={id}>
-                <a href={`#/settings/${id}`} aria-current={id === current[0] ? "page" : undefined} className={cx(id === current[0] && "is-current")}>
+                <a
+                  href={`#/settings/${id}`}
+                  aria-current={id === current[0] ? "page" : undefined}
+                  className={cx(id === current[0] && "is-current")}
+                >
                   <Icon name={icon} />
                   {label}
                 </a>
@@ -76,17 +115,24 @@ export default function Manage({ page }: { area: "settings"; page: string }) {
           </ul>
           {V.narrow && <PauseRow />}
           <p className="m-nav-note">{T.byMachine}</p>
-          <a className="m-nav-foot" href="/licenses.txt" target="_blank" rel="noopener">Licences of the page's parts</a>
+          <a className="m-nav-foot" href="/licenses.txt" target="_blank" rel="noopener">
+            Licences of the page's parts
+          </a>
         </nav>
       )}
       <main ref={body} className="m-body" id="main" tabIndex={-1} aria-labelledby="m-title">
         <div className="m-page">
-          <h2 className="m-title" id="m-title">{current[1]}</h2>
+          <h2 className="m-title" id="m-title">
+            {current[1]}
+          </h2>
           <FirstVisit screen={current[0]} />
           {current[3]()}
           {S.manage && (
             <p className="m-page-foot">
-              {T.byMachine} <a href="/licenses.txt" target="_blank" rel="noopener">Licences of the page's parts</a>
+              {T.byMachine}{" "}
+              <a href="/licenses.txt" target="_blank" rel="noopener">
+                Licences of the page's parts
+              </a>
             </p>
           )}
         </div>
@@ -108,7 +154,9 @@ function PauseRow() {
   };
   return (
     <div className="m-pause">
-      <Button size="sm" variant="secondary" icon="pause" busy={busy} onClick={press}>{T.pause}</Button>
+      <Button size="sm" variant="secondary" icon="pause" busy={busy} onClick={press}>
+        {T.pause}
+      </Button>
       <span>Stops every station and receiver until you resume.</span>
     </div>
   );

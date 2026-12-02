@@ -20,10 +20,17 @@ const TUNER: Reach = [[24, 1766]];
  * first; one bare pair is taken as a single range, and anything else as the tuner's own reach. */
 export function reachOf(v: unknown): Reach {
   const ok = (r: unknown): r is [number, number] =>
-    Array.isArray(r) && r.length === 2 && typeof r[0] === "number" && typeof r[1] === "number" && r[0] < r[1];
+    Array.isArray(r) &&
+    r.length === 2 &&
+    typeof r[0] === "number" &&
+    typeof r[1] === "number" &&
+    r[0] < r[1];
   if (ok(v)) return [[v[0], v[1]]];
   if (Array.isArray(v)) {
-    const rs = v.filter(ok).map((r): Span => [r[0], r[1]]).sort((a, b) => a[0] - b[0]);
+    const rs = v
+      .filter(ok)
+      .map((r): Span => [r[0], r[1]])
+      .sort((a, b) => a[0] - b[0]);
     if (rs.length) return rs;
   }
   return TUNER;
@@ -35,14 +42,18 @@ export function reachOf(v: unknown): Reach {
 export function centreRanges(width: number, tunes: Reach): [number, number][] {
   const half = width / 2;
   return tunes
-    .map(([lo, hi]): [number, number] => [Math.ceil((lo + half) * 1000 - 1e-6) / 1000, Math.floor((hi - half) * 1000 + 1e-6) / 1000])
+    .map(([lo, hi]): [number, number] => [
+      Math.ceil((lo + half) * 1000 - 1e-6) / 1000,
+      Math.floor((hi - half) * 1000 + 1e-6) / 1000,
+    ])
     .filter(([a, b]) => a <= b)
     .sort((x, y) => x[0] - y[0]);
 }
 
 /** The nearest centre to `c` where the whole window fits in one of the ranges. */
 export function clampCentre(c: number, width: number, tunes: Reach): number {
-  let best = toKhz(c), d = Infinity;
+  let best = toKhz(c),
+    d = Infinity;
   for (const [a, b] of centreRanges(width, tunes)) {
     const v = Math.min(b, Math.max(a, toKhz(c)));
     if (Math.abs(v - c) < d) [best, d] = [v, Math.abs(v - c)];
@@ -54,7 +65,8 @@ export function clampCentre(c: number, width: number, tunes: Reach): number {
  * else at the edge it reached on the way, the end of the range it was heading out of, at a gap or
  * at either end of what the tuner reaches. It never lands in a gap. */
 export function travelTo(from: number, to: number, width: number, tunes: Reach): number {
-  const rs = centreRanges(width, tunes), t = toKhz(to);
+  const rs = centreRanges(width, tunes),
+    t = toKhz(to);
   if (!rs.length) return toKhz(from);
   if (rs.some(([a, b]) => t >= a && t <= b)) return t;
   if (t > from) {
@@ -79,9 +91,12 @@ export const laneDrag = (c0: number, dy: number, width: number, h: number, tunes
  * for any other key (Page Up and Page Down go band by band: bandTravel). */
 export function keyStep(key: string, width: number): number | null {
   switch (key) {
-    case "ArrowUp": return width / 2;
-    case "ArrowDown": return -width / 2;
-    default: return null;
+    case "ArrowUp":
+      return width / 2;
+    case "ArrowDown":
+      return -width / 2;
+    default:
+      return null;
   }
 }
 
@@ -93,12 +108,24 @@ export type StepBand = { start_mhz: number; stop_mhz: number; privacy?: string |
  * of radio (what is found there shows, even where nothing can be heard); the window goes to that
  * band's middle, or as near as the receiver reaches while its window still holds some of the band;
  * a band it can't reach any of is passed over. Null past the top or the bottom band. */
-export function bandTravel(c: number, dir: 1 | -1, width: number, tunes: Reach, bands: readonly StepBand[]): number | null {
+export function bandTravel(
+  c: number,
+  dir: 1 | -1,
+  width: number,
+  tunes: Reach,
+  bands: readonly StepBand[],
+): number | null {
   let here: StepBand | null = null;
   for (const b of bands) {
-    if (b.start_mhz <= c && c <= b.stop_mhz && (!here || b.stop_mhz - b.start_mhz < here.stop_mhz - here.start_mhz)) here = b;
+    if (
+      b.start_mhz <= c &&
+      c <= b.stop_mhz &&
+      (!here || b.stop_mhz - b.start_mhz < here.stop_mhz - here.start_mhz)
+    )
+      here = b;
   }
-  const from = here ? here.start_mhz : c, at = toKhz(c);
+  const from = here ? here.start_mhz : c,
+    at = toKhz(c);
   const next = bands
     .filter((b) => (dir > 0 ? b.start_mhz > from + 1e-6 : b.start_mhz < from - 1e-6))
     .sort((a, b) => dir * (a.start_mhz - b.start_mhz));
@@ -139,15 +166,21 @@ export function spanAt(c: number, span: Span): Span {
 /** Where a receiver is tuned now: the middle of what it takes in now (the radio view's `span_mhz`,
  * Hear it's or a look's loan and a walk included), which needn't be its saved place
  * (`center_mhz`). */
-export const nowCentre = (rx: { span_mhz: Span }) => Math.round(((rx.span_mhz[0] + rx.span_mhz[1]) / 2) * 1e6) / 1e6;
+export const nowCentre = (rx: { span_mhz: Span }) =>
+  Math.round(((rx.span_mhz[0] + rx.span_mhz[1]) / 2) * 1e6) / 1e6;
 
 /** The receivers where the screen draws them: each one's window at its centre in `centres` (where
  * it is dragged, walked or lent, as the page knows it first), else where the radio view says it is
  * now. The page judges by these, never by the saved places: which receiver covers a frequency
  * when it is added, the band on a receiver's chip, the band a watch is offered on. */
-export function atCentres<R extends { id: string; span_mhz: Span }>(receivers: readonly R[], centres: Readonly<Record<string, number>>): R[] {
+export function atCentres<R extends { id: string; span_mhz: Span }>(
+  receivers: readonly R[],
+  centres: Readonly<Record<string, number>>,
+): R[] {
   return receivers.map((rx) => {
     const c = centres[rx.id];
-    return c == null || Math.abs(c - nowCentre(rx)) < 0.0005 ? rx : { ...rx, span_mhz: spanAt(c, rx.span_mhz) };
+    return c == null || Math.abs(c - nowCentre(rx)) < 0.0005
+      ? rx
+      : { ...rx, span_mhz: spanAt(c, rx.span_mhz) };
   });
 }

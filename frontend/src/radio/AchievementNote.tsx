@@ -21,13 +21,19 @@ export function useAchievementNote(on: boolean) {
   const [count, setCount] = useState<{ reached: number; total: number } | null>(null);
   useEffect(() => {
     if (!on) return;
-    let live = true, timer = 0;
+    let live = true,
+      timer = 0;
     const ask = async () => {
       if (!document.hidden) {
         const list = await achievementsNow();
         if (!live) return;
         if (list) {
-          setCount((c) => { const reached = list.filter((a) => a.reached_at != null).length; return c && c.reached === reached && c.total === list.length ? c : { reached, total: list.length }; });
+          setCount((c) => {
+            const reached = list.filter((a) => a.reached_at != null).length;
+            return c && c.reached === reached && c.total === list.length
+              ? c
+              : { reached, total: list.length };
+          });
           const r = newlyReached(seen.current, list, since.current);
           seen.current = r.seen;
           if (r.fresh.length) setQueue((q) => [...q, ...r.fresh]);
@@ -49,9 +55,16 @@ export function useAchievementNote(on: boolean) {
 export function AchievementsEntry({ count }: { count: { reached: number; total: number } | null }) {
   if (!count || !count.total) return null;
   return (
-    <button type="button" className="rd-achs" onClick={openAchievements} title={`Achievements: ${count.reached} of ${count.total} reached. Opens ${ACHIEVEMENTS_HOME.where}`}>
+    <button
+      type="button"
+      className="rd-achs"
+      onClick={openAchievements}
+      title={`Achievements: ${count.reached} of ${count.total} reached. Opens ${ACHIEVEMENTS_HOME.where}`}
+    >
       <Icon name="medal" size={14} aria-hidden="true" />
-      <span className="num">{count.reached} of {count.total}</span>
+      <span className="num">
+        {count.reached} of {count.total}
+      </span>
       <span className="sr-only"> achievements reached</span>
     </button>
   );
@@ -63,7 +76,11 @@ function openAchievements() {
   let tries = 0;
   const look = () => {
     const h = document.getElementById(ACHIEVEMENTS_HOME.heading);
-    if (h) return h.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (h)
+      return h.scrollIntoView({
+        block: "start",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
     if (++tries < 40) setTimeout(look, 75);
   };
   setTimeout(look, 75);
@@ -77,11 +94,23 @@ export function AchievementNote({ a, onDone }: { a: Achievement; onDone: () => v
     return () => clearTimeout(t);
   }, [a.id, held]);
   return (
-    <button type="button" className="rd-ach" title="Click to see it among the achievements"
-            onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}
-            onClick={() => { onDone(); openAchievements(); }}>
+    <button
+      type="button"
+      className="rd-ach"
+      title="Click to see it among the achievements"
+      onPointerEnter={() => setHeld(true)}
+      onPointerLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={() => setHeld(false)}
+      onClick={() => {
+        onDone();
+        openAchievements();
+      }}
+    >
       <Icon name="medal" size={14} />
-      <span>Achievement: <b>{a.title}</b></span>
+      <span>
+        Achievement: <b>{a.title}</b>
+      </span>
       <span className="sr-only">. Opens {ACHIEVEMENTS_HOME.where} at the achievements.</span>
     </button>
   );

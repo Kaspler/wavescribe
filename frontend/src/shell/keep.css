@@ -1,30 +1,103 @@
 /* The one Keep's dialog (shell/KeepDialog.tsx). */
 .keep {
-  width: min(560px, calc(100vw - 24px)); max-height: min(88dvh, 820px); padding: 0; margin: auto;
-  border: 1px solid var(--pop-border); border-radius: 12px; background: var(--raised); color: var(--ink);
-  box-shadow: var(--shadow-pop); overflow: auto; overscroll-behavior: contain;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(88dvh, 820px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--pop-border);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.keep[open] { animation: pop-in var(--med) var(--ease); }
-.keep::backdrop { background: var(--scrim); }
-.keep-head { display: flex; align-items: flex-start; gap: var(--s4); padding: var(--s6) var(--s5) var(--s3) var(--s6); }
-.keep-titles { flex: 1; min-width: 0; }
-.keep-title { margin: 0; font-size: var(--t-lg); font-weight: 650; line-height: 1.3; }
-.keep-sub { margin: 2px 0 0; color: var(--ink-3); font-size: var(--t-sm); overflow-wrap: anywhere; }
-.keep-body { display: block; padding: 0 var(--s6) var(--s6); }
-.keep-line { margin: 0 0 var(--s5); overflow-wrap: anywhere; }
-.keep .m-mode { margin-top: 0; }
-.keep-form.m-form { grid-template-columns: minmax(0, 1fr); }
-.keep-tick { margin-top: var(--s6); }
-.keep-tick .need-line { margin-top: 6px; padding-left: 26px; }
-.keep-kept, .keep-note { margin: var(--s4) 0 0; }
-.keep-trouble { margin: var(--s5) 0 0; }
-.keep-ask { margin: var(--s6) 0 0; }
-.keep-details { margin-top: var(--s5); }
-.keep-already { margin: var(--s5) 0 0; }
-.keep .m-trouble { margin-top: var(--s5); }
+.keep[open] {
+  animation: pop-in var(--med) var(--ease);
+}
+.keep::backdrop {
+  background: var(--scrim);
+}
+.keep-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s4);
+  padding: var(--s6) var(--s5) var(--s3) var(--s6);
+}
+.keep-titles {
+  flex: 1;
+  min-width: 0;
+}
+.keep-title {
+  margin: 0;
+  font-size: var(--t-lg);
+  font-weight: 650;
+  line-height: 1.3;
+}
+.keep-sub {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+}
+.keep-body {
+  display: block;
+  padding: 0 var(--s6) var(--s6);
+}
+.keep-line {
+  margin: 0 0 var(--s5);
+  overflow-wrap: anywhere;
+}
+.keep .m-mode {
+  margin-top: 0;
+}
+.keep-form.m-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.keep-tick {
+  margin-top: var(--s6);
+}
+.keep-tick .need-line {
+  margin-top: 6px;
+  padding-left: 26px;
+}
+.keep-kept,
+.keep-note {
+  margin: var(--s4) 0 0;
+}
+.keep-trouble {
+  margin: var(--s5) 0 0;
+}
+.keep-ask {
+  margin: var(--s6) 0 0;
+}
+.keep-details {
+  margin-top: var(--s5);
+}
+.keep-already {
+  margin: var(--s5) 0 0;
+}
+.keep .m-trouble {
+  margin-top: var(--s5);
+}
 @media (max-width: 560px) {
-  .keep { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 14px 14px 0 0; border-bottom: 0; }
+  .keep {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-radius: 14px 14px 0 0;
+    border-bottom: 0;
+  }
 }
 
 /* Keep's answer back, before its button: what keeping does with the choices as they stand. */
-.keep-says { margin-top: var(--s6); padding: var(--s3) var(--s4); border-left: 2px solid var(--rule-strong); color: var(--ink); font-size: var(--t-sm); line-height: 1.5; text-wrap: pretty; }
+.keep-says {
+  margin-top: var(--s6);
+  padding: var(--s3) var(--s4);
+  border-left: 2px solid var(--rule-strong);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
+}

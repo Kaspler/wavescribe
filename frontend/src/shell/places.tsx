@@ -25,7 +25,14 @@ export function PlaceLinks({ here, readHref }: { here: Place | null; readHref: s
   return (
     <nav className="hdr-nav" aria-label={T.places}>
       {PLACES.map(([p, label, , hint]) => (
-        <a key={p} href={hrefOf(p, readHref)} aria-current={p === here ? "page" : undefined} title={hint}>{label}</a>
+        <a
+          key={p}
+          href={hrefOf(p, readHref)}
+          aria-current={p === here ? "page" : undefined}
+          title={hint}
+        >
+          {label}
+        </a>
       ))}
     </nav>
   );
@@ -61,22 +68,43 @@ export function LampMenu({ label, lines }: { label: string; lines: string[] | nu
   return (
     <>
       <p className="lamp-head">{label}</p>
-      {lines?.map((l) => <p key={l} className="lamp-line">{l}</p>)}
+      {lines?.map((l) => (
+        <p key={l} className="lamp-line">
+          {l}
+        </p>
+      ))}
       {!on && <p className="lamp-line">{T.lampRunning(n)}</p>}
       <div className="lamp-pause">
-        <Button variant="secondary" icon={on ? "play" : "pause"} busy={busy} onClick={press} title={on ? T.resumeHint : T.pauseHint}>
+        <Button
+          variant="secondary"
+          icon={on ? "play" : "pause"}
+          busy={busy}
+          onClick={press}
+          title={on ? T.resumeHint : T.pauseHint}
+        >
           {on ? T.resumeListening : T.pause}
         </Button>
         {!on && <p className="lamp-line">{T.pauseWhat}</p>}
       </div>
-      <a className="btn btn-ghost btn-sm" href="#/settings/health"><Icon name="pulse" />{T.health}</a>
+      <a className="btn btn-ghost btn-sm" href="#/settings/health">
+        <Icon name="pulse" />
+        {T.health}
+      </a>
     </>
   );
 }
 
 /** Add a station: from the internet or from the radio, each opening its place. `up`: the question
  * opens above the button (the rail's foot). */
-export function AddStation({ className, up, size }: { className?: string; up?: boolean; size?: "sm" }) {
+export function AddStation({
+  className,
+  up,
+  size,
+}: {
+  className?: string;
+  up?: boolean;
+  size?: "sm";
+}) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -84,18 +112,33 @@ export function AddStation({ className, up, size }: { className?: string; up?: b
   const door = (href: string, icon: IconName, title: string, what: string) => (
     <a className="add-door" href={href} onClick={() => setOpen(false)}>
       <Icon name={icon} />
-      <span><strong>{title}</strong><span>{what}</span></span>
+      <span>
+        <strong>{title}</strong>
+        <span>{what}</span>
+      </span>
     </a>
   );
   return (
     <span className="menu-anchor add-anchor">
-      <button ref={btn} type="button" className={cx(className, size === "sm" && "btn btn-ghost btn-sm")} title={T.addHint}
-              aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+      <button
+        ref={btn}
+        type="button"
+        className={cx(className, size === "sm" && "btn btn-ghost btn-sm")}
+        title={T.addHint}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      >
         <Icon name="plus" />
         {T.addStation}
       </button>
       {open && (
-        <div ref={pop} className={cx("pop", "add-pop", up && "is-up")} role="dialog" aria-label={T.addFrom}>
+        <div
+          ref={pop}
+          className={cx("pop", "add-pop", up && "is-up")}
+          role="dialog"
+          aria-label={T.addFrom}
+        >
           <p className="add-q">{T.addFrom}</p>
           {door("#/internet", "globe", T.addInternet, T.addInternetWhat)}
           {door("#/radio", "antenna", T.addRadio, T.addRadioWhat)}

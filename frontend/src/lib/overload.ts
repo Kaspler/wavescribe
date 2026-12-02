@@ -8,7 +8,13 @@ import type { Overload } from "./types";
 export function overloadOf(x: unknown): Overload | null {
   if (!x || typeof x !== "object") return null;
   const o = x as Record<string, unknown>;
-  if (typeof o.t !== "number" || !Number.isFinite(o.t) || typeof o.message !== "string" || !o.message) return null;
+  if (
+    typeof o.t !== "number" ||
+    !Number.isFinite(o.t) ||
+    typeof o.message !== "string" ||
+    !o.message
+  )
+    return null;
   const f = o.freq_hz;
   return {
     t: o.t,
@@ -26,7 +32,10 @@ export function channelOf(o: Overload): number | null {
 
 /** A watch's warning as said beside its overload: nothing when it is the overload's own sentence
  * (deaf because of it), so it is said once. */
-export function warningBeside(warning: string | null | undefined, overload: Overload | null): string | null {
+export function warningBeside(
+  warning: string | null | undefined,
+  overload: Overload | null,
+): string | null {
   if (!warning) return null;
   return overload && warning === overload.message ? null : warning;
 }

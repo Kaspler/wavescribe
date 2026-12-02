@@ -5,7 +5,15 @@
 // translation" chip whose line had none because the Mac was busy or no model was ready
 // (LaterMenuBody, in the chip's menu).
 import { useEffect, useState } from "react";
-import { LATER_ACTION, type LaterRequest, isEnded, laterWords, moreToAsk, pausedOf, refusalWords } from "../lib/later";
+import {
+  LATER_ACTION,
+  type LaterRequest,
+  isEnded,
+  laterWords,
+  moreToAsk,
+  pausedOf,
+  refusalWords,
+} from "../lib/later";
 import { S } from "../lib/live";
 import { type MenuApi, MenuItem } from "../lib/menu";
 import { useTopics } from "../lib/store";
@@ -19,7 +27,8 @@ const lines = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
 
 /** A refusal or failure in plain words. */
 function said(e: unknown, name: string): string {
-  if (e instanceof ApiError) return refusalWords(e.code, name, e.message, Number(e.data?.skipped) || 0);
+  if (e instanceof ApiError)
+    return refusalWords(e.code, name, e.message, Number(e.data?.skipped) || 0);
   return refusalWords(undefined, name, e instanceof Error ? e.message : String(e));
 }
 
@@ -27,7 +36,11 @@ function said(e: unknown, name: string): string {
 async function ask(st: Station): Promise<string | null> {
   try {
     const r = await startLater(st.id);
-    toast(r ? `Translating ${lines(r.total)} of ${st.name} behind what is being said now` : "Translating");
+    toast(
+      r
+        ? `Translating ${lines(r.total)} of ${st.name} behind what is being said now`
+        : "Translating",
+    );
     return null;
   } catch (e) {
     return said(e, st.name);
@@ -39,14 +52,17 @@ export function TranslationNote({ st }: { st: Station }) {
   const manage = S.manage;
   const [busy, setBusy] = useState<"ask" | "stop" | null>(null);
   const [why, setWhy] = useState<string | null>(null);
-  useEffect(() => { if (manage) void loadLater(); }, [manage, st.id]);
+  useEffect(() => {
+    if (manage) void loadLater();
+  }, [manage, st.id]);
   const paused = pausedOf(S.live[st.id]?.translation_paused);
   const req = manage ? requestFor(st.id) : null;
   const resumed = manage ? LT.resumed[st.id] : undefined;
   const running = !!req && !isEnded(req);
   // Offered once translation runs again: after a pause this page saw end, or after a request
   // that stopped short or found more than it took.
-  const offer = manage && S.canControl && !paused && !running && (!!resumed || (!!req && moreToAsk(req)));
+  const offer =
+    manage && S.canControl && !paused && !running && (!!resumed || (!!req && moreToAsk(req)));
   const closable = manage && !running && (!!req || (!paused && !!resumed));
   if (!paused && !req && !resumed && !why) return null;
   const press = async () => {
@@ -68,26 +84,59 @@ export function TranslationNote({ st }: { st: Station }) {
   return (
     <div className="col-tr">
       {paused && (
-        <p>{paused.message}{paused.lines ? ` ${lines(paused.lines)} left untranslated so far.` : ""}</p>
+        <p>
+          {paused.message}
+          {paused.lines ? ` ${lines(paused.lines)} left untranslated so far.` : ""}
+        </p>
       )}
       {!paused && resumed && !req && (
         <p>
-          Translation resumed at <span className="num">{hm(resumed.at)}</span>. {lines(resumed.lines)} said while it was paused{" "}
-          {resumed.lines === 1 ? "has" : "have"} no translation.
+          Translation resumed at <span className="num">{hm(resumed.at)}</span>.{" "}
+          {lines(resumed.lines)} said while it was paused {resumed.lines === 1 ? "has" : "have"} no
+          translation.
         </p>
       )}
       {req && <p className="col-tr-req">{laterWords(req)}</p>}
-      {why && <p className="col-tr-why" role="status">{why}</p>}
+      {why && (
+        <p className="col-tr-why" role="status">
+          {why}
+        </p>
+      )}
       {(running || offer || closable) && (
         <div className="col-tr-actions">
           {running && S.canControl && (
-            <Button size="sm" variant="secondary" icon="stop" busy={busy === "stop"} onClick={() => void stop(req!)}>Stop</Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="stop"
+              busy={busy === "stop"}
+              onClick={() => void stop(req!)}
+            >
+              Stop
+            </Button>
           )}
           {offer && (
-            <Button size="sm" variant="secondary" icon="languages" busy={busy === "ask"} onClick={() => void press()}>{LATER_ACTION}</Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon="languages"
+              busy={busy === "ask"}
+              onClick={() => void press()}
+            >
+              {LATER_ACTION}
+            </Button>
           )}
           {closable && (
-            <Button size="sm" variant="ghost" onClick={() => { setWhy(null); dismissLater(st.id); }}>Put this away</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setWhy(null);
+                dismissLater(st.id);
+              }}
+            >
+              Put this away
+            </Button>
           )}
         </div>
       )}
@@ -101,7 +150,10 @@ export function LaterMenuBody({ st, hint, menu }: { st: Station; hint: string; m
   useTopics("later");
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
-  useEffect(() => { void loadLater(); setWhy(null); }, [menu.of]);
+  useEffect(() => {
+    void loadLater();
+    setWhy(null);
+  }, [menu.of]);
   const req = requestFor(st.id);
   const running = !!req && !isEnded(req);
   const note = `${menu.id}-why`;
@@ -127,11 +179,23 @@ export function LaterMenuBody({ st, hint, menu }: { st: Station; hint: string; m
   };
   return (
     <>
-      <p className="menu-pop-note" id={note}>{hint}</p>
+      <p className="menu-pop-note" id={note}>
+        {hint}
+      </p>
       {running && <p className="menu-pop-note">{laterWords(req!)}</p>}
-      {running
-        ? <MenuItem onSelect={() => void stop()} aria-busy={busy || undefined}>Stop translating these lines</MenuItem>
-        : <MenuItem onSelect={() => void press()} aria-busy={busy || undefined} aria-describedby={note}>{LATER_ACTION}</MenuItem>}
+      {running ? (
+        <MenuItem onSelect={() => void stop()} aria-busy={busy || undefined}>
+          Stop translating these lines
+        </MenuItem>
+      ) : (
+        <MenuItem
+          onSelect={() => void press()}
+          aria-busy={busy || undefined}
+          aria-describedby={note}
+        >
+          {LATER_ACTION}
+        </MenuItem>
+      )}
       {why && <NeedLine need={{ id: `${menu.id}-refused`, say: why }} told />}
     </>
   );

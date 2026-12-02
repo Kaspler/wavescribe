@@ -78,7 +78,9 @@ export function share(env: Env, h: Handlers): Shared {
   const shared: Shared = {
     leading: () => leading,
     changed: () => ch?.post({ k: "stations" }),
-    leave: () => { if (leading) ch?.post({ k: "conn", conn: "reconnecting" }); },
+    leave: () => {
+      if (leading) ch?.post({ k: "conn", conn: "reconnecting" });
+    },
   };
   if (!ch || !env.acquire) {
     lead();

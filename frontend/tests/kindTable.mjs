@@ -5,7 +5,9 @@
 // confirmed. For the tests only.
 import { readFileSync } from "node:fs";
 
-export const K = JSON.parse(readFileSync(new URL("./fixtures/kindTable.json", import.meta.url), "utf8"));
+export const K = JSON.parse(
+  readFileSync(new URL("./fixtures/kindTable.json", import.meta.url), "utf8"),
+);
 
 /** The acts a kind's listening gives (radio/offers.py `_listening`). */
 const LISTENING = ["add", "hear", "watch", "ear"];
@@ -25,7 +27,15 @@ export function confirmationsWith(confirmed = []) {
   const kinds = {};
   for (const [k, says] of Object.entries(K.says)) {
     if (!Object.keys(says).length) continue;
-    kinds[k] = { acts: Object.fromEntries(Object.keys(says).map((a) => [a, a === "listen" && confirmed.includes(k) ? { at: 1, by: "page" } : null])), says };
+    kinds[k] = {
+      acts: Object.fromEntries(
+        Object.keys(says).map((a) => [
+          a,
+          a === "listen" && confirmed.includes(k) ? { at: 1, by: "page" } : null,
+        ]),
+      ),
+      says,
+    };
   }
   return { kinds, kind_rules: rulesWith(confirmed), kind_names: K.kind_names };
 }

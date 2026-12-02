@@ -4,7 +4,17 @@
 // (shell/DisplayPage.tsx).
 import { langName, langNameEn, sameLang, shownLang } from "../lib/lang";
 import { S } from "../lib/live";
-import { LOOKS, P, type Look, type Size, type Theme, fallOf, lookOf, setPrefs, visible } from "../lib/prefs";
+import {
+  LOOKS,
+  P,
+  type Look,
+  type Size,
+  type Theme,
+  fallOf,
+  lookOf,
+  setPrefs,
+  visible,
+} from "../lib/prefs";
 import { useTopics } from "../lib/store";
 import { Check, Segmented, Select } from "../components/ui";
 import { T } from "./strings";
@@ -21,24 +31,46 @@ const SIZES: { value: Size; label: React.ReactNode; name: string }[] = [
 export function ReadingChoices() {
   useTopics("prefs", "state");
   const targets = [...new Set(S.stations.flatMap((s) => s.translate_to))];
-  const missing = P.lang ? S.stations.filter((s) => visible(s.id) && !sameLang(shownLang(s, P.lang), P.lang)) : [];
+  const missing = P.lang
+    ? S.stations.filter((s) => visible(s.id) && !sameLang(shownLang(s, P.lang), P.lang))
+    : [];
   return (
     <>
       <div className="set-row">
-        <label className="set-label" htmlFor="pref-lang">{T.readIn}</label>
-        <Select id="pref-lang" value={targets.includes(P.lang || "") ? P.lang! : ""} onChange={(e) => setPrefs({ lang: e.target.value })}
-                options={[["", T.originalLanguage], ...targets.map((t) => [t, langName(t)] as [string, string])]} />
+        <label className="set-label" htmlFor="pref-lang">
+          {T.readIn}
+        </label>
+        <Select
+          id="pref-lang"
+          value={targets.includes(P.lang || "") ? P.lang! : ""}
+          onChange={(e) => setPrefs({ lang: e.target.value })}
+          options={[
+            ["", T.originalLanguage],
+            ...targets.map((t) => [t, langName(t)] as [string, string]),
+          ]}
+        />
         {missing.length > 0 && (
           <p className="set-hint">
-            Not translated into {langNameEn(P.lang!)}: {missing.map((s) => s.name).join(", ")}. {missing.length === 1 ? "It shows its" : "They show their"} own language or {missing.length === 1 ? "its" : "their"} first translation.
+            Not translated into {langNameEn(P.lang!)}: {missing.map((s) => s.name).join(", ")}.{" "}
+            {missing.length === 1 ? "It shows its" : "They show their"} own language or{" "}
+            {missing.length === 1 ? "its" : "their"} first translation.
           </p>
         )}
       </div>
       <div className="set-row">
-        <span className="set-label" id="pref-size">{T.textSize}</span>
-        <Segmented label={T.textSize} value={P.size} onChange={(size) => setPrefs({ size })} options={SIZES} />
+        <span className="set-label" id="pref-size">
+          {T.textSize}
+        </span>
+        <Segmented
+          label={T.textSize}
+          value={P.size}
+          onChange={(size) => setPrefs({ size })}
+          options={SIZES}
+        />
       </div>
-      <Check checked={P.src} onChange={(src) => setPrefs({ src })}>{T.showOriginal}</Check>
+      <Check checked={P.src} onChange={(src) => setPrefs({ src })}>
+        {T.showOriginal}
+      </Check>
     </>
   );
 }
@@ -51,20 +83,43 @@ export function LookChoices() {
     <>
       <div className="set-row">
         <span className="set-label">{T.theme}</span>
-        <Segmented<Theme> label={T.theme} value={P.theme} onChange={(theme) => setPrefs({ theme })}
-                          options={[{ value: "", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <Segmented<Theme>
+          label={T.theme}
+          value={P.theme}
+          onChange={(theme) => setPrefs({ theme })}
+          options={[
+            { value: "", label: "Auto" },
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ]}
+        />
       </div>
       <div className="set-row">
-        <label className="set-label" htmlFor="pref-look">{T.look}</label>
-        <Select id="pref-look" value={lookOf(P.look).value} onChange={(e) => setPrefs({ look: e.target.value as Look, fall: "" })}
-                options={LOOKS.map((l) => [l.value, l.value === "chart" ? `${l.name} (default)` : l.name] as [string, string])} />
+        <label className="set-label" htmlFor="pref-look">
+          {T.look}
+        </label>
+        <Select
+          id="pref-look"
+          value={lookOf(P.look).value}
+          onChange={(e) => setPrefs({ look: e.target.value as Look, fall: "" })}
+          options={LOOKS.map(
+            (l) =>
+              [l.value, l.value === "chart" ? `${l.name} (default)` : l.name] as [string, string],
+          )}
+        />
       </div>
       <div className="set-row">
         <span className="set-label">{T.waterfall}</span>
         {/* The look's own map is no choice at all: picking it again follows the look from then on. */}
-        <Segmented<"sea" | "warm"> label={T.waterfall} value={fallOf()}
-                                   onChange={(fall) => setPrefs({ fall: fall === lookOf(P.look).fall ? "" : fall })}
-                                   options={[{ value: "sea", label: "Sea" }, { value: "warm", label: "Warm" }]} />
+        <Segmented<"sea" | "warm">
+          label={T.waterfall}
+          value={fallOf()}
+          onChange={(fall) => setPrefs({ fall: fall === lookOf(P.look).fall ? "" : fall })}
+          options={[
+            { value: "sea", label: "Sea" },
+            { value: "warm", label: "Warm" },
+          ]}
+        />
       </div>
     </>
   );
@@ -75,7 +130,8 @@ export function About() {
   useTopics("state");
   return (
     <p className="set-about">
-      {S.mtModel ? "Speech recognition and translation run" : "Speech recognition runs"} offline, on {S.manage ? "this machine" : "the machine Wavescribe runs on"}.
+      {S.mtModel ? "Speech recognition and translation run" : "Speech recognition runs"} offline, on{" "}
+      {S.manage ? "this machine" : "the machine Wavescribe runs on"}.
       {S.noncommercial.length > 0 && <> Non-commercial use only: {S.noncommercial.join(", ")}.</>}
     </p>
   );

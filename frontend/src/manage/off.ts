@@ -4,4 +4,5 @@
 
 /** The server's sentence, or null where it says nothing (an older server, or nothing is off), so
  * the page's own line stays. */
-export const offSaid = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
+export const offSaid = (v: unknown): string | null =>
+  typeof v === "string" && v.trim() ? v : null;

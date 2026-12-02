@@ -6,7 +6,18 @@
 import { useEffect, useRef, useState } from "react";
 import { S, loadState } from "../lib/live";
 import { langNameEn } from "../lib/lang";
-import { type Need, type ModelsView, asksForModels, awaitedDownload, awaitedModels, neededModels, noText, progressText, sentence, totalGb } from "../lib/models";
+import {
+  type Need,
+  type ModelsView,
+  asksForModels,
+  awaitedDownload,
+  awaitedModels,
+  neededModels,
+  noText,
+  progressText,
+  sentence,
+  totalGb,
+} from "../lib/models";
 import { get, post } from "../manage/api";
 import { go } from "../lib/router";
 import { useTopics } from "../lib/store";
@@ -22,7 +33,9 @@ export function FirstRun() {
   const without = S.stations.filter(noText);
   const waiting = asksForModels(S.stations, S.manage);
   // Written down already: a station whose speech model is here (another machine's comes as text).
-  const ready = S.stations.filter((s) => s.transcribe && !!s.asr_model && s.kind !== "remote" && s.available && !s.disabled).length;
+  const ready = S.stations.filter(
+    (s) => s.transcribe && !!s.asr_model && s.kind !== "remote" && s.available && !s.disabled,
+  ).length;
   const [needs, setNeeds] = useState<Need[] | null>(null);
   const [downloads, setDownloads] = useState<ModelsView["downloads"]>();
   const [tick, setTick] = useState(0); // a Retry looks again at once
@@ -50,33 +63,87 @@ export function FirstRun() {
     };
     look();
     const t = setInterval(look, LOOK_MS);
-    return () => { on = false; clearInterval(t); };
+    return () => {
+      on = false;
+      clearInterval(t);
+    };
   }, [waiting, tick]);
   if (!waiting) return null;
   // Some stations are written down already: only the ones that wait are named.
   const some = ready > 0;
-  const models = awaitedModels(without.map((s) => s.language), needs || []);
-  const gb = !needs?.length ? null : some && models.length ? models.reduce((sum, m) => sum + (m.gb || 0), 0) : totalGb(needs);
-  const { running, failed } = awaitedDownload(downloads, (needs || []).map((n) => n.entry.id));
-  const title = some ? T.firstRunSome(without.map((s) => s.name)) : running ? T.downloadingTitle : T.firstRunTitle;
+  const models = awaitedModels(
+    without.map((s) => s.language),
+    needs || [],
+  );
+  const gb = !needs?.length
+    ? null
+    : some && models.length
+      ? models.reduce((sum, m) => sum + (m.gb || 0), 0)
+      : totalGb(needs);
+  const { running, failed } = awaitedDownload(
+    downloads,
+    (needs || []).map((n) => n.entry.id),
+  );
+  const title = some
+    ? T.firstRunSome(without.map((s) => s.name))
+    : running
+      ? T.downloadingTitle
+      : T.firstRunTitle;
   return (
     <section className="firstrun" aria-labelledby="firstrun-h">
       <Icon name="download" className="firstrun-icon" />
       <div className="firstrun-text">
-        <h2 id="firstrun-h" dir="auto">{title}</h2>
+        <h2 id="firstrun-h" dir="auto">
+          {title}
+        </h2>
         <p>
-          {running ? T.downloadingBody(running.model, ...progressText(running))
-            : some ? T.firstRunSomeBody(without.length, models.map((m) => T.speechModelFor(m.languages.map(langNameEn), m.id)), gb, ready)
-            : T.firstRunBody(gb)}
+          {running
+            ? T.downloadingBody(running.model, ...progressText(running))
+            : some
+              ? T.firstRunSomeBody(
+                  without.length,
+                  models.map((m) => T.speechModelFor(m.languages.map(langNameEn), m.id)),
+                  gb,
+                  ready,
+                )
+              : T.firstRunBody(gb)}
         </p>
-        {running && <progress max={100} value={running.total_bytes ? (100 * (running.bytes || 0)) / running.total_bytes : undefined}
-                              aria-label={T.downloadingTitle} />}
-        {failed && <p><span className="is-trouble">{sentence(failed.error || T.downloadFailed(failed.model))}</span></p>}
+        {running && (
+          <progress
+            max={100}
+            value={
+              running.total_bytes ? (100 * (running.bytes || 0)) / running.total_bytes : undefined
+            }
+            aria-label={T.downloadingTitle}
+          />
+        )}
+        {failed && (
+          <p>
+            <span className="is-trouble">
+              {sentence(failed.error || T.downloadFailed(failed.model))}
+            </span>
+          </p>
+        )}
       </div>
       {failed ? (
-        <ActButton variant="primary" icon="download" run={async () => { await post(`/models/${failed.model}/fetch`); setTick((n) => n + 1); }}>{T.retry}</ActButton>
+        <ActButton
+          variant="primary"
+          icon="download"
+          run={async () => {
+            await post(`/models/${failed.model}/fetch`);
+            setTick((n) => n + 1);
+          }}
+        >
+          {T.retry}
+        </ActButton>
       ) : (
-        <Button variant={running ? "ghost" : "primary"} icon="right" onClick={() => go("#/settings/languages")}>{running ? T.seeDownload : T.getModels}</Button>
+        <Button
+          variant={running ? "ghost" : "primary"}
+          icon="right"
+          onClick={() => go("#/settings/languages")}
+        >
+          {running ? T.seeDownload : T.getModels}
+        </Button>
       )}
       <p className="firstrun-note">{T.byMachine}</p>
     </section>

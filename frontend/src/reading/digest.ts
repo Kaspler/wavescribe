@@ -4,7 +4,13 @@
 // functions over the server's JSON, so they can be tested without a page; the words around them
 // are in strings.ts.
 
-export const OUTCOMES = ["points", "nothing_said", "not_read", "nothing_stood_out", "unsourced"] as const;
+export const OUTCOMES = [
+  "points",
+  "nothing_said",
+  "not_read",
+  "nothing_stood_out",
+  "unsourced",
+] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
 /** A line a point rests on, as Ask's answers give theirs. */
@@ -78,7 +84,9 @@ export interface Answer {
  * a phone reading the page over plain http on the home network. */
 export function newId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 // -- the window ------------------------------------------------------------------------------
@@ -124,7 +132,12 @@ export function untilClock(text: string, since: number): number | null {
 /** Why a window from `since` to `until` (now when none) can't be asked for: "later" (it ends
  * after now), "soon" (it is less than a minute long), "far" (longer than `longest` minutes, the
  * most the server reads), or null when it can. */
-export function windowProblem(since: number, now: number, longest: number, until?: number): "later" | "soon" | "far" | null {
+export function windowProblem(
+  since: number,
+  now: number,
+  longest: number,
+  until?: number,
+): "later" | "soon" | "far" | null {
   const end = until ?? now;
   if (end > now) return "later";
   if (end - since < 60) return "soon";
@@ -151,11 +164,15 @@ export function lastNight(now: Date, longest: number): { at: number; until: numb
 
 /** The request for a summary of `stations` over `choice`, in `language` (the server's default
  * when none), read aloud on the Wavescribe machine with `speak`, under the id `id`. */
-export function digestBody(choice: Choice, o: { id: string; stations: string[]; language?: string; speak?: boolean }): Record<string, unknown> {
+export function digestBody(
+  choice: Choice,
+  o: { id: string; stations: string[]; language?: string; speak?: boolean },
+): Record<string, unknown> {
   const out: Record<string, unknown> = { kind: "digest", id: o.id, stations: o.stations };
   if (choice.kind === "minutes") out.minutes = choice.minutes;
   else out.since = Math.floor(choice.at);
-  if (choice.kind !== "minutes" && choice.kind !== "away" && choice.until != null) out.until = Math.floor(choice.until);
+  if (choice.kind !== "minutes" && choice.kind !== "away" && choice.until != null)
+    out.until = Math.floor(choice.until);
   if (o.language) out.language = o.language;
   if (o.speak) out.speak = true;
   return out;
@@ -174,10 +191,18 @@ export function nowBody(id: string, station: string, language?: string): Record<
  * the page then says the answer couldn't be read rather than drawing half of it. */
 export function answerOf(data: unknown): Answer | null {
   const a = data as Answer | null;
-  if (!a || typeof a !== "object" || !(OUTCOMES as readonly string[]).includes(a.outcome)) return null;
-  if (!Array.isArray(a.points) || !Array.isArray(a.sources) || !Array.isArray(a.stations)) return null;
-  if (!a.window || !Number.isFinite(a.window.since) || !Number.isFinite(a.window.until)) return null;
-  return { ...a, alerts: Array.isArray(a.alerts) ? a.alerts : [], unread: a.unread || {}, names: a.names || {} };
+  if (!a || typeof a !== "object" || !(OUTCOMES as readonly string[]).includes(a.outcome))
+    return null;
+  if (!Array.isArray(a.points) || !Array.isArray(a.sources) || !Array.isArray(a.stations))
+    return null;
+  if (!a.window || !Number.isFinite(a.window.since) || !Number.isFinite(a.window.until))
+    return null;
+  return {
+    ...a,
+    alerts: Array.isArray(a.alerts) ? a.alerts : [],
+    unread: a.unread || {},
+    names: a.names || {},
+  };
 }
 
 /** What the page shows of an answer: its points, or else the server's own sentences for the
@@ -195,7 +220,9 @@ export function shown(a: Answer): Shown {
   const points = a.outcome === "points" ? a.points || [] : [];
   const notice = a.notice || null;
   if (!points.length) return { points: [], sentences: a.text || null, unread: [], notice };
-  const unread = Object.entries(a.unread || {}).map(([id, why]) => [a.names?.[id] || id, why] as [string, string]);
+  const unread = Object.entries(a.unread || {}).map(
+    ([id, why]) => [a.names?.[id] || id, why] as [string, string],
+  );
   return { points, sentences: null, unread, notice };
 }
 
@@ -250,8 +277,14 @@ export interface Failure {
 }
 
 /** A failure without an answer from the server, or with one the page can't read. */
-export const failure = (kind: "failed" | "unreachable", text: string): Failure =>
-  ({ kind, code: null, text, retry: true, retryAt: null, maxMinutes: null });
+export const failure = (kind: "failed" | "unreachable", text: string): Failure => ({
+  kind,
+  code: null,
+  text,
+  retry: true,
+  retryAt: null,
+  maxMinutes: null,
+});
 
 /** The server's words, set as a sentence of their own: it writes them to follow a colon. */
 export function asSentence(s: string): string {
@@ -269,20 +302,44 @@ const OFF = ["no_store", "no_llm", "not_set_up"];
  * another request took (asked again, it gets a new one). A refusal with no code is the gate's,
  * before any digest is looked at: a read token wanted (401), or this device not allowed to use
  * the model (403). Any other code is shown in the server's words. `now`: seconds since 1970. */
-export function failureOf(status: number, data: unknown, o: { retryAfter?: string | null; now?: number } = {}): Failure {
-  const d = (data && typeof data === "object" ? data : {}) as { error?: unknown; code?: unknown; max_minutes?: unknown; retry_after_s?: unknown };
+export function failureOf(
+  status: number,
+  data: unknown,
+  o: { retryAfter?: string | null; now?: number } = {},
+): Failure {
+  const d = (data && typeof data === "object" ? data : {}) as {
+    error?: unknown;
+    code?: unknown;
+    max_minutes?: unknown;
+    retry_after_s?: unknown;
+  };
   const code = typeof d.code === "string" && d.code ? d.code : null;
-  const text = asSentence(typeof d.error === "string" && d.error ? d.error : `the server answered ${status}`);
-  const kind: Failure["kind"] = code === "busy" ? "busy"
-    : code === "failed" ? "failed"
-    : code && OFF.includes(code) ? "unavailable"
-    : code ? (status >= 500 ? "failed" : "refused")
-    : status === 401 ? "token"
-    : status === 403 ? "off_here"
-    : status >= 500 ? "failed"
-    : "refused";
+  const text = asSentence(
+    typeof d.error === "string" && d.error ? d.error : `the server answered ${status}`,
+  );
+  const kind: Failure["kind"] =
+    code === "busy"
+      ? "busy"
+      : code === "failed"
+        ? "failed"
+        : code && OFF.includes(code)
+          ? "unavailable"
+          : code
+            ? status >= 500
+              ? "failed"
+              : "refused"
+            : status === 401
+              ? "token"
+              : status === 403
+                ? "off_here"
+                : status >= 500
+                  ? "failed"
+                  : "refused";
   // The answer's own retry_after_s, else its Retry-After header: the same time, in seconds.
-  const own = typeof d.retry_after_s === "number" && Number.isFinite(d.retry_after_s) && d.retry_after_s > 0 ? d.retry_after_s : null;
+  const own =
+    typeof d.retry_after_s === "number" && Number.isFinite(d.retry_after_s) && d.retry_after_s > 0
+      ? d.retry_after_s
+      : null;
   const after = own ?? Number.parseInt(o.retryAfter ?? "", 10);
   const given = Number.isFinite(after) && after > 0;
   // A refusal the page has no code for, sent with a time to try again (a server newer than this
@@ -291,7 +348,9 @@ export function failureOf(status: number, data: unknown, o: { retryAfter?: strin
   const retryAt = waits ? Math.ceil((o.now ?? Date.now() / 1000) + (given ? after : 60)) : null;
   const max = Number(d.max_minutes);
   return {
-    kind, code, text,
+    kind,
+    code,
+    text,
     retry: waits || kind === "failed" || code === "id_in_use",
     retryAt,
     maxMinutes: code === "bad_window" && Number.isFinite(max) && max > 0 ? max : null,
@@ -319,15 +378,20 @@ const STATES: readonly string[] = ["in_line", "waiting", "writing"];
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 
 export function waitOf(status: unknown, id: string): Wait | null {
-  const rows = status && typeof status === "object" ? (status as { digests?: unknown }).digests : null;
+  const rows =
+    status && typeof status === "object" ? (status as { digests?: unknown }).digests : null;
   if (!Array.isArray(rows)) return null;
-  const row = rows.find((r) => r && typeof r === "object" && (r as { id?: unknown }).id === id) as Record<string, unknown> | undefined;
+  const row = rows.find((r) => r && typeof r === "object" && (r as { id?: unknown }).id === id) as
+    Record<string, unknown> | undefined;
   if (!row || typeof row.state !== "string" || !STATES.includes(row.state)) return null;
-  const calls = count(row.calls), call = count(row.call);
+  const calls = count(row.calls),
+    call = count(row.call);
   return {
     state: row.state as Wait["state"],
     behind: Math.round(count(row.behind) ?? 0),
-    what: Array.isArray(row.behind_what) ? row.behind_what.filter((k): k is string => typeof k === "string") : [],
+    what: Array.isArray(row.behind_what)
+      ? row.behind_what.filter((k): k is string => typeof k === "string")
+      : [],
     turnIn: count(row.turn_in_s),
     call: call != null && calls != null && call >= 1 && calls >= 1 ? Math.min(call, calls) : null,
     calls: call != null && calls != null && call >= 1 && calls >= 1 ? calls : null,
@@ -353,7 +417,9 @@ export interface Coverable {
  * column is on screen, but for the ones the reader left out in the summary's own choice
  * (`picked`: id to in or out); a watch is out until chosen. */
 export function coveredStations(list: Coverable[], picked: Record<string, boolean> = {}): string[] {
-  return list.filter((s) => (Object.hasOwn(picked, s.id) ? picked[s.id] : !s.watch)).map((s) => s.id);
+  return list
+    .filter((s) => (Object.hasOwn(picked, s.id) ? picked[s.id] : !s.watch))
+    .map((s) => s.id);
 }
 
 // -- reading aloud ---------------------------------------------------------------------------
@@ -373,12 +439,17 @@ const NO_SPACES = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 export function spokenSeconds(a: Answer): number {
   const name = (id: string) => a.names[id] || id;
   const opening = Math.min(SPOKEN_CHARS, OPENING_CHARS + a.stations.map(name).join(", ").length);
-  const earlier = a.alerts.length ? Math.min(SPOKEN_CHARS, 30 + 20 * Math.min(EARLIER_LISTED, a.alerts.length)) : 0;
+  const earlier = a.alerts.length
+    ? Math.min(SPOKEN_CHARS, 30 + 20 * Math.min(EARLIER_LISTED, a.alerts.length))
+    : 0;
   let s = (opening + earlier) / CHARS_PER_S;
   let left = SPOKEN_S;
   let said = 0;
   for (const p of a.points) {
-    const line = `${a.kind === "now" ? "" : `${p.stations.map(name).join(", ")}: `}${p.text}`.slice(0, SPOKEN_CHARS);
+    const line = `${a.kind === "now" ? "" : `${p.stations.map(name).join(", ")}: `}${p.text}`.slice(
+      0,
+      SPOKEN_CHARS,
+    );
     const t = line.length / (NO_SPACES.test(line) ? DENSE_CHARS_PER_S : CHARS_PER_S);
     left -= t;
     if (said && left < 0) break;
@@ -399,12 +470,17 @@ interface Delivered {
  * within the summary's reading or up to `ALERT_SPEECH_S` after it. When the first did, or null.
  * `speech`: when the summary began to be read, and for about how long (seconds). */
 export const ALERT_SPEECH_S = 20;
-export function cutAt(speech: { at: number; seconds: number }, alerts: Iterable<Delivered>): number | null {
+export function cutAt(
+  speech: { at: number; seconds: number },
+  alerts: Iterable<Delivered>,
+): number | null {
   let first: number | null = null;
   for (const a of alerts) {
     const at = a.delivered_at;
     if (at == null || !Number.isFinite(at)) continue;
-    const spoke = Object.entries(a.actions || {}).some(([k, v]) => k.startsWith("speak:") && v === "ok");
+    const spoke = Object.entries(a.actions || {}).some(
+      ([k, v]) => k.startsWith("speak:") && v === "ok",
+    );
     if (!spoke || at < speech.at || at > speech.at + speech.seconds + ALERT_SPEECH_S) continue;
     if (first == null || at < first) first = at;
   }
@@ -423,11 +499,20 @@ export interface SpeakResult {
 }
 
 export function speakResult(status: number, data: unknown): SpeakResult {
-  const d = (data && typeof data === "object" ? data : {}) as { error?: unknown; code?: unknown; speech?: unknown };
-  const speech = (d.speech && typeof d.speech === "object" ? d.speech : null) as { started?: unknown } | null;
+  const d = (data && typeof data === "object" ? data : {}) as {
+    error?: unknown;
+    code?: unknown;
+    speech?: unknown;
+  };
+  const speech = (d.speech && typeof d.speech === "object" ? d.speech : null) as {
+    started?: unknown;
+  } | null;
   const code = typeof d.code === "string" && d.code ? d.code : null;
-  const text = asSentence(typeof d.error === "string" && d.error ? d.error : `the server answered ${status}`);
-  if (status >= 200 && status < 300 && speech?.started === true) return { kind: "started", code: null, text: "" };
+  const text = asSentence(
+    typeof d.error === "string" && d.error ? d.error : `the server answered ${status}`,
+  );
+  if (status >= 200 && status < 300 && speech?.started === true)
+    return { kind: "started", code: null, text: "" };
   if (status === 404 || code === "not_found") return { kind: "gone", code, text };
   if (status === 409 && code) return { kind: "refused", code, text };
   return { kind: "failed", code, text };
@@ -443,8 +528,11 @@ export function speechOf(a: Answer): SpeakResult | null {
 
 /** Where a reading that began at `at` and takes about `seconds` stands at `now`: still being
  * read, read to the end, or cut short by an alert's voice (when: `cut`). */
-export function readingAt(r: { at: number; seconds: number }, now: number, alerts: Iterable<Delivered>):
-  { state: "reading" | "read" | "cut"; cut: number | null } {
+export function readingAt(
+  r: { at: number; seconds: number },
+  now: number,
+  alerts: Iterable<Delivered>,
+): { state: "reading" | "read" | "cut"; cut: number | null } {
   const cut = cutAt(r, alerts);
   if (cut != null) return { state: "cut", cut };
   return { state: now < r.at + r.seconds ? "reading" : "read", cut: null };

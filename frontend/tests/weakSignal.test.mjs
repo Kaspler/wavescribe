@@ -15,26 +15,56 @@ test("the flag, among the others", () => {
 });
 
 test("the mark starts each run of weak lines, and only there", () => {
-  const w = { flags: ["weak"] }, c = { flags: [] };
+  const w = { flags: ["weak"] },
+    c = { flags: [] };
   const para = [w, w, c, w, c, c, w, w, w];
-  assert.deepEqual(para.map((_, i) => weakStarts(para, i)), [true, false, false, true, false, false, true, false, false]);
-  assert.deepEqual([c].map((_, i) => weakStarts([c], i)), [false]);
+  assert.deepEqual(
+    para.map((_, i) => weakStarts(para, i)),
+    [true, false, false, true, false, false, true, false, false],
+  );
+  assert.deepEqual(
+    [c].map((_, i) => weakStarts([c], i)),
+    [false],
+  );
 });
 
 test("a search result carries the line's flags, and the mark goes by them", () => {
-  const hit = { id: 7, station: "valley", field: "source", snippet: "…", text: "…", translations: {}, audio: false, flags: ["weak"] };
+  const hit = {
+    id: 7,
+    station: "valley",
+    field: "source",
+    snippet: "…",
+    text: "…",
+    translations: {},
+    audio: false,
+    flags: ["weak"],
+  };
   assert.equal(weakSignal(hit), true);
-  assert.equal(weakSignal({ ...hit, flags: undefined }), false, "a server from before says nothing");
+  assert.equal(
+    weakSignal({ ...hit, flags: undefined }),
+    false,
+    "a server from before says nothing",
+  );
 });
 
 test("a phone row's last two lines: a run that began before them is marked on the first shown", () => {
-  const w = { flags: ["weak"] }, c = { flags: [] };
+  const w = { flags: ["weak"] },
+    c = { flags: [] };
   const shown = [w, w, w].slice(-2);
-  assert.deepEqual(shown.map((_, i) => weakStarts(shown, i)), [true, false]);
+  assert.deepEqual(
+    shown.map((_, i) => weakStarts(shown, i)),
+    [true, false],
+  );
   const after = [w, c].slice(-2);
-  assert.deepEqual(after.map((_, i) => weakStarts(after, i)), [true, false]);
+  assert.deepEqual(
+    after.map((_, i) => weakStarts(after, i)),
+    [true, false],
+  );
   const late = [c, w].slice(-2);
-  assert.deepEqual(late.map((_, i) => weakStarts(late, i)), [false, true]);
+  assert.deepEqual(
+    late.map((_, i) => weakStarts(late, i)),
+    [false, true],
+  );
 });
 
 test("the words", () => {

@@ -29,7 +29,11 @@ import { AddStation } from "../shell/places";
 // Whether the off list is open is this browser's choice, remembered.
 const OFF_KEY = "wavescribe.rack.off";
 function offOpen(): boolean {
-  try { return localStorage.getItem(OFF_KEY) !== "closed"; } catch { return true; }
+  try {
+    return localStorage.getItem(OFF_KEY) !== "closed";
+  } catch {
+    return true;
+  }
 }
 
 /** Reads a station alone, or with `beside` adds it as a further column (or takes it away). */
@@ -61,8 +65,12 @@ export function Rack() {
   // Live: sending now. A station that is down or still connecting is listed, not counted. A
   // station just started keeps its row among the stopped ones for a moment (held.ts); the counts
   // say what runs all the same.
-  const { on, off, live, stopped } = placeRows(S.stations.filter((s) => visible(s.id)), running,
-    (id) => !!S.live[id]?.connected, (id) => held.has(id));
+  const { on, off, live, stopped } = placeRows(
+    S.stations.filter((s) => visible(s.id)),
+    running,
+    (id) => !!S.live[id]?.connected,
+    (id) => held.has(id),
+  );
   // While paused, the stations that start again on resume are listed apart from those stopped.
   noteRunning();
   const waiting = paused() ? off.filter((s) => waits(s.id)) : [];
@@ -77,17 +85,38 @@ export function Rack() {
     );
   }
   return (
-    <nav className={cx("rack", stale && "is-stale")} aria-label={T.stations}
-         onPointerMove={() => held.stir()} onPointerLeave={(e) => { if (e.pointerType === "mouse") letGo(); }}>
-      <button type="button" className="rack-all" aria-pressed={route.kind === "live"} title={T.allLiveHint}
-              onClick={() => go("#/")} aria-keyshortcuts="0" aria-label={`${T.allLive}, ${live} live`}>
+    <nav
+      className={cx("rack", stale && "is-stale")}
+      aria-label={T.stations}
+      onPointerMove={() => held.stir()}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") letGo();
+      }}
+    >
+      <button
+        type="button"
+        className="rack-all"
+        aria-pressed={route.kind === "live"}
+        title={T.allLiveHint}
+        onClick={() => go("#/")}
+        aria-keyshortcuts="0"
+        aria-label={`${T.allLive}, ${live} live`}
+      >
         <Icon name="columns" />
         <span>{T.allLive}</span>
-        <span className="rack-count num" aria-hidden="true">{live}</span>
+        <span className="rack-count num" aria-hidden="true">
+          {live}
+        </span>
       </button>
       <ol className="rack-list">
-        {on.map((st, i) => <Channel key={st.id} st={st} n={i + 1} shown={V.shown.includes(st.id)} stale={stale} />)}
-        {!on.length && off.length === stopped && S.loaded && <li className="rack-empty"><NoneRunning off={off.length} /></li>}
+        {on.map((st, i) => (
+          <Channel key={st.id} st={st} n={i + 1} shown={V.shown.includes(st.id)} stale={stale} />
+        ))}
+        {!on.length && off.length === stopped && S.loaded && (
+          <li className="rack-empty">
+            <NoneRunning off={off.length} />
+          </li>
+        )}
       </ol>
       {S.manage ? <CaughtLink /> : <CaughtRow shown={V.shown.includes(CAUGHT)} />}
       {waiting.length > 0 && <OffStations off={waiting} stopped={waiting.length} waiting />}
@@ -96,7 +125,12 @@ export function Rack() {
         <div className="rack-foot">
           {S.manage && <AddStation className="rack-foot-btn" up />}
           {canEdit && (
-            <button type="button" className="rack-foot-btn" onClick={() => setEditing(true)} title={T.editListHint}>
+            <button
+              type="button"
+              className="rack-foot-btn"
+              onClick={() => setEditing(true)}
+              title={T.editListHint}
+            >
               <Icon name="eye" />
               {T.editList}
             </button>
@@ -110,7 +144,9 @@ export function Rack() {
 /** Which stations this device shows. Hidden ones keep running for everyone else. */
 function EditList({ done }: { done: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
   return (
     <>
       <div className="rack-edit-head">
@@ -125,10 +161,17 @@ function EditList({ done }: { done: () => void }) {
           const on = visible(st.id);
           return (
             <li key={st.id}>
-              <button ref={i === 0 ? first : undefined} type="button" className={cx("rack-edit-row", !on && "is-hidden")}
-                      aria-pressed={on} onClick={() => showHere(st.id, !on)}>
+              <button
+                ref={i === 0 ? first : undefined}
+                type="button"
+                className={cx("rack-edit-row", !on && "is-hidden")}
+                aria-pressed={on}
+                onClick={() => showHere(st.id, !on)}
+              >
                 <Icon name={on ? "eye" : "eyeOff"} />
-                <span className="ch-title" dir="auto">{st.name}</span>
+                <span className="ch-title" dir="auto">
+                  {st.name}
+                </span>
                 <span className="rack-edit-state">{on ? T.shown : T.hidden}</span>
               </button>
             </li>
@@ -140,7 +183,17 @@ function EditList({ done }: { done: () => void }) {
   );
 }
 
-function Channel({ st, n, shown, stale }: { st: Station; n: number; shown: boolean; stale: boolean }) {
+function Channel({
+  st,
+  n,
+  shown,
+  stale,
+}: {
+  st: Station;
+  n: number;
+  shown: boolean;
+  stale: boolean;
+}) {
   const state = stateOf(st.id);
   const level = stale ? 0 : levelOf(st.id);
   const playing = A.playing === st.id;
@@ -149,39 +202,88 @@ function Channel({ st, n, shown, stale }: { st: Station; n: number; shown: boole
   const ref = useRef<HTMLButtonElement>(null);
   const [peek, setPeek] = useState(false);
   const timer = useRef(0);
-  const show = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setPeek(true), 380); };
-  const hide = () => { clearTimeout(timer.current); setPeek(false); };
+  const show = () => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPeek(true), 380);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    setPeek(false);
+  };
   useEffect(() => () => clearTimeout(timer.current), []);
   const card = useCardAsk(); // a secondary click on the row opens its card, as its ⋯ does
   return (
-    <li className={cx("ch", shown && "is-shown", playing && "is-playing")} onPointerEnter={show} onPointerLeave={hide}>
-      <button ref={ref} type="button" className="ch-main" aria-pressed={shown} onFocus={show} onBlur={hide} {...card.context}
-              onClick={(e) => { hide(); read(st.id, e.altKey || e.metaKey || e.shiftKey); }}
-              aria-keyshortcuts={n <= 9 ? String(n) : undefined}
-              aria-label={`${st.name}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}>
+    <li
+      className={cx("ch", shown && "is-shown", playing && "is-playing")}
+      onPointerEnter={show}
+      onPointerLeave={hide}
+    >
+      <button
+        ref={ref}
+        type="button"
+        className="ch-main"
+        aria-pressed={shown}
+        onFocus={show}
+        onBlur={hide}
+        {...card.context}
+        onClick={(e) => {
+          hide();
+          read(st.id, e.altKey || e.metaKey || e.shiftKey);
+        }}
+        aria-keyshortcuts={n <= 9 ? String(n) : undefined}
+        aria-label={`${st.name}, ${spoken(st)}, ${stale ? "unknown" : state.label}${shown ? ", shown" : ""}`}
+      >
         <span className="ch-name">
           <Lamp state={stale ? "off" : state.lamp} onBand />
-          <span className="ch-title" dir="auto">{st.name}</span>
+          <span className="ch-title" dir="auto">
+            {st.name}
+          </span>
         </span>
         <span className="ch-sub">
           <span>{spoken(st)}</span>
-          {word && <span className={cx(state.lamp === "trouble" && "is-trouble")} title={state.detail || undefined}>{word}</span>}
+          {word && (
+            <span
+              className={cx(state.lamp === "trouble" && "is-trouble")}
+              title={state.detail || undefined}
+            >
+              {word}
+            </span>
+          )}
         </span>
-        <span className="ticks" style={{ "--lv": level.toFixed(3) } as React.CSSProperties} aria-hidden="true">
+        <span
+          className="ticks"
+          style={{ "--lv": level.toFixed(3) } as React.CSSProperties}
+          aria-hidden="true"
+        >
           <span className="ticks-lit" />
         </span>
       </button>
       <span className="ch-actions">
-        {playing && <span className="ch-playing" title={T.playingNow}><Icon name="speaker" /><span className="sr-only">{T.playingNow}</span></span>}
+        {playing && (
+          <span className="ch-playing" title={T.playingNow}>
+            <Icon name="speaker" />
+            <span className="sr-only">{T.playingNow}</span>
+          </span>
+        )}
         {st.listen_only_run && S.canControl && (
-          <button type="button" className="btn btn-band btn-sm btn-icon ch-btn" onClick={() => startStation(st.id)} aria-label={T.startWriting(st.name)}
-                  title={T.startWriting(st.name)}>
+          <button
+            type="button"
+            className="btn btn-band btn-sm btn-icon ch-btn"
+            onClick={() => startStation(st.id)}
+            aria-label={T.startWriting(st.name)}
+            title={T.startWriting(st.name)}
+          >
             <Icon name="power" />
           </button>
         )}
         {(!shown || V.shown.length > 1) && !st.listen_only_run && (
-          <button type="button" className="btn btn-band btn-sm btn-icon ch-btn ch-add" onClick={() => read(st.id, true)}
-                  aria-label={shown ? T.closeColumn(st.name) : T.readBeside(st.name)} title={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}>
+          <button
+            type="button"
+            className="btn btn-band btn-sm btn-icon ch-btn ch-add"
+            onClick={() => read(st.id, true)}
+            aria-label={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}
+            title={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}
+          >
             <Icon name={shown ? "close" : "plus"} />
           </button>
         )}
@@ -199,18 +301,38 @@ function CaughtRow({ shown }: { shown: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [peek, setPeek] = useState(false);
   const timer = useRef(0);
-  const show = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setPeek(true), 380); };
-  const hide = () => { clearTimeout(timer.current); setPeek(false); };
+  const show = () => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPeek(true), 380);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    setPeek(false);
+  };
   useEffect(() => () => clearTimeout(timer.current), []);
   if (!S.utts[CAUGHT]?.length && !shown) return null;
   const st = caughtFeed(T.caught, P.lang);
   const last = lastTextAgo(CAUGHT);
   return (
     <ul className="rack-list rack-caught">
-      <li className={cx("ch", "ch-caught", shown && "is-shown")} onPointerEnter={show} onPointerLeave={hide}>
-        <button ref={ref} type="button" className="ch-main" aria-pressed={shown} onFocus={show} onBlur={hide}
-                onClick={(e) => { hide(); read(CAUGHT, e.altKey || e.metaKey || e.shiftKey); }}
-                aria-label={`${st.name}, ${T.caughtSub}${last ? `, ${T.lastText(last)}` : ""}${shown ? ", shown" : ""}`}>
+      <li
+        className={cx("ch", "ch-caught", shown && "is-shown")}
+        onPointerEnter={show}
+        onPointerLeave={hide}
+      >
+        <button
+          ref={ref}
+          type="button"
+          className="ch-main"
+          aria-pressed={shown}
+          onFocus={show}
+          onBlur={hide}
+          onClick={(e) => {
+            hide();
+            read(CAUGHT, e.altKey || e.metaKey || e.shiftKey);
+          }}
+          aria-label={`${st.name}, ${T.caughtSub}${last ? `, ${T.lastText(last)}` : ""}${shown ? ", shown" : ""}`}
+        >
           <span className="ch-name">
             <Icon name="antenna" size={12} className="ch-mark" />
             <span className="ch-title">{st.name}</span>
@@ -222,8 +344,13 @@ function CaughtRow({ shown }: { shown: boolean }) {
         </button>
         <span className="ch-actions">
           {(!shown || V.shown.length > 1) && (
-            <button type="button" className="btn btn-band btn-sm btn-icon ch-btn ch-add" onClick={() => read(CAUGHT, true)}
-                    aria-label={shown ? T.closeColumn(st.name) : T.readBeside(st.name)} title={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}>
+            <button
+              type="button"
+              className="btn btn-band btn-sm btn-icon ch-btn ch-add"
+              onClick={() => read(CAUGHT, true)}
+              aria-label={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}
+              title={shown ? T.closeColumn(st.name) : T.readBeside(st.name)}
+            >
               <Icon name={shown ? "close" : "plus"} />
             </button>
           )}
@@ -266,37 +393,68 @@ function Peek({ st, anchor }: { st: Station; anchor: React.RefObject<HTMLButtonE
     if (r) setPos({ left: r.right + 8, top: Math.max(8, Math.min(innerHeight - h - 8, r.top)) });
   }, [anchor]);
   const shown = shownLang(st, P.lang);
-  const lines = (S.utts[st.id] || []).slice(-3).map((u) => pick(u, st, shown)).filter(([, , s]) => s !== "pending");
+  const lines = (S.utts[st.id] || [])
+    .slice(-3)
+    .map((u) => pick(u, st, shown))
+    .filter(([, , s]) => s !== "pending");
   const last = lastTextAgo(st.id);
   return (
     <div ref={box} className="pop peek" style={{ left: pos.left, top: pos.top }} role="tooltip">
       {lines.length ? (
         <p className="peek-text" dir="auto">
-          {lines.map(([text, lang], i) => <span key={i} lang={lang}>{withInaudible(text)} </span>)}
+          {lines.map(([text, lang], i) => (
+            <span key={i} lang={lang}>
+              {withInaudible(text)}{" "}
+            </span>
+          ))}
         </p>
       ) : (
-        <p className="peek-text is-empty">{noText(st) ? T.noTextYet : st.transcribe === false ? T.listenOnly : T.waiting}</p>
+        <p className="peek-text is-empty">
+          {noText(st) ? T.noTextYet : st.transcribe === false ? T.listenOnly : T.waiting}
+        </p>
       )}
-      <p className="peek-meta">{last ? `${T.lastText(last)} · ` : ""}{T.peekHint}</p>
+      <p className="peek-meta">
+        {last ? `${T.lastText(last)} · ` : ""}
+        {T.peekHint}
+      </p>
     </div>
   );
 }
 
 /** `off`: the rows listed here; `stopped`: how many of them aren't running (a station just
  * started keeps its row for a moment). */
-function OffStations({ off, stopped, waiting }: { off: Station[]; stopped: number; waiting?: boolean }) {
+function OffStations({
+  off,
+  stopped,
+  waiting,
+}: {
+  off: Station[];
+  stopped: number;
+  waiting?: boolean;
+}) {
   const [open, setOpenState] = useState(offOpen);
   const setOpen = (v: boolean) => {
     setOpenState(v);
-    try { localStorage.setItem(OFF_KEY, v ? "open" : "closed"); } catch { /* private mode: not remembered */ }
+    try {
+      localStorage.setItem(OFF_KEY, v ? "open" : "closed");
+    } catch {
+      /* private mode: not remembered */
+    }
   };
   return (
     <section className="rack-off" aria-label={waiting ? T.pausedHead : T.notRunning}>
-      <button type="button" className="rack-head" aria-expanded={open} onClick={() => setOpen(!open)}
-              aria-label={`${waiting ? T.pausedHead : T.notRunning}: ${stopped}`}>
+      <button
+        type="button"
+        className="rack-head"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        aria-label={`${waiting ? T.pausedHead : T.notRunning}: ${stopped}`}
+      >
         <Icon name="right" className="rack-chev" />
         {waiting ? T.pausedHead : T.off}
-        <span className="rack-count num" aria-hidden="true">{stopped}</span>
+        <span className="rack-count num" aria-hidden="true">
+          {stopped}
+        </span>
       </button>
       {open && (
         <ol className="rack-list">
@@ -310,16 +468,30 @@ function OffStations({ off, stopped, waiting }: { off: Station[]; stopped: numbe
             const away = !st.disabled && st.out_of_reach;
             // Out of reach, on this machine: Start opens its column, where the move is pressed.
             const there = S.manage && !!away && !!st.device && st.reach_center_mhz != null;
-            const word = away ? T.outOfReach : !st.available ? T.unavailable : state ? state.label : noText(st) ? T.noText : null;
+            const word = away
+              ? T.outOfReach
+              : !st.available
+                ? T.unavailable
+                : state
+                  ? state.label
+                  : noText(st)
+                    ? T.noText
+                    : null;
             return (
               <li key={st.id} className={cx("ch", "ch-off", shown && "is-shown")}>
-                <button type="button" className="ch-main" aria-pressed={shown}
-                        onClick={(e) => read(st.id, e.altKey || e.metaKey || e.shiftKey)}
-                        title={st.available ? undefined : st.reason || T.unavailable}
-                        aria-label={`${st.name}, ${spoken(st)}, ${state ? state.label : st.available ? T.off.toLowerCase() : away ? T.outOfReach : T.unavailable}${shown ? ", shown" : ""}`}>
+                <button
+                  type="button"
+                  className="ch-main"
+                  aria-pressed={shown}
+                  onClick={(e) => read(st.id, e.altKey || e.metaKey || e.shiftKey)}
+                  title={st.available ? undefined : st.reason || T.unavailable}
+                  aria-label={`${st.name}, ${spoken(st)}, ${state ? state.label : st.available ? T.off.toLowerCase() : away ? T.outOfReach : T.unavailable}${shown ? ", shown" : ""}`}
+                >
                   <span className="ch-name">
                     <Lamp state={state ? state.lamp : "off"} onBand />
-                    <span className="ch-title" dir="auto">{st.name}</span>
+                    <span className="ch-title" dir="auto">
+                      {st.name}
+                    </span>
                   </span>
                   <span className="ch-sub">
                     {/* Paused, On resume is wider than Start: the language gives way rather than show cut. */}
@@ -329,13 +501,25 @@ function OffStations({ off, stopped, waiting }: { off: Station[]; stopped: numbe
                 </button>
                 {(startable || there) && !started && (
                   <span className="ch-actions">
-                    <button type="button" className="btn btn-band btn-sm ch-btn ch-start" aria-disabled={!ready() || undefined}
-                            onClick={whenReady(() => {
-                              hold(st.id);
-                              if (!there) post(`/api/stations/${st.id}/start`);
-                              else { startThere(st.id); read(st.id, false); }
-                            })} aria-label={later ? `${T.startStation(st.name)}: ${T.onResumeHint}` : T.startStation(st.name)}
-                            title={!ready() ? T.stillStarting : later ? T.onResumeHint : undefined}>
+                    <button
+                      type="button"
+                      className="btn btn-band btn-sm ch-btn ch-start"
+                      aria-disabled={!ready() || undefined}
+                      onClick={whenReady(() => {
+                        hold(st.id);
+                        if (!there) post(`/api/stations/${st.id}/start`);
+                        else {
+                          startThere(st.id);
+                          read(st.id, false);
+                        }
+                      })}
+                      aria-label={
+                        later
+                          ? `${T.startStation(st.name)}: ${T.onResumeHint}`
+                          : T.startStation(st.name)
+                      }
+                      title={!ready() ? T.stillStarting : later ? T.onResumeHint : undefined}
+                    >
                       <Icon name="power" />
                       {later ? T.onResume : T.start}
                     </button>

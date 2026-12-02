@@ -14,7 +14,8 @@ export const MUTE_CHOICES: { value: MuteChoice; title: string }[] = [
 ];
 
 /** What muting does, said where it is chosen. */
-export const MUTE_SAYS = "Its alerts are still written down and listed as muted. Nothing is announced or sent.";
+export const MUTE_SAYS =
+  "Its alerts are still written down and listed as muted. Nothing is announced or sent.";
 
 /** "Tomorrow morning" is the next 07:00 on this Mac's clock, as the server counts it. */
 export const MORNING_HOUR = 7;
@@ -49,18 +50,27 @@ export const isMuted = (r: Mutable, now: number): boolean =>
 
 /** A rule's mute in words: "Muted until 07:00", or "Muted" until it is switched back on. `clock`
  * writes a time of day (lib/time.ts, hm). */
-export const mutedWords = (until: number | null | undefined, clock: (t: number) => string): string =>
-  until == null ? "Muted" : `Muted until ${clock(until)}`;
+export const mutedWords = (
+  until: number | null | undefined,
+  clock: (t: number) => string,
+): string => (until == null ? "Muted" : `Muted until ${clock(until)}`);
 
 /** Under each way to mute in the menu, when it would end ("Until 15:40"); nothing for the one
  * that lasts until switched back on. */
-export function choiceLine(choice: MuteChoice, now: number, clock: (t: number) => string): string | null {
+export function choiceLine(
+  choice: MuteChoice,
+  now: number,
+  clock: (t: number) => string,
+): string | null {
   const end = muteEnd(choice, now);
   return end == null ? null : `Until ${clock(end)}`;
 }
 
 /** The soonest end still ahead of `now` (epoch seconds) among the muted rules, or null. */
-export function nextMuteEnd(rules: readonly Mutable[] | null | undefined, now: number): number | null {
+export function nextMuteEnd(
+  rules: readonly Mutable[] | null | undefined,
+  now: number,
+): number | null {
   let soonest: number | null = null;
   for (const r of rules || []) {
     const t = r.muted ? r.muted_until : null;
@@ -92,8 +102,13 @@ export function whenMuteEnds(
     const end = nextMuteEnd(rules, now() / 1000);
     if (end == null) return;
     const ms = end * 1000 + AFTER_MS - now();
-    id = ms > MAX_WAIT_MS ? timers.setTimeout(wait, MAX_WAIT_MS) : timers.setTimeout(onEnd, Math.max(0, ms));
+    id =
+      ms > MAX_WAIT_MS
+        ? timers.setTimeout(wait, MAX_WAIT_MS)
+        : timers.setTimeout(onEnd, Math.max(0, ms));
   };
   wait();
-  return () => { if (id != null) timers.clearTimeout(id as never); };
+  return () => {
+    if (id != null) timers.clearTimeout(id as never);
+  };
 }

@@ -34,8 +34,14 @@ function useFit(ref: React.RefObject<HTMLElement | null>, beside: boolean) {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
-      const read = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--read")) || 17;
-      setFit(Math.max(1, Math.min(MAX_COLS, Math.floor(el.clientWidth / (read * (beside ? 18 : 22) + 64)))));
+      const read =
+        parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--read")) || 17;
+      setFit(
+        Math.max(
+          1,
+          Math.min(MAX_COLS, Math.floor(el.clientWidth / (read * (beside ? 18 : 22) + 64))),
+        ),
+      );
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -51,7 +57,10 @@ export function Reading({ route }: { route: Route }) {
   const alone = route.kind === "summary" && V.narrow;
   const allLive = route.kind === "live" || (route.kind === "summary" && !V.narrow);
   // Its own link opens it even before anything was asked: then it offers the choice.
-  const beside = !V.narrow && (route.kind === "summary" || (!!Sm.job && Sm.open)) && (allLive || route.kind === "cols");
+  const beside =
+    !V.narrow &&
+    (route.kind === "summary" || (!!Sm.job && Sm.open)) &&
+    (allLive || route.kind === "cols");
   const area = useRef<HTMLDivElement>(null);
   const fit = useFit(area, beside);
   // All live shows what fits at a readable width, and says so when that isn't every station;
@@ -64,17 +73,30 @@ export function Reading({ route }: { route: Route }) {
 
   let ids: string[] = [];
   // A station this page has (not "constructor"), or Caught on the air.
-  if (route.kind === "cols") ids = route.ids.filter((id) => readable(id, (x) => Object.hasOwn(S.byId, x), S.loaded));
+  if (route.kind === "cols")
+    ids = route.ids.filter((id) => readable(id, (x) => Object.hasOwn(S.byId, x), S.loaded));
   else if (allLive && !V.narrow) ids = all ? live : live.slice(0, fit);
   if (V.narrow) ids = ids.slice(0, 1);
 
-  useEffect(() => setShown((route.kind === "find" && route.q) || route.kind === "ask" || alone ? [] : ids));
+  useEffect(() =>
+    setShown((route.kind === "find" && route.q) || route.kind === "ask" || alone ? [] : ids),
+  );
 
   // No station at all on the Wavescribe machine: the ways to a first one, in place of the empty
   // list and of the models banner, which has nothing to ask for yet.
   const first = firstScreen(S);
   // The screen's first-visit note: not over the first screen, which is its own guide.
-  const note = route.kind === "find" ? (route.q ? "find" : null) : route.kind === "live" || route.kind === "cols" || route.kind === "ask" || route.kind === "summary" ? route.kind : null;
+  const note =
+    route.kind === "find"
+      ? route.q
+        ? "find"
+        : null
+      : route.kind === "live" ||
+          route.kind === "cols" ||
+          route.kind === "ask" ||
+          route.kind === "summary"
+        ? route.kind
+        : null;
   let content: React.ReactNode;
   if (route.kind === "find" && route.q) content = <Search q={route.q} />;
   else if (route.kind === "ask") content = <Ask />;
@@ -84,8 +106,11 @@ export function Reading({ route }: { route: Route }) {
   else if (!ids.length)
     content = S.loaded ? (
       <p className="reading-empty">
-        {S.stations.some((s) => visible(s.id) && readLive(s.id)) ? T.chooseStation
-          : <NoneRunning off={S.stations.filter((s) => visible(s.id) && !running(s.id)).length} />}
+        {S.stations.some((s) => visible(s.id) && readLive(s.id)) ? (
+          T.chooseStation
+        ) : (
+          <NoneRunning off={S.stations.filter((s) => visible(s.id) && !running(s.id)).length} />
+        )}
       </p>
     ) : null;
   else
@@ -96,11 +121,18 @@ export function Reading({ route }: { route: Route }) {
         {more && (
           <p className="cols-note">
             {all ? T.showingAll(live.length) : T.showingOf(fit, live.length)} ·{" "}
-            <button type="button" onClick={() => setAll(!all)}>{all ? T.fitScreen : T.showAll}</button>
+            <button type="button" onClick={() => setAll(!all)}>
+              {all ? T.fitScreen : T.showAll}
+            </button>
           </p>
         )}
-        <div className={cx("cols", more && all && "is-all")} style={{ "--n": ids.length } as React.CSSProperties}>
-          {ids.map((id) => <Column key={id} id={id} onlyOne={ids.length === 1 && V.narrow} />)}
+        <div
+          className={cx("cols", more && all && "is-all")}
+          style={{ "--n": ids.length } as React.CSSProperties}
+        >
+          {ids.map((id) => (
+            <Column key={id} id={id} onlyOne={ids.length === 1 && V.narrow} />
+          ))}
         </div>
       </>
     );
@@ -115,4 +147,3 @@ export function Reading({ route }: { route: Route }) {
     </main>
   );
 }
-

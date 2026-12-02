@@ -12,9 +12,15 @@ test("a start refused because the station is switched off on the page can be swi
 });
 
 test("anything else is only said", () => {
-  const unconfirmed = { error: "switched off until you confirm you may receive it under the region chosen", code: "unconfirmed" };
+  const unconfirmed = {
+    error: "switched off until you confirm you may receive it under the region chosen",
+    code: "unconfirmed",
+  };
   assert.equal(switchOnFor("/api/stations/pmr/start", unconfirmed), null);
-  assert.equal(switchOnFor("/api/stations/rte1/start", { error: "Receiver A is tuned by hand" }), null);
+  assert.equal(
+    switchOnFor("/api/stations/rte1/start", { error: "Receiver A is tuned by hand" }),
+    null,
+  );
   assert.equal(switchOnFor("/api/stations/rte1/stop", off), null, "not a start");
   assert.equal(switchOnFor("/api/stations/rte1/start", null), null);
   assert.equal(switchOnFor("/api/stations/rte1/start", "switched_off"), null);

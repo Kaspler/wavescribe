@@ -21,7 +21,6 @@ export interface Band {
   regions: string[];
 }
 
-
 /** Each band's everyday name, and a shorter one to print on the dial where it is long or shared.
  * The band plan's own name stays the technical one. */
 const NAMES: Record<string, { name: string; label?: string }> = {
@@ -65,7 +64,10 @@ export const bandLabel = (b: { id: string; name: string }): string => {
 
 /** The channel at `mhz` in a band's channel list, 1-based, within 2 kHz as the server finds it
  * (bandplan.channel_number); null off the list, or for a band without one. */
-export function channelAt(b: { channels_mhz?: number[] }, mhz: number | null | undefined): number | null {
+export function channelAt(
+  b: { channels_mhz?: number[] },
+  mhz: number | null | undefined,
+): number | null {
   if (mhz == null || !b.channels_mhz?.length) return null;
   const i = b.channels_mhz.findIndex((c) => Math.abs(c - mhz) <= 0.002);
   return i < 0 ? null : i + 1;
@@ -94,7 +96,8 @@ export const fmtMhz = (mhz: number, mode?: string | null) =>
   mode === "wfm" ? mhz.toFixed(1) : mhz.toFixed(5).replace(/(\.\d{3}\d*?)0+$/, "$1");
 
 /** "A", "A and B", "A, B and C". */
-export const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "");
+export const and = (xs: string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "";
 
 /** The channels a watch listens on: how many, their numbers in a band that numbers them (else
  * null), and the first and last in MHz. */
@@ -114,8 +117,9 @@ const DEFAULT_STEP_KHZ = 12.5;
 function watchBand(watch: string | number[], bands: Band[]): Band | undefined {
   if (typeof watch === "string") return bands.find((b) => b.id === watch);
   const mid = (watch[0] + watch[1]) / 2;
-  return bands.filter((b) => b.start_mhz <= mid && mid <= b.stop_mhz)
-    .sort((a, b) => (a.stop_mhz - a.start_mhz) - (b.stop_mhz - b.start_mhz))[0];
+  return bands
+    .filter((b) => b.start_mhz <= mid && mid <= b.stop_mhz)
+    .sort((a, b) => a.stop_mhz - a.start_mhz - (b.stop_mhz - b.start_mhz))[0];
 }
 
 /** What a watch listens on, as the server plans it (radio/watch.py, _plan): the band's own
@@ -130,15 +134,32 @@ export function watchListening(watch: string | number[], bands: Band[]): Listeni
   else return null;
   const step = band?.step_khz || DEFAULT_STEP_KHZ;
   if (band?.channels_mhz.length) {
-    const nums = band.channels_mhz.map((c, i) => [c, i + 1] as const).filter(([c]) => lo - 1e-9 <= c && c <= hi + 1e-9);
+    const nums = band.channels_mhz
+      .map((c, i) => [c, i + 1] as const)
+      .filter(([c]) => lo - 1e-9 <= c && c <= hi + 1e-9);
     if (!nums.length) return null;
-    return { channels: nums.length, first: nums[0][1], last: nums[nums.length - 1][1], lo: nums[0][0], hi: nums[nums.length - 1][0], step_khz: step };
+    return {
+      channels: nums.length,
+      first: nums[0][1],
+      last: nums[nums.length - 1][1],
+      lo: nums[0][0],
+      hi: nums[nums.length - 1][0],
+      step_khz: step,
+    };
   }
   const start = band ? band.start_mhz : 0;
   const s = step / 1000;
-  const first = Math.ceil((lo - start) / s - 1e-9), last = Math.floor((hi - start) / s + 1e-9);
+  const first = Math.ceil((lo - start) / s - 1e-9),
+    last = Math.floor((hi - start) / s + 1e-9);
   if (last < first) return null;
-  return { channels: last - first + 1, first: null, last: null, lo: start + first * s, hi: start + last * s, step_khz: step };
+  return {
+    channels: last - first + 1,
+    first: null,
+    last: null,
+    lo: start + first * s,
+    hi: start + last * s,
+    step_khz: step,
+  };
 }
 
 /** A frequency in MHz to the nearest kHz, by way of whole hertz: 433.0125 is 433.013, whatever
@@ -148,8 +169,12 @@ const kHzText = (mhz: number) => (Math.round(Math.round(mhz * 1e6) / 1e3) / 1e3)
 /** "channels 1–16, 446.006 to 446.194 MHz"; "channel 8, 446.094 MHz"; "161 channels 12.5 kHz
  * apart, 430.000 to 432.000 MHz". The frequencies to a kHz. */
 export function listeningWords(l: Listening): string {
-  if (l.channels === 1) return `${l.first != null ? `channel ${l.first}` : "one channel"}, ${kHzText(l.lo)} MHz`;
-  const which = l.first != null ? `channels ${l.first}–${l.last}` : `${l.channels} channels ${+l.step_khz.toFixed(4)} kHz apart`;
+  if (l.channels === 1)
+    return `${l.first != null ? `channel ${l.first}` : "one channel"}, ${kHzText(l.lo)} MHz`;
+  const which =
+    l.first != null
+      ? `channels ${l.first}–${l.last}`
+      : `${l.channels} channels ${+l.step_khz.toFixed(4)} kHz apart`;
   return `${which}, ${kHzText(l.lo)} to ${kHzText(l.hi)} MHz`;
 }
 
@@ -160,7 +185,9 @@ export function listeningWords(l: Listening): string {
 export function watchListensWords(watch: string | number[], bands: Band[] | null): string {
   const band = bands ? watchBand(watch, bands) : undefined;
   const range = typeof watch === "string" ? null : `${kHzText(watch[0])}–${kHzText(watch[1])} MHz`;
-  const name = band ? bandName(band) : range ?? bandName({ id: watch as string, name: watch as string });
+  const name = band
+    ? bandName(band)
+    : (range ?? bandName({ id: watch as string, name: watch as string }));
   const l = bands ? watchListening(watch, bands) : null;
   return l ? `${name}, listening on ${listeningWords(l)}` : name;
 }

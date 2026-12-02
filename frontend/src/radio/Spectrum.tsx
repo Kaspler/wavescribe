@@ -14,7 +14,15 @@ const HOVER = () => typeof matchMedia === "function" && matchMedia("(hover: hove
 /** About six round frequencies across the stretch. */
 const STEPS = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500];
 
-export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectrum; finds: LookFind[]; onPick?: (mhz: number) => void }) {
+export function StretchSpectrum({
+  spectrum,
+  finds,
+  onPick,
+}: {
+  spectrum: Spectrum;
+  finds: LookFind[];
+  onPick?: (mhz: number) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [at, setAt] = useState<{ x: number; find: LookFind | null; mhz: number } | null>(null);
   const { start_mhz: a, stop_mhz: b, db } = spectrum;
@@ -23,25 +31,33 @@ export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectru
     const s = [...db].sort((p, q) => p - q);
     return [s[Math.floor(s.length * 0.02)] - 3, s[s.length - 1] + 4];
   }, [db]);
-  const shown = useMemo(() => finds.filter((f) => !f.spur && f.mhz >= a && f.mhz <= b), [finds, a, b]);
+  const shown = useMemo(
+    () => finds.filter((f) => !f.spur && f.mhz >= a && f.mhz <= b),
+    [finds, a, b],
+  );
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
     const css = getComputedStyle(c);
     const tok = (n: string) => css.getPropertyValue(n).trim() || "#888";
     const dpr = window.devicePixelRatio || 1;
-    const W = (c.width = Math.round(c.clientWidth * dpr)), H = (c.height = Math.round(c.clientHeight * dpr));
+    const W = (c.width = Math.round(c.clientWidth * dpr)),
+      H = (c.height = Math.round(c.clientHeight * dpr));
     const g = c.getContext("2d");
     if (!g || W <= 0 || H <= 0) return;
     const x = (mhz: number) => ((mhz - a) / (b - a)) * W;
-    const y = (v: number) => H - 16 * dpr - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 40 * dpr);
+    const y = (v: number) =>
+      H - 16 * dpr - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 40 * dpr);
     g.clearRect(0, 0, W, H);
     g.font = `${10 * dpr}px ${tok("--mono")}`;
     g.lineWidth = dpr;
     const step = STEPS.find((s) => (b - a) / s <= 6) ?? 1000;
     for (let f = Math.ceil(a / step) * step; f <= b; f += step) {
       g.strokeStyle = tok("--band-tick");
-      g.beginPath(); g.moveTo(x(f), 22 * dpr); g.lineTo(x(f), H - 14 * dpr); g.stroke();
+      g.beginPath();
+      g.moveTo(x(f), 22 * dpr);
+      g.lineTo(x(f), H - 14 * dpr);
+      g.stroke();
       g.fillStyle = tok("--band-ink-2");
       g.fillText(`${+f.toFixed(3)}`, x(f) + 3 * dpr, H - 3 * dpr);
     }
@@ -49,7 +65,11 @@ export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectru
     g.lineWidth = 1.25 * dpr;
     g.lineJoin = "round";
     g.beginPath();
-    db.forEach((v, i) => { const px = (i / (db.length - 1)) * W; if (i) g.lineTo(px, y(v)); else g.moveTo(px, y(v)); });
+    db.forEach((v, i) => {
+      const px = (i / (db.length - 1)) * W;
+      if (i) g.lineTo(px, y(v));
+      else g.moveTo(px, y(v));
+    });
     g.stroke();
     let last = -Infinity;
     for (const f of shown) {
@@ -69,7 +89,8 @@ export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectru
     }
   }, [a, b, db, lo, hi, shown, at]);
   const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(), px = e.clientX - r.left;
+    const r = e.currentTarget.getBoundingClientRect(),
+      px = e.clientX - r.left;
     const near = shown.reduce<{ f: LookFind; d: number } | null>((best, f) => {
       const d = Math.abs(((f.mhz - a) / (b - a)) * r.width - px);
       return d <= 8 && (!best || d < best.d) ? { f, d } : best;
@@ -79,7 +100,8 @@ export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectru
   };
   // a mouse clicks to see what it points at; a finger's first tap on a peak reads it, the next
   // tap on the same one shows it
-  const kind = useRef("mouse"), tapped = useRef<number | null>(null);
+  const kind = useRef("mouse"),
+    tapped = useRef<number | null>(null);
   const pick = () => {
     if (!at || !onPick) return;
     if (kind.current !== "mouse") {
@@ -94,15 +116,33 @@ export function StretchSpectrum({ spectrum, finds, onPick }: { spectrum: Spectru
     <figure className="rd-spec">
       <p className={`rd-spec-read${at ? "" : " is-idle"}`}>
         {at
-          ? f ? `${fmtMhz(f.mhz, f.mode)} MHz${f.rds?.ps ? ` · ${f.rds.ps}` : ""} · ${f.snr_db.toFixed(0)} dB above the noise` : `${fmtMhz(at.mhz, null)} MHz`
-          : HOVER() ? "Point at a peak to read it." : `Tap a peak to read it${onPick ? ", and again to see it" : ""}.`}
+          ? f
+            ? `${fmtMhz(f.mhz, f.mode)} MHz${f.rds?.ps ? ` · ${f.rds.ps}` : ""} · ${f.snr_db.toFixed(0)} dB above the noise`
+            : `${fmtMhz(at.mhz, null)} MHz`
+          : HOVER()
+            ? "Point at a peak to read it."
+            : `Tap a peak to read it${onPick ? ", and again to see it" : ""}.`}
       </p>
-      <canvas ref={canvas} className="rd-spec-c" role="img"
-              aria-label={`The stretch from ${fmtMhz(a, null)} to ${fmtMhz(b, null)} MHz as it was swept, with ${shown.length} ${shown.length === 1 ? "signal" : "signals"} found`}
-              onPointerMove={point} onPointerDown={(e) => { kind.current = e.pointerType; point(e); }}
-              onPointerLeave={(e) => { if (e.pointerType === "mouse") setAt(null); }}
-              onClick={pick} style={onPick ? { cursor: "pointer" } : undefined} />
-      <figcaption className="rd-hint">Peaks are signals. The line is the strongest each frequency reached while it was swept.{onPick && HOVER() ? " Click one to see it." : ""}</figcaption>
+      <canvas
+        ref={canvas}
+        className="rd-spec-c"
+        role="img"
+        aria-label={`The stretch from ${fmtMhz(a, null)} to ${fmtMhz(b, null)} MHz as it was swept, with ${shown.length} ${shown.length === 1 ? "signal" : "signals"} found`}
+        onPointerMove={point}
+        onPointerDown={(e) => {
+          kind.current = e.pointerType;
+          point(e);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setAt(null);
+        }}
+        onClick={pick}
+        style={onPick ? { cursor: "pointer" } : undefined}
+      />
+      <figcaption className="rd-hint">
+        Peaks are signals. The line is the strongest each frequency reached while it was swept.
+        {onPick && HOVER() ? " Click one to see it." : ""}
+      </figcaption>
     </figure>
   );
 }
