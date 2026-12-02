@@ -61,7 +61,10 @@ DEFAULT_POLICIES = {
     # each find are kept, by default as long as broadcast stations' words.
     "digital": Policy(False, None, False, False),
 }
-POLICIES = dict(DEFAULT_POLICIES)  # in effect: the defaults with the user's changes over them
+# In effect: the defaults with the user's changes over them. Replaced whole (``put_in_effect``),
+# never changed in place, so it is read as ``bandplan.POLICIES``, or imported where it is used,
+# never kept from import time.
+POLICIES = dict(DEFAULT_POLICIES)
 # From the least strict to the most. A change of region alone never moves a station down this
 # list: it keeps the stricter class until the user confirms the new one (docs/RADIO.md).
 STRICTNESS = ("broadcast", "amateur", "utility", "private", "digital")
@@ -197,8 +200,14 @@ def policy_view(policy: Policy) -> dict[str, object]:
 
 
 def apply_policies(*layers: dict[str, dict[str, object]] | None) -> None:
-    """Put the user's changes into effect, each layer over the one before (the stations file,
-    then the page). In place, so every module sees the change at once."""
+    """Put the user's changes into effect as they are, not clamped to what was confirmed
+    (``confirmations.put_in_effect`` clamps them in the same step), as a new table."""
+    put_in_effect(chosen_policies(*layers))
+
+
+def chosen_policies(*layers: dict[str, dict[str, object]] | None) -> dict[str, Policy]:
+    """The defaults with the user's changes over them, each layer over the one before (the
+    stations file, then the page)."""
     merged = {cls: vars(p).copy() for cls, p in DEFAULT_POLICIES.items()}
     for layer in layers:
         for cls, changes in (layer or {}).items():
@@ -206,8 +215,15 @@ def apply_policies(*layers: dict[str, dict[str, object]] | None) -> None:
                 if k in RETIRED_KEYS:  # an earlier version's, no longer used
                     continue
                 merged[cls][k] = days_in(v) if k == "text_days" else v
-    POLICIES.clear()
-    POLICIES.update({cls: Policy(**d) for cls, d in merged.items()})  # type: ignore[arg-type]
+    return {cls: Policy(**d) for cls, d in merged.items()}  # type: ignore[arg-type]
+
+
+def put_in_effect(table: Mapping[str, Policy]) -> None:
+    """``table`` in effect as ``POLICIES``, replacing the one before whole. What reads the
+    policies on another thread (the store's prunes) holds the table it took: the one before the
+    change or the one after, never one half emptied or half filled."""
+    global POLICIES
+    POLICIES = dict(table)
 
 
 def days_in(v: object) -> object:
@@ -277,6 +293,21 @@ def logged_where(privacy: str, **fields: object) -> dict[str, object]:
     that keeps no text, private radio by default, since the log outlives what the class keeps
     and a frequency of it is no less telling than its words."""
     return fields if POLICIES.get(privacy, POLICIES["private"]).text_days != 0 else {}
+
+
+def logged_centre(hz: float, region: str) -> dict[str, object]:
+    """``logged_where`` for a receiver's centre (``center_mhz``): a receiver sitting in a band
+    says where as much as what it hears there does."""
+    return logged_where(privacy_of(hz, region), center_mhz=hz / 1e6)
+
+
+def logged_range(
+    lo_hz: float, hi_hz: float, region: str, names: tuple[str, str] = ("lo_mhz", "hi_mhz")
+) -> dict[str, object]:
+    """``logged_where`` for a range swept or looked at, by the strictest kind of radio in it
+    (``strictest_over``): its edges say where it reaches."""
+    kind = strictest_over(lo_hz, hi_hz, region)[0]
+    return logged_where(kind, **{names[0]: lo_hz / 1e6, names[1]: hi_hz / 1e6})
 
 
 def redact_alert(alert: dict) -> dict:

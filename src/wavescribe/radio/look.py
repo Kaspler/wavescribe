@@ -340,10 +340,10 @@ class Look:
                     naming_most=p.naming_most,
                 )
                 self.parts = sorted([*self.parts, again], key=lambda q: (q.run.lo_hz, q.k))
-                lo, hi = p.run.lo_hz / 1e6, p.run.hi_hz / 1e6
+                where = bandplan.logged_range(p.run.lo_hz, p.run.hi_hz, self.region)
             else:
-                lo = hi = None
-        event(log, "look_set_aside", receiver=device_id, lo_mhz=lo, hi_mhz=hi)
+                where = {}
+        event(log, "look_set_aside", receiver=device_id, **where)
         self._wake.set()
         return True
 
@@ -518,7 +518,8 @@ class Look:
                     continue
                 if not any(fits(p, t) for t in tunes.values()):
                     p.state = "left_out"
-                    event(log, "look_left_out", lo_mhz=p.run.lo_hz / 1e6, hi_mhz=p.run.hi_hz / 1e6)
+                    where = bandplan.logged_range(p.run.lo_hz, p.run.hi_hz, self.region)
+                    event(log, "look_left_out", **where)
                 elif p.after is not None and not any(
                     fits(p, tunes[i]) for i in could - set(p.barred) if i in tunes
                 ):
@@ -853,8 +854,7 @@ class Look:
             log,
             "look_beyond_tuner",
             receiver=w.device.id,
-            lo_mhz=p.run.lo_hz / 1e6,
-            hi_mhz=p.run.hi_hz / 1e6,
+            **bandplan.logged_range(p.run.lo_hz, p.run.hi_hz, self.region),
         )
         self._wake.set()
         return True
@@ -901,8 +901,7 @@ class Look:
             log,
             "look_handed_on",
             receiver=rid,
-            lo_mhz=p.run.lo_hz / 1e6,
-            hi_mhz=p.run.hi_hz / 1e6,
+            **bandplan.logged_range(p.run.lo_hz, p.run.hi_hz, self.region),
             found=len(stations(found)),
             handed_to=others,
         )
@@ -940,8 +939,7 @@ class Look:
         event(
             log,
             "look_fm_settled",
-            lo_mhz=last.run.lo_hz / 1e6,
-            hi_mhz=last.run.hi_hz / 1e6,
+            **bandplan.logged_range(last.run.lo_hz, last.run.hi_hz, self.region),
             swept=[q.receiver for q, _ in swept],
             named=[q.receiver for q, _ in swept if q.empty],
             found=[len(stations(a[2])) for _, a in swept],
@@ -999,7 +997,9 @@ class Look:
             for w in walkers:
                 self._let_walker_go(w)
             return
-        walk = W.Walk(ws, walkers, self._walk_finds, self.cancelled, places=self.places)
+        walk = W.Walk(
+            ws, walkers, self._walk_finds, self.cancelled, places=self.places, region=self.region
+        )
         with self._lock:
             self.walk = walk
         self.phase = "walking"

@@ -27,6 +27,7 @@ was confirmed (``clamp``), so every part that reads a policy follows without ask
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -106,10 +107,14 @@ class Given:
 
 # In effect: kind -> act -> Given; kind -> the text days kept while the person hasn't answered
 # (set by the migration: an upgrade never deletes what was kept); the policies as the person
-# set them, before ``clamp``.
+# set them, before ``clamp``. Each is replaced whole, never changed in place, as the policies
+# are (``bandplan.put_in_effect``): what reads one on another thread holds the table before
+# or after a change, whole. So they are read as ``confirmations.CONFIRMED`` and so on.
 CONFIRMED: dict[str, dict[str, Given]] = {}
 HELD: dict[str, float | None] = {}
 CHOSEN: dict[str, bandplan.Policy] = {}
+# One change at a time: each makes its table from the one it replaces.
+_CHANGING = threading.Lock()
 
 
 def asks(kind: str, act: str) -> bool:
@@ -187,11 +192,41 @@ def wanted(kind: str, changes: Mapping[str, Any]) -> list[str]:
 # -- in effect --------------------------------------------------------------------------------
 
 
+def put_in_effect(
+    file: Mapping[str, Any],
+    page: Mapping[str, Any],
+    *layers: dict[str, dict[str, object]] | None,
+) -> None:
+    """What the person confirmed (``file`` and ``page`` as ``load`` reads them) and the
+    policies they chose (``layers``, as ``bandplan.apply_policies`` reads them), in effect in
+    one step, clamped as ``clamp`` does: the tables are made first, then put in place together,
+    so the policies are never in effect before they are clamped, and two changes at once never
+    interleave."""
+    global CONFIRMED, HELD, CHOSEN
+    confirmed, held = _loaded(file, page)
+    chosen = bandplan.chosen_policies(*layers)
+    clamped = {kind: _effective(kind, p, confirmed, held) for kind, p in chosen.items()}
+    with _CHANGING:
+        # The policies first: taken back, a confirmation is stricter at once.
+        bandplan.put_in_effect(clamped)
+        CONFIRMED, HELD, CHOSEN = confirmed, held, chosen
+
+
 def load(file: Mapping[str, Any], page: Mapping[str, Any]) -> None:
     """Put the confirmations into effect: the stations file's ``[radio.confirmed]`` (``<kind>
     = [acts]``), then the page's (``[radio.confirmed.<kind>]``, an act each with ``at`` and
     ``by``), and the text held by the migration (``[radio.held]``). An entry that doesn't
     check out is logged and skipped."""
+    global CONFIRMED, HELD
+    confirmed, held = _loaded(file, page)
+    with _CHANGING:
+        CONFIRMED, HELD = confirmed, held
+
+
+def _loaded(
+    file: Mapping[str, Any], page: Mapping[str, Any]
+) -> tuple[dict[str, dict[str, Given]], dict[str, float | None]]:
+    """``load``'s confirmations and held text, made and not yet in effect."""
     out: dict[str, dict[str, Given]] = {}
     for kind, acts in (file or {}).items():
         if kind == "version":
@@ -209,16 +244,15 @@ def load(file: Mapping[str, Any], page: Mapping[str, Any]) -> None:
                 at = given.get("at")
                 when = float(at) if isinstance(at, int | float) else None
                 out.setdefault(kind, {})[act] = Given(when, str(given.get("by") or "page"))
-    CONFIRMED.clear()
-    CONFIRMED.update(out)
-    HELD.clear()
+    held: dict[str, float | None] = {}
     for kind, days in (page.get("held") or {}).items():  # (digital radio's asks nothing now)
         if (
             kind in NOT_PUBLIC
             and asks(kind, "keep_more")
             and (days is None or isinstance(days, int | float) or days == "keep")
         ):
-            HELD[kind] = None if days in (None, "keep") else float(days)
+            held[kind] = None if days in (None, "keep") else float(days)
+    return out, held
 
 
 def _known(kind: str, act: str, where: str) -> bool:
@@ -234,23 +268,38 @@ def clamp() -> None:
     leaving this Mac (to the outputs, or to the assistant's model online) only with
     ``send_out``. What the person chose is kept (``CHOSEN``), so a confirmation given later puts
     it into effect."""
-    CHOSEN.clear()
-    CHOSEN.update(bandplan.POLICIES)
-    for kind, chosen in list(bandplan.POLICIES.items()):
-        bandplan.POLICIES[kind] = effective(kind, chosen)
+    global CHOSEN
+    with _CHANGING:
+        CHOSEN = dict(bandplan.POLICIES)
+        bandplan.put_in_effect({kind: effective(kind, p) for kind, p in CHOSEN.items()})
 
 
 def effective(kind: str, chosen: bandplan.Policy) -> bandplan.Policy:
+    """``chosen`` as far as the person has confirmed, by the confirmations in effect."""
+    return _effective(kind, chosen, CONFIRMED, HELD)
+
+
+def _effective(
+    kind: str,
+    chosen: bandplan.Policy,
+    given: Mapping[str, Mapping[str, Given]],
+    held: Mapping[str, float | None],
+) -> bandplan.Policy:
+    """``effective`` by the confirmations ``given`` and the text ``held``."""
+
+    def confirmed(act: str) -> bool:
+        return not asks(kind, act) or act in given.get(kind, {})
+
     default = bandplan.DEFAULT_POLICIES[kind]
     out = chosen
     if kind == "digital":  # a fact, not a setting: no decoder, so no sound exists to keep
         out = replace(out, audio=False)  # (its days are its finds' frequency and time)
-    if not confirmed(kind, "keep_more"):
+    if not confirmed("keep_more"):
         if chosen.audio and not default.audio:
             out = replace(out, audio=False)
-        if kind != "amateur" and kind not in HELD and _longer(chosen.text_days, default.text_days):
+        if kind != "amateur" and kind not in held and _longer(chosen.text_days, default.text_days):
             out = replace(out, text_days=default.text_days)
-    if not confirmed(kind, "send_out"):
+    if not confirmed("send_out"):
         if chosen.export and not default.export:
             out = replace(out, export=False)
         if chosen.online and not default.online:
@@ -390,6 +439,12 @@ def taking_back(
         return _back_keep_more(kind, removes or {})
     if kind == "digital":
         return f"The frequency and time of its finds stop leaving this Mac. {LEAVES_ALREADY}"
+    if kind not in NOT_PUBLIC:  # its alerts leave unconfirmed, without words (bandplan.exports)
+        return (
+            "What is heard on it stops leaving this Mac, and the assistant's model online stops "
+            "reading it. Its alerts still leave without the words, as they do by default. "
+            f"{LEAVES_ALREADY}"
+        )
     return (
         "What is heard on it stops leaving this Mac, its alerts included, and the "
         f"assistant's model online stops reading it. {LEAVES_ALREADY}"
@@ -512,6 +567,7 @@ def _table(d: dict[str, Any]) -> dict[str, Any]:
 def record(update: Mutate, kind: str, act: str, by: str) -> bool:
     """Save a confirmation the person gave (``update`` is ``Settings.update``); False when it
     was given already. ``keep_more`` ends what was held for the kind: what they chose holds."""
+    global CONFIRMED, HELD
     if kind == "digital" and act == "keep_more":
         from wavescribe.radio.offers import NOTHING_TO_KEEP
 
@@ -529,9 +585,11 @@ def record(update: Mutate, kind: str, act: str, by: str) -> bool:
             (d["radio"].get("held") or {}).pop(kind, None)
 
     update(mutate)
-    CONFIRMED.setdefault(kind, {})[act] = Given(round(time.time(), 1), by)
-    if act == "keep_more":
-        HELD.pop(kind, None)
+    with _CHANGING:
+        given = Given(round(time.time(), 1), by)
+        CONFIRMED = {**CONFIRMED, kind: {**CONFIRMED.get(kind, {}), act: given}}
+        if act == "keep_more":
+            HELD = _without(HELD, kind)
     log.info("radio confirmation given: %s %s by %s", kind, act, by)
     return True
 
@@ -539,6 +597,7 @@ def record(update: Mutate, kind: str, act: str, by: str) -> bool:
 def withdraw(update: Mutate, kind: str, act: str, by: str) -> bool:
     """Take a confirmation back; False when it wasn't given. One the stations file gives is
     refused: it is that file's to change."""
+    global CONFIRMED
     given = CONFIRMED.get(kind, {}).get(act)
     if given is None:
         return False
@@ -554,7 +613,9 @@ def withdraw(update: Mutate, kind: str, act: str, by: str) -> bool:
             _table(d).pop(kind, None)
 
     update(mutate)
-    CONFIRMED.get(kind, {}).pop(act, None)
+    with _CHANGING:
+        if kind in CONFIRMED:
+            CONFIRMED = {**CONFIRMED, kind: _without(CONFIRMED[kind], act)}
     log.info("radio confirmation withdrawn: %s %s by %s", kind, act, by)
     return True
 
@@ -562,6 +623,7 @@ def withdraw(update: Mutate, kind: str, act: str, by: str) -> bool:
 def drop_held(update: Mutate, kind: str | None = None) -> None:
     """The person answered what was held (a change to the kind's policy, or back to the
     defaults): held no more."""
+    global HELD
     if not (HELD if kind is None else kind in HELD):
         return
 
@@ -575,10 +637,13 @@ def drop_held(update: Mutate, kind: str | None = None) -> None:
             d.get("radio", {}).pop("held", None)
 
     update(mutate)
-    if kind is None:
-        HELD.clear()
-    else:
-        HELD.pop(kind, None)
+    with _CHANGING:
+        HELD = {} if kind is None else _without(HELD, kind)
+
+
+def _without(table: Mapping[str, Any], key: str) -> dict[str, Any]:
+    """A copy of ``table`` without ``key``: the table that replaces it."""
+    return {k: v for k, v in table.items() if k != key}
 
 
 # -- from earlier versions --------------------------------------------------------------------

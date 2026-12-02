@@ -37,7 +37,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,7 @@ from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import AUDIO_RATE, WfmDemodulator
 from wavescribe.log import event
 from wavescribe.radio import ladder
+from wavescribe.radio.bandplan import logged_where
 
 log = logging.getLogger(__name__)
 
@@ -72,11 +73,14 @@ Scorer = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
 @dataclass(frozen=True)
 class Target:
     """What a probe listens to: ``mode`` wfm, nfm or am; ``channel_hz`` a narrow channel's
-    width (None: the mode's own)."""
+    width (None: the mode's own). ``privacy``, its kind of radio, decides whether the log says
+    where (``logged_where``; the strictest unless given) and isn't compared: a target is where
+    and how a probe listens."""
 
     freq_hz: int
     mode: str
     channel_hz: float | None = None
+    privacy: str = field(default="private", compare=False)
 
     @property
     def fm(self) -> bool:
@@ -136,6 +140,7 @@ class Learnt:
     listens: int = 0  # probes that ended (``tries`` starts again each round)
     weak_db: float | None = None  # too weak here: how strong it came in when that was said
     languages: dict[str, float] | None = None
+    privacy: str = "private"  # its target's kind of radio
 
     @property
     def quiet(self) -> bool:
@@ -158,6 +163,12 @@ class Learnt:
 
 # (target, audio, done) -> whether it will tell the audio's language: ``Prober.identify``.
 Identify = Callable[["Target", np.ndarray, Callable[[dict[str, float]], None]], bool]
+
+
+def _where(privacy: str, freq_hz: int) -> dict[str, object]:
+    """Where a probe listens, for the log: nothing on a kind whose frequency the log never
+    says (private radio by default), since probes run there once listening is confirmed."""
+    return logged_where(privacy, freq_mhz=freq_hz / 1e6)
 
 
 def heard_in(speech: np.ndarray, music: np.ndarray) -> tuple[bool, bool]:
@@ -250,7 +261,7 @@ class Prober:
             log,
             "probe_ended",
             receiver=receiver,
-            freq_mhz=target.freq_hz / 1e6,
+            **_where(target.privacy, target.freq_hz),
             outcome="refused",
             mode=target.mode,
             tries=tries + 1,
@@ -283,7 +294,7 @@ class Prober:
         event(
             log,
             "probe_stronger",
-            freq_mhz=got.freq_hz / 1e6,
+            **_where(got.privacy, got.freq_hz),
             was_db=got.weak_db,
             now_db=round(strength_db, 1),
         )
@@ -306,7 +317,7 @@ class Prober:
             log,
             "probe_started",
             receiver=receiver,
-            freq_mhz=target.freq_hz / 1e6,
+            **_where(target.privacy, target.freq_hz),
             mode=target.mode,
             tries=got.tries if got is not None else 0,
         )
@@ -322,7 +333,7 @@ class Prober:
                 log,
                 "probe_ended",
                 receiver=receiver,
-                freq_mhz=target.freq_hz / 1e6,
+                **_where(target.privacy, target.freq_hz),
                 outcome="stopped",
             )
             return
@@ -331,7 +342,7 @@ class Prober:
         got = self.learnt(target.freq_hz, near)
         with self._lock:
             if got is None:
-                got = Learnt(target.freq_hz, target.fm)
+                got = Learnt(target.freq_hz, target.fm, privacy=target.privacy)
                 self._learnt[target.freq_hz] = got
                 while len(self._learnt) > PLACES:
                     del self._learnt[next(iter(self._learnt))]
@@ -350,7 +361,7 @@ class Prober:
             log,
             "probe_ended",
             receiver=receiver,
-            freq_mhz=target.freq_hz / 1e6,
+            **_where(target.privacy, target.freq_hz),
             outcome="listened",
             mode=target.mode,
             heard_s=round(len(heard) / AUDIO_RATE, 1),
@@ -410,7 +421,7 @@ class Prober:
             event(
                 log,
                 "probe_heard",
-                freq_mhz=target.freq_hz / 1e6,
+                **_where(target.privacy, target.freq_hz),
                 speech=talk,
                 music=tune,
                 gate_ms=round((time.perf_counter() - began) * 1e3),
@@ -447,7 +458,7 @@ class Prober:
         event(
             log,
             "probe_language",
-            freq_mhz=target.freq_hz / 1e6,
+            **_where(target.privacy, target.freq_hz),
             language=best if p >= ladder.SOUNDS_P else "unsure",
             p=round(p, 2),
         )

@@ -12,9 +12,9 @@ from tests.test_pipeline import station
 from tests.test_store import result
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.outputs import OutputConfig, Outputs
+from wavescribe.radio import bandplan
 from wavescribe.radio.bandplan import (
     DEFAULT_POLICIES,
-    POLICIES,
     Policy,
     apply_policies,
     check_policies,
@@ -56,10 +56,12 @@ def test_the_user_decides_what_is_kept() -> None:
     apply_policies(
         cfg.radio_policies, {"amateur": {"text_days": "keep"}, "private": {"text_days": 1}}
     )
-    assert POLICIES["amateur"] == Policy(False, None, True, False)  # the page over the file
-    assert POLICIES["private"] == Policy(True, 1, False, False)  # still asks first
+    assert bandplan.POLICIES["amateur"] == Policy(
+        False, None, True, False
+    )  # the page over the file
+    assert bandplan.POLICIES["private"] == Policy(True, 1, False, False)  # still asks first
     apply_policies()
-    assert POLICIES == DEFAULT_POLICIES
+    assert bandplan.POLICIES == DEFAULT_POLICIES
 
 
 @pytest.mark.parametrize(

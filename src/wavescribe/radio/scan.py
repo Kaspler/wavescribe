@@ -37,11 +37,15 @@ from wavescribe.invocation import typed
 from wavescribe.log import event
 from wavescribe.radio import holders
 from wavescribe.radio.bandplan import (
+    AUTO,
     TUNER_RANGE_HZ,
     Band,
     channel_of,
     channel_width,
+    logged_centre,
+    logged_range,
     lookup,
+    mhz_text,
     privacy_of,
     region_band,
     region_bands,
@@ -266,29 +270,27 @@ class Progress:
 ProgressFn = Callable[[Progress], None]
 
 
-def _mhz(hz: float) -> str:
-    return f"{hz / 1e6:.6f}".rstrip("0").rstrip(".")
-
-
 def fit_range(start_hz: float, stop_hz: float) -> tuple[int, int, str]:
     """The part of a range the tuner reaches, and a sentence saying what was left out (empty
     when nothing was). A range it doesn't reach at all is a ScanError worded with the range as
     asked, not a clamped one, which could read "24 to 1.611 MHz"."""
     lo, hi = SWEEP_LIMITS_HZ
-    asked = f"{_mhz(start_hz)} to {_mhz(stop_hz)} MHz"
-    below = f"below {_mhz(lo)} MHz isn't received"
-    above = f"above {_mhz(hi)} MHz is out of the tuner's reach"
+    asked = f"{mhz_text(start_hz / 1e6)} to {mhz_text(stop_hz / 1e6)} MHz"
+    below = f"below {mhz_text(lo / 1e6)} MHz isn't received"
+    above = f"above {mhz_text(hi / 1e6)} MHz is out of the tuner's reach"
     if start_hz >= stop_hz:
         raise ScanError(f"scan {asked}: give the lower frequency first")
     if stop_hz <= lo or start_hz >= hi:
-        tunes = f"{_mhz(lo)} to {_mhz(hi)} MHz"
+        tunes = f"{mhz_text(lo / 1e6)} to {mhz_text(hi / 1e6)} MHz"
         why = f"; {below}" if stop_hz <= lo else ""
         raise ScanError(f"{asked} is outside what this receiver tunes ({tunes}){why}")
     start, stop = max(start_hz, lo), min(stop_hz, hi)
     left_out = [w for w, cut in ((below, start_hz < lo), (above, stop_hz > hi)) if cut]
     if not left_out:
         return round(start), round(stop), ""
-    note = f"scanning {_mhz(start)} to {_mhz(stop)} MHz of the {asked} asked for: "
+    note = (
+        f"scanning {mhz_text(start / 1e6)} to {mhz_text(stop / 1e6)} MHz of the {asked} asked for: "
+    )
     return round(start), round(stop), note + ", and ".join(left_out)
 
 
@@ -361,6 +363,7 @@ def sweep(
     stall_s: float | None = None,
     fill_centres: bool | None = None,
     room: tuple[int, int] | None = None,
+    region: str = AUTO,
 ) -> Sweep:
     """One pass of ``rtl_power`` over the part of the range the tuner reaches (``fit_range``).
     ``on_progress(hops_done, hops_total)``. ``cancel`` stops it at once. A run silent for
@@ -372,7 +375,10 @@ def sweep(
     where a narrow carrier fits in that bridge) runs ``rtl_power`` a second time, for a second,
     with the hops a quarter of a hop away, and fills each centre in from it. That second run
     stays within ``room`` (by default what the tuner reaches): where neither a quarter of a hop
-    higher nor lower fits, the centres stay bridged."""
+    higher nor lower fits, the centres stay bridged.
+
+    ``region``: the band plan the range's kinds of radio are taken from, for whether the log
+    may say where it is (by default the strictest of any region's)."""
     _refuse_aside(serial)
     start_hz, stop_hz, _ = fit_range(start_hz, stop_hz)
     if shutil.which(command) is None:
@@ -415,8 +421,7 @@ def sweep(
         log,
         "scan_sweep",
         serial=serial,
-        start_mhz=start_hz / 1e6,
-        stop_mhz=stop_hz / 1e6,
+        **logged_range(start_hz, stop_hz, region, ("start_mhz", "stop_mhz")),
         bin_hz=bin_hz,
         hops=total,
         runs=runs,
@@ -535,14 +540,19 @@ def _unlocked(sw: Sweep, err: list[str], rows: list[Row]) -> None:
         else:  # at the sweep's edge: the floor of what is left
             rest = np.delete(sw.db, np.s_[a:b])
             sw.db[a:b] = float(np.percentile(rest, 20)) if len(rest) else -100.0
+        # The edges are a sweep's bins, not channels: to the kHz, the hertz would be noise;
+        # outward, so the words cover all that wasn't read.
+        a_khz, b_khz = math.floor(lo / 1e3), math.ceil(hi / 1e3)
         sw.warnings.append(
-            f"no reading from {lo / 1e6:.3f} to {hi / 1e6:.3f} MHz: the tuner couldn't tune there"
+            f"no reading from {mhz_text(a_khz / 1e3)} to {mhz_text(b_khz / 1e3)} MHz: the tuner "
+            "couldn't tune there"
         )
     if unnamed:
         times = "once" if unnamed == 1 else f"{unnamed} times"
         sw.warnings.append(
             f"the tuner's PLL didn't lock {times} during this sweep, and rtl_power doesn't say "
-            f"where: what was found from {sw.start_hz / 1e6:g} to {sw.stop_hz / 1e6:g} MHz may "
+            f"where: what was found from {mhz_text(sw.start_hz / 1e6)} to "
+            f"{mhz_text(sw.stop_hz / 1e6)} MHz may "
             "be misplaced or missing. Sweep again"
         )
 
@@ -917,11 +927,12 @@ def name_fm(
     on_progress: Callable[[int, int], None] | None = None,
     cancel: threading.Event | None = None,
     on_iq: Callable[[int, np.ndarray], None] | None = None,
+    region: str = AUTO,
 ) -> None:
     """Decode RDS from every FM signal: a few seconds of IQ per cluster, all its stations
     demodulated at once. Fills ``signal.rds``; a cluster ends early once every station in it has
     a stable name. ``on_iq`` gets each quarter second of IQ once it is decoded, with the centre
-    it was taken at (a picture of it: ``receiver.IqLines``)."""
+    it was taken at (a picture of it: ``receiver.IqLines``). ``region``: as ``sweep``'s."""
     _refuse_aside(serial)
     from wavescribe.dsp.rds import RdsDecoder
     from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
@@ -1008,7 +1019,7 @@ def name_fm(
             log,
             "scan_rds",
             serial=serial,
-            centre_mhz=centre / 1e6,
+            **logged_centre(centre, region),
             stations=len(members),
             named=sum(1 for f in members if fm[f].rds and fm[f].rds.get("ps")),
             seconds=round(got / 2 / rate, 1),
@@ -1075,6 +1086,7 @@ def scan(
             cancel=cancel,
             bin_hz=bin_hz,
             on_progress=hops,
+            region=region,
         )
         passes += 1
         if hold is None or len(hold.db) != len(sw.db):
@@ -1104,6 +1116,7 @@ def scan(
             seconds=rds_seconds,
             cancel=cancel,
             on_progress=lambda d, t: report("rds", d, t),
+            region=region,
         )
     assert hold is not None
     report("done", 1, 1, "; ".join(hold.warnings))
@@ -1179,6 +1192,7 @@ def scan_runs(
             cancel=cancel,
             on_progress=hop,
             room=r.room,
+            region=region,
         )
         found = [
             s
@@ -1202,6 +1216,7 @@ def scan_runs(
             cancel=cancel,
             on_progress=lambda d, t: report("rds", d, t),
             on_iq=on_iq,
+            region=region,
         )
     warnings = dict.fromkeys(w for sw, _ in out for w in sw.warnings)
     report("done", total, total, "; ".join(warnings))

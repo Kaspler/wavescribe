@@ -218,7 +218,8 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
 
 
 def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
-    from wavescribe.radio.bandplan import POLICIES, apply_policies
+    from wavescribe.radio import bandplan
+    from wavescribe.radio.bandplan import apply_policies
 
     try:
         store = radio.app.store
@@ -235,7 +236,7 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         assert store is None or store._next_text_prune != float("inf")
         assert view["policies"]["private"]["changed"] == ["audio", "text_days"]
         assert view["policies"]["private"]["default"]["text_days"] == "never"
-        assert POLICIES["private"].audio and POLICIES["private"].needs_ack
+        assert bandplan.POLICIES["private"].audio and bandplan.POLICIES["private"].needs_ack
         assert radio.app.settings.get("radio")["policy"]["private"] == {  # chosen and confirmed
             "text_days": 1,
             "audio": True,
@@ -246,7 +247,7 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         )
         status, view = radio.call("DELETE", "/api/manage/radio/policy")
         assert view["policies"]["private"]["text_days"] == "never"
-        assert not POLICIES["private"].audio
+        assert not bandplan.POLICIES["private"].audio
     finally:
         apply_policies()
 

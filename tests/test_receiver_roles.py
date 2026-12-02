@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.v1 import call, token
 from tests.test_radio_keeper import A, B, radio_app, stations
 from wavescribe.radio import roles, service
 from wavescribe.sources import sdr
@@ -34,7 +35,9 @@ def _no_usb_read(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_lone_receiver_does_both(tmp_path: Path) -> None:
     r = radio_app(tmp_path, stations(), [])
     try:
-        assert roles.roles(r.app) == {"a": {"role": "both", "role_default": True}}
+        assert roles.roles(r.app) == {
+            "a": {"role": "both", "role_default": True, "role_when_default": "both"}
+        }
     finally:
         r.close()
 
@@ -72,6 +75,33 @@ def test_with_several_one_with_stations_writes_them_the_rest_do_both_and_it_can_
             "both",
             True,
             1,
+        )
+    finally:
+        r.close()
+
+
+def test_each_receiver_says_which_role_its_default_is_once_another_is_chosen(
+    tmp_path: Path,
+) -> None:
+    """``role_when_default`` beside ``role`` and ``role_default``: with a role chosen, the page can
+    still tell a choice from "back to the default", and send null for the latter."""
+    r = radio_app(tmp_path, stations(ON_A, devices=(A, B, C)), [])
+    try:
+        control = token(r, "control")
+        status, v, _ = call(r, "POST", "/receivers/a/role", control, body={"role": "look"})
+        assert status == 200, v
+        assert (v["role"], v["role_default"], v["role_when_default"]) == ("look", False, "stations")
+        rows = call(r, "GET", "/receivers", control)[1]["devices"]
+        assert {x["id"]: (x["role"], x["role_when_default"]) for x in rows} == {
+            "a": ("look", "stations"),
+            "b": ("both", "both"),
+            "c": ("both", "both"),
+        }
+        status, v, _ = call(r, "POST", "/receivers/a/role", control, body={"role": None})
+        assert (v["role"], v["role_default"], v["role_when_default"]) == (
+            "stations",
+            True,
+            "stations",
         )
     finally:
         r.close()

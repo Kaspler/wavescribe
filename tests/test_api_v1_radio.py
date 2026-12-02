@@ -245,12 +245,13 @@ def test_tuning_a_kind_that_asks_first_waits_for_its_own_confirmation_by_an_admi
 def test_digital_radio_asks_nothing_and_keeps_no_words(node: Running) -> None:
     """As on the page: a digital frequency may be tuned with nothing to confirm, since nothing
     decodes digital radio; it keeps no words, only the frequency and time of each find."""
-    from wavescribe.radio.bandplan import POLICIES, words_days
+    from wavescribe.radio import bandplan
+    from wavescribe.radio.bandplan import words_days
 
     dab = {"device": "c", "mhz": 220.352, "language": "es-ES"}
     status, data, _ = call(node, "POST", "/radio/tune", token(node, "control"), body=dab)
     assert status == 200, data
-    assert words_days("digital") == 0 and not POLICIES["digital"].export
+    assert words_days("digital") == 0 and not bandplan.POLICIES["digital"].export
 
 
 def test_hearing_waits_for_its_confirmation_and_looking_around_asks_nothing(
@@ -363,7 +364,7 @@ def test_a_looks_finds_and_counts_leave_out_what_stays_here() -> None:
 def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_call(
     node: Running, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from wavescribe.radio.bandplan import POLICIES
+    from wavescribe.radio import bandplan
 
     control, admin = token(node, "control"), token(node, "admin")
     status, data, _ = call(
@@ -391,10 +392,10 @@ def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_c
     with caplog.at_level(logging.INFO, logger="wavescribe.api.audit"):
         status, data, _ = call(node, "POST", "/radio/policy/utility", admin, body=body)
         assert status == 200 and data["policies"]["utility"]["text_days"] == 1, data
-        assert POLICIES["utility"].text_days == 1
+        assert bandplan.POLICIES["utility"].text_days == 1
         assert call(node, "POST", "/radio/policy/broadcast", admin, body=body)[0] == 409
         assert call(node, "DELETE", "/radio/policy", admin)[0] == 200
-        assert POLICIES["utility"].text_days == 3
+        assert bandplan.POLICIES["utility"].text_days == 3
         status, data, _ = call(node, "POST", "/radio/region", admin, body={"region": "cept"})
         assert status == 200 and data["region"] == "cept", data
         assert call(node, "POST", "/radio/region", admin, body={"region": "mars"})[0] == 409

@@ -107,6 +107,7 @@ def main() -> int:
     tuner = tuners.get(args.d or "", "Rafael Micro R828D")
     if tuner != "-":
         print(f"Found {tuner} tuner", file=sys.stderr)
+    print(f"Tuned to {round(args.f)} Hz.", file=sys.stderr)
 
     limit = int(os.environ.get("FAKE_RTL_MAX_BYTES", "0")) or (2 * args.n if args.n else None)
     if then == "stream":

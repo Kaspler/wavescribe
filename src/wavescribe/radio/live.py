@@ -861,15 +861,15 @@ class LiveService:
         device.attach(rx)  # type: ignore[arg-type]
         self._rx[d.id] = rx
         privacy = privacy_of(tuning.freq_hz, self.app.radio.region()[0], tuning.width_hz)
+        # The centre too: it sits a fixed offset from the frequency, so it says where as well.
         event(
             log,
             "live_open",
             device=d.id,
             mode=tuning.mode,
-            center_mhz=cfg.center_hz / 1e6,
             gain_db=cfg.gain_db,
             privacy=privacy,
-            **logged_where(privacy, mhz=tuning.freq_hz / 1e6),
+            **logged_where(privacy, mhz=tuning.freq_hz / 1e6, center_mhz=cfg.center_hz / 1e6),
         )
 
     def _move(self, d: SdrDevice, cfg: SdrDevice, tuning: Tuning, pause: bool) -> None:

@@ -146,12 +146,14 @@ def test_the_log_says_each_probe_and_why_none_starts_when_one_could(
         sky.dongle.load = probe.LOAD_MAX
         sky.run(16.0)
         assert said("probe_waits")[-1] == {"receiver": "a", "reason": "behind"}
-    # A probe's start and end, and what the gate heard, at INFO as every stage is.
+    # A probe's start and end, and what the gate heard, at INFO as every stage is; where, on
+    # a kind whose frequency the log may say (marine radio: utility).
     prober = Prober(lambda: Path(__file__), scorer(speech=0.9, music=0.0))
+    marine = Target(156_800_000, "nfm", privacy="utility")
     with caplog.at_level(logging.INFO, logger="wavescribe.radio.probe"):
-        run_probe(prober, Target(156_800_000, "nfm"))
-        prober.started("a", Target(156_800_000, "nfm"))
-        prober.done("a", Target(156_800_000, "nfm"), None, time.time(), 6_000)
+        run_probe(prober, marine)
+        prober.started("a", marine)
+        prober.done("a", marine, None, time.time(), 6_000)
     assert [f["tries"] for f in said("probe_started")] == [0, 1]
     ended = said("probe_ended")
     assert ended[0]["outcome"] == "listened" and ended[0]["heard_s"] == probe.PROBE_S

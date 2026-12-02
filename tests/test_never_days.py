@@ -18,7 +18,6 @@ from wavescribe.config import StationsConfig, parse_stations
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.radio.bandplan import (
     DEFAULT_POLICIES,
-    POLICIES,
     ZERO_DAYS,
     apply_policies,
     check_policies,
@@ -59,14 +58,17 @@ def test_never_and_keep_are_how_a_kinds_days_are_written_and_0_is_refused() -> N
 
 def test_never_and_keep_put_into_effect_what_0_and_none_did_and_round_trip() -> None:
     apply_policies({"amateur": {"text_days": "never"}, "private": {"text_days": "keep"}})
-    never, keep = POLICIES["amateur"].text_days, POLICIES["private"].text_days
+    never, keep = bandplan.POLICIES["amateur"].text_days, bandplan.POLICIES["private"].text_days
     apply_policies({"amateur": {"text_days": 0}, "private": {"text_days": "keep"}})
-    assert (never, keep) == (POLICIES["amateur"].text_days, POLICIES["private"].text_days)
+    assert (never, keep) == (
+        bandplan.POLICIES["amateur"].text_days,
+        bandplan.POLICIES["private"].text_days,
+    )
     assert (never, keep) == (0, None)
     assert bandplan.words_days("amateur") == 0 and "private" in bandplan.caught_classes()
     # As the page and the API show them: written as they are written in.
     assert (days_out(never), days_out(keep), days_out(3)) == ("never", "keep", 3)
-    view = bandplan.policy_view(POLICIES["amateur"])
+    view = bandplan.policy_view(bandplan.POLICIES["amateur"])
     assert view["text_days"] == "never" and view["audio"] is False
 
 
@@ -97,7 +99,7 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     settings = Settings(path)
     base = StationsConfig(stations=(), path=tmp_path / "stations.toml")
     apply_radio_policies(base, settings.snapshot())  # read before serve: 0 still means never
-    before = dict(POLICIES)
+    before = dict(bandplan.POLICIES)
     assert before["amateur"].text_days == 0
     App._spell_never(SimpleNamespace(settings=settings))  # type: ignore[arg-type]
     saved = tomllib.loads(path.read_text())
@@ -108,7 +110,7 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     # the general retention's own: its earlier 0 is written "keep" apart (test_retention_words)
     assert saved["retention"] == {"text_days": 0}
     apply_radio_policies(base, settings.snapshot())
-    assert dict(POLICIES) == before  # the same behaviour before and after
+    assert dict(bandplan.POLICIES) == before  # the same behaviour before and after
     mtime = path.stat().st_mtime_ns
     App._spell_never(SimpleNamespace(settings=Settings(path)))  # type: ignore[arg-type]
     assert path.stat().st_mtime_ns == mtime  # once: nothing more to write
@@ -125,8 +127,8 @@ def test_a_stations_files_0_is_read_as_never_and_left_as_written() -> None:
     assert cfg.radio_policies["utility"] == {"text_days": 0}  # as the person wrote it
     assert bandplan.old_never(cfg.radio_policies) == ["utility"]
     apply_policies(dict(cfg.radio_policies))
-    assert POLICIES["utility"].text_days == 0 == POLICIES["private"].text_days
-    assert POLICIES["amateur"] == DEFAULT_POLICIES["amateur"]
+    assert bandplan.POLICIES["utility"].text_days == 0 == bandplan.POLICIES["private"].text_days
+    assert bandplan.POLICIES["amateur"] == DEFAULT_POLICIES["amateur"]
 
 
 def test_a_held_choice_and_the_line_back_say_never_not_0() -> None:

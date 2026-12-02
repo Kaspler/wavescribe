@@ -79,7 +79,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe.config import SdrTuning, Station, StationsConfig
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ
 from wavescribe.log import event
-from wavescribe.radio.bandplan import TUNER_RANGE_HZ
+from wavescribe.radio.bandplan import TUNER_RANGE_HZ, logged_centre
 from wavescribe.radio.words import receiver_name
 from wavescribe.radio.writer import (
     ANY,
@@ -914,7 +914,7 @@ class Keeper:
                 log,
                 "kept_taken_over",
                 receiver=r.id,
-                center_mhz=p.centre_hz / 1e6,
+                **logged_centre(p.centre_hz, self.app.radio.region()[0]),
                 stations=p.channels,
             )
             went.add(r.id)
@@ -1024,7 +1024,8 @@ class Keeper:
             del self.covering[rid]
             self.moved(rid, r.center_hz, by_keeper=True)
             self.place(rid, c.from_hz)  # its saved cover goes with it
-            event(log, "kept_returned", receiver=rid, center_mhz=c.from_hz / 1e6)
+            where = logged_centre(c.from_hz, self.app.radio.region()[0])
+            event(log, "kept_returned", receiver=rid, **where)
             went = True
         if went:
             self.app._rebind()

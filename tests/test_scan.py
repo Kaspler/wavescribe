@@ -309,7 +309,8 @@ def test_a_hop_the_tuner_couldnt_tune_never_becomes_a_signal(
     sw = S.sweep("000001", 87.4e6, 108.1e6, bin_hz=10_000, command=fake_power)
     assert [s.freq_hz for s in S.find_signals(sw, "cept")] == [89_100_000, 105_500_000]
     assert [(round(lo / 1e3), round(hi / 1e3)) for lo, hi in sw.gaps] == [(95682, 99818)]
-    assert sw.warnings == ["no reading from 95.682 to 99.818 MHz: the tuner couldn't tune there"]
+    # In the words to the kHz, outward: all that wasn't read is inside them.
+    assert sw.warnings == ["no reading from 95.681 to 99.819 MHz: the tuner couldn't tune there"]
     assert sw.downsampled()["warnings"] == sw.warnings
 
 

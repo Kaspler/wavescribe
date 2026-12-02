@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from wavescribe.log import event
+from wavescribe.radio.bandplan import logged_centre
 from wavescribe.radio.receiver import LINE_BINS, LINE_DB_LO, LINE_DB_STEP
 
 if TYPE_CHECKING:
@@ -226,7 +227,8 @@ class Views:
                 self._reaper.start()
         # Opened again to try one that can't run (said already, once): a debug line.
         level = logging.DEBUG if _cant_run(d.serial) else logging.INFO
-        event(log, "receiver_view_open", level=level, device=d.id, center_mhz=d.center_hz / 1e6)
+        where = logged_centre(d.center_hz, self.app.radio.region()[0])
+        event(log, "receiver_view_open", level=level, device=d.id, **where)
         return view
 
     def let_go(self, device_id: str, *, wait: bool = True) -> None:

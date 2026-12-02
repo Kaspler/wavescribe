@@ -25,7 +25,6 @@ from wavescribe.radio import scan as scanner
 from wavescribe.radio.bandplan import (
     AUTO,
     DEFAULT_POLICIES,
-    POLICIES,
     REGIONS,
     TUNER_RANGE_HZ,
     Band,
@@ -390,7 +389,7 @@ class RadioService:
                     "changed": sorted(self._policy_changes().get(k, {})),
                     "held": confirmations.held_view(k),
                 }
-                for k, v in POLICIES.items()
+                for k, v in bandplan.POLICIES.items()
             },
             "confirmations": self.confirmations(),
             "defaults": self.app.defaults_view(),
@@ -710,7 +709,8 @@ class RadioService:
         ``listen``: the stations of that kind (switched off until confirmed again), and the ear
         or a hand-tuned receiver playing it; ``keep_more``: its words back to the default days
         and all its sound, removed within a minute (``removes``); ``send_out``: it no longer
-        leaves this Mac, its alerts included. The answer is the confirmations, with
+        leaves this Mac, its alerts included (amateur radio's still leave, without the words).
+        The answer is the confirmations, with
         ``withdrawn`` (false: it wasn't given), ``stopped``, and ``taking_back`` and ``count``
         as counted just before (``_taking_back``; None and 0 when nothing was withdrawn)."""
         from wavescribe.radio import confirmations
@@ -959,7 +959,7 @@ class RadioService:
                 stop = frequency_hz(raw["stop_mhz"])
                 check_tunable(start, tuner)
                 check_tunable(stop, tuner)
-                what = f"{start / 1e6:g} to {stop / 1e6:g} MHz"
+                what = f"{mhz_text(start / 1e6)} to {mhz_text(stop / 1e6)} MHz"
         except (KeyError, TypeError, ValueError, scanner.ScanError) as e:
             raise RadioError(sentence(f"what to scan: {e}")) from e
         gain = float(raw.get("gain_db") or d.gain_db)

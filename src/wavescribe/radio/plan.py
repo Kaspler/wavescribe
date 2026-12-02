@@ -54,7 +54,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from wavescribe.radio import bandplan, kinds
-from wavescribe.radio.bandplan import POLICIES, TUNER_RANGE_HZ, mhz_text
+from wavescribe.radio.bandplan import TUNER_RANGE_HZ, mhz_text
 from wavescribe.radio.cover import (
     ANTENNA_UNSUITED,
     NO_ANTENNA,
@@ -124,7 +124,7 @@ def asks_first(cls: str) -> bool:
     """Whether listening to this kind of radio asks first (a kind no band plan has: as private)."""
     from wavescribe.radio import confirmations
 
-    return cls not in POLICIES or confirmations.asks(cls, "listen")
+    return cls not in bandplan.POLICIES or confirmations.asks(cls, "listen")
 
 
 def may_listen(cls: str) -> bool:
@@ -317,7 +317,7 @@ NEVER_TICKED = ("private", "digital")
 
 def _kind(cls: str) -> str:
     """The kind of radio a find is treated as: a kind no band plan has, as private."""
-    return cls if cls in POLICIES else "private"
+    return cls if cls in bandplan.POLICIES else "private"
 
 
 def proposable(f: Find) -> bool:
@@ -1011,7 +1011,7 @@ def keep(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
         raise RadioError("Choose at least one find to add.", "no_finds")
     ack = body.get("acknowledge") or []
     if not isinstance(ack, list) or any(
-        not isinstance(c, str) or c not in POLICIES or not asks_first(c) for c in ack
+        not isinstance(c, str) or c not in bandplan.POLICIES or not asks_first(c) for c in ack
     ):
         raise RadioError(
             "acknowledge is a list of the kinds of radio that ask first "

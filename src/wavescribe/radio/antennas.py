@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from wavescribe.radio import reach as model
-from wavescribe.radio.bandplan import Band, Tuner, region_bands
+from wavescribe.radio.bandplan import Band, Tuner, mhz_text, region_bands
 from wavescribe.radio.reach import (
     HEIGHT_LINE,
     NEAR,
@@ -199,9 +199,9 @@ class Kind:
             return Words(why.rstrip("."), why, deaf_why=self.deaf_why)
         if self.labelled:
             if range_mhz is not None:
-                cut_for = f"{range_mhz[0]:g}\u2013{range_mhz[1]:g} MHz"
+                cut_for = f"{mhz_text(range_mhz[0])}\u2013{mhz_text(range_mhz[1])} MHz"
             else:
-                printed = [f"{lo:g}\u2013{hi:g}" for lo, hi in self.labelled]
+                printed = [f"{mhz_text(lo)}\u2013{mhz_text(hi)}" for lo, hi in self.labelled]
                 cut_for = (
                     f"the range printed on it (such as {', '.join(printed[:-1])} or "
                     f"{printed[-1]} MHz)"
@@ -644,7 +644,8 @@ def build(raw: Mapping[str, Any], where: str = "") -> Antenna:
             and lo_ok <= span[0] < span[1] <= hi_ok
         ):
             raise refuse(
-                f"'range_mhz' is [low, high] in MHz, low below high, from {lo_ok:g} to {hi_ok:g}",
+                "'range_mhz' is [low, high] in MHz, low below high, from "
+                f"{mhz_text(lo_ok)} to {mhz_text(hi_ok)}",
                 "range",
             )
         span = (float(span[0]), float(span[1]))

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from wavescribe.dsp import NARROW_MARGIN_HZ
 from wavescribe.log import event
+from wavescribe.radio.bandplan import AUTO, logged_centre
 from wavescribe.radio.receiver import FIRST_LOOK_S
 
 if TYPE_CHECKING:
@@ -141,6 +142,7 @@ class Walk:
         finds: Callable[[Walker], list[dict[str, Any]]],
         stop: threading.Event,
         places: Sequence[tuple[int, int]] | None = None,
+        region: str = AUTO,
     ) -> None:
         # Places to check again (``RadioService.check_places``): (frequency, width) -> what the
         # visit of its window answered, None until then.
@@ -154,6 +156,7 @@ class Walk:
         self._stop = stop
         self._lock = threading.Lock()
         self.skipped = 0  # windows no walker's tuner reaches
+        self.region = region  # what kind of radio a window's centre is in, for the log
 
     def run(self) -> None:
         threads = [
@@ -242,7 +245,7 @@ class Walk:
             log,
             "walk_window",
             receiver=w.device.id,
-            center_mhz=win.center_hz / 1e6,
+            **logged_centre(win.center_hz, self.region),
             seconds=round(time.monotonic() - landed, 1),
             finds=len(w.finds),
         )

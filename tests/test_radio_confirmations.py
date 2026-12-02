@@ -19,7 +19,7 @@ from tests.test_radio_keeper import A, radio_app, sky, stations  # noqa: F401
 from tests.test_store import result
 from wavescribe.config import ConfigError, parse_stations, radio_policy
 from wavescribe.radio import bandplan, confirmations, scope
-from wavescribe.radio.bandplan import POLICIES, Exports
+from wavescribe.radio.bandplan import Exports
 from wavescribe.settings import apply_radio_policies
 from wavescribe.store import Store
 
@@ -124,9 +124,9 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
     now = {"version": confirmations.VERSION}  # this version's settings: no upgrade to hold for
     apply_radio_policies(base, {"radio": {"confirmed": now}})
     assert (
-        POLICIES["utility"].text_days,
-        POLICIES["utility"].audio,
-        POLICIES["utility"].export,
+        bandplan.POLICIES["utility"].text_days,
+        bandplan.POLICIES["utility"].audio,
+        bandplan.POLICIES["utility"].export,
     ) == (3, False, False)  # clamped: nothing confirmed
     assert confirmations.held("utility") == {"text_days": 30, "audio": True, "export": True}
     apply_radio_policies(
@@ -144,9 +144,9 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
         },
     )
     assert (
-        POLICIES["utility"].text_days,
-        POLICIES["utility"].audio,
-        POLICIES["utility"].export,
+        bandplan.POLICIES["utility"].text_days,
+        bandplan.POLICIES["utility"].audio,
+        bandplan.POLICIES["utility"].export,
     ) == (30, True, True)
     assert confirmations.held("utility") == {}
 
@@ -218,8 +218,8 @@ def test_an_earlier_version_s_confirmations_carry_over(tmp_path: Path) -> None:
         assert "confirmed" not in saved["radio"]["look_around"]
         assert "acknowledge" not in saved["station"][0]  # kept for the kind, not the station
         wait_for(lambda: "harbour" in r.app.running())  # still listening, as before
-        assert not POLICIES["utility"].export  # stopped leaving…
-        assert POLICIES["utility"].text_days == 30  # …and nothing kept is deleted
+        assert not bandplan.POLICIES["utility"].export  # stopped leaving…
+        assert bandplan.POLICIES["utility"].text_days == 30  # …and nothing kept is deleted
         lines = r.app.status_view()["radio_waiting"]
         assert [w["line"] for w in lines] == [
             "Aircraft and ship radio no longer leaves this Mac until you confirm you may pass "
@@ -230,7 +230,7 @@ def test_an_earlier_version_s_confirmations_carry_over(tmp_path: Path) -> None:
         # Confirming puts it into effect at once; the migration isn't made twice.
         status, got = r.call("POST", "/api/manage/radio/confirmations/utility/send_out")
         assert status == 200 and got["given"], got
-        assert POLICIES["utility"].export
+        assert bandplan.POLICIES["utility"].export
         assert [w["act"] for w in r.app.status_view()["radio_waiting"]] == ["keep_more"]
         assert not confirmations.migrate(tomllib.loads((root / "ui.toml").read_text()), [])
         # Back to 3 days answers what was held.
@@ -258,8 +258,8 @@ def test_an_upgrade_holds_what_the_stations_file_kept_longer(tmp_path: Path) -> 
     try:
         saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
         assert saved["radio"]["held"] == {"utility": 30, "private": "keep"}
-        assert POLICIES["utility"].text_days == 30
-        assert POLICIES["private"].text_days is None  # not 0: its words are still written
+        assert bandplan.POLICIES["utility"].text_days == 30
+        assert bandplan.POLICIES["private"].text_days is None  # not 0: its words are still written
         waiting = r.app.status_view()["radio_waiting"]
         assert {w["kind"] for w in waiting if w["act"] == "keep_more"} == {"utility", "private"}
         r.app.store._next_text_prune = float("inf")
@@ -280,7 +280,9 @@ def test_before_serve_carries_it_over_the_text_kept_is_held_in_memory(tmp_path: 
     page: dict = {}  # no config/ui.toml yet
     apply_radio_policies(base, page)
     assert page == {}  # nothing written here
-    assert POLICIES["utility"].text_days == 30 and POLICIES["digital"].text_days == 5
+    assert (
+        bandplan.POLICIES["utility"].text_days == 30 and bandplan.POLICIES["digital"].text_days == 5
+    )
     store = Store(tmp_path / "w.db")
     try:
         store._next_text_prune = float("inf")
@@ -296,7 +298,9 @@ def test_before_serve_carries_it_over_the_text_kept_is_held_in_memory(tmp_path: 
     apply_radio_policies(base, {"radio": {"confirmed": {"version": confirmations.VERSION}}})
     # Digital radio's days, which keep no words, are its finds' frequency and time: kept as
     # written, since keeping them asks nothing.
-    assert POLICIES["utility"].text_days == 3 and POLICIES["digital"].text_days == 5
+    assert (
+        bandplan.POLICIES["utility"].text_days == 3 and bandplan.POLICIES["digital"].text_days == 5
+    )
 
 
 @pytest.mark.usefixtures("sky")

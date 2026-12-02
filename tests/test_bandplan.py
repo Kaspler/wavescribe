@@ -4,9 +4,9 @@ from dataclasses import replace
 import pytest
 
 from tests.test_pipeline import station
+from wavescribe.radio import bandplan
 from wavescribe.radio.bandplan import (
     BANDS_PATH,
-    POLICIES,
     REGIONS,
     bands,
     exportable,
@@ -173,9 +173,9 @@ def test_what_each_class_may_do() -> None:
     assert exportable(broadcast) and quotable(broadcast)
     assert not exportable(ham) and quotable(ham)
     assert not exportable(private) and not quotable(private)  # its text isn't kept
-    assert POLICIES["private"].text_days == 0 and not POLICIES["private"].audio
-    assert POLICIES["utility"].needs_ack and not POLICIES["amateur"].needs_ack
-    assert not POLICIES["digital"].needs_ack  # noise: no decoder, nothing to confirm
+    assert bandplan.POLICIES["private"].text_days == 0 and not bandplan.POLICIES["private"].audio
+    assert bandplan.POLICIES["utility"].needs_ack and not bandplan.POLICIES["amateur"].needs_ack
+    assert not bandplan.POLICIES["digital"].needs_ack  # noise: no decoder, nothing to confirm
     assert not exportable(replace(station("d"), privacy="made-up"))  # unknown: as private
 
 

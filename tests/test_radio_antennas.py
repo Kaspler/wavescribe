@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.app import Running, make_app
+from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from tests.test_radio_keeper import radio_app, sky, stations  # noqa: F401 (sky: a fixture)
 from wavescribe.config import ConfigError, parse_stations
@@ -501,6 +502,24 @@ def test_the_picker_previews_an_antenna_before_it_is_saved(
 
 
 # -- in the stations file -------------------------------------------------------------------------
+
+
+def test_a_printed_range_is_written_to_the_hertz_and_the_usual_ones_as_before(
+    node: Running,
+) -> None:
+    """Frequencies are written one way (``bandplan.mhz_text``): the ranges printed on antennas
+    read as they always did, and one given to the hertz keeps its last digits."""
+    read = token(node, "read")
+
+    def made_for(query: str) -> str:
+        status, out, _ = call(node, "GET", f"/radio/antenna_reach?{query}", read)
+        assert status == 200, out
+        return out["texts"]["tuned"]
+
+    assert made_for("kind=lpda&range_mhz=87.5-108") == "Made for 87.5\u2013108 MHz."
+    assert "(such as 470\u2013790, 400\u20131000 or 850\u20136500 MHz)" in made_for("kind=lpda")
+    near = made_for("kind=lpda&range_mhz=446.00625-446.19375")
+    assert near == "Made for 446.00625\u2013446.19375 MHz.", near
 
 
 def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(

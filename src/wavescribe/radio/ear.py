@@ -45,7 +45,7 @@ import dataclasses
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import numpy as np
@@ -53,7 +53,14 @@ import numpy as np
 from wavescribe.config import EAR_ID, ConfigError, SdrDevice, radio_policy
 from wavescribe.dsp import MODES, OFF_CENTRE_HZ, check_tunable, frequency_hz, in_band, off_centre
 from wavescribe.log import event
-from wavescribe.radio.bandplan import logged_where, lookup, mhz_text
+from wavescribe.radio.bandplan import (
+    logged_centre,
+    logged_where,
+    lookup,
+    mhz_text,
+    privacy_of,
+    stricter,
+)
 from wavescribe.radio.hearing import LEVEL_S, NOISE, WFM_HALF_HZ, Hearing, over_floor
 from wavescribe.radio.live import (
     LiveError,
@@ -151,6 +158,19 @@ def _class_of(t: Tuning, region: str) -> tuple[str, str | None]:
     return (heard.privacy, heard.id) if heard else ("private", None)
 
 
+def _played(t: Tuning, privacy: str) -> None:
+    """Refused (``fact``) where the kind of radio is never played, as the page never offers it
+    (``offers.offer``, the page's rule): digital radio, which has no decoder, so its sound is
+    only noise. Tuning it by hand is still possible: a band plan can be wrong where you are."""
+    from wavescribe.radio import offers
+
+    fact = offers.offer(privacy, "hear")["fact"]
+    if fact is not None:
+        raise RadioError(
+            f"{mhz_text(t.freq_hz / 1e6)} MHz isn't played. {fact}", "fact", kind=privacy
+        )
+
+
 def holds(cfg: SdrDevice, t: Tuning) -> bool:
     """Whether a dongle tuned as ``cfg`` hears ``t``: inside its window, off its centre."""
     return holds_at(cfg.center_hz, cfg.sample_rate, t)
@@ -193,9 +213,9 @@ class Ear:
         only that one), replacing what plays. Refused with a code: ``acknowledge`` (its class
         needs confirming), ``no_receiver`` (none running holds it; ``nearest`` is the receiver
         that could go there, or None), ``set_aside`` (only one set aside for another program
-        would, or the one asked for is), ``bad_frequency``, ``out_of_band``, ``bad_mode``,
-        ``bad_squelch``, ``bad_channel``, ``paused``; ``terms`` on a home where the terms of use
-        were never accepted (terms.py)."""
+        would, or the one asked for is), ``fact`` (digital radio, which is never played),
+        ``bad_frequency``, ``out_of_band``, ``bad_mode``, ``bad_squelch``, ``bad_channel``,
+        ``paused``; ``terms`` on a home where the terms of use were never accepted (terms.py)."""
         from wavescribe import terms
 
         terms.check("receiver", carrying_on=True)
@@ -225,6 +245,7 @@ class Ear:
             raise RadioError(str(e), "bad_channel") from e
         tuning = Tuning(freq, mode, squelch_db=squelch_db, channel_hz=channel_hz)
         privacy, band = _class_of(tuning, region)  # its class, as wide as it is heard
+        _played(tuning, privacy)
         wanted = self._wanted(raw.get("receiver"))
         take = bool(raw.get("take")) or self.take() == "always"
         stop_look = bool(raw.get("stop_look"))
@@ -311,7 +332,7 @@ class Ear:
                 continue
             # Outside the locks, as the hand tuner does: what it stops ends meanwhile.
             d, centre = lend
-            rx = self._lend(d, centre, tuning, take)
+            rx = self._lend(d, centre, tuning, take, privacy)
             with self.app._lock, self._lock:
                 self._begin(rx, None, tuning, mode, squelch_db, privacy, band)
                 receiver = self._receiver()
@@ -335,8 +356,9 @@ class Ear:
         window holds any; ``nearest`` as ``play``'s ``no_receiver``), ``looking`` (only one a look
         around has does), ``held`` (only one a scan, the hand tuner or another program has),
         ``no_receiver`` (only one that can't run), ``set_aside`` (only one set aside for another
-        program), ``acknowledge``, ``bad_frequency``,
-        ``bad_mode``, ``bad_channel``, ``paused``; ``terms`` as ``play``'s."""
+        program), ``acknowledge``, ``fact`` (a channel is digital radio, wherever it is: none
+        is ever played), ``bad_frequency``, ``bad_mode``, ``bad_channel``, ``paused``;
+        ``terms`` as ``play``'s."""
         from wavescribe import terms
 
         terms.check("receiver", carrying_on=True)
@@ -352,6 +374,8 @@ class Ear:
         except LiveError as e:
             raise RadioError(str(e), e.code) from e
         region, _ = self.app.radio.region()
+        for f in ask.freqs:
+            _played(ask.tuning(f), _class_of(ask.tuning(f), region)[0])
         wanted = self._wanted(raw.get("device") or raw.get("receiver"))
         ack, classes = bool(raw.get("acknowledge")), {}
 
@@ -466,12 +490,13 @@ class Ear:
         out["loan"] = self._loan_view() if live else None
         return out
 
-    def keep(self) -> dict[str, Any]:
+    def keep(self, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
         """``POST /m/ear/keep``: the receiver lent to the ear stays where it went, as a move of
         the person's (``admin.move_receiver``, pinned stations included): its saved centre is
         there from now. What the loan paused and the new place hears starts again; the rest
         stops until a receiver hears it, said once (``stopped``, ``words``). Refused with code
-        ``no_loan`` when no receiver is lent."""
+        ``no_loan`` when no receiver is lent. ``kinds``: the kinds of radio the caller may be
+        given (None: every kind); ``words`` say where it stays only in one of them."""
         from wavescribe.admin import move_receiver
 
         with self._lock:
@@ -488,14 +513,18 @@ class Ear:
                 if self._loan is None and self._receiver() == loan["device"]:
                     self._loan = loan
             raise
-        left, words = self._kept(loan)
+        left, words = self._kept(loan, kinds)
         event(log, "ear_loan_kept", receiver=loan["device"], left=len(left))
         self._publish()
         return {"ear": self.view(), "moved": moved, "stopped": left, "words": words}
 
-    def _kept(self, loan: dict[str, Any]) -> tuple[list[str], str]:
+    def _kept(
+        self, loan: dict[str, Any], kinds: Collection[str] | None = None
+    ) -> tuple[list[str], str]:
         """A loan made a move: what it paused and the new place hears starts again; the rest,
-        by name, and the sentence that says it once."""
+        by name, and the sentence that says it once: where it stays only when the kind of radio
+        there is one of ``kinds`` (None: every kind), since a receiver's centre says where as
+        much as what it hears there does."""
         self.app.radio._resume(loan["paused"])
         names = {s.id: s.name for s in self.app.config.stations}
         left = [
@@ -504,7 +533,14 @@ class Ear:
             if sid in names and self.app.pipeline.tuning(sid) is None
         ]
         name, mhz = receiver_name(loan["device"]), mhz_text(loan["center_hz"] / 1e6)
-        words = f"Receiver {name} stays at {mhz} MHz."
+        there = privacy_of(loan["center_hz"], self.app.radio.region()[0])
+        heard = loan.get("privacy")  # what Hear it played, a fixed offset from the centre
+        if heard is not None and stricter(heard, there):
+            there = heard
+        if kinds is None or there in kinds:
+            words = f"Receiver {name} stays at {mhz} MHz."
+        else:
+            words = f"Receiver {name} stays where it went."
         if left:
             words += (
                 f" {joined(left)} {'stops' if len(left) == 1 else 'stop'} until a receiver "
@@ -624,8 +660,8 @@ class Ear:
             log,
             "look_loan",
             receiver=d.id,
-            center_mhz=centre / 1e6,
             paused=len((paused or {}).get("stations", [])),
+            **logged_centre(centre, self.app.radio.region()[0]),
         )
         self.app.keeper.reconcile()  # what its window holds there is written while it is lent
         if prev is not None and prev.get("for") != "look":
@@ -652,14 +688,14 @@ class Ear:
             self._give_back(loan)
         return {"receiver": device_id, "loan": None}
 
-    def keep_loan(self, device_id: str) -> dict[str, Any]:
+    def keep_loan(self, device_id: str, *, kinds: Collection[str] | None = None) -> dict[str, Any]:
         """``POST /m/receivers/<id>/loan/keep``: the lent receiver stays where it went, as a
-        move of the person's (``keep`` for one lent to Hear it). Code ``no_loan`` when it isn't
-        lent."""
+        move of the person's (``keep`` for one lent to Hear it, with its ``kinds``). Code
+        ``no_loan`` when it isn't lent."""
         from wavescribe.admin import move_receiver
 
         if self.lends(device_id):
-            return self.keep()
+            return self.keep(kinds=kinds)
         with self._lock:
             loan = self._looks.pop(device_id, None)
         if loan is None:
@@ -674,7 +710,7 @@ class Ear:
         except Exception:
             threading.Thread(target=self._give_back, args=(loan,), daemon=True).start()
             raise
-        left, words = self._kept(loan)
+        left, words = self._kept(loan, kinds)
         event(log, "look_loan_kept", receiver=device_id, left=len(left))
         return {"receiver": device_id, "moved": moved, "stopped": left, "words": words}
 
@@ -1387,11 +1423,12 @@ class Ear:
             radio.wait_scan(10.0)
         event(log, "ear_stopped_look")
 
-    def _lend(self, d: SdrDevice, centre: int, t: Tuning, take: bool) -> EarReceiver:
+    def _lend(self, d: SdrDevice, centre: int, t: Tuning, take: bool, privacy: str) -> EarReceiver:
         """Outside the locks, under the receiver's claim (as the hand tuner moves one): pause
         what runs on ``d`` (asked again if something started meanwhile), open its dongle at
         ``centre``, and lend it to the ear (``_loan``). A loan already on it is carried on, with
-        what it paused. What it paused goes back if the dongle can't be opened."""
+        what it paused. What it paused goes back if the dongle can't be opened. ``privacy``:
+        the class of ``t``, which decides whether the log says where (``logged_where``)."""
         from wavescribe.radio.keeper import claiming
         from wavescribe.sources import sdr
 
@@ -1431,6 +1468,7 @@ class Ear:
                         "was_hz": prev["was_hz"] if prev else d.center_hz,
                         "center_hz": centre,
                         "paused": paused,
+                        "privacy": privacy,
                     }
         except BaseException:
             loan = {"device": d.id, "serial": d.serial, "center_hz": centre, "paused": paused}
@@ -1439,12 +1477,13 @@ class Ear:
             threading.Thread(target=self._give_back, args=(loan,), daemon=True).start()
             raise
         lift(self.app, d.id)  # the person's use of it, as the hand tuner's is
+        # The centre sits a fixed offset from what is heard, so it says where as well.
         event(
             log,
             "ear_loan",
             receiver=d.id,
-            center_mhz=centre / 1e6,
             paused=len((paused or {}).get("stations", [])),
+            **logged_where(privacy, center_mhz=centre / 1e6),
         )
         self.app.keeper.reconcile()  # what its window holds there is written while it is lent
         return rx

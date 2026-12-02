@@ -47,17 +47,20 @@ def colour_order(app: App) -> list[str]:
 
 
 def roles(app: App) -> dict[str, dict[str, Any]]:
-    """Each receiver's ``role`` and whether it is the default (``role_default``)."""
+    """Each receiver's ``role``, whether it is the default (``role_default``), and which role
+    the default is (``role_when_default``), so that a chosen role equal to it can be sent as null,
+    back to the default, which follows the receiver's stations as they change."""
     devices = app.config.devices
     stored = _stored(app)
     carrying = {s.receiver for s in app.config.stations if s.sdr is not None and s.receiver}
     out = {}
     for d in devices:
-        if d.id in stored:
-            out[d.id] = {"role": stored[d.id], "role_default": False}
-        else:
-            role = "stations" if len(devices) > 1 and d.id in carrying else "both"
-            out[d.id] = {"role": role, "role_default": True}
+        default = "stations" if len(devices) > 1 and d.id in carrying else "both"
+        out[d.id] = {
+            "role": stored.get(d.id, default),
+            "role_default": d.id not in stored,
+            "role_when_default": default,
+        }
     return out
 
 

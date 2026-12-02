@@ -285,7 +285,7 @@ class MarkKeeper:
         band = bandplan.lookup(freq, self.marks.region, WIDE_HZ if wide else None)
         if wide:
             fm = band is not None and band.mode == "wfm" and cls == "broadcast"
-            return Target(freq, "wfm") if fm else None
+            return Target(freq, "wfm", privacy=cls) if fm else None
         if not can_hear:
             return None
         mode = (
@@ -293,7 +293,7 @@ class MarkKeeper:
             if band is not None and band.mode in ("nfm", "am")
             else ("am" if m is not None and m.kind == "am" else "nfm")
         )
-        return Target(freq, mode, band.channel_hz if band is not None else None)
+        return Target(freq, mode, band.channel_hz if band is not None else None, cls)
 
     def _probed(self, receiver: str, target: Target, probe: Any, t: float) -> None:
         near = NEAR_WIDE_HZ if target.fm else NEAR_NARROW_HZ

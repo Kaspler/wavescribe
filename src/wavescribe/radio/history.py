@@ -37,7 +37,7 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -391,11 +391,18 @@ class History:
 
     # -- the page ----------------------------------------------------------------------------
 
-    def view(self, since: float, until: float) -> dict[str, Any]:
+    def view(
+        self, since: float, until: float, *, kinds: Collection[str] | None = None
+    ) -> dict[str, Any]:
         """``GET /api/manage/radio/events``: everything between ``since`` and ``until``, rows
         per band (lowest first) with counts per kind, the receivers' troubles apart, and the
         classes shown from this run only (``memory_only``). Spans of one kind at one place
-        closer than ``bucket_s`` are one, their counts summed; at most ``EVENTS_MAX``."""
+        closer than ``bucket_s`` are one, their counts summed; at most ``EVENTS_MAX``.
+
+        ``kinds``: the kinds of radio the caller may be given (None: every kind). An event of
+        another kind is left out by its own kind (``_kind``), before it is grouped, so no band is
+        listed for it: a band's kind isn't enough, since a band watch can catch private radio
+        inside a utility band. A receiver's troubles have no frequency and stay."""
         now = self._clock()
         until = min(until, now)
         since = max(since, until - LONGEST_S)
@@ -452,6 +459,8 @@ class History:
                         }
                     )
         events = [e for e in events if e["kind"] in TROUBLES or e.get("freq_hz") is not None]
+        if kinds is not None:
+            events = [e for e in events if (k := _kind(e, region)) is None or k in kinds]
         span_s = until - since
         bucket = 0.0 if span_s <= 3_600 else 300.0 if span_s <= 86_400 else 3_600.0
         merged = _merged(events, bucket)
@@ -516,6 +525,18 @@ def _span(r: Mapping[str, Any]) -> Span:
         r["id"],
         dirty=False,
     )
+
+
+def _kind(e: Mapping[str, Any], region: str) -> str | None:
+    """The kind of radio an event says something of, for leaving it out: its own; for an
+    overload, its receiver's centre's, which says where the receiver is; for anything else
+    with a frequency and no kind recorded, private, as for every class nobody recorded
+    (``bandplan.privacy_of``). None for a receiver's trouble, which has no frequency."""
+    if e.get("freq_hz") is None:
+        return None
+    if e["kind"] == "overload":
+        return bandplan.privacy_of(e["freq_hz"], region)
+    return e.get("privacy") or "private"
 
 
 def _event(s: Span) -> dict[str, Any]:

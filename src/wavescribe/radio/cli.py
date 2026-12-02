@@ -186,7 +186,7 @@ def _parse_range(spec: str, region: str) -> tuple[int, int, str]:
         return SWEEP_LIMITS_HZ[0], SWEEP_LIMITS_HZ[1], "the whole tuner range"
     if ":" in spec:  # labelled as the page labels it, since the page shows saved scans too
         lo, hi = (float(x) for x in spec.split(":", 1))
-        return round(lo * 1e6), round(hi * 1e6), f"{lo:g} to {hi:g} MHz"
+        return round(lo * 1e6), round(hi * 1e6), f"{mhz_text(lo)} to {mhz_text(hi)} MHz"
     lo_hz, hi_hz = band_range(spec, region)
     band = region_band(spec, region)
     return lo_hz, hi_hz, band.name if band is not None else spec
@@ -877,12 +877,13 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
             "/api/manage/radio/found",
             {"mhz": args.mhz, "name": args.name, "note": args.note},
         )
-        said = f"Saved {answer['saved']['freq_hz'] / 1e6:g} MHz: it is in Found, marked as yours."
+        at = mhz_text(answer["saved"]["freq_hz"] / 1e6)
+        said = f"Saved {at} MHz: it is in Found, marked as yours."
         print(to_json(answer) if args.json else f"{said} Saved is not listened to.")
         return 0
     if what == "forget":
         answer = ask(client, "DELETE", f"/api/manage/radio/found/{_place_id(args.id)}")
-        print(to_json(answer) if args.json else f"Forgot {answer['forgot'] / 1e6:g} MHz.")
+        print(to_json(answer) if args.json else f"Forgot {mhz_text(answer['forgot'] / 1e6)} MHz.")
         return 0
     if what == "check":
         body = {"ids": [_place_id(x) for x in args.ids], "receivers": args.receiver or None}
@@ -909,7 +910,7 @@ def _found_places(args: argparse.Namespace, client: Any) -> int:
         note = f": {r['saved']['note']}" if r["saved"] and r["saved"].get("note") else ""
         words = f" · {r['words']}" if r["words"] else ""
         band = f" ({r['band']})" if r["band"] else ""
-        print(f"{r['freq_hz'] / 1e6:g} MHz{band}{words} · {state}{mine}{note}")
+        print(f"{mhz_text(r['freq_hz'] / 1e6)} MHz{band}{words} · {state}{mine}{note}")
     if answer["total"] > len(answer["found"]):
         print(f"{len(answer['found'])} of {answer['total']}: --limit shows more.")
     return 0
@@ -966,7 +967,7 @@ def _hear(args: argparse.Namespace, client: Any) -> int:
         except Refused as e:
             more = {
                 "would_stop": f" Pass --take to take it: `{typed('radio hear')} "
-                f"{args.mhz:g} --take`.",
+                f"{mhz_text(args.mhz)} --take`.",
                 "looking": " Pass --stop-look to end the look first.",
                 "acknowledge": " Pass --acknowledge to confirm it.",
             }.get(e.code or "", "")
@@ -1036,7 +1037,7 @@ def _move(args: argparse.Namespace, client: Any) -> int:
         except Refused as e:
             more = {
                 "would_stop": f" Pass --take to take it: `{typed('radio move')} {rid} "
-                f"{args.mhz:g} --look --take`.",
+                f"{mhz_text(args.mhz)} --look --take`.",
                 "looking": " Pass --stop-look to end the look first.",
                 "pinned": " Pass --force to move it anyway.",
             }.get(e.code or "", "")

@@ -28,7 +28,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, Any
 
 import numpy as np
 
@@ -38,12 +38,10 @@ from wavescribe.dsp.channel import NarrowbandDemodulator
 from wavescribe.dsp.rds import RdsDecoder
 from wavescribe.dsp.wfm import WfmDemodulator, iq_from_u8
 from wavescribe.log import event
+from wavescribe.radio.bandplan import TUNERS, Tuner, mhz_text
 from wavescribe.radio.words import receiver_name
 from wavescribe.ready import mac_app, tool_missing
 from wavescribe.sources import SourceHealth
-
-if TYPE_CHECKING:
-    from wavescribe.radio.bandplan import Tuner
 
 log = logging.getLogger(__name__)
 
@@ -550,12 +548,13 @@ class RtlSdrDevice:
                     self.clipped = clipped
                     clipped_max = max(clipped_max, clipped)
                     if not got:  # said once samples come: a try that gives none isn't
+                        # Not where it is tuned: what moved it there says so where it may
+                        # (radio/, through ``bandplan.logged_where``), knowing what for.
                         event(
                             log,
                             "source_connect",
                             device=self.config.id,
                             serial=serial,
-                            center_mhz=self.config.center_hz / 1e6,
                             gain_db=self.config.gain_db,
                             ppm=self.config.ppm,
                             pid=proc.pid,
@@ -1051,7 +1050,7 @@ def shared_device(config: SdrDevice, **kwargs: object) -> RtlSdrDevice:
 def _setup(c: SdrDevice) -> dict[str, str]:
     """A dongle's settings in words, for a message (its serial is in none)."""
     return {
-        "centre": f"{c.center_hz / 1e6:g} MHz",
+        "centre": f"{mhz_text(c.center_hz / 1e6)} MHz",
         "gain": f"{c.gain_db:g} dB gain",
         "rate": f"{c.sample_rate / 1e6:g} MS/s",
         "ppm": f"{c.ppm} ppm",
@@ -1208,8 +1207,6 @@ TUNER_LINE = re.compile(r"^Found (.+) tuner$")
 def tuner_said(text: str) -> tuple[bool, str | None]:
     """Whether a line of an rtl tool's stderr names the dongle's tuner, and which of
     ``bandplan.TUNERS`` it is (None: one not listed)."""
-    from wavescribe.radio.bandplan import TUNERS
-
     m = TUNER_LINE.match(text.strip())
     if m is None:
         return False, None
@@ -1226,8 +1223,6 @@ def tuner_found(serial: str) -> tuple[bool, str | None]:
 
 def tuner_for(serial: str) -> Tuner | None:
     """The dongle's tuner where it is known (``tuner_found``), for ``dsp.check_tunable``."""
-    from wavescribe.radio.bandplan import TUNERS
-
     name = _tuners.get(serial)
     return None if name is None else TUNERS[name]
 
@@ -1278,11 +1273,13 @@ def _drain_stderr(
     # A line the last run said too (``before``: given through a spell of trouble) goes only to a
     # debug log: a try that says what the last one said is counted, not copied.
     # The first run that opens the dongle also says which tuner it has (``_tuners``).
+    # "Tuned to 92000000 Hz." is left out of both: where a receiver is tuned may be private
+    # radio, which the log never places, and only what tuned it there knows (``source_connect``).
     noisy = ("error", "failed", "no matching", "no supported", "lost", "not locked", "usb_")
     with stream:
         for line in stream:
             text = line.decode("utf-8", "replace").strip()
-            if text:
+            if text and not text.startswith("Tuned to"):
                 said.append(text)
                 level = trouble if any(w in text.lower() for w in noisy) else logging.INFO
                 if text in before:

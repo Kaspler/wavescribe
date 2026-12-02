@@ -1966,8 +1966,11 @@ With no region chosen (`AUTO`), the page and `radio bands` list the bands of the
 region, but `lookup()` takes the band of any region with the strictest class: a locale says how
 a Mac is set up, not where it is. The defaults are cautious; the user changes all but
 `needs_ack`, in `[radio.policy.<class>]` of the stations file and on the page (`config/ui.toml`, laid over the file). `apply_policies()`
-puts them into effect in place, at startup and on every reload, and `confirmations.clamp()` then
-holds each kind to what the person confirmed, so every module below sees a change at once.
+puts them into effect at startup and on every reload, and `confirmations.clamp()` then holds each
+kind to what the person confirmed. Each puts a new table in place of the one before, whole, never
+emptying and refilling it: every module reads the table in effect (`bandplan.POLICIES`) when it
+uses it, so it sees a change at once, and one reading it on another thread keeps the table it
+took, from before the change or after it.
 
 **Confirmations** (`radio/confirmations.py`). Three acts, each confirmed once per kind, at the
 moment it is needed, in one sentence (`says`, the only wording, used by the page, the CLI, the
