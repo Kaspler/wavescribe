@@ -20,6 +20,9 @@ uv run wavescribe models fetch              # about 8 GB; then `uv run pytest` r
 uv run ruff check . && uv run ruff format --check .
 ```
 
+After a clone, `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip
+the two commits that only re-laid out the code.
+
 Before a release, `WAVESCRIBE_NET=1 uv run pytest tests/test_stream_net.py` plays a real http,
 https and HLS station of the world example list for 10 seconds each through the real ffmpeg
 (it needs the network, so it is skipped otherwise).
@@ -138,32 +141,127 @@ against your own build.
 
 ## Conventions
 
-- `src/` layout, `pyproject.toml` managed by uv, CLI entry point `wavescribe`.
-- `ruff` for lint and format, `pytest`, type hints on public functions. Prefer small modules.
-- Config is TOML. `config/*.example.toml` is tracked; your real `config/*.toml` is gitignored.
-- Runtime data goes in `data/` (gitignored); models go in `models/` or the tool's own cache.
-- Structured logging, with the timing of every pipeline stage: that's how the latency and
-  capacity targets are proven.
-- Small commits with descriptive messages. When you change an interface or a decision, update
-  the matching doc in the same commit. Decisions live in ARCHITECTURE.md;
-  revisit one with evidence, and record the change there.
-- A change to what a person can do updates, in the same change: its how-to in the guide where
-  that function is described, its line in [docs/FEATURES.md](docs/FEATURES.md) (the README
-  changes only when the core list changes), and the API and the CLI so they keep covering it
-  (or says why neither applies); and its security is thought through. The guides are the one
-  documentation, for people and for programs that drive Wavescribe, so they stay current; and
-  what the page can do, the API and the CLI can do too. Tests hold what can be checked:
-  every route of the page's control centre has a `/api/v1` route or a stated reason
-  (`web/v1/parity.py`), every `/api/v1` route is a `wavescribe api` command and is named in
-  docs/API.md, every command and option is in docs/COMMANDS.md, every top-level command is in
-  docs/FEATURES.md, and every screen of the page names the guide section that describes it
-  (`DESCRIBED` in `frontend/src/lib/router.ts`). Security is reviewed, not tested.
-- **The page** is React + TypeScript + Vite. Sources live in `frontend/`; `npm --prefix frontend
-  run build` writes `src/wavescribe/web/dist/`. The built page is always committed with its
-  sources, so running Wavescribe never needs Node. The build works offline from
-  `package-lock.json` and bundles every asset (no CDN, no web fonts). `npm --prefix frontend
-  test` runs the page's own tests with Node's built-in test runner, so they need no test
-  packages (after `npm ci --prefix frontend`, for the modules they import).
+Some older code differs: follow these anyway, and leave what you touch closer to them.
+
+### Names and places
+
+- One module per interface implementation (`sources/stream.py`), in a package per area
+  (`radio/`, `web/v1/`). Small modules; type hints on public functions.
+- A helper two areas need goes in a top-level module named for it (`refusal.py`, the table
+  below), not in the first module that used it, nor in a `utils.py`.
+- A command lives in its area's `cli.py` (or a `<name>_cli.py` beside it) as an
+  `add_parser(sub)` that `cli.py` calls.
+- Plain names: `_free_model_memory`, not `_let_go`. A quantity carries its unit: `freq_hz`,
+  `wait_s`.
+- Config is TOML (only `config/*.example.toml` is tracked); runtime data goes in `data/`.
+- Log with `log.event`, timing every pipeline stage.
+
+### Layers and state
+
+- Imports sit at the top. One inside a function is only for an optional heavy dependency (a
+  model library) or a module some platforms lack, never to get around a cycle.
+- Layers point down: domain types and helpers; store, sources and models; pipeline and radio;
+  `app`; web, agent and CLI on top.
+- A function takes what it needs, not the whole `App`; nothing reads another object's `_private`
+  field. A request is parsed at the edge: domain code takes typed values, not the request's dict.
+- No mutable state at module level: it belongs to an object that is passed in. A table other
+  threads read is replaced whole, never changed in place.
+- No waiting on a thread and no IO while holding a lock; a field shared between threads names
+  the lock that guards it.
+- No compatibility code for versions never released.
+
+### Errors and refusals
+
+- What can't be done raises its area's `refusal.Refusal` subclass (`ChangeError`, `RadioError`…)
+  with the person's sentence, a snake_case `code` and any fields:
+  `raise ChangeError(f"There is no antenna {antenna_id!r}.", "unknown_antenna")`. Callers branch
+  on `code`, never on the words.
+- New HTTP work goes on `/api/v1` only; `/api/manage` (`web/api.py`) takes no new routes. A
+  route is declared once with `@route` in its area's `web/v1/` module, its codes in `refusals=`
+  and docs/API.md. `table.py` answers a `Refusal` 409 with `{"error": …, "code": …, …fields}`
+  and `NotFound` 404. `Refused(status, code, sentence)` is for what the request gets wrong (400,
+  401, 403, 413, 429).
+- A sentence a person reads gives one plain cause, what is kept, and what to do: "Couldn't
+  download the model: the connection dropped. What arrived is kept; download again to go on."
+  The raw cause goes to the log only.
+
+### Tests
+
+Each test is one of three kinds:
+
+- **Surface:** drives a way in (HTTP v1, the CLI, the feed, MCP, the page fixture, the
+  pipeline's public entry) and asserts on what comes out.
+- **Logic:** a pure function with real content: DSP, the band plan, parsing, rules.
+- **Promise:** nothing goes online uninvited, no telemetry, licences, `docs/openapi.json`,
+  security.
+
+Not wanted: asserting a private field, patching a private name, reading source text, or checking
+only an exact English sentence. Assert on codes and fields; a few snapshot tests keep the
+wording looked at.
+
+- A test's name says what holds, in about 70 characters:
+  `test_a_stronger_neighbour_station_is_rejected`; on the page,
+  `test("a band is called by its everyday name", …)`.
+- New tests call `/api/v1`, not `/api/manage`.
+- Fakes over mocks: a stand-in for the outside thing (the `rtl_sdr` process, a translator), not
+  `unittest.mock`.
+
+### Comments
+
+A comment says why, what the code can't show: `# capped: after a day of tries, 2.0 ** 1024
+overflows`. Never what the next line does, what the code used to be, or who asked and when.
+Commented-out code is deleted.
+
+### Formatting and checks
+
+- Python: `uv run ruff format .` and `uv run ruff check .`. No `# fmt: skip`; `# fmt: off` …
+  `# fmt: on` only around an aligned table of numbers, with its reason beside it.
+- The page: Prettier (`npm --prefix frontend run format`) and `npm --prefix frontend run
+  typecheck`.
+- The commit checks below run on every commit.
+
+### The page
+
+- React + TypeScript + Vite. The built page is committed with its sources, so running
+  Wavescribe never needs Node; the build works offline and bundles every asset.
+  `npm --prefix frontend test` runs the page's tests.
+- No `any`, and no alias for it: a payload is typed where it is read.
+- A new request goes through `api()` (`get`, `post`, `del`, in `manage/api.ts`); a refusal is
+  an `ApiError` with `code`, `status` and `data`, and the page branches on `code`.
+- New server data is held with `usePoll` (`radio/hooks.ts`); what the events stream pushes
+  lives in `lib/live.ts`, read with `useTopics` (`lib/store.ts`).
+- What an area says lives in its `words.ts` (the reading view's `strings.ts`): pure functions,
+  tested without a page. Components don't build sentences.
+- Components are PascalCase in a file of their name (`FoundList.tsx`), hooks `useThing`, other
+  modules camelCase. Shared logic goes in `src/lib/`, shared parts in `src/components/`.
+- Colours, spacing, radii and type sizes come from `src/styles/tokens.css`. An area's CSS sits
+  beside it, under the area's class prefix (`rd-` for Radio).
+
+### Portability
+
+- No new OS-specific call in shared code: it goes beside the existing ones, behind an interface
+  (ground rule 8).
+- No new top-level `import resource`, `fcntl`, `termios` or `pty`, and no new `select()` on a
+  pipe (read it in a thread).
+- A model backend is chosen by asking it for a trait, never by comparing its name.
+- Nothing whose only stop is a signal: give it a stop call, a signal only as the fallback.
+- Text files are opened with an explicit `encoding="utf-8"`; paths go through `pathlib`.
+
+### Changes and docs
+
+- Small commits with descriptive messages. A change to an interface or a decision updates its
+  doc in the same commit (decisions: ARCHITECTURE.md).
+- A change to what a person can do updates, in the same change, its guide, its line in
+  [docs/FEATURES.md](docs/FEATURES.md) (the README only when the core list changes), and the API
+  and CLI, which can do what the page can (or it says why not). Its security is thought
+  through; no test holds that. Tests hold the rest (`web/v1/parity.py`, docs/API.md,
+  docs/COMMANDS.md, `DESCRIBED` in `frontend/src/lib/router.ts`).
+
+### Where things live
+
+| Helper | The one place |
+| --- | --- |
+| Frequency text, to the hertz | `mhz_text(mhz)` in `src/wavescribe/radio/bandplan.py` |
 
 ## Commit checks
 
