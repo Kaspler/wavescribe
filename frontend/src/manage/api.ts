@@ -1,7 +1,7 @@
 // Radio's and Settings' calls. /api/manage answers only the Wavescribe machine itself, and every
 // change carries the X-Wavescribe header.
 import { TERMS_WAIT, isTermsRefusal } from "../terms/words";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { docHash } from "../help/links";
 import { LANGS, langNameEn } from "../lib/lang";
 import { S, stationsChanged } from "../lib/live";
@@ -46,29 +46,35 @@ export const get = <T = Any>(path: string) => api<T>("GET", path);
 export const post = <T = Any>(path: string, body?: unknown) => api<T>("POST", path, body ?? {});
 export const del = <T = Any>(path: string) => api<T>("DELETE", path);
 
-/** Loads once, keeps the last good answer, and reloads on demand. */
+/** Loads once, keeps the last good answer, and reloads on demand. Only the answer to the latest
+ * request is kept: one for inputs since changed, one overtaken by a later reload, or one asked
+ * before `setData` put a newer view in place is let go, however late it comes. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setLoaded] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const live = useRef(true);
+  const latest = useRef(0);
   const reload = useCallback(async () => {
+    const asked = ++latest.current;
     try {
       const d = await fn();
-      if (live.current) {
-        setData(d);
+      if (asked === latest.current) {
+        setLoaded(d);
         setError(null);
       }
     } catch (e) {
-      if (live.current) setError((e as Error).message);
+      if (asked === latest.current) setError((e as Error).message);
     }
   }, deps);
   useEffect(() => {
-    live.current = true;
     reload();
     return () => {
-      live.current = false;
+      latest.current++; // new inputs, or the view gone: what is on its way is for neither
     };
   }, [reload]);
+  const setData = useCallback((d: SetStateAction<T | null>) => {
+    latest.current++;
+    setLoaded(d);
+  }, []);
   return { data, error, reload, setData };
 }
 

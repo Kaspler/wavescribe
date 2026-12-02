@@ -1,5 +1,5 @@
 // Alerts: the rules that listen for what matters, and what happens when one fires.
-import { offerLanguages } from "../lib/offer";
+import { offerLanguages, ownLanguages } from "../lib/offer";
 import { useEffect, useRef, useState } from "react";
 import { S, running } from "../lib/live";
 import { langNameEn } from "../lib/lang";
@@ -50,7 +50,16 @@ import {
   useLoad,
 } from "./api";
 import { and } from "./bands";
-import { lines, ruleBody } from "./drafts";
+import {
+  boxHeard,
+  boxLanguage,
+  boxPlaceholder,
+  boxWords,
+  lines,
+  needsWords,
+  ruleBody,
+  savedTerms,
+} from "./drafts";
 import { takeSuggestions } from "./suggest";
 import { withoutModelLine } from "./checks";
 import { SummarySchedule } from "./SummarySchedule";
@@ -552,10 +561,15 @@ function RuleEditor({
   const placeOpts = [...new Set(packs.flatMap((p) => p.places))].sort() as string[];
   const inRange = (x: string, [lo, hi]: readonly [number, number]) =>
     x.trim() !== "" && +x >= lo && +x <= hi;
+  const yours = words ? boxLanguage(ownLanguages()) : null;
+  // What the rule listens for, as it is saved: the check below counts this and nothing else.
+  const saved = words
+    ? savedTerms(Object.fromEntries(langs.map((l) => [l, terms[l] || ""])), mine, yours)
+    : {};
   const firstWords = llm
     ? prompt
     : words
-      ? mine.split(",")[0] ||
+      ? (yours && boxWords(mine)[0]) ||
         langs.map((l) => lines(terms[l] || "")[0]).find(Boolean) ||
         topics[0] ||
         ""
@@ -575,10 +589,7 @@ function RuleEditor({
             .split("-")[0]
             .toLowerCase(),
         ),
-        [
-          ...langs.filter((l) => lines(terms[l] || "").length),
-          ...topics.flatMap((t) => listsFor(v.packs, t)),
-        ],
+        [...Object.keys(saved), ...topics.flatMap((t) => listsFor(v.packs, t))],
         lines(regex).length > 0,
         langNameEn,
       )
@@ -596,7 +607,7 @@ function RuleEditor({
     ...(llm && !prompt.trim()
       ? [{ id: "ru-prompt", say: "Say what the radio would say that should alert you." }]
       : []),
-    ...(words && !firstWords.trim() && !lines(regex).length
+    ...(words && needsWords(saved, topics, lines(regex))
       ? [{ id: "ru-words", say: "Give at least one word or phrase to listen for." }]
       : []),
     ...(!id.trim() ? [{ id: "ru-id", say: "Give the rule a name." }] : []),
@@ -611,12 +622,7 @@ function RuleEditor({
     if (llm) f.prompt = prompt.trim();
     if (silence) Object.assign(f, { after_minutes: +after, level_db: +level });
     if (words) {
-      const t: Record<string, string[]> = {};
-      for (const l of langs) {
-        const ws = lines(terms[l] || "");
-        if (ws.length) t[l] = ws;
-      }
-      Object.assign(f, { terms: t, topics, near, verify, regex: lines(regex) });
+      Object.assign(f, { terms: saved, topics, near, verify, regex: lines(regex) });
       if (takesUnverified) f.unverified = unverified; // left out with verify off (ruleBody)
     }
     return f;
@@ -648,7 +654,7 @@ function RuleEditor({
     const asked = langs;
     let answer: Any;
     try {
-      answer = await post("/rules/suggest", { terms: mine.split(","), languages: asked });
+      answer = await post("/rules/suggest", { terms: boxWords(mine), languages: asked });
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== "no_suggestions") throw e;
       answer = { ...e.data, error: e.message };
@@ -727,8 +733,9 @@ function RuleEditor({
                 <div className="m-row">
                   <Input
                     value={mine}
-                    placeholder="Words in your language, comma-separated"
-                    aria-label="Words to suggest from"
+                    lang={yours ?? undefined}
+                    placeholder={boxPlaceholder(yours, langNameEn)}
+                    aria-label="Words and phrases"
                     className="m-grow"
                     onChange={(e) => setMine(e.target.value)}
                   />
@@ -738,6 +745,7 @@ function RuleEditor({
                 </div>
                 {need("ru-words") && <NeedLine need={need("ru-words")!} told={told} />}
                 <p className="field-hint">
+                  {yours && <>{boxHeard(yours, langNameEn)} </>}
                   {said.note ||
                     "The model proposes how broadcasters say it in each station's language, one language at a time, in up to two minutes. Its words can be wrong: check each one before saving. Matching itself never translates."}
                 </p>

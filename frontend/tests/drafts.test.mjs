@@ -2,7 +2,16 @@
 // takes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedFields, lines, ruleBody } from "../src/manage/drafts.ts";
+import {
+  boxHeard,
+  boxLanguage,
+  boxPlaceholder,
+  changedFields,
+  lines,
+  needsWords,
+  ruleBody,
+  savedTerms,
+} from "../src/manage/drafts.ts";
 
 // A rule as GET /api/manage/rules lists it: alerts.toml's fields plus what the page is told.
 const fromFile = {
@@ -156,6 +165,59 @@ test("with the check on, the choice goes with it, and the default is left out", 
     pick(ruleBody(held, { verify: true, unverified: "lower" }, TAKES.keyword).body),
     { verify: true },
   );
+});
+
+// A new rule of words, with every field its editor sends.
+const newWords = (terms) => ({
+  id: "flood",
+  kind: "keyword",
+  severity: "medium",
+  stations: [],
+  min_mentions: 1,
+  terms,
+  topics: [],
+  near: [],
+  verify: false,
+  regex: [],
+});
+
+test("the box takes the first of the person's own languages, as rules key their lists", () => {
+  assert.equal(boxLanguage(["nl-BE", "en"]), "nl");
+  assert.equal(boxLanguage(["PT"]), "pt");
+  assert.equal(boxLanguage([]), null);
+});
+
+test("words typed only in the box are saved, in the person's own language", () => {
+  const terms = savedTerms({ es: "", ja: "" }, "flood, road closed", boxLanguage(["nl-BE"]));
+  assert.deepEqual(terms, { nl: ["flood", "road closed"] });
+  assert.equal(needsWords(terms, [], []), false, "Save isn't held back");
+  const { body } = ruleBody(null, newWords(terms), TAKES.keyword);
+  assert.deepEqual(body.terms, { nl: ["flood", "road closed"] }, "so the server takes the rule");
+});
+
+test("the box's words join that language's list once, after the words already there", () => {
+  assert.deepEqual(savedTerms({ nl: "dijk\nflood", es: "inundación" }, " flood ,, dam,", "nl"), {
+    nl: ["dijk", "flood", "dam"],
+    es: ["inundación"],
+  });
+});
+
+test("with no language of the person's known, the box isn't saved and Save asks for a word", () => {
+  const terms = savedTerms({ es: "" }, "flood", null);
+  assert.deepEqual(terms, {});
+  assert.equal(needsWords(terms, [], []), true);
+  // what the server takes instead: a list, a topic or a pattern
+  assert.equal(needsWords(savedTerms({ es: "inundación" }, "", null), [], []), false);
+  assert.equal(needsWords({}, ["flood"], []), false);
+  assert.equal(needsWords({}, [], ["\\bdam\\b"]), false);
+});
+
+test("the box names the language its words are saved and listened for in, or none", () => {
+  const name = (l) => ({ nl: "Dutch" })[l] ?? l;
+  assert.match(boxPlaceholder("nl", name), /\bDutch\b/);
+  assert.match(boxHeard("nl", name), /\bDutch\b/);
+  assert.match(boxPlaceholder(null, name), /your language/);
+  assert.equal(boxHeard(null, name), null, "nothing is said of words that aren't saved");
 });
 
 test("a station rule keeps its kind and its own fields", () => {

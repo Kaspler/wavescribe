@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { llmAskRow, llmOffer, llmWords } from "../src/lib/models.ts";
+import { T } from "../src/reading/strings.ts";
 
 const qwen = {
   id: "qwen",
@@ -162,4 +163,12 @@ test("the header's ask row says it short, and where to go", () => {
     r(view({}, { installed: true })),
     "Asking needs Qwen, downloaded but not in use: open Ask",
   );
+});
+
+test("from a server that names no model, Summary's way to Settings asks for no restart", () => {
+  // a model downloaded from the page is used by the run at once (app.models_changed)
+  const said = T.summaryOffWhat.no_llm_here;
+  assert.match(said, /Settings → Languages/);
+  assert.match(said, /once it's here/, "as the offer in place says it");
+  assert.doesNotMatch(said, /start|again/i);
 });

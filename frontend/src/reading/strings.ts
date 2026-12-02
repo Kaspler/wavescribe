@@ -428,7 +428,7 @@ export const T = {
   summaryNoModel: "Summaries aren't available yet: the model that writes them isn't running.",
   askNoModel: "Asking needs the translation model, and none is running",
   summaryOffWhat: {
-    no_llm_here: "Download it under Settings → Languages; it then starts with Wavescribe.",
+    no_llm_here: "Download it under Settings → Languages; summaries can be made once it's here.",
     no_llm: "Whoever runs this Wavescribe can download the translation model it needs.",
     no_store_here:
       "Summaries are made from what Wavescribe keeps, and it was started this time to keep nothing: start it again the usual way.",

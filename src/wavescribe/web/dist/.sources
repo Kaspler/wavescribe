@@ -91,7 +91,7 @@ bd7a0b50aa8cdccd4064f848af2aa0cbf8e5fc24 frontend/src/lib/waitsForTerms.ts
 92c8bac1c813326769e4fe5b21e670d4fd809d75 frontend/src/lib/weak.ts
 f483ac32347e7d90898839c218e2c9c8e7a08869 frontend/src/main.tsx
 47865521d63a78a50a1ae8baa2e6295a73255b0f frontend/src/manage/About.tsx
-c9b2b1e6dddd158dfb6d33831f1e99fe902919dd frontend/src/manage/AlertRules.tsx
+525b7c12aae57cf43a1f7a127e60a30b0a4c519d frontend/src/manage/AlertRules.tsx
 e63e4fcf11413dbdaace9d59c850b6a849f8a607 frontend/src/manage/AlertSound.tsx
 f4026bc1aef7d4ccc42009dd7fba64b52c70a764 frontend/src/manage/AskedAgain.tsx
 cce7d9d9c8d99d70647755bbf18a536ff78abca8 frontend/src/manage/Confirm.tsx
@@ -113,7 +113,7 @@ fbca8d36077126227fe8f9ab50c8e077cb466f99 frontend/src/manage/Status.tsx
 38565f2a4592d76dbe765748654705478a23dca4 frontend/src/manage/SummarySchedule.tsx
 aa25f3624adad06f48a43cbdc7f497f02ce2ccbf frontend/src/manage/WhereModels.tsx
 8168f494552b4ea329fcf9a4de94dfa38f6c5c0b frontend/src/manage/added.ts
-7f7772d0a486b1e03ac33125448b45143448cc10 frontend/src/manage/api.ts
+8bb351b1750f7fbc1dc5f7087a2776e76da5bd70 frontend/src/manage/api.ts
 0b37af37dbdc7cf64ea9121d9f847af4ba595b41 frontend/src/manage/bandplan.ts
 07d1a3618bf8ba4b80329dd6032dfbffd1df6d66 frontend/src/manage/bands.ts
 1d96a0448dcfbdd1e92546b941f39d36c55cbaae frontend/src/manage/catches.ts
@@ -126,7 +126,7 @@ d51acf669eb64f37faa82e4bafbf470f402f374e frontend/src/manage/confirmWords.ts
 92eb295f70ebb79dde315fc1b86f00ea419f1a81 frontend/src/manage/damaged.ts
 a3dce009bcbd221efac3f58bad3409dba63cfda4 frontend/src/manage/deliveries.ts
 340b992de185d0d0c7575cf262ae31b2b535187d frontend/src/manage/dial.ts
-365960e9f8d7db3d0b56c3e4d20cb062d51b2bb9 frontend/src/manage/drafts.ts
+5bddf6cea5c6a4a90e8cbea4c1b66777fd47b125 frontend/src/manage/drafts.ts
 b16542e1e98479e1812f722e4a79df99faec3ae4 frontend/src/manage/home.tsx
 7e0c86212a6b1f900dafd83bd6cc2b5578933782 frontend/src/manage/jobs.css
 eadf502da7fd7472d65dee621a2e17de2a0fdf17 frontend/src/manage/manage.css
@@ -309,7 +309,7 @@ ee6579926d89880ba818f73c980e49e0fc37aee1 frontend/src/reading/reading.css
 0e6314e45a19641e4ba3d1e843a374be3cbfd36a frontend/src/reading/ruleMutes.ts
 93792b78d33bf646c18c7ddb0181edea5d52d1ea frontend/src/reading/rulesNote.ts
 f30d26bc749e4c0e004c44d0a0e42193b46e9663 frontend/src/reading/stampMargin.ts
-ca366c72552cd118cad39f83ea87cc5c7c0703c4 frontend/src/reading/strings.ts
+d595d1b45dca2db9cf42b0b23edc6e2f6729eb8d frontend/src/reading/strings.ts
 6a0e15ac0e8bb2f0f734ef09a7d04b8c5d210f91 frontend/src/reading/summaries.ts
 681ef08c60a39c95c61ad5bcfdd41d5db8a9ee64 frontend/src/reading/text.tsx
 7826f94af515548154070b89a20f835f40d4e2e5 frontend/src/shell/DisplayPage.tsx
@@ -398,7 +398,7 @@ e4ede49cf99c24d60ef1f4f49cc714846ba13f05 frontend/tests/dial.test.mjs
 97b42d38841b790143387d603f2e16e6ac45ceb1 frontend/tests/digest.test.mjs
 54194879200cba3c949c4109270ea0e40379fc19 frontend/tests/downloadCards.test.mjs
 cdd06e7b487bbf8c2923b67f13066c11bf914250 frontend/tests/downloads.test.mjs
-e997df34b0f56fa2dda5b1d6184eef07b6ebb83c frontend/tests/drafts.test.mjs
+a4a60190b330c740e1e62d5c59ed48d883a9784f frontend/tests/drafts.test.mjs
 c740ead6ff3d73f58682a43cb0fe80d1ac463cab frontend/tests/earlierAlerts.test.mjs
 789f9ded1ffd1b370725bc3a9fe43ef5215d69da frontend/tests/exactWords.test.mjs
 d752ce967a24fea1a65b25649cc531882439b79d frontend/tests/firstScreen.test.mjs
@@ -426,13 +426,15 @@ b0c6552f3421cdf84b442353bc41536363b6c286 frontend/tests/invocation.test.mjs
 cbf06851d5e2c5b760878b50595bc386856e9d1f frontend/tests/kindTable.mjs
 b6e2f4c7781ae0be2a6360e61e1608d903f714ff frontend/tests/langs.test.mjs
 0f0b3da2a6d11069a6f847421f6a6093879071ee frontend/tests/later.test.mjs
+c0d8008852f5b1c48aad06abfda6a140bc06eff4 frontend/tests/latestAnswer.test.mjs
 67319be1d0089e0a09f2a0c482edc0c9081b664c frontend/tests/leftOut.test.mjs
-63db517ac05a380f4a61e453a9a7e3f0bfee9752 frontend/tests/llmOffer.test.mjs
+180ba84b289a743c05cb42535f6f558e55608e23 frontend/tests/llmOffer.test.mjs
 fe5b09f58ef24cdb4e208f5146d5f980befe84aa frontend/tests/memory.test.mjs
 3a3b153d2ca8ec356511803d2fe8f3b58e26e040 frontend/tests/modelDamaged.test.mjs
 3a595ab677fe78e6721f2f969256d80bca9d0392 frontend/tests/modelRows.test.mjs
 2013b4f33b090d7854ce30c412d1188f90b63e94 frontend/tests/models.test.mjs
 85205d040fc67fe1f9231afc47ab9f84947c728e frontend/tests/moments.test.mjs
+9affc098a78240e33cdeff0d1e40c3dbc258f1f2 frontend/tests/mount.mjs
 4316d5ac6b0a3de9267906ae22fe43cb2c93b2b6 frontend/tests/mutes.test.mjs
 ca541bfc36a3c49a7e163d8393b73dc2cc3d8a42 frontend/tests/neverGrey.test.mjs
 30f8a18c4d5928149e8a0c3b7e17457b86d81141 frontend/tests/overload.test.mjs
