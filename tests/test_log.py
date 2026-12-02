@@ -106,4 +106,31 @@ def test_the_log_file_masks_serials_as_the_terminal_does(tmp_path: Path) -> None
     assert alone["serial"] == "…0002" and alone["seen"] == "usb"
     assert said["msg"] == "rtl_sdr said SN: …0003" and said["stations"] == ["SN: …0004"]
     shown = [line.split(": ", 1)[1] for line in done.stderr.splitlines()]  # the terminal
-    assert shown[0] == ("receiver_trouble device=a trouble=unplugged said=0:  Blog V4, SN: …0001")
+    assert shown[0] == 'receiver_trouble device=a trouble=unplugged said="0:  Blog V4, SN: …0001"'
+
+
+def test_a_terminal_line_gives_back_every_fields_value_whole() -> None:
+    """A value with a space (an audit line's ``act``), a quote, an equals sign or a line break
+    is quoted, so the line splits back into the pairs it was written from; one word stays
+    bare."""
+    from tests.support.logs import fields_of
+    from wavescribe.log import ConsoleFormatter
+
+    values = {
+        "act": "reading aloud",
+        "route": "/api/v1/stations/{id}/start",
+        "status": 200,
+        "quote": 'he said "stop" = now',
+        "folder": "C:\\data\\new",
+        "said": "line one\nline two",
+        "empty": "",
+        "name": "Rádio Ελλάδα",
+        "acts": "terms,region",
+    }
+    record = logging.LogRecord("wavescribe.api.audit", logging.INFO, "", 0, "api %s", ("x",), None)
+    record.fields = values
+    line = ConsoleFormatter().format(record)
+    assert "\n" not in line
+    assert fields_of(line) == {k: str(v) for k, v in values.items()}
+    words = line.split()
+    assert "status=200" in words and "acts=terms,region" in words

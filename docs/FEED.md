@@ -772,9 +772,10 @@ text is read like any other station's.
 
 ## Past summaries
 
-Every summary Wavescribe makes is kept: those asked for (`POST /api/digest`, the page's
-**Summary**, `wavescribe digest`, the agent tools) and those on a schedule. They are read like
-the page's other data (*Who can read what*):
+The summaries Wavescribe makes are kept, the newest 200, each no longer than the text it was
+made from: those asked for (`POST /api/digest`, the page's **Summary**, `wavescribe digest`,
+the agent tools) and those on a schedule. They are read like the page's other data (*Who can
+read what*):
 
 | Request | Answer |
 |---|---|
@@ -814,7 +815,7 @@ One by its `id` is the whole answer as `POST /api/digest` gave it, with `points`
 `this_mac`, `own_computer` or `online`, its words, and whether it left this Mac), and the
 four fields above (`id` is its number here, `request_id` the answer's id). One that isn't kept is 404 with `"code": "not_found"` and `"missing": "summary"`.
 
-- **How long:** as long as the text it was made from. A summary goes when the start of its
+- **How long:** no longer than the text it was made from. A summary goes when the start of its
   window is older than the text kept (`--text-days`, or Settings → Storage and privacy on the
   page), or than its class's days when it carries words of radio kept only a few days, such as
   amateur radio. The newest 200 are kept at most.

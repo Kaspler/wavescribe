@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from wavescribe import declined
 from wavescribe.log import event
 from wavescribe.outside import JOBS, programs
 from wavescribe.outside.keys import KeyError_
@@ -166,6 +167,9 @@ def set_job(app: Any, job: str, body: dict[str, Any]) -> dict[str, Any]:
         d.setdefault("jobs", {})[job] = kept
 
     app.settings.update(mutate)
+    # Choosing where the assistant runs is choosing a model for its jobs: one switched off in
+    # the first run is wanted again.
+    declined.want_again(app.settings, declined.ASSISTANT_JOBS, "job_source")
     assistant.reset()
     assistant.check_where()  # a program on this Mac: whether it runs the model here
     event(

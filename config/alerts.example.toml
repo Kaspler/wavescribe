@@ -1,8 +1,9 @@
 # Example alert rules. Rules run on SOURCE-LANGUAGE text, so they never depend on translation.
 # Alerts can be missed or wrong: never the only warning where life, health or property is at stake.
 # Keyword rules reference topics from config/keywords/<lang>.toml, picked by each station's language.
-# Word lists are shipped, as examples, for the languages of the example station lists (de, en,
-# es, fr, he, it, pl, pt, uk): the topic rules below match stations in those languages only.
+# Word lists are shipped, as examples, for de, en, es, fr, he, it, pl, pt and uk: the topic rules
+# below match stations in those languages only. Some example stations speak a language that has
+# none yet (et, nl, sv): the topic rules match nothing they say.
 # The project wrote them and checked them with test sentences, not yet with native speakers:
 # have someone who knows the language read its list before you rely on it. For any other
 # language, add its list (config/keywords/<lang>.toml), give a rule its own `terms`, or describe

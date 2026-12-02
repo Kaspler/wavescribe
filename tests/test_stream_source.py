@@ -299,7 +299,8 @@ REFUSED_PROBE = (
             "this station's address has a certificate the Mac doesn't accept, so it isn't played; "
             "it may have expired, be signed by the station itself, or be made out for another "
             "address; use the station's http:// address if it publishes one, or allow this "
-            "station's certificate in its settings, knowing that anyone between this Mac and the "
+            "station's certificate (accept_invalid_certificate = true, in the stations file or "
+            "with an admin token through the API), knowing that anyone between this Mac and the "
             "station could then feed it other audio; ffmpeg said: Peer certificate failed "
             "verification",
         ),

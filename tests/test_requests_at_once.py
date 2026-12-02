@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Two requests at once through /api/v1 start one station-catalogue refresh, and keep one
-spectrum monitor on a receiver, which one request to stop lets go."""
+spectrum monitor on a receiver, which one request to stop lets go; a set-aside switches off a
+monitor still opening as it does one open."""
 
 from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,6 +16,7 @@ from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
 from tests.support.wait import wait_for
 from tests.test_radio_keeper import A, B, radio_app, sky  # noqa: F401
+from wavescribe import admin
 from wavescribe.catalog import stations as directory
 from wavescribe.sources import sdr
 
@@ -70,6 +73,22 @@ def receiver_is(r: Running, tok: str, rid: str, **want: bool) -> bool:
     return all(rx[k] == v for k, v in want.items())
 
 
+def slow_to_open(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:
+    """A dongle that takes a moment to open: ``opening`` is set once one begins, and it opens
+    when ``opened`` is set."""
+    opening, opened = threading.Event(), threading.Event()
+    session_for = sdr.on_new_device
+
+    def slowly(device: sdr.RtlSdrDevice) -> None:
+        opening.set()
+        opened.wait(10)
+        if session_for is not None:
+            session_for(device)
+
+    monkeypatch.setattr(sdr, "on_new_device", slowly)
+    return opening, opened
+
+
 def test_two_monitors_asked_at_once_are_one_and_one_stop_lets_the_receiver_go(
     sky: Path,  # noqa: F811
     tmp_path: Path,
@@ -78,16 +97,7 @@ def test_two_monitors_asked_at_once_are_one_and_one_stop_lets_the_receiver_go(
     r = radio_app(tmp_path, NO_STATIONS, [])
     try:
         ctl, watching = token(r, "control"), token(r, "control")
-        opening, opened = threading.Event(), threading.Event()
-        session_for = sdr.on_new_device
-
-        def slow_to_open(device: sdr.RtlSdrDevice) -> None:  # a dongle takes a moment to open
-            opening.set()
-            opened.wait(10)
-            if session_for is not None:
-                session_for(device)
-
-        monkeypatch.setattr(sdr, "on_new_device", slow_to_open)
+        opening, opened = slow_to_open(monkeypatch)
         answers: list[int] = []
 
         def ask() -> None:
@@ -110,4 +120,40 @@ def test_two_monitors_asked_at_once_are_one_and_one_stop_lets_the_receiver_go(
         # Nothing else keeps it on.
         wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
     finally:
+        r.close()
+
+
+def test_a_set_aside_switches_off_a_monitor_still_opening(
+    sky: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r = radio_app(tmp_path, NO_STATIONS, [])
+    opening, opened = slow_to_open(monkeypatch)
+    try:
+        ctl, watching = token(r, "control"), token(r, "control")
+        answers: dict[str, tuple[int, Any]] = {}
+
+        def ask(what: str, path: str) -> None:
+            status, out, _ = call(r, "POST", f"/receivers/b/{path}", ctl, {"on": True})
+            answers[what] = (status, out)
+
+        monitor = threading.Thread(target=ask, args=("monitor", "monitor"))
+        monitor.start()
+        assert opening.wait(10)
+        assert "b" in admin.watched()  # still opening, and watched already
+        set_aside = threading.Thread(target=ask, args=("set_aside", "set-aside"))
+        set_aside.start()
+        wait_for(lambda: "b" not in admin.watched())  # switched off before it finished opening
+        opened.set()
+        monitor.join(10)
+        set_aside.join(15)
+        status, out = answers["set_aside"]
+        assert status == 200 and "monitor" in out["stopped"], out
+        assert answers["monitor"][0] == 200
+        # Once open, it closed itself: nothing keeps the receiver on.
+        wait_for(lambda: receiver_is(r, watching, "b", running=False, monitoring=False))
+        assert "b" not in admin.watched()
+    finally:
+        opened.set()
         r.close()

@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from wavescribe import damaged, mesh
 from wavescribe.asr.recheck import wanted as recheck_wanted
+from wavescribe.clock import Clock, ZoneFollower
 from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
 from wavescribe.events import NODE_ID
 from wavescribe.httpclient import same_place
@@ -57,6 +58,7 @@ from wavescribe.settings import (
 )
 from wavescribe.sources.stream import checks_certificates
 from wavescribe.translate import unsupported_targets
+from wavescribe.web.server import LOOPBACK_NAMES, reachable_urls
 
 if TYPE_CHECKING:
     from wavescribe.alerts import Alerter
@@ -250,6 +252,7 @@ class App:
         pipeline_kwargs: dict[str, Any] | None = None,
         outputs_transport: Any = None,
         keys: Any = None,
+        clock: Clock | None = None,
     ) -> None:
         from wavescribe import terms
         from wavescribe.alerts import DEFAULT_KEYWORDS_DIR
@@ -267,9 +270,12 @@ class App:
         self.host, self.port = host, port
         self.alerts_path = alerts_path
         self.keywords_dir = keywords_dir or DEFAULT_KEYWORDS_DIR
+        # Which stations are on (listen_only_run here, the keeper's ``on``) and the config
+        # they run from. Never held while waiting for a source to let go.
         self._lock = threading.RLock()
         self._ear_lock = threading.Lock()  # one Ear, however many requests ask first
         self._marks_lock = threading.Lock()  # the marks are made once, by the first session
+        self.clock = clock or Clock()  # what the pipeline and the alerter go by
         self.started_at = time.time()
         # Paused (POST /api/pause): since when, and what resume starts again. Never saved.
         self.paused_since: float | None = None
@@ -324,6 +330,7 @@ class App:
         self.listen_only: dict[str, str] = {sid: _plays_meanwhile(r) for sid, r in missing.items()}
         # Stations started listen-only for this run (the page's start with listen_only): the
         # saved mode is untouched, and the next start, or the next serve, goes back to it.
+        # Guarded by _lock.
         self.listen_only_run: set[str] = set()
         # Translation languages a station's translator lacks (MADLAD has a fixed list): it
         # still runs and alerts, translated into the rest, and its reason names them.
@@ -407,6 +414,7 @@ class App:
             ),
             on_audio=self.hub.on_audio,
             on_rds=self.hub.on_rds,
+            clock=self.clock,
             **(pipeline_kwargs or {}),
         )
         self.hub.attach(self.pipeline)
@@ -584,7 +592,7 @@ class App:
         name = n.get("name") or "wavescribe"
         url = n.get("public_url")
         if not url:
-            local = self.host in ("127.0.0.1", "::1", "localhost")
+            local = self.host in LOOPBACK_NAMES
             url = f"http://localhost:{self.port}" if local else self._lan_address()
         return {"name": name, "url": url.rstrip("/") if url else None, "id": self.node_id()}
 
@@ -595,15 +603,14 @@ class App:
 
     def _lan_address(self) -> str | None:
         """Under ``serve --lan``, this machine's private address for the links in what it
-        sends: not its hostname, which often holds the owner's name and goes wherever the
-        events go. None when it has none; the public URL, when set, is used instead."""
+        sends, and under ``--host``, the address it listens on (``reachable_urls``): not its
+        hostname, which often holds the owner's name and goes wherever the events go. None
+        when it has none; the public URL, when set, is used instead."""
         now = time.monotonic()
         if now >= self._lan_url_at:
-            from wavescribe.web import server
-
             found = [
                 u
-                for u in server.lan_urls(self.port)
+                for u in reachable_urls(self.host, self.port)
                 if not (urlsplit(u).hostname or "").endswith(".local")
             ]
             self._lan_url = found[0].rstrip("/") if found else None
@@ -1294,6 +1301,7 @@ class App:
             d["station"] = [s for s in d.get("station", []) if s.get("id") != sid]
             d.get("overrides", {}).pop(sid, None)
             d.get("remote_privacy", {}).pop(sid, None)
+            d.get("pushed_by", {}).pop(sid, None)
             run = d.get("run", {})
             run["stations"] = [s for s in run.get("stations", []) if s != sid]
 
@@ -1324,12 +1332,18 @@ class App:
             raise ChangeError(why, code, **extra)  # the page offers to switch it on, or confirm
         if station.remote and listen_only:
             raise ChangeError(f"{station.name} is text from another Wavescribe: no audio")
-        if self._hold([sid]):  # paused: saved now, started on resume
-            (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
+        # The sets of what is on and the run list in ui.toml change under the lock, as
+        # stop_station changes them: of a start and a stop at once, the later wins, whole.
+        with self._lock:
+            paused = self._hold([sid])
+            if paused:  # saved now, started on resume
+                (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
+                if station.sdr is not None:
+                    self.keeper.on.add(sid)
+                self._remember_running(sid, True)
+        if paused:
             if station.sdr is not None:
-                self.keeper.on.add(sid)
                 self.keeper.reconcile()  # notes whether resume starts it
-            self._remember_running(sid, True)
             return
         held = (
             station.sdr and getattr(self, "_live", None) and self._live.holds(station.sdr.device.id)
@@ -1339,29 +1353,67 @@ class App:
         if station.remote:
             if listen_only:
                 raise ChangeError(f"{station.name} is text from another Wavescribe: no audio")
-            self._start_follower(station)
-        elif station.sdr is not None:  # kept: written by a receiver that hears it, or waits
+            with self._lock:
+                self._start_follower(station)
+                self._remember_running(sid, True)
+            return
+        with self._lock:
             (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
-            self.keeper.on.add(sid)
-            run = self.pipeline.tuning(sid)
-            if run is not None:  # on already: switch it to the mode asked, where it is
-                self.pipeline.update_station(replace(self._runtime(station), sdr=run))
+            self.keeper.on.add(sid)  # a stream still on if a page change makes it radio
+            runtime = self._runtime(station)
+            if station.sdr is not None:
+                run = self.pipeline.tuning(sid)
+                running = run is not None
+                runtime = replace(runtime, sdr=run or station.sdr)  # where it is
             else:
-                self.keeper.reconcile()
-                if sid in self.keeper.failed:
-                    raise ChangeError(self.keeper.failed[sid])
-        else:
-            (self.listen_only_run.add if listen_only else self.listen_only_run.discard)(sid)
-            self.keeper.on.add(sid)  # still on if a page change makes it radio (``_reload``)
-            on = self.pipeline.status()["stations"].get(sid)
-            if on is not None and not on["stopping"]:  # on already: switch it to the mode asked
-                self.pipeline.update_station(self._runtime(station))
-            else:  # off, or still stopping: add_station waits for the stop, or says why not
+                on = self.pipeline.status()["stations"].get(sid)
+                running = on is not None and not on["stopping"]
+            # On already: switched to the mode asked. A new source stops it.
+            moved = running and self.pipeline.update_station(runtime)
+        if station.sdr is not None and not running:  # kept: written by a receiver that
+            self.keeper.reconcile()  # hears it, or waits
+            if sid in self.keeper.failed:
+                raise ChangeError(self.keeper.failed[sid])
+        elif not running or moved:  # off, or still stopping: started once it has let go
+            self._start_when_let_go([sid])
+        with self._lock:
+            if sid in self.keeper.on:  # not if it was stopped meanwhile
+                self._remember_running(sid, True)
+
+    def _start_when_let_go(self, sids: list[str]) -> None:
+        """Start these switched-on stations once their last runs have let go of their sources
+        (after a stop, or a new source: ``Pipeline.update_station``). The wait is outside the
+        lock, as the keeper's ``reconcile`` waits, so that a stop or any other request made
+        meanwhile is answered at once. Then, under the lock, those still on and not running
+        start as they are now; radio is started by the keeper. One whose old source still
+        holds on is refused, as starting it in the middle of its stop is."""
+        if not sids:
+            return
+        self.pipeline.join_sources(sids)
+        stopping: StationStopping | None = None
+        radio = False
+        with self._lock:
+            by_id = {s.id: s for s in self.config.stations}
+            for sid in sids:
+                s = by_id.get(sid)
+                if s is None or s.disabled or s.remote or sid not in self.keeper.on:
+                    continue  # deleted, switched off or stopped meanwhile
+                if self._hold([sid]):
+                    continue  # paused meanwhile: started on resume
+                if s.sdr is not None:
+                    radio = True
+                    continue
+                on = self.pipeline.status()["stations"].get(sid)
+                if on is not None and not on["stopping"]:
+                    continue  # started meanwhile
                 try:
-                    self.pipeline.add_station(self._runtime(station))
+                    self.pipeline.add_station(self._runtime(s), wait_s=0)
                 except StationStopping as e:
-                    raise ChangeError(str(e)) from e
-        self._remember_running(sid, True)
+                    stopping = stopping or e
+        if radio:
+            self.keeper.reconcile()
+        if stopping is not None:
+            raise ChangeError(str(stopping)) from stopping
 
     def stop_station(self, sid: str) -> None:
         set_up = {s.id for s in self.config.stations}
@@ -1380,7 +1432,7 @@ class App:
             if follower is not None:
                 follower.close()
             self.hub.stop_station(sid)
-        self._remember_running(sid, False)
+            self._remember_running(sid, False)
         if self.keeper.bound.get(sid) in self.keeper.covering:
             # The receiver sent to cover it may go back now: decided on the keeper's thread,
             # once the station has let go of it, not while this request waits.
@@ -1731,6 +1783,7 @@ class App:
     def models_changed(self, model_id: str | None = None) -> None:
         """A model was downloaded: use it where it was missing (the speech detector, the
         music gate, the translator, stations waiting for a model for their language)."""
+        restarted: list[str] = []
         with self._lock:
             if self.plan.vad is None:
                 with contextlib.suppress(ModelError):
@@ -1759,10 +1812,13 @@ class App:
                 planned = self._replan(s, None)
                 if waiting and planned is not None and s.id in self.running():
                     # It plays already: now with text (unless it was started listen-only).
-                    self.pipeline.update_station(self._runtime(s), planned)
+                    moved = self.pipeline.update_station(self._runtime(s), planned)
+                    if moved:  # a new source: started again once the old has let go
+                        restarted.append(s.id)
             self._check_translations()
             self._mark_unavailable()
         event(log, "models_changed", model=model_id, waiting=len(self.listen_only))
+        self._start_when_let_go(restarted)
 
     def _writer_arrived(self, model_id: str | None) -> bool:
         """Whether ``model_id``, just downloaded, is the model that writes (``mlx-lm``) and now
@@ -1826,6 +1882,7 @@ class App:
 
     def _reload(self) -> None:
         """Lay the settings over stations.toml again and apply the difference."""
+        restarted: list[str] = []  # a new source: started again once the old has let go
         with self._lock:
             old = {s.id: s for s in self.config.stations}
             self.config, self.config_errors = self._effective(self.settings.snapshot())
@@ -1850,7 +1907,8 @@ class App:
                             runtime = self._runtime(s)
                             if s.sdr is not None and run is not None:
                                 runtime = replace(runtime, sdr=run)
-                            self.pipeline.update_station(runtime, planned)
+                            if self.pipeline.update_station(runtime, planned):
+                                restarted.append(sid)
                     else:
                         follower = self.followers.get(sid)
                         if follower is not None:
@@ -1869,6 +1927,7 @@ class App:
             self.keeper.on &= set(new)
         # Outside the lock: the keeper lets go of it while what it stopped ends.
         self.keeper.reconcile()  # what a moved receiver or a changed station starts or stops
+        self._start_when_let_go(restarted)
 
     def _publish_config(self) -> None:
         """Tell those who hold the stations what they are now."""
@@ -1913,11 +1972,17 @@ class App:
         self._note_classes({result.station.id: result.station.privacy})
         self.pipeline.ingest(result)
 
-    def _note_classes(self, said: dict[str, str], new: Iterable[dict[str, Any]] = ()) -> None:
+    def _note_classes(
+        self,
+        said: dict[str, str],
+        new: Iterable[dict[str, Any]] = (),
+        senders: dict[str, str] | None = None,
+    ) -> None:
         """Keep the privacy class another machine gave its stations (``said``, by our id),
-        where it isn't the one they have, and add the stations a push brought (``new``): one
-        write of ui.toml for both. Everything that asks whether a station's text may be
-        shown to other machines or sent on reads the class from the station."""
+        where it isn't the one they have, and add the stations a push brought (``new``), with
+        the push token that made each (``senders``): one write of ui.toml for all. Everything
+        that asks whether a station's text may be shown to other machines or sent on reads
+        the class from the station."""
         from wavescribe.remote import held_as
 
         new = list(new)
@@ -1939,6 +2004,7 @@ class App:
             def mutate(d: dict[str, Any]) -> None:
                 d.setdefault("station", []).extend(new)
                 d.setdefault("remote_privacy", {}).update(changed)
+                d.setdefault("pushed_by", {}).update(senders or {})
 
             self.settings.update(mutate)
         self._reload()
@@ -1960,7 +2026,7 @@ class App:
             }
         return out
 
-    def ingest(self, batch: dict[str, Any]) -> dict[str, int]:
+    def ingest(self, batch: dict[str, Any], *, sender: str | None = None) -> dict[str, int]:
         """Events pushed by another Wavescribe (its output pointed at our /feed/v1/ingest):
         each of its stations becomes a station here, created on first sight.
 
@@ -1969,7 +2035,12 @@ class App:
         caps, or whose values don't check out (``read_utterance``). An event marked ``test``
         (the sender's Test button) is checked the same way and never kept: no station, no
         text. Returns how many events were taken and how many were refused, and how many
-        tests passed when there were any."""
+        tests passed when there were any.
+
+        ``sender`` is the id of the push token the batch came with. Each station it makes
+        keeps it (``[pushed_by]``), and the cap per sender counts the stations that token
+        made, whatever name its batches give their machine; a station made before senders
+        were kept counts for the machine whose name it carries, as without a sender."""
         from wavescribe.remote import MAX_NAME_CHARS, BadEvent, read_utterance, to_result
 
         if not isinstance(batch, dict):
@@ -1977,8 +2048,8 @@ class App:
         events = batch.get("events") if batch.get("type") == "batch" else [batch]
         if not isinstance(events, list):
             raise ChangeError("a batch carries an events list")
-        sender = batch.get("node")
-        name = sender.get("name") if isinstance(sender, dict) else None
+        machine = batch.get("node")
+        name = machine.get("name") if isinstance(machine, dict) else None
         node = slug(name[:MAX_NAME_CHARS] if isinstance(name, str) and name else "remote")
         refused: Counter[str] = Counter()
         me = self.node_id()
@@ -1991,7 +2062,14 @@ class App:
             made = {s.id: s.remote_station for s in self.config.stations if s.remote == "push"}
             saved = {s.get("id") for s in self.settings.get("station") or []}
             others = ({s.id for s in self.config.stations} | saved) - set(made)
-            from_node = sum(sid.startswith((f"{node}-", f"{_push_node(node)}-")) for sid in made)
+            senders = self.settings.get("pushed_by") or {}
+
+            def counted(sid: str) -> bool:  # toward this sender's cap
+                if sender is not None and sid in senders:
+                    return senders[sid] == sender
+                return sid.startswith((f"{node}-", f"{_push_node(node)}-"))
+
+            from_node = sum(counted(sid) for sid in made)
             new: list[dict[str, Any]] = []
             said: dict[str, str] = {}  # the class each station's latest event gave it
             for ev in events[:MAX_BATCH_EVENTS]:
@@ -2040,9 +2118,11 @@ class App:
             unmade = self._unmakeable(new) if new else set()
             if unmade:
                 refused["its station can't be made here"] = sum(s in unmade for _, s in wanted)
+            kept = [e for e in new if e["id"] not in unmade]
             self._note_classes(
                 {sid: cls for sid, cls in said.items() if sid not in unmade},
-                [e for e in new if e["id"] not in unmade],
+                kept,
+                {e["id"]: sender for e in kept} if sender is not None else None,
             )
             known = {s.id: s for s in self.config.stations}
         taken = 0
@@ -2172,39 +2252,47 @@ class App:
     # -- models ------------------------------------------------------------------------------
 
     def set_chain(self, capability: str, ids: list[str]) -> None:
+        """Put the models of a capability in this order and plan by it: under the lock, as a
+        start, a page change or a model arriving plan too; a station whose source changes with
+        it starts again once its old one has let go, after the lock (``_start_when_let_go``)."""
         if not ids:
             raise ChangeError(f"keep at least one {capability} model in the order")
-        try:
-            self.registry.set_chain(capability, ids)
-        except ModelError as e:
-            raise ChangeError(str(e)) from e
-        self.settings.update(lambda d: d.setdefault("models", {}).update({capability: ids}))
-        if capability == "asr":
-            for s in self.config.stations:
-                if s.remote or s.asr_model or self.asr_model:
-                    continue
-                if not s.transcribe:
-                    continue
-                try:
-                    planned = plan_station(self.registry, s)
-                except ModelError as e:
-                    self.listen_only[s.id] = _plays_meanwhile(str(e))
-                    self.plan.asr.pop(s.id, None)
-                    self.pipeline.update_station(self._runtime(s))  # goes on without text
-                    continue
-                self.listen_only.pop(s.id, None)
-                if self.plan.asr.get(s.id, (None,))[0] != planned[0]:
-                    self.plan.asr[s.id] = planned
-                    self.pipeline.update_station(self._runtime(s), planned)
-            self._mark_unavailable()
-        elif capability == "translate" and self.translate and not self.mt_model:
+        restarted: list[str] = []
+        with self._lock:
             try:
-                mt = self.registry.resolve("translate")
+                self.registry.set_chain(capability, ids)
             except ModelError as e:
                 raise ChangeError(str(e)) from e
-            if self.plan.mt is None or mt[0] != self.plan.mt[0]:
-                self.pipeline.set_translator(mt)
-                self._check_translations()
+            self.settings.update(lambda d: d.setdefault("models", {}).update({capability: ids}))
+            if capability == "asr":
+                for s in self.config.stations:
+                    if s.remote or s.asr_model or self.asr_model:
+                        continue
+                    if not s.transcribe:
+                        continue
+                    try:
+                        planned = plan_station(self.registry, s)
+                    except ModelError as e:
+                        self.listen_only[s.id] = _plays_meanwhile(str(e))
+                        self.plan.asr.pop(s.id, None)
+                        if self.pipeline.update_station(self._runtime(s)):  # without text
+                            restarted.append(s.id)
+                        continue
+                    self.listen_only.pop(s.id, None)
+                    if self.plan.asr.get(s.id, (None,))[0] != planned[0]:
+                        self.plan.asr[s.id] = planned
+                        if self.pipeline.update_station(self._runtime(s), planned):
+                            restarted.append(s.id)
+                self._mark_unavailable()
+            elif capability == "translate" and self.translate and not self.mt_model:
+                try:
+                    mt = self.registry.resolve("translate")
+                except ModelError as e:
+                    raise ChangeError(str(e)) from e
+                if self.plan.mt is None or mt[0] != self.plan.mt[0]:
+                    self.pipeline.set_translator(mt)
+                    self._check_translations()
+        self._start_when_let_go(restarted)
 
     def plan_view(self) -> Plan:
         return self.plan
@@ -2339,6 +2427,7 @@ class App:
             store=self.store,
             actions=self.speech,
             station_names={s.id: s.name for s in self.config.stations},
+            clock=self.clock,
             muted=self._mutes(),
         )
 
@@ -2894,8 +2983,6 @@ class App:
         """Sample resources in the background (~45 ms of CPU each; 0.3% of a core at 15 s),
         so the status panel can show the last hour, e.g. the power draw on battery; and read
         the Mac's time zone again each minute, so local times follow a change."""
-        from wavescribe.clock import ZoneFollower
-
         follow_zone = ZoneFollower()  # local times follow the Mac's time zone (clock.py)
 
         def loop() -> None:

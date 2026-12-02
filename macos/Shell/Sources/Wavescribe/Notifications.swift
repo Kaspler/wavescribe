@@ -10,7 +10,7 @@ import UserNotifications
 /// does (the app tells the server so): alerts still show in the menu and on the page.
 ///
 /// In the app's defaults: `AskForNotifications` NO never asks macOS (it is asked once, the first
-/// time the server runs); `ClaimNotifications` YES takes them over without the permission, so
+/// time a server answers); `ClaimNotifications` YES takes them over without the permission, so
 /// each one fails and the server shows it (for development).
 @MainActor
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {

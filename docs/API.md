@@ -435,7 +435,7 @@ answers have the page's own fields, which can change with the page.
 | `POST /api/v1/setup/goals` | control | what Wavescribe is for here: `goals`, such as `fm_radio` or `translate` |
 | `GET`, `POST /api/v1/setup/where` | read, admin | the country chosen and the countries (`lang`); with none chosen, `suggestions` (`{country, name, from}`): this Mac's time zone's country first, then its region setting's, one when they agree, never applied (`suggestion` is the first of them); choose it (`country`, two letters; `null` clears it), which also chooses the band plan's region, named in the audit line as `act=region` |
 | `GET`, `POST /api/v1/setup/languages` | read, control | the languages on the air (`on_air`: BCP-47 tags, `"detect"` when not known yet, or `null`) |
-| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined` |
+| `POST /api/v1/setup/jobs/{job}` | control | decline a job knowingly (`translation`, `rules_in_words`, `summaries`): `declined`; `false` wants it again, and so do choosing where the assistant runs (`POST /api/v1/jobs/assistant`: `rules_in_words` and `summaries`) and `models fetch` naming a model on the command line (the jobs that model does) |
 | `GET /api/v1/setup/kinds` | read | each kind of radio, its bands here, its rule and whether it is confirmed |
 | `GET /api/v1/setup/receivers` | control | each receiver, plugged in or free, its antenna, role and stations, and the dongles found that no receiver uses |
 | `GET /api/v1/setup/ready` | read | per goal, whether it is ready with no internet, and the downloads in order |

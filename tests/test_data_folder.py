@@ -333,6 +333,35 @@ def test_a_copy_that_cant_be_put_in_place_leaves_the_store_as_it_was(tmp_path: P
     assert copies(tmp_path) == [in_the_way.name]  # no passing file left
 
 
+def test_a_stop_during_the_copy_leaves_no_half_copy_and_ones_left_before_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "wavescribe.db"
+    older(path)
+    copy = f"wavescribe.schema-{SCHEMA_VERSION - 1}.db"
+    killed = [tmp_path / f"{copy}.4242.part", tmp_path / f"{copy}.4242.part-journal"]
+    for left in killed:  # a run killed while it copied, an hour ago
+        left.write_bytes(b"half a copy")
+        os.utime(left, (time.time() - 3600,) * 2)
+    copying = tmp_path / f"{copy}.4343.part"  # another run, copying now
+    copying.write_bytes(b"being written")
+    real = os.replace
+
+    def quit_meanwhile(src: object, dst: object) -> None:
+        if str(src).endswith(".part"):
+            raise SystemExit(143)  # Quit, or a kill: how SIGTERM lands in the copy
+        real(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "replace", quit_meanwhile)
+    with pytest.raises(SystemExit):
+        Store(path)
+    assert copies(tmp_path) == [copying.name]  # neither its own half copy nor those left before
+    monkeypatch.undo()
+    Store(path).close()  # the next start copies and comes up to date
+    assert copies(tmp_path) == [copy, copying.name]
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+
+
 def test_a_full_disk_at_start_doesnt_stop_the_store_opening() -> None:
     class Full:
         def execute(self, sql: str, *args: object) -> Full:

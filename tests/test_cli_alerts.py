@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""`wavescribe alerts check` answers with the rules the server runs, the page's included."""
+"""`wavescribe alerts check` answers with the rules the server runs, the page's included, and
+`alerts cap` names stations as the server's CAP document does."""
 
+import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+from tests.test_app import alert_on
+from tests.test_store import result
 from wavescribe.cli import main
+from wavescribe.store import Store
 
 
 @pytest.fixture
@@ -128,3 +134,22 @@ def test_alerts_check_refuses_a_key_the_file_does_not_take(project: Path, capsys
     )
     assert main(["alerts", "check", "--language", "pt", "Corte de água amanhã"]) == 1
     assert "rule bridge: unknown keys ['severty']" in capsys.readouterr().err
+
+
+def test_alerts_cap_names_the_station_as_the_server_does(project: Path, capsys) -> None:
+    (project / "config" / "stations.toml").write_text(
+        '[[station]]\nid = "a"\nname = "Rádio A"\nlanguage = "pt-PT"\n'
+        'stream = "http://example.test/a"\n',
+        encoding="utf-8",
+    )
+    store = Store(project / "data" / "wavescribe.db")
+    seg = store.add_transcript(result("a", "Corte de água amanhã", time.time() - 60))
+    alert_on(store, "a", "Corte de água amanhã", seg, ["broadcast"])
+    [alert] = store.alerts()
+    store.close()
+
+    assert main(["alerts", "cap", str(alert["id"])]) == 0
+    info = ET.fromstring(capsys.readouterr().out).find("{urn:oasis:names:tc:emergency:cap:1.2}info")
+    said = {el.tag.split("}")[1]: el.text for el in info}
+    assert said["senderName"].endswith(": Rádio A")
+    assert said["headline"] == "water: Rádio A"

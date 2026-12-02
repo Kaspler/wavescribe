@@ -211,8 +211,10 @@ catalogue models are always untested.
 
 To use a model that isn't in the registry (no licence, a private fine-tune, an excluded territory), add it to the gitignored
 `config/models.local.toml` (see `config/models.local.example.toml`). The engine loads it if a
-backend supports its format. These models (tier `byo`) never join the chains: name one with
-`--asr <id>` or `--translator <id>`. The app warns about unknown licences and unpinned
+backend supports its format. These models (tier `byo`) are in no order as Wavescribe ships it:
+name one with `--asr <id>` or `--translator <id>`, or, once it is installed, put it in a job's
+order under Settings → **Languages** (**Add to the order**), where it stays like any other
+model. The app warns about unknown licences and unpinned
 revisions, and complying with the licence is your responsibility.
 
 A model found with **Find more models** (the online search) downloads only its weights,

@@ -48,16 +48,7 @@ struct Alert: Sendable {
 /// means is ``ServerExit``; one to restart is restarted after a delay that doubles up to a minute.
 @MainActor
 final class Server {
-    enum Phase: Equatable {
-        case starting
-        case running  // our own server answers
-        case attached  // another Wavescribe for the same home answers
-        case restarting(at: Date)
-        case stopped
-        case failed(String)
-    }
-
-    private(set) var phase: Phase = .stopped
+    private(set) var phase: ServerPhase = .stopped
     private(set) var url: URL?
     private(set) var hello: Hello?
     private(set) var lastAlert: Alert?
@@ -469,13 +460,13 @@ final class Server {
 
     /// Whether stations are being listened to (not paused), as the server last said.
     var listening: Bool {
-        (phase == .running || phase == .attached) && hello?.paused != true
+        phase.answers && hello?.paused != true
             && (hello?.listening ?? 0) > 0
     }
 
     /// The model downloads running in the server; none from a server that doesn't say.
     var downloading: Int {
-        (phase == .running || phase == .attached) ? hello?.downloads?.running ?? 0 : 0
+        phase.answers ? hello?.downloads?.running ?? 0 : 0
     }
 
     /// Keeps the Mac from idle sleep while stations are being listened to or models download

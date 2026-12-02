@@ -145,7 +145,7 @@ def test_the_page_shows_the_sentence_and_logs_the_librarys_text(
         sys.executable,
         "-c",
         code,
-        modelfetch.DETAIL_ENV,
+        modelfetch.FOR_SERVE_ENV,
         modelfetch.detail(error),
         sentence,
     ]

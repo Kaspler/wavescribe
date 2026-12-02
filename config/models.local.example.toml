@@ -1,7 +1,8 @@
 # Bring-your-own models. Copy to config/models.local.toml (gitignored).
 # Use this for models the project doesn't list, such as your own fine-tunes.
 # You are responsible for having the right to use whatever you add here.
-# These never join the default chains: pick one with `--asr <id>` or `--translator <id>`.
+# None of these is in an order the project ships: once installed, one can be added to a job's
+# order, or picked with `--asr <id>` or `--translator <id>`.
 
 [[model]]
 id = "my-whisper-finetune"

@@ -7,9 +7,23 @@
 # server through that home's data/serve.json. A link to this file works from anywhere.
 contents="$(cd "$(dirname "$(realpath "$0")")/../.." && pwd -P)"
 : "${WAVESCRIBE_HOME:=${HOME}/Library/Application Support/Wavescribe}"
-: "${HF_HUB_CACHE:=${WAVESCRIBE_HOME}/models/hf}"
+# The models' cache is in the home the command runs in, as the app gives its server: --home's
+# (before or after the command's name) when given, which wins over WAVESCRIBE_HOME.
+home="${WAVESCRIBE_HOME}"
+named=""
+for arg in "$@"; do
+    if [ -n "${named}" ]; then home="${arg}"; named=""; continue; fi
+    case "${arg}" in
+        --) break ;;
+        --home) named=1 ;;
+        --home=*) home="${arg#--home=}" ;;
+    esac
+done
+: "${HF_HUB_CACHE:=${home}/models/hf}"
+# What a download through Xet keeps besides the models: in the app's caches, as for its server.
+: "${HF_XET_CACHE:=${HOME}/Library/Caches/Wavescribe/xet}"
 NUMBA_CACHE_DIR="${HOME}/Library/Caches/Wavescribe/numba"
 PATH="${contents}/Helpers:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export WAVESCRIBE_HOME HF_HUB_CACHE NUMBA_CACHE_DIR PATH
+export WAVESCRIBE_HOME HF_HUB_CACHE HF_XET_CACHE NUMBA_CACHE_DIR PATH
 export ORT_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_TELEMETRY=1
 exec "${contents}/Resources/python/bin/python3" -I -B -m wavescribe "$@"

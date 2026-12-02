@@ -136,7 +136,7 @@ class KeyFile:
             raise KeyError_(
                 f"{p} can be read by others: make it readable by you only (chmod 600 {p})"
             )
-        lines = p.read_text().splitlines()
+        lines = p.read_text(encoding="utf-8").splitlines()
         if len(lines) < 2 or lines[0].strip() != host:
             return None
         return lines[1].strip() or None
@@ -150,7 +150,7 @@ class KeyFile:
         tmp = p.with_name(f".{p.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(f"{host}\n{key}\n")
             os.replace(tmp, p)
         except BaseException:

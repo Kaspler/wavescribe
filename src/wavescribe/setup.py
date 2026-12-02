@@ -45,6 +45,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from wavescribe import declined as declined_jobs
+from wavescribe.declined import ASSISTANT_JOBS, DECLINABLE
 from wavescribe.log import event
 from wavescribe.radio import bandplan
 from wavescribe.radio.kinds import KIND_NAMES
@@ -533,15 +535,11 @@ def set_on_air(app: App, answer: object) -> dict[str, Any]:
     return languages_view(app)
 
 
-# -- jobs declined ----------------------------------------------------------------------------
-
-# The jobs a person may decline knowingly ("not now"); the speech models never.
-DECLINABLE = ("translation", "rules_in_words", "summaries")
+# -- jobs declined (declined.py keeps the list) -----------------------------------------------
 
 
 def declined(app: App) -> list[str]:
-    raw = _table(app).get("declined")
-    return [j for j in DECLINABLE if isinstance(raw, list) and j in raw]
+    return declined_jobs.jobs(app.settings)
 
 
 def set_declined(app: App, job: str, value: object) -> dict[str, Any]:
@@ -553,18 +551,25 @@ def set_declined(app: App, job: str, value: object) -> dict[str, Any]:
         )
     if not isinstance(value, bool):
         raise SetupError('Say {"declined": true} or false.', "bad_body")
-    keep = [j for j in DECLINABLE if (j == job and value) or (j != job and j in declined(app))]
-
-    def mutate(d: dict[str, Any]) -> None:
-        table = d.setdefault("setup", {})
-        if keep:
-            table["declined"] = keep
-        else:
-            table.pop("declined", None)
-
-    app.settings.update(mutate)
+    declined_jobs.decline(app.settings, [job], value)
     event(log, "setup_declined", job=job, declined=value)
     return journey(app)
+
+
+def jobs_of_model(entry: Any) -> tuple[str, ...]:
+    """The jobs a person may decline that a model does: a translation model translates, and
+    one that writes (``admin.writes_words``) does the assistant's jobs too."""
+    from wavescribe import admin  # it brings numpy: only when asked
+
+    if entry.capability != "translate":
+        return ()
+    return ("translation", *ASSISTANT_JOBS) if admin.writes_words(entry) else ("translation",)
+
+
+def model_chosen(app: App, model_id: str) -> None:
+    """A model the person chose to download, outside the first run's own downloads (whose page
+    says what is declined itself, model by model): each job it does is wanted again."""
+    declined_jobs.want_again(app.settings, jobs_of_model(app.registry.get(model_id)), "model_fetch")
 
 
 # -- kinds of radio ---------------------------------------------------------------------------
@@ -1008,11 +1013,6 @@ JOB_NAMES = {
     "rules_in_words": "Alerts described in your words",
     "summaries": "Summaries and questions",
 }
-
-
-# The jobs the assistant does (outside/): they may also run in a model program the person runs,
-# or online (docs/MODELS.md, "Run a job somewhere else").
-ASSISTANT_JOBS = ("rules_in_words", "summaries")
 
 
 def job_sources(job: str) -> tuple[str, ...]:

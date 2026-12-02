@@ -39,6 +39,7 @@ change. One file, one writer, atomic replaces. Sections:
                          chosen until the person answers (radio/confirmations.py)
     [[antenna]]          antennas added on the page, or the file's changed (radio/antennas.py)
     [remote_privacy]     per remote station: the privacy class the other machine gave it
+    [pushed_by]          per pushed station: the id of the push token that made it
 """
 
 from __future__ import annotations

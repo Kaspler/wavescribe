@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from tests.support.fakes.clock import FakeClock
 from tests.test_alerts import EN, make, settle
 from tests.test_pipeline import busy, line, station, wait_for
 from tests.test_store import result
@@ -114,12 +115,12 @@ def test_a_line_waiting_for_translation_isnt_stale_because_the_clock_jumped(
 ) -> None:
     a, b = station("a", priority=1), station("b", priority=9)
     results: list[Result] = []
-    pipeline, go, done = busy(monkeypatch, 10, results, a, b)
+    clock = FakeClock(now=time.time())  # the lines are said now
+    pipeline, go, done = busy(monkeypatch, 10, results, a, b, clock=clock)
     pipeline.ingest(line(a, "busy"))
     assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
     pipeline.ingest(line(b, "just said"))
-    real = time.time
-    monkeypatch.setattr(time, "time", lambda: real() + 3600)  # an hour ahead
+    clock.now += 3600  # set an hour ahead
     status = pipeline.status()
     assert status["stations"]["b"]["behind_s"]["translation"] < 60
     assert status["load"]["state"] != "overloaded"

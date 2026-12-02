@@ -1232,6 +1232,31 @@ def test_pushed_stations_are_capped_and_saved_once_a_batch(central: App, monkeyp
     assert push(central, [heard("two")]) == {"accepted": 1, "rejected": 0}
 
 
+def test_the_cap_per_sender_counts_what_its_token_made_whatever_it_calls_itself(
+    central: App, monkeypatch
+) -> None:
+    monkeypatch.setattr("wavescribe.app.MAX_PUSH_STATIONS_PER_NODE", 2)
+
+    def push_as(token: str | None, node: str, *ids: str) -> dict:
+        batch = {"type": "batch", "node": {"name": node}, "events": [heard(i) for i in ids]}
+        return central.ingest(batch, sender=token)
+
+    assert push_as("tok1", "north", "one", "two") == {"accepted": 2, "rejected": 0}
+    assert push_as("tok1", "south", "three") == {"accepted": 0, "rejected": 1}  # renamed: full
+    assert push_as("tok2", "north", "four") == {"accepted": 1, "rejected": 0}  # its own cap
+    assert central.settings.get("pushed_by") == {
+        "north-one": "tok1",
+        "north-two": "tok1",
+        "north-four": "tok2",
+    }
+    # One made before senders were kept counts for the machine whose name it carries.
+    assert push_as(None, "east", "x") == {"accepted": 1, "rejected": 0}
+    assert push_as("tok3", "east", "y") == {"accepted": 1, "rejected": 0}
+    assert push_as("tok3", "east", "z") == {"accepted": 0, "rejected": 1}
+    central.delete_station("north-one")
+    assert "north-one" not in central.settings.get("pushed_by")
+
+
 def test_pushed_values_are_checked_before_anything_is_kept(central: App) -> None:
     events = [
         heard("tsf", t_start=float("inf")),

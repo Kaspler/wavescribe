@@ -218,7 +218,7 @@ def writer_model(reg: ModelRegistry, fitting: list[str]) -> str | None:
     words (an LLM, ``mlx-lm``): the first in the translators' order that is installed, else
     the first of ``fitting`` (the translators that fit this machine, best first) that is one;
     None when no such model fits."""
-    llms = [e for e in reg.chain("translate") if _writes(e)]
+    llms = [e for e in reg.chain("translate") if writes_words(e)]
     for e in llms:
         if reg.local_path(e) is not None:
             return e.id
@@ -226,7 +226,7 @@ def writer_model(reg: ModelRegistry, fitting: list[str]) -> str | None:
     return next((i for i in fitting if i in ids), None)
 
 
-def _writes(e: ModelEntry) -> bool:
+def writes_words(e: ModelEntry) -> bool:
     """Whether a translator can also write summaries and answers and read rules: an LLM."""
     return e.backend == "mlx-lm"
 
@@ -399,7 +399,7 @@ def models_plan(
             ordered("translate", knows),
         )
         if want == "assist":
-            llms = [e for e in reg.entries() if e.capability == "translate" and _writes(e)]
+            llms = [e for e in reg.entries() if e.capability == "translate" and writes_words(e)]
             none = (
                 _none_knows("No model here that writes summaries and answers knows", llms, both)
                 if llms
@@ -410,7 +410,7 @@ def models_plan(
                 "summaries and answers",
                 "the model that writes summaries and answers",
                 none,
-                ordered("translate", lambda e: _writes(e) and knows(e)),
+                ordered("translate", lambda e: writes_words(e) and knows(e)),
             )
     jobs = [*speech, *(j for j in (translation, assistant) if j is not None)]
     # What fits this Mac alone, a model already downloaded first: it is the one that runs.
@@ -1251,6 +1251,13 @@ def monitor(app: App, device_id: str, on: bool, *, force: bool = False) -> None:
         mon.close()  # switched off while it was opening
 
 
+def watched() -> list[str]:
+    """The receivers with a spectrum monitor open or still opening: what a set-aside switches
+    off, so that one still opening doesn't keep its receiver on once it is open."""
+    with _monitors_lock:
+        return [*_monitors, *(d for d in _opening if d not in _monitors)]
+
+
 SET_ASIDE_LET_GO_S = 5.0  # how long setting a receiver aside waits for rtl_sdr to let it go
 
 
@@ -1295,7 +1302,7 @@ def set_aside(app: App, device_id: str, on: Any) -> dict[str, Any]:
         if live is not None and live.is_open(device_id):
             live.close(device_id)
             stopped.append("live")
-        if device_id in _monitors:
+        if device_id in watched():
             monitor(app, device_id, False, force=True)
             stopped.append("monitor")
         views = getattr(app, "_views", None)

@@ -127,8 +127,8 @@ the short version.
   *(experimental)*: `wavescribe digest --now`.
 - [Summaries on a schedule](GETTING_STARTED.md#7-get-alerts) *(experimental)*, as a quiet
   notification, read aloud if you like.
-- [Past summaries](FEED.md#past-summaries), kept as long as the text they were made from:
-  `/api/digest/past`.
+- [Past summaries](FEED.md#past-summaries), the newest 200, each kept no longer than the text it
+  was made from: `/api/digest/past`.
 
 ## Get alerts
 

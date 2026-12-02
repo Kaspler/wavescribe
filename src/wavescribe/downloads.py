@@ -32,9 +32,9 @@ from typing import Any
 from wavescribe import partfiles
 from wavescribe.log import event
 from wavescribe.modelfetch import (
-    DETAIL_ENV,
     DETAIL_PREFIX,
     FINISHED,
+    FOR_SERVE_ENV,
     RETRY_ON_PAGE,
     library_parts,
     model_bytes,
@@ -184,7 +184,7 @@ class Downloads:
 
     def _run(self, entry: ModelEntry, job: dict[str, Any]) -> None:
         env = {k: v for k, v in os.environ.items() if k != "HF_HUB_OFFLINE"}
-        env[DETAIL_ENV] = "1"  # the error's own text on a line of its own, for the log
+        env[FOR_SERVE_ENV] = "1"  # the error's own text for the log; the settings left to serve
         proc = None
         raw: str | None = None
         try:

@@ -26,6 +26,7 @@ import wavescribe.pipeline as pipeline_module
 from tests.test_digest import add
 from tests.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource, station
 from wavescribe.asr import Transcript
+from wavescribe.clock import Clock
 from wavescribe.digest import (
     BETWEEN_S,
     CHOICE_TOKENS,
@@ -246,7 +247,7 @@ class Run:
             vad_factory=lambda _path: EnergyVad(),
             transcriber_factory=lambda _e, _p: FakeTranscriber(),
             translator_factory=lambda _e, _p: self.llm,
-            clock=self.w.clock,
+            clock=Clock(wall=self.w.clock),
         )
         self.passes: list[tuple[str, float]] = []  # (station, when its pass was queued)
         if rule:

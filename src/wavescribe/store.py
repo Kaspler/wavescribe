@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import functools
+import glob
 import json
 import logging
 import math
@@ -163,6 +164,23 @@ def copy_name(path: Path, version: int) -> Path:
     return path.with_name(f"{path.stem}.schema-{version}{path.suffix}")
 
 
+# A copy being written is written to all along; one untouched this long was left by a run that
+# was killed while it copied (``_keep_copy``).
+PART_STALE_S = 60.0
+
+
+def _remove_left_parts(path: Path) -> None:
+    """Remove the half copies runs killed while copying left beside the store, each as large
+    as the store: every later start would add one. One written to lately is another run's,
+    still copying, and stays."""
+    pattern = f"{glob.escape(path.stem)}.schema-*{glob.escape(path.suffix)}.*.part*"
+    for left in path.parent.glob(pattern):
+        with contextlib.suppress(OSError):
+            if time.time() - left.stat().st_mtime >= PART_STALE_S:
+                left.unlink()
+                event(log, "store_half_copy_removed", copy=left.name)
+
+
 class NotCopied(RuntimeError):
     """A store that wasn't brought up to date, because the copy kept from before couldn't be
     made: left as it was, so the version that used it before still opens it."""
@@ -187,6 +205,13 @@ class NotCopied(RuntimeError):
             f"The data in {path} wasn't brought up to date for this version, as {why}. Nothing "
             f"in it was changed, so the version that used it before still opens it. {then}"
         )
+
+
+def _remove_part(part: Path) -> None:
+    """Remove a copy that wasn't finished, and the journal SQLite may have left beside it."""
+    for left in (part, part.with_name(part.name + "-journal")):
+        with contextlib.suppress(OSError):
+            left.unlink()
 
 
 def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
@@ -216,9 +241,7 @@ def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
             out.close()
         os.replace(part, copy)
     except (OSError, sqlite3.Error) as e:
-        for left in (part, part.with_name(part.name + "-journal")):
-            with contextlib.suppress(OSError):
-                left.unlink()
+        _remove_part(part)
         event(
             log,
             "store_not_copied",
@@ -228,6 +251,9 @@ def _keep_copy(db: sqlite3.Connection, path: Path, version: int) -> Path:
             error=str(e),
         )
         raise NotCopied(path, version, e) from e
+    except BaseException:  # a stop (Quit, kill): its half copy goes with it
+        _remove_part(part)
+        raise
     event(
         log,
         "store_copied",
@@ -260,6 +286,7 @@ def _open(path: Path) -> sqlite3.Connection:
             by = _written_by(db)
             db.close()
             raise NewerData(path, by)
+        _remove_left_parts(path)
         if 0 < version < SCHEMA_VERSION:
             try:
                 _keep_copy(db, path, version)

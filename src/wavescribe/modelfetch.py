@@ -63,9 +63,11 @@ CONTINUES = f"{RETRY} and it continues where it stopped"
 CUT_OFF = "a file that was cut off starts again from its beginning"
 RETRY_ON_PAGE = "start the download again"
 UNEXPECTED = "something unexpected went wrong; the log says what"
-# A download the page started asks for the error's own text on the line before the sentence,
-# for the server's log only (downloads.py); the command line shows only the sentence.
-DETAIL_ENV = "WAVESCRIBE_FETCH_DETAIL"
+# Set in the downloads serve starts (downloads.py): the error's own text goes on the line before
+# the sentence, for serve's log only (the command line shows only the sentence); and the
+# settings are left to serve, which takes back itself the jobs a model chosen there was switched
+# off for (cli.wanted_again does that for a fetch run by hand).
+FOR_SERVE_ENV = "WAVESCRIBE_FETCH_FOR_SERVE"
 DETAIL_PREFIX = "detail: "
 DETAIL_MAX_CHARS = 2000
 
@@ -661,7 +663,7 @@ def run(registry: ModelRegistry, entries: list[ModelEntry]) -> int:
             _leave(e.code if isinstance(e.code, int) else 1, item, not_ours)
         except Exception as e:
             sentence = explain(entry, e, folder=item.folder)
-            if os.environ.get(DETAIL_ENV) or UNEXPECTED in sentence:  # the raw text, for the log
+            if os.environ.get(FOR_SERVE_ENV) or UNEXPECTED in sentence:  # raw text, for the log
                 print(f"{below_bars}{DETAIL_PREFIX}{detail(e)[:DETAIL_MAX_CHARS]}", file=sys.stderr)
                 below_bars = ""
             print(f"{below_bars}wavescribe: {sentence}", file=sys.stderr)

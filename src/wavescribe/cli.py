@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from wavescribe import __version__
+from wavescribe.clock import Clock  # standard library and the log: cheap at start
 from wavescribe.events import local_time  # standard library only: cheap at start
 from wavescribe.home import given_path, holds  # likewise
 from wavescribe.invocation import typed  # likewise
@@ -193,12 +194,50 @@ def cmd_models_fetch(args: argparse.Namespace) -> int:
     code = modelfetch.run(registry, entries)
     if code:
         return code
+    for said in wanted_again(entries if args.ids else []):  # models chosen by name
+        print(f"wavescribe: {said}", file=sys.stderr)
     from wavescribe.registry import write_credits
 
     print(f"credits for the installed models: {write_credits(registry)}")
     models = "The model is" if len(entries) == 1 else "The models are"
     print(f"Done. {models} installed. Start Wavescribe with: {typed('serve --open')}")
     return 0
+
+
+def wanted_again(entries: Iterable[ModelEntry]) -> list[str]:
+    """After models named on the command line are downloaded: each job they do that was
+    switched off in the first run is wanted again, as for a model chosen to download on the
+    page (``setup.model_chosen``). Through the serve that holds this home when one does, since
+    it keeps the settings; else in the home's settings file. Gives a sentence for each job that
+    may still be switched off, with why and what to run; none when all went through."""
+    from wavescribe import declined, setup
+    from wavescribe.home import running
+    from wavescribe.modelfetch import FOR_SERVE_ENV
+
+    jobs = list(dict.fromkeys(j for e in entries for j in setup.jobs_of_model(e)))
+    if not jobs or os.environ.get(FOR_SERVE_ENV):
+        return []
+    from wavescribe.agent import home_cli
+    from wavescribe.agent.client import Refused
+    from wavescribe.config import ConfigError
+    from wavescribe.settings import Settings
+
+    try:
+        if running() is None:
+            declined.want_again(Settings(), jobs, "model_fetch")
+            return []
+        client = home_cli.server()
+        off = home_cli.ask(client, "GET", "/api/manage/setup")["declined"]
+        for job in (j for j in jobs if j in off):
+            home_cli.ask(client, "POST", f"/api/manage/setup/jobs/{job}", {"declined": False})
+    except (ConfigError, home_cli.NotReached, Refused) as e:
+        why = str(getattr(e, "message", None) or e).rstrip(".")
+        return [
+            f"{setup.JOB_NAMES[j]} may still be switched off from the first run: {why}. "
+            f"`{typed(f'setup decline {j} --undo')}` switches it back on."
+            for j in jobs
+        ]
+    return []
 
 
 def cmd_models_accept(args: argparse.Namespace) -> int:
@@ -502,7 +541,8 @@ def cmd_listen(args: argparse.Namespace) -> int:
             store.add_station(s)
         store.keep_pruned()  # as under serve: what is due goes while nothing is said, too
     names = {s.id: s.name for s in config.stations}
-    alerter = open_alerter(args, names, store, on_alert=printer.on_alert)
+    clock = Clock()
+    alerter = open_alerter(args, names, store, on_alert=printer.on_alert, clock=clock)
     pipeline = Pipeline(
         stations,
         plan,
@@ -512,6 +552,7 @@ def cmd_listen(args: argparse.Namespace) -> int:
         on_filtered=alerter and alerter.on_filtered,
         on_rechecked=fan_out(store and store.update_transcript, alerter and alerter.on_transcript),
         source_factory=factory,
+        clock=clock,
     )
     if alerter is not None:
         alerter.attach(pipeline.request_translation)
@@ -587,7 +628,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings
     from wavescribe.web.ports import AutoPort, PortInUseError, choose
-    from wavescribe.web.server import access_line, check_port, lan_urls, serve
+    from wavescribe.web.server import access_line, check_port, reachable_urls, serve
 
     if args.parent_pid is not None:
         ended = f"process {args.parent_pid} (--parent-pid) ended"
@@ -676,9 +717,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 raise FolderUnusable(ready_path.parent, e) from e
             raise RuntimeError(f"can't write the ready file {ready_path}: {e.strerror or e}") from e
         print(f"Wavescribe is running at {url}  (Ctrl-C to stop)", file=sys.stderr)
-        if host not in ("127.0.0.1", "::1", "localhost"):
-            for lan in lan_urls(app.port):
-                print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
+        for lan in reachable_urls(host, app.port):  # bound to one address: that one alone
+            print(f"  on the LAN (read-only): {lan}", file=sys.stderr)
         print(
             access_line(
                 host,
@@ -729,6 +769,7 @@ def open_alerter(
     station_names: dict[str, str],
     store: Store | None,
     on_alert: Callable[[dict[str, Any]], None] | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> Alerter | None:
     """Keyword alerts from config/alerts.toml (or its example) unless ``--no-alerts``."""
     if args.no_alerts:
@@ -749,7 +790,7 @@ def open_alerter(
         f"changes){unchecked}; topic word lists: {lists}",
         file=sys.stderr,
     )
-    return Alerter(config, store=store, station_names=station_names, on_alert=on_alert)
+    return Alerter(config, store=store, station_names=station_names, on_alert=on_alert, clock=clock)
 
 
 def rule_counts(rules: Any) -> str:
@@ -956,7 +997,9 @@ def cmd_alerts(args: argparse.Namespace) -> int:
             if alert is None:
                 print(f"wavescribe: no alert {args.id}", file=sys.stderr)
                 return 1
-            print(to_cap(alert))
+            # Named as the feed and the webhooks name them: a CAP reader shows the name.
+            stations, _ = event_context(store, args.config)
+            print(to_cap(alert, station_names={sid: s.name for sid, s in stations.items()}))
             return 0
         context = event_context(store, args.config) if args.json else None
         alerts = store.alerts(limit=args.limit)

@@ -85,6 +85,19 @@ def _masked_serial(serial: str) -> str:
     return masked_serial(serial)
 
 
+# A field's value goes bare while it reads back as one word; anything else (a space, a quote,
+# an equals sign, a line break, nothing at all) is quoted as JSON quotes a string, so a line
+# split back into its key=value pairs gives every value whole, and no value can pass for
+# another field or another line.
+_BARE = re.compile(r'[^\s"=\\]+')
+
+
+def field_text(value: Any) -> str:
+    """A field's value as the terminal's line writes it after ``key=``."""
+    text = str(value)
+    return text if _BARE.fullmatch(text) else json.dumps(text, ensure_ascii=False)
+
+
 class ConsoleFormatter(logging.Formatter):
     """A line per event for the terminal, masked as the JSON log is (``masked``)."""
 
@@ -93,7 +106,7 @@ class ConsoleFormatter(logging.Formatter):
         text = f"{stamp} {record.levelname.lower():7} {record.name}: {record.getMessage()}"
         fields = masked(getattr(record, "fields", None) or {})
         if fields:
-            text += " " + " ".join(f"{k}={v}" for k, v in fields.items())
+            text += " " + " ".join(f"{k}={field_text(v)}" for k, v in fields.items())
         text = masked_text(text)  # the message, and what a field's own text shows
         if record.exc_info:
             text += "\n" + masked_text(self.formatException(record.exc_info))

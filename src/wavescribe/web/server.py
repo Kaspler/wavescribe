@@ -2300,3 +2300,14 @@ def lan_urls(port: int) -> list[str]:
         if addr.is_private and not addr.is_loopback and not addr.is_link_local:
             urls.append(f"http://{ip}:{port}/")
     return urls
+
+
+def reachable_urls(host: str, port: int) -> list[str]:
+    """Where other devices reach a page listening on ``host``: on every address (``--lan``),
+    this machine's LAN name and private addresses (``lan_urls``); on one address (``--host``),
+    that one alone, as the others don't answer; on this machine only, none."""
+    if host in LOOPBACK_NAMES:
+        return []
+    if host in ports.WILDCARD:
+        return lan_urls(port)
+    return [f"http://{f'[{host}]' if ':' in host else host}:{port}/"]

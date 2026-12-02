@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from tests.support.fakes.clock import FakeClock
 from tests.support.v1 import call, token
 from tests.test_api_v1 import node as node  # a fixture
 from tests.test_ask import FakeLlm, llm_server, post_question, stocked_store
@@ -232,14 +233,6 @@ def test_the_api_stops_the_answer_when_its_time_is_up(node, monkeypatch, caplog)
 # -- a model stuck inside a call --------------------------------------------------------------
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.t = 1000.0
-
-    def __call__(self) -> float:
-        return self.t
-
-
 @pytest.fixture
 def stuck():
     """A running pipeline whose language model is on a job that doesn't end until let go."""
@@ -247,12 +240,16 @@ def stuck():
     model.alive_at = 0.0  # type: ignore[attr-defined]
     llm = dataclasses.replace(ENTRY, name="Test LLM")
     plan = dataclasses.replace(PIPELINE_PLAN, asr={"a": PIPELINE_PLAN.asr["a"]}, mt=(llm, Path()))
+    clock = FakeClock()
     made = fake_pipeline(
-        [station("a")], plan, lambda r: None, held, translator_factory=lambda _e, _p: model
+        [station("a")],
+        plan,
+        lambda r: None,
+        held,
+        translator_factory=lambda _e, _p: model,
+        clock=clock,
     )
     pipeline = started(made, station("a"))
-    clock = Clock()
-    pipeline._monotonic = clock
     entered, release = threading.Event(), threading.Event()
     assert pipeline.request_llm(lambda _llm: (entered.set(), release.wait(20)), "ask")
     assert entered.wait(5)
@@ -266,9 +263,9 @@ def stuck():
 def test_a_model_without_a_word_for_five_minutes_is_said_to_be_stuck(stuck) -> None:
     p, clock = stuck.pipeline, stuck.clock
     assert p.status()["models"]["stuck"] is None
-    clock.t += STUCK_S - 1
+    clock.advance(STUCK_S - 1)
     assert p.stuck() is None  # a long answer, not yet a stuck one
-    clock.t += 61
+    clock.advance(61)
     said = modelload.stuck("Test LLM", STUCK_S + 60)
     assert p.status()["models"]["stuck"] == {
         "id": ENTRY.id,
@@ -281,9 +278,9 @@ def test_a_model_without_a_word_for_five_minutes_is_said_to_be_stuck(stuck) -> N
         "summaries wait for it. Listening and keyword alerts go on. Restart "
         "Wavescribe to get it going again."
     )
-    stuck.model.alive_at = clock.t  # a word: it is writing, slowly
+    stuck.model.alive_at = clock.monotonic()  # a word: it is writing, slowly
     assert p.stuck() is None
-    clock.t += STUCK_S
+    clock.advance(STUCK_S)
     assert p.stuck() is not None
     stuck.release.set()  # the job ended after all
     until(lambda: p.stuck() is None)

@@ -37,7 +37,7 @@ class MlxAudioTranscriber:
         English-only one has a vocabulary of 51,864 tokens, a multilingual one more)."""
         folder = model_path if model_path.is_dir() else model_path.parent
         try:
-            config = json.loads((folder / "config.json").read_text())
+            config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
         vocab = config.get("n_vocab") or config.get("vocab_size") or 0

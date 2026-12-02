@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
+import codecs
+import json
+import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+import wavescribe
 from wavescribe.alerts import load_alerts
 from wavescribe.rules import RuleSet
 from wavescribe.rules.text import Matcher, fold
@@ -206,6 +212,39 @@ def test_a_keyword_pack_of_the_wrong_shape_names_its_file(tmp_path: Path) -> Non
     (d / "es.toml").write_text('[topics]\nwater = ["corte de agua"]\n')
     with pytest.raises(ValueError, match=r"es\.toml: needs its language, e.g. language = \"pt\""):
         RuleSet.load(RULES, [d])
+
+
+def test_a_keyword_pack_is_read_as_utf_8_whatever_the_systems_default(tmp_path: Path) -> None:
+    pack_file = tmp_path / "pt.toml"
+    pack_file.write_text(
+        'language = "pt"\n[topics]\nwater = ["corte de água"]\n[places]\nlocal = ["Évora"]\n',
+        encoding="utf-8",
+    )
+    # A fresh interpreter whose default text encoding isn't UTF-8 (the "C" locale with the
+    # UTF-8 mode off), as on a machine set up in another language.
+    load = (
+        "import json, locale, sys; from pathlib import Path; from wavescribe.rules import "
+        "KeywordPack; p = KeywordPack.load(Path(sys.argv[1])); print(json.dumps("
+        "{'encoding': locale.getpreferredencoding(False), 'topics': p.topics, "
+        "'places': p.places}))"
+    )
+    src = Path(wavescribe.__file__).parents[1]
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0"}
+    env |= {"PYTHONCOERCECLOCALE": "0", "PYTHONPATH": str(src)}
+    done = subprocess.run(
+        [sys.executable, "-c", load, str(pack_file)],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    got = json.loads(done.stdout)
+    if codecs.lookup(got["encoding"]).name == "utf-8":
+        pytest.skip("this system's default text encoding can't be set to another")
+    assert got["topics"] == {"water": ["corte de água"]}
+    assert got["places"] == {"local": ["Évora"]}
 
 
 def regex_rules(tmp_path: Path, *patterns: str, **extra) -> RuleSet:

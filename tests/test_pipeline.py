@@ -8,11 +8,12 @@ import numpy as np
 import pytest
 
 from tests.helpers import requires_ffmpeg, requires_say, say_to_pcm
+from tests.support.fakes.clock import FakeClock
 from tests.test_segmenter import EnergyVad, silence, tone
 from wavescribe.asr import Transcript
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.config import Station
-from wavescribe.pipeline import Pipeline, Plan, Result, plan_models
+from wavescribe.pipeline import TEXT_BEHIND_S, Pipeline, Plan, Result, plan_models
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.segment import Utterance
 from wavescribe.sources import SourceHealth
@@ -920,7 +921,7 @@ def line(st: Station, text: str, waited_s: float = 0.0) -> Result:
     return r
 
 
-def busy(monkeypatch, size: int, results: list, *stations: Station):
+def busy(monkeypatch, size: int, results: list, *stations: Station, clock: FakeClock | None = None):
     """A running pipeline with room for ``size`` jobs and a translator that waits for ``go``."""
     monkeypatch.setattr("wavescribe.pipeline.MT_QUEUE_MAX", size)
     go, done = threading.Event(), []
@@ -930,6 +931,7 @@ def busy(monkeypatch, size: int, results: list, *stations: Station):
         results.append,
         lambda st: HeldSource(st.id, silence(0.5)),
         translator_factory=lambda _e, _p: GatedTranslator(go, done),
+        clock=clock,
     )
     run_in_background(pipeline)
     assert wait_for(
@@ -1023,8 +1025,8 @@ def test_translations_too_late_to_be_useful_are_skipped_and_counted(monkeypatch)
     assert pipeline.status()["dropped"]["mt"] == 1
 
 
-def test_text_that_falls_behind_shows_in_the_status(monkeypatch) -> None:
-    monkeypatch.setattr("wavescribe.pipeline.TEXT_BEHIND_S", 0.2)
+def test_text_that_falls_behind_shows_in_the_status() -> None:
+    clock = FakeClock()
     go = threading.Event()
 
     class Held(FakeTranscriber):
@@ -1039,12 +1041,13 @@ def test_text_that_falls_behind_shows_in_the_status(monkeypatch) -> None:
         lambda _r: None,
         lambda st: HeldSource(st.id, audio),
         transcriber_factory=lambda _e, _p: Held(),
+        clock=clock,
     )
     run_in_background(pipeline)
     assert wait_for(lambda: pipeline.status()["asr_queue"] == 1)  # one held, one waiting
-    time.sleep(0.3)
+    clock.advance(TEXT_BEHIND_S)
     status = pipeline.status()
-    assert status["stations"]["a"]["behind_s"]["text"] >= 0.3
+    assert status["stations"]["a"]["behind_s"]["text"] >= TEXT_BEHIND_S
     assert status["load"] == {"state": "behind", "reason": status["load"]["reason"]}
     assert (
         status["load"]["reason"].startswith("Text is ")

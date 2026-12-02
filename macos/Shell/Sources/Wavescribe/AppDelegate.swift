@@ -104,8 +104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refresh() {
         main.update(server)
-        // macOS is asked about notifications once the server runs, so the page is on screen.
-        if server.phase == .running, !askedForNotifications {
+        // macOS is asked about notifications once a server answers, the app's own or another it
+        // uses (whose notifications the app shows too), so the page is on screen.
+        if server.phase.answers, !askedForNotifications {
             askedForNotifications = true
             notifications.check(ask: true)
         }
@@ -141,8 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// What the model downloads are doing, for the menu and the tooltip: how far along while
     /// one runs, else the first that stopped and why; nil when there is nothing to say.
     private var downloadLine: String? {
-        guard server.phase == .running || server.phase == .attached,
-            let downloads = server.hello?.downloads
+        guard server.phase.answers, let downloads = server.hello?.downloads
         else { return nil }
         if server.downloading > 0 {
             return downloads.percent.map { "Downloading models: \(Int($0))%" }

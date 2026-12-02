@@ -186,8 +186,9 @@ then the app. Needs Xcode. The shell's decisions that need no window are in
   name is taken, and Finder shows the file.
 - **The `wavescribe` command:** `Contents/Resources/bin/wavescribe`, whose full path *Copy
   Command-Line Tool Path* in the menu copies. It runs the app's Wavescribe with the app's home,
-  the model cache, numba's cache and the Helpers on `PATH`, as the app runs its server, and
-  writes nothing inside the app. `search`, `alerts`, `doctor` and the other commands work on what
+  the model cache, Xet's and numba's caches and the Helpers on `PATH`, as the app runs its
+  server, and writes nothing inside the app; with `--home`, the model cache is that home's
+  `models/hf`. `search`, `alerts`, `doctor` and the other commands work on what
   the app has heard. `follow`, `digest`, `mcp`, `recent`, `pause`, `resume` and `stations`
   find the app's running server by themselves, from its home; `token` still talks to
   `http://localhost:8765` unless given `--url`. The address the server answers at is `url` in
@@ -258,7 +259,8 @@ then the app. Needs Xcode. The shell's decisions that need no window are in
   with the app's name and icon; a click opens the alert in the window. It takes them over on the
   server's event stream (`notify`, docs/FEED.md) and tells the server which it showed; one it
   can't show, or doesn't answer for within 10 s, the server shows itself, with Script Editor's
-  name. macOS is asked once, the first time the server runs. Refused, the app tells the server
+  name. macOS is asked once, the first time a server answers: the app's own, or one already
+  serving the same home that the app uses. Refused, the app tells the server
   (`X-Wavescribe-Notify: refused` on its event stream), which then shows none either; the menu
   has a line that opens System Settings to turn them on, and the app takes them over once they
   are on (checked when it comes to the front or its menu opens).

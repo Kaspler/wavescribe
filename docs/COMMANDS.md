@@ -104,6 +104,12 @@ id the first model of each chain (about 8 GB).
   says so; any other starts again from its beginning. A part-file nobody has written to for a
   week, or of a revision no longer pinned, is removed, and `models remove` removes a model's.
 - Ctrl-C stops it at once, says which models finished and which didn't, and exits with 130.
+- Once they are downloaded, models named by id switch back on the jobs they do that were
+  switched off in the first run ([`setup decline`](#wavescribe-setup-decline)): a translation
+  model translation, and one that also writes summaries and alerts described in your words
+  those too. It goes through the `serve` running in this home, else into the home's settings;
+  where that fails, a line names each job that may still be off and the `setup decline JOB
+  --undo` that switches it back on. A fetch with no id switches nothing back on.
 - When everything named is installed it writes `data/THIRD_PARTY_MODELS.md` and ends with the
   command that starts Wavescribe.
 
@@ -260,7 +266,7 @@ The alerts raised, and ways to try rules and voices
 | Option | What it does |
 |---|---|
 | `--json` | one JSON object per line, for scripts and AI agents (experimental; [AGENT_TOOLS.md](AGENT_TOOLS.md)) |
-| `--config FILE` | the stations file that `--json` names stations from (default: the one `serve` reads; a station not in it goes by the name it was stored with) |
+| `--config FILE` | the stations file that `--json` and `cap` take station names from (default: the one `serve` reads; a station not in it goes by the name it was stored with) |
 
 ### `wavescribe alerts list`
 
@@ -276,7 +282,8 @@ as above.
 
 `alerts cap ID` prints one alert as a CAP 1.2 (Common Alerting Protocol) XML document, for
 programs that take CAP. `ID` is the alert's number, as `alerts list` shows it (`#12` is `12`).
-No options of its own.
+No options of its own: it names the alert's stations as the feed does, from the stations file
+`alerts --config FILE cap ID` gives (default: the one `serve` reads).
 
 ### `wavescribe alerts check`
 
@@ -922,8 +929,10 @@ suggestion of order, never chosen.
 
 Switches a job off knowingly ("not now"): `translation`, `rules_in_words` (alerts described in
 your words) or `summaries`. `setup ready` then says it is switched off by you and what it would
-need, and its models are left out of the downloads; `--undo` wants it again. The speech models
-can't be declined.
+need, and its models are left out of the downloads; `--undo` wants it again. Choosing where
+the assistant runs ([`jobs set`](#wavescribe-jobs-set), the page, `POST /api/v1/jobs/assistant`)
+also wants `rules_in_words` and `summaries` again, and [`models fetch`](#wavescribe-models-fetch)
+naming a model wants again the jobs that model does. The speech models can't be declined.
 
 | Option | What it does |
 |---|---|

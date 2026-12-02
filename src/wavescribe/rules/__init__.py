@@ -89,7 +89,7 @@ class KeywordPack:
 
     @classmethod
     def load(cls, path: Path) -> KeywordPack:
-        raw = tomllib.loads(path.read_text())
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw.get("language"), str):
             raise ValueError(f'{path}: needs its language, e.g. language = "pt"')
         return cls(

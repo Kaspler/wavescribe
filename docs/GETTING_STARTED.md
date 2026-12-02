@@ -141,7 +141,10 @@ skipping it (`uv run wavescribe setup skip`) changes nothing: the defaults stay.
   jobs is shown and counted once. Unticked, a card says what then doesn't happen. For
   translation, alerts described in your words, and summaries and questions, that switches the
   job off knowingly (`uv run wavescribe setup decline JOB`): ready then says so and what it
-  would need, and you can want it again later, here or in Settings → Languages. **Other
+  would need. You can want it again later, here (`uv run wavescribe setup decline JOB --undo`). Choosing where
+  the assistant runs (Settings → **Languages**, **Where models run**) also wants summaries and
+  alerts described in your words again, and downloading a model by name (`uv run wavescribe
+  models fetch ID`) wants again the jobs that model does. **Other
   models** offers another model for all of a card's jobs, or a choice for each. The speech jobs
   can't be switched off.
 - **The kinds of radio** (`uv run wavescribe setup kinds`): each kind in plain words, its bands
@@ -599,6 +602,9 @@ uv run wavescribe digest --now --stations example-fm        # what is Example FM
 uv run wavescribe digest --url http://localhost:8790        # serve was started with --port 8790
 ```
 
+A summary is written in the first of your languages. Until you choose a language, the command
+needs `--language`, and without it says so and writes nothing.
+
 The command asks the `wavescribe serve` running in the same Wavescribe folder, whatever its port;
 with none running there, the one at `http://localhost:8765`. `--url` asks another one, such as a
 `serve` started with `--port 8790` from another folder.
@@ -737,9 +743,12 @@ Two kinds of rule work in any language, with no pack:
 - **a description in plain language**, which the local model reads against what each station
   said, whatever the language (*Describe it in your words*, below).
 
-**Your own pack** is one file. To adapt a shipped one, copy it to `config/keywords/<code>.toml`
-(`config/keywords/es.example.toml` to `es.toml`): yours is used instead of the example, and
-your place names go under `[places]` (the examples' are made up). For another language, copy
+**Your own pack** is one file, `config/keywords/<code>.toml` in your home: it takes the place
+of the shipped pack for its language only, and the other languages keep theirs. To adapt a
+shipped one, copy it there under that name (`es.example.toml` to `es.toml`). The shipped packs
+are in the Wavescribe folder's `config/keywords/`, or in an installed package's
+`wavescribe/examples/keywords/`; a home made with `--home` starts with no copy of them. Your
+place names go under `[places]` (the examples' are made up). For another language, copy
 any of them to `config/keywords/<code>.toml` (`ja.toml`), set `language` to that code, and
 under each topic put the words and phrases the radio uses in that language. Keep the topic
 names (`water`, `power`, `civil_protection`…) so that the same rules use them. The comments in
@@ -1362,7 +1371,7 @@ safe to run while Wavescribe is running. The one exception is asked for by name:
 | The background service doesn't run | `uv run wavescribe service status` shows its last exit, and `data/logs/service.log` says why it stopped. Fix that (`uv run wavescribe doctor` helps), then `uv run wavescribe service install` again. |
 | `models fetch` says *this Mac couldn't reach* a site or *the download was cut off* | The Mac isn't online, or the download was cut off. Nothing is broken and what was downloaded is kept: check the internet and run the same command again (on the page, start the download again). What the download library itself said is in the log (on the page's downloads, `data/logs/wavescribe.jsonl`), never in the sentence. It downloads only what is missing, and a large file that was cut off continues where it stopped. |
 | `models fetch` says *this Mac doesn't trust* a site's *certificate* | Downloads check the server's certificate against the certificates macOS trusts (the Keychain), as a browser does. Check the Mac's date and time. If a company proxy or a security program inspects HTTPS, add its certificate to the System keychain. Then run the same command again. |
-| A station says *this station's address has a certificate the Mac doesn't trust* (or *that has expired*, or *made out for another address*) | The ffmpeg that plays the station checks every https address's certificate, as a browser does, and doesn't play one it can't trust. Check the Mac's date and time first, then look for another https address the station publishes. Failing that, two ways play it, and both have the same cost: anyone between your Mac and the station (a network you share, a router) could feed it other audio, and Wavescribe would transcribe it, and could raise alerts on it, as the station's. One is the station's http:// address, if it publishes one. The other is to allow this one station's certificate: add `accept_invalid_certificate = true` to the station in `config/stations.toml`. It is off unless you add it, and it is for that station only (`[defaults]` refuses it). An HLS stream (an address ending in `.m3u8`) can't be allowed this way, since ffmpeg checks each piece of it; nor can an https address that sends ffmpeg on to plain http. The station then says so: use another of its addresses. An ffmpeg built without TLS, or without access to the system's certificates, refuses every https stream this way. |
+| A station says *this station's address has a certificate the Mac doesn't trust* (or *that has expired*, or *made out for another address*) | The ffmpeg that plays the station checks every https address's certificate, as a browser does, and doesn't play one it can't trust. Check the Mac's date and time first, then look for another https address the station publishes. Failing that, two ways play it, and both have the same cost: anyone between your Mac and the station (a network you share, a router) could feed it other audio, and Wavescribe would transcribe it, and could raise alerts on it, as the station's. One is the station's http:// address, if it publishes one. The other is to allow this one station's certificate. The page has no switch for it: for a station written in `config/stations.toml`, add `accept_invalid_certificate = true` to it there; for any station, one added on the page included, the API does it with an admin token (`POST /api/v1/stations/<id>` with `"accept_invalid_certificate": true`, see [API.md](API.md)). It is off unless you allow it, and it is for that station only (`[defaults]` refuses it). An HLS stream (an address ending in `.m3u8`) can't be allowed this way, since ffmpeg checks each piece of it; nor can an https address that sends ffmpeg on to plain http. The station then says so: use another of its addresses. An ffmpeg built without TLS, or without access to the system's certificates, refuses every https stream this way. |
 | Health says *https certificates aren't checked* | The ffmpeg in use is older than version 9 (Homebrew's 7.1, for one), which plays an https station whatever its certificate. Install ffmpeg 9 or later; `wavescribe doctor` says the same. |
 | `models fetch` says *Not enough room on the disk* | It says how much is missing, and nothing was downloaded. On the page it counts what the downloads already running still have to write on the same disk. Make that much room, or name fewer models (`uv run wavescribe models list` shows their sizes), then run it again. |
 | The header says the language model *hasn't answered for* some minutes | It's stuck inside a call it can't leave by itself. Listening and keyword alerts go on; translations, questions and summaries wait for it, and Ask says so at once. Quit Wavescribe and start it again (with the background service, `uv run wavescribe service install` again restarts it). If it keeps happening, the log in `data/logs/` says what the model was doing. |

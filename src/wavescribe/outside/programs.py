@@ -26,7 +26,9 @@ HOSTS = ("127.0.0.1", "::1")
 
 @functools.cache
 def table() -> dict[str, Program]:
-    raw = tomllib.loads(resources.files("wavescribe.outside").joinpath("programs.toml").read_text())
+    raw = tomllib.loads(
+        resources.files("wavescribe.outside").joinpath("programs.toml").read_text(encoding="utf-8")
+    )
     out = {}
     for p in raw.get("program", []):
         out[p["id"]] = Program(

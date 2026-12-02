@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 import wavescribe.pipeline as pipeline_module
+from tests.support.fakes.clock import FakeClock
 from tests.test_digest import NOW, STATIONS, FakeLlm, stocked
 from tests.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource
 from wavescribe.digest import (
@@ -133,7 +134,9 @@ def test_a_digest_gives_up_when_alerts_keep_coming(tmp_path: Path) -> None:
 # -- in a full queue ----------------------------------------------------------------------------
 
 
-def stopped_pipeline(monkeypatch: pytest.MonkeyPatch, room: int) -> Pipeline:
+def stopped_pipeline(
+    monkeypatch: pytest.MonkeyPatch, room: int, clock: FakeClock | None = None
+) -> Pipeline:
     """A pipeline whose translation queue holds ``room`` entries and is never worked through:
     its thread waits for speech recognition, which never starts."""
     monkeypatch.setattr(pipeline_module, "MT_QUEUE_MAX", room)
@@ -145,6 +148,7 @@ def stopped_pipeline(monkeypatch: pytest.MonkeyPatch, room: int) -> Pipeline:
         vad_factory=lambda _path: EnergyVad(),
         transcriber_factory=lambda _e, _p: FakeTranscriber(),
         translator_factory=lambda _e, _p: SlowLlm(),
+        clock=clock,
     )
 
 
@@ -173,13 +177,12 @@ def test_a_digest_makes_way_first_and_never_takes_anyones_place(monkeypatch) -> 
 
 
 def test_a_digest_waiting_long_is_no_station_behind(monkeypatch) -> None:
-    pipeline = stopped_pipeline(monkeypatch, 10)
+    clock = FakeClock()
+    pipeline = stopped_pipeline(monkeypatch, 10, clock)
     try:
         assert pipeline.request_llm(lambda llm: None, "digest", DIGEST_PRIORITY)
-        later = time.time() + 3600
-        with monkeypatch.context() as m:
-            m.setattr(pipeline_module.time, "time", lambda: later)
-            status = pipeline.status()
+        clock.advance(3600)
+        status = pipeline.status()
         assert status["load"] == {"state": "ok", "reason": None}
         assert status["dropped"] == {"asr": 0, "mt": 0, "rules": 0, "filter": 0}
     finally:

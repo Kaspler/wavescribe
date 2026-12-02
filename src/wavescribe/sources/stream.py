@@ -95,8 +95,9 @@ NOT_AUDIO = "the address answers, but not with audio: it may be a web page, not 
 TOOL_SAID = "ffmpeg said: "  # its own words, after a plain sentence
 
 # A station whose https certificate isn't accepted, in a newcomer's words: what is wrong with it
-# (the first clause, which the menu and the header show), then the two ways on. Each kind is
-# what ffmpeg's words tell apart (``certificate_problem``).
+# (the first clause, which the menu and the header show), then the two ways on, each one that
+# exists: the page has no switch for it. Each kind is what ffmpeg's words tell apart
+# (``certificate_problem``).
 CERTIFICATE_SAYS = {
     "untrusted": (
         "this station's address has a certificate the Mac doesn't trust, so it isn't "
@@ -117,9 +118,10 @@ CERTIFICATE_SAYS = {
     ),
 }
 CERTIFICATE_CHOICES = (
-    "use the station's http:// address if it publishes one, or allow this "
-    "station's certificate in its settings, knowing that anyone between this "
-    "Mac and the station could then feed it other audio"
+    "use the station's http:// address if it publishes one, or allow this station's "
+    "certificate (accept_invalid_certificate = true, in the stations file or with an admin "
+    "token through the API), knowing that anyone between this Mac and the station could then "
+    "feed it other audio"
 )
 # Allowed, and still refused: what ffmpeg can't be told for one input. An HLS stream's pieces
 # are each opened afresh, and checked whatever the playlist's connection was told; an https

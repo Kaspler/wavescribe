@@ -10,8 +10,10 @@
 - :func:`elapsed`: never set, and it keeps counting while the machine sleeps. It is for how
   much real time has passed.
 
-:class:`PruneClock` puts the last two together for what is removed by age, and
-:class:`ZoneFollower` keeps local times in the zone the machine is in now.
+:class:`Clock` carries the first two and a sleep into a part that keeps time (the pipeline),
+so that a test can give it time of its own. :class:`PruneClock` puts the last two together for
+what is removed by age, and :class:`ZoneFollower` keeps local times in the zone the machine is
+in now.
 """
 
 from __future__ import annotations
@@ -36,6 +38,38 @@ _ELAPSED: int | None = (
 def elapsed() -> float:
     """Seconds on a clock that is never set and keeps counting while the machine sleeps."""
     return time.clock_gettime(_ELAPSED) if _ELAPSED is not None else time.monotonic()
+
+
+def _sleep(seconds: float, until: threading.Event | None) -> bool:
+    if until is None:
+        time.sleep(seconds)
+        return False
+    return until.wait(seconds)
+
+
+class Clock:
+    """The wall clock, the monotonic clock and a sleep, handed to a part that keeps time
+    instead of it reading ``time``, so that a test can give it time that moves when the test
+    says. Called, it reads the wall clock: it goes wherever a plain clock function is taken
+    (the alerter's, the LLM queue's)."""
+
+    def __init__(
+        self,
+        wall: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float, threading.Event | None], bool] = _sleep,
+    ) -> None:
+        self.wall = wall
+        self.monotonic = monotonic
+        self._sleep = sleep
+
+    def __call__(self) -> float:
+        return self.wall()
+
+    def sleep(self, seconds: float, until: threading.Event | None = None) -> bool:
+        """Wait ``seconds``, or less once ``until`` is set: whether it is set. A stop that
+        ``until`` stands for ends the wait at once."""
+        return self._sleep(seconds, until)
 
 
 # The wall clock moving this much further than real time means it was set.
