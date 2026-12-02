@@ -52,6 +52,7 @@ MAX_BODY = 16_384  # bytes in a request body
 RATE_PER_S = 5.0  # requests a token may make each second, on average…
 RATE_BURST = 30  # …and at once, after a quiet spell
 SCOPES = ("read", "control", "admin")
+SAVED = "."  # in ``Route.settings``: the whole answer is a setting as saved
 ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
 REFUSAL = {
     "type": "object",
@@ -109,9 +110,10 @@ class Route:
     # wait for.
     wait_s: float | None = None
     # The keys of an answer that hold settings as saved (its rules, its outputs, the digest
-    # schedule): the stations a setting there names are given as they are
-    # (``given.stations_out``), so that one sent back as it was read never names fewer (an empty
-    # list means every station). What the answer works out beside them is filtered as ever.
+    # schedule), and ``SAVED`` for an answer that is itself one (the output a save gives): the
+    # stations a setting there names are given as they are (``given.stations_out``), so that one
+    # sent back as it was read never names fewer (an empty list means every station). What the
+    # answer works out beside them is filtered as ever.
     settings: tuple[str, ...] = ()
     status: int = 200
     # The schema of each part of the path, by name (ID when not given).
@@ -581,7 +583,8 @@ def _run(r: Route, call: Call) -> Any:
     said = given.reach_said(call.app, classes) if classes is not None else {}
 
     def out(x: Any) -> Any:
-        return given.said_out(said, given.stations_out(hidden, x, settings=r.settings))
+        kept = given.stations_out(hidden, x, settings=r.settings, saved=SAVED in r.settings)
+        return given.said_out(said, kept)
 
     try:
         return out(r.fn(call))

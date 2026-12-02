@@ -776,7 +776,8 @@ class MarkKeeper:
         """What every ladder of one answer reads: the kept radio stations (with their places)
         and which run, and each running one's gate. Only the stations of the kinds of radio
         the caller may be given (``kinds``; None: every kind): of another, a ladder neither
-        quotes what it said nor says it is there."""
+        quotes what it said nor says it is there. And of those, a line only where it was heard
+        under a kind given (``_line``)."""
         from wavescribe.radio.keeper import kept_of
 
         app = self.app
@@ -813,6 +814,7 @@ class MarkKeeper:
             "may": may,
             "can_hear": self.probes.can_hear(),
             "busy": busy,
+            "kinds": kinds,
         }
 
     def _ladder(
@@ -846,7 +848,7 @@ class MarkKeeper:
         heard = None
         if listening and station is not None:
             talk, music = facts["sounds"].get(station.id, (None, None))
-            line = self._line(station.id) if cls != "digital" else None
+            line = self._line(station.id, facts.get("kinds")) if cls != "digital" else None
             tr = next(iter((line or {}).get("translations", {}).items()), (None, None))
             heard = ladder.Heard(
                 speech=talk is not None,
@@ -976,18 +978,23 @@ class MarkKeeper:
             "to hear it, or free a receiver."
         )
 
-    def _line(self, station_id: str) -> dict[str, Any] | None:
-        """A kept station's latest line, read at most every ``LINES_S``."""
+    def _line(self, station_id: str, kinds: Collection[str] | None = None) -> dict[str, Any] | None:
+        """A kept station's latest line, read at most every ``LINES_S``; to a caller given the
+        kinds of radio ``kinds`` (None: every kind), only where it may be given it by the kind
+        it was heard under (``Exports.heard``), as every other line read out: one heard while
+        the station was kept at home stays unquoted after its kind changes."""
         at, line = self._lines.get(station_id, (0.0, None))
-        if at and time.monotonic() - at < LINES_S:
+        if not at or time.monotonic() - at >= LINES_S:
+            try:
+                got = self.store.latest(station_ids=[station_id], limit=1) if self.store else []
+            except Exception:  # noqa: BLE001 - a store that can't be read now shows no line, and is read again later
+                got = []
+            line = got[-1] if got else None
+            self._lines[station_id] = (time.monotonic(), line)
+        if line is None or kinds is None:
             return line
-        try:
-            got = self.store.latest(station_ids=[station_id], limit=1) if self.store else []
-        except Exception:  # noqa: BLE001 - a store that can't be read now shows no line, and is read again later
-            got = []
-        line = got[-1] if got else None
-        self._lines[station_id] = (time.monotonic(), line)
-        return line
+        leaving = bandplan.Exports(frozenset({station_id}), frozenset(kinds))
+        return line if leaving.heard(station_id, line.get("privacy")) else None
 
     def _name(self, m: Mark, names: dict[int, dict[str, Any]]) -> str | None:
         """The user's name for the place, else the one a station sends (RDS), from the heard

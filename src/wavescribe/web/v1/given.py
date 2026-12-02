@@ -141,9 +141,11 @@ def station_aimed(classes: Kinds, body: dict[str, Any], region: str, app: Any = 
     """Refuse (``not_given``) making a station, or moving one, to a kind of radio that isn't
     given: a radio station by each of its frequencies (``fm_mhz`` as wide as an FM channel,
     ``mhz`` where it is), a watch by the strictest kind in the band or range it watches, as the
-    stations file judges them (config.py ``radio_policy``). With ``app``, a station to be made
-    from ``body`` is refused by the kind it would be (``config.station_kind``: its floor, its
-    channel's width, a remote one's stated kind), with the app's defaults and receivers."""
+    stations file judges them (config.py ``radio_policy``), refused by the sentence that names
+    no frequency: where in the range that kind is, the request never said. With ``app``, a
+    station to be made from ``body`` is refused by the kind it would be
+    (``config.station_kind``: its floor, its channel's width, a remote one's stated kind), with
+    the app's defaults and receivers."""
     if classes is None:
         return
     for key, width in (("fm_mhz", WFM_CHANNEL_HZ), ("mhz", None)):
@@ -159,9 +161,9 @@ def station_aimed(classes: Kinds, body: dict[str, Any], region: str, app: Any = 
         band = next((b for b in bandplan.bands() if b.id == watch), None)
         lo, hi = (band.start_hz, band.stop_hz) if band is not None else (None, None)
     if lo is not None and hi is not None and hi > lo:
-        kind, at = bandplan.strictest_over(lo, hi, region)
+        kind, _ = bandplan.strictest_over(lo, hi, region)
         if not kind_given(classes, kind):
-            raise refused_at(float(at), kind)
+            raise refused_at(None, kind)
     if app is None:
         return
     made = {k: v for k, v in body.items() if k not in NOT_MADE and v not in (None, "", [])}

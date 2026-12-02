@@ -330,7 +330,7 @@
             }
           }
         },
-        "description": "How listening stands (`state`, `problem`) as `GET /status` says it to this token: the trouble of a station it can't see is never said, as the feed says it to another machine.",
+        "description": "How listening stands (`state`, `problem`) as `GET /status` says it to this token: the trouble of a station it can't see is never said, as the feed says it to another machine. Nor is such a station among those whose lag and waiting rule checks are counted, and whether the machine keeps up (`pipeline.load`) names it \"a station\".",
         "x-core": true
       }
     },
@@ -677,7 +677,7 @@
             }
           }
         },
-        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station of a kind of radio this token isn't given is refused (`not_given`): nothing is made, so it never holds a station it can't see.\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
+        "description": "A kind of radio not confirmed for listening is refused (code `acknowledge`, with the call that confirms it). Radio on any receiver is always saved: where no receiver hears it now it waits, kept, and `waiting_why` says so; `receiver` is the receiver writing it, or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is kept as the receiver's place when it starts (`loan_kept`). Where a receiver is, its own or a kept loan's, is left out for a kind of radio this token may not be given. A station is judged by the kind it would be made in (the band plan's kind at each of its frequencies, its channel as wide as it is made, the strictest kind a watch covers, its `privacy_floor`, a remote station's stated `privacy`): of a kind this token isn't given, it is refused (`not_given`) and nothing is made.\n\nRefusal codes: `acknowledge`, `retune`, `out_of_band`, `scope`, `not_given`, `stopping`, `terms`.",
         "x-refusals": [
           "acknowledge",
           "retune",

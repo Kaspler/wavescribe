@@ -18,6 +18,7 @@ from wavescribe.registry import LicenseError, ModelError
 from wavescribe.web import api
 from wavescribe.web.v1.table import (
     PREFIX,
+    SAVED,
     STARTS,
     Call,
     Param,
@@ -815,7 +816,7 @@ def _outputs(call: Call) -> Any:
     "POST",
     "/outputs",
     name="save_output",
-    settings=("outputs",),
+    settings=(SAVED,),
     scope="admin",
     tag="outputs",
     covers=("POST /outputs",),

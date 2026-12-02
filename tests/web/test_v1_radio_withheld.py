@@ -15,6 +15,7 @@ import re
 import stat
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -32,7 +33,7 @@ from tests.support.fakes import FAKES_DIR
 from tests.support.v1 import TOKEN_EVERY_S, call, token
 from tests.support.wait import wait_for
 from wavescribe import admin, refusal
-from wavescribe.radio import bandplan, confirmations, found, receiver, service
+from wavescribe.radio import bandplan, confirmations, found, marking, receiver, service
 from wavescribe.radio.scan import SPECTRUM_POINTS, Signal
 from wavescribe.web.v1.radio import scan_event
 
@@ -925,6 +926,24 @@ def test_a_setting_names_the_stations_it_was_saved_with_and_goes_back_as_read(
     assert sid not in json.dumps(call(r, "GET", "/rules", admin)[1]["uncovered"])
 
 
+def test_an_output_saved_is_answered_as_saved_and_goes_back_as_answered(
+    hidden: tuple[Running, str],
+) -> None:
+    """Saving an output answers with the output as it was saved, the stations it names with a
+    station a token can't see among them: sent back as it was answered, it names none fewer."""
+    r, sid = hidden
+    admin, saved = token(r, "admin"), ["valley", sid]
+    output = {"id": "home", "url": "http://automation.test/hook", "stations": saved}
+    assert call(r, "POST", "/outputs", token(r, "admin", all_kept=True), body=output)[0] == 200
+    answer = output
+    for _ in range(2):  # sent as it was saved; then again, as it was answered
+        status, answer, _ = call(r, "POST", "/outputs", admin, body=answer)
+        assert status == 200 and answer["stations"] == saved, answer
+    assert (
+        next(o for o in r.app.outputs_view()["outputs"] if o["id"] == "home")["stations"] == saved
+    )
+
+
 def test_an_alert_first_heard_on_a_station_a_token_can_t_see_is_no_event_to_it(
     hidden: tuple[Running, str],
 ) -> None:
@@ -994,6 +1013,40 @@ def test_health_never_names_the_trouble_of_a_station_a_token_can_t_see(
     assert (seen["state"], seen["problem"]) == tuple(
         call(r, "GET", "/status", token(r))[1][k] for k in ("state", "problem")
     )
+
+
+def test_health_counts_and_names_no_station_a_token_can_t_see_once_it_has_spoken(
+    hidden: tuple[Running, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walkie-talkie station says a line, which waits for a rule in words, and then falls
+    behind, and its translation is paused: Health counts its lag and its waiting checks and
+    names it as the machine falls behind, to a token given every kind; to one given broadcast
+    radio only, none of it is there, and "a station" falls behind."""
+    r, sid = hidden
+    pipeline, rules = r.app.pipeline, r.app.llm_rules
+    assert rules is not None
+    said = result(sid, "Agua cortada en el puente", time.time() - 5, "es-ES")
+    said.station = r.app.config.get(sid)
+    pipeline._finish(said)  # written down: its lag is counted
+    monkeypatch.setattr(rules, "rules_for", lambda _sid: ["a rule in words"])
+    rules.on_transcript(said)  # waiting for the rule's check
+    since = time.time() - 60
+    monkeypatch.setattr(pipeline, "_waiting", lambda: ({sid: since}, {}, None))
+    every = call(r, "GET", "/health", token(r, "control", all_kept=True))[1]
+    assert sid in every["pipeline"]["lag"] and sid in every["llm_rules"]["waiting"], every
+    assert "Kestrel" in every["pipeline"]["load"]["reason"], every["pipeline"]["load"]
+    seen = call(r, "GET", "/health", token(r, "control"))[1]
+    assert sid not in json.dumps(seen) and NAME not in json.dumps(seen).lower(), seen
+    load = seen["pipeline"]["load"]
+    assert load["state"] == "behind" and load["reason"].endswith(" behind on a station"), load
+    monkeypatch.setattr(pipeline, "_waiting", lambda: ({}, {}, None))
+    paused = [SimpleNamespace(station_id=sid, remote=False, name="Kestrel")]
+    monkeypatch.setattr(pipeline._pauses, "all", lambda: paused)
+    every = call(r, "GET", "/health", token(r, "control", all_kept=True))[1]
+    assert "Translation paused on Kestrel" in every["pipeline"]["load"]["reason"], every
+    seen = call(r, "GET", "/health", token(r, "control"))[1]
+    assert sid not in json.dumps(seen) and NAME not in json.dumps(seen).lower(), seen
+    assert seen["pipeline"]["load"]["reason"].startswith("Translation paused on a station:")
 
 
 def test_a_retune_s_question_names_no_station_a_token_can_t_see(
@@ -1212,6 +1265,51 @@ def test_a_mark_s_ladder_quotes_nothing_of_a_station_kept_at_home(
         assert status == 200 and [m["freq_hz"] for m in given["marks"]] == [92_400_000], given
         text = said(given)
         assert SAID not in text and SAID_EN not in text and "Valley" not in text
+    finally:
+        r.close()
+
+
+def test_a_line_said_while_a_station_was_kept_at_home_stays_unquoted_once_its_kind_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A line said while a station was kept at home (``privacy_floor``) was heard as private
+    radio: once the floor is lifted and the station is broadcast again, a mark's ladder still
+    quotes that line, and its translation, only to a token that reads everything kept here,
+    until the station says a new one, which every token given broadcast radio is quoted."""
+    monkeypatch.setattr(marking, "LINES_S", 0.0)  # every answer reads the latest line afresh
+    r = Running(make_app(tmp_path, stations=kept_at_home()))
+    try:
+        app = r.app
+        monkeypatch.setattr(app, "running", lambda: {"valley"})
+        monkeypatch.setattr(app.pipeline, "sounds", lambda: {"valley": (0.9, None)})
+        # Private radio's words written down for three days, so that what it said is kept.
+        private = replace(bandplan.POLICIES["private"], text_days=3)
+        monkeypatch.setitem(bandplan.POLICIES, "private", private)
+        now = time.time()
+        line = replace(
+            result("valley", SAID, now, lang="de-DE", en=SAID_EN), station=app.config.get("valley")
+        )
+        app.store.add_transcript(line)
+        app.store.add_translations(line)
+        app.update_station("valley", {"privacy_floor": "broadcast"})  # the floor lifted
+        assert app.config.get("valley").privacy == "broadcast"
+        app.marks.marks.seen("a", "noted", 92_400_000, 180_000, 20.0, now, None, 0)
+        url = "/radio/marks?lo=92&hi=93"
+        everything = said(call(r, "GET", url, token(r, "control", all_kept=True))[1])
+        assert SAID in everything and SAID_EN in everything  # quoted where it may be
+        control = token(r, "control")
+        status, given, _ = call(r, "GET", url, control)
+        assert status == 200 and [m["freq_hz"] for m in given["marks"]] == [92_400_000], given
+        text = said(given)
+        assert SAID not in text and SAID_EN not in text, text
+        later = result(
+            "valley", "die Brücke ist offen", now + 5, lang="de-DE", en="the bridge is open"
+        )
+        later = replace(later, station=app.config.get("valley"))
+        app.store.add_transcript(later)
+        app.store.add_translations(later)
+        text = said(call(r, "GET", url, control)[1])
+        assert "die Brücke ist offen" in text and "the bridge is open" in text, text
     finally:
         r.close()
 

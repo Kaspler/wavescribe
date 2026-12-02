@@ -2010,8 +2010,10 @@ class RadioService:
         """The kind of radio of a station ``tune`` makes of ``freq``, its band, and its channel's
         width when it is narrower than FM and its band's: judged as wide as the station is made
         (config.py builds it so), a channel its band's width or as wide as broadcast FM.
-        Refused (``not_given``) when the caller may not be given that kind, and (``acknowledge``)
-        while it isn't confirmed for listening and ``ack`` doesn't confirm it."""
+        Refused (``not_given``) when the caller may not be given that kind, by the sentence that
+        names no frequency (``found.refused_at``): the kind is the station's, as it would be made,
+        not the frequency's. And (``acknowledge``) while it isn't confirmed for listening and
+        ``ack`` doesn't confirm it."""
         region, _ = self.region()
         channel_hz = (
             band.channel_hz
@@ -2022,7 +2024,7 @@ class RadioService:
         made = lookup(freq, region, width)
         kind = made.privacy if made else "private"
         if not kind_given(kinds, kind):  # never a station the caller may not be given
-            raise refused_at(freq, kind)
+            raise refused_at(None, kind)
         try:
             privacy, band_id = radio_policy(
                 freq, mode, region, ack, f"{mhz_text(freq / 1e6)} MHz", width

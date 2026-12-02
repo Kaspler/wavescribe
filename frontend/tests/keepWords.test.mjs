@@ -13,6 +13,7 @@ import {
   streamFields,
   whereWords,
 } from "../src/shell/keepWords.ts";
+import { refused } from "../src/manage/refusals.ts";
 
 const mark = {
   mhz: 156.8,
@@ -262,4 +263,33 @@ test("Keep leads with the use; Priority, an enthusiast's setting, is folded unde
     fold > 0 && src.indexOf('id="keep-prio"') > fold,
     "Transcribe first when busy is inside the Details fold",
   );
+});
+
+// Keep on what the hand tuner has tuned: a station made wider may be of another kind than the tuned
+// one, and the server refuses it with `acknowledge` while that kind isn't confirmed. The dialog
+// then shows the server's sentence to tick, and the next try carries the tick, as Keep on a
+// frequency does.
+test("from the hand tuner, refused for another kind: the sentence shows unticked, and ticked, the next try carries acknowledge", () => {
+  const says = "I may receive this kind of radio here.";
+  const no = refused("Confirm that kind first.", { code: "acknowledge", privacy: "utility", says });
+  assert.equal(no.code, "acknowledge");
+  assert.equal(no.says, says);
+  const src = readFileSync(new URL("../src/shell/KeepDialog.tsx", import.meta.url), "utf8");
+  assert.match(
+    src,
+    /else if \(no\.code === "acknowledge"\) \{\s*setSays\(no\.says \?\? says\);\s*setOk\(false\);/,
+  );
+  assert.match(src, /tick = !!says;/);
+  assert.match(
+    src,
+    /\{mark && tick && \([\s\S]*?<ListenTick[\s\S]*?checked=\{ok\}\s*onChange=\{setOk\}/,
+  );
+  const live = src.match(
+    /post\(`\/live\/\$\{encodeURIComponent\(mark\.live\)\}\/station`, \{([\s\S]*?)\}\);/,
+  );
+  assert.ok(live, "the hand tuner's branch posts its station");
+  assert.match(live[1], /acknowledge: tick && ok,/);
+  const tune = src.match(/post\("\/radio\/tune", \{([\s\S]*?)\}\)/);
+  assert.ok(tune, "Keep on a frequency posts to /radio/tune");
+  assert.match(tune[1], /acknowledge: tick && ok,/);
 });

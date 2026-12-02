@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -53,6 +53,7 @@ from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_text
 from wavescribe.radio.rds_changes import RdsChanges
 from wavescribe.radio.weak import WEAK, heard_weak, hiss_of, is_weak
+from wavescribe.radio.words import A_STATION
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.retry import Backoff
 from wavescribe.segment import Utterance
@@ -1085,6 +1086,14 @@ class Pipeline:
                 oldest(into, *doing)
         return text, mt, rules
 
+    def load(self, hide: Collection[str] = ()) -> dict[str, str | None]:
+        """Whether the machine keeps up, as ``status()["load"]`` says it, with each station of
+        ``hide`` (ids) named "a station", once."""
+        now, tick = self._clock.wall(), self._clock.monotonic()
+        text_since, mt_since, rules_since = self._waiting()
+        drops = self._recent_drops.totals(now)
+        return self._load(now, tick, text_since, mt_since, rules_since, drops, hide)
+
     def _load(
         self,
         now: float,
@@ -1093,11 +1102,12 @@ class Pipeline:
         mt_since: dict[str, float],
         rules_since: float | None,
         drops: dict[tuple[str, str, str], int],
+        hide: Collection[str] = (),
     ) -> dict[str, str | None]:
         """Whether the machine keeps up: ``ok``, ``behind`` (text or translation late, or a
         station's translation paused while it catches up) or ``overloaded`` (speech or rule
         checks lost, text or rule checks minutes late, or translations too late to be made),
-        with a plain sentence saying the worst of it."""
+        with a plain sentence saying the worst of it; a station of ``hide`` is "a station"."""
 
         def lost(stage: str, whys: tuple[str, ...] = CAPACITY) -> int:
             return sum(n for (st, why, _), n in drops.items() if st == stage and why in whys)
@@ -1107,6 +1117,8 @@ class Pipeline:
                 return 0.0, ""
             sid = min(since, key=since.__getitem__)
             live = self._live.get(sid)
+            if sid in hide:
+                return at - since[sid], A_STATION
             return at - since[sid], live.station.name if live else sid
 
         text_s, text_where = worst(text_since, now)
@@ -1145,7 +1157,7 @@ class Pipeline:
             return _state("behind", f"Text is {_span(text_s)} behind on {text_where}")
         if mt_s >= MT_BEHIND_S:
             return _state("behind", f"Translation is {_span(mt_s)} behind")
-        if paused := self._paused_names():
+        if paused := self._paused_names(hide):
             return _state("behind", paused_reason(paused))
         if n := lost("mt", ("full",)):
             return _state(
@@ -1254,18 +1266,22 @@ class Pipeline:
         for _, _, result in waiting:
             self._untranslated(result, "paused")
 
-    def _paused_names(self) -> list[str]:
+    def _paused_names(self, hide: Collection[str] = ()) -> list[str]:
         """The stations whose translation is paused, as the load names them: those that run and
         are translated, and another machine's followed here. One stopped, or no longer
-        translated, isn't named: it resumes on its own as the others do."""
-        names = []
+        translated, isn't named: it resumes on its own as the others do. Those of ``hide`` are
+        "a station", once, after the others."""
+        names, hidden = [], False
         for p in self._pauses.all():
             live = self._live.get(p.station_id)
-            if live is not None and live.station.translation_targets:
-                names.append(live.station.name)
-            elif live is None and p.remote:
-                names.append(p.name)
-        return names
+            named = live is not None and bool(live.station.translation_targets)
+            if not named and not (live is None and p.remote):
+                continue
+            if p.station_id in hide:
+                hidden = True
+            else:
+                names.append(live.station.name if live is not None else p.name)
+        return names + [A_STATION] * hidden
 
     def _backlogs(self, now: float) -> list[Backlog]:
         """The translated stations that have lines waiting for translation and aren't paused:

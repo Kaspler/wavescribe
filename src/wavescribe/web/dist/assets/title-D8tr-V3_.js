@@ -1,0 +1,1 @@
+import{ll as e}from"./index-C1-s-jfF.js";var t=e(),n=`Wavescribe`;function r(...e){let r=[...e,n].join(` · `);(0,t.useEffect)(()=>(document.title=r,()=>{document.title=n}),[r])}export{r as t};

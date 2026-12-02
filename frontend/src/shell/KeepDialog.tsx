@@ -397,11 +397,14 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
       };
       let made: KeptStation, said: { text: string; bad: boolean };
       if (mark?.live) {
-        // What is tuned by hand there, as it is tuned (its tick was given when it was tuned).
+        // What is tuned by hand there, as it is tuned. Its kind's tick was given when it was
+        // tuned; a station made wider may be of another kind, which the server then asks to
+        // confirm (`acknowledge`), and the tick given here goes with the next try.
         made = await post(`/live/${encodeURIComponent(mark.live)}/station`, {
           ...keepFields(home, does as Does, { langs: targets, none }),
           ...(langShown || lang.trim() ? spokenFields(lang, langs) : {}),
           name: name.trim() || undefined,
+          acknowledge: tick && ok,
           retune,
         });
         said = addedToast(made, keptOnAir(made, does === "listen"));

@@ -382,7 +382,8 @@ doesn't exist. Its id or name can still show in these places:
 - `/feed/v1`'s alerts (each alert's `station` and `stations`).
 - An alert rule's stations (`GET /rules`, with a `read` token).
 - The digest schedule's stations (`GET /digest/schedule`, with a `read` token).
-- An output's stations (`GET /outputs`, with an `admin` token).
+- An output's stations (`GET /outputs`, and the output `POST /outputs` answers with,
+  with an `admin` token).
 
 The last three are settings, given as they are kept, so that sending one back as it was read
 changes nothing; what the rules' answer works out beside them (`uncovered`, the languages no rule
@@ -473,7 +474,10 @@ Beside the stations it sees and the ids and names listed under Stations, a field
 a token a frequency of a kind of radio it may not be given is left out of the answer, or reads as
 null as above. The centre of a receiver Hear it or the hand tuner plays on sits a fixed offset from
 what it plays, so a token given that frequency can work the centre out, though the centre itself is
-left out when its kind isn't one the token is given. What is left out:
+left out when its kind isn't one the token is given. The other way holds too: the place of a
+receiver the hand tuner plays on is told by the kind at its centre, so from the same offset it
+tells a token what the hand tuner is tuned to, even a frequency of a kind the token isn't given.
+What is left out:
 
 - While Hear it plays such a kind, the ear says its mode, band and kind, not its frequency, its
   signal or who talks in its scan.

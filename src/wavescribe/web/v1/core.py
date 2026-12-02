@@ -136,11 +136,21 @@ def _status(call: Call) -> Any:
 def _health(call: Call) -> Any:
     """How listening stands (``state``, ``problem``) as ``GET /status`` says it to this token:
     the trouble of a station it can't see is never said, as the feed says it to another
-    machine."""
+    machine. Nor is such a station among those whose lag and waiting rule checks are counted,
+    and whether the machine keeps up (``pipeline.load``) names it "a station"."""
     out = api._status(call.app, {}, {}, None)
     exports = call.exports()
     if exports is not None:
         out["state"], out["problem"] = call.hub.condition(exports)
+    hidden = given.hidden_stations(call.app, given.classes_of(call))
+    if not hidden:
+        return out
+    pipeline, rules = out.get("pipeline"), out.get("llm_rules")
+    for part, key in ((pipeline, "lag"), (rules, "waiting")):
+        if isinstance(part, dict) and isinstance(part.get(key), dict):
+            part[key] = {sid: v for sid, v in part[key].items() if sid not in hidden}
+    if isinstance(pipeline, dict) and "load" in pipeline:
+        pipeline["load"] = call.app.pipeline.load(hide=hidden)
     return out
 
 
@@ -348,9 +358,11 @@ def _add(call: Call) -> Any:
     now it waits, kept, and ``waiting_why`` says so; ``receiver`` is the receiver writing it,
     or null while it waits. On a receiver lent elsewhere whose window hears it, the loan is
     kept as the receiver's place when it starts (``loan_kept``). Where a receiver is, its own or
-    a kept loan's, is left out for a kind of radio this token may not be given. A station of a
-    kind of radio this token isn't given is refused (``not_given``): nothing is made, so it
-    never holds a station it can't see."""
+    a kept loan's, is left out for a kind of radio this token may not be given. A station is
+    judged by the kind it would be made in (the band plan's kind at each of its frequencies, its
+    channel as wide as it is made, the strictest kind a watch covers, its ``privacy_floor``, a
+    remote station's stated ``privacy``): of a kind this token isn't given, it is refused
+    (``not_given``) and nothing is made."""
     from wavescribe.web.v1.radio import _classes, _ear_on, _station_open
 
     body, before, kinds = _acknowledged(call), _ear_on(call), _classes(call)

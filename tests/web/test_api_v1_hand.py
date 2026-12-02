@@ -7,12 +7,14 @@ fake (``fake_rtl``): nothing real is opened, nothing plays."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.radio.test_live import fake_rtl, node  # noqa: F401 (fixtures)
 from tests.support.app import Running
 from tests.support.v1 import call, token
-from wavescribe.radio import confirmations
+from wavescribe.radio import bandplan, confirmations
 from wavescribe.refusal import Refusal
 from wavescribe.web.v1 import ROUTES
 from wavescribe.web.v1.schema import validate
@@ -131,4 +133,60 @@ def test_a_station_from_the_hand_tuner_confirms_nothing_and_is_judged_as_wide_as
     with pytest.raises(Refusal) as refused:
         node.app.radio.tune(wide, kinds=frozenset({"broadcast", "utility"}))
     assert refused.value.code == "not_given" and refused.value.extra["kind"] == "private"
+    assert not any(s.sdr is not None for s in node.app.config.stations)
+
+
+EDGE = 157.44  # by the marine band's top: utility radio 12.5 kHz wide, private at its channels'
+
+
+def test_a_station_s_kind_refusal_names_that_kind_and_no_frequency(
+    node: Running,  # noqa: F811
+) -> None:
+    """A station goes by the kind of radio it would be made in, and a token not given that kind
+    is refused by a sentence naming the kind and no frequency (docs/API.md): one tuned as wide
+    as broadcast FM on a marine channel, and one made from the hand tuner as wide as its band's
+    channels, are private radio where the frequency alone is utility radio, which the token is
+    given."""
+    admin = token(node, "admin")
+    assert call(node, "POST", "/radio/confirmations/utility/send_out", admin)[0] == 200
+    assert call(node, "POST", "/radio/policy/utility", admin, body={"export": True})[0] == 200
+    assert call(node, "POST", "/radio/confirmations/utility/listen", admin)[0] == 200
+    control = token(node, "control")  # given broadcast and utility radio, not private
+
+    def refused(data: dict) -> bool:
+        return data.get("code") == "not_given" and data.get("kind") == "private"
+
+    wide = {"device": "x", "mhz": MARINE, "mode": "wfm", "language": "fr-FR", "retune": True}
+    status, data, _ = call(node, "POST", "/radio/tune", control, body=wide)
+    assert status == 403 and refused(data), data
+    assert "157" not in json.dumps(data), data
+    hand = {"mhz": EDGE, "mode": "nfm", "channel_khz": 12.5}
+    status, st, _ = call(node, "POST", "/radio/hand/x", control, body=hand)
+    assert status == 200 and st["privacy"] == "utility", st
+    add = {"does": "listen", "language": "fr-FR", "retune": True}
+    status, data, _ = call(node, "POST", "/radio/hand/x/station", control, body=add)
+    assert status == 403 and refused(data), data
+    assert "157" not in json.dumps(data), data
+    assert not any(s.sdr is not None for s in node.app.config.stations)
+    call(node, "DELETE", "/radio/hand/x", control)
+
+
+def test_a_watch_s_kind_refusal_names_that_kind_and_no_frequency(
+    node: Running,  # noqa: F811
+) -> None:
+    """A watch goes by the strictest kind of radio in the range it watches, and a token not
+    given that kind is refused by the sentence naming the kind and no frequency (docs/API.md):
+    not where in the range that kind is, which the request never sent. Here a range from the
+    marine band, utility radio, which the token is given, into business radio, private."""
+    admin = token(node, "admin")
+    assert call(node, "POST", "/radio/confirmations/utility/send_out", admin)[0] == 200
+    assert call(node, "POST", "/radio/policy/utility", admin, body={"export": True})[0] == 200
+    control = token(node, "control")  # given broadcast and utility radio, not private
+    lo, hi = 157.3, 157.6
+    kind, at = bandplan.strictest_over(lo * 1e6, hi * 1e6, "cept")
+    assert kind == "private" and bandplan.privacy_of(lo * 1e6, "cept") == "utility"
+    body = {"name": "Harbour", "device": "x", "watch": [lo, hi], "language": "fr-FR"}
+    status, data, _ = call(node, "POST", "/stations", control, body=body)
+    assert status == 403 and data["code"] == "not_given" and data["kind"] == "private", data
+    assert bandplan.mhz_text(at / 1e6) not in json.dumps(data), data
     assert not any(s.sdr is not None for s in node.app.config.stations)
