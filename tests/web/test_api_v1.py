@@ -277,8 +277,9 @@ def test_every_route_is_declared_whole_and_its_example_fits() -> None:
         assert validate(r.example, r.response) == [], r.key
 
 
-GIVEN = {"q": "%C3%A1gua", "want": "read", "languages": "auto"}  # a needed parameter, given
-IDS = {"/models/{id}/remove": "m"}  # the id a route's path is given here (else a station's)
+GIVEN = {"q": "%C3%A1gua", "want": "read", "languages": "auto", "station": "a"}  # needed, given
+# The id a route's path is given here (else a station's): the heard fixture's first alert is 1.
+IDS = {"/models/{id}/remove": "m", "/alerts/{id}": "1"}
 ONLINE = {"GET /catalog/models"}  # reach the network: not run here
 NEEDS_ONE = {"GET /hear/{id}", "GET /digests/{id}"}  # needs something started first; its own test
 

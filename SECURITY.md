@@ -15,12 +15,15 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   control-centre request needs the `X-Wavescribe` header (against cross-site forms and images).
   Every response forbids framing and sets a Content-Security-Policy. Anyone who can run programs
   on the machine can control Wavescribe: the control centre needs no token, and answers any
-  program on this machine that sends the header, whatever token it also holds. So a token limits
-  a program on another machine, or one on this machine that keeps to `/api/v1`.
+  program on this machine that sends the header, whatever token it also holds; `/api/v1` answers
+  such a request that carries no token the same way, as the page. One with neither the header nor
+  a token reads along, as another machine on the network does (below). So a token limits a
+  program on another machine, or one on this machine that sends a token to `/api/v1`.
 - **The local network, read-only without a token.** `serve` listens on this machine only;
   `serve --lan`, or `--host` with an address other machines reach, opens the page to the
   network. The page is plain HTTP with no login. Without a token, other machines can read the
-  transcripts of broadcast radio and streams, never change anything, and never read what was said
+  transcripts of broadcast radio and streams (on the page, and through `/api/v1`'s routes that
+  give what was said), never change anything, and never read what was said
   on radio whose kind keeps it on this machine ([docs/RADIO.md](docs/RADIO.md)); a token can let
   them do more (below), and with `serve --allow-remote-ask` they may ask this machine's model
   questions and have it write digests. Use `--lan` only on a network you trust. A request from
@@ -38,8 +41,10 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   tokens; `wavescribe token make` on the Wavescribe machine makes any. An `admin` token is made
   only on the Wavescribe machine; it can make narrower tokens through `POST /api/v1/tokens`,
   from another machine too if it was made with `--remote`. Requests to `/api/v1` are
-  rate-limited per token, and each leaves an audit line with the route and the token, never
-  what was sent. Every push to `/feed/v1/ingest` needs a token, from this machine too. Reading
+  rate-limited per token; the page's own requests, which carry none, aren't counted, and all
+  that read along with no token, from wherever they come, share one allowance. Each leaves an
+  audit line with the route and the token, never what was sent. Every push to
+  `/feed/v1/ingest` needs a token, from this machine too. Reading
   `/feed/v1` from another machine needs one as soon as a token exists that other machines can
   use (any `read` or `push` token, or a `control` or `admin` one made with `--remote`); until
   then, under `--lan`, the LAN reads the feed as it reads the page
@@ -49,13 +54,13 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
 - **Behind a proxy or tunnel:** a proxy on the same machine makes its visitors look local. Start
   Wavescribe with `serve --behind-proxy` so every request counts as another machine's: the feed
   and the page's reads then need a `read` token (`--public-read` lets anyone through the proxy
-  read the page without one). A command on this machine that sends the control key
-  (`data/control.key`, which only its user can read) still counts as this machine's, so
-  `wavescribe token` and the agent tools keep working. Set the proxy's public name as the
-  *Public URL* (Settings → Connections → *For other programs*), and put TLS and authentication
-  on the proxy: Wavescribe has none of its own beyond its tokens. Requests that carry
-  `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated as another machine's even
-  without the option.
+  read the page, and what was said through `/api/v1`, without one). A command on this machine
+  that sends the control key (`data/control.key`, which only its user can read) still counts as
+  this machine's, so `wavescribe token` and the agent tools keep working. Set the proxy's public
+  name as the *Public URL* (Settings → Connections → *For other programs*), and put TLS and
+  authentication on the proxy: Wavescribe has none of its own beyond its tokens. Requests that
+  carry `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via` are treated as another machine's
+  even without the option.
 - **Another place for a model.** Every model runs on this machine unless the person chooses
   another place for the assistant (docs/MODELS.md, "Run a job somewhere else"). A key for it is
   kept in the macOS Keychain (or an owner-only file where there is none), for the host it was

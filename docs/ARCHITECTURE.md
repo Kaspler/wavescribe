@@ -174,7 +174,10 @@ in `table._run`:
 
 1. The route is found and the token checked; scopes grant downwards (`admin` ⊃ `control` ⊃
    `read`; `push` apart), and `control` and `admin` come only from this machine unless the token
-   says `remote`.
+   says `remote`. A request with no token that passes the page's gate (this machine, no proxy,
+   the `X-Wavescribe` header) is the page: `table._granted` gives it admin and everything kept,
+   and no token is made. Where the page's reads need no token (`feed.reads_open`), one with no
+   token reads along: read scope on the routes of `table.READS`, what may leave this machine.
 2. The query and body are checked against the route's schemas; what doesn't fit is a 400
    `bad_request` naming each field.
 3. The handler runs. A `Refusal` it raises is 409 with its code, except `not_given`, which is

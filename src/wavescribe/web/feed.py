@@ -270,9 +270,16 @@ def page_grant(h: Handler, query: dict[str, str]) -> Grant | None:
     """Whether a request may read the page's own data: what was said, alerts, audio, the live
     events (None: it may not). This machine and the LAN may; a request through a proxy needs a
     read token, as the feed does, unless the server was started with ``--public-read``."""
-    if not h._proxied() or getattr(h.server, "public_read", False):
+    if reads_open(h):
         return OPEN
     return _read_token(h, query)
+
+
+def reads_open(h: Handler) -> bool:
+    """Whether the page's own data is read with no token: by this machine and, under ``--lan``,
+    the LAN; through a proxy only with ``--public-read`` (``page_grant``, and the API's reader,
+    web/v1/table.py ``_granted``)."""
+    return not h._proxied() or bool(getattr(h.server, "public_read", False))
 
 
 def handle_get(h: Handler, path: str, query: dict[str, str]) -> bool:

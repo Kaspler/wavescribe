@@ -10,14 +10,15 @@ what the routes do.
 
 What every request goes through, in order: the route is found (404, 405); a token is checked
 (401 ``token_required`` or ``bad_token``; 403 ``remote_off`` for a control or admin token made
-for this machine alone, used from elsewhere; 403 ``scope``); the token's rate (429
-``slow_down``); the query and body are checked against the route's schemas (400
-``bad_request``, 413 ``too_large``); then the route runs. A refusal of Wavescribe's own (its
-``code`` says which) is 409, but 403 ``not_given`` for what is aimed at a kind of radio the
-token isn't given, as a scope is; something not found 404, and a fault nobody expected 500
-``internal``, logged (web/unexpected.py). Each request leaves one audit line:
-the route's path (never the request's words, query or body), the answer's status, the token's
-id and the scope, and whether it came from this machine.
+for this machine alone, used from elsewhere; 403 ``scope``), or a request with none is given
+the page's rights where the page's own requests pass, or a reader's where the page's reads are
+open (``_granted``); the token's rate (429 ``slow_down``); the query and body are checked
+against the route's schemas (400 ``bad_request``, 413 ``too_large``); then the route runs. A
+refusal of Wavescribe's own (its ``code`` says which) is 409, but 403 ``not_given`` for what is
+aimed at a kind of radio the token isn't given, as a scope is; something not found 404, and a
+fault nobody expected 500 ``internal``, logged (web/unexpected.py). Each request leaves one
+audit line: the route's path (never the request's words, query or body), the answer's status,
+the token's id and the scope, and whether it came from this machine.
 """
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ from wavescribe import jsonsafe, refusal
 from wavescribe.events import to_json
 from wavescribe.log import field_text
 from wavescribe.radio.bandplan import NOT_GIVEN
-from wavescribe.web import unexpected
+from wavescribe.web import feed, unexpected
+from wavescribe.web.server import CONTROL_HEADER
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.schema import validate
 
@@ -53,6 +55,41 @@ RATE_PER_S = 5.0  # requests a token may make each second, on average…
 RATE_BURST = 30  # …and at once, after a quiet spell
 SCOPES = ("read", "control", "admin")
 SAVED = "."  # in ``Route.settings``: the whole answer is a setting as saved
+# The person at the page on this machine, as a request with no token is given it (``_granted``):
+# no token is made. Its id names it in the audit line and keys its questions' and digests'
+# allowance; ``grant`` tells it from a token.
+PAGE = {
+    "id": "page",
+    "label": "the page on this machine",
+    "scopes": ["admin"],
+    "all_kept": True,
+    "grant": "page",
+}
+# Whoever reads along where the page's reads need no token (``_granted``): what was said, as
+# another machine is given it, by the routes that give what the page's reads give; a question
+# or a digest only with the page's header, and from another machine under
+# ``--allow-remote-ask``. Nothing else, and no change.
+READER = {
+    "id": "reader",
+    "label": "a reader of what was said",
+    "scopes": ["read"],
+    "grant": "reader",
+}
+READS = frozenset(
+    {
+        "GET /",
+        "GET /utterances",
+        "GET /utterances/days",
+        "GET /search",
+        "GET /alerts",
+        "GET /alerts/{id}",
+        "GET /digests",
+        "GET /digests/{id}",
+        "POST /ask",
+        "POST /digest",
+        "POST /digest/{id}/cancel",
+    }
+)
 ID = {"type": "string", "pattern": "^[a-z0-9_-]+$", "maxLength": 80}
 REFUSAL = {
     "type": "object",
@@ -303,8 +340,8 @@ def handle(h: Any, method: str) -> None:
             raise Refused(404, "not_found", f"no such {path}: {errors[0]}", fields=errors)
         token = _token(h, found)
         token_id = token["id"] if token else None
-        if token_id is not None:
-            wait = _limiter(h).take(token_id)
+        if token is not None and token.get("grant") != PAGE["grant"]:  # the page isn't held back
+            wait = _limiter(h).take(str(token_id))
             if wait:
                 raise limited(wait)
         query = _query(found, url.query)
@@ -385,12 +422,18 @@ def _a(word: str) -> str:
 
 def _find(method: str, path: str) -> tuple[Route, dict[str, str]]:
     allowed = []
+    # A path the table names word for word is that route's where another's parts don't take
+    # those words: ``/alerts/settings`` names no alert, though a rule may be called ``try``.
+    literal = any(r.path == path for r in ROUTES)
     for r in ROUTES:
         m = r.regex.match(path)
         if m is None:
             continue
+        fields = m.groupdict()
+        if literal and any(validate(v, r.path_schema(k), k) for k, v in fields.items()):
+            continue
         if r.method == method:
-            return r, m.groupdict()
+            return r, fields
         allowed.append(r.method)
     if allowed:
         raise Refused(
@@ -423,6 +466,9 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
     challenge = {"WWW-Authenticate": "Bearer"}
     given = bearer(h)
     if given is None:
+        granted = _granted(h, r)
+        if granted is not None and r.scope in token_grants(granted):
+            return granted
         raise Refused(
             401,
             "token_required",
@@ -464,6 +510,25 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
             needs=r.scope,
         )
     return entry
+
+
+def _granted(h: Any, r: Route) -> dict[str, Any] | None:
+    """What a request with no token is given: the page's rights (``PAGE``: admin, and
+    everything kept) for one from this machine, not through a proxy, that sends the page's
+    header, where the control centre answers it (web/server.py ``_manage``); its Host header
+    names this machine, as every request's must (``_host_ok``). Else, for a route of
+    ``READS`` where the page's reads need no token (``feed.reads_open``), a reader's
+    (``READER``: read, and what may leave this machine); one that asks the model also needs the
+    page's header, against another website's form, and from another machine
+    ``--allow-remote-ask``. None otherwise."""
+    header = h.headers.get(CONTROL_HEADER) == "1"
+    if h._here() and header:
+        return dict(PAGE)
+    if r.key not in READS or not feed.reads_open(h):
+        return None
+    if r.method == "GET" or (header and getattr(h.server, "remote_ask", False)):
+        return dict(READER)
+    return None
 
 
 def _limiter(h: Any) -> Limiter:

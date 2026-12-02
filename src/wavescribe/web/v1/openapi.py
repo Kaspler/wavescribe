@@ -18,8 +18,11 @@ from wavescribe.web.v1.table import PREFIX, REFUSAL, ROUTES, Call, Route, obj, r
 TITLE = "Wavescribe API"
 INTRO = (
     "The API for programs and agents (docs/API.md). Every request but this description's "
-    "carries a token as `Authorization: Bearer <token>`; `x-scope` on each operation is the "
-    "scope it needs (read, control or admin). A refusal is `{error, code}`."
+    "carries a token as `Authorization: Bearer <token>`, but the page's own: one from the "
+    "Wavescribe machine, not through a proxy, with the header `X-Wavescribe: 1` and no token, "
+    "is given admin and everything kept; where the page's reads need no token, one with no "
+    "token reads what was said, as a read token from another machine does. `x-scope` on each "
+    "operation is the scope it needs (read, control or admin). A refusal is `{error, code}`."
 )
 REFUSAL_REF = {"$ref": "#/components/schemas/Refusal"}
 

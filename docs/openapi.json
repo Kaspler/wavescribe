@@ -3,7 +3,7 @@
   "info": {
     "title": "Wavescribe API",
     "version": "1",
-    "description": "The API for programs and agents (docs/API.md). Every request but this description's carries a token as `Authorization: Bearer <token>`; `x-scope` on each operation is the scope it needs (read, control or admin). A refusal is `{error, code}`."
+    "description": "The API for programs and agents (docs/API.md). Every request but this description's carries a token as `Authorization: Bearer <token>`, but the page's own: one from the Wavescribe machine, not through a proxy, with the header `X-Wavescribe: 1` and no token, is given admin and everything kept; where the page's reads need no token, one with no token reads what was said, as a read token from another machine does. `x-scope` on each operation is the scope it needs (read, control or admin). A refusal is `{error, code}`."
   },
   "servers": [
     {
@@ -1986,6 +1986,38 @@
                               "type": "string"
                             }
                           },
+                          "freq_hz": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "where it was heard, in Hz; null where there is none (a stream), and so where this token may not be told it"
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "what the band plan calls where it was heard (\"PMR446, channel 3\"); null where nothing names it (a stream, a frequency no band lists), and so where this token may not be told it"
+                          },
+                          "band": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "that band's id; null as label is"
+                          },
+                          "channel": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "the channel's number in that band; null where the band numbers none, and as label is"
+                          },
+                          "caught": {
+                            "type": "boolean",
+                            "description": "true: caught on the air, not said on a station here; always given"
+                          },
                           "untrusted": {
                             "type": "boolean"
                           }
@@ -2037,6 +2069,11 @@
                       "translations": {
                         "en": "Water cut tomorrow morning"
                       },
+                      "freq_hz": null,
+                      "label": null,
+                      "band": null,
+                      "channel": null,
+                      "caught": false,
                       "untrusted": true
                     }
                   ],
@@ -2056,7 +2093,7 @@
             }
           }
         },
-        "description": "Oldest first. Page on with `since_id` set to the last line's id.\n\nRefusal codes: `terms`.",
+        "description": "Oldest first. Page on with `since_id` set to the last line's id, and back with `before_id` set to the first's.\n\nRefusal codes: `bad_station`, `terms`.",
         "parameters": [
           {
             "name": "since",
@@ -2089,10 +2126,40 @@
             }
           },
           {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "description": "one station's lines just before this line",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "around_id",
+            "in": "query",
+            "required": false,
+            "description": "one station's lines about this line",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "description": "one station's lines about the line said at this moment, in seconds since 1970",
+            "schema": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          {
             "name": "stations",
             "in": "query",
             "required": false,
-            "description": "only these stations (ids, comma-separated)",
+            "description": "only these stations (ids, comma-separated); caught.air: what was caught on the air and isn't added as a station",
             "schema": {
               "type": "array",
               "items": {
@@ -2106,7 +2173,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "at most this many (default 500)",
+            "description": "at most this many (default 500; with before_id, around_id or at, or of caught.air, default 300, 50 about a line, and at most 300)",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2129,9 +2196,128 @@
           }
         ],
         "x-refusals": [
+          "bad_station",
           "terms"
         ],
         "x-core": true
+      }
+    },
+    "/api/v1/utterances/days": {
+      "get": {
+        "operationId": "list_days",
+        "summary": "The days a station has text on, oldest first, in a time zone",
+        "tags": [
+          "heard"
+        ],
+        "x-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The days a station has text on, oldest first, in a time zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "station": {
+                      "type": "string"
+                    },
+                    "tz": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "description": "the day, YYYY-MM-DD"
+                          },
+                          "first": {
+                            "type": "number",
+                            "description": "its first line, in seconds since 1970"
+                          },
+                          "last": {
+                            "type": "number",
+                            "description": "its last line"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "first",
+                          "last"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "station",
+                    "tz",
+                    "days"
+                  ]
+                },
+                "example": {
+                  "station": "news",
+                  "tz": "Europe/Paris",
+                  "days": [
+                    {
+                      "date": "2026-11-29",
+                      "first": 1764403205.0,
+                      "last": 1764446400.0
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "At most the latest 3,660 days, and none more than a day ahead of this machine's clock. A station whose lines this token isn't given has none, as one that never said anything.\n\nRefusal codes: `bad_station`, `bad_tz`, `terms`.",
+        "parameters": [
+          {
+            "name": "station",
+            "in": "query",
+            "required": true,
+            "description": "the station (its id)",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "the time zone the days are in, by its name (Europe/Paris, UTC); this machine's when left out",
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        ],
+        "x-refusals": [
+          "bad_station",
+          "bad_tz",
+          "terms"
+        ]
       }
     },
     "/api/v1/search": {
@@ -2266,6 +2452,38 @@
                                   "type": "string"
                                 }
                               },
+                              "freq_hz": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "description": "where it was heard, in Hz; null where there is none (a stream), and so where this token may not be told it"
+                              },
+                              "label": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "what the band plan calls where it was heard (\"PMR446, channel 3\"); null where nothing names it (a stream, a frequency no band lists), and so where this token may not be told it"
+                              },
+                              "band": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "description": "that band's id; null as label is"
+                              },
+                              "channel": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "description": "the channel's number in that band; null where the band numbers none, and as label is"
+                              },
+                              "caught": {
+                                "type": "boolean",
+                                "description": "true: caught on the air, not said on a station here; always given"
+                              },
                               "untrusted": {
                                 "type": "boolean"
                               }
@@ -2337,6 +2555,11 @@
                         "translations": {
                           "en": "Water cut tomorrow morning"
                         },
+                        "freq_hz": null,
+                        "label": null,
+                        "band": null,
+                        "channel": null,
+                        "caught": false,
                         "untrusted": true
                       },
                       "field": "translation",
@@ -2690,6 +2913,272 @@
         "x-core": true
       }
     },
+    "/api/v1/alerts/{id}": {
+      "get": {
+        "operationId": "get_alert",
+        "summary": "One alert, by its number, with the lines just before it",
+        "tags": [
+          "heard"
+        ],
+        "x-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One alert, by its number, with the lines just before it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "alert"
+                    },
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "rule": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "severity": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "first_at": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "last_at": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "mentions": {
+                      "type": "integer"
+                    },
+                    "terms": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "station": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "privacy": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "stations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "language": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "privacy": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      }
+                    },
+                    "language": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "what was said; empty when its words may not leave this machine"
+                    },
+                    "translations": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "context": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      }
+                    },
+                    "segment_id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "untrusted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id",
+                    "rule",
+                    "severity",
+                    "text"
+                  ]
+                },
+                "example": {
+                  "type": "alert",
+                  "id": 77,
+                  "rule": "water",
+                  "kind": "keyword",
+                  "severity": "high",
+                  "status": "active",
+                  "time": "2026-11-29T08:00:05+00:00",
+                  "first_at": 1764403205.0,
+                  "last_at": 1764403205.0,
+                  "mentions": 1,
+                  "terms": [
+                    "água"
+                  ],
+                  "reason": null,
+                  "station": {
+                    "id": "news",
+                    "name": "News",
+                    "language": "fr",
+                    "privacy": "broadcast"
+                  },
+                  "stations": [
+                    {
+                      "id": "news",
+                      "name": "News",
+                      "language": "fr",
+                      "privacy": "broadcast"
+                    }
+                  ],
+                  "language": "fr",
+                  "text": "Coupure d'eau demain matin",
+                  "translations": {},
+                  "context": [],
+                  "segment_id": 4182,
+                  "untrusted": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "As `/alerts` gives each, also when it is older than those it lists. One this token isn't given, as `/alerts` leaves it out, is answered 404 `not_found`, as a number no alert has.\n\nRefusal codes: `not_found`, `terms`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,18}$"
+            }
+          },
+          {
+            "name": "langs",
+            "in": "query",
+            "required": false,
+            "description": "only these translations (BCP-47 tags, comma-separated)",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": "form",
+            "explode": false
+          }
+        ],
+        "x-refusals": [
+          "not_found",
+          "terms"
+        ]
+      }
+    },
     "/api/v1/ask": {
       "post": {
         "operationId": "ask",
@@ -2781,7 +3270,7 @@
             }
           }
         },
-        "description": "Waits for the whole answer, at most 180 s (504 `timeout`; the model stops there, at its next word, and goes back to its other work). A token may ask 3 questions a minute; a few questions are answered at once in all, and one more waits its turn (429 `busy`). From another machine only when Wavescribe was started with `--allow-remote-ask`.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `busy`, `timeout`, `ask_failed`, `slow_down`, `terms`.",
+        "description": "Waits for the whole answer, at most 180 s (504 `timeout`; the model stops there, at its next word, and goes back to its other work). Sent `Accept: text/event-stream`, the answer comes as Server-Sent Events while the model writes it instead: `waiting` (what it waits for, such as a model loading) until it begins, then `plan`, `sources`, the words as written (`text`), and `done` (with `model`) or `error` (with `code`: `timeout` after 180 s); each event's data carries `untrusted`. A token may ask 3 questions a minute; a few questions are answered at once in all, and one more waits its turn (429 `busy`). From another machine only when Wavescribe was started with `--allow-remote-ask`.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `busy`, `timeout`, `ask_failed`, `slow_down`, `terms`.",
         "x-refusals": [
           "no_store",
           "no_llm",
@@ -2914,6 +3403,11 @@
                   "translations": {
                     "en": "Water cut tomorrow morning"
                   },
+                  "freq_hz": null,
+                  "label": null,
+                  "band": null,
+                  "channel": null,
+                  "caught": false,
                   "untrusted": true
                 }
               }
@@ -2957,7 +3451,7 @@
             "name": "stations",
             "in": "query",
             "required": false,
-            "description": "only these stations (ids, comma-separated)",
+            "description": "only these stations (ids, comma-separated); caught.air: what was caught on the air and isn't added as a station",
             "schema": {
               "type": "array",
               "items": {

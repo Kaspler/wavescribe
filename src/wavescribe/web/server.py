@@ -1361,9 +1361,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
     def _api_v1(self, method: str) -> bool:
-        """``/api/v1`` (web/v1/): served here whoever asks, since each request carries a token
-        that says what it may do; whether it was served. Imported only for such a request: its
-        routes bring in the radio's numerics, which a page of internet stations never needs."""
+        """``/api/v1`` (web/v1/); whether it was served. A request is given what its token may
+        do; one with no token is refused, but for the page on this machine, given what the person
+        there may do, and, where the page's reads need no token, whoever reads along, given what
+        was said (``table._granted``). Imported only for such a request: its routes bring in the
+        radio's numerics, which a page of internet stations never needs."""
         path = urlsplit(self.path).path
         if path != API_V1 and not path.startswith(API_V1 + "/"):
             return False
@@ -1813,6 +1815,21 @@ class Handler(BaseHTTPRequestHandler):
             hub.asks.release()
             self._json(ASK_MODEL_FULL, HTTPStatus.CONFLICT)
             return
+        self.ask_stream(events, halt)
+
+    def ask_stream(
+        self,
+        events: queue.Queue[tuple[str, dict[str, Any]]],
+        halt: list[str],
+        shown: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
+        """A question's answer as Server-Sent Events while the model writes it (the page's,
+        and ``/api/v1/ask``'s when asked for them): ``waiting`` with what it waits for, when
+        known, until it begins, then each event as the asker emits it (``plan``, ``sources``,
+        the words as written in ``text``, then ``done`` or ``error``), each one's data as
+        ``shown`` gives it. After ``ASK_TIMEOUT_S`` an ``error`` (code ``timeout``) ends it, and
+        ``halt`` stops the model at its next word; so does a reader going away (``GONE``)."""
+        hub = self.server.hub
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -1821,11 +1838,15 @@ class Handler(BaseHTTPRequestHandler):
         started = finished = False
         told: str | None = None  # what the "waiting" event last said
 
+        def send(name: str, data: dict[str, Any]) -> None:
+            data = data if shown is None else shown(data)
+            self.wfile.write(f"event: {name}\ndata: {to_json(data)}\n\n".encode())
+
         def waiting() -> None:  # before the answer begins: what it waits for, when known
             nonlocal told
             says = hub.model_loading()
             if says is not None and says != told:
-                self.wfile.write(f"event: waiting\ndata: {to_json({'says': says})}\n\n".encode())
+                send("waiting", {"says": says})
                 told = says
 
         try:
@@ -1842,15 +1863,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     continue
                 started = True
-                payload = to_json(data)
-                self.wfile.write(f"event: {name}\ndata: {payload}\n\n".encode())
+                send(name, data)
                 self.wfile.flush()
                 if name in ("done", "error"):
                     finished = True
                     return
             halt.append(TIME_UP)  # the model stops at its next word, and frees the slot
-            msg = to_json({"error": ask_time_up(started), "code": "timeout"})
-            self.wfile.write(f"event: error\ndata: {msg}\n\n".encode())
+            send("error", {"error": ask_time_up(started), "code": "timeout"})
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:

@@ -27,8 +27,21 @@ routes is either covered by a route here, or listed with the reason it isn't
 
 ## Tokens
 
-Every request carries a token, also from the Wavescribe machine itself. A token has one or more
-scopes:
+Every request carries a token, also from the Wavescribe machine itself, but the page's own: a
+request from the Wavescribe machine, not through a proxy, that sends the page's header
+`X-Wavescribe: 1` and no token is the person at the page, and is given what an `admin` token
+made with `--all-kept` is ([Limits](#limits) says how it is counted). A request that carries a
+token is judged by that token, also from the Wavescribe machine.
+
+Where the page's reads need no token (on the Wavescribe machine, under `serve --lan` from the
+network, and through a proxy only with `serve --public-read`), a request with no token reads along:
+on the routes that give what was said (`GET /api/v1/`, `/utterances`, `/utterances/days`,
+`/search`, `/alerts`, `/alerts/{id}`, `/digests` and `/digests/{id}`) it is given what a `read`
+token used from another machine is, and it asks a question or for a digest (`POST /api/v1/ask`,
+`/digest`, `/digest/{id}/cancel`) only with the page's header and, from another machine,
+`serve --allow-remote-ask`. Every other route asks it for a token, and it changes nothing.
+
+A token has one or more scopes:
 
 | Scope | What it may do |
 |---|---|
@@ -119,10 +132,12 @@ with its method.
 | `POST /api/v1/stations/{id}/stop` | control | stop it |
 | `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
 | `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
-| `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations`, `limit` (at most 10,000; 500 by default) and `langs` narrow it; oldest first |
+| `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations`, `limit` (at most 10,000; 500 by default) and `langs` narrow it; oldest first. Or a window of one station's lines (`stations=<id>`, code `bad_station` otherwise), one at a time and without `since`, `until` or `since_id`: just before a line (`before_id`; 300 by default), about a line (`around_id`) or about the line said at a moment (`at`, seconds since 1970; 50 by default about a line), at most 300. `stations=caught.air`, on its own, reads Caught on the air: what was caught on the air and isn't added as a station, its newest lines or a window. Each line says where it was heard (`freq_hz`, `label`, `band`, `channel`: null where there is none, as for a stream, and so where the token may not be told it, [below](#the-radios-instruments)) and, always, whether it was caught on the air (`caught`); so do search's |
+| `GET /api/v1/utterances/days?station=…` | read | the days a station has text on, oldest first (`date`, and its `first` and `last` line), as days fall in `tz` (a time zone's name; this machine's when left out; code `bad_tz` for one it doesn't know); at most the latest 3,660, none more than a day ahead of its clock; a station whose lines the token isn't given has none |
 | `GET /api/v1/search?q=…` | read | search what was said, in its own words and in translation, newest first; `station`, `limit` |
-| `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`), `ai_generated: true` and `model`, the model that wrote it |
+| `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`), `ai_generated: true` and `model`, the model that wrote it; sent `Accept: text/event-stream`, it comes as Server-Sent Events while the model writes it: `waiting` until it begins, `plan`, `sources`, the words as written (`text`), then `done` (with `model`) or `error` (with `code`, `timeout` after 180 s) |
 | `GET /api/v1/alerts` | read | the recent alerts, newest first, each with the lines just before it; `since`, `langs` |
+| `GET /api/v1/alerts/{id}` | read | one alert, by its number, as the list gives it, also one older than the list holds; `langs`; 404 `not_found` for one the token isn't given, as for a number no alert has |
 | `GET /api/v1/events` | read | live events ([below](#live-events)) |
 | `POST /api/v1/digest` | read | a summary by the local model of what stations said over a while (`kind: "digest"`, `minutes` or `since`, `until`) or are on about now (`kind: "now"`), in `language`, with `ai_generated` and `model` (below); `speak: true` also reads it aloud here (control) |
 | `POST /api/v1/digest/{id}/cancel` | read | cancel a digest being made, by the `id` you gave it |
@@ -297,6 +312,7 @@ sentence for a person; `code` is for the program.
 |---|---|---|
 | 400 | `bad_request` | a parameter or a body field the route declares doesn't fit it (missing where it is required, of a wrong type, out of its bounds), a parameter it doesn't take, or a body field it doesn't take where it lists all it takes (such as `POST /api/v1/terms/accept`); `fields` lists each |
 | 400 | `bad_json` | the body isn't JSON |
+| 400 | `bad_station`, `bad_tz` | a window of lines or the days asked of no one station, or of Caught on the air with other stations; a time zone this machine doesn't know |
 | 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole) |
 | 403 | `remote_off` | a `control` or `admin` token made for the Wavescribe machine, used from elsewhere |
 | 403 | `scope` | the token's scopes don't include `needs` |
@@ -316,7 +332,9 @@ sentence for a person; `code` is for the program.
 
 - A request body may have at most 16,384 bytes.
 - Each token may make 5 requests a second on average, and 30 at once after a quiet spell.
-  Another token has its own allowance.
+  Another token has its own allowance. The page's own requests, with no token, aren't counted;
+  its questions and digests share one allowance, as one token's. All that read along with no
+  token, from wherever they come, share one more, as one token's.
 - Questions (`/ask`) are slow and use the model: a token may ask 3 a minute. A few questions
   are answered at once in all; past that the answer is 429 `busy` (`limit`). An answer waits at
   most 180 s (504 `timeout`, saying whether the answer was stopped there or never began because
@@ -331,10 +349,13 @@ sentence for a person; `code` is for the program.
 
 ## What a token sees
 
-A token limits what a program does through `/api/v1` and `/feed/v1`. The page's own API
-(`/api/manage/…`) needs no token: it answers any program on this machine that sends its
-`X-Wavescribe` header, with all the page shows and does. So a token limits a program on another
-machine, or one on this machine that keeps to `/api/v1`.
+A token limits what a program does through `/api/v1` and `/feed/v1`. The page needs no token: its
+own API (`/api/manage/…`), and `/api/v1` asked with no token, answer any program on this machine
+that sends its `X-Wavescribe` header, with all the page shows and does. So a token limits a program
+on another machine, or one on this machine that sends a token to `/api/v1`. Where the page's reads
+need no token, a request to `/api/v1` with none, and without that header, reads along: what was
+said, as a `read` token used from another machine reads it, on the routes [Tokens](#tokens) lists,
+and nothing else.
 
 A token is given some kinds of radio, whatever its scope. One made with `--all-kept` and used on
 this machine is given every kind and reads everything kept, as the page does. Any other token,
@@ -358,10 +379,10 @@ same goes for what a station no longer configured left behind. An alert heard on
 comes without its words; one heard only on kinds whose alerts stay on this machine until the
 person confirms they may be sent out doesn't come at all.
 
-Alerts come the same way from `GET /api/v1/alerts`, `GET /api/v1/events` and the agent tools'
-`wait_for_events`: as `/feed/v1` gives them, and then an alert first heard on a station of a kind
-the token isn't given is left out whole, and such stations are left out of any other alert's list
-of stations. `/feed/v1`'s own alerts follow only the feed's rules.
+Alerts come the same way from `GET /api/v1/alerts`, `GET /api/v1/alerts/{id}`, `GET /api/v1/events`
+and the agent tools' `wait_for_events`: as `/feed/v1` gives them, and then an alert first heard on
+a station of a kind the token isn't given is left out whole, and such stations are left out of any
+other alert's list of stations. `/feed/v1`'s own alerts follow only the feed's rules.
 
 ### Stations
 
@@ -449,11 +470,13 @@ it reaches past its edges: a scan's range and what says it (`start_mhz`, `stop_m
 `band`, `note`, `error`), each run of a look and each receiver sweeping in it (`lo_mhz`,
 `hi_mhz`, `bands`), and where a sweep's picture reaches (`start_mhz`, `stop_mhz`, `warnings`). Of
 a look's walk, where each walking receiver is, what it finds and each place checked again are
-given where their kind is. To every token but one that reads everything kept on this machine, a
-still of the dial (`GET /radio/scans`) spans the stretch asked for, leaves out what its scan
-swept (`what`), has no value in the slots its scan didn't reach, and is null when no find or
-level of it is left. A stretch needing more slots than its scan keeps comes in at most 2,000
-equal slots, each the strongest level inside it, or null.
+given where their kind is. Where a line was heard (`freq_hz`, `label`, `band` and `channel` of
+`GET /utterances`' and `GET /search`'s lines) is given where its kind is, and otherwise null, as
+for a stream, which has none. To every token but one that reads everything kept on this machine, a
+still of the dial (`GET /radio/scans`) spans the stretch asked for, leaves out what its scan swept
+(`what`), has no value in the slots its scan didn't reach, and is null when no find or level of it
+is left. A stretch needing more slots than its scan keeps comes in at most 2,000 equal slots, each
+the strongest level inside it, or null.
 
 What a receiver takes in (its spectrum and waterfall, the hand tuner's spectrum) and a sweep's
 picture are power, not anything heard: a level for each equal slot of a stretch. A slot within

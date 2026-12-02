@@ -20,7 +20,11 @@ or of its translation. It shows nothing of routes, answers or forms it doesn't t
 - the events stream, every kind of event, over one change (listening paused), a line heard on
   the tuned station meanwhile;
 - the agent tools (``wavescribe mcp``'s session, in this process): a search for that line and
-  the lines heard, with the first walk, and the wait for live events while it is heard again.
+  the lines heard, with the first walk, and the wait for live events while it is heard again;
+- the reader, a request with no token from another machine on the network and through a proxy
+  under ``--public-read``, on each GET route it reads (``READS``), with the first walk: each
+  answered as the walking token is then, but ``GET /``, which names who asks, and its lines as
+  the feed gives them to another machine (``read_along``).
 
 The line, said on the tuned station (private radio, kept here) with its translation, is kept
 before the first walk and heard again live for the events stream and the agent's wait.
@@ -74,7 +78,7 @@ import pytest
 
 import wavescribe.web.v1  # noqa: F401 (fills the route table)
 from tests.support import withheld
-from tests.support.elsewhere import no_outside  # noqa: F401 (a fixture)
+from tests.support.elsewhere import ElsewhereConnection, no_outside  # noqa: F401 (a fixture)
 from tests.support.v1 import Unlimited, call, token
 from tests.support.wait import wait_for
 from tests.support.withheld import (
@@ -99,7 +103,7 @@ from wavescribe.radio import bandplan
 from wavescribe.radio.bandplan import mhz_text
 from wavescribe.radio.receiver import NO_LEVEL
 from wavescribe.segment import Utterance
-from wavescribe.web.v1.table import ROUTES
+from wavescribe.web.v1.table import READS, ROUTES
 
 # Where the receiver sent to the tuned station sits, as a cover would place one for it: a
 # little below it, on a whole kHz (radio/cover.py). Private radio too.
@@ -123,11 +127,13 @@ SAID_WORDS = ("leuchtturm", "nordmole", "lighthouse", "breakwater")
 
 QUERIES: dict[str, str] = {  # what each GET route that needs a query is given
     "GET /search": "q=MHz",
+    "GET /utterances/days": "station={station}",  # the tuned station's, private radio
     "GET /radio/scans": "lo=150&hi=450",
     "GET /radio/antenna_reach": "kind=whip",
     "GET /models/plan": "want=read&languages=de",
 }
 APART = {"GET /events": "walked apart, over pausing listening"}
+PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
 # The radio routes that change something; ``walk`` gives each its receiver and body.
 CHANGES = (
     "POST /radio/ear/keep",
@@ -279,6 +285,7 @@ LEFT_OUT: dict[str, str] = {
 REFUSED = {
     "GET /catalog/models /catalog/models": 400,  # the model hub is online: not reached here
     "GET /digests/{id} /digests/1": 404,  # no digest is made here
+    "GET /alerts/{id} /alerts/1": 404,  # nor is an alert raised
     "GET /hear/{id} /hear/trial.00000000": 404,  # no address is heard here
     "POST /receivers/{id}/move /receivers/b/move [pinned]": 409,  # code pinned
 }
@@ -356,6 +363,7 @@ class Walk:
         self.w, self.who, self.admin = w, who, admin
         self.bodies: dict[str, tuple[str, int, Any]] = {}
         self.sent: dict[str, Any] = {}  # each request's body, by label
+        self.reader: Walk | None = None  # the reader's answers, beside it (``read_along``)
         stations = self.by("GET", "/stations")["stations"]
         self.name = next(s["name"] for s in stations if s["id"] == w.station)
         self.covered_name = next(s["name"] for s in stations if s["id"] == w.covered)
@@ -384,7 +392,7 @@ class Walk:
                 continue
             needs = [p.name for p in r.params if p.required]
             assert not needs or r.key in QUERIES, f"{r.key} needs {needs}: give it in QUERIES"
-            query = f"?{QUERIES[r.key]}" if r.key in QUERIES else ""
+            query = f"?{QUERIES[r.key].format(station=self.w.station)}" if r.key in QUERIES else ""
             tok = self.admin if r.scope == "admin" else self.who
             for given in self.paths(r.key, r.path):
                 tag = f"after {after}" if after else ""
@@ -401,6 +409,7 @@ class Walk:
             return [{"id": self.w.station}]
         given = {
             "GET /digests/{id}": "1",  # no digest is made here
+            "GET /alerts/{id}": "1",  # nor is an alert raised
             "GET /hear/{id}": "trial.00000000",  # no address is heard here
             "GET /models/{id}/remove": "m",  # the one model of the stand-in registry
         }
@@ -488,6 +497,51 @@ def said_in(k: Walk) -> list[str]:
     ]
 
 
+def elsewhere(server: Any, path: str, tok: str | None = None) -> tuple[int, Any]:
+    """A GET from another machine on the network: (status, JSON)."""
+    conn = ElsewhereConnection(server)
+    conn.request("GET", path, headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    resp = conn.getresponse()
+    raw = resp.read()
+    return resp.status, json.loads(raw) if raw else None
+
+
+def read_along(w: Withheld, k: Walk) -> Walk:
+    """The reader: a request with no token, from another machine on the network and through a
+    proxy under ``--public-read``, on each route it reads (``READS``). Each is answered as the
+    walking token is at that moment, which reads as another machine does (what may leave this
+    machine), but ``GET /``, which names who asks; and its lines are the feed's to another
+    machine, field for field. Its answers by label, for the walk's checks."""
+    reader, server = Walk(w, "", k.admin), w.node.server
+    public_read = getattr(server, "public_read", False)
+    for r in ROUTES:
+        if r.method != "GET" or r.key not in READS:
+            continue
+        query = f"?{QUERIES[r.key].format(station=w.station)}" if r.key in QUERIES else ""
+        for given in k.paths(r.key, r.path):
+            path = r.path.format(**given) + query
+            want = call(w.node, "GET", path, k.who)[:2]
+            got = {"on the network": elsewhere(server, f"/api/v1{path}")}
+            server.public_read = True  # serve --public-read, for the request through a proxy
+            try:
+                got["through a proxy"] = call(w.node, "GET", path, headers=PROXIED)[:2]
+            finally:
+                server.public_read = public_read
+            for how, answer in got.items():
+                label = f"{r.key} {path} [{how}]"
+                reader.bodies[label] = (r.key, *answer)
+                if r.key == "GET /":
+                    assert answer[1]["token"]["id"] == "reader", (label, answer)
+                else:
+                    assert answer == want, (label, answer, want)
+    status, fed = elsewhere(server, "/feed/v1/utterances", token(w.node, "read"))
+    lines = reader.bodies["GET /utterances /utterances [on the network]"][2]["utterances"]
+    assert status == 200 and len(lines) == len(fed), (lines, fed)
+    for line, given in zip(lines, fed, strict=True):
+        assert {f: line[f] for f in given} == given, (line, given)
+    return reader
+
+
 def told_by_views(w: Withheld, tok: str) -> str:
     """Every view here that says where a receiver, a station or a find is, as one text."""
     lo, hi = (x / 1e6 for x in SCAN_HZ)
@@ -546,6 +600,7 @@ def walk(w: Withheld, who: str, admin: str) -> tuple[Walk, int]:
         wait_for(lambda p=path: k.by("GET", p)["spectrum"] is not None, 20)
     k.gets()
     k.agent()  # the agent tools, while the line said is kept
+    k.reader = read_along(w, k)  # and the reader, with no token
 
     k.by("POST", "/radio/policy/private", {"text_days": "never"}, tok=token(w.node, "admin"))
     assert bandplan.POLICIES["private"].text_days == 0  # from here, no place in the log
@@ -674,7 +729,8 @@ def detector_checked(k: Walk) -> None:
 def hidden_named(k: Walk) -> dict[str, list[str]]:
     """Each answer of the walk that names a station of private radio (the tuned one, the
     covered one) by id or by name, with the words around it, by label; the tuned station's id in
-    the refusal of a route the walk gave it in the path, its own input, apart."""
+    the refusal of a route the walk gave it in the path, and in the answer of one it gave it in
+    the query (``QUERIES``), its own input, apart."""
     names = {k.w.station, k.name, k.w.covered, k.covered_name}
     said = re.compile("|".join(rf"(?<![\w-]){re.escape(n)}(?![\w-])" for n in names), re.I)
     out: dict[str, list[str]] = {}
@@ -682,6 +738,8 @@ def hidden_named(k: Walk) -> dict[str, list[str]]:
         path = label.split(" ")[2] if label.count(" ") >= 2 else ""
         if path.startswith(f"/stations/{k.w.station}") and isinstance(data, dict):
             data = {**data, "error": str(data.get("error", "")).replace(repr(k.w.station), "")}
+        if path.endswith(f"?station={k.w.station}") and isinstance(data, dict):
+            data = {**data, "station": None}  # what it asked of, said back
         text = json.dumps(data, ensure_ascii=False)
         hits = [f"...{text[max(0, m.start() - 70) : m.end() + 30]}..." for m in said.finditer(text)]
         if hits:
@@ -932,6 +990,13 @@ def test_no_answer_places_a_kind_of_radio_the_token_is_not_given(
     walked = {"GET /search /search?q=MHz", "GET /events (over a pause)"}
     agent = {"MCP search", "MCP list_utterances", "MCP wait_for_events"}
     assert walked | agent <= set(found_said), found_said
+    # The reader, with no token, as the walking token on each of its routes (read_along): in
+    # the barred world told nothing of private radio and none of its words; in the world that
+    # sends every kind out, the line said, so a reader told nothing can't pass.
+    assert barred.reader is not None and every.reader is not None
+    assert told(barred.reader) == {} and hidden_named(barred.reader) == {}
+    assert said_in(barred.reader) == []
+    assert "GET /search /search?q=MHz [on the network]" in said_in(every.reader)
     assert hidden_named(every)  # the every-kind walk names them: the search finds them
     every_told = told(every)
     shown = {h.split(":")[0] for hits in every_told.values() for h in hits}

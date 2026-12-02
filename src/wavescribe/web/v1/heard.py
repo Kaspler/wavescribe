@@ -12,13 +12,16 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from collections.abc import Iterable
 from typing import Any
 
 from wavescribe.ask import FAILED, GONE, TIME_UP
 from wavescribe.events import alert_event, utterance_event
 from wavescribe.web import feed
+from wavescribe.web.server import AROUND_DEFAULT, CAUGHT, RECENT_PER_STATION, TZ_WRONG, _zone
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.table import (
+    PREFIX,
     WRITTEN,
     Call,
     Param,
@@ -37,6 +40,7 @@ from wavescribe.web.v1.table import (
 ASK_RATE = 1 / 20  # questions a token may ask a second, on average (3 a minute)…
 ASK_BURST = 3  # …and at once
 STREAMS_PER_TOKEN = 4  # live event streams a token may hold open at once
+SSE = "text/event-stream"  # Server-Sent Events, as Accept asks for them
 UNTRUSTED = b("always true: these words came from the air, another machine or a model")
 
 STATION_REF = obj(["id", "name"], id=s(), name=s(), language=nullable(s()), privacy=nullable(s()))
@@ -57,6 +61,24 @@ UTTERANCE = obj(
     rules=arr(s("the alert rules it matched")),
     audio_url=s(),
     via=arr(s()),
+    freq_hz=nullable(
+        i(
+            "where it was heard, in Hz; null where there is none (a stream), and so where this "
+            "token may not be told it"
+        )
+    ),
+    label=nullable(
+        s(
+            'what the band plan calls where it was heard ("PMR446, channel 3"); null where '
+            "nothing names it (a stream, a frequency no band lists), and so where this token may "
+            "not be told it"
+        )
+    ),
+    band=nullable(s("that band's id; null as label is")),
+    channel=nullable(
+        i("the channel's number in that band; null where the band numbers none, and as label is")
+    ),
+    caught=b("true: caught on the air, not said on a station here; always given"),
     untrusted=b(),
 )
 UTTERANCE_EXAMPLE = {
@@ -73,6 +95,11 @@ UTTERANCE_EXAMPLE = {
     "flags": [],
     "rules": ["water"],
     "translations": {"en": "Water cut tomorrow morning"},
+    "freq_hz": None,
+    "label": None,
+    "band": None,
+    "channel": None,
+    "caught": False,
     "untrusted": True,
 }
 ALERT = obj(
@@ -120,7 +147,12 @@ ALERT_EXAMPLE = {
     "segment_id": 4182,
     "untrusted": True,
 }
-STATIONS = Param("stations", arr(s()), "only these stations (ids, comma-separated)")
+STATIONS = Param(
+    "stations",
+    arr(s()),
+    f"only these stations (ids, comma-separated); {CAUGHT}: what was caught on the air and isn't "
+    "added as a station",
+)
 LANGS = Param("langs", arr(s()), "only these translations (BCP-47 tags, comma-separated)")
 SINCE = Param("since", n(minimum=0), "from this time on, in seconds since 1970")
 
@@ -128,6 +160,42 @@ SINCE = Param("since", n(minimum=0), "from this time on, in seconds since 1970")
 def _raw(call: Call) -> dict[str, str]:
     """The query as the feed's code reads it: text, lists comma-separated."""
     return {k: ",".join(v) if isinstance(v, list) else str(v) for k, v in call.query.items()}
+
+
+# Where a line was heard, as the band plan names it (``WebHub.labelled``).
+PLACE = ("freq_hz", "label", "band", "channel")
+
+
+def _lines(call: Call, rows: list[dict[str, Any]], langs: Iterable[str] = ()) -> list[Any]:
+    """The lines as an answer gives them: as the feed does (``events.utterance_event``), with
+    where each was heard (``PLACE``) where its kind of radio may be told to the request
+    (``given.told_at``), else null, and whether it was caught on the air rather than said on a
+    station here (``caught``)."""
+    hub = call.hub
+    stations_, node_ = feed._context(call.h)
+    via = feed._via(call.h)
+    classes, region = given.classes_of(call), call.app.radio.region()[0]
+    out = []
+    for r in hub.labelled([dict(r) for r in rows]):  # copies: memory's rows are live
+        line = utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
+        hz = r.get("freq_hz")
+        told = hz is not None and given.told_at(classes, hz / 1e6, region)
+        line.update({k: r.get(k) if told else None for k in PLACE})
+        line["caught"] = bool(r.get("caught")) or hub.caught_line(r)
+        out.append(line)
+    return out
+
+
+# Each reads a window of one station's lines, as Read's columns page and jump.
+WINDOWS = ("before_id", "around_id", "at")
+ONE_STATION = (
+    f"before_id, around_id and at read one station's lines, and {CAUGHT} is read on its own: "
+    "stations=<id>"
+)
+ONE_WINDOW = (
+    "before_id, around_id and at each read a window of their own: give one, without since, "
+    "until or since_id"
+)
 
 
 @route(
@@ -143,26 +211,100 @@ def _raw(call: Call) -> dict[str, str]:
         SINCE,
         Param("until", n(minimum=0), "up to this time"),
         Param("since_id", s(maxLength=200), "after this line (its id, or an event's cursor)"),
+        Param("before_id", i(minimum=1), "one station's lines just before this line"),
+        Param("around_id", i(minimum=1), "one station's lines about this line"),
+        Param(
+            "at",
+            n(minimum=0),
+            "one station's lines about the line said at this moment, in seconds since 1970",
+        ),
         STATIONS,
-        Param("limit", i(minimum=1, maximum=10000), "at most this many (default 500)"),
+        Param(
+            "limit",
+            i(minimum=1, maximum=10000),
+            f"at most this many (default 500; with before_id, around_id or at, or of {CAUGHT}, "
+            f"default {RECENT_PER_STATION}, {AROUND_DEFAULT} about a line, and at most "
+            f"{RECENT_PER_STATION})",
+        ),
         LANGS,
     ),
     response=obj(["utterances", "untrusted"], utterances=arr(UTTERANCE), untrusted=UNTRUSTED),
     example={"utterances": [UTTERANCE_EXAMPLE], "untrusted": True},
+    refusals=("bad_station",),
 )
 def _utterances(call: Call) -> Any:
-    """Oldest first. Page on with ``since_id`` set to the last line's id."""
-    rows = feed._select(call.h, _raw(call), call.exports())
-    stations_, node_ = feed._context(call.h)
-    via = feed._via(call.h)
-    langs = call.query.get("langs") or []
-    return {
-        "utterances": [
-            utterance_event(r, stations_, node_, languages=langs, via=via(r["station"]))
-            for r in rows
-        ],
-        "untrusted": True,
-    }
+    """Oldest first. Page on with ``since_id`` set to the last line's id, and back with
+    ``before_id`` set to the first's."""
+    q = call.query
+    ids, window = q.get("stations") or [], [k for k in WINDOWS if k in q]
+    if window or CAUGHT in ids:
+        if len(ids) != 1:
+            raise Refused(400, "bad_station", ONE_STATION)
+        if len(window) > 1 or any(k in q for k in ("since", "until", "since_id")):
+            raise Refused(400, "bad_request", ONE_WINDOW)
+        near = "around_id" in q or "at" in q
+        limit = q.get("limit") or (AROUND_DEFAULT if near else RECENT_PER_STATION)
+        rows = call.hub.history(
+            ids[0],
+            before_id=q.get("before_id"),
+            around_id=q.get("around_id"),
+            at=q.get("at"),
+            limit=min(limit, RECENT_PER_STATION),
+            exports=call.exports(),
+        )
+    else:
+        rows = feed._select(call.h, _raw(call), call.exports())
+    return {"utterances": _lines(call, rows, q.get("langs") or []), "untrusted": True}
+
+
+@route(
+    "GET",
+    "/utterances/days",
+    name="list_days",
+    gate="send",
+    scope="read",
+    tag="heard",
+    summary="The days a station has text on, oldest first, in a time zone",
+    params=(
+        Param("station", s(minLength=1, maxLength=80), "the station (its id)", required=True),
+        Param(
+            "tz",
+            s(maxLength=80),
+            "the time zone the days are in, by its name (Europe/Paris, UTC); this machine's "
+            "when left out",
+        ),
+    ),
+    response=obj(
+        ["station", "tz", "days"],
+        station=s(),
+        tz=nullable(s()),
+        days=arr(
+            obj(
+                ["date", "first", "last"],
+                date=s("the day, YYYY-MM-DD"),
+                first=n("its first line, in seconds since 1970"),
+                last=n("its last line"),
+            )
+        ),
+    ),
+    example={
+        "station": "news",
+        "tz": "Europe/Paris",
+        "days": [{"date": "2026-11-29", "first": 1764403205.0, "last": 1764446400.0}],
+    },
+    refusals=("bad_station", "bad_tz"),
+)
+def _days(call: Call) -> Any:
+    """At most the latest 3,660 days, and none more than a day ahead of this machine's clock.
+    A station whose lines this token isn't given has none, as one that never said anything."""
+    station, name = call.query["station"], call.query.get("tz") or None
+    if station == CAUGHT:
+        raise Refused(400, "bad_station", "days are listed for one station: station=<id>")
+    zone = _zone(name) if name is not None else None
+    if name is not None and zone is None:
+        raise Refused(400, "bad_tz", TZ_WRONG)
+    days = call.hub.days(station, tz=zone, exports=call.exports())
+    return {"station": station, "tz": name, "days": days}
 
 
 @route(
@@ -226,16 +368,15 @@ def _search(call: Call) -> Any:
         limit=call.query.get("limit", 60),
         exports=call.exports(),
     )
-    stations_, node_ = feed._context(call.h)
     return {
         "results": [
             {
-                "utterance": utterance_event(r, stations_, node_),
+                "utterance": line,
                 "snippet": r.get("snippet", ""),
                 "field": r.get("field"),
                 "field_lang": r.get("field_lang"),
             }
-            for r in found
+            for r, line in zip(found, _lines(call, found), strict=True)
         ],
         "untrusted": True,
     }
@@ -270,6 +411,47 @@ def _alerts(call: Call) -> Any:
         ],
         "untrusted": True,
     }
+
+
+ALERT_ID = {"type": "string", "pattern": "^[0-9]{1,18}$"}
+NO_ALERT = f"no alert with this number is kept here: GET {PREFIX}/alerts lists the latest"
+
+
+@route(
+    "GET",
+    "/alerts/{id}",
+    name="get_alert",
+    gate="send",
+    scope="read",
+    tag="heard",
+    path_params={"id": ALERT_ID},
+    summary="One alert, by its number, with the lines just before it",
+    params=(LANGS,),
+    response=ALERT,
+    example=ALERT_EXAMPLE,
+    refusals=("not_found",),
+)
+def _alert(call: Call) -> Any:
+    """As ``/alerts`` gives each, also when it is older than those it lists. One this token
+    isn't given, as ``/alerts`` leaves it out, is answered 404 ``not_found``, as a number no
+    alert has."""
+    hub = call.hub
+    leaving = call.exports()
+    found = hub.alert(int(call.path["id"]), leaving)
+    event = None
+    if found is not None:
+        stations_, node_ = feed._context(call.h)
+        event = alert_event(
+            found,
+            stations_,
+            node_,
+            languages=call.query.get("langs") or [],
+            context=feed._before(hub, found, leaving),
+        )
+        event = given.event_out(call.app, given.classes_of(call), event)
+    if event is None:
+        raise Refused(404, "not_found", NO_ALERT)
+    return {**event, "untrusted": True}
 
 
 ASK_BODY = {
@@ -331,7 +513,11 @@ ASK_BODY = {
 )
 def _ask(call: Call) -> Any:
     """Waits for the whole answer, at most 180 s (504 ``timeout``; the model stops there, at
-    its next word, and goes back to its other work). A token may ask 3 questions a minute; a
+    its next word, and goes back to its other work). Sent ``Accept: text/event-stream``, the
+    answer comes as Server-Sent Events while the model writes it instead: ``waiting`` (what it
+    waits for, such as a model loading) until it begins, then ``plan``, ``sources``, the words as
+    written (``text``), and ``done`` (with ``model``) or ``error`` (with ``code``: ``timeout``
+    after 180 s); each event's data carries ``untrusted``. A token may ask 3 questions a minute; a
     few questions are answered at once in all, and one more waits its turn (429 ``busy``).
     From another machine only when Wavescribe was started with ``--allow-remote-ask``."""
     from wavescribe.web import server as w
@@ -384,6 +570,12 @@ def _ask(call: Call) -> Any:
             headers={"Retry-After": "10"},
         )
     try:
+        if SSE in (call.h.headers.get("Accept") or ""):  # as the model writes it, as the page reads
+            hidden = given.hidden_stations(call.app, given.classes_of(call))
+            call.h.ask_stream(
+                events, halt, lambda d: {**given.stations_out(hidden, d), "untrusted": True}
+            )
+            return WRITTEN
         return _answered(events, halt, w.ask_time_up, TIME_UP, w.ASK_TIMEOUT_S)
     finally:
         if not halt:
