@@ -80,9 +80,12 @@ no relative path (a mesh output's `command` is a program's name or an absolute p
 
 **Examples.** `config/*.example.toml` and `config/keywords/*.example.toml` are tracked once, in
 `config/`, and the wheel carries them in `wavescribe/examples/` (`force-include` in
-`pyproject.toml`). Where a home has no file of its own, the alert rules and the keyword packs
-come from the home's `config/` example, else from the package's copy (`home.example`,
-`home.packaged`; in a Wavescribe folder the package's copy is its `config/`).
+`pyproject.toml`). Where a home has no alert rules of its own, they come from the home's
+`config/` example, else from the package's copy (`home.example`, `home.packaged`; in a
+Wavescribe folder the package's copy is its `config/`). Keyword packs are taken language by
+language: each comes from the first folder that has one, of `keywords/` beside the alerts file,
+the home's `config/keywords/` and the package's copy, always last (`alerts._packs_dirs`,
+`RuleSet.load`); within a folder, `<lang>.toml` wins over `<lang>.example.toml`.
 
 **Guides.** The user guides are listed once, in `guides.py` (`GUIDES`: nine tracked files of
 `docs/`, each for an audience). The wheel carries them in `wavescribe/docs/` (`force-include`,

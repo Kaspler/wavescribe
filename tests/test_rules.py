@@ -84,7 +84,7 @@ RULES = {
 
 
 def test_near_a_local_place_raises_the_severity(tmp_path: Path) -> None:
-    rules = RuleSet.load(RULES, pack(tmp_path))
+    rules = RuleSet.load(RULES, [pack(tmp_path)])
     [far] = rules.evaluate("Corte de água em Lisboa amanhã.", "pt-PT")
     [near] = rules.evaluate("Corte de água em Vila Nova amanhã.", "pt-PT")
     assert (far.rule_id, far.severity, far.places) == ("water", "high", [])
@@ -95,13 +95,13 @@ def test_near_a_local_place_raises_the_severity(tmp_path: Path) -> None:
 
 def test_text_heard_as_another_language_never_alarms(tmp_path: Path) -> None:
     # Parakeet sometimes answers in English, and "sabotage" stems like "sabotagem".
-    rules = RuleSet.load(RULES, pack(tmp_path))
+    rules = RuleSet.load(RULES, [pack(tmp_path)])
     [hit] = rules.evaluate("Nuclear sabotagem.", "pt-PT", flags=("lang:en",))
     assert (hit.severity, hit.capped) == ("low", "lang:en")
 
 
 def test_stations_without_a_pack_get_no_keyword_hits(tmp_path: Path) -> None:
-    rules = RuleSet.load(RULES, pack(tmp_path))
+    rules = RuleSet.load(RULES, [pack(tmp_path)])
     assert rules.evaluate("Corte de água", "es-ES") == []
     assert rules.evaluate("Corte de água", "pt-BR")  # packs are per primary language
 
@@ -109,7 +109,7 @@ def test_stations_without_a_pack_get_no_keyword_hits(tmp_path: Path) -> None:
 def test_real_pack_wins_over_its_example(tmp_path: Path) -> None:
     d = pack(tmp_path)
     (d / "pt.example.toml").write_text('language = "pt"\n[topics]\nwater = ["chuva"]\n')
-    rules = RuleSet.load(RULES, d)
+    rules = RuleSet.load(RULES, [d])
     assert rules.evaluate("Corte de água", "pt-PT") and not rules.evaluate("chuva", "pt-PT")
 
 
@@ -202,15 +202,15 @@ def test_a_keyword_pack_of_the_wrong_shape_names_its_file(tmp_path: Path) -> Non
     d = pack(tmp_path)
     (d / "es.toml").write_text('language = "es"\n[topics]\nwater = "corte de agua"\n')
     with pytest.raises(ValueError, match=r"es\.toml: topics\.water must be a list of strings"):
-        RuleSet.load(RULES, d)
+        RuleSet.load(RULES, [d])
     (d / "es.toml").write_text('[topics]\nwater = ["corte de agua"]\n')
     with pytest.raises(ValueError, match=r"es\.toml: needs its language, e.g. language = \"pt\""):
-        RuleSet.load(RULES, d)
+        RuleSet.load(RULES, [d])
 
 
 def regex_rules(tmp_path: Path, *patterns: str, **extra) -> RuleSet:
     rule = {"id": "roads", "severity": "medium", "regex": list(patterns), **extra}
-    return RuleSet.load({"rule": [rule]}, pack(tmp_path))
+    return RuleSet.load({"rule": [rule]}, [pack(tmp_path)])
 
 
 def test_regex_rules_match_ignoring_case_and_mark_what_they_matched(tmp_path: Path) -> None:
@@ -275,16 +275,22 @@ def test_keyword_packs_are_found_beside_an_alerts_file_kept_elsewhere(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Run outside the repo folder with --alerts, every topic was "in no keyword pack": the
-    packs were looked for in config/keywords under the working folder, not beside the file."""
+    packs were looked for in config/keywords under the working folder, not beside the file.
+    The pack beside it takes the shipped one's place for its own language only."""
     cfg, elsewhere = tmp_path / "cfg", tmp_path / "elsewhere"
     (cfg / "keywords").mkdir(parents=True)
     elsewhere.mkdir()
     shutil.copy("config/alerts.example.toml", cfg / "alerts.toml")
-    shutil.copy("config/keywords/pt.example.toml", cfg / "keywords" / "pt.toml")
+    (cfg / "keywords" / "pt.toml").write_text(
+        'language = "pt"\n[topics]\nwater = ["torneira seca"]\n', encoding="utf-8"
+    )
     monkeypatch.chdir(elsewhere)
     with caplog.at_level("WARNING", logger="wavescribe.alerts"):
         alerts = load_alerts(cfg / "alerts.toml")
-    assert set(alerts.rules.packs) == {"pt"} and caplog.records == []
+    pt = alerts.rules.pack_for("pt-PT")
+    assert pt is not None and pt.topics == {"water": ("torneira seca",)}
+    assert {"de", "en", "es", "uk"} <= set(alerts.rules.packs)  # the shipped packs of the others
+    assert caplog.records == []
 
 
 def test_topics_in_no_pack_are_said_once_with_where_the_packs_were_looked_for(
@@ -375,7 +381,7 @@ def test_a_rule_matches_only_the_languages_it_has_words_for(tmp_path: Path) -> N
             {"id": "words", "kind": "llm", "prompt": "A road is closed.", "severity": "low"},
         ]
     }
-    rules = RuleSet.load(raw, pack(tmp_path))
+    rules = RuleSet.load(raw, [pack(tmp_path)])
     said = {r.id: rules.languages(r) for r in [*rules.rules, *rules.llm_rules]}
     assert said == {
         "water": ["pt"],
@@ -400,7 +406,7 @@ def test_station_languages_no_keyword_rule_covers(tmp_path: Path) -> None:
         ]
     }
     packs = pack(tmp_path)
-    rules = RuleSet.load(raw, packs)
+    rules = RuleSet.load(raw, [packs])
     heard = [("a", "pt-PT"), ("b", "fr-FR"), ("c", "en-GB"), ("d", "en"), ("e", "fr")]
     assert rules.uncovered(heard) == {"fr": ["b", "e"], "en": ["d"]}
-    assert RuleSet.load({"rule": []}, packs).uncovered([("a", "pt")]) == {"pt": ["a"]}
+    assert RuleSet.load({"rule": []}, [packs]).uncovered([("a", "pt")]) == {"pt": ["a"]}

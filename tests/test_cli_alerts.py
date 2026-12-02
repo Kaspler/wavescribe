@@ -40,9 +40,9 @@ def test_alerts_check_uses_the_rules_made_on_the_page(project: Path, capsys) -> 
 def test_alerts_check_says_plainly_when_a_language_has_no_topic_words(
     project: Path, capsys
 ) -> None:
-    assert main(["alerts", "check", "--language", "es", "Corte", "de", "agua"]) == 1
+    assert main(["alerts", "check", "--language", "sv", "Vattnet", "stängs", "av"]) == 1
     err = capsys.readouterr().err
-    assert "no rule matches" in err and "Spanish" in err and "config/keywords/es.toml" in err
+    assert "no rule matches" in err and "Swedish" in err and "config/keywords/sv.toml" in err
 
 
 def test_listen_counts_every_kind_of_rule_as_serve_does(project: Path, capsys) -> None:

@@ -912,7 +912,8 @@ def add_catalog_model(app: App, raw: dict[str, Any], capability: str) -> dict[st
 
 # -- stations: catalogue, playlists, probing ----------------------------------------------------
 
-_refresh = {"state": "idle", "error": None, "count": None, "finished": None}
+_refresh: dict[str, Any] = {"state": "idle", "error": None, "count": None, "finished": None}
+_refresh_lock = threading.Lock()  # guards _refresh: two requests at once start one refresh
 
 
 def station_catalog(
@@ -930,11 +931,13 @@ def station_catalog(
     else:
         results, source = [], "none"
     stamp = STATION_SNAPSHOT.stat().st_mtime if STATION_SNAPSHOT.exists() else None
+    with _refresh_lock:
+        refresh = dict(_refresh)
     return {
         "results": [dataclasses.asdict(r) for r in results],
         "source": source,
         "snapshot_at": stamp,
-        "refresh": dict(_refresh),
+        "refresh": refresh,
     }
 
 
@@ -942,20 +945,27 @@ def refresh_station_catalog() -> dict[str, Any]:
     from wavescribe.catalog import stations as cat
 
     _waits_for_terms("download")
-    if _refresh["state"] == "running":
-        return dict(_refresh)
+    with _refresh_lock:
+        if _refresh["state"] == "running":
+            return dict(_refresh)
+        _refresh["state"] = "running"
+        started = dict(_refresh)
 
     def run() -> None:
+        ended: dict[str, Any]
         try:
-            _refresh["count"] = cat.refresh_snapshot(STATION_SNAPSHOT)
-            _refresh["state"], _refresh["error"] = "done", None
+            ended = {
+                "count": cat.refresh_snapshot(STATION_SNAPSHOT),
+                "state": "done",
+                "error": None,
+            }
         except Exception as e:
-            _refresh["state"], _refresh["error"] = "failed", str(e)[:300]
-        _refresh["finished"] = time.time()
+            ended = {"state": "failed", "error": str(e)[:300]}
+        with _refresh_lock:
+            _refresh.update(ended, finished=time.time())
 
-    _refresh["state"] = "running"
     threading.Thread(target=run, daemon=True, name="station-catalog").start()
-    return dict(_refresh)
+    return started
 
 
 def import_playlist(text: str | None, url: str | None) -> list[dict[str, Any]]:
@@ -1081,7 +1091,12 @@ def speech_only(reg: Any, samples: Any, chunk_s: float = 4.0) -> tuple[Any, floa
 
 # -- receivers ---------------------------------------------------------------------------------
 
+# Receiver id → its spectrum monitor (``monitor``). Other threads read it without the lock, so
+# it is replaced whole under _monitors_lock; _opening (receiver id → the request opening one)
+# is only read under it.
 _monitors: dict[str, Any] = {}
+_opening: dict[str, object] = {}
+_monitors_lock = threading.Lock()
 
 
 def receivers_view(app: App, scan: bool = False) -> dict[str, Any]:
@@ -1191,7 +1206,9 @@ def spectrum(app: App, device_id: str) -> dict[str, Any] | None:
 
 def monitor(app: App, device_id: str, on: bool, *, force: bool = False) -> None:
     """Keep a dongle running with no station, to watch its spectrum (antenna and gain). While
-    listening is paused it starts or stops with resume, unless ``force`` (pause itself)."""
+    listening is paused it starts or stops with resume, unless ``force`` (pause itself). A
+    receiver has one monitor however many requests ask for it at once."""
+    global _monitors
     from wavescribe.sources import sdr
 
     d = next((x for x in app.config.devices if x.id == device_id), None)
@@ -1199,22 +1216,39 @@ def monitor(app: App, device_id: str, on: bool, *, force: bool = False) -> None:
         raise UnknownReceiver(device_id)
     if not force and app.hold_monitor(device_id, on):
         return
-    if on:
-        if device_id in _monitors:
+    if not on:
+        with _monitors_lock:
+            _opening.pop(device_id, None)  # a monitor still opening closes itself once open
+            mon = _monitors.get(device_id)
+            _monitors = {k: v for k, v in _monitors.items() if k != device_id}
+        if mon is not None:
+            mon.close()
+        return
+    ticket = object()
+    with _monitors_lock:
+        if device_id in _monitors or device_id in _opening:
             return
+        _opening[device_id] = ticket
+    mon = None
+    try:
         try:
             dev = sdr.shared_device(d)
         except ValueError as e:
             raise AdminError(str(e)) from e
         if not dev.available:
             raise AdminError(tool_missing("rtl_sdr"))
-        mon = sdr.SpectrumMonitor(dev)
-        dev.attach(mon)  # type: ignore[arg-type]
-        _monitors[device_id] = mon
-    else:
-        mon = _monitors.pop(device_id, None)
-        if mon is not None:
-            mon.close()
+        opened = sdr.SpectrumMonitor(dev)
+        dev.attach(opened)  # type: ignore[arg-type]
+        mon = opened
+    finally:
+        with _monitors_lock:
+            kept = _opening.get(device_id) is ticket
+            if kept:
+                del _opening[device_id]
+                if mon is not None:
+                    _monitors = {**_monitors, device_id: mon}
+    if mon is not None and not kept:
+        mon.close()  # switched off while it was opening
 
 
 SET_ASIDE_LET_GO_S = 5.0  # how long setting a receiver aside waits for rtl_sdr to let it go

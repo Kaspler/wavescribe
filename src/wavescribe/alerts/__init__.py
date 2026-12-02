@@ -201,19 +201,21 @@ _SAID_MISSING: set[tuple[str, str, str]] = set()  # missing-pack warnings alread
 def _packs_dirs(path: Path | None, keywords_dir: Path) -> list[Path]:
     """Where keyword packs are looked for, in order: keywords/ beside the alerts file, so a
     config folder kept elsewhere (``--alerts``) brings its own, then config/keywords, then the
-    packs that come with Wavescribe. A folder given on purpose is the only one."""
+    packs that come with Wavescribe, last even when they sit beside the example alerts file. A
+    language's pack comes from the first folder that has one (``RuleSet.load``). A folder given
+    on purpose is the only one."""
     if keywords_dir != DEFAULT_KEYWORDS_DIR:
         return [keywords_dir]
     looked = [] if path is None else [Path(path).parent / "keywords"]
     looked.append(keywords_dir)
     shipped = packaged(DEFAULT_KEYWORDS_DIR.name)
-    if shipped is not None:
-        looked.append(shipped)
     out: list[Path] = []
     for d in looked:
+        if shipped is not None and d.resolve() == shipped.resolve():
+            continue
         if all(d.absolute() != o.absolute() for o in out):
             out.append(d)
-    return out
+    return out if shipped is None else [*out, shipped]
 
 
 def load_alerts(path: Path, keywords_dir: Path = DEFAULT_KEYWORDS_DIR) -> AlertConfig:
@@ -261,9 +263,8 @@ def parse_alerts(
             raise ConfigError(f"{where}: [{key}] must be a table")
     _check_keys(raw.get("delivery", {}), DELIVERY_KEYS, f"{where} [delivery]")
     looked = _packs_dirs(path, keywords_dir)
-    keywords_dir = next((d for d in looked if d.is_dir()), looked[-1])
     try:
-        rules = RuleSet.load(raw, keywords_dir, page_rules or [], disabled)
+        rules = RuleSet.load(raw, looked, page_rules or [], disabled)
     except (KeyError, ValueError) as e:
         raise ConfigError(f"{where}: {e}") from e
     voices = {}

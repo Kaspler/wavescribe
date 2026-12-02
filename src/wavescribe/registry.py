@@ -235,10 +235,25 @@ class Licenses:
             "non_commercial": non_commercial,
             "accepted_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        tmp.replace(self.path)
+        _write_whole(self.path, json.dumps(records, indent=2, ensure_ascii=False) + "\n")
+
+
+def _write_whole(path: Path, text: str) -> None:
+    """Writes ``text`` to ``path`` whole: a temporary file of its own beside it, synced, then
+    renamed over it. Two processes writing at once never share a temporary file, and a reader
+    finds the old file or the new one, never half of one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 @dataclass(frozen=True)
@@ -561,6 +576,8 @@ class ModelRegistry:
             tmp_path = Path(tmp.name)
             try:
                 _download(entry.location, tmp)
+                tmp.flush()  # on disk before the rename: after a power cut, whole or absent
+                os.fsync(tmp.fileno())
             except BaseException:  # a dropped connection or Ctrl-C: no partial file is left
                 tmp_path.unlink()
                 raise

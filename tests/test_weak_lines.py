@@ -99,7 +99,7 @@ def test_the_pipeline_flags_a_hissy_fm_line_once_and_keeps_it() -> None:
 
 
 def test_a_match_on_a_weak_line_is_capped_at_low(tmp_path: Path) -> None:
-    rules = RuleSet.load(RULES, pack(tmp_path))
+    rules = RuleSet.load(RULES, [pack(tmp_path)])
     text = "Corte de água em Vila Nova amanhã."
     [clear] = rules.evaluate(text, "pt-PT")
     [weak] = rules.evaluate(text, "pt-PT", flags=(WEAK,))
@@ -110,7 +110,7 @@ def test_a_match_on_a_weak_line_is_capped_at_low(tmp_path: Path) -> None:
     assert (both.severity, both.capped) == ("low", WEAK)
     # A low rule is low already: nothing was capped.
     low = {"rule": [{"id": "water", "topics": ["water"], "severity": "low"}]}
-    [hit] = RuleSet.load(low, tmp_path / "keywords").evaluate(text, "pt-PT", flags=(WEAK,))
+    [hit] = RuleSet.load(low, [tmp_path / "keywords"]).evaluate(text, "pt-PT", flags=(WEAK,))
     assert (hit.severity, hit.capped) == ("low", None)
 
 

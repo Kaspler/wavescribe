@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from wavescribe.home import current, example
 from wavescribe.invocation import typed
 from wavescribe.sources.stream import tls_verify_default
 
@@ -519,8 +520,6 @@ class Doctor:
             else:
                 self.add(g, "libraries", OK, f"all {len(found)} installed", installed=found)
 
-        from wavescribe.home import current
-
         where = self.workdir.resolve()
         if (self.workdir / "config").is_dir():
             self.add(g, "folder", OK, f"home {where}: config/ and data/ are here", home=str(where))
@@ -571,15 +570,19 @@ class Doctor:
         try:
             base = read_stations(self.serve.config)
         except ConfigError as e:
-            from wavescribe.home import example
-
             copy = example(EXAMPLE_STATIONS_PATH.name) or EXAMPLE_STATIONS_PATH
+            # As serve does: it starts beside a file that is there, and refuses one that isn't.
+            meanwhile = (
+                "until then serve starts without the stations and receivers it lists"
+                if path.exists()
+                else "serve stops with this message"
+            )
             self.add(
                 g,
                 "stations",
                 FAIL,
                 str(e),
-                f"correct it (serve stops with this message), or start again from a copy of {copy}",
+                f"correct it ({meanwhile}), or start again from a copy of {copy}",
             )
         else:
             n, d = len(base.stations), len(base.devices)
@@ -697,17 +700,29 @@ class Doctor:
                 "config/alerts.example.toml to turn them on)",
             )
             return
+        stops = f"correct {apath} (serve stops with this message), or run serve with --no-alerts"
         try:
-            raw, rules, disabled = merge_page(read_alerts(apath), settings.data.get("alerts") or {})
+            written = read_alerts(apath)
+        except (ConfigError, ValueError) as e:
+            # As serve does: the example's rules stand in for a file that is there but can't
+            # be read, unless that file is the example itself.
+            stand_in = example("alerts.example.toml")
+            fix = (
+                f"correct {apath} (until then serve uses the example's alert rules in its "
+                "place), or run serve with --no-alerts"
+                if isinstance(e, ConfigError)
+                and apath.exists()
+                and stand_in is not None
+                and apath != stand_in
+                else stops
+            )
+            self.add(g, "alerts", FAIL, str(e), fix)
+            return
+        try:
+            raw, rules, disabled = merge_page(written, settings.data.get("alerts") or {})
             alerts = parse_alerts(raw, apath, DEFAULT_KEYWORDS_DIR, rules, disabled)
         except (ConfigError, ValueError) as e:
-            self.add(
-                g,
-                "alerts",
-                FAIL,
-                str(e),
-                f"correct {apath} (serve stops with this message), or run serve with --no-alerts",
-            )
+            self.add(g, "alerts", FAIL, str(e), stops)
             return
         self.alert_config = alerts
         packs = ", ".join(sorted(alerts.rules.packs)) or "none"
@@ -1619,8 +1634,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         )
         options, from_service = [], False
         serve = service.check_serve_args([])
-    from wavescribe.home import current
-
     doctor = Doctor(serve)
     checks = doctor.run()
     if args.receiver:

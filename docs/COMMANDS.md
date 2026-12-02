@@ -43,7 +43,8 @@ command line, and relative paths in the environment, count from the folder the c
 started in; relative paths inside the home's own files count from the home. A home without its
 own `config/stations.toml` has no stations until some are added on the page (they are kept in
 `config/ui.toml`) or the example stations file is copied there; one without its own
-`config/alerts.toml` or `config/keywords/` uses the examples that come with Wavescribe.
+`config/alerts.toml` uses the example alert rules that come with Wavescribe, and a language
+with no keyword pack in its `config/keywords/` uses the pack that comes with Wavescribe.
 `serve`, `listen`, `radio tune` and `radio watch` run one at a time in a
 home: another started on the same home stops at once with exit code 3, saying which process
 has it and its page's address. The other commands work beside them.

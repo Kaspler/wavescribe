@@ -21,7 +21,7 @@ import logging
 import re
 import time
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -97,6 +97,21 @@ class KeywordPack:
             topics=_groups(raw.get("topics"), f"{path}: topics", 'water = ["corte de água"]'),
             places=_groups(raw.get("places"), f"{path}: places", 'local = ["Vila Nova"]'),
         )
+
+
+def _packs_in(folder: Path) -> dict[str, KeywordPack]:
+    """The keyword packs in ``folder`` by primary subtag; none when there is no such folder."""
+    packs: dict[str, KeywordPack] = {}
+    if not folder.is_dir():
+        return packs
+    for path in sorted(folder.glob("*.toml")):
+        if path.name.endswith(".example.toml") and (
+            path.with_name(path.name.replace(".example", "")).exists()
+        ):
+            continue  # the real pack wins over its example
+        pack = KeywordPack.load(path)
+        packs[primary_subtag(pack.language)] = pack
+    return packs
 
 
 @dataclass(frozen=True)
@@ -323,10 +338,13 @@ class RuleSet:
     def load(
         cls,
         alerts: dict[str, Any],
-        keywords_dir: Path,
+        keywords_dirs: Sequence[Path],
         page_rules: list[Mapping[str, Any]] = (),  # type: ignore[assignment]
         disabled: tuple[str, ...] = (),
     ) -> RuleSet:
+        """The rules of ``alerts`` and the page's, with the keyword packs in ``keywords_dirs``,
+        in order: a language's pack comes from the first folder that has one, so a person's own
+        pack takes the place of a shipped one for its language only."""
         rules: list[KeywordRule] = []
         llm: list[LlmRule] = []
         station: list[StationRule] = []
@@ -342,15 +360,10 @@ class RuleSet:
                 rules.append(rule)
             else:
                 station.append(rule)
-        packs = {}
-        if keywords_dir.is_dir():
-            for path in sorted(keywords_dir.glob("*.toml")):
-                if path.name.endswith(".example.toml") and (
-                    path.with_name(path.name.replace(".example", "")).exists()
-                ):
-                    continue  # the real pack wins over its example
-                pack = KeywordPack.load(path)
-                packs[primary_subtag(pack.language)] = pack
+        packs: dict[str, KeywordPack] = {}
+        for folder in keywords_dirs:
+            for lang, pack in _packs_in(folder).items():
+                packs.setdefault(lang, pack)
         return cls(rules, packs, llm, station)
 
     def pack_for(self, language: str) -> KeywordPack | None:

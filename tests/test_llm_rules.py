@@ -30,7 +30,7 @@ def test_page_keyword_rules_carry_their_own_terms_per_language(tmp_path: Path) -
         {"id": "water", "severity": "low", "terms": {"pt": ["torneira"]}},  # replaces the file's
         {"id": "only-b", "severity": "medium", "terms": {"pt": ["ponte"]}, "stations": ["b"]},
     ]
-    rules = RuleSet.load(RULES, pack(tmp_path), page, disabled=("conflict",))
+    rules = RuleSet.load(RULES, [pack(tmp_path)], page, disabled=("conflict",))
     assert [r.id for r in rules.rules] == ["bridge", "water", "only-b"]
     [hit] = rules.evaluate("A ponte fechada desde ontem.", "pt-PT", station="a")
     assert (hit.rule_id, hit.severity, hit.terms) == ("bridge", "high", ["ponte fechada"])
