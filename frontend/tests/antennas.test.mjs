@@ -103,15 +103,16 @@ test("a draft is refused as the server will; a magnetic whip may have no length 
 });
 
 test("an antenna not saved yet is asked with only what is said: no length for a whip with none", () => {
-  assert.equal(
-    reachQuery({ kind: "whip", size_cm: null, place: "indoors" }),
-    "kind=whip&place=indoors",
-  );
-  assert.equal(
-    reachQuery({ kind: "rod", size_cm: 52, place: null }, "b"),
-    "kind=rod&size_cm=52&receiver=b",
-  );
-  assert.equal(
+  assert.deepEqual(reachQuery({ kind: "whip", size_cm: null, place: "indoors" }), {
+    kind: "whip",
+    place: "indoors",
+  });
+  assert.deepEqual(reachQuery({ kind: "rod", size_cm: 52, place: null }, "b"), {
+    kind: "rod",
+    size_cm: 52,
+    receiver: "b",
+  });
+  assert.deepEqual(
     reachQuery({
       kind: "lpda",
       size_cm: null,
@@ -120,7 +121,13 @@ test("an antenna not saved yet is asked with only what is said: no length for a 
       filtered: false,
       coated_glass: true,
     }),
-    "kind=lpda&place=roof&filtered=false&range_mhz=470-790&coated_glass=true",
+    {
+      kind: "lpda",
+      place: "roof",
+      filtered: false,
+      range_mhz: "470-790",
+      coated_glass: true,
+    },
   );
 });
 

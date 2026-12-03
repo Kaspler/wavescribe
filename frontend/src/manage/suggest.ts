@@ -1,5 +1,5 @@
 // What "Suggest in each language" puts in the rule editor, from the server's answer (POST
-// /api/manage/rules/suggest, rules/suggest.py): the words added to each language's list, what
+// /api/v1/rules/suggest, rules/suggest.py): the words added to each language's list, what
 // to say beside a language that got none, and the sentence for the toast. A plain function, so
 // it can be tested without a page.
 import { text } from "../lib/guards";

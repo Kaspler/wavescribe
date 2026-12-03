@@ -156,6 +156,9 @@ model's Details:
   `WAVESCRIBE_MEMORY_GB` (a number of GB) stands in for the unified memory, and the
   working-set limit is then estimated from it (2/3 up to 36 GB, 3/4 above), so the page chooses
   as on a Mac that size: with `16`, 10 GB for models.
+  On another system Wavescribe knows no graphics card's own memory yet: it counts the
+  computer's memory the same way, with the working-set limit estimated, and the page calls it
+  memory, not unified memory.
 - **Each model's need** is its weights times an overhead. The weights come from the files on
   disk, or from the repository's file listing before a download.
 
@@ -213,7 +216,10 @@ To use a model that isn't in the registry (no licence, a private fine-tune, an e
 backend supports its format. These models (tier `byo`) are in no order as Wavescribe ships it:
 name one with `--asr <id>` or `--translator <id>`, or, once it is installed, put it in a job's
 order under Settings → **Languages** (**Add to the order**), where it stays like any other
-model. The app warns about unknown licences and unpinned
+model. A Whisper of your own re-checks lines heard in another language, like the listed ones,
+when its id has "whisper" in it or its entry says `family = "whisper"`; before it is downloaded,
+that is also what offers it to a station in language `auto` (once on disk, the model itself says
+whether it tells languages apart). The app warns about unknown licences and unpinned
 revisions, and complying with the licence is your responsibility.
 
 A model found with **Find more models** (the online search) downloads only its weights,

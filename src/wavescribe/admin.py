@@ -18,10 +18,12 @@ from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from wavescribe import platform
 from wavescribe.config import _BCP47, ConfigError
 from wavescribe.dsp import check_tunable, frequency_hz
 from wavescribe.home import DATA_DIR
 from wavescribe.languages import language_name
+from wavescribe.models import backends
 from wavescribe.radio.bandplan import kind_given
 from wavescribe.radio.words import joined, receiver_name, sentence, them, told_names
 from wavescribe.ready import mac_app, tool_missing
@@ -100,6 +102,8 @@ def models_view(app: App) -> dict[str, Any]:
                 "summary": e.summary,
                 "capability": e.capability,
                 "backend": e.backend,
+                # "whisper": re-checks lines heard in another language (registry.ModelEntry).
+                "family": e.family,
                 "tier": e.tier,
                 "license": e.license,
                 "license_url": e.license_url,
@@ -218,7 +222,7 @@ def translation_wanted(app: App) -> bool:
 
 def writer_model(reg: ModelRegistry, fitting: list[str]) -> str | None:
     """The model that writes summaries, answers questions and checks the rules described in
-    words (an LLM, ``mlx-lm``): the first in the translators' order that is installed, else
+    words (an LLM): the first in the translators' order that is installed, else
     the first of ``fitting`` (the translators that fit this machine, best first) that is one;
     None when no such model fits."""
     llms = [e for e in reg.chain("translate") if writes_words(e)]
@@ -231,7 +235,7 @@ def writer_model(reg: ModelRegistry, fitting: list[str]) -> str | None:
 
 def writes_words(e: ModelEntry) -> bool:
     """Whether a translator can also write summaries and answers and read rules: an LLM."""
-    return e.backend == "mlx-lm"
+    return backends.writes(e.backend)
 
 
 def _size(e: ModelEntry, path: Path | None) -> float | None:
@@ -244,6 +248,15 @@ def _size(e: ModelEntry, path: Path | None) -> float | None:
 def _machine_view(m: Machine) -> dict[str, Any]:
     machine = dataclasses.asdict(m)
     machine.update(gpu_limit_gb=round(m.gpu_limit_gb, 1), budget_gb=round(m.budget_gb, 1))
+    machine["called"] = platform.MACHINE  # what the page calls it, as the plan's sentences do
+    if m.unified:
+        del machine["gpu_memory_gb"]  # one memory and one budget, as a Mac's view has always been
+    else:
+        # budget_gb counts both memories, as the plan's total does: each one's is named too.
+        machine.update(
+            gpu_budget_gb=round(m.budget_for("gpu"), 1),
+            cpu_budget_gb=round(m.budget_for("cpu"), 1),
+        )
     return machine
 
 
@@ -290,7 +303,8 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
 
     Each job (speech per language, translation, assistant) recommends one model for this Mac
     and offers every other model that does the job, each with its reason and its cost. The
-    recommended models fit this Mac's budget together (``Machine.budget_gb``): the translator
+    recommended models fit this Mac's budget together (``Machine.budget_gb``; with a card,
+    each memory its own, ``Machine.budget_for``): the translator
     is placed first, then the model that writes, then speech, each the first in its order that
     fits beside those already placed; if no translator leaves room for every language, speech
     is placed first. The order: the chain's models measured first, then the registry's other
@@ -315,7 +329,10 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
     def alone(e: ModelEntry, beside_gb: float = 0.0) -> Any:
         return cat.fit(e.capability, sizes[e.id], m, other_loaded_gb=beside_gb, backend=e.backend)
 
-    sets = sorted(reg.measured_memory, key=lambda ms: -len(ms.models))
+    # A measurement is one process's footprint in unified memory, which says nothing of a
+    # card's: there each model counts by its estimate.
+    measured = reg.measured_memory if m.unified else ()
+    sets = sorted(measured, key=lambda ms: -len(ms.models))
 
     def together(chosen: Iterable[ModelEntry]) -> tuple[float, list[MeasuredSet], bool]:
         """The memory the models need together, each once: models measured loaded together
@@ -334,26 +351,49 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
     def gb(chosen: Iterable[ModelEntry]) -> float:
         return together(chosen)[0]
 
+    def sharing(es: Iterable[ModelEntry], e: ModelEntry) -> list[ModelEntry]:
+        """Those of ``es`` in the memory ``e`` takes: every one on unified memory; with a card,
+        those on the CPU beside one on the CPU, the others beside one on the card."""
+        if m.unified:
+            return list(es)
+        on_cpu = backends.device_of(e.backend) == "cpu"
+        return [x for x in es if (backends.device_of(x.backend) == "cpu") == on_cpu]
+
+    def budget(e: ModelEntry) -> float:
+        return m.budget_for(backends.device_of(e.backend))
+
+    def fits(chosen: Iterable[ModelEntry]) -> bool:
+        """Whether ``chosen`` fit together: each in the budget of its memory, beside those that
+        share it."""
+        es = list(chosen)
+        return all(gb(sharing(es, e)) <= budget(e) + 1e-9 for e in es)
+
     def beside(others: Iterable[ModelEntry], e: ModelEntry) -> tuple[str, float]:
-        """How ``e`` fits beside ``others``, judged as ``cat.fit`` judges one model (the share of
-        the room left that it takes), and the memory they all need together."""
-        rest = [x for x in others if x.id != e.id]
+        """How ``e`` fits beside those of ``others`` that share its memory, judged as ``cat.fit``
+        judges one model (the share of the room left that it takes), and the memory they all
+        need together."""
+        rest = [x for x in sharing(others, e) if x.id != e.id]
         base, total = gb(rest), gb([*rest, e])
-        room, need = max(0.0, m.budget_gb - base), total - base
+        room, need = max(0.0, budget(e) - base), total - base
         level = (
             "too_big" if need > room + 1e-9 else "tight" if need > cat.GOOD_SHARE * room else "good"
         )
         return level, total
 
-    def of_budget(total: float, chosen: Iterable[ModelEntry]) -> str:
-        """What models need of the budget, after "they need": measured where every one of them
-        was measured loaded with the others, else about."""
+    def on(e: ModelEntry) -> str:
+        """Where ``e`` takes its room, after "may use": this machine, or with a graphics card the
+        card, for a model that computes on it."""
+        if _on_card(m, e):
+            return f"on this {platform.MACHINE}'s graphics card"
+        return f"on this {platform.MACHINE}"
+
+    def of_budget(total: float, chosen: list[ModelEntry]) -> str:
+        """What models need of the budget of the last one's memory, after "they need": measured
+        where every one of them was measured loaded with the others, else about."""
+        room = budget(chosen[-1])
         if together(chosen)[2]:
-            return (
-                f"{total:.1f} GB, measured at the peak, of the {m.budget_gb:.1f} GB "
-                "Wavescribe may use"
-            )
-        return f"about {total:.1f} GB of the {m.budget_gb:.1f} GB Wavescribe may use"
+            return f"{total:.1f} GB, measured at the peak, of the {room:.1f} GB Wavescribe may use"
+        return f"about {total:.1f} GB of the {room:.1f} GB Wavescribe may use"
 
     def ordered(capability: str, does: Callable[[ModelEntry], bool]) -> list[ModelEntry]:
         chain = reg.chain(capability)
@@ -430,7 +470,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
             chosen[j.key] = chosen["translation"]  # the translator writes too: one model
             return
         for e in fitting[j.key]:
-            if gb([*chosen.values(), e]) <= m.budget_gb + 1e-9:
+            if fits([*chosen.values(), e]):
                 chosen[j.key] = e
                 return
 
@@ -444,9 +484,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
         if all(j.key in each for j in able):
             return each
         for e in fitting[able[0].key]:
-            if all(e in fitting[j.key] for j in able) and gb([*chosen.values(), e]) <= (
-                m.budget_gb + 1e-9
-            ):
+            if all(e in fitting[j.key] for j in able) and fits([*chosen.values(), e]):
                 return {**chosen, **{j.key: e for j in able}}
         return each
 
@@ -495,7 +533,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
         where = f"in {RECHECK_PLACE} (or {typed('models recheck off')})"
         if over:
             return (
-                f"{said}, more than the {m.budget_gb:.1f} GB Wavescribe may use on this Mac. "
+                f"{said}, more than the {budget(e):.1f} GB Wavescribe may use {on(e)}. "
                 f"Switch “{RECHECK_SWITCH}” off {where} first."
             )
         return f"{said}. With “{RECHECK_SWITCH}” off {where}, it isn't loaded beside {t}."
@@ -511,14 +549,15 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
                 stronger = roomy[0]
             elif better:
                 level, total = beside(others, better[0])
-                where = " beside the other models" if others else ""
+                near = sharing(others, better[0])
+                where = " beside the other models" if near else ""
                 room = (
                     f"it would only just fit{where}"
                     if level == "tight"
-                    else f"this Mac hasn't the room for it{where}"
+                    else f"this {platform.MACHINE} hasn't the room for it{where}"
                 )
-                need = "together they need" if others else "it needs"
-                spent = of_budget(total, [*others, better[0]])
+                need = "together they need" if near else "it needs"
+                spent = of_budget(total, [*near, better[0]])
                 no_stronger = (
                     f"{better[0].name or better[0].id} could do this better, but "
                     f"{room}: {need} {spent}."
@@ -542,6 +581,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
                 else None
             )
             here, total = beside(others if twin is None else [twin, *others], e)
+            near = sharing(others, e)
             _, used, _all = together([*others, e])  # in its place: what memory_measured says
             ms = next((x for x in used if e.id in x.models), None)
             role = (
@@ -554,31 +594,37 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
                 else "alternative"
             )
             if f.level == "too_big":
+                card = "graphics card's " if _on_card(m, e) else ""
                 doesnt = (
-                    f"Doesn't fit this Mac: it needs about {f.need_gb:.1f} GB, and "
-                    f"Wavescribe may use {f.available_gb:.1f} GB of its "
-                    f"{m.memory_gb:g} GB."
+                    f"Doesn't fit this {platform.MACHINE}: it needs about {f.need_gb:.1f} GB, "
+                    f"and Wavescribe may use {f.available_gb:.1f} GB of its {card}"
+                    f"{m.memory_for(backends.device_of(e.backend)):g} GB."
                 )
             elif twin is not None and here == "too_big":
-                doesnt = twin_words(e, twin, others, total, over=True)
-            elif here == "too_big" and others:
+                doesnt = twin_words(e, twin, near, total, over=True)
+            elif here == "too_big" and near:
                 doesnt = (
-                    f"Fits this Mac, but not beside {names(others)}: together they need "
-                    f"{of_budget(total, [*others, e])}."
+                    f"Fits this {platform.MACHINE}, but not beside {names(near)}: together "
+                    "they need "
+                    f"{of_budget(total, [*near, e])}."
                 )
             else:
                 doesnt = None
             if role == "recommended":
                 if paths[e.id] is not None:
-                    why = f"Recommended for {j.purpose} on this Mac: it is already downloaded."
+                    why = (
+                        f"Recommended for {j.purpose} on this {platform.MACHINE}: it is already "
+                        "downloaded."
+                    )
                 elif first is not None and first.id != e.id:
                     why = (
-                        f"Recommended for {j.purpose} on this Mac: {first.name or first.id} "
+                        f"Recommended for {j.purpose} on this {platform.MACHINE}: "
+                        f"{first.name or first.id} "
                         f"would come first, but doesn't fit beside {names(others)}; this "
                         "one does."
                     )
                 else:
-                    why = f"Recommended for {j.purpose} on this Mac: " + (
+                    why = f"Recommended for {j.purpose} on this {platform.MACHINE}: " + (
                         "the one we tested first for this."
                         if _measured(e)
                         else "none we tested does this."
@@ -586,7 +632,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
                 if here == "tight":
                     why += " It fits, but tightly."
             elif role == "stronger":
-                why = f"For a Mac with room: {e.stronger_why or e.summary}."
+                why = f"For a {platform.MACHINE} with room: {e.stronger_why or e.summary}."
             elif doesnt is not None:
                 why = doesnt
             else:
@@ -596,7 +642,7 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
                     else ""
                 ) + f"{e.summary or e.id}."
             if twin is not None and doesnt is None:
-                why = f"{why} {twin_words(e, twin, others, total, over=False)}"
+                why = f"{why} {twin_words(e, twin, near, total, over=False)}"
             options.append(
                 {
                     "id": e.id,
@@ -629,9 +675,10 @@ def models_plan(  # noqa: C901 - one recommendation for each job (speech per lan
         elif fitting[j.key]:
             least = min(fitting[j.key], key=lambda e: beside(others, e)[1])
             total = beside(others, least)[1]
+            near = sharing(others, least)
             cannot = (
-                f"No room beside {names(others)}: with {j.model} they need "
-                f"{of_budget(total, [*others, least])} on this Mac."
+                f"No room beside {names(near)}: with {j.model} they need "
+                f"{of_budget(total, [*near, least])} {on(least)}."
             )
         else:
             cannot = _cannot(m, sizes, j.models, j.none, j.model)
@@ -792,15 +839,25 @@ def _cannot(
     that does is too big; then the one that comes closest, with the numbers of its fit."""
     from wavescribe.catalog import models as cat
 
-    fits = [cat.fit(e.capability, sizes[e.id], m, backend=e.backend) for e in could]
-    needs = [f for f in fits if f.need_gb is not None]
+    fits = [(e, cat.fit(e.capability, sizes[e.id], m, backend=e.backend)) for e in could]
+    needs = [(e, f) for e, f in fits if f.need_gb is not None]
     if not needs:
         return none
-    f = min(needs, key=lambda f: f.need_gb or 0.0)
-    return (
-        f"This Mac has {m.memory_gb:g} GB; {model} needs about {f.need_gb:.1f} GB of the "
-        f"{f.available_gb:.1f} GB Wavescribe may use."
+    e, f = min(needs, key=lambda ef: ef[1].need_gb or 0.0)
+    has = (
+        f"This {platform.MACHINE}'s graphics card has"
+        if _on_card(m, e)
+        else f"This {platform.MACHINE} has"
     )
+    return (
+        f"{has} {m.memory_for(backends.device_of(e.backend)):g} GB; {model} needs about "
+        f"{f.need_gb:.1f} GB of the {f.available_gb:.1f} GB Wavescribe may use."
+    )
+
+
+def _on_card(m: Machine, e: ModelEntry) -> bool:
+    """Whether ``e`` takes its room in a graphics card's own memory, not the computer's."""
+    return not m.unified and backends.device_of(e.backend) != "cpu"
 
 
 def _room(reg: ModelRegistry, e: ModelEntry, path: Path | None) -> dict[str, Any]:
@@ -833,10 +890,11 @@ def accept_model(app: App, model_id: str, license_id: str, non_commercial: bool)
         raise AdminError(str(e)) from e
 
 
-# Searching Hugging Face, or reading a model found there, failed: what the page says. The
-# library's text (addresses in it) goes to the log only.
+# Searching Hugging Face, or reading a model found there, failed: what the page says, with
+# what the machine is called (platform.MACHINE). The library's text (addresses in it) goes to
+# the log only.
 HF_UNREACHABLE = (
-    "Couldn't {what} on Hugging Face: this Mac couldn't reach it, as when it is offline. "
+    "Couldn't {what} on Hugging Face: this {machine} couldn't reach it, as when it is offline. "
     "Nothing is broken. Check the internet, then try again."
 )
 
@@ -860,7 +918,9 @@ def search_models(query: str, capability: str) -> list[dict[str, Any]]:
         found = cat.search_hf(query, capability, limit=30)
     except cat.CatalogError as e:
         log.warning("searching Hugging Face failed: %s", e)
-        raise AdminError(HF_UNREACHABLE.format(what="search for models")) from e
+        raise AdminError(
+            HF_UNREACHABLE.format(what="search for models", machine=platform.MACHINE)
+        ) from e
     for r in found:
         d = dataclasses.asdict(r)
         d["fit"] = dataclasses.asdict(cat.fit(capability, r.weights_gb, m, backend=r.backend))
@@ -885,7 +945,9 @@ def add_catalog_model(app: App, raw: dict[str, Any], capability: str) -> dict[st
         raise AdminError(str(e)) from e
     except (OSError, cat.CatalogError) as e:  # URLError, HTTPError and timeouts are OSErrors
         log.warning("reading %s from Hugging Face failed: %s", repo, e)
-        raise AdminError(HF_UNREACHABLE.format(what=f"read {repo}")) from e
+        raise AdminError(
+            HF_UNREACHABLE.format(what=f"read {repo}", machine=platform.MACHINE)
+        ) from e
     try:
         entry_raw = cat.to_registry_entry(model, capability)
         if model.weights_gb:
@@ -1014,7 +1076,8 @@ def detect_language(app: App, url: str, seconds: float = 20.0) -> dict[str, Any]
 
     reg = app.registry
     whisper = next(
-        (e for e in reg.chain("asr") if "whisper" in e.id and reg.local_path(e) is not None), None
+        (e for e in reg.chain("asr") if e.family == "whisper" and reg.local_path(e) is not None),
+        None,
     )
     if whisper is None:
         return {"error": "language detection needs a Whisper model; fetch whisper-large-v3-turbo"}
@@ -1625,7 +1688,7 @@ def antenna_setup(app: App) -> Any:
 def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dict[str, Any]:
     """What ``GET /api/manage/radio`` shows of antennas and tuners: the kinds there are
     (``antenna_kinds``, the fields they have always had), the version of the catalogue that
-    goes with them (``antenna_catalogue``: ``GET /api/manage/radio/antenna_kinds`` gives it),
+    goes with them (``antenna_catalogue``: ``GET /api/v1/radio/antenna_kinds`` gives it),
     the antennas with the receivers each feeds (``antennas``), and per receiver id its antenna,
     tuner, what it tunes, the gains it takes and how likely each band of the region's plan is
     on it (``radio.antennas.receiver_view``). ``region``: the radio view's, else the one in
@@ -1656,7 +1719,7 @@ def antennas_view(app: App, setup: Any = None, region: str | None = None) -> dic
 
 def antenna_catalogue(app: App) -> dict[str, Any]:
     """The catalogue of antennas for the region in effect (``GET
-    /api/manage/radio/antenna_kinds``): every kind and group with how likely each band is with
+    /api/v1/radio/antenna_kinds``): every kind and group with how likely each band is with
     one, and the lines said the same for every antenna (``radio.antennas.catalogue``). It
     changes only with the region and Wavescribe's version: ``version`` says which it is, and the
     radio view's ``antenna_catalogue`` names the one that goes with it."""
@@ -1666,7 +1729,7 @@ def antenna_catalogue(app: App) -> dict[str, Any]:
 
 
 def antenna_reach(app: App, query: dict[str, str]) -> dict[str, Any]:
-    """What an antenna not saved yet would give (``GET /api/manage/radio/antenna_reach``): the
+    """What an antenna not saved yet would give (``GET /api/v1/radio/antenna_reach``): the
     picker's preview while a kind, a length or a place is chosen. ``kind`` and, where they
     apply, ``size_cm``, ``place``, ``filtered`` (true or false), ``range_mhz`` ("470-790") and
     ``coated_glass`` (true or false); ``receiver``: on that receiver's tuner (default: the
@@ -1733,7 +1796,7 @@ def _antenna_refused(e: Exception) -> Exception:
 
 
 def add_antenna(app: App, raw: dict[str, Any]) -> dict[str, Any]:
-    """A new antenna (``POST /api/manage/radio/antennas``), saved as an ``[[antenna]]`` of
+    """A new antenna (``POST /api/v1/radio/antennas``), saved as an ``[[antenna]]`` of
     config/ui.toml: its id is made from its name (or its kind) and stays. Refused with code
     ``kind`` (no such kind), ``size`` (out of its kind's range, or given for a kind without one),
     ``place``, ``filtered`` (said of a kind with no filter) or ``range`` (a printed range for a
@@ -1758,7 +1821,7 @@ def add_antenna(app: App, raw: dict[str, Any]) -> dict[str, Any]:
 
 def change_antenna(app: App, antenna_id: str, raw: dict[str, Any]) -> dict[str, Any]:
     """Change any of an antenna's name, kind, size, place, chargers_near, filtered, range_mhz
-    and coated_glass (``POST /api/manage/radio/antennas/<id>``); its id stays. A size left out
+    and coated_glass (``POST /api/v1/radio/antennas/<id>``); its id stays. A size left out
     is kept where the kind still takes it, and set to the kind's usual one otherwise;
     ``size_cm: null`` is the usual one. A filter or a printed range left out goes when the new
     kind takes none. One from the stations file is changed here, over the file's. Nothing is
@@ -1801,7 +1864,7 @@ def change_antenna(app: App, antenna_id: str, raw: dict[str, Any]) -> dict[str, 
 
 
 def delete_antenna(app: App, antenna_id: str) -> dict[str, Any]:
-    """Delete an antenna the page added (``DELETE /api/manage/radio/antennas/<id>``); the
+    """Delete an antenna the page added (``DELETE /api/v1/radio/antennas/<id>``); the
     receivers it fed have none from then on (``unlinked``). Nothing is retuned."""
     from wavescribe.app import ChangeError, NotFound
 
@@ -1837,7 +1900,7 @@ def _check_link(app: App, antenna_id: Any) -> None:
 
 
 def link_antenna(app: App, device_id: str, antenna_id: Any) -> None:
-    """Say which antenna feeds a receiver (``antenna`` of ``POST /api/manage/receivers/<id>``),
+    """Say which antenna feeds a receiver (``antenna`` of ``POST /api/v1/receivers/<id>``),
     or that none does (None). It is a note: nothing is retuned, restarted or reloaded."""
     _check_link(app, antenna_id)
     file = app.base.antenna_links.get(device_id)

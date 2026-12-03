@@ -636,8 +636,8 @@ class RadioService:
 
         self.app.settings.update(mutate)
         if "text_days" in changes:
-            confirmations.drop_held(self.app.settings.update, cls)
-        apply_radio_policies(self.app.base, self.app.settings.snapshot())
+            self.app.policies.drop_held(self.app.settings.update, cls)
+        apply_radio_policies(self.app.base, self.app.settings.snapshot(), self.app.policies)
         self._prune_soon()
 
     def _prune_soon(self) -> None:
@@ -666,12 +666,11 @@ class RadioService:
 
     def reset_policies(self) -> None:
         """Back to the defaults (and the stations file's [radio.policy], if it has one)."""
-        from wavescribe.radio import confirmations
         from wavescribe.settings import apply_radio_policies
 
         self.app.settings.update(lambda d: (d.get("radio") or {}).pop("policy", None))
-        confirmations.drop_held(self.app.settings.update)  # answered: back to the defaults
-        apply_radio_policies(self.app.base, self.app.settings.snapshot())
+        self.app.policies.drop_held(self.app.settings.update)  # answered: back to the defaults
+        apply_radio_policies(self.app.base, self.app.settings.snapshot(), self.app.policies)
         self._prune_soon()
 
     def set_region(self, region: str | None) -> None:
@@ -776,11 +775,10 @@ class RadioService:
         act each time: kept, and put into effect at once (what they chose to keep or send out
         that waited, the stations of that kind that waited). The answer is the confirmations,
         with ``given``: false when it was given already."""
-        from wavescribe.radio import confirmations
 
         self._check_kind_act(kind, act)
         try:
-            given = confirmations.record(self.app.settings.update, kind, act, by)
+            given = self.app.policies.record(self.app.settings.update, kind, act, by)
         except Refusal as e:
             raise RadioError(str(e), e.code, **e.extra) from e
         self.app._reload()  # the stations, the policies and what leaves, as confirmed now
@@ -809,7 +807,7 @@ class RadioService:
         given = confirmations.CONFIRMED.get(kind, {}).get(act) is not None
         said, count, removes = self._taking_back(kind, act, fresh=True) if given else (None, 0, {})
         try:
-            withdrawn = confirmations.withdraw(self.app.settings.update, kind, act, by)
+            withdrawn = self.app.policies.withdraw(self.app.settings.update, kind, act, by)
         except Refusal as e:
             raise RadioError(str(e), e.code, **e.extra) from e
         stopped: dict[str, Any] = {}

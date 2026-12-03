@@ -119,7 +119,8 @@ from wavescribe.log import event
 from wavescribe.modelload import CantAnswer
 from wavescribe.outside.gate import exports_of, under
 from wavescribe.outside.source import place_fields
-from wavescribe.radio.bandplan import class_of, narrower, policy_of, words_days
+from wavescribe.radio.bandplan import narrower
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.weak import is_weak
 from wavescribe.radio.weak import left_out as weak_left_out
 from wavescribe.refusal import Refusal
@@ -817,8 +818,11 @@ class Digester:
         poll_s: float = POLL_S,
         home: Callable[[], str | None] = lambda: None,
         gate: Callable[[], Exports | None] | None = None,
+        policies: Policies | None = None,
     ) -> None:
         self.store = store
+        # Which kinds of radio keep words to read (radio/policies.py): the store's, unless given.
+        self.policies = policies or getattr(store, "policies", None) or Policies()
         # What a prompt may hold when the model runs online (Assistant.gate); None: all.
         self._gate = gate
         self._home = home  # the home's language, None when none was chosen (App.home_language)
@@ -1184,12 +1188,13 @@ class Digester:
         with why: radio whose text is never kept, or a station that isn't running."""
         stations = self.stations()
         running = self._running_now() if self._running_now is not None else None
+        snap = self.policies.now()
         out = {}
         for sid in request.stations:
             if said.get(sid) or sid not in stations:
                 continue
-            policy = policy_of(stations[sid])
-            if policy is not None and words_days(class_of(stations[sid])) == 0:
+            policy = snap.policy_of(stations[sid])
+            if policy is not None and snap.words_days(snap.class_of(stations[sid])) == 0:
                 out[sid] = "its kind of radio keeps no text"
             elif running is not None and sid not in running:
                 out[sid] = "isn't running"

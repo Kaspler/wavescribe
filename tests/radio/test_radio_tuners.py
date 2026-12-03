@@ -135,9 +135,9 @@ def test_a_receiver_with_an_e4000_refuses_its_gap_everywhere_it_is_tuned(
 ) -> None:
     monkeypatch.setitem(sdr._tuners, "TEST0003", "E4000")
     words = "doesn't tune 1100 to 1250 MHz: it tunes 52 to 1100 and 1250 to 2200 MHz"
-    body = {"device": "c", "mhz": 1175, "language": "en", "acknowledge": True}
-    status, err = node.call("POST", "/api/manage/radio/tune", body)
-    assert status == 400 and err["code"] == "out_of_band"
+    body = {"device": "c", "mhz": 1175, "language": "en"}
+    status, err = node.call("POST", "/api/v1/radio/tune", body)
+    assert status == 409 and err["code"] == "out_of_band"
     assert err["error"] == f"The receiver's E4000 tuner {words}."
     status, err = node.call("POST", "/api/manage/live/c", {"mhz": 1175, "acknowledge": True})
     assert status == 400 and words in err["error"]

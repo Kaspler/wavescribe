@@ -258,7 +258,7 @@ def test_every_view_of_a_lent_receiver_says_where_it_is_now_and_where_it_is_save
             return [
                 next(x for x in r.app.radio.receivers() if x["id"] == "a"),
                 r.call("GET", "/api/manage/radio")[1]["receivers"][0],
-                r.call("GET", "/api/manage/receivers")[1]["devices"][0],
+                r.call("GET", "/api/v1/receivers")[1]["devices"][0],
                 call(r, "GET", "/receivers/a", every)[1],  # a token given every kind
             ]
 

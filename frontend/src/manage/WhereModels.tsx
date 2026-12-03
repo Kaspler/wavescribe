@@ -19,7 +19,8 @@ import {
   toast,
 } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { ApiError, type Any, del, get, post } from "../lib/http";
+import type { SetJob } from "../lib/api-types";
+import { ApiError, type Any, type V1Ask, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { ConfirmTick, ConfirmedLine } from "./Confirm";
 import { kindLabel, kindName } from "../lib/kinds";
@@ -42,6 +43,9 @@ import {
 } from "../lib/jobs";
 import "./jobs.css";
 
+/** The job this screen sets, as /api/v1/jobs/{job} names it. */
+const ASSISTANT = { params: { job: "assistant" } } as const;
+
 interface JobsView {
   jobs: Record<string, JobStatus>;
   programs: { id: string; name: string; note?: string | null }[];
@@ -53,8 +57,11 @@ interface JobsView {
 
 /** `builtIn`: the built-in model's name, where the page knows it. */
 export function WhereModels({ builtIn }: { builtIn?: string | null }) {
-  const jobs = usePoll(() => get<JobsView>("/jobs"), null);
-  const confs = usePoll(() => get<Confirmations>("/radio/confirmations"), null);
+  const jobs = usePoll(async () => (await v1("GET", "/api/v1/jobs")) as unknown as JobsView, null);
+  const confs = usePoll(
+    async () => (await v1("GET", "/api/v1/radio/confirmations")) as unknown as Confirmations,
+    null,
+  );
   const reload = async () => {
     await Promise.all([jobs.reload(), confs.reload()]);
   };
@@ -108,7 +115,7 @@ function AssistantRow({
   const line = lineOf(s, s.built_in_available ? builtIn || "" : null);
   const goes = goesWords(v.classes, confs);
   const test = async () => {
-    setTested(await post<Tested>("/jobs/assistant/test"));
+    setTested((await v1("POST", "/api/v1/jobs/{job}/test", ASSISTANT)) as Tested);
     await reload();
   };
   return (
@@ -302,7 +309,7 @@ function Change({
   // A kept key is for the host it was kept for: shown while the address still leads there.
   const kept = s.key && place === was && hostOf(address) === hostOf(s.address) ? s.key : null;
   const look = async () => {
-    const r = await post<{ programs: Found[] }>("/programs/look");
+    const r = (await v1("POST", "/api/v1/programs/look")) as unknown as { programs: Found[] };
     setFound(r.programs);
     if (r.programs[0]) pick(r.programs[0], r.programs[0].models[0] || "");
   };
@@ -316,7 +323,7 @@ function Change({
     setResult(null);
     setWarning(null);
     try {
-      const body: Record<string, unknown> =
+      const body: V1Ask<SetJob>["body"] =
         place === "built_in"
           ? { source: "built_in" }
           : {
@@ -328,14 +335,14 @@ function Change({
               plain_http: plainHere && plain,
               fallback,
             };
-      const st = await post<JobStatus>("/jobs/assistant", body);
+      const st = (await v1("POST", "/api/v1/jobs/{job}", { ...ASSISTANT, body })) as JobStatus;
       if (st.warning) setWarning(st.warning);
       if (key.trim() && place !== "built_in" && !plainHere) {
-        await post("/jobs/assistant/key", { key: key.trim() });
+        await v1("POST", "/api/v1/jobs/{job}/key", { ...ASSISTANT, body: { key: key.trim() } });
       }
       setKey("");
       setReplacing(false);
-      const t = await post<Tested>("/jobs/assistant/test");
+      const t = (await v1("POST", "/api/v1/jobs/{job}/test", ASSISTANT)) as Tested;
       setResult(t);
       await reload();
       if (place === "built_in" && t.ok) close();
@@ -345,7 +352,7 @@ function Change({
   };
   const forget = async () => {
     try {
-      await del("/jobs/assistant/key");
+      await v1("DELETE", "/api/v1/jobs/{job}/key", ASSISTANT);
       toast("Key forgotten");
       await reload();
     } catch (e) {
@@ -688,7 +695,7 @@ function KindsOnline({
   // Switching a kind on asks for its own confirmation first, unticked, when it isn't given yet;
   // the server refuses without it too (code unconfirmed, act send_out), and its sentence is asked.
   const send = async (cls: string, on: boolean) => {
-    await post(`/online/${cls}`, { on });
+    await v1("POST", "/api/v1/online/{cls}", { params: { cls }, body: { on } });
     setAsking(null);
     await reload();
   };

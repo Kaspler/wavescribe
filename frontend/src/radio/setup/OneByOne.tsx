@@ -5,7 +5,7 @@
 // it is made, through the same calls My setup uses.
 import { useEffect, useRef, useState } from "react";
 import { Button, Field, Segmented, act, cx, toast } from "../../components/ui";
-import { type Any, get, post } from "../../lib/http";
+import { type Any, v1 } from "../../lib/http";
 import { usePoll } from "../../lib/poll";
 import { useRadio } from "../../manage/Radio";
 import { FirstReceiver } from "../../manage/Receivers";
@@ -27,8 +27,7 @@ import {
   sameKind,
   sharesWith,
 } from "./cardWords";
-import { CheckSetup } from "./Check";
-import { checkPath } from "./checkWords";
+import { CheckSetup, askCheck } from "./Check";
 import { LightSide } from "./Column";
 import {
   type Antenna,
@@ -57,7 +56,7 @@ export function ReceiversOneByOne() {
   const [setup, setSetup] = useState<Setup | null>(null);
   // Often while no receiver is set up yet, so one plugged in shows within seconds.
   const { data: rv, reload: reloadRx } = usePoll(
-    () => get<Any>("/receivers?scan=1"),
+    () => v1("GET", "/api/v1/receivers", { query: { scan: true } }) as Promise<Any>,
     rxEvery(setup ? setup.receivers.length : null),
   );
   const cat = useCatalogue((v as Any)?.antenna_catalogue);
@@ -187,13 +186,13 @@ function ReceiverCard({
   // Folded, a receiver says what its check found last.
   useEffect(() => {
     if (state !== "done") return;
-    get<Any>(checkPath(rx)).then(
-      (x) =>
+    askCheck(rx).then(
+      ({ check: run }) =>
         setCheck(
-          x?.check
+          run
             ? {
-                state: x.check.state,
-                problem: (x.check.steps || []).some((s: Any) => s.state === "problem"),
+                state: run.state,
+                problem: (run.steps || []).some((s) => s.state === "problem"),
               }
             : null,
         ),
@@ -627,7 +626,10 @@ function RoleLine({
   }
   const choose = (r: Role) =>
     act(async () => {
-      await post(`/receivers/${encodeURIComponent(rx)}/role`, { role: roleToSend(r, d) });
+      await v1("POST", "/api/v1/receivers/{id}/role", {
+        params: { id: rx },
+        body: { role: roleToSend(r, d) },
+      });
       await onChange();
       setOpen(false);
     });

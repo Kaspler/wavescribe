@@ -23,6 +23,7 @@ from wavescribe import damaged, terms
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import confirmations
 from wavescribe.radio.catalog import Catalog
+from wavescribe.radio.policies import Policies
 from wavescribe.registry import Licenses, ModelRegistry
 from wavescribe.settings import Settings, apply_radio_policies
 
@@ -58,7 +59,7 @@ def test_a_damaged_ui_toml_is_set_aside_and_everything_is_asked_again(tmp_path: 
     # The cautious side: no terms accepted, no kind of radio confirmed.
     assert terms.record(settings) is None
     base = parse_stations({}, tmp_path / "stations.toml")
-    apply_radio_policies(base, settings.data)
+    apply_radio_policies(base, settings.data, Policies())
     assert not confirmations.confirmed("private", "listen")
     assert damaged.problem() is None  # started afresh: nothing waits to be corrected
     settings.update(lambda d: d.setdefault("node", {}).update(name="x"))  # written afresh

@@ -939,6 +939,13 @@ class Pipeline:
             self.stop(drain=drain)
             self._log_drops(force=True)
 
+    def end(self) -> None:
+        """Ask ``run`` to end as Ctrl-C ends it, without finishing the queued utterances: its
+        loop sees it within a beat and stops everything (``stop``) on the thread ``run`` runs
+        on. Returns at once; asked before ``run`` starts, ``run`` ends as soon as it has
+        started."""
+        self._stop.set()
+
     def stop(self, *, drain: bool = False) -> None:
         """Stop the sources; with ``drain``, finish the queued utterances first."""
         self._drain = drain

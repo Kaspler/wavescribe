@@ -30,10 +30,14 @@ ADMIN_SAYS = (
 
 
 def _client(args: argparse.Namespace) -> tuple[Any, dict[str, str]] | str:
-    """A client for the server at ``--url`` and the control key's header, or why not."""
+    """A client for the server at ``--url`` (else the serve running in this home) and the
+    control key's header, or why not."""
     from wavescribe.agent.client import Client
+    from wavescribe.agent.home_cli import own_url
     from wavescribe.control import KEY_HEADER, is_local_url, load_key
 
+    if args.url is None:  # the serve of this home, wherever its page is, as other commands find it
+        args.url = own_url()
     if not is_local_url(args.url):
         return (
             f"{args.url} isn't this machine: tokens are made on the Wavescribe machine "
@@ -161,10 +165,11 @@ def add_parser(sub: Any) -> None:
         "are off, and this is the way. Run it on the Wavescribe machine, in the folder "
         "Wavescribe runs in, while it runs. See docs/FEED.md.",
     )
-    url_help = f"the running `wavescribe serve` on this machine (default `{DEFAULT_URL}`)"
-    p.add_argument(
-        "--url", default=DEFAULT_URL, help=f"{url_help}; `make`, `list` and `revoke` take it too"
+    url_help = (
+        "the running `wavescribe serve` on this machine (default: the one running in this home, "
+        f"at the address its page has; else `{DEFAULT_URL}`)"
     )
+    p.add_argument("--url", help=f"{url_help}; `make`, `list` and `revoke` take it too")
     # Before or after the action alike: an action's own --url leaves the default alone unless
     # it is given.
     url = argparse.ArgumentParser(add_help=False)

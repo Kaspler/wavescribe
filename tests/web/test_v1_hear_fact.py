@@ -32,6 +32,10 @@ def test_digital_radio_is_refused_with_its_fact_and_the_description_says_so(
     body = {"freqs_mhz": [TETRA, TETRA + 0.025], "mode": "nfm"}
     status, refused, _ = call(node, "POST", "/radio/ear/scan", control, body=body)
     assert (status, refused["code"], refused["kind"]) == (409, "fact", "digital")
+    # Without a mode, as on the page: narrowband FM, the same refusal.
+    body = {"freqs_mhz": [TETRA, TETRA + 0.025]}
+    status, refused, _ = call(node, "POST", "/radio/ear/scan", control, body=body)
+    assert (status, refused["code"], refused.get("kind")) == (409, "fact", "digital"), refused
     assert call(node, "GET", "/radio/ear", control)[1]["ear"] is None  # nothing plays
 
     paths = call(node, "GET", "/openapi.json")[1]["paths"]

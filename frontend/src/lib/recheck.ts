@@ -1,4 +1,4 @@
-// The second listen (GET/POST /api/manage/recheck, and `recheck` in /api/manage/models): a line
+// The second listen (GET/POST /api/v1/recheck, and `recheck` in /api/v1/models): a line
 // written down in another language than its station's is heard again by a second speech model
 // (a Whisper), which writes it again when it hears the station's language (asr/recheck.py). One
 // switch for every station, on unless switched off. Plain functions, so they can be tested
@@ -66,8 +66,8 @@ export function recheckCounts(r: Recheck, name: string): string {
   return `${name} listens again. ${since}${r.waiting ? ` ${r.waiting} waiting now.` : ""}`;
 }
 
-export const isWhisper = (e: { id: string; capability?: string }) =>
-  e.capability === "asr" && /whisper/i.test(e.id);
+export const isWhisper = (e: { capability?: string; family?: string }) =>
+  e.capability === "asr" && e.family === "whisper";
 
 /** The model to offer while none is installed: as the server looks for one, the first Whisper in
  * the speech models' order, then the others, that speaks a language written down here (any,

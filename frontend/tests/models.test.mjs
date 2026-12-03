@@ -159,8 +159,11 @@ const VAD = "silero-vad-v6",
 /** The view with these models installed (and, as the server says it, a Whisper here detects). */
 const having = (view, ids) => {
   for (const e of view.models)
-    if (ids.includes(e.id))
-      Object.assign(e, { installed: true, left_bytes: 0, detects_languages: /whisper/.test(e.id) });
+    if (ids.includes(e.id)) {
+      const detects = e.family === "whisper";
+      Object.assign(e, { installed: true, left_bytes: 0, detects_languages: detects });
+      e.tells_languages = detects;
+    }
   return view;
 };
 const home = () => having(INSTALLED(), [VAD, GATE]);
@@ -290,8 +293,15 @@ test("Detect it needs a speech model that tells languages apart: the first in th
 test("Detect it with a Whisper here that tells languages apart needs no speech model; one that can't doesn't count", () => {
   assert.deepEqual(ids(keepNeeds(home(), "auto", false)), [], "the server says Whisper detects");
   const englishOnly = home();
-  for (const e of englishOnly.models) e.detects_languages = false;
+  for (const e of englishOnly.models) e.detects_languages = e.tells_languages = false;
   assert.equal(keepNeeds(englishOnly, "auto", false).unspoken, true);
+});
+
+test("whether a model not downloaded yet will tell languages apart is the server's word, not its id", () => {
+  assert.equal(!!keepNeeds(CLEAN(), "auto", false).unspoken, false, "the server says Whisper will");
+  const wont = CLEAN();
+  for (const e of wont.models) e.tells_languages = false;
+  assert.equal(keepNeeds(wont, "auto", false).unspoken, true, "the same Whisper, said it won't");
 });
 
 test("Detect it with no model that tells languages apart in the order says so", () => {

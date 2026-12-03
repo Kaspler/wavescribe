@@ -27,9 +27,9 @@ export type CheckView = {
   before: { pauses: string[]; seconds: number; refusal: { code: string; error: string } | null };
 };
 
-/** Where a receiver's check is asked, run and stopped (GET, POST and DELETE under /api/manage):
- * Check it and a folded receiver's last check both ask here. */
-export const checkPath = (id: string) => `/radio/receivers/${encodeURIComponent(id)}/check`;
+/** Where a receiver's check is asked, run and stopped (GET, POST and DELETE, the receiver's id as
+ * `id`): Check it and a folded receiver's last check both ask here. */
+export const CHECK = "/api/v1/radio/receivers/{id}/check" as const;
 
 /** The seven steps, from the USB cable to the antenna, as questions. */
 export const QUESTIONS: Record<string, string> = {

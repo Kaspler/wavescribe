@@ -363,6 +363,8 @@ the short version.
   behind each station is.
 - [Pause listening](GETTING_STARTED.md#11-keep-it-running) on every station and receiver:
   `wavescribe pause`, then `wavescribe resume`.
+- [Stop it from the Terminal](GETTING_STARTED.md#11-keep-it-running), whoever started it:
+  `wavescribe stop`, or `POST /api/v1/stop` from another program.
 - [Gives way when the Mac can't keep up](GETTING_STARTED.md#11-keep-it-running): the least
   important station's translation pauses and resumes by itself, and transcribing never waits.
 - [Translates stored lines afterwards](GETTING_STARTED.md#11-keep-it-running) when you ask:

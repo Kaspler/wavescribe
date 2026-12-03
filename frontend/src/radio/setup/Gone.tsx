@@ -2,7 +2,7 @@
 // sight and, before it is pressed, what Remove does to its stations (they go with it; what they
 // wrote down stays). Radio's lane for such a receiver leads here (at.ts), the one place to remove it.
 import { ConfirmButton, act } from "../../components/ui";
-import { type Any, del } from "../../lib/http";
+import { type Any, v1 } from "../../lib/http";
 import { goneWords, rxName } from "./receivers";
 
 export function GoneReceiver({ d, reload }: { d: Any; reload: () => Promise<void> }) {
@@ -25,8 +25,9 @@ export function GoneReceiver({ d, reload }: { d: Any; reload: () => Promise<void
             confirm={w.confirm}
             onConfirm={() =>
               act(async () => {
-                for (const s of stations) await del(`/stations/${s.id}`);
-                await del(`/receivers/${d.id}`);
+                for (const s of stations)
+                  await v1("DELETE", "/api/v1/stations/{id}", { params: { id: s.id } });
+                await v1("DELETE", "/api/v1/receivers/{id}", { params: { id: d.id } });
                 await reload();
               }, "Removed")
             }

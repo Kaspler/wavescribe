@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from wavescribe.alerts import Alerter
     from wavescribe.pipeline import Plan, Result
+    from wavescribe.radio.policies import Policies
     from wavescribe.registry import ModelEntry, ModelRegistry
     from wavescribe.store import Store
 
@@ -87,9 +88,14 @@ def cmd_models_plan(args: argparse.Namespace) -> int:
         print(to_json(plan))
         return 0
     m = plan["machine"]
+    card, split = "", ""
+    if m.get("gpu_memory_gb") is not None:
+        card = f", and a graphics card with {m['gpu_memory_gb']:g} GB"
+        split = f" ({m['gpu_budget_gb']:g} GB on the card, {m['cpu_budget_gb']:g} GB of its own)"
     print(
-        f"This Mac: {m['memory_gb']:g} GB; Wavescribe may use {m['budget_gb']:g} GB for models, "
-        f"and the recommended ones need about {plan['memory_gb']:g} GB together."
+        f"This {platform.MACHINE}: {m['memory_gb']:g} GB{card}; Wavescribe may use "
+        f"{m['budget_gb']:g} GB for models{split}, and the recommended ones need about "
+        f"{plan['memory_gb']:g} GB together."
     )
     for ms in plan["memory_measured"]:
         print(
@@ -441,10 +447,12 @@ def warn_noncommercial(plan: Plan) -> list[str]:
 
 @holds("listen")
 def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's options and stations read in order
+    from wavescribe import build
     from wavescribe.asr.recheck import wanted as recheck_wanted
     from wavescribe.config import no_stations_hint, read_stations
     from wavescribe.log import setup_logging
-    from wavescribe.pipeline import Pipeline, fan_out, plan_models
+    from wavescribe.pipeline import plan_models
+    from wavescribe.radio.policies import Policies
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings, apply_radio_policies, effective_config
     from wavescribe.sources.stream import StreamSource
@@ -453,7 +461,8 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     page = Settings().data
     # The stations file's stations and the ones added on the page, as serve has them.
     config, errors = effective_config(read_stations(args.config), page)
-    apply_radio_policies(config, page)  # what is kept of radio that isn't broadcast
+    policies = Policies()  # what is kept of radio that isn't broadcast
+    apply_radio_policies(config, page, policies)
     # `wavescribe radio tune` passes a station it made for one frequency.
     tuned = getattr(args, "tuned_stations", None)
     if not tuned and not config.stations:
@@ -535,7 +544,7 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     elif args.source:
         factory = lambda st: StreamSource(st.id, args.source, realtime=args.realtime)  # noqa: E731
 
-    store = open_store(args)
+    store = open_store(args, policies)  # one for the store and the alerter: those applied above
     printer = ResultPrinter()
     if store is not None:
         for s in stations:
@@ -543,21 +552,20 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
         store.keep_pruned()  # as under serve: what is due goes while nothing is said, too
     names = {s.id: s.name for s in config.stations}
     clock = Clock()
-    alerter = open_alerter(args, names, store, on_alert=printer.on_alert, clock=clock)
-    pipeline = Pipeline(
+    alerter = open_alerter(
+        args, names, store, on_alert=printer.on_alert, clock=clock, policies=policies
+    )
+    pipeline = build.open_pipeline(
         stations,
         plan,
-        fan_out(store and store.add_translations, printer),
-        # The store runs first: it assigns the segment id that alert mentions point to.
-        on_transcript=fan_out(store and store.add_transcript, alerter and alerter.on_transcript),
-        on_filtered=alerter and alerter.on_filtered,
-        on_rechecked=fan_out(store and store.update_transcript, alerter and alerter.on_transcript),
+        store=store,
+        alerter=alerter,
+        on_result=printer,
         source_factory=factory,
         clock=clock,
     )
     if alerter is not None:
-        alerter.attach(pipeline.request_translation)
-        alerter.watch(pipeline.status, lambda: stations)
+        build.connect_alerter(alerter, pipeline, lambda: stations)
     from wavescribe.radio.watch import subscribe
 
     keep_catches = subscribe(store.add_catch) if store is not None else None  # a watch's
@@ -626,6 +634,7 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
         resolve_stations_path,
     )
     from wavescribe.log import setup_logging
+    from wavescribe.radio.policies import Policies
     from wavescribe.registry import ModelRegistry
     from wavescribe.settings import Settings
     from wavescribe.web.ports import AutoPort, PortInUseError, choose
@@ -662,7 +671,10 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
         port = args.port if auto is None else choose(host, auto)
     except PortInUseError as e:
         return _port_taken(args.port, host) if auto is None else _no_port(e)
-    store = open_store(args)
+    # What is kept of each kind of radio and what leaves: one for the store and the app, which
+    # puts the settings in effect in it (App.policies).
+    policies = Policies()
+    store = open_store(args, policies)
     try:
         app = App(
             base,
@@ -678,6 +690,7 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
             host=host,
             port=port,
             start=args.stations or None,
+            policies=policies,
         )
         for sid in args.stations:
             app.config.get(sid)  # fail early on a typo
@@ -769,11 +782,13 @@ def open_alerter(
     store: Store | None,
     on_alert: Callable[[dict[str, Any]], None] | None = None,
     clock: Callable[[], float] = time.time,
+    policies: Policies | None = None,
 ) -> Alerter | None:
-    """Keyword alerts from config/alerts.toml (or its example) unless ``--no-alerts``."""
+    """Keyword alerts from config/alerts.toml (or its example) unless ``--no-alerts``, quoting
+    what ``policies`` let them (the store's when None)."""
     if args.no_alerts:
         return None
-    from wavescribe.alerts import Alerter
+    from wavescribe.build import open_alerter as build_alerter
 
     config, path = _alert_config(args.alerts)
     if config is None:
@@ -789,7 +804,14 @@ def open_alerter(
         f"changes){unchecked}; topic word lists: {lists}",
         file=sys.stderr,
     )
-    return Alerter(config, store=store, station_names=station_names, on_alert=on_alert, clock=clock)
+    return build_alerter(
+        config,
+        store=store,
+        station_names=station_names,
+        clock=clock,
+        on_alert=on_alert,
+        policies=policies,
+    )
 
 
 def rule_counts(rules: Any) -> str:
@@ -857,21 +879,15 @@ def _alert_config(explicit: Path | None, settings: Path = SETTINGS_PATH) -> tupl
     """The rules `wavescribe serve` runs: alerts.toml (or its example) with the page's changes
     from ``settings`` (config/ui.toml) laid over it (its own rules, file rules it switched off,
     its delivery settings). (None, None) when there is neither."""
-    from wavescribe.alerts import (
-        DEFAULT_KEYWORDS_DIR,
-        merge_page,
-        parse_alerts,
-        read_alerts,
-        resolve_alerts_path,
-    )
+    from wavescribe.alerts import DEFAULT_KEYWORDS_DIR
+    from wavescribe.build import alert_file, alert_rules
     from wavescribe.settings import Settings
 
-    path = resolve_alerts_path(explicit)
     page = Settings(settings).get("alerts") or {}
+    raw, path = alert_file(explicit, stand_in=False)
     if path is None and not page.get("rule"):
         return None, None
-    merged, rules, disabled = merge_page(read_alerts(path) if path else {}, page)
-    return parse_alerts(merged, path, DEFAULT_KEYWORDS_DIR, rules, disabled), path
+    return alert_rules(raw, path, page, DEFAULT_KEYWORDS_DIR), path
 
 
 def _notify_test_running() -> dict[str, Any] | None:
@@ -1027,30 +1043,20 @@ def cmd_alerts(args: argparse.Namespace) -> int:  # noqa: C901 - one branch for 
         store.close()
 
 
-def open_store(args: argparse.Namespace) -> Store | None:
-    """The SQLite store (and audio archive) unless ``--no-store``."""
+def open_store(args: argparse.Namespace, policies: Policies | None = None) -> Store | None:
+    """The SQLite store (and audio archive) unless ``--no-store``, keeping what ``policies``
+    say of each kind of radio."""
     if args.no_store:
         return None
-    from wavescribe.retention import audio_on, text_age_days
-    from wavescribe.store import AudioArchive, Store
+    from wavescribe import build
 
-    archive = None
-    recording = audio_on(args.audio_days)  # "never" (or 0 from a program): not recorded
-    if recording and args.audio_max_gb > 0:
-        archive = AudioArchive(
-            DATA_DIR / "audio",
-            max_bytes=int(args.audio_max_gb * GB),
-            max_age_days=float(args.audio_days),
-        )
-    store = Store(
-        DATA_DIR / "wavescribe.db",
-        archive=archive,
-        audio_dir=DATA_DIR / "audio",
-        max_text_age_days=text_age_days(args.text_days),  # "keep": no age limit
+    return build.open_store(
+        DATA_DIR,
+        audio_days=args.audio_days,
+        audio_max_gb=args.audio_max_gb,
+        text_days=args.text_days,
+        policies=policies,
     )
-    if archive is None:  # which option switched recording off, for the page to say
-        store.audio_off = "--audio-days never" if not recording else "--audio-max-gb 0"
-    return store
 
 
 def event_context(store: Store, stations_file: Path | None) -> tuple[dict[str, Any], dict]:
@@ -1366,7 +1372,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_json_arg(p)
     p.set_defaults(func=cmd_models_list)
     p = models_sub.add_parser(
-        "plan", help="which models suit this Mac for what you want, with the choice and why"
+        "plan",
+        help=f"which models suit this {platform.MACHINE} for what you want, with the choice and "
+        "why",
     )
     p.add_argument(
         "--want",

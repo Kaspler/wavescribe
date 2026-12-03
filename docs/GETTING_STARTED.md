@@ -1255,8 +1255,10 @@ uv run wavescribe service uninstall        # stop it and remove it
 or, for a machine that stays on all the time, run `sudo pmset -a disablesleep 1` (and `0` to
 undo it). Without the service, Wavescribe runs only while its Terminal window is open and
 doesn't keep the Mac awake: start it with `caffeinate -i uv run wavescribe serve --open`.
-Started from a script rather than a Terminal window, stop it with `kill <pid>` (SIGTERM): `uv run`
-passes that on to Wavescribe, but not the SIGINT that Ctrl-C sends in a Terminal.
+Started from a script rather than a Terminal window, stop it with `uv run wavescribe stop` in the
+Wavescribe folder: it stops the Wavescribe running there, the service's too, which then waits for
+the next login. `kill <pid>` (SIGTERM) works too: `uv run` passes that on to Wavescribe, but not
+the SIGINT that Ctrl-C sends in a Terminal.
 
 **Pause listening,** in the menu of the lamp in the page's header, stops every station, every band
 watch and what *Hear it* plays, and lets go of every receiver, until you press **Resume listening**:
@@ -1344,7 +1346,8 @@ Settings → **Health**, from top to bottom (the parts with nothing to say are l
 - **This machine**: memory, processor and graphics load, battery and disk over the last hour,
   and how long Wavescribe has been up. The Memory row is what Wavescribe uses now; a line under
   them adds the most it used since it started and the models' cache, and says when the memory in
-  use is more than this Mac's budget for Wavescribe (what Settings → **Languages** counts on).
+  use is more than what Wavescribe may use of this machine's memory (what Settings →
+  **Languages** counts on).
 - **Connections**, once there are any: for each webhook or push, what was sent, failed, dropped
   and is waiting, the alerts that haven't got there yet with how long the oldest has waited, and
   the last error ([FEED.md](FEED.md)).

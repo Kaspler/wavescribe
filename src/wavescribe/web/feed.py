@@ -494,8 +494,9 @@ def _select(h: Handler, query: dict[str, str], leaving: Any = _REQUEST) -> list[
         rows = hub.store.after(start[0], station_ids=ids, until=until, limit=limit, exports=leaving)
         return [r for r in rows if r["id"] not in start[1]]
     now = time.time()
-    since = _epoch(query, "since") or now - 3600
-    until = _epoch(query, "until") or now + 60
+    since, until = _epoch(query, "since"), _epoch(query, "until")  # 0 is a time: 1970
+    since = now - 3600 if since is None else since
+    until = now + 60 if until is None else until
     return hub.store.between(since, until, station_ids=ids, limit=limit, exports=leaving)
 
 
@@ -558,15 +559,15 @@ def alerts(h: Handler, query: dict[str, str]) -> None:
     hub = h.server.hub
     stations_, node_ = _context(h)
     try:
-        since = _epoch(query, "since") or 0
+        since = _epoch(query, "since")
     except ValueError as e:
         h._json({"error": f"bad parameter: {e}"}, HTTPStatus.BAD_REQUEST)
         return
     leaving = hub.exports()
     # Catching up (``since``) reads further back than the recent ones a page shows: a client
     # that was away for a day would otherwise miss all but the newest few.
-    found = hub.alerts(leaving, ALERTS_SINCE_MAX) if since else hub.alerts(leaving)
-    rows = [a for a in found if (a.get("last_at") or 0) >= since]
+    found = hub.alerts(leaving) if since is None else hub.alerts(leaving, ALERTS_SINCE_MAX)
+    rows = [a for a in found if since is None or (a.get("last_at") or 0) >= since]
     langs = _list(query.get("langs"))
     h._json(
         [

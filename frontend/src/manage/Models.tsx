@@ -40,6 +40,7 @@ import {
 import { useTopics } from "../lib/store";
 import { H } from "./home";
 import { Icon } from "../components/Icon";
+import { budgetWords, memoryWords } from "./memory";
 import {
   ActButton,
   Advanced,
@@ -57,7 +58,8 @@ import {
   cx,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, get, post } from "../lib/http";
+import type { SetModelChain } from "../lib/api-types";
+import { type Any, ApiError, type V1Ask, get, post, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { refreshPage } from "./api";
 import { WhereModels } from "./WhereModels";
@@ -111,11 +113,14 @@ export function Models({ before, after }: { before?: React.ReactNode; after?: Re
     error,
     reload,
   } = usePoll(
-    () => get("/models"),
+    async (): Promise<Any> => v1("GET", "/api/v1/models"),
     (v) => (downloadsRun(v) ? 2500 : null),
   );
   // the languages said at the first start to be spoken on the radio: offered before any station
-  const { data: langs } = usePoll(() => get("/setup/languages").catch(() => null), null);
+  const { data: langs } = usePoll(
+    async (): Promise<Any> => v1("GET", "/api/v1/setup/languages").catch(() => null),
+    null,
+  );
   // The home's languages, chosen above, decide whether a translator is recommended.
   useTopics("home");
   const home = H.home ? `${H.home.state} ${H.home.translate_to.join(" ")}` : "";
@@ -143,10 +148,10 @@ export function Models({ before, after }: { before?: React.ReactNode; after?: Re
       <Section
         id="mod-mac"
         title="This machine"
-        description={`Models can use about ${mc.budget_gb} GB of this Mac's memory. “Fits, but tight” means a model fits but leaves little room for the others.`}
+        description={`${budgetWords(mc)} “Fits, but tight” means a model fits but leaves little room for the others.`}
       >
         <p className="m-spec num">
-          {mc.chip} · {mc.memory_gb} GB unified memory · {mc.gpu_cores ?? "?"}-core GPU ·{" "}
+          {mc.chip} · {memoryWords(mc)} · {mc.gpu_cores ?? "?"}-core GPU ·{" "}
           {mc.performance_cores ?? "?"}+{mc.efficiency_cores ?? "?"} CPU cores
           {mc.bandwidth_gbs ? ` · ${mc.bandwidth_gbs} GB/s` : ""}
         </p>
@@ -320,7 +325,8 @@ function Recommended({
             done="Downloads started"
             disabled={!fits}
             run={async () => {
-              for (const n of ready) await post(`/models/${n.entry.id}/fetch`);
+              for (const n of ready)
+                await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: n.entry.id } });
               await reload();
             }}
           >
@@ -383,7 +389,7 @@ function OfferRow({
             disabled={!fits}
             aria-describedby={id}
             run={async () => {
-              await post(`/models/${entry.id}/fetch`);
+              await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: entry.id } });
               await reload();
             }}
           >
@@ -409,7 +415,7 @@ function Recheck({ m, reload }: { m: Any; reload: () => Promise<void> }) {
   const [v, setV] = useState(() => recheckOf(m.recheck));
   useEffect(() => setV(recheckOf(m.recheck)), [m.recheck]);
   // Its counts move while it works: asked for now and then while it can.
-  const counts = usePoll(() => get("/recheck"), 15000, { on: !!v?.on && !!v?.model });
+  const counts = usePoll(() => v1("GET", "/api/v1/recheck"), 15000, { on: !!v?.on && !!v?.model });
   useEffect(() => {
     if (counts.data) setV(recheckOf(counts.data));
   }, [counts.data]);
@@ -427,7 +433,7 @@ function Recheck({ m, reload }: { m: Any; reload: () => Promise<void> }) {
   const installed = m.models.some((e: Any) => isWhisper(e) && e.installed);
   const switchTo = (on: boolean) =>
     act(
-      async () => setV(recheckOf(await post("/recheck", { on }))),
+      async () => setV(recheckOf(await v1("POST", "/api/v1/recheck", { body: { on } }))),
       on ? "Second listen on" : "Second listen off",
     );
   return (
@@ -501,7 +507,7 @@ export function Downloads({
                         size="sm"
                         icon="stop"
                         run={async () => {
-                          await post(`/models/${j.model}/stop`);
+                          await v1("POST", "/api/v1/models/{id}/stop", { params: { id: j.model } });
                           await reload();
                         }}
                       >
@@ -516,7 +522,9 @@ export function Downloads({
                         icon="download"
                         done="Download started"
                         run={async () => {
-                          await post(`/models/${j.model}/fetch`);
+                          await v1("POST", "/api/v1/models/{id}/fetch", {
+                            params: { id: j.model },
+                          });
                           await reload();
                         }}
                       >
@@ -572,7 +580,13 @@ function ModelSection({
     .filter((e: Any) => e.capability === cap)
     .sort((a: Any, b: Any) => (a.chain_position ?? 999) - (b.chain_position ?? 999));
   const setChain = async (ids: string[], done: string) => {
-    await act(() => post("/models/chain", { capability: cap, ids }), done);
+    await act(
+      () =>
+        v1("POST", "/api/v1/models/chain", {
+          body: { capability: cap as V1Ask<SetModelChain>["body"]["capability"], ids },
+        }),
+      done,
+    );
     await reload();
   };
   const move = (id: string, delta: number) => {
@@ -726,7 +740,7 @@ export function ModelRow({
                 done="Download started"
                 disabled={!fits}
                 run={async () => {
-                  await post(`/models/${e.id}/fetch`);
+                  await v1("POST", "/api/v1/models/{id}/fetch", { params: { id: e.id } });
                   await reload();
                 }}
               >
@@ -848,7 +862,10 @@ export function ModelRow({
               done="Accepted"
               disabled={e.tier === "restricted" && !nc}
               run={async () => {
-                await post(`/models/${e.id}/accept`, { license: e.license, non_commercial: nc });
+                await v1("POST", "/api/v1/models/{id}/accept", {
+                  params: { id: e.id },
+                  body: { license: e.license, non_commercial: nc },
+                });
                 setAccepting(false);
                 await reload();
               }}
@@ -877,7 +894,11 @@ function RemoveWell({
   close: () => void;
   reload: () => Promise<void>;
 }) {
-  const { data: r, error } = usePoll(() => get(`/models/${e.id}/remove`), null, { key: e.id });
+  const { data: r, error } = usePoll(
+    async (): Promise<Any> => v1("GET", "/api/v1/models/{id}/remove", { params: { id: e.id } }),
+    null,
+    { key: e.id },
+  );
   const [refused, setRefused] = useState<string | null>(null);
   const why = refused || r?.refusal;
   if (!r)
@@ -905,7 +926,7 @@ function RemoveWell({
   const after = e.in_use.length ? afterRemoval(e.capability) : null;
   const remove = async () => {
     try {
-      const done = await post(`/models/${e.id}/remove`);
+      const done: Any = await v1("POST", "/api/v1/models/{id}/remove", { params: { id: e.id } });
       toast(`${modelName(e)} removed: ${sizeText(done.freed)} freed`);
       close();
       await reload();
@@ -945,6 +966,8 @@ function Catalogue({ reload }: { reload: () => Promise<void> }) {
   const [q, setQ] = useState("");
   const [cap, setCap] = useState("asr");
   const [rows, setRows] = useState<Any[] | null>(null);
+  // The catalogue stays on /api/manage while /api/v1 words Hugging Face out of reach as a
+  // malformed request ("bad request: …").
   const search = async () =>
     setRows((await get(`/catalog/models?${new URLSearchParams({ q, capability: cap })}`)).results);
   return (

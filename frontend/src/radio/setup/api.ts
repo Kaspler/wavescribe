@@ -2,14 +2,14 @@
 // version, and the antenna and link writes. Wavescribe keeps the antennas and works out what each
 // should hear; the page sends what the person says and draws what comes back.
 import { useEffect, useState } from "react";
-import { del, get, post } from "../../lib/http";
-import { type Antenna, type Catalogue, type Draft, type Setup, setupFrom } from "./model";
+import { v1 } from "../../lib/http";
+import { type Catalogue, type Draft, type Setup, setupFrom } from "./model";
 
 let catalogue: Catalogue | null = null;
 let loading: Promise<Catalogue | null> | null = null;
 
-/** The catalogue for `version` (GET /radio's `antenna_catalogue`): fetched once, again only when the
- * version changes (another region, another Wavescribe). */
+/** The catalogue for `version` (GET /api/v1/radio/antenna_kinds): fetched once, again only when
+ * the version changes (another region, another Wavescribe). */
 export function useCatalogue(version: string | null | undefined): Catalogue | null {
   const fits = (c: Catalogue | null) => !!c && (!version || c.version === version);
   const [c, setC] = useState<Catalogue | null>(fits(catalogue) ? catalogue : null);
@@ -20,8 +20,8 @@ export function useCatalogue(version: string | null | undefined): Catalogue | nu
     }
     let live = true;
     if (!loading) {
-      loading = get<Catalogue>("/radio/antenna_kinds")
-        .then((x) => (catalogue = x))
+      loading = v1("GET", "/api/v1/radio/antenna_kinds")
+        .then((x) => (catalogue = x as Catalogue))
         .catch(() => null)
         .finally(() => {
           loading = null;
@@ -61,23 +61,22 @@ export async function saveAntenna(
   opts: { id?: string; rx?: string } = {},
 ): Promise<string> {
   const { antenna } = opts.id
-    ? await post<{ antenna: Antenna }>(
-        `/radio/antennas/${encodeURIComponent(opts.id)}`,
-        bodyOf(d, true),
-      )
-    : await post<{ antenna: Antenna }>("/radio/antennas", bodyOf(d, false));
-  if (opts.rx) await post(`/receivers/${encodeURIComponent(opts.rx)}`, { antenna: antenna.id });
-  return antenna.id;
+    ? await v1("POST", "/api/v1/radio/antennas/{id}", {
+        params: { id: opts.id },
+        body: bodyOf(d, true),
+      })
+    : await v1("POST", "/api/v1/radio/antennas", { body: bodyOf(d, false) });
+  const id = antenna.id as string;
+  if (opts.rx) await linkAntenna(opts.rx, id);
+  return id;
 }
 
 /** Gives receiver `rx` the antenna `id`, or none. Never retunes or restarts anything. */
 export async function linkAntenna(rx: string, id: string | null): Promise<void> {
-  await post(`/receivers/${encodeURIComponent(rx)}`, { antenna: id });
+  await v1("POST", "/api/v1/receivers/{id}", { params: { id: rx }, body: { antenna: id } });
 }
 
 /** Forgets an antenna; the receivers that had it have none. */
 export async function forgetAntenna(id: string): Promise<string[]> {
-  return (
-    (await del<{ unlinked: string[] }>(`/radio/antennas/${encodeURIComponent(id)}`)).unlinked || []
-  );
+  return (await v1("DELETE", "/api/v1/radio/antennas/{id}", { params: { id } })).unlinked || [];
 }

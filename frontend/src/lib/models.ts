@@ -26,7 +26,11 @@ export interface ModelEntry {
   /** How it runs (models.toml), and, downloaded, whether it can be the speech model of a station
    * whose language is detected ("auto"; asr/language.py, detects_languages). */
   backend?: string;
+  /** The model family where what Wavescribe does depends on it: "whisper" re-checks lines. */
+  family?: string;
   detects_languages?: boolean;
+  /** Whether it can be that model, or will once downloaded (asr/language.py, tells_languages). */
+  tells_languages?: boolean;
   /** Whether it fits this machine's memory (catalog/models.py, fit). */
   fit?: { level: string };
   installed: boolean;
@@ -161,14 +165,11 @@ export function speaks(e: { languages?: string[] }, language: string): boolean {
   return tags.includes(lang) || tags.includes(lang.split("-", 1)[0]);
 }
 
-/** Whether a speech model can be the one of a station whose language is detected ("auto"): as the
- * server tells it once the model is here (detects_languages); before, by what that test looks for,
- * a Whisper that knows more than one language (asr/language.py, can_detect). */
+/** Whether a speech model can be the one of a station whose language is detected ("auto"), as the
+ * server tells it: once the model is here, as the model says; before, whether it will (a Whisper
+ * that knows more than one language; asr/language.py, tells_languages). */
 export const tellsLanguages = (e: ModelEntry): boolean =>
-  e.capability === "asr" &&
-  (e.installed
-    ? !!e.detects_languages
-    : e.backend === "mlx-audio" && /whisper/i.test(e.id) && (e.languages || []).length > 1);
+  e.capability === "asr" && !!e.tells_languages;
 
 /** The languages said at the first start to be spoken on the radio (GET /setup/languages'
  * on_air), each with the speech model it gets: the first in the order that speaks it and fits

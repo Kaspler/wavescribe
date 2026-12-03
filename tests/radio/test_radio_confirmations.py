@@ -20,6 +20,7 @@ from tests.support.wait import wait_for
 from wavescribe.config import ConfigError, parse_stations, radio_policy
 from wavescribe.radio import bandplan, confirmations, scope
 from wavescribe.radio.bandplan import Exports
+from wavescribe.radio.policies import Policies
 from wavescribe.settings import apply_radio_policies
 from wavescribe.store import Store
 
@@ -122,7 +123,7 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
         Path("stations.toml"),
     )
     now = {"version": confirmations.VERSION}  # this version's settings: no upgrade to hold for
-    apply_radio_policies(base, {"radio": {"confirmed": now}})
+    apply_radio_policies(base, {"radio": {"confirmed": now}}, Policies())
     assert (
         bandplan.POLICIES["utility"].text_days,
         bandplan.POLICIES["utility"].audio,
@@ -142,6 +143,7 @@ def test_more_kept_or_sent_out_waits_for_its_confirmation() -> None:
                 }
             }
         },
+        Policies(),
     )
     assert (
         bandplan.POLICIES["utility"].text_days,
@@ -186,7 +188,7 @@ def test_an_alert_heard_on_broadcast_too_leaves_without_naming_what_stays_here()
 
 def test_the_stations_file_may_confirm_and_only_it_takes_that_back() -> None:
     base = parse_stations({"radio": {"confirmed": {"utility": ["listen"]}}}, Path("stations.toml"))
-    apply_radio_policies(base, {})
+    apply_radio_policies(base, {}, Policies())
     assert confirmations.CONFIRMED["utility"]["listen"].by == "stations file"
     with pytest.raises(confirmations.Refusal) as e:
         confirmations.withdraw(lambda _m: None, "utility", "listen", "page")
@@ -196,10 +198,27 @@ def test_the_stations_file_may_confirm_and_only_it_takes_that_back() -> None:
 
 
 @pytest.mark.usefixtures("sky")
-def test_an_earlier_version_s_confirmations_carry_over(tmp_path: Path) -> None:
+def test_a_new_home_says_nothing_of_an_earlier_version(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="wavescribe.app")
+    r = radio_app(tmp_path, stations(devices=(A,)), [])
+    try:
+        saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
+        assert confirmations.migrated(saved)  # stamped: never carried over later either
+        assert not [m for m in caplog.messages if "earlier version" in m]
+    finally:
+        r.close()
+
+
+@pytest.mark.usefixtures("sky")
+def test_an_earlier_version_s_confirmations_carry_over(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     """The upgrade: a utility station confirmed on the page, utility text sent out and kept
-    30 days. Listening carries over; sending out stops with its line until confirmed; the
-    text kept is held, never deleted by the upgrade."""
+    30 days. Listening carries over, and the log names the kinds; sending out stops with its
+    line until confirmed; the text kept is held, never deleted by the upgrade."""
+    caplog.set_level(logging.INFO, logger="wavescribe.app")
     root = tmp_path / "node"
     root.mkdir()
     (root / "ui.toml").write_text(
@@ -217,6 +236,10 @@ def test_an_earlier_version_s_confirmations_carry_over(tmp_path: Path) -> None:
         assert "keep_more" not in saved["radio"]["confirmed"]["utility"]
         assert "confirmed" not in saved["radio"]["look_around"]
         assert "acknowledge" not in saved["station"][0]  # kept for the kind, not the station
+        assert [m for m in caplog.messages if "earlier version" in m] == [
+            "radio confirmations: from an earlier version, listening is confirmed for "
+            "private, utility, each confirmed on a station or for looking around then"
+        ]
         wait_for(lambda: "harbour" in r.app.running())  # still listening, as before
         assert not bandplan.POLICIES["utility"].export  # stopped leaving…
         assert bandplan.POLICIES["utility"].text_days == 30  # …and nothing kept is deleted
@@ -278,7 +301,7 @@ def test_before_serve_carries_it_over_the_text_kept_is_held_in_memory(tmp_path: 
     raw["radio"]["policy"] = {"utility": {"text_days": 30}, "digital": {"text_days": 5}}
     base = parse_stations(raw, tmp_path / "stations.toml")
     page: dict = {}  # no config/ui.toml yet
-    apply_radio_policies(base, page)
+    apply_radio_policies(base, page, Policies())
     assert page == {}  # nothing written here
     assert (
         bandplan.POLICIES["utility"].text_days == 30 and bandplan.POLICIES["digital"].text_days == 5
@@ -295,7 +318,9 @@ def test_before_serve_carries_it_over_the_text_kept_is_held_in_memory(tmp_path: 
         store.close()
     # Once carried over with nothing held (a later file asking more), the default holds until
     # the person confirms keeping more: never assumed.
-    apply_radio_policies(base, {"radio": {"confirmed": {"version": confirmations.VERSION}}})
+    apply_radio_policies(
+        base, {"radio": {"confirmed": {"version": confirmations.VERSION}}}, Policies()
+    )
     # Digital radio's days, which keep no words, are its finds' frequency and time: kept as
     # written, since keeping them asks nothing.
     assert (

@@ -5,7 +5,7 @@ through the API as on the page; a download refused before it starts leaves the c
 What is asked of a model that can't be done now is refused with a code a program can act on,
 never answered as a fault: a download the disk has no room for (``no_room``), stopping a download
 that isn't running (``not_downloading``), and removing a model of the person's own
-(``own_model``), through the API as on the page."""
+(``own_model``), through the API as on the page, which stops a download through the API too."""
 
 from __future__ import annotations
 
@@ -21,12 +21,13 @@ from tests.support.v1 import call, token
 from wavescribe import downloads
 from wavescribe.registry import Licenses, ModelRegistry
 
-REFUSED = [
+STOP = pytest.param("POST", "/models/m/stop", "not_downloading", id="a stop with nothing to stop")
+PAGE = [
     pytest.param("POST", "/models/huge/fetch", "no_room", id="a download with no room for it"),
-    pytest.param("POST", "/models/m/stop", "not_downloading", id="a stop with nothing to stop"),
     pytest.param("GET", "/models/mine/remove", "own_model", id="what removing ones own frees"),
     pytest.param("POST", "/models/mine/remove", "own_model", id="removing ones own"),
 ]
+REFUSED = [*PAGE, STOP]
 
 
 def models(root: Path) -> ModelRegistry:
@@ -78,7 +79,7 @@ def test_the_api_refuses_it_with_its_code(node: Running, method: str, path: str,
     assert out["error"]
 
 
-@pytest.mark.parametrize(("method", "path", "code"), REFUSED)
+@pytest.mark.parametrize(("method", "path", "code"), PAGE)
 def test_the_page_is_told_the_same_code(node: Running, method: str, path: str, code: str):
     status, out = node.call(method, f"/api/manage{path}")
     assert (status, out.get("code")) == (400, code), out

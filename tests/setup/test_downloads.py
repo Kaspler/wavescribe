@@ -190,18 +190,20 @@ def test_the_page_stops_a_download_only_from_this_machine(tmp_path: Path, monkey
         monkeypatch.setattr(downloads, "fetch_command", lambda _model: _child(folder))
         assert node.call("POST", "/api/manage/models/m/fetch")[0] == 200
         wait_for(lambda: _parts(folder, ".incomplete"))
-        # Another website's form (no header), and a request a proxy forwards: refused.
-        stop = "/api/manage/models/m/stop"
-        assert node.call("POST", stop, headers={"X-Wavescribe": ""})[0] == 403
-        assert node.call("POST", stop, headers={"X-Forwarded-For": "203.0.113.5"})[0] == 403
+        # Another website's form (no header), and a request a proxy forwards: a token is
+        # asked for, as of another machine.
+        stop = "/api/v1/models/m/stop"
+        for headers in ({"X-Wavescribe": ""}, {"X-Forwarded-For": "203.0.113.5"}):
+            status, refused = node.call("POST", stop, headers=headers)
+            assert (status, refused["code"]) == (401, "token_required"), headers
         assert node.app.downloads.status()["m"]["state"] == "running"
 
-        status, job = node.call("POST", "/api/manage/models/m/stop")
+        status, job = node.call("POST", stop)  # as the page asks it
         assert status == 200 and job["state"] == "stopped" and "Continue" in job["note"]
         status, models = node.call("GET", "/api/manage/models")
         assert models["downloads"]["m"]["state"] == "stopped"
-        status, refused = node.call("POST", "/api/manage/models/other/stop")
-        assert status == 400 and "nothing to stop" in refused["error"]
+        status, refused = node.call("POST", "/api/v1/models/other/stop")  # no such model
+        assert (status, refused["code"]) == (404, "not_found")
     finally:
         node.close()
 

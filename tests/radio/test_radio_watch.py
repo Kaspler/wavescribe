@@ -244,7 +244,7 @@ def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
         r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
         r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
         dongle = {"id": "w", "serial": "00001234", "center_mhz": 433.00625, "gain_db": 30}
-        assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+        assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
         body = {
             "id": "edge",
             "name": "Edge",
@@ -256,13 +256,13 @@ def test_a_change_of_region_keeps_a_watchs_class_by_its_strictest_channel(
         status, st = r.call("POST", "/api/manage/stations", body)
         assert status == 200 and st["privacy"] == "private"
         # ITU Region 1 has the 433 MHz devices band too: nothing to keep stricter than it is.
-        assert r.call("POST", "/api/manage/radio/region", {"region": "1"})[0] == 200
+        assert r.call("POST", "/api/v1/radio/region", {"region": "1"})[0] == 200
         edge = r.app.config.get("edge")
         assert (edge.privacy, edge.privacy_region) == ("private", None)
         entry = next(e for e in r.app.settings.get("station") if e["id"] == "edge")
         assert "privacy_floor" not in entry  # which would outlive a narrower window
         # In region 2 it is all amateur: the watch stays private until that is confirmed.
-        assert r.call("POST", "/api/manage/radio/region", {"region": "2"})[0] == 200
+        assert r.call("POST", "/api/v1/radio/region", {"region": "2"})[0] == 200
         edge = r.app.config.get("edge")
         assert (edge.privacy, edge.privacy_region) == ("private", "amateur")
     finally:

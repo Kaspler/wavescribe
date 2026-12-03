@@ -22,9 +22,9 @@ const size = (v: number) => `${v.toFixed(1).replace(/\.0$/, "")} GB`;
 
 /** "Memory: peak 11 GB since start; models' cache 0.8 GB." What is in use now is Health's Memory
  * row, so the line adds only what the row doesn't say, each part only when the server knows it
- * (no cache before a model on the graphics processor loads). Above this Mac's budget for
- * Wavescribe (the server's `over_budget`), it starts with what is in use and that budget; it
- * isn't an alert. Null when the server doesn't send `memory` (an older one) or knows none of it. */
+ * (no cache before a model on the graphics processor loads). Above what Wavescribe may use of
+ * this machine's memory (the server's `over_budget`; with a graphics card, the computer's share),
+ * it starts with what is in use and that budget; it isn't an alert. Null when the server doesn't send `memory` (an older one) or knows none of it. */
 export function memoryLine(memory: unknown): string | null {
   if (!memory || typeof memory !== "object") return null;
   const m = memory as Record<string, unknown>;
@@ -34,9 +34,47 @@ export function memoryLine(memory: unknown): string | null {
     budget = gb(m.budget_gb);
   const over = now != null && budget != null && m.over_budget === true;
   const use = [
-    over && `${size(now)} in use, more than this Mac's ${size(budget)} budget for Wavescribe`,
+    over &&
+      `${size(now)} in use, more than the ${size(budget)} Wavescribe may use of this machine's memory`,
     peak != null && `peak ${size(peak)} since start`,
   ].filter(Boolean);
   const parts = [use.join(", "), cache != null && `models' cache ${size(cache)}`].filter(Boolean);
   return parts.length ? `Memory: ${parts.join("; ")}.` : null;
 }
+
+/** The models' `machine`, as much as Settings → Languages says of it. With a graphics card,
+ * `gpu_memory_gb` is the card's own memory, and `budget_gb` adds up what models may use of it
+ * (`gpu_budget_gb`) and of the computer's (`cpu_budget_gb`; catalog/models.py, budget_for). */
+export type MachineMemory = {
+  memory_gb: number;
+  budget_gb: number;
+  gpu_memory_gb?: number | null;
+  gpu_budget_gb?: number;
+  cpu_budget_gb?: number;
+  /** The macOS version, null on another system. */
+  macos?: string | null;
+  /** What the machine is called in a sentence: "Mac", or "computer" on another system. */
+  called?: string;
+};
+
+const hasCard = (mc: MachineMemory) => mc.gpu_memory_gb != null;
+const called = (mc: MachineMemory) => mc.called || "Mac"; // a server that doesn't say: a Mac
+
+/** "Models can use about 10 GB of this Mac's memory." (or computer's, as the server calls the
+ * machine), or with a graphics card each memory's share: "Models can use about 22 GB: 12 GB of
+ * the graphics card's 12 GB and 10 GB of this computer's memory." */
+export const budgetWords = (mc: MachineMemory): string =>
+  hasCard(mc)
+    ? `Models can use about ${mc.budget_gb} GB: ${mc.gpu_budget_gb} GB of the graphics card's ${mc.gpu_memory_gb} GB and ${mc.cpu_budget_gb} GB of this ${called(mc)}'s memory.`
+    : `Models can use about ${mc.budget_gb} GB of this ${called(mc)}'s memory.`;
+
+/** "16 GB unified memory" on a Mac, whose graphics processor computes in the computer's own
+ * memory; "16 GB memory" on another system, where no graphics card of its own is known
+ * (catalog/models.py, _portable_machine); with a card, "16 GB memory · 12 GB on the graphics
+ * card". */
+export const memoryWords = (mc: MachineMemory): string =>
+  hasCard(mc)
+    ? `${mc.memory_gb} GB memory · ${mc.gpu_memory_gb} GB on the graphics card`
+    : mc.macos
+      ? `${mc.memory_gb} GB unified memory`
+      : `${mc.memory_gb} GB memory`;

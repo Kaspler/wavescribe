@@ -48,8 +48,8 @@ and a serial in what `rtl_sdr` or `rtl_power` says show only its last digits (`�
 serials are under each receiver's **Details** in **Radio → My setup** and in `wavescribe doctor`.
 
 **When no receiver shows.** A listing that fails is never taken for "no receiver plugged in", and
-Radio says whether macOS itself sees a receiver. Beside `dongles`, `GET /api/v1/radio` (while
-no receiver is set up) and `GET /api/v1/receivers?scan=1` give:
+Radio says whether macOS itself sees a receiver. Beside `dongles`, `GET /api/v1/receivers?scan=1`
+gives:
 
 - `listing`, only when the listing failed: `{"error": "<plain reason>", "detail": "<line>"}`.
   `detail` is the first line of the tool's output that says it ("" if it said nothing). The
@@ -966,14 +966,22 @@ done, `signals` holds what it found, `spectra` each stretch's spectrum, and `spe
 stretch is saved as a scan of its own.
 
 `POST /api/v1/radio/look` looks around with every free receiver: `groups` (optional) is
-chosen first, as `/look_around` chooses it and refused alike, and `rds` (default true) names FM
-stations. `GET /api/v1/radio/look` gives `{"look": …}` (null before the first) and
-`DELETE /api/v1/radio/look` stops all of it. It is refused while listening is paused
-(`paused`), while another look runs (`looking`), when no receiver is free (`no_receiver`) and
-when no receiver tunes any band of the choice (`out_of_band`). The look:
+chosen first, as `/look_around` chooses it and refused alike, `rds` (default true) names FM
+stations, `walk` (default false) walks the receivers over what was swept afterwards,
+`receivers` (optional) looks with only those, whatever their role, and `places` (each `mhz`,
+and `width_khz` if known) checks those places again with no sweep, each answered in the
+look's `walk.places`. `GET /api/v1/radio/look` gives `{"look": …}` (null before the first)
+and `DELETE /api/v1/radio/look` stops all of it. It is refused (409) while listening is
+paused (`paused`), while another look runs (`looking`), when no receiver is free
+(`no_receiver`, or `set_aside` when some are set aside for another program), when
+`receivers` names none or one that isn't there (`bad_receiver`), when `places` isn't a list
+of places (`bad_places`), when no receiver tunes any band of the choice (`out_of_band`) and
+until the terms of use are accepted (`terms`); a place of a kind of radio the token isn't
+given is 403 `not_given`. The look:
 
-- `phase`: `starting`, `looking`, `waiting` (no receiver to sweep with now; for 10 minutes at
-  most with nothing swept, then `done`), `done`, or
+- `phase`: `starting`, `looking`, `walking` (after the quick pass, while the walk runs),
+  `waiting` (no receiver to sweep with now; for 10 minutes at most with nothing swept, then
+  `done`), `done`, or
   `error` with `error` (`cancelled` once stopped); `what` ("Look around: Radio stations,
   Amateur radio"), `looked` and `not_looked` (group ids), `started`, `seconds` so far;
 - `estimate_s`: how long it was to take, as said before it started, or null, and `estimate_kind`:
@@ -1010,14 +1018,21 @@ when no receiver tunes any band of the choice (`out_of_band`). The look:
   kind of radio not confirmed, which is counted, not named); `spectra`: each stretch's spectrum once it is
   done, else null, in the order of `runs`;
 - `gave_up`: each receiver given up for your stations: `receiver`, `for` (the stations' ids),
-  `at` (seconds since 1970); `failed`: each receiver that couldn't sweep in this look,
+  `at` (seconds since 1970); `chosen`: the receivers the request named, sorted, or null;
+  `fallback`: a sentence when no receiver set to look around was free and it looks with
+  others, else null; `walk`: null unless it walks, else `windows_done` of `windows_total`,
+  `expected_s`, `left_s`, `at` (each receiver walking now: `receiver`, `center_mhz`,
+  `span_mhz`, `since` and its `finds`) and, with `places`, `places` (each `mhz`, `seen`,
+  `rung` and `waits`); `failed`: each receiver that couldn't sweep in this look,
   `receiver`, `code` (`unplugged`, `busy`: another program has it, or `failed`) and `said` (the
   sentence, with what to do); and `note`, a sentence while it waits, once it stopped waiting,
   gave a receiver up, had a receiver fail or hear nothing on FM radio, or when a stretch was
   left out, else empty.
 
-The radio view's `look_around` also gives `free` (the receivers a look would take now) and
-`estimate_s` with `estimate_kind`, as the look's (both null only when no receiver is free). Each
+The radio view's `look_around` also gives `free` (the receivers a look would take now, empty
+when none is), `set_aside` (those it skips, set aside for another program) and `estimate_s`
+with `estimate_kind`, as the look's (both null when no receiver is free or the choice can't be
+used now). Each
 of its `groups` has `open` (always true) and `asks_first` (always false): choosing where to look
 asks nothing; both are kept for pages made for an earlier version. A receiver a look has is
 listed with `looking: true` and `busy_code` `scan`; a scan on it is refused (`looking`), so are
@@ -1128,21 +1143,25 @@ also says). The answer:
 - `found`: `finds` (each with `id`, its frequency in Hz as text, `freq_hz`, `mhz`, `band`,
   `group`, `class`, `mode`, `name`, `kind` (`talk`, `music` or null), `pty_name`, `snr_db`,
   `strength` (`strong`, `fair`, `weak`), `same_as`, `asks_first`, `kept`: the one of your
-  stations it is already, or null, and `short`, as a mark's ladder gives it), `groups` (`count`, `talk`, `music`, `words`), `asks_first` (the
-  kinds not confirmed yet, each `group`, `class`, `count` and `words`), and `words`;
+  stations it is already, or null, and `short`, as a mark's ladder gives it), `groups` (`group`, `name`, `count`, `talk`, `music`, `words`),
+  `asks_first` (the kinds not confirmed yet, each `group`, `name`, `class`, `count`, `after`:
+  the confirmation they wait for, and `words`), `seen_only` (finds of a kind no station can
+  be made of, digital radio: each `class`, `count` and `fact`, counted, never listed), and
+  `words`;
 - `plan`: `id` (send it back to add it only as it stands), `rule`, `words`, `start` (the
   button: "Start with these (3)"), `now` (the finds written with it, in the order chosen),
   `windows` (each `receiver`, `centre_mhz`, `moves`, `finds`, `antenna` (`no_antenna`,
   `antenna_unsuited` or null), `better`, `weak`, `outshone`, `words` and `note`), `choose` (each
-  `find`, `instead_of`: the finds it would replace, none when it fits too, and `words`), `not`
+  `find`, `instead_of`: the finds it would replace, none when it fits too, `ticked` (false)
+  and `words`), `not`
   (each `find`, `reason` (`needs_receiver`, `out_of_reach`, `weak`, `mac_limit`,
   `same_programme`, `heard_nothing`), `words`, `fix`, and `ticked` when you had chosen it), and
   `more` (the windows more receivers like these would add, the first the one more receiver
   would reach). A receiver the look around named for hearing nothing on FM is never given
   finds there (nor within half a window of it): where that leaves a find with no receiver, its
   reason is `heard_nothing` ("C heard nothing here in the look around: check its antenna.");
-- `capacity`: `receivers` (`free`: the receivers free to move; `used`: those the plan gives
-  finds to, moving or not; `left_free`: how many it leaves free; `left_free_receivers`: those,
+- `capacity`: `receivers` (`free`: how many receivers are free to move; `used`: how many the
+  plan gives finds to, moving or not; `left_free`: how many it leaves free; `left_free_receivers`: those,
   each `receiver` and `name` ("C"); `left_free_words`: "C free", or null when none is;
   `heard_nothing`: the free receivers that heard nothing in the look around, each `receiver` and
   `name`, counted neither used nor left free, and named in `words`; `short_by`; `words`) and `mac` (`write_max`, `translate_max`: more
@@ -1913,10 +1932,12 @@ uv run wavescribe radio set-aside a --off    # use it again
 
 The command asks the Wavescribe running in this home ([COMMANDS.md](COMMANDS.md#wavescribe-radio-set-aside)).
 On the page it is **Set aside…** in the receiver's menu, beside its chip, which asks first, and
-**Use it again** in its lane, its menu, its card under Selected or its row on a phone. Both send:
-`POST /api/v1/receivers/<id>/set-aside` with `{"on": true}`, or `{"on": false}` to use it
-again. Like moving a receiver, it is taken only from the Wavescribe machine itself (not from the
-LAN or through a proxy), with the page's `X-Wavescribe: 1` header.
+**Use it again** in its lane, its menu, its card under Selected or its row on a phone. Both send
+`POST /api/manage/receivers/<id>/set-aside` with `{"on": true}`, or `{"on": false}` to use
+it again. Like moving a receiver, that is taken only from the Wavescribe machine itself (not
+from the LAN, nor through a proxy unless the request carries the control key, as the command's
+does), with the page's `X-Wavescribe: 1` header. A program uses
+`POST /api/v1/receivers/<id>/set-aside` with a `control` token.
 
 Wavescribe then lets go of it and doesn't open it again until you use it again, a restart
 included (it is saved as `set_aside = true` under `[device_overrides.<id>]` in

@@ -17,6 +17,7 @@ from wavescribe.invocation import typed
 from wavescribe.registry import LicenseError, ModelError
 from wavescribe.web import api
 from wavescribe.web.v1.table import (
+    PAGE,
     PREFIX,
     SAVED,
     STARTS,
@@ -52,7 +53,6 @@ def _view(what: str) -> dict[str, Any]:
     name="get_node",
     scope="read",
     tag="settings",
-    covers=("GET /node",),
     summary="This Wavescribe: its name, id and public address, and where it listens",
     response=obj(
         ["name"],
@@ -86,7 +86,6 @@ def _node(call: Call) -> Any:
     name="set_node",
     scope="admin",
     tag="settings",
-    covers=("POST /node",),
     summary="Name this Wavescribe, and give the address other machines reach its page at",
     body=obj(
         (),
@@ -107,7 +106,6 @@ def _set_node(call: Call) -> Any:
     name="set_retention",
     scope="admin",
     tag="settings",
-    covers=("POST /retention",),
     summary='How long what is heard is kept: text and audio, in days ("keep": text with no '
     'age limit; "never": no speech audio)',
     body=obj(
@@ -248,7 +246,6 @@ def _models_plan(call: Call) -> Any:
     name="set_model_chain",
     scope="admin",
     tag="models",
-    covers=("POST /models/chain",),
     summary="The order a job tries its models in",
     body=obj(
         ["capability", "ids"],
@@ -317,7 +314,6 @@ def _fetch(call: Call) -> Any:
     name="stop_model_fetch",
     scope="admin",
     tag="models",
-    covers=("POST /models/{id}/stop",),
     path_params={"id": MODEL_ID},
     summary="Stop a download; what it finished is kept for the next",
     response=_view("the download"),
@@ -594,7 +590,6 @@ def _rules(call: Call) -> Any:
     settings=("rules",),
     scope="admin",
     tag="alerts",
-    covers=("POST /rules",),
     summary="Add or change an alert rule (keyword, or written for the model)",
     body=obj(["id"], id=RULE_ID),
     response=RULES,
@@ -612,7 +607,6 @@ def _save_rule(call: Call) -> Any:
     settings=("rules",),
     scope="admin",
     tag="alerts",
-    covers=("DELETE /rules/{id}",),
     path_params={"id": RULE_ID},
     summary="Delete an alert rule; alerts it raised stay",
     response=RULES,
@@ -629,7 +623,6 @@ def _delete_rule(call: Call) -> Any:
     settings=("rules",),
     scope="admin",
     tag="alerts",
-    covers=("POST /rules/{id}/enable",),
     path_params={"id": RULE_ID},
     summary="Switch an alert rule on or off",
     body=obj((), additional=False, on=b()),
@@ -671,7 +664,6 @@ def _mute_rule(call: Call) -> Any:
     name="try_rules",
     scope="read",
     tag="alerts",
-    covers=("POST /rules/try",),
     summary="The rules a text would match, without an alert",
     body=obj(
         ["text", "language"],
@@ -694,7 +686,6 @@ def _try_rules(call: Call) -> Any:
     name="suggest_rule_terms",
     scope="control",
     tag="alerts",
-    covers=("POST /rules/suggest",),
     summary="Words to add to a rule, in other languages, written by the local model",
     body=obj(
         ["terms"],
@@ -716,7 +707,6 @@ def _suggest(call: Call) -> Any:
     settings=("rules",),
     scope="admin",
     tag="alerts",
-    covers=("POST /alerts/settings",),
     summary="How alerts are delivered: notifications, speech, the sound, by severity",
     body=obj(
         (),
@@ -817,10 +807,16 @@ def _outputs(call: Call) -> Any:
     scope="admin",
     tag="outputs",
     covers=("POST /outputs",),
-    summary="Add or change an output or webhook",
+    summary="Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses "
+    "one an output has), or change one (its id)",
     body=obj(
-        ["id"],
-        id=OUTPUT_ID,
+        (),
+        id={
+            **OUTPUT_ID,
+            "description": "the output to change; left out for a new one, whose id is made "
+            "from its name (409 when an output has that id: its secrets stay)",
+        },
+        name=s("what the person calls it; a new one's id is made from it"),
         headers=obj(additional=s(), description="header name -> value, sent with each push"),
     ),
     response=_view("the output"),
@@ -838,7 +834,6 @@ def _save_output(call: Call) -> Any:
     settings=("outputs",),
     scope="admin",
     tag="outputs",
-    covers=("DELETE /outputs/{id}",),
     path_params={"id": OUTPUT_ID},
     summary="Delete an output",
     response=OK,
@@ -855,7 +850,6 @@ def _delete_output(call: Call) -> Any:
     gate="send",
     scope="admin",
     tag="outputs",
-    covers=("POST /outputs/{id}/test",),
     path_params={"id": OUTPUT_ID},
     summary="Send an output a test event now",
     response=_view("how it went"),
@@ -922,6 +916,26 @@ def _within(
             f"this token may not {act} remote: it isn't used from other machines itself; {person}"
         )
     return None
+
+
+def _revocable(maker: dict[str, Any], other: dict[str, Any]) -> None:
+    """Refuses (403 ``scope``) when the token ``maker`` may not revoke ``other``."""
+    if "admin" in other.get("scopes", []):
+        raise Refused(
+            403,
+            "scope",
+            "an admin token is revoked only on the Wavescribe machine, "
+            f"by the person: `{typed('token revoke ' + other['id'])}`",
+        )
+    why = _within(
+        maker,
+        other.get("scopes", []),
+        bool(other.get("all_kept")),
+        bool(other.get("remote")),
+        revoking=other["id"],
+    )
+    if why:
+        raise Refused(403, "scope", why)
 
 
 @route(
@@ -1020,27 +1034,14 @@ def _make_token(call: Call) -> Any:
     refusals=("not_found", "scope"),
 )
 def _revoke_token(call: Call) -> Any:
-    """Only a token this one could have made: never an admin token (revoke those on the
-    Wavescribe machine, `wavescribe token revoke`)."""
+    """The page on this machine is the person there, who revokes any token, as on the page's
+    own API. A token revokes only one it could have made: never an admin token (revoke those
+    on the Wavescribe machine, `wavescribe token revoke`)."""
     assert call.token is not None
     other = next((t for t in call.app.tokens_view() if t["id"] == call.path["id"]), None)
     if other is None:
         raise Refused(404, "not_found", f"no token {call.path['id']!r}")
-    if "admin" in other.get("scopes", []):
-        raise Refused(
-            403,
-            "scope",
-            "an admin token is revoked only on the Wavescribe machine, "
-            f"by the person: `{typed('token revoke ' + other['id'])}`",
-        )
-    why = _within(
-        call.token,
-        other.get("scopes", []),
-        bool(other.get("all_kept")),
-        bool(other.get("remote")),
-        revoking=other["id"],
-    )
-    if why:
-        raise Refused(403, "scope", why)
+    if call.token.get("grant") != PAGE["grant"]:
+        _revocable(call.token, other)
     call.acts.append("token")
     return api._delete_token(call.app, call.path, {}, None)

@@ -108,7 +108,9 @@ def test_the_plist_runs_serve_from_the_project_environment_and_keeps_it_going(
     ]
     assert p["WorkingDirectory"] == str(tmp_path)
     assert p["RunAtLoad"] is True
-    assert p["KeepAlive"] == {"SuccessfulExit": False}  # restarted after any failure
+    # Restarted after any failure; stopped with exit code 0 (`wavescribe stop`), it stays
+    # stopped until the next login (RunAtLoad), as docs/COMMANDS.md says under `service`.
+    assert p["KeepAlive"] == {"SuccessfulExit": False}
     assert p["ThrottleInterval"] >= 10 and p["ExitTimeOut"] >= 20
     assert p["ProcessType"] == "Interactive"  # no background CPU and I/O limits
     log = str(tmp_path / "data" / "logs" / "service.log")

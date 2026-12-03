@@ -200,6 +200,20 @@ def test_utterances_are_batched_and_alerts_jump_ahead() -> None:
     outs.close()
 
 
+def test_a_batch_of_one_is_sent_as_a_batch_and_says_so_in_its_header() -> None:
+    rec = Recorder()
+    outs = outputs(
+        [{"id": "feed", "url": "http://central/ingest", "events": ["utterance"], "batch_s": 0.2}],
+        rec,
+    )
+    outs.on_utterance({**UTTERANCE, "id": 10})
+    wait_for(lambda: len(rec.requests) == 1)
+    _, _, headers = rec.requests[0]
+    assert rec.json(0)["type"] == "batch" and [e["id"] for e in rec.json(0)["events"]] == [10]
+    assert headers["X-Wavescribe-Event"] == "batch"
+    outs.close()
+
+
 def test_failures_retry_with_backoff_and_are_logged(tmp_path: Path) -> None:
     store = Store(tmp_path / "w.db")
     rec, sleeps = Recorder([503, OSError("connection refused"), 200]), []

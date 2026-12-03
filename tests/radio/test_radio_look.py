@@ -58,7 +58,7 @@ def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     for rid, serial in (("x", "SN0042"), ("y", "SN0043")):
         body = {"id": rid, "serial": serial, "center_mhz": 445.85, "gain_db": 30}
-        assert r.call("POST", "/api/manage/receivers", body)[0] == 200
+        assert r.call("POST", "/api/v1/receivers", body)[0] == 200
     yield r
     r.close()
 
@@ -202,7 +202,7 @@ def test_the_estimate_is_at_most_until_fm_is_heard(
     job = started(rds=True)
     assert (job["estimate_s"], job["estimate_kind"]) == (second, "about")
     for rid in ("x", "y"):
-        two.call("DELETE", f"/api/manage/receivers/{rid}")
+        two.call("DELETE", f"/api/v1/receivers/{rid}")
     assert estimate() == (None, None)
 
 
@@ -286,8 +286,9 @@ def test_a_tuner_said_to_a_scan_keeps_a_look_within_it(
     walkie_talkies(two, tmp_path, monkeypatch)
     assert tuners(two) == {"x": None, "y": None}
     scan = "/api/manage/radio/scan"
+    progress = "/api/v1/radio/scan"
     assert two.call("POST", scan, {"device": "y", "band": "2m", "rds": False})[0] == 200
-    wait_for(lambda: two.call("GET", scan)[1]["scan"]["phase"] in ("done", "error"), 30)
+    wait_for(lambda: two.call("GET", progress)[1]["scan"]["phase"] in ("done", "error"), 30)
     assert tuners(two) == {"x": None, "y": "E4000"}
     before = len(starts(tmp_path))
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
@@ -324,7 +325,7 @@ def test_a_stretch_no_receiver_reaches_once_their_tuners_are_known_is_left_out(
     """Y alone: once its first sweep has said it has an E4000, CB radio is beyond every
     receiver here. It is left out and said, and the look ends then, without waiting for a
     receiver that would never come."""
-    assert two.call("DELETE", "/api/manage/receivers/x")[0] == 200
+    assert two.call("DELETE", "/api/v1/receivers/x")[0] == 200
     before = walkie_talkies(two, tmp_path, monkeypatch)
     assert two.call("POST", LOOK, {"rds": False})[0] == 200
     job = done(two, 30)
@@ -442,7 +443,7 @@ def test_fm_goes_round_the_receivers_until_one_hears(
     """X and Y have no antenna, Z has one: FM goes from X to Y to Z, and Z finds it."""
     on_air(monkeypatch, "SN0042", "SN0043")
     body = {"id": "z", "serial": "SN0044", "center_mhz": 445.85, "gain_db": 30}
-    assert two.call("POST", "/api/manage/receivers", body)[0] == 200
+    assert two.call("POST", "/api/v1/receivers", body)[0] == 200
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
     job = done(two)
     assert job["phase"] == "done" and (job["runs_done"], job["runs_total"]) == (1, 1)
@@ -549,7 +550,7 @@ def test_one_fm_station_alone_names_no_receiver(
     assert job["found"] == {"broadcast": 1}
     assert [round(s["mhz"], 1) for s in job["signals"]] == [97.5]
     assert len([d for d, band in kept if band == "fm"]) == 1
-    assert two.call("DELETE", "/api/manage/receivers/y")[0] == 200
+    assert two.call("DELETE", "/api/v1/receivers/y")[0] == 200
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
     job = done(two)
     assert fm_runs(job) == [("x", "done", False)]
@@ -572,7 +573,7 @@ def test_fm_heard_by_no_receiver_says_so(two: Running, monkeypatch: pytest.Monke
     assert job["note"] == (
         "No receiver heard anything on FM radio, where stations are always on: check the antennas."
     )
-    assert two.call("DELETE", "/api/manage/receivers/y")[0] == 200
+    assert two.call("DELETE", "/api/v1/receivers/y")[0] == 200
     assert two.call("POST", LOOK, {"groups": ["broadcast"], "rds": False})[0] == 200
     job = done(two)
     assert fm_runs(job) == [("x", "done", True)] and job["heard_nothing"] == ["x"]
@@ -649,12 +650,12 @@ def test_with_no_receiver_free_a_look_is_refused(two: Running) -> None:
     status, err = two.call("POST", LOOK, {})
     assert status == 400 and err["code"] == "paused"
     two.app.resume()
-    two.call("DELETE", "/api/manage/receivers/x")
-    two.call("DELETE", "/api/manage/receivers/y")
+    two.call("DELETE", "/api/v1/receivers/x")
+    two.call("DELETE", "/api/v1/receivers/y")
     status, err = two.call("POST", LOOK, {})
     assert status == 400 and err["code"] == "no_receiver"
     # The groups it takes are chosen as /look_around chooses them, and refused alike.
-    two.call("POST", "/api/manage/receivers", {"id": "x", "serial": "SN0042", "center_mhz": 445.85})
+    two.call("POST", "/api/v1/receivers", {"id": "x", "serial": "SN0042", "center_mhz": 445.85})
     status, err = two.call("POST", LOOK, {"groups": ["weather"]})
     assert status == 400 and err["code"] == "not_offered"
 

@@ -571,6 +571,32 @@ def _stop(call: Call) -> Any:
     return api._start_stop(call.app, {**call.path, "action": "stop"}, {}, None)
 
 
+@route(
+    "POST",
+    "/stop",
+    name="stop_serving",
+    scope="admin",
+    tag="status",
+    summary="Stop this Wavescribe: it answers first, then stops as Ctrl-C stops it",
+    description=(
+        "An admin token, or the page's rights (a request from this machine with the page's "
+        "header, not through a proxy unless it carries this machine's control key). "
+        "Everything it runs stops and closes: stations, receivers, downloads, the page. It "
+        "exits with code 0, so a background service leaves it stopped until the next login, and "
+        "the Mac app until Start Wavescribe in its menu. Asked again while it stops, it answers "
+        "the same."
+    ),
+    response=obj(["stopping"], stopping=b("true: it stops once this answer is sent")),
+    example={"stopping": True},
+)
+def _stop_serving(call: Call) -> Any:
+    from wavescribe.web.v1.radio import by_token
+
+    who = by_token(call)
+    call.then.append(lambda: call.app.stop(f"asked by {who}"))
+    return {"stopping": True}
+
+
 PAUSE = obj(
     ["paused", "since", "resumes"],
     paused=b(),

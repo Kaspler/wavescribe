@@ -9,6 +9,7 @@ from typing import Protocol
 
 import numpy as np
 
+from wavescribe.models import backends
 from wavescribe.registry import ModelEntry, refuse_own_code
 
 
@@ -31,12 +32,7 @@ class Transcriber(Protocol):
 def load_transcriber(entry: ModelEntry, path: Path) -> Transcriber:
     """Instantiate the backend for a registry entry. GPU backends: call from the worker thread."""
     refuse_own_code(entry, path)
-    if entry.backend == "parakeet-mlx":
-        from wavescribe.asr.parakeet import ParakeetMlx
-
-        return ParakeetMlx(entry.id, path)
-    if entry.backend == "mlx-audio":
-        from wavescribe.asr.mlx_audio import MlxAudioTranscriber
-
-        return MlxAudioTranscriber(entry.id, path)
-    raise ValueError(f"{entry.id}: no transcriber backend {entry.backend!r} on this platform")
+    backend = backends.named(entry.backend)
+    if backend is None or backend.capability != "asr" or backend.load is None:
+        raise ValueError(f"{entry.id}: no transcriber backend {entry.backend!r} on this platform")
+    return backend.load(entry, path)

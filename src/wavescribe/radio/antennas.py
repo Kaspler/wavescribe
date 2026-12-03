@@ -258,7 +258,7 @@ class Kind:
         return out
 
     def view(self, bands: Sequence[Band]) -> dict[str, Any]:
-        """As the catalogue gives it (``GET /api/manage/radio/antenna_kinds``): the fields of
+        """As the catalogue gives it (``GET /api/v1/radio/antenna_kinds``): the fields of
         ``legacy_view``, its group's key, what the picker shows of it, how likely each of
         ``bands`` is with one at its usual length, place not said, and the length to set for
         each band (``set_cm``)."""
@@ -454,7 +454,7 @@ TEXTS = {
 
 
 def catalogue(region: str) -> dict[str, Any]:
-    """The catalogue for ``region`` (``GET /api/manage/radio/antenna_kinds``): every kind and
+    """The catalogue for ``region`` (``GET /api/v1/radio/antenna_kinds``): every kind and
     group with how likely each band of the region's plan is with one at its usual length, and
     the lines said the same for every antenna. ``version`` changes only with what is in it, so
     a page keeps it until the radio view names another (``antenna_catalogue``)."""
@@ -827,7 +827,7 @@ def preview(
     raw: Mapping[str, Any], bands: Sequence[Band], tunes: Sequence[Range] = (SCALE,)
 ) -> dict[str, Any]:
     """What an antenna not saved yet would give (the picker's preview, ``GET
-    /api/manage/radio/antenna_reach``): the same fields a saved one has, from ``kind`` and any
+    /api/v1/radio/antenna_reach``): the same fields a saved one has, from ``kind`` and any
     of ``size_cm``, ``place``, ``filtered``, ``range_mhz`` and ``coated_glass``. AntennaError
     as for a saved one."""
     a = build({**{k: v for k, v in raw.items() if k != "id"}, "id": "preview"})

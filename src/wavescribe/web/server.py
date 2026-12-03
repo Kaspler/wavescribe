@@ -46,8 +46,10 @@ from wavescribe.config import EAR_ID, Station, StationsConfig, transcribed_langu
 from wavescribe.control import KEY_HEADER
 from wavescribe.events import to_json, utterance_view
 from wavescribe.invocation import typed
+from wavescribe.models import backends
 from wavescribe.pipeline import Pipeline, Plan, Result
 from wavescribe.radio import kinds, offers
+from wavescribe.radio.policies import Policies
 from wavescribe.trials import PREFIX as TRIAL_PREFIX
 from wavescribe.web import digest, feed, ports, unexpected
 from wavescribe.web.audio import AudioTap
@@ -60,6 +62,7 @@ if TYPE_CHECKING:
     from wavescribe.digest import Digester
     from wavescribe.digest.speech import Speaker
     from wavescribe.radio.bandplan import Exports
+    from wavescribe.radio.policies import Snapshot
     from wavescribe.store import Store
 
 log = logging.getLogger(__name__)
@@ -240,10 +243,14 @@ class WebHub:
         plan: Plan,
         unavailable: dict[str, str],
         store: Store | None = None,
+        policies: Policies | None = None,
     ) -> None:
         self.config = config
         self.plan = plan
         self.store = store
+        # What is shown of each kind of radio and what leaves this machine (radio/policies.py):
+        # the store's, unless given.
+        self.policies = policies or (store.policies if store is not None else Policies())
         self.unavailable = dict(unavailable)
         self.pipeline: Pipeline | None = None
         self.app: App | None = None  # set by App: page changes, outputs, feed tokens
@@ -325,21 +332,20 @@ class WebHub:
 
     def _payload(self, result: Result, *, final: bool) -> dict[str, Any]:
         archived = self.store is not None and self.store.archive is not None
-        payload = _payload(result, final=final, mt=self.plan.mt is not None, audio=archived)
+        snap = self.policies.now()
+        payload = _payload(result, snap, final=final, mt=self.plan.mt is not None, audio=archived)
         if self.caught_line(payload):
             payload["caught"] = True  # read in Caught on the air, not in a station's column
         return self.labelled([payload])[0]
 
     def caught_line(self, u: dict[str, Any]) -> bool:
         """Whether a line was caught on the air without being kept: heard on a frequency, of
-        open radio or of private radio while its words are kept (``bandplan.caught_classes``),
+        open radio or of private radio while its words are kept (``Snapshot.caught_classes``),
         by something that isn't a station here (a look-around, a scan, a watch nobody kept).
         Read shows such lines in Caught on the air."""
-        from wavescribe.radio.bandplan import caught_classes
-
         return (
             u.get("freq_hz") is not None
-            and u.get("privacy") in caught_classes()
+            and u.get("privacy") in self.policies.now().caught_classes()
             and all(s.id != u.get("station") for s in self.config.stations)
         )
 
@@ -555,13 +561,11 @@ class WebHub:
     # -- what other machines see --------------------------------------------------------------
 
     def exports(self) -> Exports:
-        """What may leave this machine as things stand (radio/bandplan.py). Everything another
+        """What may leave this machine as things stand (radio/policies.py). Everything another
         machine is given goes through it: a station it doesn't list isn't shown at all (radio
         that stays here, a receiver tuned by hand, a spectrum monitor, a station that was
         deleted), and stored words are judged by the class they were heard under."""
-        from wavescribe.radio.bandplan import exports
-
-        return exports(self.config.stations)
+        return self.policies.now().exports(self.config.stations)
 
     def for_lan(self, event: str, data: dict[str, Any]) -> dict[str, Any] | None:
         """An event as other machines may see it: None to leave it out, as for any event this
@@ -820,7 +824,7 @@ class WebHub:
         assistant = getattr(self.app, "assistant", None)
         if assistant is not None:
             return bool(assistant.available())
-        return self.plan.mt is not None and self.plan.mt[0].backend == "mlx-lm"
+        return self.plan.mt is not None and backends.writes(self.plan.mt[0].backend)
 
     def ask_unavailable(self) -> str | None:
         """Why questions can't be asked in this run, or None when they can."""
@@ -1101,17 +1105,17 @@ def _reach(s: Station, stations: Any, running: Any) -> float | None:
     return reach_center_mhz(s, stations, running)
 
 
-def _payload(result: Result, *, final: bool, mt: bool, audio: bool = False) -> dict[str, Any]:
-    from wavescribe.radio.bandplan import class_of, policy_of
-
+def _payload(
+    result: Result, snap: Snapshot, *, final: bool, mt: bool, audio: bool = False
+) -> dict[str, Any]:
     u, st = result.utterance, result.station
     stored = result.segment_id is not None
-    policy = policy_of(st)
+    policy = snap.policy_of(st)
     return utterance_view(
         station=st.id,
         segment_id=result.segment_id,
         seq=u.seq,
-        privacy=class_of(st),
+        privacy=snap.class_of(st),
         t_start=u.t_start,
         duration=u.duration,
         language=result.transcript.language,

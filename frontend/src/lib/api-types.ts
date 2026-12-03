@@ -392,6 +392,14 @@ export interface StopStation {
   };
 }
 
+/** POST /api/v1/stop (admin token): Stop this Wavescribe: it answers first, then stops as Ctrl-C stops it */
+export interface StopServing {
+  answer: {
+    /** true: it stops once this answer is sent */
+    stopping: boolean;
+  };
+}
+
 /** POST /api/v1/pause (control token): Pause listening: every station stops until resume; nothing is forgotten */
 export interface Pause {
   answer: {
@@ -794,6 +802,8 @@ export interface MakeDigest {
     ai_generated?: boolean;
     /** the model that wrote it */
     model?: string | null;
+    /** the alerts raised in its window, in one read by its number (GET /digests/{id}), each as GET /alerts gives it to this token; one this token isn't given is left out, never a null in its place */
+    alerts?: Array<Record<string, unknown>>;
     /** always true: these words came from the air, another machine or a model */
     untrusted: boolean;
   };
@@ -845,6 +855,8 @@ export interface GetDigest {
     ai_generated?: boolean;
     /** the model that wrote it */
     model?: string | null;
+    /** the alerts raised in its window, in one read by its number (GET /digests/{id}), each as GET /alerts gives it to this token; one this token isn't given is left out, never a null in its place */
+    alerts?: Array<Record<string, unknown>>;
     /** always true: these words came from the air, another machine or a model */
     untrusted: boolean;
   };
@@ -923,7 +935,7 @@ export interface RefreshStationCatalog {
   answer: Record<string, unknown>;
 }
 
-/** GET /api/v1/hear (read token): The addresses being heard before anyone adds them */
+/** GET /api/v1/hear (control token): The addresses being heard before anyone adds them (control: what is being set up, as hearing one is) */
 export interface ListTrials {
   answer: {
     trials: Array<{
@@ -961,7 +973,7 @@ export interface HearAddress {
   };
 }
 
-/** GET /api/v1/hear/{id} (read token): One address being heard, or why it stopped */
+/** GET /api/v1/hear/{id} (control token): One address being heard, or why it stopped */
 export interface GetTrial {
   params: {
     id: string;
@@ -2531,7 +2543,8 @@ export interface SetEarTake {
 export interface HearWhoeverTalks {
   body: {
     freqs_mhz: number[];
-    mode: string;
+    /** nfm (the default, as on the page), am or wfm */
+    mode?: string;
     channel_khz?: number;
     threshold_db?: number;
     hold_s?: number;
@@ -3604,10 +3617,13 @@ export interface ListOutputs {
   answer: Record<string, unknown>;
 }
 
-/** POST /api/v1/outputs (admin token): Add or change an output or webhook */
+/** POST /api/v1/outputs (admin token): Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses one an output has), or change one (its id) */
 export interface SaveOutput {
-  body: {
-    id: string;
+  body?: {
+    /** the output to change; left out for a new one, whose id is made from its name (409 when an output has that id: its secrets stay) */
+    id?: string;
+    /** what the person calls it; a new one's id is made from it */
+    name?: string;
     /** header name -> value, sent with each push */
     headers?: Record<string, string>;
   };
@@ -3942,6 +3958,7 @@ export interface V1 {
   "/api/v1/stations/{id}/confirm": { POST: ConfirmStation };
   "/api/v1/stations/{id}/start": { POST: StartStation };
   "/api/v1/stations/{id}/stop": { POST: StopStation };
+  "/api/v1/stop": { POST: StopServing };
   "/api/v1/pause": { POST: Pause };
   "/api/v1/resume": { POST: Resume };
   "/api/v1/utterances": { GET: ListUtterances };

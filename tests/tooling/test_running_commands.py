@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The commands that drive the serve running in this home from the Terminal: ``pause``,
-``resume``, ``stations list``, ``stations add``, ``alerts rules``, ``alerts mute`` and
-``unmute``, and ``models recheck``. Each runs with ``main`` in this process;
+``resume``, ``stop``, ``stations list``, ``stations add``, ``alerts rules``, ``alerts mute``
+and ``unmute``, and ``models recheck``. Each runs with ``main`` in this process;
 the serve it talks to is a real one in a process of its own, or the app of tests/support/app.py
 whose home's lock names its page."""
 
@@ -26,7 +26,7 @@ from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from tests.web.test_agent import PAUSE_KEYS, TOOL_STATION_KEYS, Lines, wavescribe
 from wavescribe import home
-from wavescribe.agent import DEFAULT_URL
+from wavescribe.agent import DEFAULT_URL, home_cli
 from wavescribe.agent.home_cli import example_lists, list_entries, own_url
 from wavescribe.cli import main
 
@@ -139,13 +139,45 @@ def test_a_real_serve_is_found_in_its_home_and_driven_from_the_terminal(
     finally:
         p.send_signal(signal.SIGTERM)
         assert p.wait(30) == 143, log.read_text()
-    for argv in (["pause"], ["resume"], ["stations"], ["stations", "add", "--list", "world"]):
+    for argv in (
+        ["pause"],
+        ["resume"],
+        ["stop"],
+        ["stations"],
+        ["stations", "add", "--list", "world"],
+    ):
         code, out, err = run(capsys, h, *argv)
         assert (code, out) == (1, "")
         assert err == (
             f"wavescribe: Wavescribe isn't running in this home ({h.resolve()}): "
             "start it with `uv run wavescribe serve`, or open the app\n"
         )
+
+
+@pytest.mark.parametrize(
+    ("argv", "said"), [((), "Wavescribe stopped.\n"), (("--json",), '{"stopping": true}\n')]
+)
+def test_stop_asks_the_serve_of_this_home_to_stop_and_it_exits_with_code_0(
+    tmp_path: Path, capsys, argv: tuple[str, ...], said: str
+) -> None:
+    """It asks over the page's address, with no signal (a SIGTERM would end serve with 143),
+    and says so once serve has let go of the home: its ready file gone, its log saying who
+    asked."""
+    h = tmp_path / "h"
+    p, log = start_serve(tmp_path)
+    try:
+        ready_file(h / "data" / "serve.json", p, log)
+        assert run(capsys, h, "stop", *argv) == (0, said, "")
+        assert home.running() is None
+        assert p.wait(30) == 0, log.read_text()
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    assert not (h / "data" / "serve.json").exists()
+    logged = lines((h / "data" / "logs" / "wavescribe.jsonl").read_text())
+    assert [r.get("why") for r in logged if r["msg"] == "serve_stop"] == ["asked by page"]
+    assert [r["status"] for r in logged if r.get("route") == "/api/v1/stop"] == [200]
 
 
 # -- against an app in this process -------------------------------------------------------
@@ -346,6 +378,23 @@ def test_a_home_held_without_a_page_or_by_a_serve_that_doesnt_answer(
             f"{gone.rstrip('/')} but doesn't answer: try again in a "
             "moment\n"
         )
+
+
+def test_stop_says_so_when_the_serve_still_holds_the_home_after_it_was_asked(
+    node: Running, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """The app stops, but the home stays held (here by the test): asked, and still running
+    once the wait is over, it says what to do, and exits with code 1."""
+    monkeypatch.setattr(home_cli, "STOP_WAIT_S", 0.3)
+    code, out, err = run(capsys, tmp_path / "h", "stop")
+    pid = os.getpid()  # the holder the lock file names
+    assert (code, out) == (1, "")
+    assert err == (
+        f"wavescribe: Wavescribe was asked to stop and still runs in this home (pid {pid}) "
+        "after 0.3 s: it may still be closing a receiver or a download. Ask again in a moment, "
+        f"or stop it with `kill {pid}`\n"
+    )
+    wait_for(lambda: not node.runner.is_alive())  # asked: the app stopped
 
 
 # -- follow, digest and mcp find the serve of this home ---------------------------------------

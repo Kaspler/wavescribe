@@ -18,8 +18,9 @@ without).
 The modules only some operating systems have (`OS_MODULES`) are imported in `wavescribe/platform`
 alone, so every other module imports anywhere, and only it asks which system it runs on
 (`SYSTEM_ASKS`) or runs macOS's own programs (`MAC_PROGRAMS`: named first in a command, or by
-their path; a command is a list or tuple given to a call or joined to more with `+`, or one
-with an option such as `-v`).
+their path; a command is a list or tuple given to a call, first or as `args=`, or joined to
+more with `+`, or one with an option such as `-v`). A command kept in a name first and given
+by it (`CMD = ["say", text]; run(CMD)`) is not seen.
 
     python3 scripts/check_layers.py           # check
     python3 scripts/check_layers.py --write   # drop the lines of imports that are gone
@@ -54,6 +55,7 @@ PLACES = {
     "modelload": "parts",
     "modelremove": "parts",
     "mlxmem": "parts",
+    "models": "parts",  # the backends that run models, by name
     "downloads": "parts",
     "guide_videos": "parts",
     "system": "parts",
@@ -67,6 +69,7 @@ PLACES = {
     "radio.holders": "parts",  # which program holds a dongle: the receivers' hardware
     # pipeline and radio
     "pipeline": "flow",
+    "build": "flow",  # the store, alerter and pipeline listen and serve both run
     "remote": "flow",
     "ask": "flow",
     "outputs": "flow",
@@ -103,6 +106,7 @@ PLACES = {
     "rules.text": "domain",
     "radio.bandplan": "domain",
     "radio.confirmations": "domain",
+    "radio.policies": "domain",
     "radio.kinds": "domain",
     "radio.offers": "domain",
     "radio.words": "domain",
@@ -218,8 +222,9 @@ def os_imports() -> list[str]:
 
 def _command(node: ast.AST, given: set[int]) -> str | None:
     """The program a command runs when it is one of `MAC_PROGRAMS`: a list or tuple whose first
-    item names it, given to a call or joined to more (``given``), or holding an option ("-v").
-    Words in a tuple elsewhere, ("say", "notify"), are no command."""
+    item names it, given to a call (first, or as ``args=``) or joined to more (``given``), or
+    holding an option ("-v"). Words in a tuple elsewhere, ("say", "notify"), are no command;
+    nor is a command kept in a name and given by it, which this doesn't follow."""
     if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
         return None
     first = node.elts[0]
@@ -241,7 +246,9 @@ def mac_programs() -> list[str]:
         if module == PLATFORM or module.startswith(f"{PLATFORM}."):
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-        given = {id(n.args[0]) for n in ast.walk(tree) if isinstance(n, ast.Call) and n.args}
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        given = {id(n.args[0]) for n in calls if n.args}
+        given |= {id(k.value) for n in calls for k in n.keywords if k.arg == "args"}
         given |= {
             id(n.left)
             for n in ast.walk(tree)

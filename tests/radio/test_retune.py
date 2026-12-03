@@ -196,8 +196,8 @@ def test_a_stopped_watch_asks_before_a_retune_leaves_it_out(tmp_path: Path) -> N
     try:
         assert r.app.unavailable == {} and r.app.running() == set()
         body = {"device": "a", "mhz": 99.5, "language": "de-DE"}
-        status, ask = r.call("POST", "/api/manage/radio/tune", body)
-        assert status == 400 and ask["code"] == "retune", ask
+        status, ask = r.call("POST", "/api/v1/radio/tune", body)
+        assert status == 409 and ask["code"] == "retune", ask
         assert ask["unfit"] == [{"id": "ham2m", "name": "Two metres", "running": False}]
         assert ask["holders"] == [] and ask["center_mhz"] == 99.2
         assert ask["error"] == (
@@ -208,7 +208,7 @@ def test_a_stopped_watch_asks_before_a_retune_leaves_it_out(tmp_path: Path) -> N
         assert r.app.config.devices[0].center_hz == round(two_metres_centre() * 1e6)
         assert len(r.app.config.stations) == 2  # nothing was added
 
-        status, st = r.call("POST", "/api/manage/radio/tune", {**body, "retune": True})
+        status, st = r.call("POST", "/api/v1/radio/tune", {**body, "retune": True})
         assert status == 200, st
         assert st["receiver"] == {"id": "a", "center_mhz": 99.2, "moved": True}
         assert st["unfit"] == [{"id": "ham2m", "name": "Two metres", "running": False}]
@@ -250,15 +250,15 @@ def test_a_switched_off_watch_constrains_nothing(tmp_path: Path) -> None:
     try:
         assert r.call("POST", "/api/manage/stations/ham2m", {"disabled": True})[0] == 200
         body = {"device": "a", "mhz": 99.5, "language": "de-DE"}
-        status, st = r.call("POST", "/api/manage/radio/tune", body)
+        status, st = r.call("POST", "/api/v1/radio/tune", body)
         assert status == 200, st
         assert st["unfit"] == [] and r.app.config.devices[0].center_hz == 99_200_000
         assert r.app.unavailable["ham2m"] == "switched off on the page"
         # Back to 2 m from the receivers page: only the station just added is asked about.
-        status, ask = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 145.0})
+        status, ask = r.call("POST", "/api/v1/receivers/a", {"center_mhz": 145.0})
         # Whether the station just added runs yet depends on when its start lands, so only who
         # is asked about is compared here; the next test holds what "running" says.
-        assert status == 400
+        assert status == 409
         assert [(u["id"], u["name"]) for u in ask["unfit"]] == [(st["id"], "99.5 MHz")]
     finally:
         r.close()
@@ -271,8 +271,8 @@ def test_the_receivers_page_asks_the_same_question(tmp_path: Path) -> None:
     held = {"rpt"}
     r.app.running = lambda: real() | held  # type: ignore[method-assign]
     try:
-        status, ask = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 98.0})
-        assert status == 400 and ask["code"] == "retune", ask
+        status, ask = r.call("POST", "/api/v1/receivers/a", {"center_mhz": 98.0})
+        assert status == 409 and ask["code"] == "retune", ask
         assert ask["unfit"] == [
             {"id": "ham2m", "name": "Two metres", "running": False},
             {"id": "rpt", "name": "Repeater", "running": True},
@@ -284,10 +284,10 @@ def test_the_receivers_page_asks_the_same_question(tmp_path: Path) -> None:
             "receiver hears them again."
         )
         # On a narrow channel's very centre: that one is left out too, for its spike.
-        status, ask = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 145.1})
-        assert status == 400 and [s["id"] for s in ask["unfit"]] == ["rpt"]
+        status, ask = r.call("POST", "/api/v1/receivers/a", {"center_mhz": 145.1})
+        assert status == 409 and [s["id"] for s in ask["unfit"]] == ["rpt"]
 
-        status, rx = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 98.0, "retune": True})
+        status, rx = r.call("POST", "/api/v1/receivers/a", {"center_mhz": 98.0, "retune": True})
         assert status == 200, rx
         assert {s["id"]: s["out_of_reach"] is not None for s in rx["stations"]} == {
             "ham2m": True,
@@ -350,7 +350,7 @@ def hand_tuned(tmp_path: Path) -> Running:
     r = running(tmp_path, raw)
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
     held: set[str] = set()
     real = r.app.running
     r.app.running = lambda: real() | held  # type: ignore[method-assign]
@@ -366,7 +366,7 @@ def test_add_from_a_receiver_tuned_by_hand_on_find_is_one_call(tmp_path: Path) -
         st = r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "find"})[1]
         assert st["open"] and st["center_mhz"] == pytest.approx(99.2)
         body = {"device": "x", "mhz": 99.5, "language": "fr-FR"}
-        status, added = r.call("POST", "/api/manage/radio/tune", body)
+        status, added = r.call("POST", "/api/v1/radio/tune", body)
         assert status == 200, added
         assert added["running"] is True and added.get("start_error") is None
         assert added["live_closed"] is True and added["unfit"] == []
@@ -384,8 +384,9 @@ def test_add_from_a_receiver_tuned_by_hand_on_find_is_one_call(tmp_path: Path) -
 def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_path: Path) -> None:
     r = hand_tuned(tmp_path)
     try:
-        pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-        walkies = r.call("POST", "/api/manage/radio/tune", pmr)[1]
+        r.may_listen("private")
+        pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+        walkies = r.call("POST", "/api/v1/radio/tune", pmr)[1]
         r.call("POST", f"/api/manage/stations/{walkies['id']}/stop")
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "find"})
         status, held = r.call("POST", f"/api/manage/stations/{walkies['id']}/start")
@@ -394,15 +395,15 @@ def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_p
         )
 
         body = {"device": "x", "mhz": 99.5, "language": "fr-FR"}
-        status, ask = r.call("POST", "/api/manage/radio/tune", body)
-        assert status == 400 and ask["code"] == "retune"
+        status, ask = r.call("POST", "/api/v1/radio/tune", body)
+        assert status == 409 and ask["code"] == "retune"
         assert ask["unfit"] == [{"id": walkies["id"], "name": walkies["name"], "running": False}]
         assert r.app.live.is_open("x")  # nothing changed while it asks
         assert "445.85" not in ask["error"]  # never the centre it was set to before
         assert ask["holders"] == [] and "It isn't running now." in ask["error"]
         assert ask["error"].endswith("Hearing by hand on Receiver X ends.")
 
-        status, added = r.call("POST", "/api/manage/radio/tune", {**body, "retune": True})
+        status, added = r.call("POST", "/api/v1/radio/tune", {**body, "retune": True})
         assert status == 200 and added["running"] is True and added["live_closed"] is True
         assert r.app.unavailable[walkies["id"]].startswith("Receiver X doesn't hear")
     finally:
@@ -414,17 +415,18 @@ def test_add_from_a_receiver_tuned_by_hand_asks_for_stations_it_leaves_out(tmp_p
 def test_keep_it_as_a_station_under_listen_asks_without_letting_go(tmp_path: Path) -> None:
     r = hand_tuned(tmp_path)
     try:
-        pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-        r.call("POST", "/api/manage/radio/tune", pmr)
+        r.may_listen("private")
+        pmr = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+        r.call("POST", "/api/v1/radio/tune", pmr)
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen", "pause": True})
         status, ask = r.call(
-            "POST", "/api/manage/live/x/station", {"does": "listen", "language": "fr-FR"}
+            "POST", "/api/v1/radio/hand/x/station", {"does": "listen", "language": "fr-FR"}
         )
-        assert status == 400 and ask["code"] == "retune", ask
+        assert status == 409 and ask["code"] == "retune", ask
         assert r.app.live.is_open("x")
         status, added = r.call(
             "POST",
-            "/api/manage/live/x/station",
+            "/api/v1/radio/hand/x/station",
             {"does": "listen", "language": "fr-FR", "retune": True},
         )
         assert status == 200 and added["live_closed"] is True and added["transcribe"] is False
@@ -443,11 +445,11 @@ def test_a_station_kept_or_added_keeps_the_languages_asked_for_none_included(
         r.call("POST", "/api/manage/home-language", {"translate_to": []})  # None: originals
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen"})
         keep = {"does": "transcribe", "language": "fr-FR", "translate_to": [], "retune": True}
-        status, kept = r.call("POST", "/api/manage/live/x/station", keep)
+        status, kept = r.call("POST", "/api/v1/radio/hand/x/station", keep)
         assert status == 200 and kept["translate_to"] == [] and kept["translate"] is False, kept
         added = r.call(
             "POST",
-            "/api/manage/radio/tune",
+            "/api/v1/radio/tune",
             {"device": "x", "mhz": 99.9, "language": "fr-FR", "retune": True},
         )[1]
         assert added["translate_to"] == []  # asked for none: the home's, None for now
@@ -471,7 +473,7 @@ def test_the_languages_of_a_station_in_language_auto_are_kept_and_can_be_changed
     try:
         r.call("POST", "/api/manage/live/x", {"mhz": 99.5, "from": "listen"})
         keep = {"does": "listen", "language": "auto", "languages": ["fr-FR", "en"]}
-        status, added = r.call("POST", "/api/manage/live/x/station", keep)
+        status, added = r.call("POST", "/api/v1/radio/hand/x/station", keep)
         assert status == 200 and added["languages"] == ["fr-FR", "en"], added
         assert r.app.config.get(added["id"]).languages == ("fr-FR", "en")
 

@@ -70,7 +70,7 @@ def wanted(settings: Any) -> bool:
 
 
 def is_whisper(entry: ModelEntry) -> bool:
-    return "whisper" in entry.id.lower()
+    return entry.family == "whisper"
 
 
 def other_language(flags: Iterable[str]) -> str | None:

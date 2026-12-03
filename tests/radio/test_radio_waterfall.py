@@ -286,14 +286,14 @@ def test_tune_on_any_receiver_moves_none(tmp_path: Path) -> None:
     try:
         wait_for(lambda: r.app.running() == {"valley"})
         status, kept = r.call(
-            "POST", "/api/manage/radio/tune", {"device": "any", "mhz": 92.9, "name": "Hill too"}
+            "POST", "/api/v1/radio/tune", {"device": "any", "mhz": 92.9, "name": "Hill too"}
         )
         assert status == 200, kept
         assert kept["receiver"] == {"id": "a", "center_mhz": 92.0, "moved": False}
         wait_for(lambda: view(r, kept["id"])["written_by"] == "a")
         assert view(r, kept["id"])["receiver"] == "any"
         status, far = r.call(
-            "POST", "/api/manage/radio/tune", {"device": "any", "mhz": 98.3, "name": "River too"}
+            "POST", "/api/v1/radio/tune", {"device": "any", "mhz": 98.3, "name": "River too"}
         )
         # Where no receiver hears it: saved all the same, kept, and it waits; nothing moves.
         assert status == 200, far

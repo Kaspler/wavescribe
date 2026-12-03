@@ -89,7 +89,7 @@ def test_a_listing_that_fails_says_why_in_place_of_no_receiver(
     assert view["dongles"] == [] and view["listing"] == {"error": error, "detail": detail}
     # Settings → Receivers and My setup ask the receivers view: the same words, and whether
     # the app carries its own tools (no brew command there).
-    status, rx = radio.call("GET", "/api/manage/receivers?scan=1")
+    status, rx = radio.call("GET", "/api/v1/receivers?scan=1")
     assert status == 200 and rx["listing"] == view["listing"] and rx["mac_app"] is app
     if fail == "dyld":
         assert "brew" not in error
@@ -111,7 +111,7 @@ def test_a_listing_that_works_says_nothing_of_how_it_went(
     monkeypatch.setenv("FAKE_RTL_SERIALS", "")  # "No supported devices found.": none plugged in
     view = fresh_view(radio)
     assert view["dongles"] == [] and "listing" not in view
-    assert "listing" not in radio.call("GET", "/api/manage/receivers?scan=1")[1]
+    assert "listing" not in radio.call("GET", "/api/v1/receivers?scan=1")[1]
     # A failure is said only while it lasts.
     monkeypatch.setenv("FAKE_RTL_TEST_FAIL", "dyld")
     assert "listing" in fresh_view(radio)
@@ -208,7 +208,7 @@ def test_the_views_say_what_macos_sees_from_the_one_reading_they_share(
     assert sorted(h["program"] for h in view["usb_held"]) == ["rtl_power", "sdrpp"]
     # The page polls both views: the registry is read once for them, as for the radio view alone.
     radio.call("GET", "/api/manage/radio")
-    status, rx = radio.call("GET", "/api/manage/receivers?scan=1")
+    status, rx = radio.call("GET", "/api/v1/receivers?scan=1")
     assert status == 200 and rx["usb_seen"] == 4 and readings() == 1
     # One the tools list is offered, with what holds it, and isn't among those held unlisted.
     monkeypatch.setenv("FAKE_RTL_SERIALS", "00002345")

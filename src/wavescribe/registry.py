@@ -120,6 +120,15 @@ class ModelEntry:
     # in one sentence for someone choosing (no full stop): the plan offers it on a Mac with room.
     stronger_than: tuple[str, ...] = ()
     stronger_why: str = ""
+    # The model family, where what Wavescribe does depends on it: "whisper" can be told the
+    # station's language and can say which one it hears (asr/recheck.py, asr/language.py).
+    family: str = ""
+
+    def __post_init__(self) -> None:
+        # One written without a family (a person's own, or one added from a search before
+        # entries said it) is a Whisper when its id says so, as it always was.
+        if not self.family and "whisper" in self.id.lower():
+            object.__setattr__(self, "family", "whisper")
 
     @property
     def kind(self) -> str:
@@ -832,6 +841,7 @@ def _parse_local_entry(raw: dict[str, Any], path: Path) -> ModelEntry:
         summary=str(raw.get("summary", "")),
         stronger_than=tuple(raw.get("stronger_than", ())),
         stronger_why=str(raw.get("stronger_why", "")),
+        family=str(raw.get("family", "")).lower(),
     )
 
 
@@ -870,4 +880,5 @@ def _parse_entry(raw: dict[str, Any]) -> ModelEntry:
         summary=str(raw.get("summary", "")),
         stronger_than=tuple(raw.get("stronger_than", ())),
         stronger_why=str(raw.get("stronger_why", "")),
+        family=str(raw.get("family", "")).lower(),
     )

@@ -4,13 +4,14 @@ of a cut reply is kept, and the answer says what came back and what didn't."""
 
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.support.app import Running, make_app
 from wavescribe.rules import suggest
 from wavescribe.rules.suggest import budget, in_script, read_words
-from wavescribe.web import api
 
 REPLIES = {
     "de": '["Regierung", "Bundesregierung", "Kabinett"]',
@@ -235,19 +236,29 @@ def fake_app(llm, backend: str = "mlx-lm", accept: bool = True) -> SimpleNamespa
     )
 
 
-def suggest_over_the_api(app, languages: list[str]):
-    return api.dispatch(
-        app,
-        "POST",
-        "/api/manage/rules/suggest",
-        {},
-        {"terms": ["government", " "], "languages": languages},
-    )
+@pytest.fixture
+def node(tmp_path: Path):
+    r = Running(make_app(tmp_path))
+    yield r
+    r.close()
 
 
-def test_the_page_is_told_what_came_back_in_each_language() -> None:
+def suggest_over_the_api(node: Running, fake: SimpleNamespace, languages: list[str]):
+    """POST /api/v1/rules/suggest as the page asks it, ``fake``'s assistant answering."""
+    real, node.app.assistant = node.app.assistant, fake.assistant
+    try:
+        return node.call(
+            "POST",
+            "/api/v1/rules/suggest",
+            {"terms": ["government", " "], "languages": languages},
+        )
+    finally:
+        node.app.assistant = real
+
+
+def test_the_page_is_told_what_came_back_in_each_language(node: Running) -> None:
     llm = Llm({**REPLIES, "he": '["ממשלה", "הממ'}, cut=("he",))
-    status, out = suggest_over_the_api(fake_app(llm), ["de", "he", "de"])
+    status, out = suggest_over_the_api(node, fake_app(llm), ["de", "he", "de"])
     assert status == 200
     assert sorted(out) == ["at", "count", "empty", "languages", "message", "note", "terms"]
     assert out["terms"] == {"de": ["Regierung", "Bundesregierung", "Kabinett"], "he": ["ממשלה"]}
@@ -255,22 +266,22 @@ def test_the_page_is_told_what_came_back_in_each_language() -> None:
     assert out["languages"]["he"]["why"] == "cut"
 
 
-def test_no_word_at_all_is_a_refusal_that_says_why_and_never_a_success() -> None:
+def test_no_word_at_all_is_a_refusal_that_says_why_and_never_a_success(node: Running) -> None:
     # Every reply cut before its first word: what the page once took for suggestions added.
     langs = ("de", "fr", "es", "he", "ar", "ja", "pl", "it")
     cut = Llm(dict.fromkeys(langs, '{"d'), cut=langs)
-    status, out = suggest_over_the_api(fake_app(cut), list(cut.replies))
-    assert status == 400 and out["code"] == "no_suggestions" and out["count"] == 0
+    status, out = suggest_over_the_api(node, fake_app(cut), list(cut.replies))
+    assert status == 409 and out["code"] == "no_suggestions" and out["count"] == 0
     assert out["error"].startswith("No suggestions came back. None for German (the model's")
     assert not any(out["terms"].values()) and len(out["empty"]) == 8
     assert {e["why"] for e in out["languages"].values()} == {"cut"}
 
-    status, out = suggest_over_the_api(fake_app(Llm(REPLIES), accept=False), ["de", "fr"])
-    assert status == 400 and out["code"] == "no_suggestions"
+    status, out = suggest_over_the_api(node, fake_app(Llm(REPLIES), accept=False), ["de", "fr"])
+    assert status == 409 and out["code"] == "no_suggestions"
     assert {e["why"] for e in out["languages"].values()} == {"busy"}
 
     for app in (fake_app(None), fake_app(Llm(REPLIES), backend="ctranslate2-madlad")):
-        status, out = suggest_over_the_api(app, ["de"])
-        assert status == 400 and out["code"] == "no_llm" and "need an LLM" in out["error"]
-    status, out = suggest_over_the_api(fake_app(Llm(REPLIES)), [])
-    assert status == 400 and "at least one language" in out["error"]
+        status, out = suggest_over_the_api(node, app, ["de"])
+        assert status == 409 and out["code"] == "no_llm" and "need an LLM" in out["error"]
+    status, out = suggest_over_the_api(node, fake_app(Llm(REPLIES)), [])
+    assert status == 409 and "at least one language" in out["error"]

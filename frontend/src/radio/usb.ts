@@ -1,5 +1,5 @@
 // What the page says where it offers no USB receiver, from what the server says beside the ones it
-// lists (GET /api/manage/radio, /api/manage/receivers?scan=1): why the radio tools' listing failed,
+// lists (GET /api/manage/radio, GET /api/v1/receivers with scan): why the radio tools' listing failed,
 // how many receivers macOS itself sees on USB, and what holds one the tools didn't list. Pure: no
 // page or network here, so the node tests run it as it is.
 

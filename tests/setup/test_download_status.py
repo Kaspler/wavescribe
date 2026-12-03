@@ -93,7 +93,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
         "percent": 25.0,
         "failed": [],
     }
-    node.call("POST", "/api/manage/models/m/stop")
+    node.call("POST", "/api/v1/models/m/stop")
     assert hello(node)["downloads"] == NONE  # stopped on purpose: not a failure
 
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(FAILS, folder))
@@ -114,7 +114,7 @@ def test_the_downloads_in_hello_running_then_failed_then_started_again(
     monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(WRITES, folder))
     node.call("POST", "/api/manage/models/m/fetch")
     assert hello(node)["downloads"]["failed"] == []
-    node.call("POST", "/api/manage/models/m/stop")
+    node.call("POST", "/api/v1/models/m/stop")
 
 
 def test_a_removed_model_is_no_longer_a_failed_download(
@@ -166,7 +166,7 @@ def test_the_status_event_says_a_download_at_once_and_while_it_runs(
         assert all(b[0] - a[0] < 3 for a, b in itertools.pairwise(times))
 
         monkeypatch.setattr(downloads, "fetch_command", lambda _m: child(FAILS, folder))
-        node.call("POST", "/api/manage/models/m/stop")  # ends: said at once
+        node.call("POST", "/api/v1/models/m/stop")  # ends: said at once
         while (event := next_event()[1])["downloads"]["running"]:
             pass
         assert event["downloads"] == NONE

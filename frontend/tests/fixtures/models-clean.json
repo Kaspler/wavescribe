@@ -6,6 +6,7 @@
    "summary": "Hears where speech starts and stops",
    "capability": "vad",
    "backend": "silero-onnx",
+   "family": "",
    "languages": [
     "*"
    ],
@@ -28,6 +29,7 @@
    "disk": "16777231",
    "license_url": "https://github.com/snakers4/silero-vad/blob/v6.2.3/LICENSE",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": 1
   },
@@ -37,6 +39,7 @@
    "summary": "Tells speech from music, so most songs aren't written down",
    "capability": "gate",
    "backend": "yamnet-litert",
+   "family": "",
    "languages": [
     "*"
    ],
@@ -59,6 +62,7 @@
    "disk": "16777231",
    "license_url": "https://github.com/tensorflow/models/blob/master/LICENSE",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": 1
   },
@@ -68,6 +72,7 @@
    "summary": "Writes down speech in 25 European languages",
    "capability": "asr",
    "backend": "parakeet-mlx",
+   "family": "",
    "languages": [
     "bg",
     "cs",
@@ -114,6 +119,7 @@
    "disk": "16777231",
    "license_url": "https://creativecommons.org/licenses/by/4.0/",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": 1
   },
@@ -123,6 +129,7 @@
    "summary": "Translates between 419 languages, on the processor",
    "capability": "translate",
    "backend": "ctranslate2-madlad",
+   "family": "",
    "languages": [
     "*"
    ],
@@ -145,6 +152,7 @@
    "disk": "16777231",
    "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": 2
   },
@@ -154,6 +162,7 @@
    "summary": "Writes down speech in 99 languages; the quicker Whisper",
    "capability": "asr",
    "backend": "mlx-audio",
+   "family": "whisper",
    "languages": [
     "en",
     "zh",
@@ -274,6 +283,7 @@
    "disk": "16777231",
    "license_url": "https://github.com/openai/whisper/blob/main/LICENSE",
    "detects_languages": false,
+   "tells_languages": true,
    "error": null,
    "chain_position": 2
   },
@@ -283,6 +293,7 @@
    "summary": "Writes down speech in 99 languages; the larger, slower Whisper",
    "capability": "asr",
    "backend": "mlx-audio",
+   "family": "whisper",
    "languages": [
     "en",
     "zh",
@@ -403,6 +414,7 @@
    "disk": "16777231",
    "license_url": "https://huggingface.co/openai/whisper-large-v3",
    "detects_languages": false,
+   "tells_languages": true,
    "error": null,
    "chain_position": null
   },
@@ -412,6 +424,7 @@
    "summary": "Writes down speech in 13 languages; slower than real time in tests",
    "capability": "asr",
    "backend": "mlx-audio",
+   "family": "",
    "languages": [
     "en",
     "fr",
@@ -446,6 +459,7 @@
    "disk": "16777231",
    "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": null
   },
@@ -455,6 +469,7 @@
    "summary": "Writes down speech in 30 languages and 22 Chinese dialects",
    "capability": "asr",
    "backend": "mlx-audio",
+   "family": "",
    "languages": [
     "zh",
     "en",
@@ -506,6 +521,7 @@
    "disk": "16777231",
    "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": null
   },
@@ -515,6 +531,7 @@
    "summary": "Writes down speech in 34 languages",
    "capability": "asr",
    "backend": "mlx-audio",
+   "family": "",
    "languages": [
     "en",
     "es",
@@ -570,6 +587,7 @@
    "disk": "16777231",
    "license_url": "https://openmdw.ai/license/1-1",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": null
   },
@@ -579,6 +597,7 @@
    "summary": "Translates 201 languages and dialects, checks alerts and answers questions",
    "capability": "translate",
    "backend": "mlx-lm",
+   "family": "",
    "languages": [
     "*"
    ],
@@ -601,6 +620,7 @@
    "disk": "16777231",
    "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
    "detects_languages": false,
+   "tells_languages": false,
    "error": null,
    "chain_position": 1
   }

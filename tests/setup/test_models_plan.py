@@ -19,7 +19,7 @@ import pytest
 
 from tests.setup.test_models_by_choice import MACHINE
 from tests.support.app import Running, make_app
-from wavescribe import admin
+from wavescribe import admin, platform
 from wavescribe.catalog import models as cat
 from wavescribe.cli import main
 from wavescribe.invocation import typed
@@ -32,6 +32,8 @@ MAC_8 = cat.Machine("Apple M2", 8.0, 8, 4, 4, "27.0.1", 100, None)
 MAC_16 = cat.Machine("Apple M2 Pro", 16.0, 16, 6, 4, "27.0.1", 200, None)
 MAC_32 = cat.Machine("Apple M1 Max", 32.0, 32, 8, 2, "27.0.1", 400, None)
 MAC_64 = MACHINE
+# A computer whose GPU has 12 GB of its own (a graphics card) beside 16 GB.
+CARD_12 = cat.Machine("a desktop", 16.0, None, 8, None, None, None, None, gpu_memory_gb=12.0)
 
 # id: capability, backend, languages, size (GB), what was measured ("": never measured). The
 # first speech model in the chain was never measured; the Whisper tells languages apart; the
@@ -138,7 +140,9 @@ def fits_together(p: dict[str, Any]) -> None:
                 assert o["fits"] and o["fits_beside"] and o["doesnt_fit"] is None
             if not o["fits"]:
                 assert o["role"] == "doesnt_fit"
-                assert o["doesnt_fit"].startswith("Doesn't fit this Mac: it needs about")
+                assert o["doesnt_fit"].startswith(
+                    f"Doesn't fit this {platform.MACHINE}: it needs about"
+                )
 
 
 def test_each_job_recommends_one_and_offers_the_others_with_why_and_cost(
@@ -765,6 +769,116 @@ def test_the_page_asks_for_it_and_bad_input_is_a_400(tmp_path: Path, monkeypatch
         assert r.call("GET", "/api/manage/models/plan?want=read&languages=es")[0] == 403
     finally:
         r.close()
+
+
+def test_with_a_graphics_card_the_models_go_in_its_memory_and_the_machine_reads_as_before(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The card's memory is budgeted beside the computer's: its 12 GB and 10 of the computer's
+    16 (16 GB of unified memory would give 10.0 in all). What the models' views say of the
+    machine has a Mac's keys, and names the card's memory and each memory's budget."""
+    monkeypatch.setattr(cat, "machine", lambda: CARD_12)
+    r = Running(make_app(tmp_path, stations={}, models=models("vad-x")))
+    try:
+        status, p = r.call("GET", "/api/v1/models/plan?want=read&languages=es")
+        assert status == 200, p
+        assert p["machine"]["budget_gb"] == 22.0 and p["machine"]["gpu_limit_gb"] == 12.0
+        fits_together(p)
+        status, view = r.call("GET", "/api/v1/models")
+        assert status == 200 and view["machine"] == p["machine"]
+        monkeypatch.setattr(cat, "machine", lambda: MAC_32)
+        mac = r.call("GET", "/api/v1/models")[1]["machine"]
+        assert mac["budget_gb"] == 21.3
+        card = {"gpu_memory_gb": 12.0, "gpu_budget_gb": 12.0, "cpu_budget_gb": 10.0}
+        assert set(p["machine"]) == set(mac) | set(card)
+        assert {k: p["machine"][k] for k in card} == card
+    finally:
+        r.close()
+
+
+def test_with_a_graphics_card_models_measured_together_count_by_their_estimates(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A measurement is one process's footprint in unified memory, which says nothing of a
+    card's: there the writer and Speech-X count by their estimates, as models never measured."""
+    pair = MeasuredSet(("speech-x", "writer-x"), 6.0, 5.1, "a test run")
+    url = "/api/v1/models/plan?want=translate&languages=es,auto&into=en"
+    monkeypatch.setattr(cat, "machine", lambda: CARD_12)
+    r = Running(make_app(tmp_path, stations={}, models=models(measured=(pair,))))
+    try:
+        status, p = r.call("GET", url)
+        assert status == 200, p
+        assert chosen(p) == {"es": "speech-x", "auto": "whisper-x", "translation": "writer-x"}
+        assert p["memory_gb"] == 10.4 and p["memory_measured"] == []  # the estimates
+        jobs = [*p["jobs"]["speech"], p["jobs"]["translation"]]
+        assert all(o["memory_measured"] is None for job in jobs for o in job["options"])
+        monkeypatch.setattr(cat, "machine", lambda: MAC_16)  # on a Mac, the measurement counts
+        p = r.call("GET", url)[1]
+        assert p["memory_gb"] == 7.8 and [ms["models"] for ms in p["memory_measured"]] == [
+            ["speech-x", "writer-x"]
+        ]
+    finally:
+        r.close()
+
+
+def test_with_a_graphics_card_each_model_goes_in_the_memory_it_computes_in(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """With a card, the models on the GPU share its memory and those on the CPU (MADLAD) the
+    computer's: a 2 GB card holds Speech-X, and the computer the translator beside it, where one
+    budget of 2 GB would hold only one of the two. What the plan says they need and what it
+    says Wavescribe may use both count the two memories, each one's share is said, and a model
+    too big for the card is told against the card's memory. A machine that isn't a Mac is
+    called a computer."""
+    card = dataclasses.replace(CARD_12, gpu_memory_gb=2.0)
+    monkeypatch.setattr(cat, "machine", lambda: card)
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    r = Running(make_app(tmp_path, stations={}, models=models()))
+    try:
+        status, p = r.call("GET", "/api/v1/models/plan?want=translate&languages=es&into=en")
+        assert status == 200, p
+        assert chosen(p) == {"es": "speech-x", "translation": "words-x"}
+        assert p["memory_gb"] == 2.5 and p["machine"]["budget_gb"] == 12.0  # 2 + 10
+        assert p["machine"]["gpu_budget_gb"] == 2.0 and p["machine"]["cpu_budget_gb"] == 10.0
+        fits_together(p)
+        words = option(p["jobs"]["translation"], "words-x")
+        assert words["fit"]["level"] == "good" and words["fit"]["available_gb"] == 10.0
+        writer = option(p["jobs"]["translation"], "writer-x")
+        assert writer["doesnt_fit"].startswith("Doesn't fit this computer") and not writer["fits"]
+        assert writer["doesnt_fit"].endswith(
+            "Wavescribe may use 2.0 GB of its graphics card's 2 GB."
+        )
+        assert option(p["jobs"]["speech"][0], "speech-x")["why"].startswith(
+            "Recommended for Spanish on this computer: "
+        )
+        assert "Mac" not in json.dumps(p)
+    finally:
+        r.close()
+    registry = models()(tmp_path / "cli")
+    monkeypatch.setattr(ModelRegistry, "load", classmethod(lambda cls, *a, **k: registry))
+    assert main(["models", "plan", "--want", "translate", "--languages", "es", "--into", "en"]) == 0
+    assert capsys.readouterr().out.startswith(
+        "This computer: 16 GB, and a graphics card with 2 GB; Wavescribe may use 12 GB for models "
+        "(2 GB on the card, 10 GB of its own), and the recommended ones need about 2.5 GB together."
+    )
+
+
+def test_off_a_mac_the_machine_is_a_computer_with_no_graphics_card_known(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Off a Mac nothing reads a graphics card's own memory yet, so the computer's memory is the
+    one budget, as on a Mac; the models' view calls the machine a computer and names no card."""
+    monkeypatch.setattr(platform, "IS_MAC", False)
+    monkeypatch.setattr(platform, "MACHINE", "computer")
+    cat.machine.cache_clear()
+    r = Running(make_app(tmp_path, stations={}, models=models()))
+    try:
+        mc = r.call("GET", "/api/v1/models")[1]["machine"]
+    finally:
+        r.close()
+        cat.machine.cache_clear()
+    assert (mc["called"], mc["macos"]) == ("computer", None)
+    assert not {"gpu_memory_gb", "gpu_budget_gb", "cpu_budget_gb"} & set(mc)
 
 
 def test_the_command_line_gives_the_same_plan(tmp_path: Path, monkeypatch, capsys) -> None:

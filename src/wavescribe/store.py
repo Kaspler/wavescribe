@@ -47,6 +47,7 @@ from wavescribe.log import event
 from wavescribe.outside.source import place_fields
 from wavescribe.pipeline import Result
 from wavescribe.radio.achievements import Recorder
+from wavescribe.radio.policies import Policies
 from wavescribe.search import lookups as search_lookups
 from wavescribe.search import match as search_match
 from wavescribe.search import parse as search_terms
@@ -712,6 +713,7 @@ class Store:
         audio_dir: Path | None = None,
         max_text_age_days: float | None = None,
         prune_text_every_s: float = 600.0,
+        policies: Policies | None = None,
     ) -> None:
         """Open (or create) the store.
 
@@ -723,6 +725,9 @@ class Store:
 
         ``audio_dir`` is where earlier runs archived audio, for a run that has no ``archive`` of
         its own: the files still go when their utterances do.
+
+        ``policies``: what is kept of each kind of radio, as chosen and confirmed
+        (radio/policies.py), which each write and prune reads once, a snapshot at a time.
         """
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -732,6 +737,7 @@ class Store:
             raise FolderUnusable(path.parent, e) from e
         self.path = path
         self.archive = archive
+        self.policies = policies or Policies()
         # The start option that left it with no audio archive ("--audio-days never"), if one did:
         # then recording can't be switched on until Wavescribe starts without it.
         self.audio_off: str | None = None
@@ -849,9 +855,8 @@ class Store:
         the moved station can be read from other machines. And unclassified rows that an id
         stored as a broadcast station, before it moved to another class, take that class.
         """
-        from wavescribe.radio.bandplan import class_of
-
-        classes = {s.id: class_of(s) for s in stations}
+        snap = self.policies.now()
+        classes = {s.id: snap.class_of(s) for s in stations}
         with self._tx() as db:
             for station_id, privacy in classes.items():
                 if privacy != "broadcast":
@@ -1004,8 +1009,7 @@ class Store:
         keeps text for days or not at all, past that class's age (counted from the alert's
         first mention, as for the alert's own words). The output still has them in memory and
         goes on trying until its own age limit. Returns how many rows went."""
-        from wavescribe.radio.bandplan import POLICIES
-
+        policies = self.policies.now().policies
         now, gone = self.prune_now(), 0
         with self._tx() as db:
             if self.max_text_age_s is not None:
@@ -1013,7 +1017,7 @@ class Store:
                     "DELETE FROM outbox WHERE privacy IS NOT NULL AND raised_at < ?",
                     (now - self.max_text_age_s,),
                 ).rowcount
-            for privacy, policy in POLICIES.items():
+            for privacy, policy in policies.items():
                 if policy.text_days is not None:
                     gone += db.execute(
                         "DELETE FROM outbox WHERE instr(',' || privacy || ',', ?) > 0 "
@@ -1239,11 +1243,11 @@ class Store:
     def _prune_marks(self, db: sqlite3.Connection, now: float | None) -> int:
         """``prune_marks`` in ``db``'s transaction; with no ``now``, only the classes kept
         nowhere."""
-        from wavescribe.radio.bandplan import POLICIES, where_days
-
+        snap = self.policies.now()
+        policies = snap.policies
         deleted = 0
-        for privacy in POLICIES:
-            days = where_days(privacy)
+        for privacy in policies:
+            days = snap.where_days(privacy)
             if days is None:  # like a station's text
                 if self.max_text_age_s is None:
                     continue
@@ -1258,10 +1262,10 @@ class Store:
                     (privacy, now - days * 86400),
                 )
             deleted += cur.rowcount
-        if POLICIES["private"].text_days == 0:  # a class this version doesn't know is private
-            known = ",".join("?" * len(POLICIES))
+        if policies["private"].text_days == 0:  # a class this version doesn't know is private
+            known = ",".join("?" * len(policies))
             deleted += db.execute(
-                f"DELETE FROM marks WHERE privacy NOT IN ({known})", tuple(POLICIES)
+                f"DELETE FROM marks WHERE privacy NOT IN ({known})", tuple(policies)
             ).rowcount
         return deleted
 
@@ -1292,10 +1296,9 @@ class Store:
         u, t = result.utterance, result.transcript
         if not t.text:
             return None
-        from wavescribe.radio.bandplan import class_of, policy_of, words_days
-
-        policy = policy_of(result.station)
-        if policy is not None and words_days(class_of(result.station)) == 0:
+        snap = self.policies.now()
+        policy = snap.policy_of(result.station)
+        if policy is not None and snap.words_days(snap.class_of(result.station)) == 0:
             if prune:
                 self._prune_due()
             return None  # live only: shown on the page as it's heard, never written down
@@ -1310,7 +1313,7 @@ class Store:
                     result.station.id,
                     u.t_start,
                     u.t_start + u.duration,
-                    class_of(result.station),
+                    snap.class_of(result.station),
                     result.freq_hz,
                 ),
             )
@@ -1374,10 +1377,8 @@ class Store:
         Works in batches so writers aren't blocked for long. Returns how many utterances were
         deleted.
         """
-        from wavescribe.radio.bandplan import POLICIES
-
         deleted = 0
-        for privacy, policy in POLICIES.items():
+        for privacy, policy in self.policies.now().policies.items():
             if policy.text_days is None:
                 continue
             cutoff = self.prune_now() - policy.text_days * 86400
@@ -1715,15 +1716,14 @@ class Store:
                 )
 
     def _saved(self, segment_id: int, rel_path: str, size: int) -> None:
-        from wavescribe.radio.bandplan import POLICIES
-
+        policies = self.policies.now().policies
         self._can_again("sound")  # a file was written: there is room for sound again
         with self._tx() as db:
             row = db.execute("SELECT privacy FROM segments WHERE id = ?", (segment_id,)).fetchone()
             cls = row["privacy"] if row is not None else None
             # Its kind's sound stopped being kept while the file was encoded (a confirmation
             # taken back): not kept, as one made after.
-            allowed = cls in (None, "broadcast") or POLICIES.get(cls, POLICIES["private"]).audio
+            allowed = cls in (None, "broadcast") or policies.get(cls, policies["private"]).audio
             kept = (
                 row is not None
                 and allowed
@@ -2406,15 +2406,14 @@ class Store:
         """Summaries past the age their text may have: the store's retention, and that of each
         class whose words one carries, counted from the start of its window, so that none
         outlives the lines it was made from."""
-        from wavescribe.radio.bandplan import POLICIES
-
+        policies = self.policies.now().policies
         now, gone = self.prune_now(), 0
         with self._tx() as db:
             if self.max_text_age_s is not None:
                 gone += db.execute(
                     "DELETE FROM digests WHERE since < ?", (now - self.max_text_age_s,)
                 ).rowcount
-            for privacy, policy in POLICIES.items():
+            for privacy, policy in policies.items():
                 if policy.text_days is not None:
                     gone += db.execute(
                         "DELETE FROM digests WHERE instr(',' || privacy || ',', ?) > 0 "
@@ -2436,10 +2435,9 @@ class Store:
         A catch stays exactly as long as text of its class. So a class that keeps no text
         (private and digital radio, by default) keeps no catch either: when a channel was busy
         is part of what was heard there, as the words are."""
-        from wavescribe.radio.bandplan import POLICIES, words_days
-
-        policy = POLICIES.get(catch.privacy)
-        if policy is None or words_days(catch.privacy) == 0:
+        snap = self.policies.now()
+        policy = snap.policies.get(catch.privacy)
+        if policy is None or snap.words_days(catch.privacy) == 0:
             return None  # shown as it's caught, never written down
         with self._tx() as db:
             cur = db.execute(
@@ -2580,14 +2578,12 @@ class Store:
     ) -> list[dict[str, Any]]:
         """What was caught on the air and isn't added as a station: the words heard in the
         catches of open radio, and of private radio while its words are kept
-        (``bandplan.caught_classes``), whose station isn't one of ``kept``, as ``recent`` gives
+        (``Snapshot.caught_classes``), whose station isn't one of ``kept``, as ``recent`` gives
         a station's (oldest first, ``limit`` at most, older than ``before_id``), or a window
         about ``around_id`` as ``around`` gives one, or about the line said at ``at`` as
         ``near`` does. With ``exports``, only what may leave this machine."""
-        from wavescribe.radio.bandplan import caught_classes
-
         kept = sorted(set(kept))
-        classes = caught_classes()
+        classes = self.policies.now().caught_classes()
         opened = ",".join("?" * len(classes))
         where = f" AND c.privacy IN ({opened}) AND s.privacy IN ({opened})"
         args: list[Any] = [CATCH_SLACK_S, CATCH_SLACK_S, *classes, *classes]
@@ -2638,11 +2634,10 @@ class Store:
     def prune_catches(self) -> int:
         """Catches past their class's text retention, or past the store's own: the same ages
         as the words they hold."""
-        from wavescribe.radio.bandplan import POLICIES
-
+        policies = self.policies.now().policies
         now, deleted = self.prune_now(), 0
         with self._tx() as db:
-            for privacy, policy in POLICIES.items():
+            for privacy, policy in policies.items():
                 if policy.text_days is not None:
                     cutoff = now - policy.text_days * 86400
                     deleted += db.execute(

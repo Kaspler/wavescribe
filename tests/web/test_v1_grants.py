@@ -10,6 +10,7 @@ import json
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -20,9 +21,12 @@ from tests.support.app import Running, make_app
 from tests.support.elsewhere import ElsewhereConnection
 from tests.support.v1 import audited, call, token
 from tests.support.wait import wait_for
+from wavescribe.control import KEY_HEADER
+from wavescribe.web.server import PROXY_HEADERS, Handler
 from wavescribe.web.v1 import ROUTES
 from wavescribe.web.v1.schema import validate
-from wavescribe.web.v1.table import READS, Route
+from wavescribe.web.v1.table import PAGE as PAGE_GRANT
+from wavescribe.web.v1.table import READS, Route, _granted
 
 PAGE = {"X-Wavescribe": "1"}  # the page's header
 PROXIED = {"X-Forwarded-For": "192.0.2.7"}  # through a proxy: another machine's request
@@ -95,8 +99,12 @@ def test_the_page_s_rights_go_nowhere_its_requests_are_refused(node: Running) ->
     assert status_of(node, "/tokens", {**PAGE, "Host": "wavescribe.example"}) == 421
     assert status_of(node, "/tokens", {}) == 401
     assert status_of(node, "/tokens", {"X-Wavescribe": "true"}) == 401
+    for proxy in PROXY_HEADERS:  # each header a proxy adds makes it another machine's
+        assert status_of(node, "/tokens", {**PAGE, proxy: "192.0.2.7"}) == 401, proxy
     status, refused, _ = call(node, "GET", "/tokens", token(node, "read"), headers=PAGE)
     assert status == 403 and refused["code"] == "scope", refused
+    status, refused, _ = call(node, "GET", "/tokens", "not-a-token", headers=PAGE)
+    assert (status, refused["code"]) == (401, "bad_token"), refused  # never the page's rights
     node.server.behind_proxy = True  # serve --behind-proxy: every request is another machine's
     status, refused, _ = call(node, "GET", "/tokens", headers=PAGE)
     assert status == 401 and refused["code"] == "token_required", refused
@@ -119,6 +127,62 @@ def test_an_authorization_header_without_a_bearer_token_is_a_bad_token(node: Run
             assert headers.get("WWW-Authenticate") == "Bearer", headers
     assert call(node, "GET", "/", headers=PAGE)[0] == 200  # with none, the page's rights
     assert call(node, "GET", "/")[0] == 200  # and a reader's
+
+
+def test_the_control_key_makes_a_proxied_request_from_here_the_page_s_as_on_the_page_s_api(
+    node: Running, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Behind a proxy, a command on this machine that sends the control key with the page's
+    header has the page's rights, as the control centre gives it them: admin, everything kept.
+    Not with another key, not without the header, not from another machine; the key is in no
+    log line."""
+    caplog.set_level("INFO")
+    key = "k" * 43
+    node.server.control_key = key
+    node.server.behind_proxy = True  # every request counts as another machine's
+    keyed = {**PAGE, KEY_HEADER: key}
+    status, me, _ = call(node, "GET", "/", headers=keyed)
+    assert status == 200 and me["token"]["id"] == "page" and me["here"] is True, me
+    assert call(node, "GET", "/tokens", headers=keyed)[0] == 200
+    assert node.call("GET", "/api/manage/status", headers={KEY_HEADER: key})[0] == 200
+    assert node.call("GET", "/api/manage/status")[0] == 403  # without the key, nor there
+    for headers in ({**PAGE, KEY_HEADER: "k" * 42 + "j"}, {KEY_HEADER: key}, PAGE):
+        status, refused, _ = call(node, "GET", "/tokens", headers=headers)
+        assert (status, refused["code"]) == (401, "token_required"), headers
+    assert status_of(node, "/tokens", keyed, elsewhere=True) == 401
+    node.server.behind_proxy = False
+    assert call(node, "GET", "/tokens", headers={**keyed, **PROXIED})[0] == 200
+    assert status_of(node, "/tokens", {**PAGE, **PROXIED}) == 401
+    assert not [r for r in caplog.records if key in r.getMessage()]
+
+
+class Peer:
+    """A request as the gate sees it (``table._granted``): from ``address``, with ``headers``,
+    on a run started without --behind-proxy, --public-read or --allow-remote-ask."""
+
+    _here = Handler._here
+    _proxied = Handler._proxied
+    _is_local = Handler._is_local
+    _holds_key = Handler._holds_key
+
+    def __init__(self, address: str, headers: dict[str, str]) -> None:
+        self.client_address = (address, 50_000)
+        self.headers = headers
+        self.server = SimpleNamespace(
+            behind_proxy=False, public_read=False, remote_ask=False, control_key=None
+        )
+
+
+def test_this_machine_is_each_way_it_may_be_a_peer() -> None:
+    """IPv6's loopback and IPv4's loopback written as IPv6 are this machine as 127.0.0.1 is:
+    the page's header gives them the page's rights; another address, or a proxy's header,
+    doesn't."""
+    tokens = next(r for r in ROUTES if r.key == "GET /tokens")
+    for here in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        assert _granted(Peer(here, PAGE), tokens) == PAGE_GRANT, here
+        assert _granted(Peer(here, {**PAGE, **PROXIED}), tokens) is None, here
+    for elsewhere in ("192.0.2.7", "::ffff:192.0.2.7", "fe80::1", "128.0.0.1"):
+        assert _granted(Peer(elsewhere, PAGE), tokens) is None, elsewhere
 
 
 # -- a reader, where the page's reads need no token -------------------------------------------
@@ -206,6 +270,24 @@ def test_reader_grant_reads_what_the_feed_gives(heard: Running) -> None:
     assert lan(heard, "GET", f"/api/v1/digests/{hidden}")[0] == 404
 
 
+def test_a_digest_leaves_out_the_alerts_that_stay_here(heard: Running) -> None:
+    """A digest kept with an alert heard only on a kind of radio whose alerts stay here gives
+    every caller that may not have it the digest without that alert: no empty place where
+    it was."""
+    store, now = heard.app.store, time.time()
+    [shared] = store.alerts()  # heard on both broadcast stations
+    kept_here = {**shared, "id": shared["id"] + 1000, "privacy": ["private"], "stations": ["a"]}
+    digest = {**made(now - 900, rid="both-0001"), "alerts": [shared, kept_here]}
+    one = store.add_digest(digest, made_at=now - 600)
+    read = token(heard, "read")
+    status, got, _ = call(heard, "GET", f"/digests/{one}", read)
+    assert status == 200 and [a["id"] for a in got["alerts"]] == [shared["id"]], got["alerts"]
+    status, by_reader = lan(heard, "GET", f"/api/v1/digests/{one}")
+    assert status == 200 and by_reader["alerts"] == got["alerts"], by_reader
+    whole = call(heard, "GET", f"/digests/{one}", token(heard, "read", all_kept=True))[1]
+    assert [a["id"] for a in whole["alerts"]] == [shared["id"], kept_here["id"]]
+
+
 # What a part of a route's path is given, the first its schema takes (after a value it lists):
 # a station's or a receiver's id, a number, an id made of eight hex digits, a frequency in Hz,
 # an address heard.
@@ -258,9 +340,13 @@ def test_a_reader_reads_along_and_changes_nothing(heard: Running) -> None:
         assert lan(heard, "GET", f"/api/v1{path}")[0] == 401, path
     assert lan(heard, "POST", "/api/v1/stations/a/stop", PAGE)[0] == 401  # no change
     question = {"question": "What was said about water?"}
-    assert lan(heard, "POST", "/api/v1/ask", body=question)[0] == 401  # another site's form
-    assert lan(heard, "POST", "/api/v1/ask", PAGE, question)[0] == 401
+    assert call(heard, "POST", "/ask", body=question)[0] == 401  # another site's form
+    for body, path in ((question, "/ask"), ({"stations": ["a"]}, "/digest")):
+        for headers in ({}, PAGE):  # from the network: asking is off, header or not
+            status, refused = lan(heard, "POST", f"/api/v1{path}", headers, body)
+            assert (status, refused["code"]) == (403, "remote_ask_off"), (path, refused)
     heard.server.remote_ask = True  # serve --allow-remote-ask
+    assert lan(heard, "POST", "/api/v1/ask", body=question)[0] == 401  # another site's form
     status, refused = lan(heard, "POST", "/api/v1/ask", PAGE, question)
     assert status == 409 and refused["code"] == "no_llm", refused  # past the grant: no model
     assert status_of(heard, "/utterances", PROXIED) == 401
@@ -301,7 +387,8 @@ def test_what_the_page_read_with_no_token_a_reader_reads_by_the_api_where_it_did
     for path, body, past in asks:  # past: the answer of a request let in (no model here)
         assert answer(path, PAGE, body, here=True) == past, path  # the page here
         assert answer(path, body=body, here=True) == refused, path  # another website's form
-        assert answer(path, PAGE, body) == refused, path  # the network, not allowed to ask
+        off = (403, "remote_ask_off")  # the network, not allowed to ask: as a token's question
+        assert answer(path, PAGE, body) == answer(path, body=body) == off, path
         heard.server.remote_ask = True  # serve --allow-remote-ask
         assert answer(path, PAGE, body) == past, path
         assert answer(path, body=body) == refused, path

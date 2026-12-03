@@ -6,13 +6,13 @@
 import { useEffect, useState } from "react";
 import { ActButton, Advanced, Button, ConfirmButton, Fold, act } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
-import { type Any, ApiError, get } from "../../lib/http";
+import { type Any, ApiError, v1 } from "../../lib/http";
 import { andWords } from "../../lib/words";
 import { type Band, watchListensWords } from "../../manage/bands";
 import type { Receiver } from "../../manage/dial";
 import { ScanProgress } from "../../manage/Radio";
 import { watchOf } from "../../manage/Receivers";
-import { ignoredWords, marksPath, parseMarks } from "../marks";
+import { ignoredWords, parseMarks } from "../marks";
 import { SCALE } from "./model";
 import {
   AntennaTest,
@@ -48,7 +48,9 @@ function useSteady(id: string, on: boolean): number | null {
     }
     let live = true;
     const ask = () =>
-      get(marksPath(SCALE[0], SCALE[1], id)).then(
+      v1("GET", "/api/v1/radio/marks", {
+        query: { lo: SCALE[0], hi: SCALE[1], receiver: id },
+      }).then(
         (b) => {
           if (live) setN(parseMarks(b).steadyIgnored);
         },

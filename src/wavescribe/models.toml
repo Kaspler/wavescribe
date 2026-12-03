@@ -10,6 +10,10 @@
 # sentence without a full stop or a size (the page adds the size): plain words, true to the
 # entry's languages and measurements. Every model listed here has both.
 #
+# `family` names the model family where what Wavescribe does depends on it: "whisper" can be
+# told the station's language and can say which one it hears, so it re-checks lines heard in
+# another language, and before it is downloaded it is offered to stations in language auto.
+#
 # `stronger_than` names models of the same job this one does better, by its makers' word or a
 # measurement, and `stronger_why` says so in one sentence without a full stop: the first-start
 # plan offers it on a Mac with room (never recommends it on that alone).
@@ -128,6 +132,7 @@ size_gb = 1.5
 tested = "Bake-off, pt-PT: 18× real time; closest to Whisper large-v3"
 capability = "asr"
 backend = "mlx-audio"
+family = "whisper"
 source = "hf:mlx-community/whisper-large-v3-turbo-asr-fp16"
 revision = "624c19c9af5603fa73b83bce14d4aeea96156d18"
 upstream = "https://huggingface.co/openai/whisper-large-v3-turbo"
@@ -155,6 +160,7 @@ stronger_than = ["whisper-large-v3-turbo"]
 stronger_why = "Whisper turbo is this model with its decoder cut from 32 layers to 4, which its makers say costs a little quality; this one is larger and slower (11× real time in our test, against 18×), and we haven't compared how well they write"
 capability = "asr"
 backend = "mlx-audio"
+family = "whisper"
 source = "hf:mlx-community/whisper-large-v3-asr-fp16"
 revision = "f4b9d561e7f1a5c0587726ff7ff03da2cc80fcf9"
 upstream = "https://huggingface.co/openai/whisper-large-v3"

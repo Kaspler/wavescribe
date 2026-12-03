@@ -235,8 +235,10 @@ then the app. Needs Xcode. The shell's decisions that need no window are in
   or stops answering `/api/hello` (asked every 3 s; ten missed in a row, about a minute), is
   stopped and restarted the same way: its 0, 130 or 143 then counts as a crash, not a clean
   stop. A first start after an upgrade keeps working while it copies and updates a large data
-  folder, so it is waited for. Quit sends SIGTERM and SIGKILL after 15 s, and so does a restart;
-  SIGTERM to the app quits it the same way. If the app is killed, the server stops by itself
+  folder, so it is waited for. Quit asks the server to stop (`POST /api/v1/stop`), with SIGTERM
+  when it doesn't answer and SIGKILL if it still runs 15 s later, and so does a restart; one
+  that isn't ready or stopped answering gets SIGTERM, then SIGKILL. SIGTERM to the app quits it
+  the same way. If the app is killed, the server stops by itself
   (`--parent-pid`).
 - **A Wavescribe already serving the same home** (started in a terminal) is used instead of
   starting another, and the app starts its own once that one is gone (three missed

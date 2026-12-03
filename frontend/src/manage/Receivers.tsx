@@ -13,7 +13,7 @@ import {
   Table,
   useNeeds,
 } from "../components/ui";
-import { type Any, post } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { docUrl } from "./api";
 import { APP_TOOLS_GONE, NO_USB, type Usb, usbNote } from "../radio/usb";
 
@@ -36,7 +36,7 @@ export const nextId = (taken: string[]) =>
  * antennas. Both can be changed in its Details on My setup afterwards. */
 export async function makeReceiver(serial: string, taken: string[]): Promise<string> {
   const id = nextId(taken);
-  await post("/receivers", { id, serial, center_mhz: 98, gain_db: 30 });
+  await v1("POST", "/api/v1/receivers", { body: { id, serial, center_mhz: 98, gain_db: 30 } });
   return id;
 }
 
@@ -397,11 +397,13 @@ export function DeviceForm({
           variant="primary"
           done={missing.length ? undefined : "Receiver added"}
           run={press(async () => {
-            await post("/receivers", {
-              id: id.trim(),
-              serial: serial.trim(),
-              center_mhz: +center,
-              gain_db: +gain,
+            await v1("POST", "/api/v1/receivers", {
+              body: {
+                id: id.trim(),
+                serial: serial.trim(),
+                center_mhz: +center,
+                gain_db: +gain,
+              },
             });
             await onDone();
           })}

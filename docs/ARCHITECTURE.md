@@ -48,14 +48,17 @@ Python, bottom to top. A module may import its own layer and the ones below, nev
 2. **Store, sources and models:** the parts that hold data or talk to a device or a model.
    `store.py`, `sources/`, `asr/`, `translate/`, `gate/`, `segment/`, the model registry and its
    files (`registry.py`, `modelfiles.py`, `modelfetch.py`, `modelload.py`, `modelremove.py`,
-   `mlxmem.py`), `downloads.py`, `system.py`, `catalog/`, `outside/` (where the assistant runs)
+   `mlxmem.py`), `models/` (the backends that run models, by name, and what each can do),
+   `downloads.py`, `system.py`, `catalog/`, `outside/` (where the assistant runs)
    and `radio/holders.py`.
-3. **Pipeline and radio:** the work that joins the parts. `pipeline.py`, `rules/`, `alerts/`,
-   `outputs.py`, `mesh.py`, `remote.py`, `ask.py`, `digest/`, `translate/later.py`,
-   `outside/assistant.py` and `radio/` (scans, the receivers and their sessions, the keeper,
-   the ear, the hand tuner, marking what the detectors see).
-4. **The app:** `app.py` (`App`, one serve session: it builds the pipeline and the radio, and
-   applies what the page changes), with `admin.py`, `setup.py` and `trials.py`.
+3. **Pipeline and radio:** the work that joins the parts. `pipeline.py`, `build.py` (the
+   store, the alerter and the pipeline that `listen` and `serve` both run, built one way),
+   `rules/`, `alerts/`, `outputs.py`, `mesh.py`, `remote.py`, `ask.py`, `digest/`,
+   `translate/later.py`, `outside/assistant.py` and `radio/` (scans, the receivers and their
+   sessions, the keeper, the ear, the hand tuner, marking what the detectors see).
+4. **The app:** `app.py` (`App`, one serve session: it builds the radio, and the alerter and
+   the pipeline through `build.py`, and applies what the page changes), with `admin.py`,
+   `setup.py` and `trials.py`.
 5. **Edges:** the ways in. `web/` (the server, the page's `/api/manage`, `/api/v1`,
    `/feed/v1`), `agent/` (the MCP server and the commands that reach a running serve),
    `cli.py`, `api_cli.py`, `token_cli.py`, `doctor.py`, `service.py` and the `cli` modules of

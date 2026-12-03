@@ -264,6 +264,20 @@ def test_over_the_budget_is_said_by_the_server(mac_16, monkeypatch) -> None:
     assert process_memory({"footprint_mb": 10_240.0})["over_budget"] is False  # at it: within
 
 
+def test_with_a_graphics_card_the_footprint_is_held_to_the_computer_s_share(
+    mac_16, monkeypatch
+) -> None:
+    """The footprint leaves a graphics card's memory out, so it is compared with what Wavescribe
+    may use of the computer's 16 GB (10), not with that and the card's 12 GB together."""
+    from wavescribe.catalog import models as catalog
+
+    install(monkeypatch, FakeCore())
+    card = catalog.Machine("a desktop", 16.0, None, 8, None, None, None, None, gpu_memory_gb=12.0)
+    monkeypatch.setattr(catalog, "machine", lambda: card)
+    memory = process_memory({"footprint_mb": 11_468.8})
+    assert (memory["budget_gb"], memory["over_budget"]) == (10.0, True)
+
+
 def test_on_a_mac_the_budget_waits_for_mlx(mac_16, monkeypatch) -> None:
     monkeypatch.delitem(sys.modules, "mlx.core", raising=False)
     memory = process_memory({"footprint_mb": 11_468.8})

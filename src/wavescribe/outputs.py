@@ -43,7 +43,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe import __version__, failures, httpclient, mesh
 from wavescribe.events import (
@@ -59,8 +59,12 @@ from wavescribe.events import (
 )
 from wavescribe.httpclient import Redirected
 from wavescribe.log import event
+from wavescribe.radio.policies import Policies
 from wavescribe.retry import Backoff
 from wavescribe.rules import SEVERITIES
+
+if TYPE_CHECKING:
+    from wavescribe.radio.policies import Snapshot
 
 log = logging.getLogger(__name__)
 
@@ -495,13 +499,11 @@ def _unquoted(ev: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _kept(classes: Iterable[str], first_at: float, now: float) -> bool:
+def _kept(classes: Iterable[str], first_at: float, now: float, snap: Snapshot) -> bool:
     """Whether the store still keeps words first heard at ``first_at`` on radio of these
-    classes: a class that keeps text for days, or not at all, puts an end to it."""
-    from wavescribe.radio.bandplan import POLICIES
-
+    classes, by ``snap``: a class that keeps text for days, or not at all, puts an end to it."""
     for cls in classes:
-        days = POLICIES.get(cls, POLICIES["private"]).text_days
+        days = snap.policy(cls).text_days
         if days is not None and first_at + days * 86400 <= now:
             return False
     return True
@@ -783,6 +785,16 @@ class _Worker:
                 self._flying = []
 
 
+def batched(config: OutputConfig, events: list[dict[str, Any]]) -> bool:
+    """Whether a request's body is a batch (``{"type": "batch", …}``), as its
+    ``X-Wavescribe-Event`` header then says: what an output that batches utterances gathered,
+    one of them included, but never an alert, nor what a mesh node, CAP, a line or ntfy takes
+    (one event each)."""
+    if config.kind in ("mesh", "ntfy") or config.format in ("cap", "line"):
+        return False
+    return not (len(events) == 1 and (config.batch_s <= 0 or events[0]["type"] == "alert"))
+
+
 class Outputs:
     """Every configured output, fed by the pipeline (utterances) and the alerter (alerts)."""
 
@@ -798,8 +810,12 @@ class Outputs:
         via: Callable[[str], list[str]] = lambda _station: [],
         clock: Callable[[], float] = time.time,
         mesh_send: Callable[..., mesh.Sent] = mesh.send,
+        policies: Policies | None = None,
     ) -> None:
         self.store = store
+        # What may leave this machine, and what the store keeps (radio/policies.py): the
+        # store's, unless given.
+        self.policies = policies or getattr(store, "policies", None) or Policies()
         self.clock = clock  # the time alerts are raised at and aged by
         self._stations = stations
         self._node = node
@@ -888,14 +904,12 @@ class Outputs:
         not_before: dict[str, float] = {}
         if self.store is None:
             return left, not_before
-        from wavescribe.radio.bandplan import exports
-
         try:
             rows = self.store.outbox()
         except Exception:
             log.exception("could not read the alerts that were waiting for outputs")
             return left, not_before
-        leaving = exports(self._stations().values())
+        leaving = self.policies.now().exports(self._stations().values())
         unreadable = []
         for row in rows:
             try:
@@ -941,7 +955,7 @@ class Outputs:
         waiting.stored = False
         if classes is not None:
             classes = sorted(classes)
-            if not _kept(classes, first_at or waiting.raised_at, self.clock()):
+            if not _kept(classes, first_at or waiting.raised_at, self.clock(), self.policies.now()):
                 return
         try:
             self.store.outbox_add(
@@ -1011,9 +1025,7 @@ class Outputs:
         """A finished utterance as the page takes it (``events.utterance_view``)."""
         if not payload.get("text") or not _may_send():
             return
-        from wavescribe.radio.bandplan import exports
-
-        if not exports(self._stations().values()).utterance(payload):
+        if not self.policies.now().exports(self._stations().values()).utterance(payload):
             # Radio that isn't broadcast stays on this machine (docs/RADIO.md), and so does a
             # station this run doesn't know: nothing says its words may leave.
             return
@@ -1044,9 +1056,8 @@ class Outputs:
             return
         stations, node = self._stations(), self._node()
         context: list[dict[str, Any]] = []
-        from wavescribe.radio.bandplan import class_of, exports
-
-        leaving = exports(stations.values())
+        snap = self.policies.now()  # what leaves and what it says, of one moment
+        leaving = snap.exports(stations.values())
         whole = dict(alert)
         shown = leaving.alert(whole)
         if shown is None:  # heard on radio whose alerts stay here until confirmed
@@ -1056,7 +1067,7 @@ class Outputs:
         if leaving.quotes(whole):
             classes = {
                 *(whole.get("privacy") or ()),
-                *(class_of(stations[s]) for s in ids if s in stations),
+                *(snap.class_of(stations[s]) for s in ids if s in stations),
             }
         else:
             # Heard on radio that stays here, or on a station this run doesn't know: the alert
@@ -1187,6 +1198,8 @@ class Outputs:
             pacer.busy.release()
 
     def body(self, config: OutputConfig, events: list[dict[str, Any]]) -> tuple[bytes, str]:
+        """What goes in the request, and its content type: one event as it is, or a batch
+        (``batched``)."""
         if config.kind == "mesh":
             return as_mesh_line(events[0], config.max_bytes).encode(), "text/plain; charset=utf-8"
         if config.format == "cap":
@@ -1217,10 +1230,9 @@ class Outputs:
         if config.kind == "ntfy":  # the title says what the text's first line would
             text = as_text(events[0], config.languages).split("\n", 1)[-1]
             return text.encode(), "text/plain; charset=utf-8"
-        single = len(events) == 1 and (config.batch_s <= 0 or events[0]["type"] == "alert")
         payload = (
             events[0]
-            if single
+            if not batched(config, events)
             else {
                 "type": "batch",
                 "version": 1,
@@ -1270,7 +1282,7 @@ class Outputs:
         """``send``, and whether what didn't get there is worth sending again later: a webhook
         that couldn't be reached or asked to wait, a mesh node that didn't acknowledge."""
         body, ctype = self.body(config, events)
-        kind = events[0]["type"] if len(events) == 1 else "batch"
+        kind = "batch" if len(events) > 1 or batched(config, events) else events[0]["type"]
         ref = ",".join(str(e.get("id")) for e in events[:20] if e.get("id") is not None) or None
         test = len(events) == 1 and events[0].get("test") is True  # the Test button's sample
         if test:

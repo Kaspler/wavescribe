@@ -404,7 +404,7 @@ def test_the_radio_tab_notes_a_name_read_off_the_air(
     def scan() -> None:
         body = {"device": "b", "band": "pmr446"}
         assert r.call("POST", "/api/manage/radio/scan", body)[0] == 200
-        wait_for(lambda: r.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+        wait_for(lambda: r.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
 
     try:
         # What private radio sends counts for nothing, read either way.

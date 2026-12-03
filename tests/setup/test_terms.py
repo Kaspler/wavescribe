@@ -156,7 +156,7 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             ("POST", "/api/v1/hear", {"url": "http://example.org/a", "name": "A"}),
             ("POST", "/api/manage/radio/scan", {}),  # receivers
             ("POST", "/api/manage/receivers/rx/move", {"center_mhz": 100}),
-            ("POST", "/api/manage/receivers/rx/monitor", {"on": True}),
+            ("POST", "/api/v1/receivers/rx/monitor", {"on": True}),
             ("POST", "/api/manage/radio/receivers/rx/check", {}),
             ("POST", "/api/manage/radio/look", {}),
             ("POST", "/api/manage/live/rx/scan", {}),
@@ -165,7 +165,7 @@ def test_until_accepted_nothing_receives_downloads_processes_or_sends(
             ("POST", "/api/v1/ask", {"question": "What was said?"}),  # processing
             ("POST", "/api/v1/digest", {}),
             ("POST", "/api/manage/stations/a/translate-later", {}),
-            ("POST", "/api/manage/outputs/hook/test", {}),  # sending
+            ("POST", "/api/v1/outputs/hook/test", None),  # sending, as the page asks it
         )
         for method, path, body in refused:
             status, out = r.call(method, path, body)
@@ -436,7 +436,7 @@ def test_before_any_acceptance_nothing_goes_online_or_listens(
             ("POST", "/api/manage/remote/probe", {"url": "http://example.org"}),
             ("POST", "/api/manage/ear", {"mhz": 156.8}),
             ("POST", "/api/manage/ear/scan", {"freqs_mhz": [446.00625]}),
-            ("POST", "/api/manage/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
+            ("POST", "/api/v1/rules/suggest", {"terms": ["fire"], "languages": ["en"]}),
         )
         for method, path, body in refused:
             status, out = r.call(method, path, body)

@@ -523,7 +523,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": SERIAL, "center_mhz": 98.0, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
     yield r
     r.close()
 

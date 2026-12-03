@@ -1,8 +1,8 @@
 // The band plan of the chosen region, for saying what a watch listens on where the page has no
-// radio view of its own (Read's column heads). /api/manage answers only the Wavescribe machine:
-// on any other there is no plan, and a watch is said by its band's name or its range alone.
+// radio view of its own (Read's column heads). The radio view needs control: a page given less has
+// no plan, and a watch is said by its band's name or its range alone.
 import { useEffect, useState } from "react";
-import { get } from "../lib/http";
+import { v1 } from "../lib/http";
 import { S } from "../lib/live";
 import type { Band } from "./bands";
 
@@ -10,9 +10,9 @@ let plan: Promise<Band[] | null> | null = null;
 
 /** Asked for once a page, and again after the region changes (forgetBandPlan). */
 function load(): Promise<Band[] | null> {
-  plan ||= get<{ bands?: unknown }>("/radio")
+  plan ||= v1("GET", "/api/v1/radio")
     .then(
-      (v) => (Array.isArray(v?.bands) ? (v.bands as Band[]) : null),
+      (v) => (Array.isArray(v?.bands) ? (v.bands as unknown as Band[]) : null),
       () => null,
     )
     // Not loaded: asked for again by the next column that wants it.

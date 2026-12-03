@@ -15,9 +15,9 @@ import {
   cx,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, del, get, post } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
-import { ConfirmTick, ConfirmedLine, WaitingLines } from "./Confirm";
+import { ConfirmTick, ConfirmedLine, type KindOfRadio, WaitingLines } from "./Confirm";
 import {
   type Act,
   type Ask,
@@ -65,8 +65,11 @@ export function useRadio() {
     data: v,
     error,
     reload,
-  } = usePoll(() => get<RadioView>("/radio"), running ? null : 10000);
-  const scan = usePoll(() => get("/radio/scan"), 800, { on: running });
+  } = usePoll(
+    async () => (await v1("GET", "/api/v1/radio")) as unknown as RadioView,
+    running ? null : 10000,
+  );
+  const scan = usePoll(() => v1("GET", "/api/v1/radio/scan"), 800, { on: running });
   useEffect(() => {
     if (v?.scan) setJob(v.scan);
   }, [v]);
@@ -122,7 +125,7 @@ export function RegionChoice({
             value={v.region}
             onChange={(e) =>
               act(async () => {
-                await post("/radio/region", { region: e.target.value });
+                await v1("POST", "/api/v1/radio/region", { body: { region: e.target.value } });
                 await reload();
               }, "Region changed")
             }
@@ -140,7 +143,7 @@ export function RegionChoice({
  * to open its card in Read, where the change is confirmed (the card's region guard). Counted until
  * their names are in. */
 function HeldStations({ n }: { n: number }) {
-  const { data } = usePoll(() => get("/stations"), null, { key: n });
+  const { data } = usePoll(() => v1("GET", "/api/v1/stations"), null, { key: n });
   const held = heldByRegion(data?.stations as Any[] | undefined);
   const open = (s: Any) => (
     <a
@@ -270,7 +273,7 @@ function Kept({ v, reload }: { v: Any; reload: () => Promise<void> }) {
             confirm="Back to the cautious defaults"
             onConfirm={() =>
               act(async () => {
-                await del("/radio/policy");
+                await v1("DELETE", "/api/v1/radio/policy");
                 await reload();
               }, "Back to the defaults")
             }
@@ -357,7 +360,10 @@ function KeptRow({
   const set = async (changes: Any) => {
     setSaid(null);
     try {
-      await post(`/radio/policy/${cls}`, changes);
+      await v1("POST", "/api/v1/radio/policy/{cls}", {
+        params: { cls: cls as KindOfRadio },
+        body: changes,
+      });
       setPending(null);
       toast("Saved");
       await reload();

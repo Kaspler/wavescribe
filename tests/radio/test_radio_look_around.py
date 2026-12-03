@@ -28,6 +28,7 @@ from wavescribe.radio.scope import default_groups, runs, scope
 
 URL = "/api/manage/radio/look_around"
 SCAN = "/api/manage/radio/scan"
+PROGRESS = "/api/v1/radio/scan"
 FAKE = Path(__file__).parents[1] / "fake_rtl_power.py"
 FAKE_SDR = Path(__file__).parents[1] / "fake_rtl_sdr.py"
 
@@ -51,7 +52,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
     yield r
     r.close()
 
@@ -72,8 +73,8 @@ def swept(tmp_path: Path) -> list[tuple[int, int]]:
 def look(r: Running, rds: bool = False, band: str = "look_around") -> dict:
     status, out = r.call("POST", SCAN, {"device": "x", "band": band, "rds": rds})
     assert status == 200, out
-    wait_for(lambda: r.call("GET", SCAN)[1]["scan"]["phase"] in ("done", "error"), 60)
-    return r.call("GET", SCAN)[1]["scan"]
+    wait_for(lambda: r.call("GET", PROGRESS)[1]["scan"]["phase"] in ("done", "error"), 60)
+    return r.call("GET", PROGRESS)[1]["scan"]
 
 
 def test_a_first_look_around_tunes_only_radio_meant_for_everyone(
@@ -141,15 +142,15 @@ def test_a_group_with_no_band_in_the_region_isnt_offered_and_is_refused(radio: R
 def test_a_region_change_that_refuses_the_choice_stops_the_scan_before_anything_runs(
     radio: Running, tmp_path: Path
 ) -> None:
-    radio.call("POST", "/api/manage/radio/region", {"region": "2"})
+    radio.call("POST", "/api/v1/radio/region", {"region": "2"})
     assert radio.call("POST", URL, {"groups": ["weather"]})[0] == 200
-    radio.call("POST", "/api/manage/radio/region", {"region": "cept"})
+    radio.call("POST", "/api/v1/radio/region", {"region": "cept"})
     view = radio.call("GET", "/api/manage/radio")[1]["look_around"]
     assert view["refused"]["code"] == "not_offered" and view["looked"] == []
     status, err = radio.call("POST", SCAN, {"device": "x", "band": "look_around"})
     assert status == 400 and err["code"] == "not_offered" and swept(tmp_path) == []
     assert err["error"].startswith("Look around can't start. Weather has no band")
-    assert radio.call("GET", SCAN)[1]["scan"] is None
+    assert radio.call("GET", PROGRESS)[1]["scan"] is None
 
 
 def test_the_job_says_what_wasnt_looked_at_and_counts_every_run(
@@ -209,8 +210,8 @@ def test_a_look_around_is_cancelled_within_a_run(
     assert status == 200
     wait_for(lambda: len(swept(tmp_path)) == 1)
     radio.call("DELETE", SCAN)
-    wait_for(lambda: radio.call("GET", SCAN)[1]["scan"]["phase"] == "error")
-    assert radio.call("GET", SCAN)[1]["scan"]["error"] == "cancelled"
+    wait_for(lambda: radio.call("GET", PROGRESS)[1]["scan"]["phase"] == "error")
+    assert radio.call("GET", PROGRESS)[1]["scan"]["error"] == "cancelled"
     assert len(swept(tmp_path)) == 1
 
 
@@ -279,7 +280,7 @@ def test_a_scan_of_a_band_marks_what_it_finds_and_another_range_doesnt(
     assert [(m["freq_hz"], m["kind"]) for m in marks] == [(145_500_000, "narrow")]
     body = {"device": "x", "start_mhz": 91, "stop_mhz": 93, "rds": False}
     assert radio.call("POST", SCAN, body)[0] == 200
-    wait_for(lambda: radio.call("GET", SCAN)[1]["scan"]["phase"] == "done", 30)
+    wait_for(lambda: radio.call("GET", PROGRESS)[1]["scan"]["phase"] == "done", 30)
     assert len(radio.call("GET", "/api/manage/radio/marks")[1]["marks"]) == 1
 
 

@@ -517,7 +517,7 @@ def centre(r, device_id: str) -> int:
 def covering(r, device_id: str) -> dict | None:
     """What both radio views say of a receiver sent to cover (they say the same)."""
     radio = r.call("GET", "/api/manage/radio")[1]["receivers"]
-    devices = r.call("GET", "/api/manage/receivers")[1]["devices"]
+    devices = r.call("GET", "/api/v1/receivers")[1]["devices"]
     said = [next(d for d in rows if d["id"] == device_id)["covering"] for rows in (radio, devices)]
     assert said[0] == said[1], said
     return said[0]

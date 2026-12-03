@@ -65,6 +65,7 @@ def _config(args: argparse.Namespace) -> Any:
         base = read_stations(args.config)  # none in a new home; the page's are laid over it
     except ConfigError:
         return None
+    from wavescribe.radio.policies import Policies
     from wavescribe.settings import apply_radio_policies
 
     data = Settings().data
@@ -72,7 +73,7 @@ def _config(args: argparse.Namespace) -> Any:
         config, _ = effective_config(base, data)
     except Exception:  # noqa: BLE001 - page settings that can't be applied leave the files' config
         config = base
-    apply_radio_policies(base, data)
+    apply_radio_policies(base, data, Policies())
     return config
 
 

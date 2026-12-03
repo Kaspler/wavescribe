@@ -22,7 +22,7 @@ from wavescribe.sources import sdr
 pytestmark = pytest.mark.usefixtures("sky")  # the stand-in rtl_sdr, from test_radio_keeper
 
 MOVE, LOAN = "/api/manage/receivers/a/move", "/api/manage/receivers/a/loan"
-TUNE, ADD = "/api/manage/radio/tune", "/api/manage/stations"
+TUNE, ADD = "/api/v1/radio/tune", "/api/manage/stations"
 FAR = "Waits for a receiver at 104 MHz: none is tuned there now. Move Receiver A there."
 
 
@@ -178,7 +178,7 @@ def test_a_lent_receivers_place_cant_be_changed_on_the_receivers_page(tmp_path: 
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         lend(r, "look")
-        status, err = r.call("POST", "/api/manage/receivers/a", {"center_mhz": 100.0})
+        status, err = r.call("POST", "/api/v1/receivers/a", {"center_mhz": 100.0})
         assert (status, err["code"], err["holder"]) == (409, "held", ears.LOOK_BY), err
         assert err["error"] == (
             "Receiver A is used by a look there just now: move it once that is over or stopped."

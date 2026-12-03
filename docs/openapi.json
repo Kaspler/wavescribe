@@ -1907,6 +1907,56 @@
         "x-core": true
       }
     },
+    "/api/v1/stop": {
+      "post": {
+        "operationId": "stop_serving",
+        "summary": "Stop this Wavescribe: it answers first, then stops as Ctrl-C stops it",
+        "tags": [
+          "status"
+        ],
+        "x-scope": "admin",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop this Wavescribe: it answers first, then stops as Ctrl-C stops it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stopping": {
+                      "type": "boolean",
+                      "description": "true: it stops once this answer is sent"
+                    }
+                  },
+                  "required": [
+                    "stopping"
+                  ]
+                },
+                "example": {
+                  "stopping": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "An admin token, or the page's rights (a request from this machine with the page's header, not through a proxy unless it carries this machine's control key). Everything it runs stops and closes: stations, receivers, downloads, the page. It exits with code 0, so a background service leaves it stopped until the next login, and the Mac app until Start Wavescribe in its menu. Asked again while it stops, it answers the same."
+      }
+    },
     "/api/v1/pause": {
       "post": {
         "operationId": "pause",
@@ -3998,6 +4048,14 @@
                       ],
                       "description": "the model that wrote it"
                     },
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      },
+                      "description": "the alerts raised in its window, in one read by its number (GET /digests/{id}), each as GET /alerts gives it to this token; one this token isn't given is left out, never a null in its place"
+                    },
                     "untrusted": {
                       "type": "boolean",
                       "description": "always true: these words came from the air, another machine or a model"
@@ -4330,6 +4388,14 @@
                         "null"
                       ],
                       "description": "the model that wrote it"
+                    },
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {}
+                      },
+                      "description": "the alerts raised in its window, in one read by its number (GET /digests/{id}), each as GET /alerts gives it to this token; one this token isn't given is left out, never a null in its place"
                     },
                     "untrusted": {
                       "type": "boolean",
@@ -4896,11 +4962,11 @@
     "/api/v1/hear": {
       "get": {
         "operationId": "list_trials",
-        "summary": "The addresses being heard before anyone adds them",
+        "summary": "The addresses being heard before anyone adds them (control: what is being set up, as hearing one is)",
         "tags": [
           "find"
         ],
-        "x-scope": "read",
+        "x-scope": "control",
         "security": [
           {
             "bearer": []
@@ -4908,7 +4974,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The addresses being heard before anyone adds them",
+            "description": "The addresses being heard before anyone adds them (control: what is being set up, as hearing one is)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5134,7 +5200,7 @@
         "tags": [
           "find"
         ],
-        "x-scope": "read",
+        "x-scope": "control",
         "security": [
           {
             "bearer": []
@@ -13363,7 +13429,8 @@
                     "maxItems": 200
                   },
                   "mode": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "nfm (the default, as on the page), am or wfm"
                   },
                   "channel_khz": {
                     "type": "number"
@@ -13381,8 +13448,7 @@
                   }
                 },
                 "required": [
-                  "freqs_mhz",
-                  "mode"
+                  "freqs_mhz"
                 ]
               }
             }
@@ -19762,7 +19828,7 @@
       },
       "post": {
         "operationId": "save_output",
-        "summary": "Add or change an output or webhook",
+        "summary": "Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses one an output has), or change one (its id)",
         "tags": [
           "outputs"
         ],
@@ -19774,7 +19840,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Add or change an output or webhook",
+            "description": "Add an output or webhook (no id: Wavescribe makes its id from its name, and refuses one an output has), or change one (its id)",
             "content": {
               "application/json": {
                 "schema": {
@@ -19802,7 +19868,7 @@
         },
         "description": "The fields are an `[[output]]`'s (docs/FEED.md, Push outputs).",
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -19811,7 +19877,12 @@
                   "id": {
                     "type": "string",
                     "pattern": "^[a-z0-9_-]+$",
-                    "maxLength": 80
+                    "maxLength": 80,
+                    "description": "the output to change; left out for a new one, whose id is made from its name (409 when an output has that id: its secrets stay)"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "what the person calls it; a new one's id is made from it"
                   },
                   "headers": {
                     "type": "object",
@@ -19821,10 +19892,7 @@
                       "type": "string"
                     }
                   }
-                },
-                "required": [
-                  "id"
-                ]
+                }
               }
             }
           }
@@ -20264,7 +20332,7 @@
             }
           }
         },
-        "description": "Only a token this one could have made: never an admin token (revoke those on the Wavescribe machine, `wavescribe token revoke`).\n\nRefusal codes: `not_found`, `scope`.",
+        "description": "The page on this machine is the person there, who revokes any token, as on the page's own API. A token revokes only one it could have made: never an admin token (revoke those on the Wavescribe machine, `wavescribe token revoke`).\n\nRefusal codes: `not_found`, `scope`.",
         "parameters": [
           {
             "name": "id",

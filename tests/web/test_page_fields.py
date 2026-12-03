@@ -83,7 +83,7 @@ def test_both_views_agree_and_a_station_switched_off_is_in_nobodys_way(tmp_path:
         )
         radio = r.call("GET", "/api/manage/radio")[1]
         listed = {s["id"]: s for rx in radio["receivers"] for s in rx["stations"]}
-        receivers = r.call("GET", "/api/manage/receivers")[1]
+        receivers = r.call("GET", "/api/v1/receivers")[1]
         listed2 = {s["id"]: s for d in receivers["devices"] for s in d["stations"]}
         for lists in (listed, listed2):  # one rule with /api/state: off is in nobody's way
             assert lists["far"]["out_of_reach"] and lists["off"]["out_of_reach"] is None
@@ -302,14 +302,15 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
         assert err["error"].startswith("Receiver A doesn't hear Repeater where it is tuned now")
 
         tune = {"device": "a", "language": "de-DE"}
-        for body, code, words in [
-            ({**tune, "mhz": 2000}, "out_of_band", "The receiver tunes 24 to 1766 MHz, no higher."),
-            ({**tune, "mhz": "abc"}, "bad_frequency", "'abc' isn't one: give a frequency in MHz"),
-            ({**tune, "mhz": 99.5, "device": "z"}, "no_receiver", "There is no receiver 'z'."),
-            ({**tune, "mhz": 99.5, "mode": "ssb"}, "bad_mode", "The mode is one of wfm"),
+        # what isn't a number of MHz is refused by the body's own type, before the receiver
+        for body, want, words in [
+            ({**tune, "mhz": 2000}, (409, "out_of_band"), "tunes 24 to 1766 MHz, no higher."),
+            ({**tune, "mhz": "abc"}, (400, "bad_request"), "body.mhz must be number"),
+            ({**tune, "mhz": 99.5, "device": "z"}, (409, "no_receiver"), "no receiver 'z'."),
+            ({**tune, "mhz": 99.5, "mode": "ssb"}, (409, "bad_mode"), "The mode is one of wfm"),
         ]:
-            status, err = r.call("POST", "/api/manage/radio/tune", body)
-            assert status == 400 and err["code"] == code and words in err["error"], (body, err)
+            status, err = r.call("POST", "/api/v1/radio/tune", body)
+            assert (status, err["code"]) == want and words in err["error"], (body, err)
         assert [s.id for s in r.app.config.stations] == ["stream", "ham2m", "rpt"]
     finally:
         r.close()
@@ -320,10 +321,10 @@ def test_the_radio_view_says_the_country_where_a_region_is_one(tmp_path: Path) -
     try:
         view = r.call("GET", "/api/manage/radio")[1]
         assert (view["region"], view["region_source"], view["country"]) == ("cept", "config", None)
-        view = r.call("POST", "/api/manage/radio/region", {"region": "jp"})[1]
-        assert (view["region"], view["country"]) == ("jp", "JP")
-        view = r.call("POST", "/api/manage/radio/region", {"region": "2"})[1]
-        assert (view["region"], view["country"]) == ("2", None)  # the Americas: no one country
+        for region, country in (("jp", "JP"), ("2", None)):  # the Americas: no one country
+            assert r.call("POST", "/api/v1/radio/region", {"region": region})[0] == 200
+            view = r.call("GET", "/api/manage/radio")[1]
+            assert (view["region"], view["country"]) == (region, country)
     finally:
         r.close()
 
@@ -396,7 +397,7 @@ def test_every_view_of_a_station_says_where_its_receiver_hears_it_again(tmp_path
             s["id"]: s["out_of_reach"] for s in state
         }
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]
-        [dev] = r.call("GET", "/api/manage/receivers")[1]["devices"]
+        [dev] = r.call("GET", "/api/v1/receivers")[1]["devices"]
         on_rx = {k: v for k, v in expected.items() if k != "stream"}
         assert {s["id"]: s["reach_center_mhz"] for s in rx["stations"]} == on_rx
         assert {s["id"]: s["reach_center_mhz"] for s in dev["stations"]} == on_rx
@@ -475,11 +476,11 @@ def test_every_view_of_a_receiver_gives_what_it_takes_in_as_lo_and_hi(tmp_path: 
     r = running(tmp_path, raw)
     try:
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]
-        [dev] = r.call("GET", "/api/manage/receivers")[1]["devices"]
+        [dev] = r.call("GET", "/api/v1/receivers")[1]["devices"]
         tuner = r.call("GET", "/api/manage/live/a")[1]
         assert rx["span_mhz"] == dev["span_mhz"] == tuner["span_mhz"] == [96.8, 99.2]
         status, moved = r.call(
-            "POST", "/api/manage/receivers/a", {"center_mhz": 145.00625, "sample_rate": 1_920_000}
+            "POST", "/api/v1/receivers/a", {"center_mhz": 145.00625, "sample_rate": 1_920_000}
         )
         assert status == 200 and moved["span_mhz"] == [144.04625, 145.96625], moved
         [rx] = r.call("GET", "/api/manage/radio")[1]["receivers"]

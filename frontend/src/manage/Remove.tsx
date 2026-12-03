@@ -4,7 +4,7 @@
 import type { ModelsView } from "../lib/models";
 import { sizeText } from "../lib/words";
 import { LinkButton, Section } from "../components/ui";
-import { type Any, get } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { docUrl } from "./api";
 import { keptPlaces } from "./removal";
@@ -12,11 +12,11 @@ import { keptPlaces } from "./removal";
 export function RemoveWavescribe() {
   const { data } = usePoll(async () => {
     const [node, status, models] = await Promise.all([
-      get("/node"),
-      get("/status"),
-      get<ModelsView>("/models").catch(() => null),
+      v1("GET", "/api/v1/node"),
+      v1("GET", "/api/v1/health"),
+      v1("GET", "/api/v1/models").catch(() => null),
     ]);
-    return { node: node as Any, status: status as Any, models };
+    return { node: node as Any, status: status as Any, models: models as ModelsView | null };
   }, null);
   if (!data) return null;
   const macApp = !!data.node.mac_app;

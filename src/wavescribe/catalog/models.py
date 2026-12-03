@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from wavescribe import __version__, jsonsafe, platform
 from wavescribe.httpclient import trust_store
+from wavescribe.models import backends
 from wavescribe.platform import mac
 from wavescribe.units import GB, GIB, MIB
 
@@ -82,6 +83,14 @@ class Machine:
     # Metal's recommendedMaxWorkingSetSize read through MLX (or the user's iogpu.wired_limit_mb);
     # None when neither could be read.
     gpu_limit_measured_gb: float | None = None
+    # A graphics card's own memory; None where the GPU computes in the computer's memory
+    # (unified memory, as on a Mac with Apple Silicon).
+    gpu_memory_gb: float | None = None
+
+    @property
+    def unified(self) -> bool:
+        """Whether the GPU computes in the computer's own memory rather than a card's."""
+        return self.gpu_memory_gb is None
 
     @property
     def gpu_limit_gb(self) -> float:
@@ -91,15 +100,39 @@ class Machine:
         how much memory, in bytes, this GPU device can allocate without affecting its runtime
         performance". Measured: 51.8 of 64 GB (0.81) on an M1 Max; llama.cpp logs show about 2/3
         on 8-32 GB Macs (16 GB -> 10.7 GB). The estimate takes 2/3 up to 36 GB and 3/4 above.
+        A card not measured is taken at its own memory.
         """
         if self.gpu_limit_measured_gb:
             return self.gpu_limit_measured_gb
+        if self.gpu_memory_gb is not None:
+            return self.gpu_memory_gb
         return self.memory_gb * (2 / 3 if self.memory_gb <= 36 else 3 / 4)
 
     @property
     def budget_gb(self) -> float:
-        """Memory for models: unified memory minus macOS and the app, within the GPU's limit."""
+        """Memory for models: unified memory minus macOS and the app, within the GPU's limit.
+        With a card, the card's limit and the computer's memory less the system and the app
+        together, as the plan's total counts the models of both (``budget_for`` gives each)."""
+        if not self.unified:
+            return self.budget_for("gpu") + self.budget_for("cpu")
         return max(0.0, min(self.memory_gb - RESERVED_GB, self.gpu_limit_gb))
+
+    def budget_for(self, device: backends.Device | None) -> float:
+        """Memory for a model that computes on ``device`` (None: not known): on unified memory,
+        the one budget; with a card, the card's limit for the GPU and for one not known, and
+        the computer's memory less the system and the app for the CPU."""
+        if self.unified:
+            return self.budget_gb
+        if device == "cpu":
+            return max(0.0, self.memory_gb - RESERVED_GB)
+        return self.gpu_limit_gb
+
+    def memory_for(self, device: backends.Device | None) -> float:
+        """The memory a model that computes on ``device`` takes its room from (None: not known):
+        the computer's on unified memory and for the CPU, the card's for the GPU."""
+        if self.gpu_memory_gb is None or device == "cpu":
+            return self.memory_gb
+        return self.gpu_memory_gb
 
 
 def chip_bandwidth_gbs(chip: str, cpu_cores: int | None = None) -> float | None:
@@ -261,7 +294,7 @@ class Fit:
 
 def is_llm(capability: str, backend: str | None = None) -> bool:
     if backend is not None:
-        return backend == "mlx-lm"
+        return backends.writes(backend)
     return capability in LLM_CAPABILITIES
 
 
@@ -285,12 +318,13 @@ def fit(
     other_loaded_gb: float = 0.0,
     backend: str | None = None,
 ) -> Fit:
-    """Whether a model fits next to ``other_loaded_gb`` of other models on this machine.
+    """Whether a model fits next to ``other_loaded_gb`` of other models on this machine, in
+    the memory its backend computes in (``Machine.budget_for``).
 
-    ``backend`` decides whether it's an LLM (``mlx-lm``); without one, ``translate`` and ``llm``
-    count as LLMs, so MADLAD's CTranslate2 should pass its backend.
+    ``backend`` decides whether it's an LLM (models/backends.py); without one, ``translate``
+    and ``llm`` count as LLMs, so MADLAD's CTranslate2 should pass its backend.
     """
-    available = max(0.0, m.budget_gb - other_loaded_gb)
+    available = max(0.0, m.budget_for(backends.device_of(backend)) - other_loaded_gb)
     beside = " next to the other models" if other_loaded_gb else ""
     if weights_gb is None:
         return Fit("unknown", None, available, "size unknown until it's downloaded or looked up")

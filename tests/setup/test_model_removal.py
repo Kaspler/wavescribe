@@ -153,7 +153,7 @@ def test_a_model_being_downloaded_is_refused_until_the_download_stops(
     assert refused["error"] == (
         "speech-2 is being downloaded: stop the download first, then remove it"
     )
-    assert node.call("POST", "/api/manage/models/speech-2/stop")[1]["state"] == "stopped"
+    assert node.call("POST", "/api/v1/models/speech-2/stop")[1]["state"] == "stopped"
     assert node.call("POST", "/api/manage/models/speech-2/remove")[0] == 200
 
 

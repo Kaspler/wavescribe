@@ -18,7 +18,9 @@ here by that class.
 Reconnects back off from 2 s to 60 s and resume after the last utterance seen (the feed's
 ``Last-Event-ID``), or, after a restart, from the time of the last utterance stored for the
 station. A sender whose clock runs fast then replays what was stored in the minutes before
-it; those are recognised by their words and length and skipped.
+it; those are recognised by their words and length and skipped. The stream replays ``PAGE``
+lines at most, so what was missed is first read a page at a time (``/feed/v1/utterances``)
+while the pages come full.
 """
 
 from __future__ import annotations
@@ -54,6 +56,11 @@ _OPENER = httpclient.opener()
 # An utterance event is a few kilobytes. A feed that sends a megabyte without ending a line or
 # an event isn't one, and reading on would hold whatever it sends in memory.
 MAX_EVENT_BYTES = 1024 * 1024
+# Lines in a page of what a follower missed: as many as the feed's stream replays at once
+# (web/feed.py REPLAY_MAX). A page of lines of a few kilobytes is a few megabytes; one larger
+# than this isn't held, and the stream replays from there.
+PAGE = 1000
+MAX_PAGE_BYTES = 32 * 1024 * 1024
 
 
 # What an utterance from another machine may hold. That machine can be faulty or hostile, and
@@ -325,6 +332,7 @@ class RemoteFollower:
         # follower's thread: its connection is never shut down after being closed (the file
         # descriptor may then be another connection's).
         self._resp_lock = threading.Lock()
+        self._noted = False  # a skipped event was logged on this connection
         self._thread = threading.Thread(target=self._run, daemon=True, name=f"remote-{station.id}")
         self._thread.start()
 
@@ -365,11 +373,7 @@ class RemoteFollower:
                 self.error = "an unexpected error (see the log)"
             finally:
                 self.connected = False
-                with self._resp_lock:
-                    resp, self._resp = self._resp, None
-                    if resp is not None:
-                        with contextlib.suppress(Exception):  # the socket may already be gone
-                            resp.close()
+                self._let_go()
             if self._stop.is_set():
                 break
             if self.received > taken:
@@ -388,26 +392,23 @@ class RemoteFollower:
                 break
 
     def _follow(self) -> None:
-        headers = {"Accept": "text/event-stream", "User-Agent": f"wavescribe/{__version__}"}
-        if self.last_id:
-            headers["Last-Event-ID"] = self.last_id
+        headers = {"User-Agent": f"wavescribe/{__version__}"}
         if self.station.remote_token:
             headers["Authorization"] = f"Bearer {self.station.remote_token}"
-        req = urllib.request.Request(self.url(), headers=headers)
-        resp = self._open(req, timeout=READ_TIMEOUT_S)
-        with self._resp_lock:
-            self._resp = resp
-        if self._stop.is_set():  # closed while connecting: close() may not have seen it
+        self._noted = False
+        self._catch_up(headers)
+        if self._stop.is_set():
             return
-        status = getattr(resp, "status", 200)
-        if status != 200:
-            raise OSError(f"HTTP {status}")
-        self.connected, self.error = True, None
+        headers["Accept"] = "text/event-stream"
+        if self.last_id:
+            headers["Last-Event-ID"] = self.last_id
+        resp = self._connect(urllib.request.Request(self.url(), headers=headers))
+        if resp is None:
+            return
         event(log, "remote_connect", station=self.station.id, url=self.station.remote)
         by_time = self.last_id is None  # resumed from a time, not an id: may replay what's here
         if not by_time:
             self._stored.clear()
-        noted = False
         for name, data, last_id in sse_events(feed_lines(resp)):
             if self._stop.is_set():
                 return
@@ -415,38 +416,119 @@ class RemoteFollower:
             # Last-Event-ID: a header the HTTP client refuses would fail every reconnect.
             if last_id and resume_point(last_id) is not None:
                 self.last_id = last_id
-            if name != "utterance":
-                continue
-            try:
-                ev = jsonsafe.loads(data)
-                if isinstance(ev, dict) and not ev.get("text"):
-                    continue  # nothing was heard
-                heard = read_utterance(ev)
-            except ValueError as e:  # not JSON, or an event that isn't taken (BadEvent)
-                self.skipped += 1
-                if not noted:
-                    noted = True  # once a connection: every event may have the same fault
-                    event(
-                        log,
-                        "remote_event_skipped",
-                        level=logging.WARNING,
-                        station=self.station.id,
-                        error=str(e),
-                    )
-                continue
-            if not self._seen.first(ev):
-                self.repeated += 1  # sent again on a resume
-                continue
-            if heard.refused_by(self._node_id):
-                self.looped += 1
-                continue
-            self.upstream = heard.path
-            if by_time and self._already_stored(heard):
-                continue
-            self._ingest(to_result(heard, self.station))
-            self.received += 1
-            self.last_data_at = time.time()
+            if name == "utterance":
+                self._take(data, by_time)
         raise OSError("the feed ended")
+
+    def _connect(self, req: urllib.request.Request) -> Any:
+        """The response to ``req``, held where ``close`` can end its read; None when closed
+        meanwhile. An answer other than 200 is an error (``OSError``)."""
+        resp = self._open(req, timeout=READ_TIMEOUT_S)
+        with self._resp_lock:
+            self._resp = resp
+        if self._stop.is_set():  # closed while connecting: close() may not have seen it
+            return None
+        status = getattr(resp, "status", 200)
+        if status != 200:
+            raise OSError(f"HTTP {status}")
+        self.connected, self.error = True, None
+        return resp
+
+    def _catch_up(self, headers: dict[str, str]) -> None:
+        """What the feed kept after the resume point, taken a page of ``PAGE`` lines at a time
+        while the pages come full: the stream replays one such page, and what lies past it
+        would wait for the next reconnect. The first page that isn't full is left to the
+        stream, which replays it with the lines still in flight once they finish. Nothing to
+        catch up on when following from now (no id or time to resume from)."""
+        while not self._stop.is_set():
+            station = self.station.remote_station or ""
+            q = {"stations": station, "limit": str(PAGE), "format": "ndjson"}
+            start = resume_point(self.last_id)
+            if start is not None:
+                # From the low mark alone: the feed counts a page before it leaves out the ids
+                # a live id lists above it, so a page asked with them comes back short. What
+                # was taken already is skipped by its id (``_seen``).
+                q["since_id"] = str(start[0])
+            elif self._since:
+                q["since"] = f"{self._since:.3f}"
+            else:
+                return
+            url = f"{self.station.remote}/feed/v1/utterances?{urllib.parse.urlencode(q)}"
+            accept = {**headers, "Accept": "application/x-ndjson"}
+            resp = self._connect(urllib.request.Request(url, headers=accept))
+            if resp is None:
+                return
+            lines, size = [], 0
+            try:
+                for line in feed_lines(resp):
+                    size += len(line)
+                    if size > MAX_PAGE_BYTES:
+                        return  # too much to hold: the stream replays from here
+                    if line.strip():
+                        lines.append(line.decode("utf-8", errors="replace"))
+            finally:
+                self._let_go()
+            if len(lines) < PAGE:
+                return
+            try:
+                last = jsonsafe.loads(lines[-1])
+            except ValueError:
+                return
+            last_seg = last.get("id") if isinstance(last, dict) else None
+            if type(last_seg) is not int or (start is not None and last_seg <= start[0]):
+                return  # no way on from this page: the stream replays from here
+            by_time = self.last_id is None
+            if not by_time:
+                self._stored.clear()
+            for line in lines:
+                if self._stop.is_set():
+                    return
+                self._take(line, by_time)
+            self.last_id = str(last_seg)
+
+    def _take(self, data: str, by_time: bool) -> None:
+        """One utterance event as the feed sent it (``data``, its JSON), handed on unless
+        nothing was heard, it isn't one that is taken, it was taken before, it came back round,
+        or it is stored here already (``by_time``: asked for from a time, not an id)."""
+        try:
+            ev = jsonsafe.loads(data)
+            if isinstance(ev, dict) and not ev.get("text"):
+                return  # nothing was heard
+            heard = read_utterance(ev)
+        except ValueError as e:  # not JSON, or an event that isn't taken (BadEvent)
+            self.skipped += 1
+            if not self._noted:
+                self._noted = True  # once a connection: every event may have the same fault
+                event(
+                    log,
+                    "remote_event_skipped",
+                    level=logging.WARNING,
+                    station=self.station.id,
+                    error=str(e),
+                )
+            return
+        if not self._seen.first(ev):
+            self.repeated += 1  # sent again on a resume
+            return
+        if heard.refused_by(self._node_id):
+            self.looped += 1
+            return
+        self.upstream = heard.path
+        if by_time and self._already_stored(heard):
+            return
+        self._ingest(to_result(heard, self.station))
+        self.received += 1
+        self.last_data_at = time.time()
+
+    def _let_go(self) -> None:
+        """Close the response being read, if any, under the lock ``close`` shuts it down with:
+        a connection is never shut down after it was closed (its file descriptor may then be
+        another connection's)."""
+        with self._resp_lock:
+            resp, self._resp = self._resp, None
+            if resp is not None:
+                with contextlib.suppress(Exception):  # the socket may already be gone
+                    resp.close()
 
     def _already_stored(self, heard: Heard) -> bool:
         """Whether a replayed event is one stored here before (by its words and length); each

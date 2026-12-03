@@ -271,7 +271,7 @@ def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, mon
         assert state["ask"] is None and state["ask_code"] is None
         monkeypatch.setattr(Handler, "_is_local", lambda self: False)
         status, answer = node.call("POST", "/api/v1/ask", question, elsewhere=True)
-        assert (status, answer["code"]) == (401, "token_required")  # not even with the header
+        assert (status, answer["code"]) == (403, "remote_ask_off")  # not even with the header
         state = node.call("GET", "/api/state")[1]
         assert state["ask"] == REMOTE_ASK_OFF and state["ask_code"] == "remote_off"  # and why
         assert node.call("GET", "/feed/v1/node")[1]["ask"] is False
@@ -411,6 +411,31 @@ def test_the_feeds_alerts_carry_the_utterances_just_before(tmp_path: Path, monke
         assert json.loads(http_get(server, f"/feed/v1/alerts?since={soon}")) == []
     finally:
         stream.close()
+        hub.close()
+        server.shutdown()
+        store.close()
+
+
+def test_since_and_until_of_0_are_times_not_left_out(tmp_path: Path, monkeypatch) -> None:
+    from tests.core.test_app import alert_on
+    from wavescribe.web import server as web_server
+
+    server, hub, store = feed_server(tmp_path)
+    try:
+        old = result("a", "Boa noite.", time.time() - 3 * 3600)
+        hub.store_transcript(old)
+        texts = lambda path: [u["text"] for u in json.loads(http_get(server, path))]  # noqa: E731
+        assert texts("/feed/v1/utterances") == []  # the last hour, when since isn't given
+        assert texts("/feed/v1/utterances?since=0") == ["Boa noite."]
+        assert texts("/feed/v1/utterances?since=0&until=0") == []
+        for text in ("Estrada cortada.", "Ponte fechada."):
+            r = transcribed(hub, "b", text)
+            finish(hub, store, r)
+            alert_on(store, "b", text, r.segment_id, ["broadcast"])
+        monkeypatch.setattr(web_server, "RECENT_ALERTS", 1)
+        assert len(json.loads(http_get(server, "/feed/v1/alerts"))) == 1
+        assert len(json.loads(http_get(server, "/feed/v1/alerts?since=0"))) == 2
+    finally:
         hub.close()
         server.shutdown()
         store.close()

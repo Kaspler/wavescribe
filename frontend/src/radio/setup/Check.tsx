@@ -5,13 +5,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActButton, Button } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
-import { ApiError, del, get, post } from "../../lib/http";
+import { ApiError, v1 } from "../../lib/http";
 import {
+  type CheckRun,
   type CheckView,
   QUESTIONS,
   answer,
   beforeWords,
-  checkPath,
+  CHECK,
   checking,
   cleanWords,
   details,
@@ -19,6 +20,11 @@ import {
   when,
 } from "./checkWords";
 import { rxName } from "./receivers";
+
+/** A receiver's check as the server has it now: the last run (null before any) and what one
+ * would stop. */
+export const askCheck = async (id: string): Promise<CheckView> =>
+  (await v1("GET", CHECK, { params: { id } })) as CheckView;
 
 export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) {
   const [v, setV] = useState<CheckView | null>(null);
@@ -28,7 +34,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   done.current = onDone;
   const load = useCallback(async () => {
     try {
-      setV(await get<CheckView>(checkPath(id)));
+      setV(await askCheck(id));
     } catch {
       /* an older server: no check here */
     }
@@ -42,7 +48,7 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   useEffect(() => {
     if (!running) return;
     const t = setInterval(async () => {
-      const next = await get<CheckView>(checkPath(id)).catch(() => null);
+      const next = await askCheck(id).catch(() => null);
       if (!next) return;
       setV(next);
       if (!checking(next)) done.current?.();
@@ -53,8 +59,8 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
   const start = async () => {
     setSaid(null);
     try {
-      const r = await post<{ check: CheckView["check"] }>(checkPath(id));
-      setV({ ...v, check: r.check });
+      const r = await v1("POST", CHECK, { params: { id } });
+      setV({ ...v, check: r.check as CheckRun });
     } catch (e) {
       if (waitsForTerms(e)) return;
       if (e instanceof ApiError) {
@@ -65,8 +71,8 @@ export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) 
     }
   };
   const cancel = async () => {
-    const r = await del<{ check: CheckView["check"] }>(checkPath(id));
-    setV({ ...v, check: r.check });
+    const r = await v1("DELETE", CHECK, { params: { id } });
+    setV({ ...v, check: r.check as CheckRun | null });
   };
   const run = v.check;
   const why = v.before.refusal; // said right above the button

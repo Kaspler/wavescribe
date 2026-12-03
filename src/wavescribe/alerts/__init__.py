@@ -53,7 +53,7 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe.alerts import mute
 from wavescribe.alerts import sound as sounds
@@ -71,8 +71,12 @@ from wavescribe.home import CONFIG_DIR, example, packaged
 from wavescribe.languages import same_language
 from wavescribe.log import event
 from wavescribe.outside.source import place_fields
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.weak import WEAK
 from wavescribe.rules import SEVERITIES, STATION_KINDS, Hit, RuleSet
+
+if TYPE_CHECKING:
+    from wavescribe.radio.policies import Snapshot
 
 log = logging.getLogger(__name__)
 
@@ -453,20 +457,18 @@ def _same_incident(now: float, last_at: float, cooldown_s: float) -> bool:
     return -CLOCK_BACK_S <= now - last_at <= cooldown_s
 
 
-def _said(result: Any) -> str:
+def _said(result: Any, snap: Snapshot) -> str:
     """The words an alert may carry: none from private radio (docs/RADIO.md)."""
-    from wavescribe.radio.bandplan import UNQUOTED, quotable
+    from wavescribe.radio.bandplan import UNQUOTED
 
-    return result.transcript.text if quotable(result.station) else UNQUOTED
+    return result.transcript.text if snap.quotable(result.station) else UNQUOTED
 
 
-def _reason(hit: Hit, station: Any) -> str | None:
+def _reason(hit: Hit, station: Any, snap: Snapshot) -> str | None:
     """The LLM's reason sums up what was said, so it goes only where a quote may. A hit on a
     line heard through hiss (radio/weak.py) says why it is low, in Wavescribe's words, after
     it."""
-    from wavescribe.radio.bandplan import quotable
-
-    said = hit.reason if quotable(station) else None
+    said = hit.reason if snap.quotable(station) else None
     if hit.capped != WEAK:
         return said
     return f"{said}; {WEAK_REASON}" if said else WEAK_REASON
@@ -480,10 +482,8 @@ def _heard_clearly(reason: str | None) -> str | None:
     return reason.removesuffix(WEAK_REASON).removesuffix("; ") or None
 
 
-def _short_lived(station: Any) -> bool:
-    from wavescribe.radio.bandplan import policy_of
-
-    policy = policy_of(station)
+def _short_lived(station: Any, snap: Snapshot) -> bool:
+    policy = snap.policy_of(station)
     return policy is not None and policy.text_days is not None
 
 
@@ -527,9 +527,13 @@ class Alerter:
         on_alert: Callable[[dict[str, Any]], None] | None = None,
         clock: Callable[[], float] = time.time,
         muted: Mapping[str, float | None] | None = None,
+        policies: Policies | None = None,
     ) -> None:
         self.config = config
         self.store = store
+        # What may be quoted and kept of each kind of radio (radio/policies.py): the store's,
+        # unless given, read once for each line.
+        self.policies = policies or getattr(store, "policies", None) or Policies()
         self.actions = actions if actions is not None else platform_actions()
         self.station_names = station_names or {}
         self.on_alert = on_alert
@@ -630,7 +634,8 @@ class Alerter:
             if verify and hit.capped is None and _rank(hit.severity) > 0:
                 to_verify.append((dataclasses.replace(hit, again=True), rule))
                 hit.severity, hit.capped = "low", "unverified"
-        self._handle(result, hits, _said(result))
+        snap = self.policies.now()
+        self._handle(result, hits, _said(result, snap), snap)
         for confirmed, rule in to_verify:
             try:
                 self.verify(result, confirmed, rule)  # type: ignore[misc]
@@ -653,17 +658,17 @@ class Alerter:
         for hit in hits:
             hit.severity, hit.capped = "low", reason
         result.hits = hits
-        self._handle(result, hits, _said(result))
+        snap = self.policies.now()
+        self._handle(result, hits, _said(result, snap), snap)
 
     def on_hits(self, result: Any, hits: list[Hit]) -> None:
         """Hits found after the fact: LLM rules, or keyword hits the LLM confirmed."""
         if hits:
             result.hits = [*result.hits, *hits]
-            self._handle(result, hits, _said(result))
+            snap = self.policies.now()
+            self._handle(result, hits, _said(result, snap), snap)
 
-    def _handle(self, result: Any, hits: list[Hit], text: str) -> None:
-        from wavescribe.radio.bandplan import logged_text
-
+    def _handle(self, result: Any, hits: list[Hit], text: str, snap: Snapshot) -> None:
         now: list[Alert] = []  # to announce
         later: list[Alert] = []  # got more serious while a delivery is in flight
         remind: list[Alert] = []  # still being mentioned, long after it was announced
@@ -676,9 +681,9 @@ class Alerter:
                 severity=hit.severity,
                 terms=",".join(hit.terms),
                 capped=hit.capped,
-                text=logged_text(result.station, text),
+                text=snap.logged_text(result.station, text),
             )
-            alert, wants = self._add(hit, result)
+            alert, wants = self._add(hit, result, snap)
             {"now": now, "later": later, "remind": remind}.get(wants, []).append(alert)
         # A muted rule's alert is kept, never announced, and speaks for no other: an alert it
         # would have covered goes out on its own. One with a delivery in flight is held when
@@ -713,15 +718,13 @@ class Alerter:
         if lead in now:  # else its in-flight delivery announces it when it finishes
             self._dispatch(lead, lead.severity, text, [o.rule_id for o in now if o is not lead])
 
-    def _add(self, hit: Hit, result: Any) -> tuple[Alert, str | None]:
+    def _add(self, hit: Hit, result: Any, snap: Snapshot) -> tuple[Alert, str | None]:
         """Fold a hit into its rule's open alert or open a new one.
 
         Returns the alert and whether it wants announcing: "now", "later" (it got more serious
         while a delivery is in flight, which re-announces it when done), "remind" (still being
         mentioned ``remind_s`` after it was announced), or None.
         """
-        from wavescribe.radio.bandplan import class_of
-
         now = self._clock()
         station = result.station
         deliver = False
@@ -732,22 +735,22 @@ class Alerter:
                 if not hit.again:  # a confirmation of an utterance already counted
                     alert.mentions += 1
                 alert.last_at = now
-                alert.last_text = _said(result)
+                alert.last_text = _said(result, snap)
                 # The reason is shown beside the quote, so it stays the first one given. An
                 # alert of a rule with `verify` opens before the LLM has answered and gets
                 # its reason here, with the confirmation. A weak signal's note goes only on an
                 # alert it holds at low.
                 if alert.reason is None and not (hit.capped == WEAK and _rank(alert.severity) > 0):
-                    alert.reason = _reason(hit, station)
+                    alert.reason = _reason(hit, station, snap)
                 if alert.place is None:
                     alert.place = hit.place
                 if station.id not in alert.station_ids:
                     alert.station_ids.append(station.id)
-                if class_of(station) not in alert.privacy:
-                    alert.privacy.append(class_of(station))
+                if snap.class_of(station) not in alert.privacy:
+                    alert.privacy.append(snap.class_of(station))
                 # Words from radio kept only for days stay out of the log, whichever station
                 # opened the alert.
-                alert.short_lived = alert.short_lived or _short_lived(station)
+                alert.short_lived = alert.short_lived or _short_lived(station, snap)
                 _add_languages(alert, station)
                 alert.terms += [t for t in hit.terms if t not in alert.terms]
                 if result.segment_id is not None:
@@ -769,7 +772,9 @@ class Alerter:
                     alert.announced_at = now  # one reminder, whatever else is said meanwhile
                     wants = "remind"
                 self._keep("add_mention", alert, result.segment_id, hit)
-            elif (earlier := self._repeat_of(hit, station.id, _said(result), now)) is not None:
+            elif (
+                earlier := self._repeat_of(hit, station.id, _said(result, snap), now)
+            ) is not None:
                 # Said before on this station and never more than low: the same alert, quietly.
                 alert = earlier
                 if not hit.again:
@@ -778,7 +783,7 @@ class Alerter:
                     alert.segment_ids.append(result.segment_id)
                 self._keep("add_mention", alert, result.segment_id, hit)
             else:
-                quote = _said(result)
+                quote = _said(result, snap)
                 quoted = quote == result.transcript.text  # the line itself, not a placeholder
                 alert = Alert(
                     rule_id=hit.rule_id,
@@ -792,9 +797,9 @@ class Alerter:
                     segment_ids=[result.segment_id] if result.segment_id is not None else [],
                     confirmed=False,
                     kind=hit.kind,
-                    reason=_reason(hit, station),
-                    short_lived=_short_lived(station),
-                    privacy=[class_of(station)],
+                    reason=_reason(hit, station, snap),
+                    short_lived=_short_lived(station, snap),
+                    privacy=[snap.class_of(station)],
                     spans=list(hit.spans) if quoted else [],
                     exact_words=hit.exact_words if quoted else None,
                     place=hit.place,
@@ -812,7 +817,7 @@ class Alerter:
                 lines = self._lines.setdefault(
                     (station.id, hit.rule_id), collections.deque(maxlen=REPEAT_KEEP)
                 )
-                lines.append((now, _words(_said(result)), alert))
+                lines.append((now, _words(_said(result, snap)), alert))
         self._publish(alert)
         return alert, wants
 
@@ -865,8 +870,7 @@ class Alerter:
         ``text`` worded by Wavescribe and no words heard. While the rule's alert is open and
         within the cooldown, another station firing it folds in unannounced: when the network
         goes down every stream goes quiet at once, and that is one alert."""
-        from wavescribe.radio.bandplan import class_of
-
+        snap = self.policies.now()
         now = self._clock()
         hit = Hit(rule.id, rule.severity, [], [], [], kind=rule.kind)
         with self._lock:
@@ -884,8 +888,8 @@ class Alerter:
                 alert.last_text = text
                 if station.id not in alert.station_ids:
                     alert.station_ids.append(station.id)
-                if class_of(station) not in alert.privacy:
-                    alert.privacy.append(class_of(station))
+                if snap.class_of(station) not in alert.privacy:
+                    alert.privacy.append(snap.class_of(station))
                 _add_languages(alert, station)
             else:
                 alert = Alert(
@@ -898,7 +902,7 @@ class Alerter:
                     first_at=now,
                     last_at=now,
                     kind=rule.kind,
-                    privacy=[class_of(station)],
+                    privacy=[snap.class_of(station)],
                     wanted=rule.severity,
                     heard=1,
                 )

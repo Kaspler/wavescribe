@@ -492,14 +492,14 @@ def _alerts(call: Call) -> Any:
     """An alert whose words may not leave this machine comes without them, as on the feed."""
     hub = call.hub
     leaving = call.exports()
-    since = call.query.get("since") or 0
-    kept = hub.alerts(None, feed.ALERTS_SINCE_MAX) if since else hub.alerts()
+    since = call.query.get("since")  # 0 is a time: 1970, so every alert kept
+    kept = hub.alerts() if since is None else hub.alerts(None, feed.ALERTS_SINCE_MAX)
     stations_, node_ = feed._context(call.h)
     langs = call.query.get("langs") or []
     out = []
     for alert in kept:
         found = alert if leaving is None else leaving.alert(alert)
-        if found is None or (found.get("last_at") or 0) < since:
+        if found is None or (since is not None and (found.get("last_at") or 0) < since):
             continue
         context = feed._before(hub, found, leaving)
         event = alert_event(found, stations_, node_, languages=langs, context=context)

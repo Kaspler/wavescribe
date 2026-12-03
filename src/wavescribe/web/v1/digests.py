@@ -45,6 +45,12 @@ DIGEST = obj(
     stations=arr(s()),
     ai_generated=AI_GENERATED,
     model=nullable(s("the model that wrote it")),
+    alerts=arr(
+        obj(),
+        description="the alerts raised in its window, in one read by its number "
+        "(GET /digests/{id}), each as GET /alerts gives it to this token; one this token "
+        "isn't given is left out, never a null in its place",
+    ),
     untrusted=UNTRUSTED,
 )
 DIGEST_EXAMPLE = {
@@ -254,8 +260,9 @@ def _past_one(call: Call) -> Any:
     found = store.digest(int(call.path["id"]), exports=exports) if store is not None else None
     if found is None:
         raise Refused(404, "not_found", NO_PAST, missing=MISSING_SUMMARY)
-    if exports is not None:
-        found["alerts"] = [exports.alert(a) for a in found.get("alerts") or []]
+    if exports is not None:  # an alert that stays here is left out, not left as a null
+        alerts = (exports.alert(a) for a in found.get("alerts") or [])
+        found["alerts"] = [a for a in alerts if a is not None]
     return {**found, "untrusted": True}
 
 

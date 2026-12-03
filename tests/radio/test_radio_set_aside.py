@@ -201,7 +201,7 @@ def test_it_stays_set_aside_over_a_restart_and_nothing_opens_it(
         assert row(r, "a")["state"] == "set_aside"
         # Nothing opens it: not its picture, not the spectrum monitor.
         r.call("GET", "/api/manage/radio/receivers/a/waterfall")
-        status, err = r.call("POST", "/api/manage/receivers/a/monitor", {"on": True})
+        status, err = r.call("POST", "/api/v1/receivers/a/monitor", {"on": True})
         assert status == 400 and "set aside" in err["error"]
         time.sleep(1.5)
         assert spawns(started, "SIM00001") == 0 and sdr.find_device("SIM00001") is None
@@ -310,7 +310,7 @@ def test_a_look_hands_the_stretch_of_a_receiver_set_aside_on_and_goes_on(
     look = two.call("GET", "/api/manage/radio")[1]["look_around"]
     assert (look["free"], look["set_aside"]) == (["y"], ["x"])
     # Deleted, it is forgotten: one added again under its id isn't set aside.
-    assert two.call("DELETE", "/api/manage/receivers/x")[0] == 200
+    assert two.call("DELETE", "/api/v1/receivers/x")[0] == 200
     assert two.app.keeper.held_by("x") is None and not sdr.is_set_aside("SN0042")
     assert "set_aside" not in (two.app.settings.get("device_overrides") or {}).get("x", {})
 

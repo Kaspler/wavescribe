@@ -89,3 +89,19 @@ test("nothing is offered once a Whisper is installed, or when none fits this mac
   };
   assert.equal(recheckOffer(tooBig, ["pt-PT"]), null);
 });
+
+test("a Whisper is one by the family the server names, whatever its id says", () => {
+  const rename = (id) => (id === "whisper-large-v3-turbo" ? "my-fine-tune" : id);
+  const renamed = {
+    ...clean,
+    models: clean.models.map((e) => ({
+      ...e,
+      id: rename(e.id),
+      family: rename(e.id) === "my-fine-tune" ? "whisper" : "",
+    })),
+    chains: { ...clean.chains, asr: clean.chains.asr.map(rename) },
+  };
+  assert.equal(recheckOffer(renamed, ["pt-PT"])?.id, "my-fine-tune");
+  const unnamed = { ...clean, models: clean.models.map((e) => ({ ...e, family: "" })) };
+  assert.equal(recheckOffer(unnamed, ["pt-PT"]), null, "an id with whisper in it isn't enough");
+});

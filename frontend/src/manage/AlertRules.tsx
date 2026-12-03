@@ -38,7 +38,7 @@ import {
 } from "../components/ui";
 import { AlertSound } from "./AlertSound";
 import { soundChoice } from "./soundChoice";
-import { type Any, ApiError, del, get, post } from "../lib/http";
+import { type Any, ApiError, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { andWords } from "../lib/words";
 import { SEVERITIES, SEV_WORD, knownLangs } from "./api";
@@ -57,7 +57,7 @@ import { withoutModelLine } from "./checks";
 import { SummarySchedule } from "./SummarySchedule";
 import { topicLanguages } from "./wordLists";
 import { matchesLine, uncoveredLines, wordsGap } from "./coverage";
-import { ruleId } from "./ruleId";
+import { RULE_NAME, ruleId, ruleNamed } from "./ruleId";
 
 /** Said under the page's heading, whatever follows: what an alert can and can't be relied on for. */
 const NOT_A_WARNING_SYSTEM = (
@@ -84,7 +84,10 @@ function RulesPage() {
     reload,
     setData,
   } = usePoll(async () => {
-    const [rules, st] = await Promise.all([get("/rules"), get("/stations")]);
+    const [rules, st]: Any[] = await Promise.all([
+      v1("GET", "/api/v1/rules"),
+      v1("GET", "/api/v1/stations"),
+    ]);
     return { ...rules, stations: st.stations as Any[] };
   }, null);
   const [editing, setEditing] = useState<Any | null>(null);
@@ -422,7 +425,13 @@ function RuleRow({
           hideLabel
           onChange={(on) =>
             act(
-              async () => redraw(await post(`/rules/${r.id}/enable`, { on })),
+              async () =>
+                redraw(
+                  await v1("POST", "/api/v1/rules/{id}/enable", {
+                    params: { id: r.id },
+                    body: { on },
+                  }),
+                ),
               on ? "Rule on" : "Rule off",
             )
           }
@@ -458,7 +467,13 @@ function RuleRow({
             size="sm"
             icon="trash"
             confirm={`Delete ${r.id}`}
-            onConfirm={() => act(async () => redraw(await del(`/rules/${r.id}`)), "Deleted")}
+            onConfirm={() =>
+              act(
+                async () =>
+                  redraw(await v1("DELETE", "/api/v1/rules/{id}", { params: { id: r.id } })),
+                "Deleted",
+              )
+            }
           >
             Delete
           </ConfirmButton>
@@ -603,6 +618,15 @@ function RuleEditor({
       ? [{ id: "ru-words", say: "Give at least one word or phrase to listen for." }]
       : []),
     ...(!id.trim() ? [{ id: "ru-id", say: "Give the rule a name." }] : []),
+    // /api/v1 turns down any other name in its own words (a pattern), so the form says it
+    ...(id.trim() && !ruleNamed(id.trim())
+      ? [
+          {
+            id: "ru-id",
+            say: "Give the rule a name of lowercase letters, digits, dashes and underscores, starting with a letter or digit.",
+          },
+        ]
+      : []),
     ...(silence && !inRange(level, SILENCE_DB)
       ? [{ id: "ru-level", say: `Give a level from ${SILENCE_DB[0]} to ${SILENCE_DB[1]} dBFS.` }]
       : []),
@@ -626,7 +650,7 @@ function RuleEditor({
     setRegexErr(null);
     try {
       const { body, dropped } = ruleBody(r.id ? r : null, fields(), v.rule_keys?.[kind]);
-      onSaved(await post("/rules", body));
+      onSaved(await v1("POST", "/api/v1/rules", { body: body as { id: string } }));
       toast(
         dropped.length
           ? `Rule saved without ${dropped.length === 1 ? "the key" : "the keys"} ${andWords(dropped)} from alerts.toml, which this version doesn't take`
@@ -646,7 +670,9 @@ function RuleEditor({
     const asked = langs;
     let answer: Any;
     try {
-      answer = await post("/rules/suggest", { terms: boxWords(mine), languages: asked });
+      answer = await v1("POST", "/api/v1/rules/suggest", {
+        body: { terms: boxWords(mine), languages: asked },
+      });
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== "no_suggestions") throw e;
       answer = { ...e.data, error: e.message };
@@ -846,7 +872,7 @@ function RuleEditor({
             <Input
               id="ru-id"
               value={id}
-              pattern="[a-z0-9][a-z0-9_\-]{0,40}"
+              pattern={RULE_NAME}
               disabled={!!r.id}
               onChange={(e) => setTypedId(e.target.value)}
               className="mono"
@@ -1007,7 +1033,11 @@ function TryRules({ stations }: { stations: Any[] }) {
         <ActButton
           variant="primary"
           disabled={!text.trim() || !lang.trim()}
-          run={async () => setHits((await post("/rules/try", { text, language: lang })).hits)}
+          run={async () =>
+            setHits(
+              (await v1("POST", "/api/v1/rules/try", { body: { text, language: lang } })).hits,
+            )
+          }
         >
           Try
         </ActButton>
@@ -1068,15 +1098,17 @@ function Delivery({ v, reload }: { v: Any; reload: () => Promise<void> }) {
       speak[l] = { voice: x.voice, intro: x.intro, fallback: x.fallback };
     if (nl.lang.trim() && nl.voice && nl.fallback.trim())
       speak[nl.lang.trim()] = { voice: nl.voice, fallback: nl.fallback.trim() };
-    await post("/alerts/settings", {
-      delivery: {
-        notify_language: notifyLang.trim(),
-        translation_wait_s: +wait,
-        cooldown_minutes: +cool,
+    await v1("POST", "/api/v1/alerts/settings", {
+      body: {
+        delivery: {
+          notify_language: notifyLang.trim(),
+          translation_wait_s: +wait,
+          cooldown_minutes: +cool,
+        },
+        actions: matrix,
+        speak,
+        sound,
       },
-      actions: matrix,
-      speak,
-      sound,
     });
     await reload();
   };

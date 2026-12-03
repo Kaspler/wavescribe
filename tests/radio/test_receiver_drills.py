@@ -186,7 +186,7 @@ def test_a_receiver_whose_serial_another_dongle_has_is_a_problem_until_each_has_
             )
 
         body = {"id": "x", "serial": "00000001", "center_mhz": 98.0, "gain_db": 30}
-        assert r.call("POST", "/api/manage/receivers", body)[0] == 200
+        assert r.call("POST", "/api/v1/receivers", body)[0] == 200
         problem = ("problem", SHARED)
         wait_for(lambda: how() == (problem, problem, problem), every=TOKEN_EVERY_S)
         reading[0] = held()  # each has its own serial now, plugged in again
@@ -212,7 +212,7 @@ def test_a_receiver_added_by_a_serial_another_dongle_has_is_added_and_told_so(
     r = Running(make_app(tmp_path))
     try:
         body = {"id": "x", "serial": "00000001", "center_mhz": 98.0, "gain_db": 30}
-        status, row = r.call("POST", "/api/manage/receivers", body)
+        status, row = r.call("POST", "/api/v1/receivers", body)
         assert status == 200 and row["id"] == "x", row
         assert (row["warning"], row["guide"]) == (SHARED, service.SHARED_GUIDE)
         control = token(r, "control")
@@ -239,7 +239,7 @@ def test_a_receiver_added_by_a_serial_another_dongle_has_is_added_and_told_so(
         said = service.shared_sentence(["z"])
         assert code == 0 and json.loads(out)["warning"] == said, (out, err)
         assert err.strip() == f"wavescribe: warning: {said}"
-        assert {d["id"] for d in r.call("GET", "/api/manage/receivers")[1]["devices"]} >= {
+        assert {d["id"] for d in r.call("GET", "/api/v1/receivers")[1]["devices"]} >= {
             "x",
             "y",
             "z",
@@ -290,7 +290,7 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
     r = Running(make_app(tmp_path))
     try:
         control = token(r, "control")
-        status, err = r.call("DELETE", "/api/manage/receivers/nope")
+        status, err = r.call("DELETE", "/api/v1/receivers/nope")
         assert (status, err["code"], err["error"]) == (
             404,
             "not_found",
@@ -298,11 +298,11 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
         )
         status, err, _ = call(r, "DELETE", "/receivers/nope", control)
         assert (status, err["code"]) == (404, "not_found"), err
-        status, err = r.call("POST", "/api/manage/receivers/nope", {"gain_db": 20})
+        status, err = r.call("POST", "/api/v1/receivers/nope", {"gain_db": 20})
         assert (status, err["code"]) == (404, "not_found"), err
         body = {"id": "x", "serial": "SN0042", "center_mhz": 98.0, "gain_db": 30}
-        assert r.call("POST", "/api/manage/receivers", body)[0] == 200
-        status, err = r.call("POST", "/api/manage/receivers", {**body, "serial": "SN0043"})
+        assert r.call("POST", "/api/v1/receivers", body)[0] == 200
+        status, err = r.call("POST", "/api/v1/receivers", {**body, "serial": "SN0043"})
         assert err["code"] == "exists" and err["error"] == (
             "There is already a receiver X: choose another id."
         )
@@ -311,7 +311,7 @@ def test_receiver_refusals_say_receiver_with_a_code_and_what_to_do(
         st = r.app.add_station(
             {"name": "Valley FM", "language": "es-ES", "device": "x", "fm_mhz": [98.6]}
         )
-        status, err = r.call("DELETE", "/api/manage/receivers/x")
+        status, err = r.call("DELETE", "/api/v1/receivers/x")
         assert (err["code"], err["stations"]) == ("in_use", [st["id"]]), err
         assert err["error"] == (
             "Receiver X is the receiver of Valley FM: move those stations to "

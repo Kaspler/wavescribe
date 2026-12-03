@@ -19,8 +19,8 @@ from wavescribe.radio import confirmations, ladder, marking
 from wavescribe.radio.marks import Mark, Marks
 from wavescribe.radio.probe import Prober, Target
 
-WHISPER = SimpleNamespace(id="whisper-large-v3-turbo")
-PARAKEET = SimpleNamespace(id="parakeet-tdt-0.6b-v3")
+WHISPER = SimpleNamespace(id="whisper-large-v3-turbo", family="whisper")
+PARAKEET = SimpleNamespace(id="parakeet-tdt-0.6b-v3", family="")
 
 
 class Speech:

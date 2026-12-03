@@ -16,10 +16,14 @@ uv sync                                     # includes the dev tools (pytest, ru
 npm ci --prefix frontend                    # only to change the page
 python3 scripts/commit_checks.py install    # the commit checks, as git hooks
 uv run pytest -m "not models and not slow"  # runs without downloaded models
-uv run wavescribe models fetch              # about 8 GB; then `uv run pytest` runs everything
+uv run wavescribe models fetch              # about 8 GB: the tests marked models run too
 uv run ruff check . && uv run ruff format --check .
 uv run basedpyright
 ```
+
+With the models fetched, `uv run pytest` runs everything but the Whisper re-check test, which
+also needs `uv run wavescribe models fetch whisper-large-v3-turbo`, and the release check below.
+A test that needs macOS `say`, ffmpeg or openssl skips without it, and `-rs` says why.
 
 After a clone, `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip
 the two commits that only re-laid out the code.
@@ -44,7 +48,8 @@ headless, muted browser, each on a free port; it needs `npm ci --prefix frontend
 once, `npm --prefix frontend/flows run browser` (Playwright's headless Chromium).
 
 The Mac app is built from a clean checkout with `macos/scripts/build-release.sh`. It needs Xcode,
-uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256.
+uv, zstd and pkg-config, and downloads seven archives pinned with their SHA-256 and the Python
+packages at the hashes in `uv.lock`.
 [macos/README.md](macos/README.md) says what each step builds and how to check a release
 against your own build. `swift test --package-path macos/Shell` tests the shell's decisions that
 need no window (`Sources/ShellLogic`).
@@ -55,9 +60,10 @@ need no window (`Sources/ShellLogic`).
    for a model (a program the person already runs, another computer of theirs, an online
    service with their own key) is used only where the person chooses it (docs/MODELS.md, "Run a
    job somewhere else"): nothing goes online until they turn it on, and radio that isn't
-   broadcast only after they confirm that kind. Otherwise the network is used only by setup
-   actions the person starts (downloads of models and assets), the internet stations they add
-   and the outputs they set up.
+   broadcast only after they confirm that kind. Otherwise the network is used only by what the
+   person starts: downloads of models and assets, the online searches they make (the station
+   directory, Hugging Face's models), the internet stations they add or try, another Wavescribe
+   they look up or follow, and the outputs they set up.
 2. **Licences are checked before use.** Every direct dependency, tool and model gets a
    [docs/LICENSING.md](docs/LICENSING.md) entry first, following its tiers; a transitive package
    needs one when its licence isn't in tier A. Permissive code can be imported; LGPL libraries
@@ -70,8 +76,9 @@ need no window (`Sources/ShellLogic`).
 4. **Language-agnostic.** Languages are BCP-47 codes in config. The speech and translation
    models, the keyword pack and the spoken-alert voice are chosen per language from config and
    the model registry, so adding a language takes configuration and a model.
-5. **Alerts use source-language text.** Translation is for people and never sits on the alert
-   path.
+5. **Alerts use source-language text.** Rules read the words as heard, never a translation.
+   Translation is for people: delivery waits at most `translation_wait_s` (10 s by default) for
+   the alert's translation, then goes out with what it has.
 6. **Receive only, on the receivers.** No code transmits with a receiver, and nothing decrypts
    protected services. Alerts leave only through outputs the user sets up (a webhook, ntfy, or a
    mesh node the user owns, which sends them).
@@ -258,7 +265,9 @@ Commented-out code is deleted.
 
 - React + TypeScript + Vite. The built page is committed with its sources, so running
   Wavescribe never needs Node; the build works offline and bundles every asset.
-  `npm --prefix frontend test` runs the page's tests.
+  `npm --prefix frontend test` runs the page's tests, and `npm --prefix frontend run dev`
+  serves the page from its sources as they change, passing `/api`, `/audio` and `/feed` on to a
+  running `wavescribe serve` (`WAVESCRIBE_URL`, http://127.0.0.1:8765 by default).
 - No `any`, and no alias for it: a payload is typed where it is read.
 - A new request goes to /api/v1 through `v1()` in `lib/http.ts`, by the operation's path as
   docs/openapi.json writes it, so its query, body and answer are checked against the API's
@@ -355,11 +364,15 @@ Commented-out code is deleted.
 ## Commit checks
 
 `scripts/commit_checks.py` runs as a `pre-commit` hook once you've run
-`python3 scripts/commit_checks.py install`. It blocks a commit when:
+`python3 scripts/commit_checks.py install` (a `pre-commit` hook of your own is kept, and it says
+what to add to it). It blocks a commit when:
 
 - the built page doesn't match the page sources being committed;
-- a new dependency has no LICENSING.md entry, or a model is added or re-pinned without
-  LICENSING.md updated in the same commit;
+- the page's API types (`frontend/src/lib/api-types.ts`) aren't what
+  `python3 scripts/openapi_types.py` makes of docs/openapi.json;
+- a new dependency, or a new transitive one whose licence isn't in tier A, has no LICENSING.md
+  entry; or a model is added or re-pinned without its `license`, `license_url` and `tier` in
+  models.toml, or without LICENSING.md updated in the same commit;
 - docs/PYTHON_PACKAGES.md doesn't list exactly the packages and versions in `uv.lock`: after
   changing dependencies, run `uv sync --offline`, then
   `uv run --offline python scripts/licence_table.py` (on macOS, where every package installs),
@@ -383,8 +396,9 @@ exists and is executable. Do what a blocked commit says and commit again; don't 
 
 Every pull request runs the same checks on GitHub:
 
-- ruff, and the licence check over every commit it brings (`commit_checks.py check --base
-  <rev>`);
+- `uv sync --locked`, which fails on a `uv.lock` out of step with pyproject.toml;
+- ruff, and the commit checks over everything it brings at once, not commit by commit
+  (`commit_checks.py check --base <rev>`);
 - the import check;
 - ShellCheck over every shell script;
 - basedpyright, which fails on a type error `.basedpyright/baseline.json` doesn't list, and on
@@ -393,9 +407,9 @@ Every pull request runs the same checks on GitHub:
   with the 50 slowest listed (`TEST_WORKERS: 0` in `.github/workflows/ci.yml` runs them in one
   process);
 - the same tests on Linux, which may fail for now without failing the checks;
-- the page's own tests, ESLint (what it finds is shown without failing yet; the step fails when
-  its tools don't install, ESLint can't run, or its config reaches no .ts or .tsx file of the
-  page), and a fresh build of the page compared with the committed one;
+- the page's own tests, Prettier, ESLint (what it finds is shown without failing yet; the step
+  fails when its tools don't install, ESLint can't run, or its config reaches no .ts or .tsx
+  file of the page), and a fresh build of the page compared with the committed one;
 - the commands in docs/FEATURES.md;
 - a build of the Mac app's shell, as the app build makes it, and `swift test` on it.
 

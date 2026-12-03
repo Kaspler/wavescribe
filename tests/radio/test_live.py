@@ -150,7 +150,7 @@ def node(tmp_path: Path, fake_rtl: Path):
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
     yield r
     r.app.live.close_all()
     r.close()
@@ -208,8 +208,9 @@ def test_the_log_says_where_the_hand_tuner_listens_only_where_that_radio_is_kept
 
 
 def test_listening_far_away_pauses_stations_only_when_asked(node: Running) -> None:
-    body = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-    st = node.call("POST", "/api/manage/radio/tune", body)[1]
+    node.may_listen("private")
+    body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+    st = node.call("POST", "/api/v1/radio/tune", body)[1]
     held = {st["id"]}
     real = node.app.running
     node.app.running = lambda: real() | held  # type: ignore[method-assign]
@@ -242,7 +243,7 @@ def test_keep_what_is_tuned_as_a_listen_only_station(node: Running) -> None:
     node.call("POST", "/api/manage/live/x", {"mhz": 99.5})
     status, st = node.call(
         "POST",
-        "/api/manage/live/x/station",
+        "/api/v1/radio/hand/x/station",
         {"does": "listen", "language": "fr-FR", "retune": True},
     )
     assert status == 200 and st["transcribe"] is False and st["fm_mhz"] == [99.5]
@@ -284,7 +285,7 @@ def test_a_narrow_mode_inside_a_broadcast_band_gets_a_narrow_channel(node: Runni
     # The same from Radio: the station runs on the mode's own width.
     body = {"device": "x", "mhz": 99.6, "mode": "nfm", "language": "pt-PT", "retune": True}
     node.call("DELETE", "/api/manage/live/x")
-    status, st = node.call("POST", "/api/manage/radio/tune", body)
+    status, st = node.call("POST", "/api/v1/radio/tune", body)
     assert status == 200, st
     tuned = node.app.config.get(st["id"]).sdr
     assert tuned.mode == "nfm" and tuned.channel_hz is None

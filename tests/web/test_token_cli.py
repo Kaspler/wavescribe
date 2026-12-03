@@ -2,6 +2,8 @@
 """The control key and ``wavescribe token``: feed tokens made from the Wavescribe machine,
 also behind a proxy, where the page's controls are off."""
 
+import json
+import os
 import stat
 from pathlib import Path
 
@@ -82,6 +84,29 @@ def test_token_make_list_and_revoke(
             main(["token", "revoke", "ffff", "--url", url])
         assert main(["token", "--url", url, "revoke", made["id"]]) == 0
         assert node.app.tokens_view() == [] and not node.app.check_token(token, "read")
+    finally:
+        node.close()
+
+
+def test_without_url_token_goes_to_the_serve_of_this_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without --url, a token is made by the serve running in this home, at the address its
+    page has, as the other commands find it; never the default address."""
+    monkeypatch.setattr("wavescribe.agent.DEFAULT_URL", "http://localhost:9")  # nothing there
+    node = Running(make_app(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    data = Path("data")
+    data.mkdir(exist_ok=True)
+    try:
+        node.server.behind_proxy = True
+        node.server.control_key = load_key(data, create=True)
+        url = node.url.replace("127.0.0.1", "localhost")
+        ready = {"pid": os.getpid(), "url": url}
+        (data / "serve.json").write_text(json.dumps(ready), encoding="utf-8")
+        assert main(["token", "make", "--label", "found here"]) == 0
+        assert capsys.readouterr().out.strip().startswith("wst_")
+        assert [t["label"] for t in node.app.tokens_view()] == ["found here"]
     finally:
         node.close()
 

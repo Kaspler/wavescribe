@@ -3,6 +3,7 @@
 // band: likely, possible or unlikely, with why) in GET /radio, and the reach of an antenna not
 // saved yet (GET /radio/antenna_reach). The page draws these and works nothing out itself. Pure:
 // no page or network here, so the node tests run it as it is.
+import type { AntennaReach } from "../../lib/api-types";
 
 export type Range = [lo: number, hi: number];
 export type Place = "indoors" | "window" | "outdoors" | "roof";
@@ -224,19 +225,21 @@ export function refusal(d: Draft, kinds: AntennaKind[]): string | null {
   return null;
 }
 
-/** The query for the reach of an antenna not saved yet (GET /radio/antenna_reach): only what is said. */
+/** The query for the reach of an antenna not saved yet (GET /api/v1/radio/antenna_reach): only
+ * what is said. */
 export function reachQuery(
   d: Pick<Draft, "kind" | "size_cm" | "place" | "filtered" | "range_mhz" | "coated_glass">,
   receiver?: string | null,
-): string {
-  const q = new URLSearchParams({ kind: d.kind });
-  if (d.size_cm != null) q.set("size_cm", String(d.size_cm));
-  if (d.place) q.set("place", d.place);
-  if (d.filtered != null) q.set("filtered", String(d.filtered));
-  if (d.range_mhz) q.set("range_mhz", `${d.range_mhz[0]}-${d.range_mhz[1]}`);
-  if (d.coated_glass) q.set("coated_glass", "true");
-  if (receiver) q.set("receiver", receiver);
-  return q.toString();
+): AntennaReach["query"] {
+  return {
+    kind: d.kind,
+    ...(d.size_cm != null ? { size_cm: d.size_cm } : {}),
+    ...(d.place ? { place: d.place } : {}),
+    ...(d.filtered != null ? { filtered: d.filtered } : {}),
+    ...(d.range_mhz ? { range_mhz: `${d.range_mhz[0]}-${d.range_mhz[1]}` } : {}),
+    ...(d.coated_glass ? { coated_glass: true } : {}),
+    ...(receiver ? { receiver } : {}),
+  };
 }
 
 export const GLASS = "White fibreglass stick";

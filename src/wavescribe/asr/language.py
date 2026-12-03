@@ -21,6 +21,7 @@ import numpy as np
 
 from wavescribe.asr import Transcriber, Transcript
 from wavescribe.invocation import typed
+from wavescribe.models import backends
 from wavescribe.registry import ModelError
 
 if TYPE_CHECKING:
@@ -47,9 +48,7 @@ class CannotDetect(ModelError):
 def can_detect(entry: ModelEntry, path: Path) -> bool:
     """Whether a model can say which language is spoken (``identify_language``), as its wrapper
     tells from the model on disk: an English-only Whisper can't."""
-    from wavescribe.asr.mlx_audio import MlxAudioTranscriber
-
-    return entry.backend == "mlx-audio" and MlxAudioTranscriber.tells_languages(path)
+    return backends.tells_languages(entry.backend, path)
 
 
 def detects_languages(entry: ModelEntry, path: Path | None) -> bool:
@@ -65,8 +64,8 @@ def may_detect(entry: ModelEntry) -> bool:
     model itself). What the page offers a station in language ``auto`` to download."""
     return (
         entry.capability == "asr"
-        and entry.backend == "mlx-audio"
-        and "whisper" in entry.id.lower()
+        and backends.can_tell_languages(entry.backend)
+        and entry.family == "whisper"
         and len(entry.languages) > 1
     )
 
@@ -82,7 +81,7 @@ def _advice(registry: ModelRegistry) -> str:
     one that tells languages apart, or, with none installed, fetch one (``NEEDS``)."""
     ready = []
     for entry in registry.chain("asr"):
-        path = registry.local_path(entry) if entry.backend == "mlx-audio" else None
+        path = registry.local_path(entry) if backends.can_tell_languages(entry.backend) else None
         if path is not None and detects_languages(entry, path):
             ready.append(entry.id)
     if not ready:
@@ -104,8 +103,9 @@ def plan_detecting(
     entries = [registry.get(chosen)] if chosen else registry.chain("asr")
     for entry in entries:
         unknown = [tag for tag in station.languages if not entry.supports(tag)]
-        path = registry.local_path(entry) if entry.backend == "mlx-audio" else None
-        if path is None and entry.backend == "mlx-audio":
+        tells = backends.can_tell_languages(entry.backend)
+        path = registry.local_path(entry) if tells else None
+        if path is None and tells:
             if chosen:
                 raise ModelError(
                     f"{entry.id} is not installed; run: {typed('models fetch ' + entry.id)}"

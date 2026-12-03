@@ -240,7 +240,7 @@ def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
     # The polled view keeps the kinds' old fields only; the catalogue is its own route.
     assert all(set(k) == LEGACY for k in view["antenna_kinds"])
     assert "antenna_groups" not in view
-    status, cat = node.call("GET", "/api/manage/radio/antenna_kinds")
+    status, cat = node.call("GET", "/api/v1/radio/antenna_kinds")
     assert (
         status == 200
         and view["antenna_catalogue"] == cat["version"] == catalogue("cept")["version"]
@@ -302,7 +302,7 @@ def test_the_radio_view_gives_kinds_antennas_tuners_and_reach(
 
 def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running) -> None:
     body = {"name": "On the balcony", "kind": "dipole", "size_cm": 52, "place": "outdoors"}
-    status, made = node.call("POST", "/api/manage/radio/antennas", body)
+    status, made = node.call("POST", "/api/v1/radio/antennas", body)
     assert status == 200, made
     antenna = made["antenna"]
     assert {
@@ -337,25 +337,23 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
     assert [r["band"] for r in antenna["reach"]] == [b.id for b in BANDS]
     assert level(antenna["reach"], "2m") == "likely" and set(antenna["texts"]) == TEXTS
     assert antenna["texts"]["place"].startswith("Outside, no walls") and antenna["size_known"]
-    status, other = node.call("POST", "/api/manage/radio/antennas", {"kind": "fm"})
+    status, other = node.call("POST", "/api/v1/radio/antennas", {"kind": "fm"})
     assert status == 200 and other["antenna"]["id"] == "fm" and other["antenna"]["name"] is None
-    again = node.call(
-        "POST", "/api/manage/radio/antennas", {"name": "On the balcony", "kind": "whip"}
-    )[1]
+    _, again = node.call(
+        "POST", "/api/v1/radio/antennas", {"name": "On the balcony", "kind": "whip"}
+    )
     assert again["antenna"]["id"] == "on-the-balcony-2"
     for bad, code in (
         ({"kind": "umbrella"}, "kind"),
         ({"kind": "fm", "size_cm": 70}, "size"),
         ({"kind": "rod", "size_cm": 300}, "size"),
     ):
-        status, err = node.call("POST", "/api/manage/radio/antennas", bad)
-        assert status == 400 and err["code"] == code, err
+        status, err = node.call("POST", "/api/v1/radio/antennas", bad)
+        assert status == 409 and err["code"] == code, err
 
     # One antenna, two receivers (a splitter): both get the same reach.
     for rid in ("a", "b"):
-        status, rx = node.call(
-            "POST", f"/api/manage/receivers/{rid}", {"antenna": "on-the-balcony"}
-        )
+        status, rx = node.call("POST", f"/api/v1/receivers/{rid}", {"antenna": "on-the-balcony"})
         assert status == 200 and rx["antenna"] == "on-the-balcony", rx
     view = radio(node)
     a, b, c = (receiver(view, x) for x in "abc")
@@ -368,36 +366,32 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
         "a",
         "b",
     ]
-    status, err = node.call("POST", "/api/manage/receivers/c", {"antenna": "nope"})
-    assert status == 400 and err["code"] == "unknown_antenna"
+    status, err = node.call("POST", "/api/v1/receivers/c", {"antenna": "nope"})
+    assert status == 409 and err["code"] == "unknown_antenna"
 
     # A change keeps its id; a size it no longer takes goes with the kind.
     status, changed = node.call(
         "POST",
-        "/api/manage/radio/antennas/on-the-balcony",
+        "/api/v1/radio/antennas/on-the-balcony",
         {"kind": "discone", "chargers_near": True},
     )
     assert status == 200, changed
     assert changed["antenna"]["kind"] == "discone" and changed["antenna"]["size_cm"] is None
     assert changed["antenna"]["chargers_near"] and changed["antenna"]["receivers"] == ["a", "b"]
-    status, changed = node.call(
-        "POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "rod"}
-    )
+    status, changed = node.call("POST", "/api/v1/radio/antennas/on-the-balcony", {"kind": "rod"})
     assert changed["antenna"]["size_cm"] == 75  # its kind's usual size
-    status, err = node.call("POST", "/api/manage/radio/antennas/on-the-balcony", {"size_cm": 500})
-    assert status == 400 and err["code"] == "size"
+    status, err = node.call("POST", "/api/v1/radio/antennas/on-the-balcony", {"size_cm": 500})
+    assert status == 409 and err["code"] == "size"
     # Moved indoors, the thin bands go down a level and FM stays.
     moved = node.call(
-        "POST", "/api/manage/radio/antennas/on-the-balcony", {"place": "indoors", "size_cm": 52}
+        "POST", "/api/v1/radio/antennas/on-the-balcony", {"place": "indoors", "size_cm": 52}
     )[1]["antenna"]
     assert level(moved["reach"], "2m") == "possible" and level(moved["reach"], "fm") == "likely"
     # A filter said of a 1090 MHz rod goes when it becomes a kind with none.
-    node.call(
-        "POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "a1090", "filtered": True}
-    )
-    status, changed = node.call("POST", "/api/manage/radio/antennas/on-the-balcony", {"kind": "fm"})
+    node.call("POST", "/api/v1/radio/antennas/on-the-balcony", {"kind": "a1090", "filtered": True})
+    status, changed = node.call("POST", "/api/v1/radio/antennas/on-the-balcony", {"kind": "fm"})
     assert status == 200 and changed["antenna"]["filtered"] is None
-    assert node.call("POST", "/api/manage/radio/antennas/nope", {"name": "x"})[0] == 404
+    assert node.call("POST", "/api/v1/radio/antennas/nope", {"name": "x"})[0] == 404
 
     saved = tomllib.loads(node.app.settings.path.read_text())
     assert saved["radio"]["receiver"] == {
@@ -407,13 +401,13 @@ def test_antennas_are_made_changed_linked_and_deleted_on_the_page(node: Running)
     assert [x["id"] for x in saved["antenna"]] == ["on-the-balcony", "fm", "on-the-balcony-2"]
 
     # Unlinking one; deleting the antenna unlinks the rest.
-    assert node.call("POST", "/api/manage/receivers/a", {"antenna": None})[1]["antenna"] is None
-    status, gone = node.call("DELETE", "/api/manage/radio/antennas/on-the-balcony")
+    assert node.call("POST", "/api/v1/receivers/a", {"antenna": None})[1]["antenna"] is None
+    status, gone = node.call("DELETE", "/api/v1/radio/antennas/on-the-balcony")
     assert (status, gone) == (200, {"unlinked": ["b"]})
     view = radio(node)
     assert all(receiver(view, x)["antenna"] is None for x in "abc")
     assert [x["id"] for x in view["antennas"]] == ["fm", "on-the-balcony-2"]
-    assert node.call("DELETE", "/api/manage/radio/antennas/on-the-balcony")[0] == 404
+    assert node.call("DELETE", "/api/v1/radio/antennas/on-the-balcony")[0] == 404
 
 
 def test_linking_an_antenna_retunes_and_restarts_nothing(
@@ -434,10 +428,10 @@ def test_linking_an_antenna_retunes_and_restarts_nothing(
 
         monkeypatch.setattr(r.app, "_reload", no)
         monkeypatch.setattr(r.app.keeper, "reconcile", no)
-        made = r.call("POST", "/api/manage/radio/antennas", {"kind": "fm"})[1]["antenna"]
-        status, rx = r.call("POST", "/api/manage/receivers/a", {"antenna": made["id"]})
+        made = r.call("POST", "/api/v1/radio/antennas", {"kind": "fm"})[1]["antenna"]
+        status, rx = r.call("POST", "/api/v1/receivers/a", {"antenna": made["id"]})
         assert status == 200 and rx["antenna"] == "fm"
-        assert r.call("POST", "/api/manage/receivers/a", {"antenna": None})[0] == 200
+        assert r.call("POST", "/api/v1/receivers/a", {"antenna": None})[0] == 200
         assert r.app.running() == {"valley", "hill"}
         assert {sid: r.app.pipeline._live[sid].source for sid in live} == live
         assert len(sky.read_text().splitlines()) == spawned  # rtl_sdr never started again
@@ -447,19 +441,20 @@ def test_linking_an_antenna_retunes_and_restarts_nothing(
 
 
 def test_tuning_outside_what_the_antenna_is_made_for_is_allowed(node: Running) -> None:
-    node.call("POST", "/api/manage/radio/antennas", {"kind": "fm"})
-    assert node.call("POST", "/api/manage/receivers/b", {"antenna": "fm"})[0] == 200
+    node.call("POST", "/api/v1/radio/antennas", {"kind": "fm"})
+    assert node.call("POST", "/api/v1/receivers/b", {"antenna": "fm"})[0] == 200
     reach_b = receiver(radio(node), "b")["reach_mhz"]
     assert not any(x["lo"] <= 446 <= x["hi"] for x in reach_b)  # FM wire: nothing at 446 MHz
-    body = {"device": "b", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-    status, st = node.call("POST", "/api/manage/radio/tune", body)
+    node.may_listen("private")
+    body = {"device": "b", "mhz": 446.00625, "language": "es-ES"}
+    status, st = node.call("POST", "/api/v1/radio/tune", body)
     assert status == 200, st
 
 
 def test_the_picker_previews_an_antenna_before_it_is_saved(
     node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = "/api/manage/radio/antenna_reach"
+    path = "/api/v1/radio/antenna_reach"
     status, out = node.call("GET", f"{path}?kind=rod&size_cm=52&place=indoors")
     assert status == 200, out
     assert set(out) == {"antenna", "reach", "tuned_mhz", "texts"} and "id" not in out["antenna"]
@@ -488,16 +483,18 @@ def test_the_picker_previews_an_antenna_before_it_is_saved(
     )
     for query, code in (
         ("kind=umbrella", "kind"),
-        ("kind=rod&size_cm=long", "size"),
+        ("kind=rod&size_cm=long", None),
         ("kind=rod&size_cm=500", "size"),
-        ("kind=rod&place=attic", "place"),
-        ("kind=a1090&filtered=perhaps", "filtered"),
+        ("kind=rod&place=attic", None),
+        ("kind=a1090&filtered=perhaps", None),
         ("kind=rod&filtered=true", "filtered"),
         ("kind=lpda&range_mhz=wide", "range"),
         ("kind=rod&range_mhz=400-1000", "range"),
     ):
+        # what isn't of the query's own type is refused before the antenna is looked at
         status, err = node.call("GET", f"{path}?{query}")
-        assert status == 400 and err["code"] == code, (query, err)
+        want = (409, code) if code else (400, "bad_request")
+        assert (status, err["code"]) == want, (query, err)
     assert node.call("GET", f"{path}?kind=rod&receiver=nope")[0] == 404
 
 
@@ -538,8 +535,8 @@ def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(
         assert receiver(view, "c")["reach_mhz"][0] == {"lo": 25, "hi": 100, "fit": "weak"}
         assert receiver(view, "c")["place"] == "roof"
         # The page's word over the file's: none on C, and the roof antenna renamed.
-        assert r.call("POST", "/api/manage/receivers/c", {"antenna": None})[0] == 200
-        status, changed = r.call("POST", "/api/manage/radio/antennas/roof", {"name": "Up top"})
+        assert r.call("POST", "/api/v1/receivers/c", {"antenna": None})[0] == 200
+        status, changed = r.call("POST", "/api/v1/radio/antennas/roof", {"name": "Up top"})
         assert status == 200 and changed["antenna"]["name"] == "Up top"
         view = radio(r)
         assert receiver(view, "c")["antenna"] is None and receiver(view, "a")["antenna"] == "roof"
@@ -547,14 +544,14 @@ def test_the_stations_file_may_hold_antennas_and_links_and_the_page_wins(
         saved = tomllib.loads(r.app.settings.path.read_text())
         assert saved["radio"]["receiver"] == {"c": {"antenna": ""}}  # "": none, over the file
         # Back to the file's link: nothing of the page's is left for it.
-        assert r.call("POST", "/api/manage/receivers/c", {"antenna": "roof"})[0] == 200
+        assert r.call("POST", "/api/v1/receivers/c", {"antenna": "roof"})[0] == 200
         assert "receiver" not in tomllib.loads(r.app.settings.path.read_text()).get("radio", {})
-        status, err = r.call("DELETE", "/api/manage/radio/antennas/roof")
-        assert status == 400 and "stations.toml" in err["error"]
+        status, err = r.call("DELETE", "/api/v1/radio/antennas/roof")
+        assert status == 409 and "stations.toml" in err["error"]
         # A page antenna on A, over the file's link: deleting it leaves A with none.
-        r.call("POST", "/api/manage/radio/antennas", {"name": "Spare", "kind": "whip"})
-        assert r.call("POST", "/api/manage/receivers/a", {"antenna": "spare"})[0] == 200
-        assert r.call("DELETE", "/api/manage/radio/antennas/spare")[1] == {"unlinked": ["a"]}
+        r.call("POST", "/api/v1/radio/antennas", {"name": "Spare", "kind": "whip"})
+        assert r.call("POST", "/api/v1/receivers/a", {"antenna": "spare"})[0] == 200
+        assert r.call("DELETE", "/api/v1/radio/antennas/spare")[1] == {"unlinked": ["a"]}
         assert receiver(radio(r), "a")["antenna"] is None
     finally:
         r.close()

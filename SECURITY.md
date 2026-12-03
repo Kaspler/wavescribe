@@ -39,7 +39,9 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   ([docs/API.md](docs/API.md)). A `control` or `admin` token works only from this machine unless
   it was made with `wavescribe token make --remote`; one made that way lets the program holding
   it change things through `/api/v1` from another machine (with an `admin` one, settings and
-  tokens too). The page (Settings → Connections → *For other programs*) makes `read` and `push`
+  tokens too, and stopping Wavescribe). Stopping it (`POST /api/v1/stop`, which
+  `wavescribe stop` sends) takes an `admin` token or the page on this machine; from another
+  machine, only an `admin` token made with `--remote`. The page (Settings → Connections → *For other programs*) makes `read` and `push`
   tokens; `wavescribe token make` on the Wavescribe machine makes any. An `admin` token is made
   only on the Wavescribe machine; it can make narrower tokens through `POST /api/v1/tokens`,
   from another machine too if it was made with `--remote`. Requests to `/api/v1` are
@@ -67,12 +69,14 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
   without the option.
 - **Another place for a model.** Every model runs on this machine unless the person chooses
   another place for the assistant (docs/MODELS.md, "Run a job somewhere else"). A key for it is
-  kept in the macOS Keychain (or an owner-only file where there is none), for the host it was
-  entered for; it is never written to a settings file, a log or an API answer, and never sent
-  over plain `http://` to another computer. That place gets only the lines of kinds of radio
-  that may go online, unless it is a program on this Mac running the model here, which gets
-  what the built-in model gets (a model that its name or its program says runs elsewhere counts
-  as online).
+  kept in the macOS Keychain, or in an owner-only file in `config/keys/` where there is none or
+  with `WAVESCRIBE_KEY_STORE=file` (a key file others can read is refused), for the host it was
+  entered for. One given as `WAVESCRIBE_KEY_<JOB>` is read once at the start and taken out of
+  the environment, so no program Wavescribe starts inherits it. A key is never written to a
+  settings file, a log or an API answer, and never sent over plain `http://` to another
+  computer. That place gets only the lines of kinds of radio that may go online, unless it is a
+  program on this Mac running the model here, which gets what the built-in model gets (a model
+  that its name or its program says runs elsewhere counts as online).
 - **Models from the online search.** A model added from the Hugging Face search downloads only
   its weights, settings, tokenizer and vocabulary files, never code, and one whose settings ask
   to run code of its own is neither offered nor loaded. A model added by hand to
@@ -81,5 +85,31 @@ the maintainers can give one; this is a volunteer project, so there is no fixed 
 - **Not the web.** ffmpeg and ffprobe open a stream URL with web protocols only, so a playlist
   can't point them at local files or sockets. Answers from the station and model catalogues,
   from another Wavescribe's feed and from pushes are size-limited and checked before use.
+
+## What is kept, and who can read it
+
+- **Secrets.** `config/ui.toml` holds what the page set, with the outputs' secrets and header
+  values and the tokens this machine follows another Wavescribe with; of the tokens it made, it
+  holds only their hashes. Only its owner can read it, and the same goes for the control key
+  (`data/control.key`) and for a token `wavescribe token make --out FILE` writes, which is never
+  written through a link. `wavescribe api` warns when others can read its token file. A token
+  written into `config/stations.toml` by hand is as private as that file is: Wavescribe neither
+  changes nor checks who can read it.
+- **What was heard.** The text, recordings and logs in `data/` are written with this computer's
+  usual permissions, so other accounts on it can read them wherever the folders let them.
+- **Tokens in addresses.** `/api/v1` takes a token only in the `Authorization` header. The feed
+  also takes `?token=`, which logs keep wherever the address goes: Wavescribe leaves its value
+  out of its own request log and warns, and `POST /feed/v1/ticket` gives a ticket for
+  `?ticket=` instead, good once within 60 s. Revoking a token ends the streams opened with it
+  and voids its tickets.
+- **What leaves.** An output (a webhook, ntfy or a mesh node) sends to its address what its
+  filters choose of what may leave this machine ([docs/RADIO.md](docs/RADIO.md)), signed with
+  HMAC-SHA256 when it has a secret. A followed station's token goes only to its own address,
+  never where a redirect points, and a change of address forgets it unless the change gives a
+  new one. Wavescribe sends no telemetry, and switches off what Hugging Face's library and ONNX
+  Runtime would send.
+- **The terms of use.** Until they are accepted ([docs/TERMS.md](docs/TERMS.md)), nothing
+  receives, downloads, sends or goes online, and what was said isn't given to a token or through
+  `/api/v1` (409 `terms`).
 
 Reports about any of these boundaries are welcome.

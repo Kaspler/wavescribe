@@ -8,7 +8,8 @@ import { Button, NeedTick, toast } from "../components/ui";
 import { kindWarning } from "../lib/kinds";
 import { S } from "../lib/live";
 import { AskedAgain } from "./AskedAgain";
-import { del, get, post } from "../lib/http";
+import type { SetPolicy } from "../lib/api-types";
+import { del, post, v1 } from "../lib/http";
 import {
   ACT_WORDS,
   BACK_WORDS,
@@ -26,6 +27,9 @@ import {
   takeBackHere,
 } from "./confirmWords";
 import "./confirm.css";
+
+/** A kind of radio, as /api/v1's routes for one take it; the server refuses any other. */
+export type KindOfRadio = SetPolicy["params"]["cls"];
 
 export const confirmPath = (kind: string, act: Act) => `/radio/confirmations/${kind}/${act}`;
 
@@ -257,13 +261,19 @@ export function WaitingLines({
   const c = confs ?? loaded;
   useEffect(() => {
     if (!confs && lines.length && !loaded)
-      get<Confirmations>("/radio/confirmations").then(setLoaded, () => undefined);
+      v1("GET", "/api/v1/radio/confirmations").then(
+        (c) => setLoaded(c as unknown as Confirmations),
+        () => undefined,
+      );
   }, [confs, lines.length, loaded]);
   const back = async (w: Waiting) => {
     try {
-      await post(`/radio/policy/${w.kind}`, {
-        text_days:
-          w.back_to_days == null ? "keep" : w.back_to_days === 0 ? "never" : w.back_to_days,
+      await v1("POST", "/api/v1/radio/policy/{cls}", {
+        params: { cls: w.kind as KindOfRadio },
+        body: {
+          text_days:
+            w.back_to_days == null ? "keep" : w.back_to_days === 0 ? "never" : w.back_to_days,
+        },
       });
       toast("Saved");
       await then();

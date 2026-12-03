@@ -214,8 +214,8 @@ def test_recording_switched_off_at_start_says_which_option_and_how_to_have_it(
     )
     view = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert view["audio_off"] == by_hand and view["recording"] is False
-    status, err = node.call("POST", "/api/manage/retention", {"audio_days": 3})
-    assert (status, err["error"], err.get("code")) == (400, by_hand, "audio_off")
+    status, err = node.call("POST", "/api/v1/retention", {"audio_days": 3})
+    assert (status, err["error"], err.get("code")) == (409, by_hand, "audio_off")
     monkeypatch.setenv("XPC_SERVICE_NAME", LABEL)  # launchd started it: the background service
     assert node.app.retention_view()["audio_off"] == (
         "Recording was switched off when Wavescribe started (--audio-days never), so it can't "
@@ -255,8 +255,8 @@ def test_nothing_kept_and_alerts_off_say_how_to_have_them(
         "Alerts are off for this run (it was started with --no-alerts): start Wavescribe again "
         "without --no-alerts to have them."
     )
-    status, err = node.call("POST", "/api/manage/retention", {"text_days": 3})
-    assert (status, err.get("code")) == (400, "no_store")
+    status, err = node.call("POST", "/api/v1/retention", {"text_days": 3})
+    assert (status, err.get("code")) == (409, "no_store")
     assert err["error"].endswith("can't be set: start Wavescribe again without --no-store.")
     monkeypatch.undo()  # before the fixture closes the store
 
@@ -266,16 +266,16 @@ def test_status_retention_and_node(node: Running, monkeypatch) -> None:
     assert status == 200
     assert {"pipeline", "system", "store", "history", "outputs"} <= set(view)
     assert view["store"]["retention"]["text_days"] == "keep"  # no age limit given in this test
-    status, kept = node.call("POST", "/api/manage/retention", {"text_days": 30})
+    status, kept = node.call("POST", "/api/v1/retention", {"text_days": 30})
     assert status == 200 and kept["text_days"] == 30
-    assert node.call("POST", "/api/manage/retention", {"text_days": -1})[0] == 400
+    assert node.call("POST", "/api/v1/retention", {"text_days": -1})[0] == 400
     named = {"name": "kitchen", "public_url": "http://mac.local:9"}
-    status, n = node.call("POST", "/api/manage/node", named)
+    status, n = node.call("POST", "/api/v1/node", named)  # as the page asks it
     assert n == {"name": "kitchen", "url": "http://mac.local:9", "id": node.app.node_id()}
     monkeypatch.delenv("WAVESCRIBE_APP", raising=False)
-    assert node.call("GET", "/api/manage/node")[1]["mac_app"] is False
+    assert node.call("GET", "/api/v1/node")[1]["mac_app"] is False
     monkeypatch.setenv("WAVESCRIBE_APP", "1")  # the Mac app started it: its menu, not --lan
-    assert node.call("GET", "/api/manage/node")[1]["mac_app"] is True
+    assert node.call("GET", "/api/v1/node")[1]["mac_app"] is True
 
 
 def test_status_says_wavescribe_s_own_memory(node: Running, monkeypatch) -> None:
@@ -323,10 +323,10 @@ def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) 
         # e doesn't run: only what the running stations say is uncovered
         assert view["uncovered"] == [{"language": "fr", "stations": ["c"]}]
         rule = {"id": "fr-water", "severity": "low", "terms": {"fr": ["coupure d'eau"]}}
-        view = r.call("POST", "/api/manage/rules", rule)[1]
+        view = r.call("POST", "/api/v1/rules", rule)[1]
         assert next(x for x in view["rules"] if x["id"] == "fr-water")["languages"] == ["fr"]
         assert view["uncovered"] == []
-        view = r.call("POST", "/api/manage/rules/fr-water/enable", {"on": False})[1]
+        view = r.call("POST", "/api/v1/rules/fr-water/enable", {"on": False})[1]
         assert next(x for x in view["rules"] if x["id"] == "fr-water")["languages"] == ["fr"]
         assert view["uncovered"] == [{"language": "fr", "stations": ["c"]}]  # it's off
     finally:
@@ -335,25 +335,25 @@ def test_rules_say_their_languages_and_the_stations_none_covers(tmp_path: Path) 
 
 def test_rules_from_the_page(node: Running) -> None:
     rule = {"id": "bridge", "severity": "high", "terms": {"pt": ["ponte fechada"]}}
-    status, view = node.call("POST", "/api/manage/rules", rule)
+    status, view = node.call("POST", "/api/v1/rules", rule)
     assert status == 200 and any(
         r["id"] == "bridge" and r["origin"] == "page" for r in view["rules"]
     )
     sentence = {"text": "A ponte fechada desde ontem", "language": "pt-PT"}
-    status, tried = node.call("POST", "/api/manage/rules/try", sentence)
+    status, tried = node.call("POST", "/api/v1/rules/try", sentence)
     assert [h["rule"] for h in tried["hits"]] == ["bridge"]
-    status, view = node.call("POST", "/api/manage/rules/water/enable", {"on": False})
+    status, view = node.call("POST", "/api/v1/rules/water/enable", {"on": False})
     assert next(r for r in view["rules"] if r["id"] == "water")["enabled"] is False
     assert (
-        node.call("POST", "/api/manage/rules/try", {"text": "Corte de água", "language": "pt"})[1][
+        node.call("POST", "/api/v1/rules/try", {"text": "Corte de água", "language": "pt"})[1][
             "hits"
         ]
         == []
     )
     llm = {"id": "evac", "kind": "llm", "prompt": "people are told to leave", "severity": "high"}
-    status, view = node.call("POST", "/api/manage/rules", llm)
+    status, view = node.call("POST", "/api/v1/rules", llm)
     assert status == 200 and [r.id for r in node.app.alerter.config.rules.llm_rules] == ["evac"]
-    assert node.call("POST", "/api/manage/rules", {"id": "x", "kind": "llm"})[0] == 400
+    assert node.call("POST", "/api/v1/rules", {"id": "x", "kind": "llm"})[0] == 409
 
 
 def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) -> None:
@@ -367,7 +367,7 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
         assert r.app.alerter.is_muted("water")
         # A rule sent back whole, with what the view added, is still taken.
         rule = {**water, "id": "water2", "origin": "page"}
-        assert r.call("POST", "/api/manage/rules", rule)[0] == 200
+        assert r.call("POST", "/api/v1/rules", rule)[0] == 200
         for bad, code in (({"for": "forever"}, 400), ({}, 400)):
             assert r.call("POST", "/api/manage/rules/water/mute", bad)[0] == code
         assert r.call("POST", "/api/manage/rules/nope/mute", {"for": "hour"})[0] == 400
@@ -384,7 +384,7 @@ def test_a_rule_muted_from_the_page_stays_muted_after_a_restart(tmp_path: Path) 
         view = again.call("POST", "/api/manage/rules/water/mute", {"for": None})[1]
         assert next(x for x in view["rules"] if x["id"] == "water")["muted"] is False
         assert not again.app.alerter.is_muted("water")
-        again.call("DELETE", "/api/manage/rules/water2")  # its mute goes with it
+        again.call("DELETE", "/api/v1/rules/water2")  # its mute goes with it
         assert (again.app.settings.get("alerts") or {}).get("muted") is None
     finally:
         again.close()
@@ -411,15 +411,15 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
         return node.app.settings.get("alerts") or {}
 
     misspelt = {"id": "bridge", "terms": {"pt": ["ponte"]}, "min_mention": 2}
-    status, err = node.call("POST", "/api/manage/rules", misspelt)
-    assert status == 400
+    status, err = node.call("POST", "/api/v1/rules", misspelt)
+    assert (status, err["code"]) == (409, "refused")
     assert err["error"].startswith("rule bridge: unknown keys ['min_mention']; a keyword rule")
-    status, err = node.call("POST", "/api/manage/rules", {"id": "quiet", "kind": "silense"})
-    assert status == 400 and "kind is keyword, llm, silence or traffic" in err["error"]
+    status, err = node.call("POST", "/api/v1/rules", {"id": "quiet", "kind": "silense"})
+    assert status == 409 and "kind is keyword, llm, silence or traffic" in err["error"]
     assert not kept().get("rule")
     # A rule sent back as the page was given it: what the page was told about it isn't kept.
     rule = {"id": "bridge", "terms": {"pt": ["ponte fechada"]}}
-    status, view = node.call("POST", "/api/manage/rules", rule)
+    status, view = node.call("POST", "/api/v1/rules", rule)
     shown = next(r for r in view["rules"] if r["id"] == "bridge")
     assert (shown["origin"], shown["enabled"], shown["kind"]) == ("page", True, "keyword")
     assert shown["languages"] == ["pt"]
@@ -427,7 +427,7 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
     takes = view["rule_keys"]
     assert "min_mentions" in takes["keyword"] and "min_mention" not in takes["keyword"]
     assert takes["silence"] == ["after_minutes", "id", "kind", "level_db", "severity", "stations"]
-    status, view = node.call("POST", "/api/manage/rules", {**shown, "severity": "high"})
+    status, view = node.call("POST", "/api/v1/rules", {**shown, "severity": "high"})
     assert status == 200
     assert kept()["rule"] == [
         {"id": "bridge", "terms": {"pt": ["ponte fechada"]}, "kind": "keyword", "severity": "high"}
@@ -439,8 +439,8 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
             "[speak.en]: unknown keys ['intros']",
         ),
     ):
-        status, err = node.call("POST", "/api/manage/alerts/settings", body)
-        assert status == 400 and said in err["error"], err
+        status, err = node.call("POST", "/api/v1/alerts/settings", body)
+        assert status == 409 and said in err["error"], err
     assert "delivery" not in kept() and "speak" not in kept()
     # What the page's own form sends is taken.
     sent = {
@@ -448,22 +448,22 @@ def test_the_page_keeps_no_key_a_rule_or_a_setting_does_not_take(node: Running) 
         "actions": {"critical": ["notify", "log"], "high": ["log"], "medium": [], "low": []},
         "speak": {"en": {"voice": "Daniel", "intro": "Hear this:", "fallback": "Attention."}},
     }
-    status, view = node.call("POST", "/api/manage/alerts/settings", sent)
+    status, view = node.call("POST", "/api/v1/alerts/settings", sent)
     assert status == 200 and view["delivery"]["cooldown_minutes"] == 20
 
 
 def test_regex_rules_from_the_page(node: Running, tmp_path: Path) -> None:
     rule = {"id": "lines", "severity": "medium", "regex": [r"\blinha \d+\b"]}
-    status, view = node.call("POST", "/api/manage/rules", rule)
+    status, view = node.call("POST", "/api/v1/rules", rule)
     assert status == 200
     assert next(r for r in view["rules"] if r["id"] == "lines")["regex"] == [r"\blinha \d+\b"]
     saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
     assert saved["alerts"]["rule"][0]["regex"] == [r"\blinha \d+\b"]
     sentence = {"text": "A Linha 4 está parada.", "language": "pt-PT"}
-    [hit] = node.call("POST", "/api/manage/rules/try", sentence)[1]["hits"]
+    [hit] = node.call("POST", "/api/v1/rules/try", sentence)[1]["hits"]
     assert (hit["rule"], hit["terms"], hit["spans"]) == ("lines", ["Linha 4"], [[2, 9]])
-    status, err = node.call("POST", "/api/manage/rules", {"id": "bad", "regex": ["(a+)+"]})
-    assert status == 400 and err["error"].startswith("rule bad: regex '(a+)+' repeats a group")
+    status, err = node.call("POST", "/api/v1/rules", {"id": "bad", "regex": ["(a+)+"]})
+    assert status == 409 and err["error"].startswith("rule bad: regex '(a+)+' repeats a group")
 
 
 def test_webhooks_get_alerts_and_the_feed_streams_utterances(tmp_path: Path) -> None:
@@ -784,7 +784,7 @@ def test_text_ages_out_while_no_station_is_running(node: Running) -> None:
     store = node.app.store
     store.add_transcript(result("a", "há dois dias", time.time() - 2 * 86400))
     assert len(store.recent("a")) == 1  # this run keeps text for good
-    assert node.call("POST", "/api/manage/retention", {"text_days": 1})[0] == 200
+    assert node.call("POST", "/api/v1/retention", {"text_days": 1})[0] == 200
     wait_for(lambda: store.recent("a") == [])
 
 
@@ -1484,18 +1484,18 @@ def test_the_page_offers_the_control_centre_only_to_this_machine(
 
 def test_dongles_are_added_and_removed_from_the_page(node: Running) -> None:
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 95.0, "gain_db": 20}
-    status, dev = node.call("POST", "/api/manage/receivers", dongle)
+    status, dev = node.call("POST", "/api/v1/receivers", dongle)
     assert status == 200 and dev["origin"] == "page" and dev["span_mhz"] == [93.8, 96.2]
-    assert node.call("POST", "/api/manage/receivers", {"id": "y", "serial": "1"})[0] == 400
+    assert node.call("POST", "/api/v1/receivers", {"id": "y", "serial": "1"})[0] == 409
     for bad in ({"serial": "00000001", "center_mhz": 98, "gain_db": 30}, {**dongle, "id": "z "}):
-        assert node.call("POST", "/api/manage/receivers", bad)[0] == 400  # nothing half-saved
+        assert node.call("POST", "/api/v1/receivers", bad)[0] == 400  # nothing half-saved
     assert len(node.app.settings.get("device")) == 1
     station = {"id": "s", "name": "S", "language": "es", "stream": "http://x/s"}
     assert node.call("POST", "/api/manage/stations", station)[0] == 200
-    status, view = node.call("GET", "/api/manage/receivers")
+    status, view = node.call("GET", "/api/v1/receivers")
     assert [d["id"] for d in view["devices"]] == ["x"]
-    assert node.call("DELETE", "/api/manage/receivers/x")[0] == 200
-    assert node.call("GET", "/api/manage/receivers")[1]["devices"] == []
+    assert node.call("DELETE", "/api/v1/receivers/x")[0] == 200
+    assert node.call("GET", "/api/v1/receivers")[1]["devices"] == []
 
 
 def test_language_detection_ignores_music(monkeypatch) -> None:

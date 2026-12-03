@@ -134,6 +134,12 @@ class Running:
         except json.JSONDecodeError:
             return resp.status, raw
 
+    def may_listen(self, kind: str = "private") -> None:
+        """The person confirms they may listen to a kind of radio (the page's own call): what a
+        tune of that kind waits for, refused until then with code acknowledge."""
+        status, out = self.call("POST", f"/api/v1/radio/confirmations/{kind}/listen")
+        assert status == 200, out
+
     def close(self) -> None:
         """Stopped as serve stops: the app (``App.close``, at the end of ``App.run``) before its
         store closes, so nothing the app writes as it stops finds the store closed, and nothing

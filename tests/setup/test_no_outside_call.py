@@ -32,7 +32,6 @@ PAGE = (
 )
 MANAGE = (
     "/status",
-    "/node",
     "/stations",
     "/home-language",
     "/setup",
@@ -56,7 +55,18 @@ MANAGE = (
     "/guides/videos",
 )
 # What the page reads from /api/v1 (as the page on this machine, with no token).
-V1 = ("/digest/schedule", "/utterances/days", "/digests", "/catalog/stations")
+V1 = (
+    "/digest/schedule",
+    "/utterances/days",
+    "/digests",
+    "/catalog/stations",
+    "/outputs",
+    "/node",
+    "/tokens",
+    "/stations",
+    "/rules",
+    "/health",
+)
 
 
 def test_the_guard_catches_a_call_outside(

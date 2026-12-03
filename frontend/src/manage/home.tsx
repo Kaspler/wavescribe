@@ -1,5 +1,5 @@
 // The home's language on the page (lib/homeLanguage.ts): loaded once from
-// /api/manage/home-language and kept for every form; a server without the route answers 404 and
+// /api/v1/home-language and kept for every form; a server without the route answers 404 and
 // the page does what it did before. The control that chooses it (languages, or None), and its
 // place in Settings → Languages.
 import { useEffect, useState } from "react";
@@ -20,7 +20,7 @@ import { offerLanguages, ownLanguages } from "../lib/offer";
 import { emit, useTopics } from "../lib/store";
 import { ActButton, Button, Check, LangChips, Section } from "../components/ui";
 import { askCard } from "../shell/cardAsk";
-import { get, post } from "../lib/http";
+import { v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { andWords } from "../lib/words";
 
@@ -30,7 +30,7 @@ let loading: Promise<void> | null = null;
 /** Asks the server once (`again`: once more, for a page showing the setting itself). */
 export function loadHome(again = false): Promise<void> {
   if (loading && !again) return loading;
-  loading = get<unknown>("/home-language")
+  loading = v1("GET", "/api/v1/home-language")
     .then((v) => {
       H.home = homeFrom(v);
     })
@@ -55,7 +55,7 @@ export function useHome(again = false): { home: Home | null; loaded: boolean } {
 
 /** Saves the choice (None included) and keeps what the server answers. */
 export async function saveHome(c: HomeChoice): Promise<void> {
-  H.home = homeFrom(await post<unknown>("/home-language", homeBody(c))) ?? H.home;
+  H.home = homeFrom(await v1("POST", "/api/v1/home-language", { body: homeBody(c) })) ?? H.home;
   emit("home");
 }
 
@@ -152,9 +152,13 @@ function stateLine(h: Home): string {
  * languages makes it follow yours again. This is the one place for the languages of every
  * station: one station's own stay on its card. */
 function Reach({ home }: { home: Home }) {
-  const { data } = usePoll(() => get("/stations") as Promise<{ stations?: ReachStation[] }>, null, {
-    key: home,
-  });
+  const { data } = usePoll(
+    () => v1("GET", "/api/v1/stations") as Promise<{ stations?: ReachStation[] }>,
+    null,
+    {
+      key: home,
+    },
+  );
   const { rows, total, own } = reachOf(data?.stations, home);
   if (!total) return null;
   const names = own.map((s, i) => (

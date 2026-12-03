@@ -59,14 +59,14 @@ test("the panel names what the person tried, from the refused address", () => {
   assert.equal(whatFor("/api/manage/radio/look"), "look around with a receiver");
   assert.equal(whatFor("/api/manage/radio/scan"), "look around with a receiver");
   assert.equal(whatFor("/api/manage/live/a/scan"), "look around with a receiver");
-  assert.equal(whatFor("/api/manage/radio/tune"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/tune"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/live/a"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/models/parakeet/fetch"), "download a model");
   assert.equal(whatFor("/api/manage/setup/downloads"), "download a model");
   assert.equal(whatFor("/api/v1/ask"), "ask about what was said");
   assert.equal(whatFor("/api/v1/digest?station=x"), "make a summary");
   assert.equal(whatFor("/api/v1/digest/abcdefgh/cancel"), "make a summary");
-  assert.equal(whatFor("/api/manage/outputs/hook/test"), "send a test");
+  assert.equal(whatFor("/api/v1/outputs/hook/test"), "send a test");
   assert.equal(whatFor("http://127.0.0.1:8750/api/manage/models/x/fetch"), "download a model");
   assert.equal(whatFor("/api/manage/hear"), "hear a station");
   assert.equal(whatFor("/api/v1/hear"), "hear a station");
@@ -75,8 +75,8 @@ test("the panel names what the person tried, from the refused address", () => {
     "translate what was already heard",
   );
   assert.equal(whatFor("/api/manage/receivers/a/move"), "move a receiver");
-  assert.equal(whatFor("/api/manage/receivers/a/monitor"), "listen with a receiver");
-  assert.equal(whatFor("/api/manage/radio/receivers/a/check"), "check a receiver");
+  assert.equal(whatFor("/api/v1/receivers/a/monitor"), "listen with a receiver");
+  assert.equal(whatFor("/api/v1/radio/receivers/a/check"), "check a receiver");
   assert.equal(whatFor("/api/manage/ear"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/ear/scan"), "listen with a receiver");
   assert.equal(whatFor("/api/manage/catalog/stations/refresh"), "download the station directory");

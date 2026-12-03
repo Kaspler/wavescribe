@@ -45,13 +45,14 @@ class _Here:
 def _apply_policies(data: dict[str, Any]) -> None:
     """The policies and confirmations in effect: the stations file's, then the page's."""
     from wavescribe.config import ConfigError, read_stations
+    from wavescribe.radio.policies import Policies
     from wavescribe.settings import apply_radio_policies
 
     try:
         base = read_stations()
     except ConfigError:
         return
-    apply_radio_policies(base, data)
+    apply_radio_policies(base, data, Policies())
 
 
 class _Policies:

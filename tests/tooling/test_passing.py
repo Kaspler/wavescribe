@@ -19,6 +19,7 @@ import pytest
 from tests.support.fakes import clock as fake_clock
 from tests.support.fakes.clock import FakeClock
 from tests.support.wait import passing, wait_for
+from wavescribe.platform import PipeReader
 
 
 def until(clock: FakeClock, seconds: float, stop: threading.Event | None = None) -> None:
@@ -85,14 +86,28 @@ def test_a_thread_between_two_sleeps_when_the_clock_moves_is_waited_for_too() ->
 Elsewhere = tuple[Callable[[], object], Callable[[], object]]  # the wait, and what ends it
 
 
-@pytest.fixture(params=["an event", "a pipe watched", "a socket read", "another program's end"])
+@pytest.fixture(
+    params=[
+        "an event",
+        "a program's output",
+        "a pipe watched",
+        "a socket read",
+        "another program's end",
+    ]
+)
 def elsewhere(request: pytest.FixtureRequest) -> Iterator[Elsewhere]:
     """Something other than the clock a thread waits on: what the keeper waits on once nothing
-    is in trouble (a kick), what a server or ``communicate`` watches, what a client reads, and
-    a program it started ending."""
+    is in trouble (a kick), what a receiver's reader waits for (``PipeReader``), what a server
+    or ``communicate`` watches, what a client reads, and a program it started ending."""
     if request.param == "an event":
         kicked = threading.Event()
         yield kicked.wait, kicked.set
+    elif request.param == "a program's output":
+        out, into = os.pipe()
+        reader = PipeReader(out, threaded=False)  # where a system waits on a pipe: not Windows
+        yield lambda: reader.read(None), lambda: os.write(into, b".")
+        os.close(out)
+        os.close(into)
     elif request.param == "a pipe watched":
         out, into = os.pipe()
         watched = selectors.DefaultSelector()

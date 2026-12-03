@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Protocol
 
+from wavescribe.models import backends
 from wavescribe.registry import ModelEntry, refuse_own_code
 
 # Sentence ends across common scripts. Latin, Cyrillic, Greek, Devanagari (danda) and Arabic put
@@ -31,21 +32,15 @@ def unsupported_targets(entry: ModelEntry, path: Path, targets: Iterable[str]) -
     """The targets this translator can't translate into, found without loading the model, so a
     wrong ``translate_to`` is reported when stations are planned rather than at the first
     utterance. An LLM takes any language by name; MADLAD has a fixed list."""
-    if entry.backend == "ctranslate2-madlad":
-        from wavescribe.translate.madlad import unknown_targets
-
-        return unknown_targets(path, targets)
-    return []
+    backend = backends.named(entry.backend)
+    if backend is None or backend.unknown_targets is None:
+        return []
+    return backend.unknown_targets(path, targets)
 
 
 def load_translator(entry: ModelEntry, path: Path, *, threads: int = 4) -> Translator:
     refuse_own_code(entry, path)
-    if entry.backend == "ctranslate2-madlad":
-        from wavescribe.translate.madlad import MadladTranslator
-
-        return MadladTranslator(entry.id, path, threads=threads)
-    if entry.backend == "mlx-lm":
-        from wavescribe.translate.llm import LlmTranslator
-
-        return LlmTranslator(entry.id, path)
-    raise ValueError(f"{entry.id}: no translator backend {entry.backend!r}")
+    backend = backends.named(entry.backend)
+    if backend is None or backend.capability != "translate" or backend.load is None:
+        raise ValueError(f"{entry.id}: no translator backend {entry.backend!r}")
+    return backend.load(entry, path, threads=threads)

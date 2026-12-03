@@ -3,7 +3,7 @@
 // place, is asked of the server as it is said (GET /radio/antenna_reach); "Use this one" keeps it;
 // "Keep …", Esc or closing put it back.
 import { useEffect, useRef, useState } from "react";
-import { get } from "../../lib/http";
+import { v1 } from "../../lib/http";
 import { andWords } from "../../lib/words";
 import {
   ActButton,
@@ -136,17 +136,18 @@ export function AntennaPicker({
     : null;
   // What the chosen one gives, asked of the server as it is said.
   const [asked, setAsked] = useState<{ rows: ReachRow[]; texts: Texts } | null>(null);
-  const q = draft && !refusal(draft, kinds) ? reachQuery(draft, rx) : null;
+  const query = draft && !refusal(draft, kinds) ? reachQuery(draft, rx) : null;
+  const q = query && JSON.stringify(query); // asked again only when what is said changes
   useEffect(() => {
-    if (!q) {
+    if (!query) {
       setAsked(null);
       return;
     }
     let live = true;
     const t = setTimeout(() => {
-      get<{ reach: ReachRow[]; texts: Texts }>(`/radio/antenna_reach?${q}`).then(
+      v1("GET", "/api/v1/radio/antenna_reach", { query }).then(
         (x) => {
-          if (live) setAsked({ rows: x.reach, texts: x.texts || {} });
+          if (live) setAsked({ rows: x.reach as ReachRow[], texts: (x.texts as Texts) || {} });
         },
         () => {
           if (live) setAsked(null);

@@ -117,7 +117,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
 
     def fake_scan(serial, start, stop, region, **kw):
         freqs = np.linspace(start, stop, 100)
@@ -133,7 +133,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 def scan_pmr(r: Running) -> None:
     status, out = r.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200, out
-    wait_for(lambda: r.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+    wait_for(lambda: r.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
 
 
 def private_rows(db_path: Path) -> dict[str, int]:
@@ -195,8 +195,9 @@ def test_by_default_a_private_find_is_shown_and_never_reaches_the_disk(
     assert not any(t in log for t in TRACES)  # whatever was logged says nothing of where
 
     # Still tunable: keeping it as a station is the person's own act, and asks first.
-    body = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-    status, st = radio.call("POST", "/api/manage/radio/tune", body)
+    radio.may_listen("private")
+    body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200 and st["name"] == "PMR446 walkie-talkies, channel 1"
 
 

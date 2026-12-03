@@ -1,4 +1,4 @@
-// Where the assistant runs (src/wavescribe/outside/, GET /api/manage/jobs), as the page says it:
+// Where the assistant runs (src/wavescribe/outside/, GET /api/v1/jobs), as the page says it:
 // one line for where it runs and how it fares, the header's mark when what it is sent leaves this
 // Mac, the line under an answer made elsewhere, what a test found, and where a key is kept. The
 // server's own words where it has them (place, remote_why, why); never the key, only its last
@@ -56,7 +56,7 @@ export interface Brief {
   model?: string | null;
 }
 
-/** A model program answering on this Mac (POST /api/manage/programs/look). */
+/** A model program answering on this Mac (POST /api/v1/programs/look). */
 export interface Found {
   address: string;
   name: string;
@@ -81,7 +81,7 @@ export interface ClassRow {
   note?: string | null;
 }
 
-/** What a test found (POST /api/manage/jobs/<job>/test). */
+/** What a test found (POST /api/v1/jobs/{job}/test). */
 export interface Tested {
   ok: boolean;
   where: Where;

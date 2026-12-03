@@ -22,7 +22,7 @@ import {
 import { retentionBody, retentionForm, type RetentionForm } from "../lib/retention";
 import { T, behindLines, pausedLines } from "../reading/strings";
 import { PAUSED_HEAD, PAUSED_LABEL, pausedOf, pausedOnly } from "../lib/later";
-import { type Any, get, post } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { MB, sizeKept } from "../lib/words";
 import { usePoll } from "../lib/poll";
 import { num, secs } from "./api";
@@ -34,12 +34,16 @@ import { WaitingLines } from "./Confirm";
 import { AGAIN, againOf, damagedRows } from "./damaged";
 
 export function Status() {
-  const { data: s, error, reload } = usePoll(() => get("/status"), 5000);
+  const {
+    data: s,
+    error,
+    reload,
+  } = usePoll(async (): Promise<Any> => v1("GET", "/api/v1/health"), 5000);
   // Whether a rule that is on asks the model to confirm its matches: the checks' line is said
   // then, even before the first check. Rules change on another page, so once is enough.
   const { data: rules } = usePoll(
     () =>
-      get("/rules")
+      v1("GET", "/api/v1/rules")
         .then((v) => v.rules as Any[])
         .catch(() => [] as Any[]),
     null,
@@ -119,7 +123,7 @@ export function Status() {
 }
 
 export function Storage() {
-  const { data: s, error } = usePoll(() => get("/status"), null);
+  const { data: s, error } = usePoll(async (): Promise<Any> => v1("GET", "/api/v1/health"), null);
   if (!s)
     return (
       <p className="m-loading">{error ? `Couldn't load the storage: ${error}` : "Loading…"}</p>
@@ -632,7 +636,7 @@ function Retention({ s }: { s: Any }) {
             const body = retentionBody(f, r);
             return "refused" in body
               ? Promise.reject(new Error(body.refused))
-              : post("/retention", body);
+              : v1("POST", "/api/v1/retention", { body });
           }}
         >
           Save

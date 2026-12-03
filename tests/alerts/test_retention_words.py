@@ -190,8 +190,8 @@ def test_the_page_and_the_api_refuse_0_and_round_trip_never_and_keep(
         ({"text_days": 0}, TEXT_ZERO),
         ({"text_days": 30, "audio_days": 0}, AUDIO_ZERO),
     ):
-        status, err = node.call("POST", "/api/manage/retention", body)
-        assert (status, err["error"]) == (400, sentence), err
+        status, err = node.call("POST", "/api/v1/retention", body)  # as the page asks it
+        assert (status, err["code"], err["error"]) == (409, "refused", sentence), err
         status, err, _ = call(node, "POST", "/retention", token(node, "admin"), body)
         assert (status, err["code"], err["error"]) == (409, "refused", sentence), err
     assert node.app.settings.get("retention") == before  # nothing was changed
@@ -210,10 +210,10 @@ def test_the_page_and_the_api_refuse_0_and_round_trip_never_and_keep(
     shown = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert (shown["audio_days"], shown["text_days"], shown["audio_off"]) == ("never", "keep", None)
 
-    status, got = node.call("POST", "/api/manage/retention", {"audio_days": 3, "text_days": 30})
+    status, got = node.call("POST", "/api/v1/retention", {"audio_days": 3, "text_days": 30})
     assert status == 200 and (got["audio_days"], got["text_days"]) == (3, 30) and got["recording"]
     assert store.max_text_age_s == 30 * 86400 and store.archive.max_age_s == 3 * 86400
-    status, got = node.call("POST", "/api/manage/retention", {"audio_days": "never"})
+    status, got = node.call("POST", "/api/v1/retention", {"audio_days": "never"})
     assert status == 200 and got["audio_days"] == "never" and got["text_days"] == 30
     assert node.app.settings.get("retention") == {"audio_days": "never", "text_days": 30}
 
@@ -233,9 +233,9 @@ def test_recording_off_at_start_is_said_as_never(
     shown = node.call("GET", "/api/manage/status")[1]["store"]["retention"]
     assert shown["audio_off"] == said and shown["audio_days"] is None
     assert shown["recording"] is False
-    status, err = node.call("POST", "/api/manage/retention", {"audio_days": 3})
-    assert (status, err["error"], err.get("code")) == (400, said, "audio_off")
-    status, got = node.call("POST", "/api/manage/retention", {"audio_days": "never"})
+    status, err = node.call("POST", "/api/v1/retention", {"audio_days": 3})
+    assert (status, err["error"], err.get("code")) == (409, said, "audio_off")
+    status, got = node.call("POST", "/api/v1/retention", {"audio_days": "never"})
     assert status == 200 and got["audio_off"] == said  # what it is already: nothing to switch
 
 

@@ -115,7 +115,6 @@ def _status(app: App, m, q, b) -> Any:
     return app.status_view()
 
 
-@route("GET", "/node")
 def _node(app: App, m, q, b) -> Any:
     return {
         **app.node(),
@@ -127,13 +126,11 @@ def _node(app: App, m, q, b) -> Any:
     }
 
 
-@route("POST", "/node")
 def _set_node(app: App, m, q, b) -> Any:
     b = _body(b)
     return app.set_node(b.get("name"), b.get("public_url"))
 
 
-@route("POST", "/retention")
 def _retention(app: App, m, q, b) -> Any:
     return app.set_retention(_body(b))
 
@@ -472,7 +469,6 @@ def _models_plan(app: App, m, q, b) -> Any:
     )
 
 
-@route("POST", "/models/chain")
 def _chain(app: App, m, q, b) -> Any:
     b = _body(b)
     app.set_chain(str(b["capability"]), [str(i) for i in b["ids"]])
@@ -488,7 +484,6 @@ def _fetch(app: App, m, q, b) -> Any:
     return started
 
 
-@route("POST", "/models/(?P<id>[A-Za-z0-9_.-]+)/stop")
 def _stop_fetch(app: App, m, q, b) -> Any:
     """Stop a download the page started: state ``stopped`` with a ``note`` that says what the
     next download does with what is kept (or ``done``, when it finished first)."""
@@ -536,19 +531,16 @@ def _rules(app: App, m, q, b) -> Any:
     return app.rules_view()
 
 
-@route("POST", "/rules")
 def _save_rule(app: App, m, q, b) -> Any:
     app.save_rule(_body(b))
     return app.rules_view()
 
 
-@route("DELETE", "/rules/(?P<id>[a-z0-9_-]+)")
 def _delete_rule(app: App, m, q, b) -> Any:
     app.delete_rule(m["id"])
     return app.rules_view()
 
 
-@route("POST", "/rules/(?P<id>[a-z0-9_-]+)/enable")
 def _enable_rule(app: App, m, q, b) -> Any:
     app.enable_rule(m["id"], bool(_body(b).get("on", True)))
     return app.rules_view()
@@ -567,7 +559,6 @@ def _mute_rule(app: App, m, q, b) -> Any:
     return app.rules_view()
 
 
-@route("POST", "/rules/try")
 def _try_rules(app: App, m, q, b) -> Any:
     """The rules that ``text`` in ``language`` (required: nothing picks one) would match."""
     b = _body(b)
@@ -581,7 +572,6 @@ def _try_rules(app: App, m, q, b) -> Any:
     return {"hits": app.try_rules(str(b.get("text", "")), language, b.get("station"))}
 
 
-@route("POST", "/rules/suggest")
 def _suggest(app: App, m, q, b) -> Any:
     b = _body(b)
     return suggest_terms(
@@ -589,7 +579,6 @@ def _suggest(app: App, m, q, b) -> Any:
     )
 
 
-@route("POST", "/alerts/settings")
 def _alert_settings(app: App, m, q, b) -> Any:
     b = _body(b)
 
@@ -635,13 +624,11 @@ def _save_output(app: App, m, q, b) -> Any:
     return app.save_output(_body(b))
 
 
-@route("DELETE", "/outputs/(?P<id>[a-z0-9_-]+)")
 def _delete_output(app: App, m, q, b) -> Any:
     app.delete_output(m["id"])
     return {"ok": True}
 
 
-@route("POST", "/outputs/(?P<id>[a-z0-9_-]+)/test")
 def _test_output(app: App, m, q, b) -> Any:
     terms.check("send")  # a test sends to the output's address
     return app.test_output(m["id"])
@@ -677,24 +664,16 @@ def _delete_token(app: App, m, q, b) -> Any:
 # -- receivers --------------------------------------------------------------------------------
 
 
-@route("GET", "/receivers")
-def _receivers(app: App, m, q, b) -> Any:
-    return admin.receivers_view(app, scan=q.get("scan") == "1")
-
-
-@route("POST", "/receivers")
 def _add_receiver(app: App, m, q, b) -> Any:
     return admin.add_device(app, _body(b))
 
 
-@route("DELETE", "/receivers/(?P<id>[a-z0-9_-]+)")
 def _delete_receiver(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """``kinds``: the kinds of radio the caller may be given (None, the page: every kind)."""
     admin.delete_device(app, m["id"], kinds=kinds)
     return {"ok": True}
 
 
-@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)")
 def _update_receiver(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """``retune: true`` answers yes to the question a retune asks before it leaves stations out
     (code ``retune``, as ``/radio/tune`` asks it). ``antenna`` (an antenna's id, or null) says
@@ -772,7 +751,6 @@ def _receiver_role(app: App, m, q, b) -> Any:
     return receiver_roles.set_role(app, m["id"], _body(b).get("role"))
 
 
-@route("POST", "/receivers/(?P<id>[a-z0-9_-]+)/monitor")
 def _monitor(app: App, m, q, b) -> Any:
     on = bool(_body(b).get("on", True))
     if on:
@@ -818,7 +796,6 @@ def _start_check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> 
     return app.radio.start_check(m["id"], kinds=kinds)
 
 
-@route("DELETE", "/radio/receivers/(?P<id>[a-z0-9_-]+)/check")
 def _cancel_check(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """Stop the receiver's check: what it paused starts again. ``kinds``: the kinds of radio
     the caller may be given (None, the page: every kind)."""
@@ -908,13 +885,11 @@ def _radio_policy(app: App, m, q, b) -> Any:
     return app.radio.view()
 
 
-@route("DELETE", "/radio/policy")
 def _radio_policy_reset(app: App, m, q, b) -> Any:
     app.radio.reset_policies()
     return app.radio.view()
 
 
-@route("POST", "/radio/region")
 def _radio_region(app: App, m, q, b) -> Any:
     app.radio.set_region(_body(b).get("region") or None)
     return app.radio.view()
@@ -927,7 +902,6 @@ def _radio_look_around(app: App, m, q, b) -> Any:
     return app.radio.set_look_around(_body(b))
 
 
-@route("POST", "/radio/antennas")
 def _add_antenna(app: App, m, q, b) -> Any:
     """``{name, kind, size_cm?, place?, chargers_near?, filtered?, range_mhz?, coated_glass?}``
     → ``{antenna}``; refused with code ``kind``, ``size``, ``place``, ``filtered`` or ``range``
@@ -935,34 +909,19 @@ def _add_antenna(app: App, m, q, b) -> Any:
     return admin.add_antenna(app, _body(b))
 
 
-@route("GET", "/radio/antenna_kinds")
-def _antenna_kinds(app: App, m, q, b) -> Any:
-    """The catalogue of antennas, fetched once: ``{version, region, antenna_kinds,
-    antenna_groups, texts}`` (radio/antennas.py ``catalogue``)."""
-    return admin.antenna_catalogue(app)
-
-
-@route("GET", "/radio/antenna_reach")
 def _antenna_reach(app: App, m, q, b) -> Any:
     """``?kind=&size_cm=&place=&filtered=&range_mhz=&coated_glass=&receiver=`` → what that
     antenna would give, saved or not: ``{antenna, reach, tuned_mhz, texts}``."""
     return admin.antenna_reach(app, q)
 
 
-@route("POST", "/radio/antennas/(?P<id>[a-z0-9_-]+)")
 def _change_antenna(app: App, m, q, b) -> Any:
     return admin.change_antenna(app, m["id"], _body(b))
 
 
-@route("DELETE", "/radio/antennas/(?P<id>[a-z0-9_-]+)")
 def _delete_antenna(app: App, m, q, b) -> Any:
     """``{unlinked: [receiver ids]}``: the receivers it fed, which have no antenna now."""
     return admin.delete_antenna(app, m["id"])
-
-
-@route("GET", "/radio/scan")
-def _radio_scan_status(app: App, m, q, b) -> Any:
-    return {"scan": app.radio.scan_status()}
 
 
 @route("POST", "/radio/scan")
@@ -1037,12 +996,6 @@ def _radio_plan_keep(app: App, m, q, b) -> Any:
     from wavescribe.radio import plan
 
     return plan.keep(app, _body(b))
-
-
-@route("POST", "/radio/tune")
-def _radio_tune(app: App, m, q, b) -> Any:
-    _opens_a_receiver()
-    return app.radio.tune(_body(b))
 
 
 @route("GET", "/radio/scans")
@@ -1160,11 +1113,6 @@ def _live_scan_stop(app: App, m, q, b) -> Any:
 def _live_lockout(app: App, m, q, b) -> Any:
     b = _body(b)
     return app.live.lock_out(m["id"], b["mhz"], bool(b.get("on", True)))
-
-
-@route("POST", "/live/(?P<id>[a-z0-9_-]+)/station")
-def _live_station(app: App, m, q, b) -> Any:
-    return app.live.make_station(m["id"], _body(b))
 
 
 @route("POST", "/radio/heard/(?P<freq>[0-9]+)")

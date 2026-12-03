@@ -300,7 +300,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
         assert (rx["c"]["tuner"], rx["c"]["tuner_checked"]) == (None, False)  # not opened yet
         sent = {"X-Wavescribe": "1", "Content-Type": "application/json"}
         req = urllib.request.Request(
-            f.url + "api/manage/receivers/c/monitor",
+            f.url + "api/v1/receivers/c/monitor",
             method="POST",
             data=b'{"on": true}',
             headers=sent,
@@ -312,7 +312,7 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
 
         # Then C's dongle is pulled out: looking at it says so.
         req = urllib.request.Request(
-            f.url + "api/manage/receivers/c/monitor",
+            f.url + "api/v1/receivers/c/monitor",
             method="POST",
             data=b'{"on": false}',
             headers=sent,

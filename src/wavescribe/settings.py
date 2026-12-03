@@ -53,7 +53,7 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe import damaged
 from wavescribe.config import (
@@ -69,6 +69,9 @@ from wavescribe.files import write_atomic
 from wavescribe.home import SETTINGS_PATH
 from wavescribe.invocation import typed
 from wavescribe.refusal import said
+
+if TYPE_CHECKING:
+    from wavescribe.radio.policies import Policies
 
 log = logging.getLogger(__name__)
 
@@ -220,9 +223,10 @@ def earlier_acknowledgements(base: StationsConfig) -> list[dict[str, Any]]:
     return [{"acknowledge": ack} for ack in base.acknowledged.values()]
 
 
-def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
-    """Put the user's rules for each class of radio into effect: the stations file's
-    [radio.policy], then the page's. A page entry that doesn't check out is logged and skipped."""
+def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any], policies: Policies) -> None:
+    """Put the user's rules for each class of radio into effect in ``policies``: the stations
+    file's [radio.policy], then the page's. A page entry that doesn't check out is logged and
+    skipped."""
     from wavescribe.radio import confirmations
     from wavescribe.radio.bandplan import check_policies
 
@@ -242,7 +246,7 @@ def apply_radio_policies(base: StationsConfig, data: Mapping[str, Any]) -> None:
         confirmations.migrate(draft, earlier_acknowledgements(base), base.radio_policies)
         radio = draft.get("radio") or {}
     # In one step, so that no reader sees a policy beyond what the person confirmed.
-    confirmations.put_in_effect(base.radio_confirmed, radio, dict(base.radio_policies), page)
+    policies.put_in_effect(base.radio_confirmed, radio, dict(base.radio_policies), page)
 
 
 def home_languages(

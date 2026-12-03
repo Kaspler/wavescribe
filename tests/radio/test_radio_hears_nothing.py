@@ -157,7 +157,7 @@ def test_a_gap_where_it_is_stops_the_clock() -> None:
 
 @pytest.mark.usefixtures("sky")
 def test_both_receivers_lists_say_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``GET /api/manage/radio`` and ``GET /api/manage/receivers``, per receiver; with no time
+    """``GET /api/manage/radio`` and ``GET /api/v1/receivers``, per receiver; with no time
     asked for, at the first empty look."""
     monkeypatch.setattr(rc, "HEARS_NOTHING_S", 0.0)
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": []}))
@@ -166,7 +166,7 @@ def test_both_receivers_lists_say_it(tmp_path: Path, monkeypatch: pytest.MonkeyP
         wait_for(lambda: r.app.running() == {"valley"})
         wait_for(lambda: r.app.radio.receivers()[0]["hears_nothing"] is not None, 15)
         _, radio = r.call("GET", "/api/manage/radio")
-        _, listed = r.call("GET", "/api/manage/receivers")
+        _, listed = r.call("GET", "/api/v1/receivers")
         said = radio["receivers"][0]["hears_nothing"]
         assert set(said) == {"since"} and said["since"] > time.time() - 60
         assert [d["hears_nothing"] for d in listed["devices"]] == [said, None]

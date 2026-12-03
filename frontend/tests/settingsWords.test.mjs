@@ -98,10 +98,7 @@ test("Languages' first lines say what it means for the person: no file or arithm
     "after the chips",
   );
   const m = src("manage/Models.tsx");
-  assert.match(
-    m,
-    /description=\{`Models can use about \$\{mc\.budget_gb\} GB of this Mac's memory\. “Fits, but tight” means/,
-  );
+  assert.match(m, /description=\{`\$\{budgetWords\(mc\)\} “Fits, but tight” means/);
   assert.doesNotMatch(m, /memory minus 6 GB/);
   // The arithmetic stays in the guide.
   assert.match(

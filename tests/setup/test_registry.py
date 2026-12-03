@@ -41,6 +41,32 @@ def test_packaged_registry_is_valid_and_pinned() -> None:
         assert reg.chain(capability)
 
 
+def test_every_packaged_model_has_a_backend_for_its_job_and_one_not_known_is_refused(
+    tmp_path: Path,
+) -> None:
+    """A model runs on the backend its entry names; a name Wavescribe doesn't know (a typo in
+    the person's own file), or a backend for another job, is refused when the model is loaded,
+    in the words a load's error has always had."""
+    import dataclasses
+
+    from wavescribe.asr import load_transcriber
+    from wavescribe.models import backends
+    from wavescribe.translate import load_translator, unsupported_targets
+
+    for e in ModelRegistry.load(local=None).entries():
+        backend = backends.named(e.backend)
+        assert backend is not None and backend.capability == e.capability, e.id
+    unknown = entry("m", ("pt",))  # its backend is "fake"
+    with pytest.raises(ValueError, match=r"^m: no transcriber backend 'fake' on this platform$"):
+        load_transcriber(unknown, tmp_path)
+    speech = dataclasses.replace(unknown, capability="translate", backend="parakeet-mlx")
+    with pytest.raises(ValueError, match=r"^m: no translator backend 'parakeet-mlx'$"):
+        load_translator(speech, tmp_path)
+    assert unsupported_targets(unknown, tmp_path, ["uk"]) == []  # no list of its own to check
+    # A backend runs where its library is installed: MLX's only where pyproject installs it.
+    assert not backends.Backend("x", "asr", "no_library_by_this_name", "cpu").runs_here()
+
+
 def test_every_packaged_model_says_what_it_does_in_plain_words() -> None:
     """The page leads each model with its summary and size, under its name: a summary is one
     short sentence without a full stop or a size (the page adds the size)."""
@@ -81,6 +107,45 @@ def test_a_model_without_a_name_or_summary_still_loads(tmp_path: Path) -> None:
         "languages": ["*"],
     }
     assert (_parse_entry(raw).name, _parse_entry(raw).summary) == ("", "")
+
+
+def test_a_model_is_a_whisper_by_its_family_or_an_id_that_says_so(tmp_path: Path) -> None:
+    """``family`` says a model is a Whisper; an entry written without it (a person's own, one
+    added from a search) is one when its id says so. The models' view names the family, and,
+    not downloaded yet, says a Whisper run by mlx-audio that knows more than one language will
+    tell languages apart."""
+    from tests.support.app import Running, make_app
+
+    local = tmp_path / "models.local.toml"
+    own = (
+        'capability = "asr"\nlanguages = ["de", "fr"]\nsource = "hf:org/x"\nrevision = "abc"\n'
+        'backend = "mlx-audio"\nlicense = "MIT"\n'
+    )
+    local.write_text(
+        f'[[model]]\nid = "my-fine-tune"\nfamily = "whisper"\n{own}'
+        f'[[model]]\nid = "My-Whisper-Tune"\n{own}'
+        f'[[model]]\nid = "my-other"\n{own}',
+        encoding="utf-8",
+    )
+    r = Running(
+        make_app(
+            tmp_path,
+            stations={},
+            models=lambda root: ModelRegistry.load(
+                root / "models", local=local, ledger=root / "a.json"
+            ),
+        )
+    )
+    try:
+        listed = {
+            m["id"]: (m["family"], m["tells_languages"])
+            for m in r.call("GET", "/api/v1/models")[1]["models"]
+        }
+    finally:
+        r.close()
+    ids = ("my-fine-tune", "My-Whisper-Tune", "my-other", "whisper-large-v3-turbo")
+    said = (("whisper", True), ("whisper", True), ("", False), ("whisper", True))
+    assert {i: listed[i] for i in ids} == dict(zip(ids, said, strict=True))
 
 
 def test_packaged_asr_chain_falls_back_to_whisper_for_languages_parakeet_lacks() -> None:

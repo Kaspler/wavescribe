@@ -314,7 +314,6 @@ def _lockout(call: Call) -> Any:
     name="add_tuned_station",
     scope="control",
     tag="radio",
-    covers=("POST /live/{id}/station",),
     summary="Add what a receiver is tuned to by hand as one of your stations",
     body=obj(
         name=s(),

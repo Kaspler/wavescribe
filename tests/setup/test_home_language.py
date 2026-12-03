@@ -134,13 +134,19 @@ def test_a_language_chosen_with_no_translation_model_says_where_to_get_one(
         r.close()
 
 
+TRY = "/api/v1/rules/try"
+
+
 def test_rules_are_tried_only_in_a_language_given(tmp_path: Path) -> None:
     r = Running(make_app(tmp_path))
     try:
-        status, err = r.call("POST", "/api/manage/rules/try", {"text": "Corte de água"})
-        assert status == 400 and (err["code"], err["field"]) == ("no_language", "language")
+        # as the page asks it, with the language picked, here none
+        status, err = r.call("POST", TRY, {"text": "Corte de água", "language": ""})
+        assert status == 409 and (err["code"], err["field"]) == ("no_language", "language")
         assert err["error"].startswith("language is needed")
-        tried = r.call("POST", "/api/manage/rules/try", {"text": "Corte de água", "language": "pt"})
+        status, err = r.call("POST", TRY, {"text": "Corte de água"})
+        assert (status, err["code"]) == (400, "bad_request") and "body.language" in err["error"]
+        tried = r.call("POST", TRY, {"text": "Corte de água", "language": "pt"})
         assert tried[0] == 200
     finally:
         r.close()
@@ -176,13 +182,13 @@ def test_notifications_in_the_original_words_are_a_choice_over_the_files(
     try:
         assert r.call("GET", "/api/manage/rules")[1]["delivery"]["notify_language"] == "fr"
         status, view = r.call(
-            "POST", "/api/manage/alerts/settings", {"delivery": {"notify_language": ""}}
+            "POST", "/api/v1/alerts/settings", {"delivery": {"notify_language": ""}}
         )
         assert status == 200 and view["delivery"]["notify_language"] is None
         assert r.app.alerter.config.notify_language is None  # no reader meets ""
         saved = tomllib.loads((tmp_path / "node" / "ui.toml").read_text())
         assert saved["alerts"]["delivery"]["notify_language"] == ""  # the choice, kept
-        r.call("POST", "/api/manage/alerts/settings", {"delivery": {"notify_language": "de"}})
+        r.call("POST", "/api/v1/alerts/settings", {"delivery": {"notify_language": "de"}})
         assert r.app.alerter.config.notify_language == "de"
     finally:
         r.close()

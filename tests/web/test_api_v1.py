@@ -393,6 +393,20 @@ def test_the_api_description_is_served_without_a_token(node: Running) -> None:
 # -- what was heard ---------------------------------------------------------------------------
 
 
+def test_alerts_since_0_are_every_alert_kept_not_the_recent_few(
+    heard: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.core.test_app import alert_on
+    from wavescribe.web import server as web_server
+
+    seg = heard.app.store.recent("b")[-1]["id"]
+    alert_on(heard.app.store, "b", "Ponte fechada.", seg, ["broadcast"])
+    monkeypatch.setattr(web_server, "RECENT_ALERTS", 1)
+    read = token(heard)
+    assert len(call(heard, "GET", "/alerts", read)[1]["alerts"]) == 1
+    assert len(call(heard, "GET", "/alerts?since=0", read)[1]["alerts"]) == 2
+
+
 def only_b(node: Running, monkeypatch: pytest.MonkeyPatch) -> None:
     """As if station a's radio stayed on this machine (What's kept)."""
     from wavescribe.radio.bandplan import Exports
@@ -532,6 +546,65 @@ def test_settings_are_read_with_read_and_changed_only_with_admin(node: Running) 
     assert call(node, "GET", "/outputs", admin)[0] == 200
 
 
+def test_a_new_output_has_no_id_and_is_named_by_wavescribe(node: Running) -> None:
+    """As the page saves one: an output sent without an id is a new one, its id made from its
+    name, and one whose id an output already has is refused, so the output there keeps its
+    secrets; with its id, an output is changed."""
+    for who in ({"tok": token(node, "admin")}, {"headers": {"X-Wavescribe": "1"}}):
+        tok, headers = who.get("tok"), who.get("headers")
+        named = {"name": f"Chat {len(who)} {bool(tok)}", "url": "http://automation.test/hook"}
+        status, saved, _ = call(node, "POST", "/outputs", tok, named, headers)
+        assert status == 200, saved
+        [made] = [
+            o
+            for o in call(node, "GET", "/outputs", tok, headers=headers)[1]["outputs"]
+            if o["name"] == named["name"]
+        ]
+        status, again, _ = call(node, "POST", "/outputs", tok, named, headers)
+        assert status == 409 and "already an output called" in again["error"], again
+        changed = {**named, "id": made["id"], "url": "http://automation.test/other"}
+        assert call(node, "POST", "/outputs", tok, changed, headers)[0] == 200
+
+
+def test_the_page_revokes_an_admin_or_a_remote_token_as_the_person_does_there(
+    node: Running,
+) -> None:
+    """The page on this machine is the person there, who revokes any token, as on the page's
+    own API; a token still revokes only one it could have made, also sent with the page's
+    header."""
+    wide = node.app.create_token("wide", ["admin"], all_kept=True)
+    away = node.app.create_token("away", ["control"], remote=True)
+    plain, page = token(node, "admin"), {"X-Wavescribe": "1"}
+    for made in (wide, away):
+        for headers in (None, page):
+            status, data, _ = call(node, "DELETE", f"/tokens/{made['id']}", plain, headers=headers)
+            assert (status, data["code"]) == (403, "scope"), (headers, data)
+        status, data, _ = call(node, "DELETE", f"/tokens/{made['id']}", headers=page)
+        assert status == 200, data
+        assert call(node, "GET", "/status", made["token"])[1]["code"] == "bad_token"
+
+
+def test_a_stored_token_is_judged_as_the_token_it_is_whatever_its_entry_says(
+    node: Running,
+) -> None:
+    """``grant`` names the rights given a request with no token (the page's, a reader's): a
+    stored token's entry that says one, written into the settings by hand, is still judged as
+    the token it is."""
+    made = node.app.create_token("hand", ["admin"], all_kept=True, remote=True)
+
+    def as_the_page(d: dict) -> None:
+        for t in d.get("feed_token", []):
+            if t.get("id") == made["id"]:
+                t["grant"] = "page"
+
+    node.app.settings.update(as_the_page)
+    status, me, _ = call(node, "GET", "/", made["token"], headers=PROXIED)
+    assert status == 200 and me["token"]["id"] == made["id"] and me["here"] is False, me
+    wide = node.app.create_token("wide", ["admin"])
+    status, data, _ = call(node, "DELETE", f"/tokens/{wide['id']}", made["token"])
+    assert (status, data["code"]) == (403, "scope"), data
+
+
 def test_a_licence_is_accepted_only_by_its_own_call_and_named_in_the_audit_line(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -646,9 +719,14 @@ def test_finding_stations_reaches_the_network_only_with_control(node: Running) -
     status, data, _ = call(node, "POST", "/playlist", control, {"text": whole})
     assert status == 200, data
     assert data["entries"][-1]["url"] == "https://example.org/talk-249.mp3"
-    assert call(node, "GET", "/hear", read)[1] == {"trials": []}
-    assert call(node, "GET", "/hear/trial.00000000", read)[0] == 404
-    assert call(node, "GET", "/hear/nothing", read)[1]["code"] == "not_found"
+    # The addresses being heard are what the person is setting up: a read token, as used from
+    # another machine, isn't given them.
+    for path in ("/hear", "/hear/trial.00000000"):
+        status, data, _ = call(node, "GET", path, read)
+        assert (status, data["needs"]) == (403, "control"), path
+    assert call(node, "GET", "/hear", control)[1] == {"trials": []}
+    assert call(node, "GET", "/hear/trial.00000000", control)[0] == 404
+    assert call(node, "GET", "/hear/nothing", control)[1]["code"] == "not_found"
 
 
 def test_digests_pass_the_questions_gate_and_reading_aloud_is_a_control_from_here(

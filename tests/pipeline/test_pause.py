@@ -405,7 +405,7 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
     with running(free_port()) as f:
         pid = f.process.pid
         # Receiver A runs two stations, B watches its spectrum, C is tuned by hand.
-        post(f.url, "/api/manage/receivers/b/monitor", {"on": True})
+        post(f.url, "/api/v1/receivers/b/monitor", {"on": True})
         post(f.url, "/api/manage/live/c", {"mhz": 120.5, "mode": "am", "acknowledge": True})
         wait_for(lambda: rtl_sdr_children(pid) == sorted(SERIALS), 20)
 
@@ -429,4 +429,4 @@ def test_pause_lets_go_of_every_receiver_and_resume_opens_them_again() -> None:
         assert {s["id"] for s in state["stations"] if s["running"]} == {"valley", "harbour"}
         live = read(f.url, "/api/manage/live/c")
         assert live["open"] and live["mhz"] == 120.5 and live["mode"] == "am"
-        assert read(f.url, "/api/manage/receivers")["devices"][1]["monitoring"] is True
+        assert read(f.url, "/api/v1/receivers")["devices"][1]["monitoring"] is True

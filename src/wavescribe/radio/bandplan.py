@@ -78,23 +78,18 @@ OPEN_CLASSES = ("broadcast", "amateur", "utility")
 
 
 def where_days(cls: str) -> float | None:
-    """How long the frequency and time of each find of ``cls`` are kept (its marks, its
-    history, its finds), in days (0: not written; None: as long as the store keeps text): its
-    ``text_days``. For digital radio, which gives no words, that is all its days mean."""
-    return POLICIES.get(cls, POLICIES["private"]).text_days
+    """``Snapshot.where_days`` (radio/policies.py), by the process's tables."""
+    return _now().where_days(cls)
 
 
 def words_days(cls: str) -> float | None:
-    """How long words heard on ``cls`` are kept (0: not at all; None: as long as the store keeps
-    text): its ``text_days``; digital radio none, a fact (no decoder gives it words)."""
-    return 0 if cls == "digital" else POLICIES.get(cls, POLICIES["private"]).text_days
+    """``Snapshot.words_days`` (radio/policies.py), by the process's tables."""
+    return _now().words_days(cls)
 
 
 def caught_classes() -> tuple[str, ...]:
-    """The kinds whose catches Read's *Caught on the air* shows now: open radio, and private
-    radio while its words are kept (the person kept more of it: ``keep_more``)."""
-    keeps = POLICIES.get("private", DEFAULT_POLICIES["private"]).text_days != 0
-    return (*OPEN_CLASSES, "private") if keeps else OPEN_CLASSES
+    """``Snapshot.caught_classes`` (radio/policies.py), by the process's tables."""
+    return _now().caught_classes()
 
 
 def stricter(a: str, b: str) -> bool:
@@ -227,6 +222,13 @@ def put_in_effect(table: Mapping[str, Policy]) -> None:
     POLICIES = dict(table)
 
 
+def _now() -> Any:
+    """The snapshot of the process's tables (radio/policies.py)."""
+    from wavescribe.radio import policies
+
+    return policies.process()
+
+
 def days_in(v: object) -> object:
     """A checked ``text_days`` as a policy holds it: "keep" None, "never" (or an earlier
     version's 0) 0, else its days."""
@@ -234,31 +236,23 @@ def days_in(v: object) -> object:
 
 
 def policy_of(station: object) -> Policy | None:
-    """The policy for a station (anything with a ``privacy``); None for broadcast or unknown,
-    which have no restrictions beyond the store's own retention."""
-    privacy = getattr(station, "privacy", "broadcast")
-    return None if privacy == "broadcast" else POLICIES.get(privacy, POLICIES["private"])
+    """``Snapshot.policy_of`` (radio/policies.py), by the process's tables."""
+    return _now().policy_of(station)
 
 
 def class_of(station: object) -> str:
-    """A station's privacy class, as it is kept with what was heard on it; a class this version
-    doesn't know counts as private, as it does for the policy."""
-    privacy = getattr(station, "privacy", "broadcast")
-    return privacy if privacy in POLICIES else "private"
+    """``Snapshot.class_of`` (radio/policies.py), by the process's tables."""
+    return _now().class_of(station)
 
 
 def exportable(station: object) -> bool:
-    p = policy_of(station)
-    return p is None or p.export
+    """``Snapshot.exportable`` (radio/policies.py), by the process's tables."""
+    return _now().exportable(station)
 
 
 def quotable(station: object) -> bool:
-    """Whether an alert heard on ``station`` carries the words heard, here too: where its
-    kind's text is kept at all. An alert is kept, and its words with it, so private radio's
-    alerts (nothing kept by default) say only that a rule matched, until the person keeps its
-    text, which asks first (radio/confirmations.py)."""
-    p = policy_of(station)
-    return p is None or words_days(class_of(station)) != 0
+    """``Snapshot.quotable`` (radio/policies.py), by the process's tables."""
+    return _now().quotable(station)
 
 
 _RETIRED_SAID: set[str] = set()
@@ -277,38 +271,33 @@ def _say_retired(where: str, keys: set[str]) -> None:
 
 
 def loggable(station: object) -> bool:
-    """Whether its words may go into the log file: broadcast only, since the log outlives the
-    retention of every other class."""
-    return policy_of(station) is None
+    """``Snapshot.loggable`` (radio/policies.py), by the process's tables."""
+    return _now().loggable(station)
 
 
 UNQUOTED = "(words not quoted for this kind of radio)"
 
 
 def logged_text(station: object, text: str, limit: int = 120) -> str:
-    return text[:limit] if loggable(station) else UNQUOTED
+    """``Snapshot.logged_text`` (radio/policies.py), by the process's tables."""
+    return _now().logged_text(station, text, limit)
 
 
 def logged_where(privacy: str, **fields: Any) -> dict[str, Any]:
-    """Fields for the log that say where something is heard (a frequency): none for a class
-    that keeps no text, private radio by default, since the log outlives what the class keeps
-    and a frequency of it is no less telling than its words."""
-    return fields if POLICIES.get(privacy, POLICIES["private"]).text_days != 0 else {}
+    """``Snapshot.logged_where`` (radio/policies.py), by the process's tables."""
+    return _now().logged_where(privacy, **fields)
 
 
 def logged_centre(hz: float, region: str) -> dict[str, Any]:
-    """``logged_where`` for a receiver's centre (``center_mhz``): a receiver sitting in a band
-    says where as much as what it hears there does."""
-    return logged_where(privacy_of(hz, region), center_mhz=hz / 1e6)
+    """``Snapshot.logged_centre`` (radio/policies.py), by the process's tables."""
+    return _now().logged_centre(hz, region)
 
 
 def logged_range(
     lo_hz: float, hi_hz: float, region: str, names: tuple[str, str] = ("lo_mhz", "hi_mhz")
 ) -> dict[str, Any]:
-    """``logged_where`` for a range swept or looked at, by the strictest kind of radio in it
-    (``strictest_over``): its edges say where it reaches."""
-    kind = strictest_over(lo_hz, hi_hz, region)[0]
-    return logged_where(kind, **{names[0]: lo_hz / 1e6, names[1]: hi_hz / 1e6})
+    """``Snapshot.logged_range`` (radio/policies.py), by the process's tables."""
+    return _now().logged_range(lo_hz, hi_hz, region, names)
 
 
 def may_tell_where(
@@ -495,38 +484,18 @@ class Exports:
 
 
 def exports(stations: Iterable[Station]) -> Exports:
-    """What may leave this machine, with these stations configured and the policies in effect
-    (clamped to what the person confirmed: radio/confirmations.py)."""
-    from wavescribe.radio.confirmations import NOT_PUBLIC, confirmed
-
-    stations = list(stations)
-    classes = frozenset(cls for cls, policy in POLICIES.items() if policy.export)
-    silent = frozenset(c for c in NOT_PUBLIC if not confirmed(c, "send_out"))
-    hidden = frozenset(s.id for s in stations if s.privacy in silent)
-    return Exports(frozenset(s.id for s in stations if exportable(s)), classes, silent, hidden)
-
-
-def _online(cls: str, policy: Policy) -> bool:
-    """Whether ``cls`` radio may go to a model online: its ``online`` switch (off by default for
-    every kind but broadcast) and, as for every way out of this Mac, the kind's ``send_out``
-    confirmation (radio/confirmations.py; asked here too, not only through ``clamp``)."""
-    from wavescribe.radio.confirmations import confirmed
-
-    return policy.online and confirmed(cls, "send_out")
+    """``Snapshot.exports`` (radio/policies.py), by the process's tables."""
+    return _now().exports(stations)
 
 
 def may_go_online(station: object) -> bool:
-    """Whether what ``station`` says may go to a model online (``Policy.online``)."""
-    p = policy_of(station)
-    return p is None or _online(class_of(station), p)
+    """``Snapshot.may_go_online`` (radio/policies.py), by the process's tables."""
+    return _now().may_go_online(station)
 
 
 def online_exports(stations: Iterable[Station]) -> Exports:
-    """What may go to a model online, with these stations configured and the policies in
-    effect: broadcast stations, and others only where the person allowed their kind and
-    confirmed they may pass it on (``send_out``)."""
-    classes = frozenset(cls for cls, policy in POLICIES.items() if _online(cls, policy))
-    return Exports(frozenset(s.id for s in stations if may_go_online(s)), classes)
+    """``Snapshot.online_exports`` (radio/policies.py), by the process's tables."""
+    return _now().online_exports(stations)
 
 
 def narrower(a: Exports | None, b: Exports | None) -> Exports | None:

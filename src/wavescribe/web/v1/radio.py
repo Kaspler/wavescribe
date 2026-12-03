@@ -41,6 +41,7 @@ from wavescribe.web import api, feed
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.core import LOAN_KEPT, WRITER
 from wavescribe.web.v1.table import (
+    PAGE,
     STARTS,
     Call,
     Param,
@@ -433,7 +434,7 @@ def _plain(call: Call) -> dict[str, Any]:
 def by_token(call: Call) -> str:
     """Who gave a confirmation through this API, as it is recorded: the person at the page on
     this machine (``page``, as the page's own tick is), else the token's id."""
-    if (call.token or {}).get("grant") == "page":
+    if (call.token or {}).get("grant") == PAGE["grant"]:
         return "page"
     return f"token {(call.token or {}).get('id', '?')}"
 
@@ -469,7 +470,6 @@ def _confirming(call: Call, run: Any) -> Any:
     name="list_receivers",
     scope="control",
     tag="receivers",
-    covers=("GET /receivers",),
     summary="The radio receivers: where each is tuned, whether it runs, its stations",
     params=(Param("scan", b(), "also list the dongles plugged in that no receiver uses"),),
     response=obj(
@@ -518,7 +518,6 @@ def _receiver(call: Call) -> Any:
     name="add_receiver",
     scope="control",
     tag="receivers",
-    covers=("POST /receivers",),
     summary="Add a receiver: a dongle by its serial, where to tune it, its gain; the answer "
     "warns when another dongle on USB has the same serial",
     body=obj(
@@ -544,7 +543,6 @@ def _add_receiver(call: Call) -> Any:
     name="update_receiver",
     scope="control",
     tag="receivers",
-    covers=("POST /receivers/{id}",),
     summary="Change a receiver: its centre, gain, sample rate, ppm or antenna",
     body=obj(
         (),
@@ -570,7 +568,6 @@ def _update_receiver(call: Call) -> Any:
     name="delete_receiver",
     scope="control",
     tag="receivers",
-    covers=("DELETE /receivers/{id}",),
     summary="Delete a receiver added on the page",
     response=obj(["ok"], ok=b()),
     example={"ok": True},
@@ -699,7 +696,6 @@ def _undo(call: Call) -> Any:
     name="monitor_receiver",
     scope="control",
     tag="receivers",
-    covers=("POST /receivers/{id}/monitor",),
     summary="Keep a receiver running with no station, to watch its spectrum (no sound)",
     body=obj((), on=b("true (the default) to keep it running, false to let it go")),
     response=obj(["ok"], ok=b()),
@@ -914,7 +910,6 @@ def _scan_open(call: Call, job: dict[str, Any] | None) -> dict[str, Any] | None:
     name="get_scan",
     scope="control",
     tag="radio",
-    covers=("GET /radio/scan",),
     summary="How the scan stands: its progress, then what it found",
     response=obj(["scan"], scan=SCAN),
     example={"scan": SCAN_EXAMPLE},
@@ -1233,7 +1228,6 @@ def _look_open(call: Call, look: dict[str, Any] | None) -> dict[str, Any] | None
     core=True,
     scope="control",
     tag="radio",
-    covers=("POST /radio/tune",),
     summary="Make a station of a frequency on a receiver (or on whichever hears it)",
     body=obj(
         ["mhz"],
@@ -1420,9 +1414,9 @@ def _stop_hearing(call: Call) -> Any:
     covers=("POST /ear/scan",),
     summary="Hear whoever talks: listen on a list of channels and play the one someone talks on",
     body=obj(
-        ["freqs_mhz", "mode"],
+        ["freqs_mhz"],
         freqs_mhz=arr(MHZ, minItems=1, maxItems=200),
-        mode=s(),
+        mode=s("nfm (the default, as on the page), am or wfm"),
         channel_khz=n(),
         threshold_db=n(),
         hold_s=n(minimum=0),
@@ -2319,7 +2313,6 @@ def _antennas(call: Call) -> Any:
     name="antenna_kinds",
     scope="read",
     tag="radio",
-    covers=("GET /radio/antenna_kinds",),
     summary="The catalogue of antennas: every kind and group, how likely each band is with "
     "one, and the lines said the same for every antenna",
     response=obj(
@@ -2379,7 +2372,6 @@ def _antenna_kinds(call: Call) -> Any:
     name="antenna_reach",
     scope="read",
     tag="radio",
-    covers=("GET /radio/antenna_reach",),
     summary="How likely each band would be with an antenna not saved: a kind, a length, a place",
     params=(
         Param("kind", s(maxLength=40), "one of the kinds", required=True),
@@ -2415,7 +2407,6 @@ def _antenna_reach(call: Call) -> Any:
     name="add_antenna",
     scope="control",
     tag="radio",
-    covers=("POST /radio/antennas",),
     summary="Add an antenna; nothing is retuned",
     body=obj(["kind"], **ANTENNA_BODY),
     response=obj(["antenna"], antenna=obj()),
@@ -2432,7 +2423,6 @@ def _add_antenna(call: Call) -> Any:
     name="change_antenna",
     scope="control",
     tag="radio",
-    covers=("POST /radio/antennas/{id}",),
     summary="Change an antenna's name, kind, length, place, filter, printed range or what "
     "is near it; nothing is retuned",
     body=obj((), **ANTENNA_BODY),
@@ -2450,7 +2440,6 @@ def _change_antenna(call: Call) -> Any:
     name="delete_antenna",
     scope="control",
     tag="radio",
-    covers=("DELETE /radio/antennas/{id}",),
     summary="Delete an antenna added on the page or here; the receivers it fed have none",
     response=obj(["unlinked"], unlinked=arr(s())),
     example={"unlinked": ["a"]},
@@ -2507,7 +2496,6 @@ def _policy(call: Call) -> Any:
     name="reset_policies",
     scope="admin",
     tag="radio",
-    covers=("DELETE /radio/policy",),
     summary="What is kept of each kind of radio, back to the defaults",
     response=obj(["policies"], policies=obj()),
     example={"policies": {}},
@@ -2524,7 +2512,6 @@ def _reset_policies(call: Call) -> Any:
     name="set_region",
     scope="admin",
     tag="radio",
-    covers=("POST /radio/region",),
     summary="Choose the region's band plan (null: from this Mac's locale)",
     body=obj(["region"], region=nullable(s("a region, as GET /radio lists them"))),
     response=obj(["region"], region=s(), region_source=s()),
@@ -2675,7 +2662,6 @@ def _start_check(call: Call) -> Any:
     name="cancel_check",
     scope="control",
     tag="receivers",
-    covers=("DELETE /radio/receivers/{id}/check",),
     summary="Stop a receiver's check; its stations start again",
     response=obj(["check"], check=nullable(obj())),
     example={"check": None},

@@ -1,7 +1,7 @@
 // Settings' shared helpers: the formatters, the languages to offer. Requests go through
 // lib/http.ts and server data is held with lib/poll.ts.
 import { docHash } from "../help/links";
-import { get } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { LANGS, langNameEn } from "../lib/lang";
 import { S, stationsChanged } from "../lib/live";
 import { P } from "../lib/prefs";
@@ -27,8 +27,8 @@ let askedModels = false;
 export function loadModelLangs() {
   if (askedModels) return;
   askedModels = true;
-  get("/models")
-    .then((v) => {
+  v1("GET", "/api/v1/models")
+    .then((v: Any) => {
       for (const m of v.models || [])
         for (const l of m.languages || []) if (l !== "*") modelLangs.add(l);
       emit("langs");

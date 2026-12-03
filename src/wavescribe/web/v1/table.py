@@ -38,7 +38,7 @@ from wavescribe.events import to_json
 from wavescribe.log import field_text
 from wavescribe.radio.bandplan import NOT_GIVEN
 from wavescribe.web import feed, unexpected
-from wavescribe.web.server import CONTROL_HEADER
+from wavescribe.web.server import CONTROL_HEADER, REMOTE_ASK_OFF
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.schema import validate
 
@@ -233,6 +233,8 @@ class Call:
     token: dict[str, Any] | None  # the token's entry, without its hash (App.token_entry)
     here: bool  # from this machine, not through a proxy
     acts: list[str] = field(default_factory=list)  # named in the audit line (``act``)
+    # What runs once the answer is written and sent (``POST /stop``), in order
+    then: list[Callable[[], None]] = field(default_factory=list)
 
     def may(self, scope: str) -> bool:
         from wavescribe.app import token_grants
@@ -332,6 +334,7 @@ def handle(h: Any, method: str) -> None:
     fields: dict[str, str] = {}
     status, token_id, scope = 500, None, None
     call: Call | None = None
+    then: list[Callable[[], None]] = []  # run once the answer is sent (``Call.then``)
     try:
         found, fields = _find(method, path)
         scope = found.scope
@@ -346,13 +349,15 @@ def handle(h: Any, method: str) -> None:
                 raise limited(wait)
         query = _query(found, url.query)
         body = _body(h, found)
-        call = Call(h, found, fields, query, body, token, h._here())
+        page = token is not None and token.get("grant") == PAGE["grant"]
+        call = Call(h, found, fields, query, body, token, h._here() or page)
         answer = _run(found, call)
         if answer is WRITTEN:
             status = 200
             return
         status = found.status
         _reply(h, status, answer)
+        then = call.then
     except Refused as e:
         status = e.status
         if e.status == 413:
@@ -376,6 +381,28 @@ def handle(h: Any, method: str) -> None:
             "loopback" if h._here() else "other",
             ",".join(call.acts) if call is not None else "",
         )
+    if then:
+        _after_reply(h, then, method, f"{PREFIX}{found.path}" if found else "(no route)")
+
+
+def _after_reply(h: Any, steps: list[Callable[[], None]], method: str, route: str) -> None:
+    """What a route left to run once its answer is written (``Call.then``), outside the
+    request's own handling: the answer is sent first, a client gone meanwhile stops none of
+    them, and one that raises is logged as its own failure and the next still runs; the
+    request, answered, is never answered again."""
+    try:
+        h.wfile.flush()  # sent before what follows it (it may end the server)
+    except OSError:
+        h.close_connection = True  # the client went away: what it asked for still happens
+    for step in steps:
+        try:
+            step()
+        except Exception as e:  # a fault of Wavescribe's own, after the answer
+            log.error(
+                "after_reply_failed",
+                exc_info=e,
+                extra={"fields": {"method": method, "route": route}},
+            )
 
 
 def _audit(
@@ -525,21 +552,25 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
 
 def _granted(h: Any, r: Route) -> dict[str, Any] | None:
     """What a request with no token is given: the page's rights (``PAGE``: admin, and
-    everything kept) for one from this machine, not through a proxy, that sends the page's
-    header, where the control centre answers it (web/server.py ``_manage``); its Host header
+    everything kept) for one from this machine that sends the page's header, where the control
+    centre answers it: both ask ``_is_local`` (web/server.py), not through a proxy, or holding
+    this machine's control key, compared in constant time and never logged; its Host header
     names this machine, as every request's must (``_host_ok``). Else, for a route of
     ``READS`` where the page's reads need no token (``feed.reads_open``), a reader's
     (``READER``: read, and what may leave this machine); one that asks the model also needs the
     page's header, against another website's form, and from another machine
-    ``--allow-remote-ask``. None otherwise."""
+    ``--allow-remote-ask``, without which it is refused as a token's question is (403
+    ``remote_ask_off``). None otherwise."""
     header = h.headers.get(CONTROL_HEADER) == "1"
-    if h._here() and header:
+    if header and h._is_local():
         return dict(PAGE)
     if r.key not in READS or not feed.reads_open(h):
         return None
-    if r.method == "GET" or (header and getattr(h.server, "remote_ask", False)):
+    if r.method == "GET":
         return dict(READER)
-    return None
+    if not h._here() and not getattr(h.server, "remote_ask", False):
+        raise Refused(403, "remote_ask_off", REMOTE_ASK_OFF)
+    return dict(READER) if header else None
 
 
 def _limiter(h: Any) -> Limiter:

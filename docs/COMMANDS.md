@@ -23,8 +23,8 @@ a test fails when a command or an option is missing here or a table says other t
 - [`follow`](#wavescribe-follow), [`digest`](#wavescribe-digest), [`mcp`](#wavescribe-mcp),
   [`token`](#wavescribe-token) and [`api`](#wavescribe-api): a running Wavescribe, from the
   Terminal or another program
-- [`pause`](#wavescribe-pause), [`resume`](#wavescribe-resume) and
-  [`stations`](#wavescribe-stations): the `serve` running in this home, from the Terminal
+- [`pause`](#wavescribe-pause), [`resume`](#wavescribe-resume), [`stop`](#wavescribe-stop)
+  and [`stations`](#wavescribe-stations): the `serve` running in this home, from the Terminal
 - [`jobs`](#wavescribe-jobs): where the assistant runs (the built-in model, a model program,
   or online)
 - [`record`](#wavescribe-record): a clip of a station, for comparing speech models
@@ -697,7 +697,10 @@ for it, and says it started. Takes `--json` ([as `radio found`](#wavescribe-radi
 ## `wavescribe service`
 
 Runs `serve` in the background on macOS
-([GETTING_STARTED.md](GETTING_STARTED.md#11-keep-it-running)).
+([GETTING_STARTED.md](GETTING_STARTED.md#11-keep-it-running)). Stopped with
+[`wavescribe stop`](#wavescribe-stop), it exits with code 0 and stays stopped until the next
+login, or until `service install`: the service starts it again only when it ends with another
+code, as after a crash.
 
 ### `wavescribe service install`
 
@@ -813,6 +816,19 @@ does.
 | Option | What it does |
 |---|---|
 | `--json` | the server's answer, as one line of JSON: `{"paused": false, "since": null}` |
+
+## `wavescribe stop`
+
+Stops the `serve` that runs in this home, as Ctrl-C stops it: every station, receiver and
+download stops, and what it keeps is closed. It asks over the page's address
+([`POST /api/v1/stop`](API.md#routes)), with no signal, so it also stops the one the Mac app
+or the background service started; they leave it stopped (the service starts it again at the
+next login, or with `service install`). It waits until that `serve` has stopped, up to 30
+seconds, and says so. It finds the `serve` as [`pause`](#wavescribe-pause) does.
+
+| Option | What it does |
+|---|---|
+| `--json` | the server's answer, once it has stopped, as one line of JSON: `{"stopping": true}` |
 
 ## `wavescribe stations`
 
@@ -1048,7 +1064,7 @@ runs with (its folder, or the same `--home`), while it runs.
 
 | Option | What it does |
 |---|---|
-| `--url URL` | the running `wavescribe serve` on this machine (default `http://localhost:8765`); `make`, `list` and `revoke` take it too |
+| `--url URL` | the running `wavescribe serve` on this machine (default: the one running in this home, at the address its page has; else `http://localhost:8765`); `make`, `list` and `revoke` take it too |
 
 ### `wavescribe token make`
 
@@ -1236,8 +1252,8 @@ this machine.
 
 | Code | When |
 |---|---|
-| 0 | done; also `serve` that stopped because its `--parent-pid` process ended |
-| 1 | it couldn't be done, with the reason after `wavescribe:`; also `search` and `alerts check` with no match, `recent` with nothing to print, `doctor` with something broken, and `pause`, `resume` and `stations` with no `serve` running in this home |
+| 0 | done; also `serve` that stopped because its `--parent-pid` process ended, or because it was asked to (`wavescribe stop`, `POST /api/v1/stop`) |
+| 1 | it couldn't be done, with the reason after `wavescribe:`; also `search` and `alerts check` with no match, `recent` with nothing to print, `doctor` with something broken, `pause`, `resume`, `stop` and `stations` with no `serve` running in this home, and `stop` when it still runs 30 seconds after it was asked |
 | 2 | a command or an option it doesn't take, or a value it refuses; also a `--home` that can't be made or isn't a folder; `serve`: a `--config` that names no file, an alerts file whose rules are wrong, or a station named that isn't one (a file that can't be read at all doesn't stop it: what it holds is left out, and said); `listen`: no station at all |
 | 3 | `serve`, `listen`, `radio tune` and `radio watch`: another of them is running with this home (the message names its pid, and its page's address when it has one); `service status`: the service isn't running |
 | 4 | `serve`: another program listens on its `--port` (the message names it when it can) |

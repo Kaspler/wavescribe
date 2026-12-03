@@ -426,13 +426,14 @@ def test_digital_radio_s_days_are_its_default_or_as_written_and_0_writes_no_find
     from wavescribe.config import parse_stations
     from wavescribe.radio.catalog import Catalog
     from wavescribe.radio.marks import Marks
+    from wavescribe.radio.policies import Policies
     from wavescribe.radio.scan import Sweep
     from wavescribe.settings import apply_radio_policies
 
     monkeypatch.setattr(bandplan, "POLICIES", dict(bandplan.DEFAULT_POLICIES))
     monkeypatch.setattr(confirmations, "CONFIRMED", {})
     base = parse_stations(stations(), tmp_path / "stations.toml")
-    apply_radio_policies(base, {"radio": {"policy": page}})
+    apply_radio_policies(base, {"radio": {"policy": page}}, Policies())
     assert bandplan.POLICIES["digital"].text_days == days == bandplan.where_days("digital")
     cat = Catalog(tmp_path / "radio")
     sw = Sweep(220_000_000, 230_000_000, 10_000, np.linspace(220e6, 230e6, 50), np.zeros(50), 3.0)

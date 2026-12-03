@@ -22,7 +22,11 @@ PREFIX = re.compile(r"wavescribe [a-z-]+:")
 HELP_ARGS = {"help", "description", "epilog", "usage", "version"}
 ALLOWED = {
     # Help text that reaches argparse through a name rather than a help= argument.
-    ("token_cli.py", "the running `wavescribe serve` on this machine (default `{}`)"),
+    (
+        "token_cli.py",
+        "the running `wavescribe serve` on this machine (default: the one running in this home, "
+        "at the address its page has; else `{}`)",
+    ),
 }
 
 

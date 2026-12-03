@@ -155,9 +155,10 @@ def _catalog_refresh(call: Call) -> Any:
     "GET",
     "/hear",
     name="list_trials",
-    scope="read",
+    scope="control",
     tag="find",
-    summary="The addresses being heard before anyone adds them",
+    summary="The addresses being heard before anyone adds them (control: what is being set up, "
+    "as hearing one is)",
     response=obj(["trials"], trials=arr(TRIAL)),
     example={"trials": [TRIAL_EXAMPLE]},
 )
@@ -187,7 +188,7 @@ def _hear(call: Call) -> Any:
     "GET",
     "/hear/{id}",
     name="get_trial",
-    scope="read",
+    scope="control",
     tag="find",
     path_params={"id": TRIAL_ID},
     summary="One address being heard, or why it stopped",

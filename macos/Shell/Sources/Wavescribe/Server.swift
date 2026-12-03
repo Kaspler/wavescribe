@@ -113,8 +113,9 @@ final class Server {
         stop { [weak self] in self?.start() }
     }
 
-    /// Stops our server (SIGTERM, then SIGKILL after 15 s). A server the app didn't start is
-    /// left running.
+    /// Stops our server: asked over HTTP (`POST /api/v1/stop`), as `wavescribe stop` asks it,
+    /// with SIGTERM when it doesn't answer that, then SIGKILL if it still runs 15 s later. A
+    /// server the app didn't start is left running.
     func stop(then done: @escaping () -> Void = {}) {
         guard let process, process.isRunning else {
             stopWatching()
@@ -127,7 +128,32 @@ final class Server {
         asked = .stop
         whenStopped.append(done)
         ShellLog.shared.write("stopping the server (pid \(process.processIdentifier))")
-        terminate(process)
+        askToStop(process)
+    }
+
+    /// `POST /api/v1/stop` with the page's header, which this machine's requests have the
+    /// page's rights with: the server answers, then stops as Ctrl-C stops it, exit code 0.
+    /// SIGTERM when there is no page to ask yet or it doesn't answer.
+    private func askToStop(_ process: Process) {
+        guard let url else {
+            terminate(process)
+            return
+        }
+        var request = URLRequest(url: url.appending(path: "api/v1/stop"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 5
+        request.setValue("1", forHTTPHeaderField: "X-Wavescribe")
+        let pid = process.processIdentifier
+        Task {
+            let response = try? await session.data(for: request).1
+            guard self.process?.processIdentifier == pid, process.isRunning else { return }
+            if (response as? HTTPURLResponse)?.statusCode == 200 {
+                self.killLater(pid)
+            } else {
+                ShellLog.shared.write("the server did not answer the stop; sending SIGTERM")
+                self.terminate(process)
+            }
+        }
     }
 
     /// Stops our server so that it starts again: a clean stop then leads to a restart too
@@ -143,7 +169,11 @@ final class Server {
     /// SIGTERM, then SIGKILL if the server hasn't stopped in 15 s.
     private func terminate(_ process: Process) {
         process.terminate()
-        let pid = process.processIdentifier
+        killLater(process.processIdentifier)
+    }
+
+    /// SIGKILL if our server, `pid`, still runs 15 s from now.
+    private func killLater(_ pid: Int32) {
         Task {
             try? await Task.sleep(for: .seconds(15))
             if self.process?.processIdentifier == pid, self.process?.isRunning == true {

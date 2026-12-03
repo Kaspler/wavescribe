@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""``wavescribe pause``, ``resume``, ``stations`` (``list``, ``add`` and ``translate``),
-``alerts rules``, ``alerts mute``, ``alerts unmute`` and ``models recheck``: the ``serve``
-that runs in this home, driven from the Terminal as its page drives it (docs/COMMANDS.md).
+"""``wavescribe pause``, ``resume``, ``stop``, ``stations`` (``list``, ``add`` and
+``translate``), ``alerts rules``, ``alerts mute``, ``alerts unmute`` and ``models recheck``:
+the ``serve`` that runs in this home, driven from the Terminal as its page drives it
+(docs/COMMANDS.md).
 
 Each finds that serve through the home's lock file (``home.running``), which names its page's
 address once it listens, and sends what the page sends (``Client``: the ``X-Wavescribe``
@@ -173,6 +174,40 @@ def _pause(args: argparse.Namespace, client: Any) -> int:
 
 def cmd_pause(args: argparse.Namespace) -> int:
     return _run(_pause, args)
+
+
+# -- stop -------------------------------------------------------------------------------------
+
+STOP_WAIT_S = 30.0  # as long as the background service gives serve to stop (service.py)
+
+
+def _stop(args: argparse.Namespace, client: Any) -> int:
+    """Asks the serve to stop (``POST /api/v1/stop``, with the page's rights), then waits
+    until it has let go of this home."""
+    from wavescribe import home
+    from wavescribe.events import to_json
+
+    pid = (home.running() or {}).get("pid")
+    answer = ask(client, "POST", "/api/v1/stop")
+    deadline = time.monotonic() + STOP_WAIT_S
+    while home.running() is not None:
+        if time.monotonic() >= deadline:
+            which = f" (pid {pid})" if isinstance(pid, int) else ""
+            print(
+                f"wavescribe: Wavescribe was asked to stop and still runs in this home{which} "
+                f"after {STOP_WAIT_S:g} s: it may still be closing a receiver or a download. "
+                f"Ask again in a moment"
+                + (f", or stop it with `kill {pid}`" if isinstance(pid, int) else ""),
+                file=sys.stderr,
+            )
+            return 1
+        time.sleep(0.1)
+    print(to_json(answer) if args.json else "Wavescribe stopped.")
+    return 0
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    return _run(_stop, args)
 
 
 # -- stations ---------------------------------------------------------------------------------
@@ -513,6 +548,17 @@ def add_parser(sub: Any) -> None:
     ):
         json_arg(p, f"the server's answer, as one line of JSON: `{paused}`")
         p.set_defaults(func=cmd_pause)
+    stop = sub.add_parser(
+        "stop",
+        help=f"stop {here}, as Ctrl-C stops it",
+        description="Stops the serve running in this home, as Ctrl-C stops it, through its "
+        "page (POST /api/v1/stop), and waits until it has. One the background service runs "
+        "stays stopped until the next login, or until `service install`.",
+    )
+    json_arg(
+        stop, 'the server\'s answer, once it has stopped, as one line of JSON: `{"stopping": true}`'
+    )
+    stop.set_defaults(func=cmd_stop)
 
     stations = sub.add_parser(
         "stations",

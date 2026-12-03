@@ -419,8 +419,8 @@ def process_memory(process: Mapping[str, Any]) -> dict[str, Any]:
     ``peak_footprint_gb`` is its highest since the start (``lifetime_max_phys_footprint``), or
     elsewhere the highest resident size (``ru_maxrss``). ``mlx_active_gb``, ``mlx_cache_gb`` and
     ``mlx_peak_gb`` are None while MLX isn't in use. ``budget_gb`` is this machine's budget for
-    Wavescribe as Settings → Languages counts it (``_budget_gb``), and ``over_budget`` whether the
-    footprint is above it (None while either is unknown).
+    Wavescribe as Settings → Languages counts it (``_budget_gb``), in the memory the footprint
+    counts, and ``over_budget`` whether the footprint is above it (None while either is unknown).
     """
     from wavescribe import mlxmem
 
@@ -443,15 +443,16 @@ def process_memory(process: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _budget_gb() -> float | None:
-    """``catalog.models.machine().budget_gb`` (``WAVESCRIBE_MEMORY_GB`` included), rounded to
-    0.1. On a Mac the machine is read through MLX (the GPU's working-set limit), so it is asked
-    only once MLX is in use: reporting never imports MLX, and before a model loads there is
-    little to compare."""
+    """The machine's budget for Wavescribe in its own memory (``WAVESCRIBE_MEMORY_GB``
+    included), rounded to 0.1: on unified memory all of ``budget_gb``; with a graphics card, the
+    computer's share, since the footprint leaves the card's memory out. On a Mac the machine is
+    read through MLX (the GPU's working-set limit), so it is asked only once MLX is in use:
+    reporting never imports MLX, and before a model loads there is little to compare."""
     if platform.IS_MAC and sys.modules.get("mlx.core") is None:
         return None
     from wavescribe.catalog import models as catalog
 
-    return round(catalog.machine().budget_gb, 1)
+    return round(catalog.machine().budget_for("cpu"), 1)
 
 
 # -- the monitor ----------------------------------------------------------------------------------

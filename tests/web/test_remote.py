@@ -7,7 +7,9 @@ import json
 import math
 import threading
 import time
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -230,15 +232,30 @@ def test_a_time_that_cant_be_shown_never_ends_a_feed(epoch: object) -> None:
 
 
 class Feed:
-    """A followed machine: each connection gets the next scripted response."""
+    """A followed machine: each connection to its stream gets the next scripted response, and
+    each read of a catch-up page (``/feed/v1/utterances``) the next of ``pages``, else none, or
+    what ``pages`` makes of the page's query."""
 
-    def __init__(self, *bodies: object) -> None:
+    def __init__(
+        self,
+        *bodies: object,
+        pages: tuple[bytes, ...] | Callable[[dict[str, str]], bytes] = (),
+    ) -> None:
         self.bodies = list(bodies)
+        self.page_of = pages if callable(pages) else None
+        self.pages = [] if callable(pages) else list(pages)
         self.requests: list = []
+        self.paged: list = []
         self.waits: list[float] = []
         self.done = threading.Event()
 
     def open(self, request, timeout: float):
+        if "/feed/v1/utterances?" in request.full_url:
+            self.paged.append(request)
+            if self.page_of is not None:  # the page as a feed answers that query
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
+                return Status(self.page_of({k: v[0] for k, v in query.items()}))
+            return Status(self.pages.pop(0) if self.pages else b"")
         self.requests.append(request)
         body = self.bodies.pop(0)
         if isinstance(body, Exception):
@@ -331,6 +348,91 @@ def test_a_restarted_follower_skips_what_a_fast_clock_replays_of_what_is_stored(
     assert got == ["novo", "novo"] and follower.repeated == 2
     assert "since=" in feed.requests[0].full_url
     assert feed.requests[1].get_header("Last-event-id") == "3"
+
+
+def ndjson(*events: dict) -> bytes:
+    return b"".join(json.dumps(e).encode() + b"\n" for e in events)
+
+
+def test_a_follower_away_longer_than_the_stream_replays_catches_up_a_page_at_a_time(
+    monkeypatch,
+) -> None:
+    """The stream replays a page of lines at most (the feed's REPLAY_MAX): a follower pages
+    through what it missed first, while the pages come full, then opens the stream after the
+    last line it took. A page that isn't full is left to the stream, which replays it."""
+    from wavescribe import remote
+    from wavescribe.web.feed import REPLAY_MAX
+
+    assert remote.PAGE == REPLAY_MAX
+    monkeypatch.setattr(remote, "PAGE", 2)
+    got: list[str] = []
+    full = (ndjson({**said("um"), "id": 1}, {**said("dois"), "id": 2}),)
+    more = ndjson({**said("três"), "id": 3}, {**said("quatro"), "id": 4})
+    rest = ndjson({**said("cinco"), "id": 5})  # not full: the stream replays it
+    stream = sse(said("cinco"), 5) + sse(said("seis"), 6)
+    feed = Feed(Status(stream), pages=(*full, more, rest))
+    follower = feed.follow(lambda result: got.append(result.transcript.text), since=NOW - 3600)
+    assert got == ["um", "dois", "três", "quatro", "cinco", "seis"]
+    assert follower.received == 6 and follower.repeated == 0
+    first, second, third = (urllib.parse.urlsplit(r.full_url) for r in feed.paged)
+    assert first.path == "/feed/v1/utterances"
+    assert urllib.parse.parse_qs(first.query) == {
+        "stations": ["tsf"],
+        "limit": ["2"],
+        "format": ["ndjson"],
+        "since": [f"{NOW - 3600:.3f}"],
+    }
+    assert urllib.parse.parse_qs(second.query)["since_id"] == ["2"]
+    assert urllib.parse.parse_qs(third.query)["since_id"] == ["4"]
+    assert feed.requests[0].get_header("Last-event-id") == "4"
+    assert "since=" not in feed.requests[0].full_url
+    assert all(r.get_header("Authorization") == "Bearer wst_s3cret" for r in feed.paged)
+
+
+def test_a_follower_resumed_from_a_live_id_pages_from_its_low_mark(monkeypatch) -> None:
+    """A live stream's id lists the lines sent above its low mark ("3,5"). The feed counts a
+    page before it leaves those out, so a page asked from the whole id comes back short and
+    would end the catch-up at once: the follower asks from the low mark, and skips by its id
+    what it already took."""
+    from wavescribe import remote
+    from wavescribe.events import resume_point
+
+    monkeypatch.setattr(remote, "PAGE", 2)
+    words = {4: "quatro", 5: "cinco", 6: "seis", 7: "sete", 8: "oito", 9: "nove"}
+    kept = [{**said(text), "id": seg} for seg, text in words.items()]
+
+    def page(query: dict[str, str]) -> bytes:
+        start = resume_point(query["since_id"])
+        assert start is not None
+        rows = [r for r in kept if r["id"] > start[0]][: int(query["limit"])]
+        return ndjson(*(r for r in rows if r["id"] not in start[1]))
+
+    got: list[str] = []
+    first = sse({**said("cinco"), "id": 5}, "3,5")  # line 4 was still being translated
+    later = sse({**said("dez"), "id": 10}, "10")
+    feed = Feed(Status(first), Status(later), pages=page)
+    follower = feed.follow(lambda result: got.append(result.transcript.text))
+    assert got == ["cinco", "quatro", "seis", "sete", "oito", "nove", "dez"]
+    assert follower.repeated == 1  # cinco, taken from the stream and paged again
+    asked = [urllib.parse.parse_qs(urllib.parse.urlsplit(r.full_url).query) for r in feed.paged]
+    assert [q["since_id"] for q in asked] == [["3"], ["5"], ["7"], ["9"]]
+    assert feed.requests[1].get_header("Last-event-id") == "9"
+
+
+def test_a_catch_up_page_too_large_to_hold_is_left_to_the_stream(monkeypatch) -> None:
+    """A page past MAX_PAGE_BYTES isn't held: nothing of it is taken, and the stream opens from
+    where the follower was, replaying from there."""
+    from wavescribe import remote
+
+    monkeypatch.setattr(remote, "PAGE", 2)
+    monkeypatch.setattr(remote, "MAX_PAGE_BYTES", 600)
+    big = ndjson({**said("um" * 200), "id": 1}, {**said("dois"), "id": 2})
+    got: list[str] = []
+    feed = Feed(Status(sse(said("um"), 1)), pages=(big,))
+    follower = feed.follow(lambda result: got.append(result.transcript.text), since=NOW - 3600)
+    assert got == ["um"] and follower.received == 1
+    assert len(feed.paged) == 1
+    assert "since=" in feed.requests[0].full_url  # from the time it had: nothing was taken
 
 
 class Endless:

@@ -20,7 +20,7 @@ import {
   act,
   toast,
 } from "../components/ui";
-import { type Any, ApiError, del, get, post } from "../lib/http";
+import { type Any, ApiError, post, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { SEVERITIES, SEV_WORD, docUrl, knownLangs } from "./api";
 import {
@@ -45,10 +45,10 @@ export function Outputs() {
     error,
     reload,
   } = usePoll(async () => {
-    const [o, st, rules] = await Promise.all([
-      get("/outputs"),
-      get("/stations"),
-      get("/rules").catch(() => ({ rules: [] })),
+    const [o, st, rules]: Any[] = await Promise.all([
+      v1("GET", "/api/v1/outputs"),
+      v1("GET", "/api/v1/stations"),
+      v1("GET", "/api/v1/rules").catch(() => ({ rules: [] })),
     ]);
     return { ...o, stations: st.stations as Any[], rules: rules.rules as Any[] };
   }, 5000);
@@ -220,7 +220,7 @@ function OutputRow({
           size="sm"
           icon="send"
           run={async () => {
-            const r = await post(`/outputs/${o.id}/test`);
+            const r: Any = await v1("POST", "/api/v1/outputs/{id}/test", { params: { id: o.id } });
             // A mesh node answers with an acknowledgement or not, never an HTTP status.
             if (mesh)
               toast(
@@ -245,7 +245,7 @@ function OutputRow({
           confirm={`Delete ${o.name || o.id}`}
           onConfirm={() =>
             act(async () => {
-              await del(`/outputs/${o.id}`);
+              await v1("DELETE", "/api/v1/outputs/{id}", { params: { id: o.id } });
               await reload();
             }, "Deleted")
           }
@@ -389,6 +389,8 @@ function OutputEditor({
     };
     if (!raw.id) delete raw.id;
     try {
+      // A new output has no id yet (the server names it after its name, and refuses a name in
+      // use), which /api/v1/outputs requires: saving stays on /api/manage until it doesn't.
       await post("/outputs", raw);
     } catch (e) {
       // The server's reason (a name already in use, a URL it can't send to) stays beside the form.

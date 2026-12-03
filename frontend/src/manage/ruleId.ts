@@ -21,3 +21,11 @@ export function ruleId(text: string, kind: string, taken: readonly string[]): st
   for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
   return id;
 }
+
+/** A rule's name as the server takes one (rules/__init__.py's `_RULE_ID`): a lowercase letter or
+ * digit, then up to 40 more of those, dashes or underscores. The form's field has it as its
+ * pattern. */
+export const RULE_NAME = "[a-z0-9][a-z0-9_\\-]{0,40}";
+
+/** Whether `id` is a name the server takes for a rule. */
+export const ruleNamed = (id: string) => new RegExp(`^${RULE_NAME}$`).test(id);

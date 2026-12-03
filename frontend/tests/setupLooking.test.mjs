@@ -21,7 +21,7 @@ test("both setup pages poll at that pace and ask the first-receiver step to say 
     const s = src(f);
     assert.match(
       s,
-      /usePoll\(\s*\(\) => get<Any>\("\/receivers\?scan=1"\),\s*rxEvery\(setup \? setup\.receivers\.length : null\),?\s*\)/,
+      /usePoll\(\s*\(\) => v1\("GET", "\/api\/v1\/receivers", \{ query: \{ scan: true \} \}\) as Promise<Any>,\s*rxEvery\(setup \? setup\.receivers\.length : null\),?\s*\)/,
       f,
     );
     assert.doesNotMatch(s, /useEvery\(|\b10_?000\b/, f);

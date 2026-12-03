@@ -1,4 +1,4 @@
-// The home's language (GET/POST /api/manage/home-language): the languages the person chose to
+// The home's language (GET/POST /api/v1/home-language): the languages the person chose to
 // translate into, the first the main one; None, the original words; or not chosen yet. Nothing
 // here picks one for them: with none chosen the page keeps the original words or asks. Plain
 // functions over the server's JSON, so they can be tested without a page; manage/home.ts loads

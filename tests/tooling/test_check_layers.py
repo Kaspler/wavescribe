@@ -145,14 +145,17 @@ def test_only_the_platform_package_runs_macos_own_programs(tree):
     (tree / "src/wavescribe/pipeline.py").write_text(
         "import subprocess\nAWAKE = '/usr/bin/caffeinate'\nUSB = ['ioreg', '-l']\n"
         "subprocess.run(['vm_stat'])\nsubprocess.run(('say', 'hello'))\n"
-        "subprocess.run(['osascript'] + ['-e', 'beep'])\n",
+        "subprocess.run(['osascript'] + ['-e', 'beep'])\n"
+        "subprocess.Popen(args=['afplay', 'chime.wav'])\n",
         encoding="utf-8",
     )
     done = run(tree)
     assert done.returncode == 1
     said = [line.rpartition(": ")[2] for line in done.stdout.splitlines() if "programs:" in line]
-    assert sorted(said) == [  # by its path, with an option, given to a call, joined to more
+    # By its path, with an option, given to a call (first or as args=), joined to more.
+    assert sorted(said) == [
         "pipeline runs /usr/bin/caffeinate.",
+        "pipeline runs afplay.",
         "pipeline runs ioreg.",
         "pipeline runs osascript.",
         "pipeline runs say.",

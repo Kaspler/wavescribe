@@ -227,9 +227,13 @@ def test_the_room_check_counts_the_downloads_already_running(tmp_path: Path, mon
 
 
 def test_a_search_of_hugging_face_that_fails_is_answered_in_plain_words(monkeypatch) -> None:
-    """Before, the route let the error through and the connection closed with no answer."""
+    """Before, the route let the error through and the connection closed with no answer. The
+    machine is called what it is: here, one that isn't a Mac."""
+    from wavescribe import platform
     from wavescribe.catalog import models as cat
     from wavescribe.web import api
+
+    monkeypatch.setattr(platform, "MACHINE", "computer")
 
     def offline(*_a, **_k):
         raise cat.CatalogError(
@@ -240,6 +244,6 @@ def test_a_search_of_hugging_face_that_fails_is_answered_in_plain_words(monkeypa
     status, out = api.dispatch(None, "GET", "/api/manage/catalog/models", {"q": "whisper"}, None)  # type: ignore[arg-type]
     assert status == 400
     assert out["error"] == (
-        "Couldn't search for models on Hugging Face: this Mac couldn't reach it, as when it is "
-        "offline. Nothing is broken. Check the internet, then try again."
+        "Couldn't search for models on Hugging Face: this computer couldn't reach it, as when it "
+        "is offline. Nothing is broken. Check the internet, then try again."
     )

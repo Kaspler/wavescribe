@@ -24,6 +24,7 @@ from wavescribe.radio.bandplan import (
     days_out,
     spell_never,
 )
+from wavescribe.radio.policies import Policies
 from wavescribe.settings import Settings, apply_radio_policies
 
 
@@ -98,7 +99,8 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     )
     settings = Settings(path)
     base = StationsConfig(stations=(), path=tmp_path / "stations.toml")
-    apply_radio_policies(base, settings.snapshot())  # read before serve: 0 still means never
+    # read before serve: 0 still means never
+    apply_radio_policies(base, settings.snapshot(), Policies())
     before = dict(bandplan.POLICIES)
     assert before["amateur"].text_days == 0
     App._spell_never(SimpleNamespace(settings=settings))  # type: ignore[arg-type]
@@ -109,7 +111,7 @@ def test_the_pages_0_is_written_never_when_serve_starts_and_keeps_its_meaning(
     }
     # the general retention's own: its earlier 0 is written "keep" apart (test_retention_words)
     assert saved["retention"] == {"text_days": 0}
-    apply_radio_policies(base, settings.snapshot())
+    apply_radio_policies(base, settings.snapshot(), Policies())
     assert dict(bandplan.POLICIES) == before  # the same behaviour before and after
     mtime = path.stat().st_mtime_ns
     App._spell_never(SimpleNamespace(settings=Settings(path)))  # type: ignore[arg-type]

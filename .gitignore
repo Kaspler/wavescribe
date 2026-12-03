@@ -16,7 +16,7 @@ recordings/
 *.db
 
 # Models and caches (downloaded during setup, never committed)
-models/
+/models/
 .cache/
 *.gguf
 *.safetensors

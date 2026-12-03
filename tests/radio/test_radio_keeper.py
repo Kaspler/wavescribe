@@ -471,7 +471,7 @@ def test_a_receivers_own_stations_are_named_wherever_they_run_now(
     r = radio_app(tmp_path, stations(peak, devices=(A, B)), [])
     try:
         monkeypatch.setattr(r.app.keeper, "listed_on", lambda running: {"peak": "a"})
-        status, got = r.call("GET", "/api/manage/receivers")
+        status, got = r.call("GET", "/api/v1/receivers")
         assert status == 200
         devices = {d["id"]: d for d in got["devices"]}
         assert [s["id"] for s in devices["a"]["stations"]] == ["peak"]

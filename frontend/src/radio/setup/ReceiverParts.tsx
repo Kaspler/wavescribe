@@ -17,7 +17,7 @@ import {
   act,
   toast,
 } from "../../components/ui";
-import { type Any, ApiError, del, get, post } from "../../lib/http";
+import { type Any, ApiError, post, v1 } from "../../lib/http";
 import {
   type Band,
   type Listening,
@@ -78,12 +78,15 @@ export function useTuning(d: Receiver, reload: () => Promise<void>) {
     setAsked(null);
     let after: Any;
     try {
-      after = await post(`/receivers/${d.id}`, {
-        center_mhz: +center,
-        gain_db: +gain,
-        sample_rate: +rate,
-        ppm: Math.round(+ppm) || 0,
-        retune: confirmed,
+      after = await v1("POST", "/api/v1/receivers/{id}", {
+        params: { id: d.id },
+        body: {
+          center_mhz: +center,
+          gain_db: +gain,
+          sample_rate: +rate,
+          ppm: Math.round(+ppm) || 0,
+          retune: confirmed,
+        },
       });
     } catch (e) {
       if (e instanceof ApiError && e.code === "retune" && !confirmed) {
@@ -274,7 +277,10 @@ export function AntennaTest({ d, reload }: { d: Receiver; reload: () => Promise<
       <ActButton
         variant="secondary"
         run={async () => {
-          await post(`/receivers/${d.id}/monitor`, { on: !d.monitoring });
+          await v1("POST", "/api/v1/receivers/{id}/monitor", {
+            params: { id: d.id },
+            body: { on: !d.monitoring },
+          });
           await reload();
         }}
       >
@@ -296,7 +302,7 @@ export function RemoveReceiver({ d, reload }: { d: Receiver; reload: () => Promi
       confirm={`Remove receiver ${d.id}`}
       onConfirm={() =>
         act(async () => {
-          await del(`/receivers/${d.id}`);
+          await v1("DELETE", "/api/v1/receivers/{id}", { params: { id: d.id } });
           await reload();
         }, "Removed")
       }
@@ -348,7 +354,7 @@ export function StationsTable({ d, bands }: { d: Receiver; bands: Band[] }) {
 
 /** Starts learning the receiver's own signals, with its antenna disconnected: the one scan
  * Wavescribe runs at a time. `pause` stops the stations it runs until it is done. Returns the scan
- * job. */
+ * job. On /api/manage until /api/v1's scan takes `learn_spurs` and `pause`. */
 export async function learnOwnSignals(device: string, pause = false): Promise<Any> {
   return (
     await post("/radio/scan", {
@@ -379,7 +385,9 @@ export function Spectrum({ d, bands }: { d: Any; bands: Band[] }) {
       if (busy || document.hidden) return;
       busy = true;
       try {
-        const { spectrum: s } = await get(`/receivers/${d.id}/spectrum`);
+        const { spectrum: s } = (await v1("GET", "/api/v1/receivers/{id}/spectrum", {
+          params: { id: d.id },
+        })) as Any;
         if (!s) {
           setNote(
             "No spectrum: the receiver isn't running. Start one of its stations, or test the antenna.",

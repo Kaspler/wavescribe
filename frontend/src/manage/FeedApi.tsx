@@ -15,9 +15,12 @@ import {
   act,
   toast,
 } from "../components/ui";
-import { type Any, del, get, post } from "../lib/http";
+import type { ListTokens } from "../lib/api-types";
+import { type Any, type V1Answer, del, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { docUrl } from "./api";
+
+type Token = V1Answer<ListTokens>["tokens"][number];
 
 export function FeedApi() {
   const {
@@ -25,8 +28,11 @@ export function FeedApi() {
     error,
     reload,
   } = usePoll(async () => {
-    const [node, outs] = await Promise.all([get("/node"), get("/outputs")]);
-    return { node, tokens: outs.tokens as Any[] };
+    const [node, { tokens }] = await Promise.all([
+      v1("GET", "/api/v1/node"),
+      v1("GET", "/api/v1/tokens"),
+    ]);
+    return { node: node as Any, tokens };
   }, null);
   if (!v) return <p className="m-loading">{error ? `Couldn't load: ${error}` : "Loading…"}</p>;
   return (
@@ -86,7 +92,7 @@ function Node({ node }: { node: Any }) {
         <ActButton
           variant="primary"
           done="Saved"
-          run={() => post("/node", { name, public_url: pub })}
+          run={() => v1("POST", "/api/v1/node", { body: { name, public_url: pub } })}
         >
           Save
         </ActButton>
@@ -95,7 +101,7 @@ function Node({ node }: { node: Any }) {
   );
 }
 
-function Tokens({ tokens, reload }: { tokens: Any[]; reload: () => Promise<void> }) {
+function Tokens({ tokens, reload }: { tokens: Token[]; reload: () => Promise<void> }) {
   const [label, setLabel] = useState("");
   const [scopes, setScopes] = useState<string[]>(["read"]);
   const [made, setMade] = useState<{ token: string; note?: string } | null>(null);
@@ -126,6 +132,8 @@ function Tokens({ tokens, reload }: { tokens: Any[]; reload: () => Promise<void>
                 confirm="Revoke it"
                 onConfirm={() =>
                   act(async () => {
+                    // An admin token, or one used from other machines, /api/v1 doesn't revoke
+                    // for the page yet: revoking stays on /api/manage until it does.
                     await del(`/tokens/${t.id}`);
                     await reload();
                   }, "Revoked")
@@ -159,7 +167,9 @@ function Tokens({ tokens, reload }: { tokens: Any[]; reload: () => Promise<void>
           icon="plus"
           disabled={!scopes.length}
           run={async () => {
-            const t = await post("/tokens", { label, scopes });
+            const t = await v1("POST", "/api/v1/tokens", {
+              body: { label, scopes: scopes as ("read" | "push")[] },
+            });
             setMade({ token: t.token, note: t.note });
             setLabel("");
             await reload();

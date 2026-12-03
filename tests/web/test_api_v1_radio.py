@@ -474,3 +474,5 @@ def test_a_receiver_set_aside_checked_and_what_happened_on_the_radio(node: Runni
     # What happened: at most a week (test_v1_radio_withheld.py: only the kinds it may be given).
     status, data, _ = call(node, "GET", "/radio/events?hours=169", control)
     assert status == 409 and data["code"] == "refused" and "a week" in data["error"], data
+    status, data, _ = call(node, "GET", "/radio/events?hours=0", control)  # a value, not none
+    assert status == 409 and "more than 0" in data["error"], data

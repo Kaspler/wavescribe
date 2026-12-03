@@ -189,8 +189,9 @@ ALIKE = (
     "DELETE /radio/found/{id}",
     "POST /radio/plan",
 )
-# The routes the walk leaves out, and why. The list doesn't grow: a route added is walked.
-LEFT_OUT_MOST = 79
+# The routes the walk leaves out, and why. The list doesn't grow: a route added is walked,
+# but for one that ends the app the walk runs on (POST /stop).
+LEFT_OUT_MOST = 80
 NO_PLACE = "answers nothing that places a receiver or a frequency"
 SETTING = "an admin token's setting: answers the setting, no receiver's place"
 TESTED = "where the token says, tested in tests/web/test_v1_radio_withheld.py"
@@ -288,6 +289,8 @@ LEFT_OUT: dict[str, str] = {
     "few seconds: its answer is the check GET /radio/receivers/{id}/check gives, walked",
     "DELETE /receivers/{id}/loan": "a lent receiver sent back where it is saved: its answer "
     "is the receiver's id and no loan",
+    "POST /stop": "ends the app the walk runs on; its answer is {stopping: true} alone "
+    "(tests/web/test_v1_stop.py)",
 }
 
 

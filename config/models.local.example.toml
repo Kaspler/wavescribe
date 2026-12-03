@@ -10,5 +10,7 @@ capability = "asr"
 languages = ["de-DE"]
 source = "local:/path/to/an/mlx-audio/model"  # or "hf:<owner>/<repo>"
 backend = "mlx-audio"                         # a backend that can load this format
+# family = "whisper"                          # a Whisper whose id doesn't say so: it re-checks
+#                                             # lines heard in another language
 license = "unknown"                           # required; "unknown" gives a warning at start
 # revision = "<commit sha>"                   # pin hf: sources, or you get a warning

@@ -363,24 +363,29 @@ def test_alerts_lose_their_words_when_their_class_stops_keeping_them(tmp_path: P
 def test_alerts_carry_no_words_from_private_radio() -> None:
     from wavescribe.alerts import _said
     from wavescribe.radio.bandplan import UNQUOTED
+    from wavescribe.radio.policies import Policies
 
+    snap = Policies().now()
     r = result("p", "nos vemos a las cinco", 1000.0)
-    assert _said(r) == "nos vemos a las cinco"
+    assert _said(r, snap) == "nos vemos a las cinco"
     r.station = replace(r.station, privacy="private")
-    assert _said(r) == UNQUOTED
+    assert _said(r, snap) == UNQUOTED
 
 
 def test_no_words_from_radio_that_stays_here_in_reasons_or_the_log() -> None:
     from wavescribe.alerts import _reason
     from wavescribe.radio.bandplan import UNQUOTED, logged_text, redact_alert
+    from wavescribe.radio.policies import Policies
     from wavescribe.rules import Hit
+
+    snap = Policies().now()
 
     hit = Hit("evac", "high", [], [], [], kind="llm", reason="told to leave the harbour")
     r = result("p", "salgan del puerto ahora", 1000.0)
-    assert _reason(hit, r.station) == "told to leave the harbour"
+    assert _reason(hit, r.station, snap) == "told to leave the harbour"
     assert logged_text(r.station, r.transcript.text) == "salgan del puerto ahora"
     for privacy in ("amateur", "utility"):  # quotable or not, kept only for days
         assert logged_text(replace(r.station, privacy=privacy), "x") == UNQUOTED
     private = replace(r.station, privacy="private")
-    assert _reason(hit, private) is None
+    assert _reason(hit, private, snap) is None
     assert redact_alert({"quote": "q", "reason": "told to leave"})["reason"] is None

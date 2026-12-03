@@ -26,7 +26,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from wavescribe import damaged, mesh
+from wavescribe import build, damaged, mesh
 from wavescribe.asr.recheck import wanted as recheck_wanted
 from wavescribe.clock import Clock, ZoneFollower
 from wavescribe.config import ConfigError, Station, StationsConfig, transcribed_languages
@@ -36,19 +36,19 @@ from wavescribe.httpclient import same_place
 from wavescribe.invocation import typed
 from wavescribe.languages import language_name
 from wavescribe.log import event
+from wavescribe.models import backends
 from wavescribe.outputs import OutputConfig, OutputError, Outputs
 from wavescribe.pipeline import (
     NO_VAD,
-    Pipeline,
     Plan,
     Result,
     StationStopping,
-    fan_out,
     plan_available,
     plan_station,
 )
 from wavescribe.radio.bandplan import kind_given
 from wavescribe.radio.found import refused_at
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.words import given_names, told_names
 from wavescribe.refusal import Refusal, said
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
@@ -267,6 +267,7 @@ class App:
         outputs_transport: Any = None,
         keys: Any = None,
         clock: Clock | None = None,
+        policies: Policies | None = None,
     ) -> None:
         from wavescribe import terms
         from wavescribe.alerts import DEFAULT_KEYWORDS_DIR
@@ -290,6 +291,10 @@ class App:
         self._ear_lock = threading.Lock()  # one Ear, however many requests ask first
         self._marks_lock = threading.Lock()  # the marks are made once, by the first session
         self.clock = clock or Clock()  # what the pipeline and the alerter go by
+        # What is kept of each kind of radio and what leaves, as chosen and confirmed: what the
+        # app's parts read, a snapshot at a time (radio/policies.py). The store's, unless given:
+        # one for both, so that what is put in effect here is what the store keeps by.
+        self.policies = policies or (store.policies if store is not None else Policies())
         self.started_at = time.time()
         # Paused (POST /api/pause): since when, and what resume starts again. Never saved.
         self.paused_since: float | None = None
@@ -324,10 +329,8 @@ class App:
         self.config, self.config_errors = self._effective(settings.snapshot())
         self.keeper.guard()  # the dongle layer knows what is set aside before anything opens
         self._pin_acknowledgements()
-        apply_radio_policies(base, settings.snapshot())
-        from wavescribe.radio import confirmations
-
-        for waiting in confirmations.lines():  # what the person is told on the page too
+        apply_radio_policies(base, settings.snapshot(), self.policies)
+        for waiting in self.policies.now().lines():  # what the person is told on the page too
             log.warning("radio: %s", waiting["line"])
         self.plan, missing = plan_available(
             registry,
@@ -367,7 +370,9 @@ class App:
 
         from wavescribe.web.server import WebHub
 
-        self.hub: WebHub = WebHub(self.config, self.plan, self.unavailable, store=store)
+        self.hub: WebHub = WebHub(
+            self.config, self.plan, self.unavailable, store=store, policies=self.policies
+        )
         self.hub.app = self
         self.outputs = Outputs(
             self._output_configs(),
@@ -375,6 +380,7 @@ class App:
             stations=lambda: {s.id: s for s in self.config.stations},
             node=self.node,
             via=self.via,
+            policies=self.policies,
             **({"transport": outputs_transport} if outputs_transport else {}),
         )
         self.hub.final_hooks.append(self.outputs.on_utterance)
@@ -404,29 +410,16 @@ class App:
         self.keeper.on = {s for s in starting if self._startable(s) or self._waits(s)}
         self.keeper.begin()  # a cover from before a restart waits to know if it is needed
         starting = [s for s in starting if self._startable(s)]
-        self.pipeline = Pipeline(
+        self.pipeline = build.open_pipeline(
             [self._runtime(self.config.get(s)) for s in starting if not self.config.get(s).remote],
             self.plan,
-            # The store runs first: it assigns the segment id the page's payloads carry. The
-            # alerter runs next, so the page gets the utterance with its keyword highlights.
-            fan_out(store and store.add_translations, self.hub.on_result),
-            on_transcript=fan_out(
-                # The store gives the segment id; the hub notes it in flight in the same step,
-                # which the feed's resume points rely on (feed.Cursor).
-                store and self.hub.store_transcript,
-                self.alerter and self.alerter.on_transcript,
-                self._llm_rules_transcript,
-                self.hub.on_transcript,
-            ),
-            on_filtered=self.alerter and self.alerter.on_filtered,
-            # A flagged line Whisper heard again (asr/recheck.py): the store and page take its
-            # final text, and the rules read it now (they skipped it while it was rechecking).
-            on_rechecked=fan_out(
-                store and store.update_transcript,
-                self.alerter and self.alerter.on_transcript,
-                self._llm_rules_transcript,
-                self.hub.on_transcript,
-            ),
+            store=store,
+            alerter=self.alerter,
+            on_result=self.hub.on_result,
+            # The store gives the segment id; the hub notes it in flight in the same step,
+            # which the feed's resume points rely on (feed.Cursor).
+            store_transcript=self.hub.store_transcript,
+            after=(self._llm_rules_transcript, self.hub.on_transcript),
             on_audio=self.hub.on_audio,
             on_rds=self.hub.on_rds,
             clock=self.clock,
@@ -449,13 +442,14 @@ class App:
             or KeyStore.default(self.settings.path.parent, JOBS, start_hosts(self.settings.data)),
             # A translator that only translates (MADLAD) can't answer a question either. The
             # hub's plan, as the page's checks read it.
-            has_built_in=lambda: (mt := self.hub.plan.mt) is not None and mt[0].backend == "mlx-lm",
+            has_built_in=lambda: (
+                (mt := self.hub.plan.mt) is not None and backends.writes(mt[0].backend)
+            ),
         )
         if self.alerter is not None:
             from wavescribe.rules.llm import LlmRuleChecker
 
-            self.alerter.attach(self.pipeline.request_translation)
-            self.alerter.watch(self.pipeline.status, lambda: self.config.stations)
+            build.connect_alerter(self.alerter, self.pipeline, lambda: self.config.stations)
             self.alerter.on_alert = self.hub.on_alert
             self.alerter.on_delivered = self.outputs.on_alert
             self.llm_rules = LlmRuleChecker(
@@ -487,6 +481,7 @@ class App:
                 started=self.started_at,
                 music=self.pipeline.music_heard,
                 gate=self.assistant.gate,
+                policies=self.policies,
                 **model_of(self.assistant),
             )
             self.hub.speaker = Speaker(self.speech, self._alert_voices, self.hub._closed)
@@ -538,6 +533,13 @@ class App:
             self.pipeline.run(until_idle=False)
         finally:
             self.close()
+
+    def stop(self, why: str) -> None:
+        """Stop serving through the same cleanup as Ctrl-C, when it is asked (``POST
+        /api/v1/stop``): ``run`` returns once the pipeline has stopped and this app has closed,
+        and serve ends with exit code 0. Returns at once."""
+        event(log, "serve_stop", why=why)
+        self.pipeline.end()
 
     def _note_history(self) -> None:
         """Note what happens on the radio from now on (radio/history.py): the stations on the
@@ -1702,8 +1704,8 @@ class App:
 
     def _migrate_confirmations(self) -> None:
         """From an earlier version, once: confirmations given per station, or for looking
-        around, become the kind's ``listen`` (radio/confirmations.py), and what waits for a
-        confirmation is said in the log."""
+        around, become the kind's ``listen`` (radio/confirmations.py), and the log names the
+        kinds carried over, when there are any (a new home has none, and says nothing)."""
         from wavescribe.radio import confirmations
         from wavescribe.settings import earlier_acknowledgements
 
@@ -1712,18 +1714,20 @@ class App:
         draft = self.settings.snapshot()
         if confirmations.migrate(draft, [], policies):
             self.settings.update(lambda d: confirmations.migrate(d, base, policies))
-            log.info(
-                "radio confirmations: from an earlier version, each kind confirmed on a "
-                "station or for looking around is confirmed for listening"
-            )
+            if carried := confirmations.carried(self.settings.snapshot()):
+                log.info(
+                    "radio confirmations: from an earlier version, listening is confirmed for "
+                    "%s, each confirmed on a station or for looking around then",
+                    ", ".join(carried),
+                )
 
     def confirm_listen(self, kind: str, by: str) -> None:
         """The person confirmed, as they did something, that they may listen to ``kind`` where
         they are: kept for the kind (radio/confirmations.py)."""
         from wavescribe.radio import confirmations
 
-        if confirmations.asks(kind, "listen") and not confirmations.confirmed(kind, "listen"):
-            confirmations.record(self.settings.update, kind, "listen", by)
+        if confirmations.asks(kind, "listen") and not self.policies.now().confirmed(kind, "listen"):
+            self.policies.record(self.settings.update, kind, "listen", by)
 
     def _pin_acknowledgements(self) -> None:
         """A reception confirmation saved on a page station or override (``acknowledge``: true,
@@ -1865,19 +1869,19 @@ class App:
         self.start_after_old_sources_end(restarted)
 
     def _writer_arrived(self, model_id: str | None) -> bool:
-        """Whether ``model_id``, just downloaded, is the model that writes (``mlx-lm``) and now
+        """Whether ``model_id``, just downloaded, is the model that writes (an LLM) and now
         first in the translators' order, while this run translates with one that doesn't write
         and wasn't chosen for the whole run (``--translator``)."""
         mt = self.plan.mt
         if not model_id or not self.translate or self.mt_model or mt is None:
             return False
-        if mt[0].backend == "mlx-lm":
+        if backends.writes(mt[0].backend):
             return False
         try:
             first = self.registry.resolve("translate")[0]
         except ModelError:
             return False
-        return first.id == model_id and first.backend == "mlx-lm"
+        return first.id == model_id and backends.writes(first.backend)
 
     def models_removed(self, model_id: str) -> None:
         """A model was removed: nothing plans to use it any more. The speech detector, the
@@ -1937,7 +1941,7 @@ class App:
             old = {s.id: s for s in self.config.stations}
             self.config, self.config_errors = self._effective(self.settings.snapshot())
             self._pin_acknowledgements()
-            apply_radio_policies(self.base, self.settings.snapshot())
+            apply_radio_policies(self.base, self.settings.snapshot(), self.policies)
             new = {s.id: s for s in self.config.stations}
             running = self.running()
             for sid, s in new.items():
@@ -2512,44 +2516,22 @@ class App:
     def _alert_raw(self) -> tuple[dict[str, Any], Path | None]:
         """alerts.toml as written. One a person wrote that can't be read is left as it is, and
         the example's rules stand in for it until it is corrected (damaged.py): alerts go on."""
-        from wavescribe.alerts import read_alerts, resolve_alerts_path
-        from wavescribe.home import example
-
-        path = resolve_alerts_path(self.alerts_path)
-        try:
-            return (read_alerts(path) if path else {}), path
-        except ConfigError as e:
-            stand_in = example("alerts.example.toml")
-            if path is None or not path.exists() or stand_in is None or path == stand_in:
-                raise
-            damaged.by_hand(
-                path,
-                e.__cause__ or e,
-                "its alert rules are left out and the example's alert rules are used instead",
-                name="the alert rules file",
-            )
-            return read_alerts(stand_in), stand_in
+        return build.alert_file(self.alerts_path, stand_in=True)
 
     def _alert_config(self, page: dict[str, Any] | None = None):  # -> AlertConfig
-        from wavescribe.alerts import merge_page, parse_alerts
-
         raw, path = self._alert_raw()
-        merged, rules, disabled = merge_page(
-            raw, page if page is not None else (self.settings.get("alerts") or {})
-        )
-        return parse_alerts(merged, path, self.keywords_dir, rules, disabled)
+        laid = page if page is not None else (self.settings.get("alerts") or {})
+        return build.alert_rules(raw, path, laid, self.keywords_dir)
 
     def _make_alerter(self):  # -> Alerter
-        from wavescribe.alerts import Alerter
-
-        config = self._alert_config()
-        return Alerter(
-            config,
+        return build.open_alerter(
+            self._alert_config(),
             store=self.store,
-            actions=self.speech,
             station_names={s.id: s.name for s in self.config.stations},
             clock=self.clock,
+            actions=self.speech,
             muted=self._mutes(),
+            policies=self.policies,
         )
 
     def _mutes(self) -> dict[str, float | None]:
@@ -3084,7 +3066,9 @@ class App:
         return str(entry["id"])
 
     def token_entry(self, token: str | None) -> dict[str, Any] | None:
-        """The stored entry of ``token`` without its hash, or None for no such token."""
+        """The stored entry of ``token`` without its hash, or None for no such token. Never
+        with a ``grant``, which names the rights given a request with no token (the page's, a
+        reader's: web/v1/table.py), even where a hand-written entry says one."""
         if not token:
             return None
         digest = _hash(token)
@@ -3092,7 +3076,7 @@ class App:
             if secrets.compare_digest(t.get("hash", ""), digest):
                 return {
                     "id": str(t.get("id") or digest[:8]),
-                    **{k: v for k, v in t.items() if k not in ("hash", "id")},
+                    **{k: v for k, v in t.items() if k not in ("hash", "id", "grant")},
                 }
         return None
 

@@ -21,7 +21,7 @@ def radio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
-    assert r.call("POST", "/api/manage/receivers", dongle)[0] == 200
+    assert r.call("POST", "/api/v1/receivers", dongle)[0] == 200
 
     def fake_scan(serial, start, stop, region, **kw):
         assert serial == "SN0042" and region == "cept"
@@ -55,7 +55,7 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
 
     status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200 and out["scan"]["what"] == "PMR446 walkie-talkies"
-    wait_for(lambda: radio.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+    wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
     view = radio.call("GET", "/api/manage/radio")[1]
     assert [e["mhz"] for e in view["heard"]] == [446.00625]
     assert view["last_scan"]["signals"][0]["label"] == "PMR446 walkie-talkies, channel 1"
@@ -63,14 +63,14 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
     assert view["last_scan"]["what"] == "PMR446 walkie-talkies"
 
     body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
-    status, err = radio.call("POST", "/api/manage/radio/tune", body)
-    assert status == 400 and err["code"] == "acknowledge"
-    status, st = radio.call("POST", "/api/manage/radio/tune", {**body, "acknowledge": True})
+    status, err = radio.call("POST", "/api/v1/radio/tune", body)
+    assert status == 409 and err["code"] == "acknowledge"
+    radio.may_listen("private")
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200 and st["privacy"] == "private" and st["band"] == "pmr446"
     assert st["name"] == "PMR446 walkie-talkies, channel 1"
     station = radio.app.config.get(st["id"])
     assert station.sdr.mode == "nfm" and station.privacy == "private"
-    assert "acknowledge" not in radio.app.settings.get("station")[0]
     assert radio.app.radio.confirmations()["kinds"]["private"]["acts"]["listen"]["by"] == "page"
     assert radio.call("GET", "/api/manage/radio")[1]["heard"][0]["station"] == st["id"]
     # The test's audio ends at once; hold the station as running, as a live channel would be.
@@ -84,9 +84,9 @@ def test_scan_then_tune_a_channel_it_found(radio: Running) -> None:
         f"Receiver X is running {st['name']}. Pause it for the scan, or scan with another receiver."
     )
     far = {"device": "x", "mhz": 145.5, "language": "en"}
-    status, err = radio.call("POST", "/api/manage/radio/tune", far)
-    assert status == 400 and err["code"] == "retune" and err["holders"] == [st["name"]]
-    status, ham = radio.call("POST", "/api/manage/radio/tune", {**far, "retune": True})
+    status, err = radio.call("POST", "/api/v1/radio/tune", far)
+    assert status == 409 and err["code"] == "retune" and err["holders"] == [st["name"]]
+    status, ham = radio.call("POST", "/api/v1/radio/tune", {**far, "retune": True})
     assert status == 200 and ham["privacy"] == "amateur"
     assert radio.app.config.devices[0].center_hz == 145_250_000
     # The walkie-talkie channel is out of reach now: listed, unavailable, with the reason.
@@ -141,7 +141,7 @@ def test_the_scan_job_names_the_receiver_and_only_the_end_of_its_serial(radio: R
     status, out = radio.call("POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446"})
     assert status == 200 and out["scan"]["device"] == "x" and out["scan"]["serial"] == "…042"
     assert abs(out["scan"]["started"] - time.time()) < 60  # seconds since 1970
-    wait_for(lambda: radio.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+    wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
     view = radio.call("GET", "/api/manage/radio")[1]
     assert "SN0042" not in json.dumps(view["scan"])
     assert view["receivers"][0]["serial"] == "SN0042"  # in full: Settings matches a stick
@@ -183,8 +183,9 @@ def test_a_scan_saved_before_scans_named_their_receiver_is_named_by_its_serial(
 
 
 def test_a_channel_on_the_receivers_centre_moves_the_receiver(radio: Running) -> None:
-    body = {"device": "x", "mhz": 445.85, "mode": "nfm", "language": "es-ES", "acknowledge": True}
-    status, st = radio.call("POST", "/api/manage/radio/tune", body)
+    radio.may_listen("private")
+    body = {"device": "x", "mhz": 445.85, "mode": "nfm", "language": "es-ES"}
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200
     assert radio.app.config.devices[0].center_hz == 445_600_000  # was 445.85, the channel itself
     assert radio.app.config.get(st["id"]).sdr.freq_hz == 445_850_000
@@ -198,9 +199,9 @@ def test_a_station_found_on_the_air_can_be_in_any_language(radio: Running) -> No
         "mode": "nfm",
         "language": "auto",
         "languages": ["es", "en"],
-        "acknowledge": True,
     }
-    status, st = radio.call("POST", "/api/manage/radio/tune", body)
+    radio.may_listen("private")
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200, st
     station = radio.app.config.get(st["id"])
     assert station.language == "auto" and station.languages == ("es", "en")
@@ -209,8 +210,9 @@ def test_a_station_found_on_the_air_can_be_in_any_language(radio: Running) -> No
 
 
 def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatch) -> None:
-    body = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-    st = radio.call("POST", "/api/manage/radio/tune", body)[1]
+    radio.may_listen("private")
+    body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+    st = radio.call("POST", "/api/v1/radio/tune", body)[1]
     held, calls = {st["id"]}, []
     real = radio.app.running
     radio.app.running = lambda: real() | held  # type: ignore[method-assign]
@@ -229,12 +231,12 @@ def test_scanning_a_busy_receiver_pauses_its_stations(radio: Running, monkeypatc
         "POST", "/api/manage/radio/scan", {"device": "x", "band": "pmr446", "pause": True}
     )
     assert status == 200 and out["scan"]["paused"] == [st["name"]]
-    wait_for(lambda: radio.call("GET", "/api/manage/radio/scan")[1]["scan"]["phase"] == "done")
+    wait_for(lambda: radio.call("GET", "/api/v1/radio/scan")[1]["scan"]["phase"] == "done")
     assert calls == [("stop", st["id"]), ("start", st["id"])]  # and back on after the scan
 
     radio.app.radio._job = service.ScanJob("x", phase="sweep")
-    status, err = radio.call("POST", "/api/manage/radio/tune", {**body, "mhz": 446.01875})
-    assert status == 400 and err["code"] == "scanning"
+    status, err = radio.call("POST", "/api/v1/radio/tune", {**body, "mhz": 446.01875})
+    assert status == 409 and err["code"] == "scanning"
 
 
 def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
@@ -265,7 +267,7 @@ def test_what_is_kept_is_the_users_to_change(radio: Running) -> None:
         assert (
             radio.call("POST", "/api/manage/radio/policy/private", {"needs_ack": False})[0] == 400
         )
-        status, view = radio.call("DELETE", "/api/manage/radio/policy")
+        status, view = radio.call("DELETE", "/api/v1/radio/policy")  # as the page asks it
         assert view["policies"]["private"]["text_days"] == "never"
         assert not bandplan.POLICIES["private"].audio
     finally:
@@ -288,7 +290,7 @@ def test_dongles_on_usb_and_fm_names_from_rds(radio: Running, monkeypatch) -> No
 
     radio.call(
         "POST",
-        "/api/manage/receivers",
+        "/api/v1/receivers",
         {"id": "y", "serial": "SN0043", "center_mhz": 98.3, "gain_db": 30},
     )
     st = radio.app.add_station(
@@ -303,12 +305,14 @@ def test_dongles_on_usb_and_fm_names_from_rds(radio: Running, monkeypatch) -> No
 
 def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: Running) -> None:
     digital = {"device": "x", "mhz": 390.2, "language": "en"}
-    status, st = radio.call("POST", "/api/manage/radio/tune", digital)  # noise: nothing decoded
+    status, st = radio.call("POST", "/api/v1/radio/tune", digital)  # noise: nothing decoded
     assert status == 200 and st["privacy"] == "digital"
     assert radio.call("POST", "/api/manage/radio/scan", {"device": "nope", "band": "fm"})[0] == 400
-    assert radio.call("POST", "/api/manage/radio/region", {"region": "mars"})[0] == 400
-    status, view = radio.call("POST", "/api/manage/radio/region", {"region": "2"})
-    assert status == 200 and view["region"] == "2" and any(b["id"] == "frs" for b in view["bands"])
+    assert radio.call("POST", "/api/v1/radio/region", {"region": "mars"})[0] == 409
+    status, chosen = radio.call("POST", "/api/v1/radio/region", {"region": "2"})
+    assert status == 200 and chosen == {"region": "2", "region_source": "page"}
+    view = radio.call("GET", "/api/manage/radio")[1]
+    assert view["region"] == "2" and any(b["id"] == "frs" for b in view["bands"])
 
 
 @pytest.mark.parametrize(
@@ -326,9 +330,12 @@ def test_digital_services_ask_nothing_and_unknown_receivers_are_refused(radio: R
 def test_what_cant_be_a_frequency_is_refused_with_the_likely_mistake(
     radio: Running, mhz: object, message: str
 ) -> None:
-    body = {"device": "x", "mhz": mhz, "language": "es-ES", "acknowledge": True}
-    status, err = radio.call("POST", "/api/manage/radio/tune", body)
-    assert status == 400 and message.lower() in err["error"].lower()  # a sentence of its own
+    body = {"device": "x", "mhz": mhz, "language": "es-ES"}
+    status, err = radio.call("POST", "/api/v1/radio/tune", body)
+    if message == "give a frequency in MHz":  # no number of MHz: refused by the body's own type
+        assert (status, err["code"]) == (400, "bad_request"), err
+    else:
+        assert status == 409 and message.lower() in err["error"].lower()  # a sentence of its own
     assert radio.app.settings.get("station") is None  # no station was made of it
     status, err = radio.call(
         "POST", "/api/manage/radio/scan", {"device": "x", "start_mhz": mhz, "stop_mhz": 447}
@@ -401,12 +408,13 @@ def test_one_rtl_test_at_a_time_and_one_listing_for_those_asking_together(
 
 
 def test_a_change_of_region_alone_never_loosens_a_stations_class(radio: Running) -> None:
-    body = {"device": "x", "mhz": 446.00625, "language": "es-ES", "acknowledge": True}
-    status, st = radio.call("POST", "/api/manage/radio/tune", body)
+    radio.may_listen("private")
+    body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
     assert status == 200 and st["privacy"] == "private"
     # In region 2, 446 MHz is amateur radio (text kept a week, quoted in alerts): the station
     # keeps the class it was confirmed under until the user confirms the new one.
-    assert radio.call("POST", "/api/manage/radio/region", {"region": "2"})[0] == 200
+    assert radio.call("POST", "/api/v1/radio/region", {"region": "2"})[0] == 200
     station = radio.app.config.get(st["id"])
     assert (station.privacy, station.privacy_region) == ("private", "amateur")
     view = next(v for v in radio.app.stations_view() if v["id"] == st["id"])
@@ -418,7 +426,7 @@ def test_a_change_of_region_alone_never_loosens_a_stations_class(radio: Running)
     assert radio.app.config.get(st["id"]).privacy == "amateur"
 
     # Stricter the other way round needs no floor: back in Europe it is private again.
-    assert radio.call("POST", "/api/manage/radio/region", {"region": "cept"})[0] == 200
+    assert radio.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
     assert radio.app.config.get(st["id"]).privacy == "private"
 
 

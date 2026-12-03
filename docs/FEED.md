@@ -62,7 +62,8 @@ Utterance fields:
 - `audio_url`: appears only when the recording is kept and the machine's address is known.
   It plays once the recording is written, a moment after the line comes (until then it
   answers 404); where the machine couldn't write a line's sound in time, it never plays.
-  The page sets that address under Settings → Connections → *For other programs* (*Public URL*).
+  That address is `node.url` (below): the *Public URL* when one is set (Settings → Connections
+  → *For other programs*), else this machine's own.
 - `node.url`: the *Public URL* when one is set. Otherwise `http://localhost:<port>`, or with
   `serve --lan` the machine's private IP address on the LAN, looked up again every 10 minutes,
   and `null` when it has none. Never its hostname: that often holds the owner's name, and events
@@ -95,7 +96,8 @@ Utterance fields:
 
 Alert fields:
 
-- `change` (live events and pushes; not in `/feed/v1/alerts`): what this event is about. An
+- `change` (live events and pushes; not in `/feed/v1/alerts`, but under `serve --no-store`
+  that list carries each alert's last one): what this event is about. An
   alert is one incident: a story repeated on the air is one alert whose `mentions` grow, and it
   ends once nobody mentioned it for the cooldown (15 minutes by default); the next mention is a
   new alert with a new `id`.
@@ -128,7 +130,8 @@ Alert fields:
   `true`, and one that raises the severity unchecked makes it `false`. The alert's CAP document
   (`cap_url`) has it as the parameter `checked`, and a `text` output's first line says "not
   checked" after the severity.
-- `text`: what was announced, in the source language.
+- `text`: in pushes, what was announced (the latest mention when it got more serious); in the
+  feed, the alert's first quote. In the source language.
 - `translations`: only translations checked to be in their target language.
 - `context`: up to two utterances stored just before its first mention (`segment_id`), on
   the same station, oldest first, each with `id`, `time`, `station` (its id), `text` and
@@ -163,8 +166,8 @@ checks it like a real one and keeps nothing.
 
 | Request | What it returns |
 |---|---|
-| `GET /feed/v1/events` | Server-Sent Events: `utterance` and `alert` by default. Filters: `?events=utterance,alert,status`, `?stations=a,b`, `?langs=en`. With `notify` among the events, a program on this machine shows the notifications ([below](#showing-the-notifications-in-another-program)). |
-| `GET /feed/v1/utterances` | What was said, in the order it was stored (by `id`): `?since=<epoch>&until=<epoch>` or `?since_id=<id>` (a segment id, or a live stream's event id), `?stations=`, `?langs=`, `?limit=` (500 by default, up to 10,000; counts only what this machine may give), `?format=json\|ndjson\|csv`. A page cut at the limit goes on with `?since_id=<its last id>`, with nothing skipped. A line still being translated is there without its translations. |
+| `GET /feed/v1/events` | Server-Sent Events: `utterance` and `alert` by default. Filters: `?events=utterance,alert,status`, `?stations=a,b`; `?langs=en` keeps only these translations, and every line still comes. With `notify` among the events, a program on this machine shows the notifications ([below](#showing-the-notifications-in-another-program)). |
+| `GET /feed/v1/utterances` | What was said, in the order it was stored (by `id`): `?since=<epoch>&until=<epoch>` or `?since_id=<id>` (a segment id, or a live stream's event id), `?stations=`, `?langs=` (which translations to include), `?limit=` (500 by default, up to 10,000; counts only what this machine may give), `?format=json\|ndjson\|csv`. A page cut at the limit goes on with `?since_id=<its last id>`, with nothing skipped. A line still being translated is there without its translations. Without the store (`serve --no-store`) it gives the latest lines held in memory and ignores `since`, `until` and `since_id`. |
 | `GET /feed/v1/alerts` | The 30 newest alerts, newest first; with `?since=<epoch>`, those raised or repeated since then (the newest 500 at most). |
 | `GET /feed/v1/catches` | What band watches caught, newest first, each with the words heard in it, in the shape `wavescribe radio catches --json` gives ([AGENT_TOOLS.md](AGENT_TOOLS.md)) but without your notes: `?hours=` (24; 0 for everything kept), `?mhz=` with `?width_khz=` either side, `?stations=`, `?limit=` (100 by default, up to 500). Only catches on radio whose text may leave this machine ([RADIO.md](RADIO.md)). |
 | `GET /feed/v1/stations` | Stations: language, translation languages, running, connected, last heard, lag, and `rds`: what an FM station on a radio receiver sends about itself ([RADIO.md](RADIO.md#what-an-fm-station-sends-about-itself-rds)), null otherwise. |
@@ -230,9 +233,10 @@ macOS), `peak_footprint_gb` (the most since it started; off macOS the most resid
 own counters, each null while MLX isn't loaded: `mlx_active_gb` (in use, the models' weights
 among it), `mlx_cache_gb` (freed and kept to use again, at most 1 GB unless
 `WAVESCRIBE_MLX_CACHE_GB` says otherwise) and `mlx_peak_gb` (the most in use at once). Beside
-them, `budget_gb` is this Mac's budget for Wavescribe as Settings → Languages counts
+them, `budget_gb` is this machine's budget for Wavescribe as Settings → Languages counts
 it (its memory less 6 GB, within what the graphics processor may use; `WAVESCRIBE_MEMORY_GB`
-changes it), and `over_budget` whether `footprint_gb` is above it; on a Mac both stay null until
+changes it; with a graphics card of its own, the computer's share alone, since `footprint_gb`
+leaves the card's memory out), and `over_budget` whether `footprint_gb` is above it; on a Mac both stay null until
 MLX is loaded, since the budget is read through it. Health then says so on its memory line; it
 isn't an alert.
 
@@ -296,17 +300,17 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   API*, below), and so does any program.
 - **`/api/v1` with no token** reads along wherever the page's data needs none: what was said, the
   alerts and the digests, as a `read` token used from another machine reads them, on this machine
-  too unless the request, not through a proxy, carries the page's header (then it is the page). It
-  asks, and asks for or cancels a digest, where the *Asking* column says; every other route of
-  `/api/v1` needs a token ([API.md](API.md#tokens) lists its routes).
+  too unless the request carries the page's header, not through a proxy or with the control key
+  (then it is the page). It asks, and asks for or cancels a digest, where the *Asking* column
+  says; every other route of `/api/v1` needs a token ([API.md](API.md#tokens) lists its routes).
 - **On the LAN** there is no login: anyone on your network reads the page, what it heard and its
   recordings, as they could listen to the radio in the room. Use `--lan` only on a network you
   trust. Feed tokens guard the feed there, not the page.
 - **Asking** runs this machine's LLM, which is then busy for everything else, so another machine
   may ask only when `serve --allow-remote-ask` lets it. Otherwise the page there shows Ask as
   unavailable (`ask` in `/api/state` says why, `ask_code` is `remote_off`) and `POST
-  /api/v1/ask` is refused: 401 `token_required` with no token, 403 `remote_ask_off` with one;
-  digests likewise (`digest` and `digest_code`). With no model that writes in this run (none
+  /api/v1/ask` is refused with 403 `remote_ask_off`, with a token or without one; digests
+  likewise (`digest` and `digest_code`). With no model that writes in this run (none
   downloaded, or a translator that only translates), `ask_code` and `digest_code` are
   `no_llm`, and `POST /api/v1/ask` and `POST /api/v1/digest` are 409 with `"code": "no_llm"`.
   Once the model that writes is downloaded (this machine's page offers it right there), the run
@@ -319,7 +323,8 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
 - **The `X-Wavescribe` header.** Every control, and every request with no token that asks,
   makes or cancels a digest, must carry the header `X-Wavescribe: 1`, from this machine too.
   Without it a control is 403 with `{"error": "missing X-Wavescribe header"}`, and a question
-  or a digest 401 with `"code": "token_required"`. A form on another website can't set it, so
+  or a digest 401 with `"code": "token_required"` (from another machine while asking from there
+  is off, 403 `remote_ask_off`, as *Asking* says). A form on another website can't set it, so
   a page open in your browser can't spend the model or press a control. The feed (`/feed/v1`)
   doesn't need it.
 - **Through a proxy.** A request carrying `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `Via`
@@ -335,7 +340,10 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   still needs one.
 - **What leaves this machine:** to every other machine, radio whose class keeps its text here
   (by default everything but broadcast and streams) is invisible, and its alerts reach them
-  without words.
+  without words. The feed's words (`/feed/v1/events`, `utterances`, `alerts`, `catches`) are
+  what may leave, also when a program on this machine reads them; its station list,
+  `/feed/v1/node`, `/metrics` and the status event's `stations` show this machine every
+  station.
 - **By the machine's name only:** every request must name the machine in its `Host` header
   (`localhost`, `127.0.0.1`, `[::1]`, a `.localhost` name, the machine's own name or an
   address); from other machines a `.local` name and the public URL's host count too. Anything
@@ -682,6 +690,7 @@ privacy = "amateur"         # optional: handle its text at least this strictly
 - After that it resumes after the last utterance it stored, going back a week at most. A node
   whose clock runs fast sends the last few minutes again, since their times were stored here
   as they arrived; what it sends again is recognised by its words and length and skipped.
+- It catches up in full, however much it missed, reading 1,000 lines at a time.
 - On a lost connection it reconnects, backing off from 2 s to 60 s.
 - The token goes only to the address it was given with. A change of a page station's address
   to another server (scheme, host or port) forgets its token, unless the same change gives a
@@ -711,16 +720,18 @@ their place; a pushed station whose token isn't known counts toward the 25 of ev
 whose batches give the place its id begins with. All pushed stations together are at most 100.
 When anything is kept, a mixed batch included, the answer is 200 with the counts,
 `{"accepted": n, "rejected": m}`, and the log says why events were refused. When nothing is kept
-and some of it was for stations another push token made, it is 409 with the code `other_token`, a
-sentence that says so and what to do (`error`), and the counts; when nothing is kept for other
-reasons alone (values out of bounds, the caps), it is 200 with the counts. When the push held test
-events (the *Test* button), it is `{"accepted": 0, "rejected": m, "test": k}`, with `k` the test
-events that would have been taken. Those pass the same checks as a real push, the station's owner
-and the caps included, so a Test push into another token's station is refused with `other_token`
-too; they make no station and store nothing. An event is refused whole if a value is out of bounds:
+and some of it was for stations another push token made, it is 409 with the code `other_token`,
+a sentence that says so and what to do (`error`), and the counts; when nothing is kept for other
+reasons alone (values out of bounds, the caps), it is 200 with the counts. Events past a batch's
+first 500 are counted as refused. Alerts, events with no text and events for a pushed station
+that is switched off are skipped and counted in neither. When the push held test events (the
+*Test* button), it is `{"accepted": 0, "rejected": m, "test": k}`, with `k` the test events that
+would have been taken. Those pass the same checks as a real push, the station's owner and the
+caps included, so a Test push into another token's station is refused with `other_token` too;
+they make no station and store nothing. An event is refused whole if a value is out of bounds:
 `t_start` older than 7 days or more than 10 minutes ahead of this machine's clock, `duration`
-outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 tag. A `t_start` up to
-10 minutes ahead is taken as a clock that runs fast and stored as the time the event arrived.
+outside 0–600 s, text over 4,000 characters, a language that isn't a BCP-47 tag. A `t_start` up
+to 10 minutes ahead is taken as a clock that runs fast and stored as the time the event arrived.
 
 **Either way:**
 
@@ -983,7 +994,8 @@ of every receiver; the models stay loaded, and the page, history, search and Ask
 Stations started or stopped meanwhile are saved and take effect on resume, which starts again
 what was running.
 A pause isn't kept: the next `serve` starts as if there had been none. `/api/state` carries
-`paused` and `paused_since`, and its `status` (as the `status` event) also `resumes`; another
+`paused` and `paused_since`, and its `status` (as the page's `/api/events` status event;
+the feed's status event doesn't carry it) also `resumes`; another
 machine sees there only the stations it may read. From the Terminal, `wavescribe pause` and
 `wavescribe resume` do the same to the `serve` running in their home
 ([COMMANDS.md](COMMANDS.md#wavescribe-pause)).
@@ -992,8 +1004,12 @@ machine sees there only the stations it may read. From the Terminal, `wavescribe
 curl -X POST -H 'X-Wavescribe: 1' http://127.0.0.1:8766/api/pause
 ```
 
-**Stop it** with SIGTERM (exit code 143), or end the parent (exit code 0). Either works when
-nobody reads serve's output any more; the log, `data/logs/wavescribe.jsonl`, keeps everything.
+**Stop it** with `POST /api/v1/stop` (exit code 0): from this machine with the header
+`X-Wavescribe: 1`, not through a proxy unless it carries this machine's control key, or with
+an admin token ([API.md](API.md)). It answers `{"stopping": true}`,
+then stops as Ctrl-C stops it; the ready file is gone once it has. SIGTERM (exit code 143) and
+ending the parent (exit code 0) stop it too. Each works when nobody reads serve's output any
+more; the log, `data/logs/wavescribe.jsonl`, keeps everything.
 Exit codes 2, 3 and 4 mean it didn't start: a file or an option it can't use, another
 Wavescribe on the same home, a fixed `--port` another program has
 ([COMMANDS.md](COMMANDS.md#exit-codes)).
