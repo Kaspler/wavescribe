@@ -38,10 +38,11 @@ write reliably, this Mac writes no more at once, or it is the same programme as 
 
 ``keep`` follows a choice. It plans again from what is here now (a placement it is sent is never
 trusted, and with ``plan`` it refuses, code ``changed``, when the plan is no longer the one the
-person saw), moves each window's receiver, and keeps each find as a station on any receiver, as
-Keep does, with the same refusals: a kind of radio that asks first only with its confirmation in
-the request, never by itself, and Keep's own refusals. It answers what started, what waits and
-what wasn't kept. Every level of every answer has ``words`` a page shows as they are.
+person saw), moves each window's receiver, and adds each find as a station on any receiver, as
+a tune does (``RadioService.tune``), with the same refusals: a kind of radio that asks first
+only with its confirmation in the request, never by itself, and a tune's own refusals. It
+answers what started, what waits and what wasn't added. Every level of every answer has
+``words`` a page shows as they are.
 """
 
 from __future__ import annotations

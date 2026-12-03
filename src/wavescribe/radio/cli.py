@@ -1252,25 +1252,36 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         p.add_argument(
             "--ppm",
             type=int,
-            help="the dongle's crystal error in parts per million "
-            "(default: the receiver's, else 0)",
+            help="the dongle's crystal error in parts per million (default: the receiver's own; "
+            "for a dongle named by its serial, 0)",
         )
 
     def receiver(p: argparse.ArgumentParser) -> None:
         p.add_argument("receiver", help="receiver id from the config (e.g. a) or its serial")
 
     def gain(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--gain", type=float, help="tuner gain in dB (default: the receiver's)")
+        p.add_argument(
+            "--gain",
+            metavar="DB",
+            type=float,
+            help="tuner gain in dB (default: the receiver's own; for a dongle named by its "
+            "serial, 30)",
+        )
 
     def common(p: argparse.ArgumentParser) -> None:
         p.add_argument(
-            "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
+            "--config",
+            metavar="FILE",
+            type=given_path,
+            help="the stations file (default `config/stations.toml`; a home without one has only "
+            "the stations added on the page)",
         )
         p.add_argument(
             "--region",
+            metavar="REGION",
             choices=REGIONS,
-            help="band plan region (default: from the "
-            "config's [radio] region, else this machine's locale)",
+            help="the band plan's region: `cept` (Europe), `1`, `2`, `3` (the ITU regions) or `jp` "
+            "(default: `[radio] region` in the stations file, else from this machine's locale)",
         )
 
     p = rsub.add_parser("bands", help="the band plan: what is where, and its privacy class")
@@ -1287,21 +1298,28 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     )
     gain(p)
     ppm(p)
-    p.add_argument("--no-rds", action="store_true", help="don't decode FM station names")
+    p.add_argument("--no-rds", action="store_true", help="don't listen for FM stations' names")
     p.add_argument(
         "--rds-seconds",
+        metavar="SECONDS",
         type=float,
         default=12.0,
-        help="longest listen per 2 MHz of FM for station names",
+        help="the longest it listens for names at each stretch of FM it tunes (default 12)",
     )
-    p.add_argument("--min-snr", type=float, default=8.0, help="dB above the noise to count")
+    p.add_argument(
+        "--min-snr",
+        metavar="DB",
+        type=float,
+        default=8.0,
+        help="how far above the noise a signal must be to count (default 8)",
+    )
     p.add_argument(
         "--watch",
         type=float,
         default=0.0,
         metavar="MINUTES",
-        help="sweep again and again for this long, to catch radio that talks "
-        "now and then (walkie-talkies, aircraft, amateurs)",
+        help="sweep again and again for this long, to catch radio that talks now and then "
+        "(walkie-talkies, aircraft, amateurs)",
     )
     common(p)
     p.set_defaults(func=cmd_scan, terms_action="receiver")
@@ -1312,9 +1330,11 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--learn",
         action="store_true",
-        help="sweep now (antenna disconnected) and keep what shows up",
+        help="sweep now, with the antenna disconnected, and keep what shows up",
     )
-    p.add_argument("--forget", action="store_true", help="forget the spurs learnt for it")
+    p.add_argument(
+        "--forget", action="store_true", help="forget the spurs learnt for this receiver"
+    )
     gain(p)
     ppm(p)
     common(p)
@@ -1322,7 +1342,11 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
 
     p = rsub.add_parser("heard", help="everything scans have found here")
     p.add_argument(
-        "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
+        "--config",
+        metavar="FILE",
+        type=given_path,
+        help="the stations file (default `config/stations.toml`; a home without one has only the "
+        "stations added on the page)",
     )
     p.add_argument("--json", action="store_true", help="one JSON object per line (experimental)")
     p.set_defaults(func=cmd_heard)
@@ -1330,7 +1354,7 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p = rsub.add_parser("rds", help="live RDS from one FM station: name, type, radiotext")
     receiver(p)
     p.add_argument("mhz", type=float, help="the station's frequency in MHz, e.g. 98.6")
-    p.add_argument("--seconds", type=float, default=30.0, help="how long to listen (30)")
+    p.add_argument("--seconds", type=float, default=30.0, help="how long to listen (default 30)")
     gain(p)
     ppm(p)
     common(p)
@@ -1345,18 +1369,37 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     )
     receiver(p)
     p.add_argument("mhz", type=float, help="the frequency in MHz, e.g. 446.00625")
-    p.add_argument("--language", required=True, help="what's spoken, as BCP-47 (e.g. es-ES)")
-    p.add_argument("--translate", nargs="*", help="translate into these languages")
-    p.add_argument("--mode", choices=("wfm", "nfm", "am"), help="default: from the band plan")
-    p.add_argument("--squelch", type=float, help="fixed squelch level in dBFS (default: auto)")
+    p.add_argument(
+        "--language", metavar="TAG", required=True, help="what is spoken, as BCP-47 (`es-ES`)"
+    )
+    p.add_argument("--translate", metavar="TAG", nargs="*", help="translate into these languages")
+    p.add_argument(
+        "--mode",
+        metavar="MODE",
+        choices=("wfm", "nfm", "am"),
+        help="`wfm`, `nfm` or `am` (default: the band plan's)",
+    )
+    p.add_argument(
+        "--squelch",
+        metavar="DBFS",
+        type=float,
+        help="a fixed squelch level in dBFS (default: automatic)",
+    )
     gain(p)
     ppm(p)
     p.add_argument(
         "--acknowledge",
         action="store_true",
-        help="confirm you may listen to this radio here (docs/RADIO.md)",
+        help="confirm that you may listen to this kind of radio where you are; aircraft, ship and "
+        "private radio ask for it once, and it is kept for the kind "
+        "(docs/RADIO.md#what-wavescribe-asks-you-once-per-kind)",
     )
-    p.add_argument("--duration", type=float, help="stop after this many seconds")
+    p.add_argument(
+        "--duration",
+        metavar="SECONDS",
+        type=float,
+        help="stop after this long (default: until Ctrl-C)",
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="log pipeline events to stderr")
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--no-gate", action="store_true", help="transcribe songs too")
@@ -1375,9 +1418,11 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         "--hours",
         type=_hours_arg,
         default=24.0,
-        help=f"this far back (24; at most {EVENTS_HOURS:g})",
+        help=f"this far back (default 24; at most {EVENTS_HOURS:g}, a week)",
     )
-    p.add_argument("--json", action="store_true", help="one JSON object per line (experimental)")
+    p.add_argument(
+        "--json", action="store_true", help="one JSON object per line, oldest first (experimental)"
+    )
     common(p)
     p.set_defaults(func=cmd_events)
     p = rsub.add_parser(
@@ -1389,12 +1434,17 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         "this machine only, as moving a receiver is. See docs/RADIO.md.",
     )
     p.add_argument("receiver", help="the receiver's id, as the Radio tab names it (e.g. a)")
-    p.add_argument("--off", action="store_true", help="use it again: Wavescribe may open it")
+    p.add_argument(
+        "--off",
+        action="store_true",
+        help="use it again: Wavescribe may open it, and its stations come back to it",
+    )
     p.add_argument(
         "--json",
         action="store_true",
-        help="the server's answer, as one line of JSON: the receiver, and what was "
-        "ended there (stopped)",
+        help="the server's answer, as one line of JSON: `receiver` (as the Radio tab lists it, "
+        "with `state` `set_aside` or null) and `stopped` (what was ended there: `station`, "
+        "`watch`, `look`, `hear`, `live`, `monitor`, `scan`)",
     )
     p.set_defaults(func=cmd_set_aside)
     p = rsub.add_parser(
@@ -1419,16 +1469,24 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--withdraw",
         action="store_true",
-        help="take it back; says what that stops or removes, and asks first before "
-        "taking back keep-more, which removes what it kept",
+        help="take it back, and say what that stops or removes (the sentence Settings shows "
+        "beside it). Taking back `keep-more` removes what it kept, within a minute (its words "
+        "past the default days, all its sound), so it says that first and asks once",
     )
     p.add_argument(
         "-y",
         "--yes",
         action="store_true",
-        help="with --withdraw: don't ask before taking back keep-more",
+        help="with `--withdraw`: don't ask before taking back `keep-more`",
     )
-    p.add_argument("--json", action="store_true", help="the server's answer, as one line of JSON")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="the server's answer, as one line of JSON: `kinds` (each with `name`, `acts`, "
+        "`says`, `taking_back` and `taking_back_count`), `waiting`, and `given`, or `withdrawn`, "
+        "`stopped`, `taking_back` and `count`; the question before taking back `keep-more` goes "
+        "to the error output",
+    )
     p.set_defaults(func=cmd_confirm)
 
     p = rsub.add_parser(
@@ -1449,24 +1507,28 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--days",
         metavar="DAYS",
-        help='how many days its words are kept (more than 0), "keep": as long as '
-        'the general retention keeps text, or "never": none kept, shown live '
-        "only",
+        help="how many days its words are kept (more than 0), `keep`: as long as the general "
+        "retention keeps text, or `never`: none kept, shown live only. `0` is refused, so that a "
+        "number never means something else: say `never`",
     )
     p.add_argument(
         "--sound",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="keep its speech audio too, or not",
+        help="keep its speech audio too, or not (digital radio has none: refused)",
     )
     p.add_argument(
         "--leaves",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="let it leave this Mac (feed, webhooks, followers), or not",
+        help="let it leave this Mac (the feed, webhooks, followers), or not",
     )
     p.add_argument(
-        "--json", action="store_true", help="what is kept of each kind, as one line of JSON"
+        "--json",
+        action="store_true",
+        help="what is kept of each kind, as one line of JSON: per kind `line`, `found_line` (how "
+        'long the frequency and time of its finds are kept), `days` (a number, `"keep"` or '
+        '`"never"`), `sound` and `leaves`',
     )
     p.set_defaults(func=cmd_kept)
     p = rsub.add_parser(
@@ -1479,12 +1541,17 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         "docs/RADIO.md.",
     )
     p.add_argument("mhz", type=float, nargs="?", help="the frequency in MHz, e.g. 145.5")
-    p.add_argument("--receiver", help="only this receiver (e.g. a)")
-    p.add_argument("--mode", choices=("wfm", "nfm", "am"), help="default: from the band plan")
+    p.add_argument("--receiver", metavar="ID", help="only this receiver")
+    p.add_argument(
+        "--mode",
+        metavar="MODE",
+        choices=("wfm", "nfm", "am"),
+        help="`wfm`, `nfm` or `am` (default: the band plan's)",
+    )
     p.add_argument(
         "--take",
         action="store_true",
-        help="take a receiver even if that stops what it runs, until you stop",
+        help="take a receiver even if that stops what it runs, until listening stops",
     )
     p.add_argument(
         "--stop-look",
@@ -1494,14 +1561,18 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--acknowledge",
         action="store_true",
-        help="confirm you may listen to this radio here (docs/RADIO.md)",
+        help="confirm that you may listen to this kind of radio where you are, as for `radio tune`",
     )
     p.add_argument(
         "--keep",
         action="store_true",
         help="keep the lent receiver where it went, as a move of yours",
     )
-    p.add_argument("--stop", action="store_true", help="stop hearing; a lent receiver goes back")
+    p.add_argument(
+        "--stop",
+        action="store_true",
+        help="stop hearing; a lent receiver goes back",
+    )
     p.add_argument("--json", action="store_true", help="the answer, as JSON")
     p.set_defaults(func=cmd_hear)  # the running serve asks for the terms, as for the page
 
@@ -1518,16 +1589,22 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--look",
         action="store_true",
-        help="lend it there to be looked at; it goes back when sent back",
+        help="lend it there to be looked at; what it runs pauses until it is sent back",
     )
-    p.add_argument("--take", action="store_true", help="with --look: pause what it runs meanwhile")
+    p.add_argument(
+        "--take",
+        action="store_true",
+        help="with `--look`: pause what it runs meanwhile, without being asked",
+    )
     p.add_argument(
         "--stop-look", action="store_true", help="end a look around or scan that has it first"
     )
     p.add_argument(
         "--force", action="store_true", help="move it although stations pinned to it stop"
     )
-    p.add_argument("--back", action="store_true", help="send a lent receiver back")
+    p.add_argument(
+        "--back", action="store_true", help="send a lent receiver back; what it paused starts again"
+    )
     p.add_argument(
         "--keep", action="store_true", help="keep a lent receiver where it went, as a move"
     )
@@ -1542,11 +1619,16 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         "--receiver, whatever their role. See docs/RADIO.md.",
     )
     p.add_argument(
-        "--receiver", action="append", help="only this receiver (e.g. a); give it again for more"
+        "--receiver",
+        metavar="ID",
+        action="append",
+        help="only this receiver, whatever its role; give it again for more",
     )
     p.add_argument("--no-names", action="store_true", help="don't read FM stations' names")
     p.add_argument(
-        "--walk", action="store_true", help="then walk the receivers over what was swept"
+        "--walk",
+        action="store_true",
+        help="then walk the receivers over what was swept, window by window",
     )
     p.add_argument("--stop", action="store_true", help="stop the look around")
     p.add_argument("--json", action="store_true", help="the answer, as JSON")
@@ -1571,7 +1653,12 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         choices=["look", "stations", "both", "default"],
         help="look, stations, both, or default to go back to the default",
     )
-    p.add_argument("--json", action="store_true", help="the answer, as JSON")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="the server's answer, as one line of JSON: `id`, `role`, `role_default`, "
+        "`role_when_default` (the role its default is), `colour_order`",
+    )
     p.set_defaults(func=cmd_role)
 
     p = rsub.add_parser(
@@ -1581,24 +1668,38 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
         "the places you saved by hand to look at later. Saved is not listened to: nothing here "
         "writes, watches or tunes.",
     )
-    p.add_argument("--band", help="one band only, by id (list)")
-    p.add_argument("--limit", type=int, help="how many to list (200 if left out)")
-    p.add_argument("--json", action="store_true", help="the answer, as one line of JSON")
+    p.add_argument("--band", help="one band only, by id (`fm`, `2m`, …)")
+    p.add_argument(
+        "--limit",
+        metavar="N",
+        type=int,
+        help="how many to list (200 if left out); it says how many there are in all",
+    )
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="the server's answer, as one line of JSON: `found` (each with `id`, `freq_hz`, "
+        "`band`, `words`, `state`, `saved`, …), `total`, `offset`, `limit`",
+    )
     p.set_defaults(func=cmd_found, found_cmd=None)
     fsub = p.add_subparsers(dest="found_cmd", metavar="list|save|forget|check")
     q = fsub.add_parser("list", help="list them (the default)")
     q.add_argument("--band", default=argparse.SUPPRESS, help="one band only, by id")
-    q.add_argument("--limit", type=int, default=argparse.SUPPRESS, help="how many to list")
+    q.add_argument(
+        "--limit", metavar="N", type=int, default=argparse.SUPPRESS, help="how many to list"
+    )
     lists = [q]
     q = fsub.add_parser("save", help="save a place to look at later")
     q.add_argument("mhz", type=float, help="where, in MHz (e.g. 145.5)")
     q.add_argument("--name", help="a name of your own for it")
-    q.add_argument("--note", help="a note: what you hope to find there")
+    q.add_argument("--note", metavar="TEXT", help="a note: what you hope to find there")
     q = fsub.add_parser("forget", help="forget a place: as found, and as saved")
     q.add_argument("id", help="the place: its MHz or its id")
     q = fsub.add_parser("check", help="look again at these places only")
     q.add_argument("ids", nargs="+", help="the places: their MHz or ids")
-    q.add_argument("--receiver", action="append", help="with this receiver (again for more)")
+    q.add_argument(
+        "--receiver", metavar="ID", action="append", help="with this receiver; again for more"
+    )
     for q in [*lists, *(fsub.choices[c] for c in ("save", "forget", "check"))]:
         q.add_argument(
             "--json",
@@ -1623,30 +1724,31 @@ def add_parser(sub: Any, add_store_args: Any, add_alert_args: Any) -> None:
     p.add_argument(
         "--finds",
         metavar="IDS",
-        help="the plan for these finds (ids, comma-separated) instead of the "
-        "proposal, or none for nothing chosen; nothing changes",
+        help="the plan for these finds (ids, comma-separated) instead of the proposal, or `none` "
+        "for nothing chosen; nothing changes",
     )
     p.add_argument(
         "--add",
         metavar="IDS",
-        help="add these finds as stations (ids, comma-separated, as the plan names them)",
+        help="add these finds as stations (ids, comma-separated, as the plan names them): their "
+        "receivers move",
     )
     p.add_argument("--keep", dest="add", metavar="IDS", help=argparse.SUPPRESS)  # earlier name
     p.add_argument(
         "--language",
         action="append",
         metavar="FIND=LANGUAGE",
-        help="with --add: the language spoken on a find, as BCP-47 (default: "
-        "the one you said is on the air at the first run, else told apart by "
-        "itself); repeat for each",
+        help="with `--add`: the language spoken on a find, as BCP-47 (default: the one you said "
+        "is on the air at the first run, else told apart by itself); repeat for each",
     )
     p.add_argument(
         "--acknowledge",
         action="append",
         metavar="KIND",
         choices=("utility", "private"),
-        help="with --add: confirm you may receive this kind of radio where you "
-        "are (docs/RADIO.md); repeat for each",
+        help="with `--add`: confirm you may listen to this kind of radio (`utility`, `private`) "
+        "where you are, kept for the kind (docs/RADIO.md#what-wavescribe-asks-you-once-per-kind); "
+        "repeat for each",
     )
     p.add_argument("--json", action="store_true", help="the server's answer, as one line of JSON")
     p.set_defaults(func=cmd_plan)

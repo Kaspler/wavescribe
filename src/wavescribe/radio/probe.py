@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Listening for a moment: a free receiver staying on a find nobody kept demodulates it for a
 few seconds, so that its ladder (radio/ladder.py) can say how it sounds (rung 3) and, on FM,
-the name it sends (rung 4) without it being kept as a station.
+the name it sends (rung 4) without it being added as a station.
 
 A probe runs inside the receiver's session (radio/receiver.py), on the IQ the receiver takes
 already, with the demodulators a kept station uses (``dsp.wfm`` with the RDS decoder, or

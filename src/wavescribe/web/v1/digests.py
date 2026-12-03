@@ -272,7 +272,7 @@ def _speak(call: Call) -> Any:
     hub = call.hub
     rid = call.body["id"]
     digest = hub.digester.kept(rid) if hub.digester is not None else None
-    if digest is None or not _shown(hub.store, rid, call.exports()):
+    if digest is None or not _heard_by(digest, call.exports()):
         raise Refused(404, "not_found", NOT_KEPT, id=rid, missing=MISSING_KEPT)
     if hub.speaker is None:
         raise Refused(409, "no_speech", NO_SPEECH, id=rid)
@@ -282,17 +282,14 @@ def _speak(call: Call) -> Any:
     return {"id": rid, "speech": speech}
 
 
-def _shown(store: Any, rid: str, exports: Any) -> bool:
-    """Whether the digest made last under the id ``rid`` may be given to whoever ``exports``
-    stands for (None: everything kept), as ``GET /digests/{id}`` judges it (``Store.digest``).
-    One that isn't kept can't be judged, and isn't."""
+def _heard_by(digest: Any, exports: Any) -> bool:
+    """Whether the digest read aloud may be given to whoever ``exports`` stands for (None:
+    everything kept): every station whose name or words it carries and every class they were
+    heard under, as ``GET /digests/{id}`` judges the copy kept in the store."""
     if exports is None:
         return True
-    if store is None:
-        return False
-    kept = store.digests(limit=DIGESTS_KEPT)
-    newest = next((d["id"] for d in kept if d["request_id"] == rid), None)
-    return newest is not None and store.digest(newest, exports=exports) is not None
+    stations, classes = digest.carries()
+    return exports.quotes({"stations": stations, "privacy": sorted(classes)})
 
 
 @route(

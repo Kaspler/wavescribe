@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 from wavescribe.dsp import (
+    BAD_MODE,
     DEFAULT_CHANNEL_HZ,
     MAX_CHANNEL_HZ,
     MIN_CHANNEL_HZ,
@@ -28,6 +29,18 @@ from wavescribe.dsp import (
 )
 from wavescribe.home import CONFIG_DIR
 from wavescribe.languages import translation_targets
+from wavescribe.radio import bandplan  # loaded with dsp; it names config for types only
+from wavescribe.radio.bandplan import (
+    AUTO,
+    PRIVACY,
+    REGIONS,
+    STRICTNESS,
+    check_policies,
+    lookup,
+    may_tell_where,
+    mhz_text,
+    stricter,
+)
 from wavescribe.refusal import Refusal
 
 if TYPE_CHECKING:
@@ -272,12 +285,8 @@ def parse_stations(raw: Mapping[str, Any], path: Path) -> StationsConfig:
     radio = _table(raw, "radio", path)
     _check_keys(radio, _RADIO_KEYS, f"{path} [radio]")
     region = radio.get("region")
-    if region is not None:
-        from wavescribe.radio.bandplan import REGIONS
-
-        if region not in REGIONS:
-            raise ConfigError(f"{path} [radio]: region must be one of {', '.join(REGIONS)}")
-    from wavescribe.radio.bandplan import check_policies
+    if region is not None and region not in REGIONS:
+        raise ConfigError(f"{path} [radio]: region must be one of {', '.join(REGIONS)}")
 
     try:
         # A person's file, never rewritten: 0, as "never" was written before, means that
@@ -513,8 +522,6 @@ def _freqs(station: Station, t: SdrTuning) -> list[int]:
 
 def _receiver_tip(rx: str, centre_hz: float, instead: bool = False) -> str:
     """Where to centre receiver ``rx``, with the page's act that does it."""
-    from wavescribe.radio.bandplan import mhz_text
-
     return (
         f"Centre it on {mhz_text(round(centre_hz) / 1e6)} MHz{' instead' * instead} "
         f"(Move Receiver {rx} there, on Radio)"
@@ -534,7 +541,6 @@ def _unheard(
     What it hears there, its window, says where it sits: said only where a caller given the
     kinds of radio ``kinds`` (None: every kind, as the page is) may be told that
     (``bandplan.may_tell_where``, under the strictest of the regions), else left out."""
-    from wavescribe.radio.bandplan import AUTO, may_tell_where, mhz_text
     from wavescribe.radio.words import receiver_name
 
     rx, mhz = receiver_name(device.id), mhz_text(freq_hz / 1e6)
@@ -575,9 +581,8 @@ def out_of_reach_words(station: Station, *, kinds: Collection[str] | None = None
 def default_mode(freq_hz: float, region: str | None) -> str:
     """How a frequency is demodulated when the config doesn't say: from the band plan (AM in
     the airband, NFM for walkie-talkies), NFM where no plan lists it."""
-    from wavescribe.radio.bandplan import default_region, lookup
-
-    band = lookup(freq_hz, region or default_region())
+    # Through the module, as the band plan's own lookups call it.
+    band = lookup(freq_hz, region or bandplan.default_region())
     return band.mode if band is not None and band.mode else "nfm"
 
 
@@ -599,15 +604,14 @@ def radio_policy(
     again (``acknowledged``). ``width_hz`` is the channel's width, when it's known: the class
     is the strictest of the bands its edges reach (``bandplan.lookup``). Digital services can
     be tuned too, but only analogue demodulators exist: no digital decoder."""
-    from wavescribe.radio.bandplan import AUTO, POLICIES, lookup, mhz_text
-
     band = lookup(freq_hz, region or AUTO, width_hz)
     privacy = band.privacy if band else "private"
     what = band.name if band else "a frequency no band plan lists"
     at = f"{where}: " if where else ""
     if mode not in MODES:
-        raise ConfigError(f"{at}'mode' must be one of {', '.join(MODES)}", "bad_mode")
-    if POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy):
+        raise ConfigError(f"{at}{BAD_MODE}", "bad_mode")
+    # Read through the module: the person's choices replace the table whole (put_in_effect).
+    if bandplan.POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy):
         # Listening asks first, once per kind (radio/confirmations.py): ``says`` is what the
         # person confirms, ``confirm`` the route that confirms it.
         from wavescribe.radio import kinds
@@ -669,8 +673,6 @@ def _classes(acknowledge: object) -> list[str]:
 
 
 def _check_acknowledge(value: object, where: str) -> None:
-    from wavescribe.radio.bandplan import PRIVACY
-
     names = [value] if isinstance(value, str) else value
     if not isinstance(value, bool) and not (
         isinstance(names, list | tuple) and names and all(n in PRIVACY for n in names)
@@ -684,8 +686,6 @@ def _check_acknowledge(value: object, where: str) -> None:
 def parse_sdr_source(spec: str, region: str | None = None) -> SdrTuning:
     """``sdr:SERIAL/MHZ[?gain=20&ppm=0&center=99.2&rate=2400000&deemphasis=50&mode=nfm
     &channel=12.5&squelch=-40&ack=1]`` for ``--source``."""
-    from wavescribe.radio.bandplan import mhz_text
-
     parts = urlsplit(spec)
     serial, _, mhz = parts.path.partition("/")
     if parts.scheme != "sdr" or not serial or not mhz:
@@ -875,7 +875,7 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
                 "no_receiver",
             )
         if mode not in MODES:
-            raise ConfigError(f"{where}: 'mode' must be one of {', '.join(MODES)}", "bad_mode")
+            raise ConfigError(f"{where}: {BAD_MODE}", "bad_mode")
         deemphasis = d.get("deemphasis_us", 50.0)
         if not isinstance(deemphasis, int | float) or deemphasis <= 0:
             raise ConfigError(f"{where}: 'deemphasis_us' must be a positive number (50 or 75)")
@@ -920,7 +920,6 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
         )
         if out_of_reach is not None and not named:
             out_of_reach = _unheard_anywhere(watch, freq, device)
-        from wavescribe.radio.bandplan import STRICTNESS, stricter
 
         width = WFM_CHANNEL_HZ if mode == "wfm" else channel * 1e3 if channel else watch_width
         # A watch takes the strictest class of any channel in its window.
@@ -960,8 +959,6 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
         if not isinstance(remote_station, str) or not remote_station:
             raise ConfigError(f"{where}: 'remote' needs 'remote_station' (its id over there)")
     if (stated := d.get("privacy")) is not None:
-        from wavescribe.radio.bandplan import PRIVACY
-
         if remote is None or stated not in PRIVACY:
             classes = ", ".join(PRIVACY)
             raise ConfigError(
@@ -1022,7 +1019,6 @@ def _unheard_anywhere(watch: Watch | None, freq_hz: int, device: SdrDevice) -> s
     """Why a station that any receiver may write waits, in one line: no receiver is tuned
     where it is heard. It names the page's act that starts it, moving ``device`` (the receiver
     it is placed on: starting it moves that one, ``RadioService.start_station``) there."""
-    from wavescribe.radio.bandplan import mhz_text
     from wavescribe.radio.words import receiver_name
 
     what = (
@@ -1042,7 +1038,6 @@ def _plan_watch(
     """A watch's window (radio/watch.py), and why its device doesn't hear all of it where it
     is tuned, if it doesn't (``heard_by``)."""
     from wavescribe.dsp.activity import THRESHOLD_DB
-    from wavescribe.radio.bandplan import AUTO
     from wavescribe.radio.watch import WatchError, outside, plan_centre, plan_window
 
     spec, channel = d["watch"], d.get("channel_khz")

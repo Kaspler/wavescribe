@@ -1,4 +1,4 @@
-// Radio · Caught (caught.ts): what the receivers wrote down without keeping it as a station, by
+// Radio · Caught (caught.ts): what the receivers wrote down without adding it as a station, by
 // frequency, newest first: its words, its name, tags and note (the same notes as Find's Caught
 // here), Hear it where its sound is kept, and Keep by the panel's own Keep. In the panel beside the
 // map (a tab, #/radio/caught) and in the list on a narrow screen (a section). Only the kinds the

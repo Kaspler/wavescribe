@@ -1,4 +1,4 @@
-// Caught on the air: what was caught of open radio without being kept as a station (a watch run
+// Caught on the air: what was caught of open radio without being added as a station (a watch run
 // from a terminal, one deleted since), read as one more feed beside the stations. Private and
 // digital radio never is. The server sends its newest lines as /api/state's `caught`, pages it as
 // /api/history's station `CAUGHT`, and marks a live line of it `caught` (web/server.py,

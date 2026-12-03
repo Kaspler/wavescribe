@@ -250,7 +250,7 @@ export const T = {
       : names[0] || "",
   watching: (what: string) => `watching ${what}`,
   // Caught on the air (lib/caught.ts): one feed of what was caught of open radio without being
-  // kept as a station.
+  // added as a station.
   caught: "Caught on the air",
   caughtSub: "Open radio",
   /** The rail's link to Radio · Caught, on the Wavescribe machine. */

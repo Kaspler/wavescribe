@@ -1679,10 +1679,10 @@ def add_parser(sub: Any) -> None:
         "--receiver",
         action="append",
         metavar="ID",
-        help="also check this receiver's setup, from its USB cable to its antenna "
-        "(repeat it, or 'all'). This opens it for about 15 seconds: a running "
-        "serve does it, pausing that receiver's stations and starting them "
-        "again",
+        help="also check this receiver's setup (docs/RADIO.md#checking-a-receivers-setup), from "
+        "its USB cable to its antenna (repeat it, or `all`). It opens the receiver for about 15 "
+        "seconds: the `serve` running in this home does it, pausing that receiver's stations and "
+        "starting them again; with none running, doctor opens it itself",
     )
     from wavescribe.cli import add_json_arg  # cli is loaded: it is building its parser
 

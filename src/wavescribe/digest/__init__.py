@@ -573,6 +573,18 @@ class Digest:
     music: list[str] = field(default_factory=list)  # stations whose music was dropped in it
     weak: int = 0  # lines heard through hiss, left out (radio/weak.py)
 
+    def carries(self) -> tuple[list[str], set[str]]:
+        """Every station whose name or words it carries (its own, its alerts' that carry
+        words) and the classes those words were heard under: who may read it, or hear it read
+        aloud, follows from them, as for those lines."""
+        named = list(self.request.stations)
+        classes = {u.get("privacy") for u in self.rows.values()}
+        for a in self.alerts:
+            named += a.get("stations") or []
+            if any(a.get(k) for k in ("quote", "terms", "reason", "summaries")):
+                classes.update(a.get("privacy") or ())
+        return named, {c for c in classes if c}
+
     def stations_of(self, point: Point) -> list[str]:
         """The stations a point's sources were heard on."""
         return list(dict.fromkeys(self.rows[i]["station"] for i in point.ids))
@@ -1265,19 +1277,14 @@ class Digester:
         heard under: the lines it read, and its alerts that carry words. They decide, as for
         those lines, who may read it and how long it is kept. A digest that can't be kept (a
         full disk, the store closing) is still answered."""
-        named = list(digest.request.stations)
-        classes = {u.get("privacy") for u in digest.rows.values()}
-        for a in digest.alerts:
-            named += a.get("stations") or []
-            if any(a.get(k) for k in ("quote", "terms", "reason", "summaries")):
-                classes.update(a.get("privacy") or ())
+        named, classes = digest.carries()
         try:
             self.store.add_digest(
                 digest.payload(),
                 made_at=self._clock(),
                 scheduled=scheduled,
                 heard_on=named,
-                privacy=[c for c in classes if c],
+                privacy=classes,
             )
         except sqlite3.Error:
             log.exception("keeping a digest in the store failed")

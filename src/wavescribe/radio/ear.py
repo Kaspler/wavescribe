@@ -51,7 +51,15 @@ from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 import numpy as np
 
 from wavescribe.config import EAR_ID, SdrDevice
-from wavescribe.dsp import MODES, OFF_CENTRE_HZ, check_tunable, frequency_hz, in_band, off_centre
+from wavescribe.dsp import (
+    BAD_MODE,
+    MODES,
+    OFF_CENTRE_HZ,
+    check_tunable,
+    frequency_hz,
+    in_band,
+    off_centre,
+)
 from wavescribe.log import event
 from wavescribe.radio.bandplan import (
     kind_given,
@@ -254,7 +262,7 @@ class Ear:
         band = lookup(freq, region)
         mode = str(raw.get("mode") or (band.mode if band and band.mode else "nfm"))
         if mode not in MODES:
-            raise RadioError(f"The mode is one of {', '.join(MODES)}.", "bad_mode")
+            raise RadioError(sentence(BAD_MODE), "bad_mode")
         squelch = raw.get("squelch_db")
         try:
             squelch_db = float(squelch) if squelch not in (None, "") else None

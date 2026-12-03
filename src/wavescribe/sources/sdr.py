@@ -493,7 +493,10 @@ class RtlSdrDevice:
         words.clear()
         try:
             cap = Capture(
-                command, lambda text: _stderr_line(text, config, words, level, before), keep=0
+                command,
+                lambda text: _stderr_line(text, config, words, level, before),
+                keep=0,
+                name=f"rtl_sdr-stderr-{config.id}",
             )
         except OSError as e:
             event(
@@ -1177,7 +1180,8 @@ class Capture:
     each is run. While it runs it is this process's own (``own``: ``radio.holders.own`` unless
     said). Its stdout is read with ``read``. Its stderr is read on a thread as it comes, so a
     full pipe can't stall it: each line, stripped, goes to ``on_line`` and into ``said`` (the
-    last ``keep`` lines; None: all of them; 0: none, ``on_line`` keeps what it wants). Closing
+    last ``keep`` lines; None: all of them; 0: none, ``on_line`` keeps what it wants), on a
+    thread named ``name`` (the program's name unless said: a receiver's says its id). Closing
     it, as a ``with`` block ends, kills it if it still runs, reaps it and waits for the last of
     what it said. OSError if it can't be started."""
 
@@ -1188,6 +1192,7 @@ class Capture:
         *,
         keep: int | None = None,
         own: Callable[[subprocess.Popen[Any]], subprocess.Popen[Any]] | None = None,
+        name: str | None = None,
     ) -> None:
         if own is None:
             from wavescribe.radio import holders  # here: holders imports this module
@@ -1206,7 +1211,7 @@ class Capture:
             target=self._read_stderr,
             args=(self.proc.stderr,),
             daemon=True,
-            name=f"{os.path.basename(command[0])}-stderr",
+            name=name or f"{os.path.basename(command[0])}-stderr",
         )
         self._reader.start()
 

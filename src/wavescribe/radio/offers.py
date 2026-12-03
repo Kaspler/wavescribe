@@ -10,7 +10,7 @@ said as one: digital radio has no decoder here, so it gives no sound and no word
 digital signal is a find like any other.
 
 Per kind:
-- ``offers``: ``add`` (keep a frequency as a station), ``hear`` (Hear it, the hand tuner),
+- ``offers``: ``add`` (add a frequency as a station), ``hear`` (Hear it, the hand tuner),
   ``scan`` (a sweep or a look around: where signals are, never what they carry), ``watch`` (a
   band watch), ``ear`` (offered as the nearest station, and listened to for a moment to say
   how it sounds), ``caught`` (Read's *Caught on the air*). Each ``{now, after, fact, setting}``:

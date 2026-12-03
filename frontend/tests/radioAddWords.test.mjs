@@ -49,6 +49,24 @@ test("no Keep or Kept as a station, no kept station, no follow for adding, anywh
   );
 });
 
+// The page's twin of the server's "keep … as a station" check (tests/radio/test_add_not_keep.py),
+// on the page's whole sources, comments included: a comment says what the screen says, so it adds
+// a station too. Not across an "add": "nothing is kept until you add it as a station" is storing.
+const KEEP_AS_STATION =
+  /\b(keep|keeps|keeping|kept)\b(?:(?!\badd\b)[^.:;]){0,30}\bas (a |your )?stations?\b/i;
+
+test("nothing in the page's sources, comments included, says keep … as a station", () => {
+  const found = FILES.flatMap((f) =>
+    readFileSync(join(ROOT, f), "utf8")
+      .split("\n")
+      .map((line, i) => [f, i + 1, line]),
+  ).filter(([, , line]) => KEEP_AS_STATION.test(line));
+  assert.deepEqual(
+    found.map(([f, n, l]) => `${f}:${n}: ${l.trim()}`),
+    [],
+  );
+});
+
 test("the new words are where the old ones were", () => {
   const src = (f) => readFileSync(join(ROOT, f), "utf8");
   assert.match(src("radio/Panel.tsx"), />\s*Add as a station…\s*<\/Button>/);

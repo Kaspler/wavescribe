@@ -2581,7 +2581,7 @@ class Store:
         limit: int = 300,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
-        """What was caught on the air and isn't kept as a station: the words heard in the
+        """What was caught on the air and isn't added as a station: the words heard in the
         catches of open radio, and of private radio while its words are kept
         (``bandplan.caught_classes``), whose station isn't one of ``kept``, as ``recent`` gives
         a station's (oldest first, ``limit`` at most, older than ``before_id``), or a window

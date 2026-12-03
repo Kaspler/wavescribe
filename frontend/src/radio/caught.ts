@@ -1,4 +1,4 @@
-// Radio · Caught: what the receivers wrote down without it being kept as a station (what band
+// Radio · Caught: what the receivers wrote down without it being added as a station (what band
 // watches caught), by frequency, newest first, with what the person noted about each frequency:
 // the same catches and notes as Find's Caught here, grouped by manage/catches.ts. Only the kinds
 // of radio the server's table lets Caught show now (`caught`: offers.ts). Plain functions, so they

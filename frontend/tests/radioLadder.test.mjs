@@ -385,7 +385,7 @@ test("a reason the page doesn't know keeps its words; the look's and the plan's 
         "Sound",
         null,
         "needs_keeping",
-        "Keep it as a station to hear it: a receiver staying here shows only its shape",
+        "Add it as a station to hear it: a receiver staying here shows only its shape",
       ),
       rung(2, "Shape", null, "some_new_reason", "Later"),
     ],
@@ -396,7 +396,7 @@ test("a reason the page doesn't know keeps its words; the look's and the plan's 
       [null, "Later"],
       [
         "needs_keeping",
-        "Keep it as a station to hear it: a receiver staying here shows only its shape",
+        "Add it as a station to hear it: a receiver staying here shows only its shape",
       ],
     ],
   );

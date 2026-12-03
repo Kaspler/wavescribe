@@ -3,9 +3,14 @@
 doesn't: a command or an option added, renamed or removed without the page fails here."""
 
 import argparse
+import importlib.util
 import re
-from collections.abc import Iterator
+import sys
+from functools import cache
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from wavescribe.cli import build_parser
 
@@ -13,15 +18,20 @@ DOC = Path("docs/COMMANDS.md")
 HEADING = re.compile(r"^#{2,3} (.+)$", re.MULTILINE)
 
 
-def commands(
-    parser: argparse.ArgumentParser, path: str = "wavescribe"
-) -> Iterator[tuple[str, argparse.ArgumentParser]]:
-    """Every command with its parser: ``wavescribe``, ``wavescribe radio``, ``… radio scan``."""
-    yield path, parser
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for name, sub in action.choices.items():
-                yield from commands(sub, f"{path} {name}")
+@cache
+def script() -> Any:
+    """scripts/commands_doc.py, which writes the reference's option tables."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / "commands_doc.py"
+    spec = importlib.util.spec_from_file_location("commands_doc", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("commands_doc", module)  # its dataclass looks it up
+    spec.loader.exec_module(module)
+    return module
+
+
+# What the script reads the reference by, so the two read it alike.
+commands, slug, named = script().commands, script().slug, script().named
 
 
 def options(parser: argparse.ArgumentParser) -> set[str]:
@@ -34,11 +44,6 @@ def options(parser: argparse.ArgumentParser) -> set[str]:
     }
 
 
-def slug(heading: str) -> str:
-    """A heading's anchor, as the Markdown renderer makes it."""
-    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
-
-
 def sections(text: str) -> dict[str, str]:
     """{anchor: the text under that heading, up to the next one}. What comes before the first
     heading is under ``wavescribe``."""
@@ -47,12 +52,6 @@ def sections(text: str) -> dict[str, str]:
     for m, nxt in zip(marks, [*marks[1:], None], strict=True):
         out[slug(m[1])] = text[m.end() : nxt.start() if nxt else len(text)]
     return out
-
-
-def named(section: str) -> set[str]:
-    """The options a section names in `code`: ``--tag TAG …`` names ``--tag``."""
-    spans = re.findall(r"`([^`\n]+)`", section)
-    return {w.rstrip(",.;:") for span in spans for w in span.split() if w.startswith("-")}
 
 
 def test_the_command_reference_names_every_command_and_every_option() -> None:
@@ -93,3 +92,61 @@ def test_the_tripwire_reads_headings_options_and_links() -> None:
     assert set(doc) == {"wavescribe", "wavescribe-a-b", "shared-ones"}
     assert named(doc["wavescribe"]) == {"--version"}
     assert named(doc["wavescribe-a-b"]) == {"-v", "--verbose", "--tag"}
+
+
+def test_the_option_tables_say_what_help_says() -> None:
+    text = DOC.read_text(encoding="utf-8")
+    assert script().render(text, build_parser()) == text, (
+        f"{DOC}'s option tables differ from --help: run `uv run python scripts/commands_doc.py`"
+    )
+
+
+def test_the_tables_are_written_from_help_and_the_prose_stays() -> None:
+    top = argparse.ArgumentParser(prog="wavescribe")
+    top.add_argument("--home", help="the home")
+    sub = top.add_subparsers(dest="command")
+    a = sub.add_parser("a")
+    a.add_argument("--home", help="the home")
+    a.add_argument("thing", help="what to do it to")
+    a.add_argument("--limit", metavar="N", help="at most this many | none (docs/X.md#there)")
+    a.add_argument("--said", help="told in the prose")
+    a.add_argument("--new", action="store_true", help="joins the table")
+    a.add_argument("--tag", nargs="+", metavar="TAG", help="these tags")
+    a.add_argument("--hidden", help=argparse.SUPPRESS)
+    b = sub.add_parser("b")
+    b.add_argument("--home", help="the home")
+    b.add_argument("--quiet", "-q", action="store_true", help="say less")
+    doc = (
+        "Every command takes `--home DIR`.\n\n"
+        "## `wavescribe a`\n\nIt takes `--said`, and `--hidden`.\n\n"
+        "| Option | What it does |\n|---|---|\n| `THING` | stays as written |\n"
+        "| `--tag T` | old words |\n| `--gone` | no longer taken |\n| `--limit N` | old |\n\n"
+        "After the table.\n\n## `wavescribe b`\n\nNo table yet.\n"
+    )
+    out = script().render(doc, top)
+    assert out == (
+        "Every command takes `--home DIR`.\n\n"
+        "## `wavescribe a`\n\nIt takes `--said`, and `--hidden`.\n\n"
+        "| Option | What it does |\n|---|---|\n| `THING` | stays as written |\n"
+        "| `--limit N` | at most this many \\| none ([X.md](X.md#there)) |\n"
+        "| `--new` | joins the table |\n| `--tag TAG …` | these tags |\n\n"
+        "After the table.\n\n## `wavescribe b`\n\nNo table yet.\n\n"
+        "| Option | What it does |\n|---|---|\n| `--quiet`, `-q` | say less |\n\n"
+    )
+    assert script().render(out, top) == out  # written once, it stays
+
+
+def test_a_table_of_options_commands_share_needs_them_to_agree() -> None:
+    top = argparse.ArgumentParser(prog="wavescribe")
+    sub = top.add_subparsers(dest="command")
+    group = sub.add_parser("g").add_subparsers(dest="g")
+    for name, words in (("x", "the stations file"), ("y", "the stations file")):
+        group.add_parser(name).add_argument("--config", metavar="FILE", help=words)
+    doc = (
+        "## `wavescribe g`\n\n| Option | What it does |\n|---|---|\n| `--config FILE` | old |\n\n"
+        "## `wavescribe g x`\n\nTakes `--config`.\n\n## `wavescribe g y`\n\nTakes `--config`.\n"
+    )
+    assert "| `--config FILE` | the stations file |" in script().render(doc, top)
+    group.add_parser("z").add_argument("--config", metavar="FILE", help="something else")
+    with pytest.raises(ValueError, match="--config"):
+        script().render(doc + "\n## `wavescribe g z`\n\nTakes `--config`.\n", top)

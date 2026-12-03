@@ -283,7 +283,7 @@ def test_other_refusals_of_a_watch_or_a_tune_have_a_code(tmp_path: Path) -> None
             ({**watch, "watch": "nowhere"}, "unknown_band", "no band 'nowhere' in the band plan"),
             ({**watch, "watch": [146.0, 145.0]}, "bad_window", "the start must be below the stop"),
             ({**watch, "watch": "2m", "threshold_db": 1}, "bad_threshold", "'threshold_db' must"),
-            ({**station, "mhz": 145.5, "mode": "ssb"}, "bad_mode", "'mode' must be one of"),
+            ({**station, "mhz": 145.5, "mode": "ssb"}, "bad_mode", "the mode is one of wfm"),
             ({**station, "mhz": 145.5, "channel_khz": 1}, "bad_channel", "'channel_khz' must"),
             ({**station, "mhz": "abc"}, "bad_frequency", "must be a frequency in MHz"),
             ({**station, "mhz": 145.5, "device": "z"}, "no_receiver", "unknown device 'z'"),

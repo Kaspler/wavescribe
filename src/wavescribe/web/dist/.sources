@@ -51,7 +51,7 @@ e87dfe06d9fa9306db3b7a3389ba9888b90745dd frontend/src/journey/words.ts
 5c0724016fecfd1c7da82bf3b1673b665c4967f4 frontend/src/lib/auth.ts
 689daa425e31deec7c6367fa35ce0e76d07d5833 frontend/src/lib/away.ts
 f872d79ecc56a0dff0aecabdc7e2ddf4a2122210 frontend/src/lib/behind.ts
-aad11c1bd26b67ea5a87462fe5509b2ae53728fe frontend/src/lib/caught.ts
+60d8cdef031fdd5d39ac08b27fd4ba83b53c2a54 frontend/src/lib/caught.ts
 d146e4ff8dc04be15c2a4ede8f1e52cb91e0a35d frontend/src/lib/copy.ts
 6d52217c21f03205c2c56d19927d54fcf6b1c61b frontend/src/lib/fall.ts
 61a4107658e6b965a9ec236fdfc9111e73ea80e1 frontend/src/lib/firstVisit.ts
@@ -151,7 +151,7 @@ fbbd7530180e0452dc8875e03a1aaf27e64a6b43 frontend/src/radio/AchievementNote.tsx
 df5e8ac7557aac796147c5a6e4c6c346ac5e37d5 frontend/src/radio/AddReceiver.tsx
 9308e75a151b12b18fa4b83bd73160cf256c2c92 frontend/src/radio/BandActs.tsx
 e5d15c2b853a5424c2ed91691b6ccb905c116c79 frontend/src/radio/BandGuide.tsx
-dab73db24030a8de9680bcae55d824d5f2964e25 frontend/src/radio/CaughtList.tsx
+b3f0fc809794f796990eb2f90105a3f91be212d9 frontend/src/radio/CaughtList.tsx
 a994adc8f50432f63d17da47ac7336934fe139e1 frontend/src/radio/CtxMenu.tsx
 65d18ac0ca844a71ed78fcf9f1fad8ab728d2910 frontend/src/radio/EarTakeSetting.tsx
 bd0a09a450d48953c384a6339664bf552c6753b7 frontend/src/radio/Events.tsx
@@ -168,7 +168,7 @@ a304ed4b5de09308d801c98726560af61e002abd frontend/src/radio/FoundList.tsx
 3cc76d0368ed54c701804557e35000be5977584b frontend/src/radio/LookAround.tsx
 47597b49e0f807e7256b547bbe59e318129b3893 frontend/src/radio/Map.tsx
 52de5feea10e666681129737bdd27e5705fc5b7d frontend/src/radio/NoReceiver.tsx
-105f43c1cd4312c86efc0a24dec6d79cd215db7d frontend/src/radio/Panel.tsx
+c732e32e650ae0e4ffa4218199107a4a3c19b498 frontend/src/radio/Panel.tsx
 d80906ff19a8348011b97f65e38d8bfe5f0d0fe6 frontend/src/radio/PlanSheet.tsx
 996db08a2cf50f04a0335123fc2946cf8416baa6 frontend/src/radio/RxMenu.tsx
 d70ae4c32a06b935e5557294b5a12b44528a5713 frontend/src/radio/SaveHere.tsx
@@ -223,10 +223,10 @@ cd6a2c488ea98e3f167188267a24e52d920dcbfd frontend/src/radio/antennas/rod.svg
 21b3278808f770d168027b91b03b86ab7935f78b frontend/src/radio/antennas/yagi-small.svg
 73aa169ee5c8cbca65e19b29407606774a2041ab frontend/src/radio/antennas/yagi.svg
 29f2c9cf73f18a57125b41bc9ab0022d8fb23c4b frontend/src/radio/aside.ts
-4bcee775942b0b531403936d5384db69550c44ae frontend/src/radio/caught.ts
-146459472a8165eb9379c63a2f8c518fc560028d frontend/src/radio/ctxItems.ts
+003fa35cae04c32aec7199668eb86936c815277c frontend/src/radio/caught.ts
+a92e13168d53b032069d8f5ed25addbabce7d50d frontend/src/radio/ctxItems.ts
 51b65bc8d442547463db7b5002ee420506ee3115 frontend/src/radio/data.ts
-623c9c0ca4f4083e2fc0af2aaa4baef17262a950 frontend/src/radio/ear.ts
+2073c6c72aec3a673f9b95148f7d4eb9e5ef4cd0 frontend/src/radio/ear.ts
 160fa2c41cb3a121f961e4a0812dbc97ee5d57e8 frontend/src/radio/eventMap.ts
 e7b39fd64d641649b5a08b87bb25939c1f7b68d6 frontend/src/radio/findSound.ts
 741686cf603fce8b58816f6aeadb252a9b6c6374 frontend/src/radio/found.ts
@@ -314,7 +314,7 @@ c1844dfcc954dbdde6e86c3bbd0a29268d61ec64 frontend/src/reading/reading.css
 c4943f1cff6787a9c6d1f34d88f52d058f011730 frontend/src/reading/ruleMutes.ts
 93792b78d33bf646c18c7ddb0181edea5d52d1ea frontend/src/reading/rulesNote.ts
 f30d26bc749e4c0e004c44d0a0e42193b46e9663 frontend/src/reading/stampMargin.ts
-065d77f5e8e3ac6eb08a7e225dd66e8bf377db5c frontend/src/reading/strings.ts
+579d1c0bd4d310d0eddeda5daa90710f9d341129 frontend/src/reading/strings.ts
 bdd7d86ca204fe2d4c0c83703c8fcf8799335668 frontend/src/reading/summaries.ts
 681ef08c60a39c95c61ad5bcfdd41d5db8a9ee64 frontend/src/reading/text.tsx
 7826f94af515548154070b89a20f835f40d4e2e5 frontend/src/shell/DisplayPage.tsx

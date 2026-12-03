@@ -1,5 +1,5 @@
 // A browser that holds sound back (Safari, with an audio context made after a network call):
-// an address kept as a station goes on as that station on the sound already playing, and where
+// an address added as a station goes on as that station on the sound already playing, and where
 // a context still stays suspended the bar says so with one press to go on. No sound: a silent
 // stand-in for the audio context, and a stream that never answers.
 import assert from "node:assert/strict";

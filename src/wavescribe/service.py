@@ -668,7 +668,7 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--dry-run",
         action="store_true",
-        help="print the LaunchAgent plist instead of installing it",
+        help="print the LaunchAgent's file without installing it",
     )
     p.set_defaults(func=cmd_install, serve_parser=serve)
     p = ssub.add_parser("uninstall", help="stop the background service and remove it")

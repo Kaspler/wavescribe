@@ -29,6 +29,7 @@ import numpy as np
 
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import (
+    BAD_MODE,
     DEFAULT_CHANNEL_HZ,
     MAX_CHANNEL_HZ,
     MIN_CHANNEL_HZ,
@@ -170,7 +171,7 @@ class ScanAsk:
             said = (
                 "A scan stops on voice channels: choose NFM or AM."
                 if modes == VOICE_MODES
-                else f"The mode is one of {', '.join(modes)}."
+                else sentence(BAD_MODE)
             )
             raise LiveError(said, "bad_mode")
         try:
@@ -549,7 +550,7 @@ class LiveService:
         band = lookup(freq, region)
         mode = str(raw.get("mode") or (band.mode if band and band.mode else "nfm"))
         if mode not in MODES:
-            raise LiveError(f"The mode is one of {', '.join(MODES)}.", "bad_mode")
+            raise LiveError(sentence(BAD_MODE), "bad_mode")
         squelch = raw.get("squelch_db")
         try:
             squelch_db = float(squelch) if squelch not in (None, "") else None
@@ -766,8 +767,8 @@ class LiveService:
     def make_station(
         self, device_id: str, raw: dict[str, Any], *, kinds: Collection[str] | None = None
     ) -> dict[str, Any]:
-        """Keep what is tuned as a station (listened to, transcribed, or also translated), as
-        Keep as a station does on the air (``RadioService.tune``): the receiver is let go once the
+        """Add what is tuned as a station (listened to, transcribed, or also translated), as a
+        tune adds one on the air (``RadioService.tune``): the receiver is let go once the
         station is made, and stays tuned by hand while the page asks about a retune. ``kinds``:
         the kinds of radio the caller may be given (None: every kind), as ``tune`` takes them."""
         rx = self._rx.get(device_id)

@@ -190,7 +190,11 @@ def cmd_terms(args: argparse.Namespace) -> int:
 def add_parser(sub: Any) -> None:
     # Registered by its name, as scripts/commit_checks.py reads the commands from the source.
     p = sub.add_parser("terms", help="print the terms of use, or accept them")
-    p.add_argument("--json", action="store_true", help="the text and its state, as JSON")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="the text and its state, as `GET /api/v1/terms` gives them",
+    )
     p.set_defaults(func=cmd_terms, terms_command="show")
     actions = p.add_subparsers(dest="terms_command", metavar="ACTION")
     a = actions.add_parser("accept", help="accept the version printed, as on the page")
@@ -198,7 +202,7 @@ def add_parser(sub: Any) -> None:
         "--version",
         required=True,
         metavar="N",
-        help="the version you read, as `wavescribe terms` prints it",
+        help="the version you read, as `wavescribe terms` prints it; any other is refused",
     )
     a.add_argument("--json", action="store_true", help="the state after, as JSON")
     a.set_defaults(func=cmd_terms)

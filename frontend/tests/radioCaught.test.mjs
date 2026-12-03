@@ -1,4 +1,4 @@
-// Radio · Caught: what the receivers wrote down without keeping it as a station, of the kinds the
+// Radio · Caught: what the receivers wrote down without adding it as a station, of the kinds the
 // server's table shows there now, from the same catches and notes as Find's Caught here; Hear it
 // only where the sound is kept; its own address; in the panel beside the map and in the narrow
 // list. Made-up frequencies and words only.

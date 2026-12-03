@@ -43,7 +43,7 @@ export interface Found {
 export const LAST_ACTS: readonly string[] = ["forget"];
 
 /** A mark on the scale, or a frequency, as Selected shows it (its heading opens the same menu):
- * Hear it or Stop, whichever it shows; Keep as a station…; Move ‹receiver› there while Hear shows
+ * Hear it or Stop, whichever it shows; Add as a station…; Move ‹receiver› there while Hear shows
  * it; Copy the frequency; Forget it. */
 export const MARK_ACTS = ["hear", "stop", "keep", "move", "forget"] as const;
 /** A band's name, on the scale and in Selected: Watch this band with ‹receiver› or Stop watching,
@@ -54,7 +54,7 @@ export const ROW_ACTS = ["hear", "stop", "keep"] as const;
 /** A channel someone talked on, while Hear whoever talks goes round: Skip or Don't skip. */
 export const TALKED_ACTS = ["skip"] as const;
 /** An entry in Caught: Hear it where its sound is kept, Read this moment where its words are in
- * Read, Keep as a station… where offered, and Add a name, tags or a note (or Edit). */
+ * Read, Add as a station… where offered, and Add a name, tags or a note (or Edit). */
 export const CAUGHT_ACTS = ["hear", "read", "keep", "note"] as const;
 
 /** Greyed out or hidden: never repeated (the menu leaves it out, it doesn't grey it). */

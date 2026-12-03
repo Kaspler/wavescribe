@@ -139,7 +139,8 @@ need no window (`Sources/ShellLogic`).
   `bakeoff.py` (speech models compared on recorded clips)
 - **The commands:** `cli.py` builds every command; [docs/COMMANDS.md](docs/COMMANDS.md) lists
   them with their options, and `tests/tooling/test_docs_commands.py` fails when a command or an
-  option is missing from it. A message that tells someone what to run builds the command with
+  option is missing from it. Its option tables come from each option's `help=` and `metavar=`:
+  change those, then `uv run python scripts/commands_doc.py` writes the tables again. A message that tells someone what to run builds the command with
   `invocation.typed()`: `uv run wavescribe …` in a Wavescribe folder, `wavescribe …` where it
   is installed as a package; `tests/tooling/test_invocation.py` fails on a hint that spells it out
 

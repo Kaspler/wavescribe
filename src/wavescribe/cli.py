@@ -1300,32 +1300,40 @@ def add_store_args(p: argparse.ArgumentParser) -> None:
     )
 
 
-def add_json_arg(p: argparse.ArgumentParser) -> None:
-    p.add_argument(
-        "--json",
-        action="store_true",
-        help="one JSON object per line, for scripts and AI agents (experimental)",
-    )
+AGENTS_JSON = (
+    "one JSON object per line, for scripts and AI agents (experimental; docs/AGENT_TOOLS.md)"
+)
 
 
-def add_names_arg(p: argparse.ArgumentParser, default: Any = None) -> None:
+def add_json_arg(
+    p: argparse.ArgumentParser,
+    help: str = "one JSON object per line, for scripts and AI agents (experimental)",
+) -> None:
+    p.add_argument("--json", action="store_true", help=help)
+
+
+def add_names_arg(
+    p: argparse.ArgumentParser, default: Any = None, names: str = "`--json` names stations from"
+) -> None:
     """--config for the commands that print stored lines with ``--json``: the stations file
     whose names, languages and classes they carry."""
     p.add_argument(
         "--config",
+        metavar="FILE",
         type=given_path,
         default=default,
-        help="stations TOML that --json names stations from, as serve's --config (default: the "
-        "one serve reads; a station not in it goes by the name it was stored with)",
+        help=f"the stations file that {names} (default: the one `serve` reads; a station not in "
+        "it goes by the name it was stored with)",
     )
 
 
-def add_settings_arg(p: argparse.ArgumentParser) -> None:
+def add_settings_arg(p: argparse.ArgumentParser, keeps: str = "its changes") -> None:
     p.add_argument(
         "--settings",
+        metavar="FILE",
         type=given_path,
         default=SETTINGS_PATH,
-        help=f"where the page keeps its changes, as serve's --settings (default: {SETTINGS_PATH})",
+        help=f"where the page keeps {keeps} (default `{SETTINGS_PATH}`)",
     )
 
 
@@ -1362,30 +1370,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--want",
+        metavar="WANT",
         required=True,
         choices=("read", "translate", "assist"),
-        help="written down; also translated; also summaries and answers",
+        help="`read` (written down), `translate` (also translated) or `assist` (also summaries "
+        "and answers); required",
     )
     p.add_argument(
         "--languages",
+        metavar="LANGS",
         required=True,
-        help="the languages spoken, comma-separated BCP-47 (or auto), e.g. es-ES,auto",
+        help="the languages spoken, comma-separated BCP-47 tags, or `auto` for detected; required",
     )
-    p.add_argument("--into", help="from translate on: the languages to translate into, e.g. en")
-    add_json_arg(p)
+    p.add_argument(
+        "--into", metavar="LANGS", help="the languages to translate into, from `translate` on"
+    )
+    add_json_arg(
+        p, "the plan as one JSON object, as `GET /api/v1/models/plan` gives it (experimental)"
+    )
     p.set_defaults(func=cmd_models_plan)
     p = models_sub.add_parser(
         "fetch", help="download models (the only command that downloads by itself)"
     )
     p.add_argument("ids", nargs="*", help="model ids (default: the first model of each chain)")
     p.add_argument(
-        "--accept-license", metavar="LICENCE", help="accept an opt-in or restricted licence"
+        "--accept-license",
+        metavar="LICENCE",
+        help="accept an opt-in or restricted model's licence, by the licence id `models list` "
+        "shows",
     )
     p.add_argument("--non-commercial", action="store_true", help=NC_HELP)
     p.set_defaults(func=cmd_models_fetch, network=True, terms_action="download")
     p = models_sub.add_parser("accept", help="accept an opt-in or restricted model's licence")
     p.add_argument("id", help="the model's id, as `models list` shows it")
-    p.add_argument("--license", required=True, help="the licence id, as `models list` shows it")
+    p.add_argument(
+        "--license",
+        metavar="LICENCE",
+        required=True,
+        help="the licence id, as `models list` shows it (required)",
+    )
     p.add_argument("--non-commercial", action="store_true", help=NC_HELP)
     p.set_defaults(func=cmd_models_accept)
     p = models_sub.add_parser("credits", help="attribution for the installed models (Markdown)")
@@ -1398,32 +1421,49 @@ def build_parser() -> argparse.ArgumentParser:
         "on or off switches it, in the Wavescribe running in this home",
     )
     p.add_argument("state", nargs="?", choices=["on", "off"], help="switch it (default: say)")
-    add_json_arg(p)
+    add_json_arg(p, "one line: `on`, `model`, `waiting`, `replaced`, `kept`, `skipped`")
     p.set_defaults(func=home_cli.cmd_models_recheck)
     p = models_sub.add_parser(
         "remove", help="delete downloaded models from this disk and say how much that frees"
     )
     p.add_argument("ids", nargs="*", help="model ids, as `models list` shows them")
-    p.add_argument("--all", action="store_true", help="every model that is installed")
+    p.add_argument(
+        "--all", action="store_true", help="every model that is installed, instead of naming them"
+    )
     p.add_argument("-y", "--yes", action="store_true", help="don't ask before removing")
     p.set_defaults(func=cmd_models_remove)
 
     p = sub.add_parser("listen", help="live transcript (and translation) of one or more stations")
     p.add_argument("stations", nargs="+", metavar="STATION", help="station ids from the config")
     p.add_argument(
-        "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
+        "--config",
+        metavar="FILE",
+        type=given_path,
+        help="the stations file (default `config/stations.toml`; a home without one has only the "
+        "stations added on the page)",
     )
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
     p.add_argument("--asr", metavar="MODEL", help="ASR model id (default: first in the chain)")
     p.add_argument("--translator", metavar="MODEL", help="translation model id")
-    p.add_argument("--duration", type=float, help="stop after this many seconds")
+    p.add_argument(
+        "--duration",
+        metavar="SECONDS",
+        type=float,
+        help="stop after this long (default: until Ctrl-C)",
+    )
     p.add_argument(
         "--source",
         type=source_arg,
-        help="override the station's source (one station only): a stream URL, a file, or "
-        "sdr:SERIAL/MHZ[?gain=20&center=MHZ] for an RTL-SDR",
+        help="hear one station from somewhere else: a stream address, an audio file, or a "
+        "receiver as `sdr:SERIAL/MHZ[?gain=20&center=MHZ]`. One station only. A file or a stream "
+        "given for a radio station keeps its kind of radio, and so what is kept of it, but isn't "
+        "stored as heard on a receiver",
     )
-    p.add_argument("--realtime", action="store_true", help="replay --source at its own pace")
+    p.add_argument(
+        "--realtime",
+        action="store_true",
+        help="with a file as `--source`: play it at its own pace, not as fast as it reads",
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="log pipeline events to stderr")
     add_gate_arg(p)
     add_store_args(p)
@@ -1433,11 +1473,24 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="local web page: pick stations, read and hear live")
     p.add_argument("stations", nargs="*", metavar="STATION", help="stations to start right away")
     p.add_argument(
-        "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
+        "--config",
+        metavar="FILE",
+        type=given_path,
+        help="the stations file (default `config/stations.toml`; a home without one has only the "
+        "stations added on the page)",
     )
-    p.add_argument("--host", default="127.0.0.1", help="address to bind (default: this machine)")
     p.add_argument(
-        "--lan", action="store_true", help="let other devices on the LAN read along (read-only)"
+        "--host",
+        metavar="ADDRESS",
+        default="127.0.0.1",
+        help="the address to listen on (default `127.0.0.1`: this machine only). Another machine "
+        "that reaches it reads only, as with `--lan`",
+    )
+    p.add_argument(
+        "--lan",
+        action="store_true",
+        help="listen on every address, so other devices on the network read along (read-only); "
+        "`--host` is then ignored",
     )
     from wavescribe.web.ports import port_spec
 
@@ -1446,13 +1499,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=port_spec,
         default=8765,
         metavar="PORT",
-        help="port for the page (default 8765); auto: the first free one of 8765 to 8784, "
-        "auto:N of N to N+19, else one the system picks",
+        help="the page's port (default 8765). Another program listening on it, on any address, "
+        "stops `serve` at once with exit code 4. `auto` takes the first port of 8765 to 8784 that "
+        "nothing listens on, `auto:N` of N to N+19, and after those one the system picks; the "
+        "port taken is in the startup line, never saved",
     )
     p.add_argument(
         "--behind-proxy",
         action="store_true",
-        help="a reverse proxy or tunnel forwards to this server: treat every request as another "
+        help="a reverse proxy or tunnel forwards to this server: every request counts as another "
         "machine's (read-only, feed tokens required)",
     )
     p.add_argument(
@@ -1471,14 +1526,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--ready-file",
         type=given_path,
         metavar="PATH",
-        help="where to write the page's address once it listens, removed when serve stops "
-        "(default: data/serve.json)",
+        help="where to write the ready file (default `data/serve.json` in the home): written once "
+        "the page listens, removed when `serve` stops "
+        "(docs/FEED.md#starting-wavescribe-from-another-program)",
     )
     p.add_argument(
         "--parent-pid",
         type=process_id,
         metavar="PID",
-        help="stop, with exit code 0, when this process ends",
+        help="follow that process: when it ends, `serve` stops as with SIGTERM, with exit code 0; "
+        "if it has ended already, `serve` doesn't start",
     )
     add_settings_arg(p)
     p.add_argument("--no-translate", action="store_true", help="transcribe only")
@@ -1499,31 +1556,48 @@ def build_parser() -> argparse.ArgumentParser:
     alerts.set_defaults(
         func=cmd_alerts, alerts_command="list", limit=20, alerts=None, settings=SETTINGS_PATH
     )
-    add_json_arg(alerts)
-    add_names_arg(alerts)
+    add_json_arg(alerts, AGENTS_JSON)
+    add_names_arg(alerts, names="`--json` and `cap` take station names from")
     alerts_sub = alerts.add_subparsers(dest="alerts_command", metavar="ACTION")
     p = alerts_sub.add_parser("list", help="the latest alerts (default)")
-    p.add_argument("--limit", type=at_least_one, default=20, help="at most this many (20)")
-    add_json_arg(p)
-    add_names_arg(p, default=argparse.SUPPRESS)  # `alerts --config X list` keeps X
+    p.add_argument(
+        "--limit", metavar="N", type=at_least_one, default=20, help="at most this many (default 20)"
+    )
+    add_json_arg(p, AGENTS_JSON)
+    add_names_arg(
+        p, default=argparse.SUPPRESS, names="`--json` and `cap` take station names from"
+    )  # `alerts --config X list` keeps X
     p = alerts_sub.add_parser("cap", help="one alert as a CAP 1.2 XML document")
     p.add_argument("id", type=int, help="the alert's number, as `alerts list` shows it (#12)")
     p = alerts_sub.add_parser("check", help="which rules a sentence would trigger (dry run)")
     p.add_argument("text", nargs="+", help="the sentence, as it would be said on the radio")
-    p.add_argument("--language", required=True, help="BCP-47 tag of the text, e.g. pt-PT")
     p.add_argument(
-        "--alerts", type=given_path, help="alert rules TOML (default: config/alerts.toml)"
+        "--language",
+        metavar="TAG",
+        required=True,
+        help="the sentence's language, as BCP-47 (`es-ES`); required",
     )
-    add_settings_arg(p)
+    p.add_argument(
+        "--alerts",
+        metavar="FILE",
+        type=given_path,
+        help="the alert rules file (default `config/alerts.toml`, else the example)",
+    )
+    add_settings_arg(p, "its rules and changes")
     p = alerts_sub.add_parser(
         "replay", help="run stored transcripts through the rules: what would have been announced"
     )
     p.add_argument(
-        "--alerts", type=given_path, help="alert rules TOML (try a draft before using it)"
+        "--alerts",
+        metavar="FILE",
+        type=given_path,
+        help="the rules to try (default `config/alerts.toml`, else the example)",
     )
-    add_settings_arg(p)
-    p.add_argument("--hours", type=float, help="only the last HOURS (default: everything)")
-    p.add_argument("--examples", type=int, default=0, help="also show the last N announcements")
+    add_settings_arg(p, "its rules and changes")
+    p.add_argument("--hours", type=float, help="only the last hours (default: everything stored)")
+    p.add_argument(
+        "--examples", metavar="N", type=int, default=0, help="also show the last N announcements"
+    )
     p = alerts_sub.add_parser(
         "rules", help="the rules of the Wavescribe running in this home: on, off or muted"
     )
@@ -1549,11 +1623,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_json_arg(p)
     p.set_defaults(func=home_cli.cmd_alerts_mute)
     p = alerts_sub.add_parser("test", help="send a test notification and speak each voice")
-    p.add_argument("--language", help="only this voice's language")
+    p.add_argument("--language", metavar="TAG", help="only this voice's language")
     p.add_argument(
-        "--alerts", type=given_path, help="alert rules TOML (default: config/alerts.toml)"
+        "--alerts",
+        metavar="FILE",
+        type=given_path,
+        help="the alert rules file (default `config/alerts.toml`, else the example)",
     )
-    add_settings_arg(p)
+    add_settings_arg(p, "its voices and changes")
 
     from wavescribe.radio.cli import add_parser as add_radio_parser
 
@@ -1578,9 +1655,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="words to find, at the start of a word (*word: anywhere in one); words in double "
         """quotes are a phrase, quoted again for the shell: '"boil water"'""",
     )
-    p.add_argument("--station", help="only this station (its id)")
-    p.add_argument("--limit", type=at_least_one, default=30, help="at most this many (30)")
-    add_json_arg(p)
+    p.add_argument("--station", metavar="ID", help="only this station")
+    p.add_argument(
+        "--limit", metavar="N", type=at_least_one, default=30, help="at most this many (default 30)"
+    )
+    add_json_arg(p, AGENTS_JSON)
     add_names_arg(p)
     p.set_defaults(func=cmd_search)
 
@@ -1595,25 +1674,45 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         action="extend",
         metavar="ID",
-        help="only these stations (their ids)",
+        help="only these stations (their ids); `--station a b` is `--station a --station b`",
     )
-    p.add_argument("--limit", type=at_least_one, default=20, help="at most this many (20)")
+    p.add_argument(
+        "--limit",
+        metavar="N",
+        type=at_least_one,
+        default=20,
+        help="at most this many, the latest (default 20)",
+    )
     p.add_argument(
         "--since",
         type=since,
         metavar="TIME",
-        help="only lines heard since this time: a time of day like 21:30, or seconds since 1970",
+        help="only lines heard since this time: a time of day like `21:30` (yesterday's when it "
+        "is still to come), or seconds since 1970",
     )
-    add_json_arg(p)
+    add_json_arg(
+        p,
+        "one JSON object per line, oldest first, for scripts and AI agents (experimental; "
+        "docs/AGENT_TOOLS.md)",
+    )
     add_names_arg(p)
     p.set_defaults(func=cmd_recent)
 
     p = sub.add_parser("record", help="save a station's stream to a local WAV clip")
     p.add_argument("station", help="station id from the config")
-    p.add_argument("--minutes", type=float, default=15.0, help="how long to record (15)")
-    p.add_argument("--out", type=given_path, help="default: data/bakeoff/<station>-<time>.wav")
+    p.add_argument("--minutes", type=float, default=15.0, help="how long to record (default 15)")
     p.add_argument(
-        "--config", type=given_path, help="stations TOML (default: config/stations.toml)"
+        "--out",
+        metavar="FILE",
+        type=given_path,
+        help="where to save it (default `data/bakeoff/<station>-<time>.wav`)",
+    )
+    p.add_argument(
+        "--config",
+        metavar="FILE",
+        type=given_path,
+        help="the stations file (default `config/stations.toml`; a home without one has only the "
+        "stations added on the page)",
     )
     p.set_defaults(func=cmd_record, terms_action="listen")
 

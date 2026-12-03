@@ -601,7 +601,7 @@ each kind's `warning` (in `kind_names`) says what to check, and goes beside its 
 Nothing a confirmation can give is refused otherwise: every kind has a cautious default and the
 person's own choice. `kind_rules` (in the confirmations, and in the page's `/api/state`) says,
 for each kind, what may be done with it now, so a program offers what the page offers:
-`offers` holds `add` (keep a frequency as a station), `hear`, `scan`, `watch`, `ear` (offered as
+`offers` holds `add` (add a frequency as a station), `hear`, `scan`, `watch`, `ear` (offered as
 the nearest station, and listened to for a moment) and `caught` (Read's Caught on the air), each
 `{now, after, fact, setting}`: whether it may be done now, the confirmation that gives it
 (`listen`, `keep_more`; null: open to everyone, or confirmed already), the fact that rules it out

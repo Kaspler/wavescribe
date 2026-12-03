@@ -1,4 +1,4 @@
-// Caught on the air: what was caught of open radio without being kept as a station, read as one
+// Caught on the air: what was caught of open radio without being added as a station, read as one
 // feed beside the stations, in the reader's language where a line was translated into it.
 import assert from "node:assert/strict";
 import { test } from "node:test";

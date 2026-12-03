@@ -993,7 +993,7 @@ function FreqView(p: PanelProps & { mhz: number; mark?: Mark | null; want?: stri
           onShow={(id, mhz) => p.onSel({ t: "mark", id, mhz })}
         />
       )}
-      {/* a name, tags and note, as in Caught: not kept as a station (a station has its own name); the person's own, on any kind */}
+      {/* a name, tags and note, as in Caught: not added as a station (a station has its own name); the person's own, on any kind */}
       {!k && p.notes && p.onNoted && (
         <NoteBlock n={notedAt(p.notes, p.mhz)} f={f} onNoted={p.onNoted} />
       )}

@@ -338,7 +338,8 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--url",
         type=server_url,
-        help="the running `wavescribe serve` (default: the one running in this home)",
+        help="the running `wavescribe serve` (default: the one running in this home); given, it "
+        "must answer",
     )
     p.add_argument("--token", help="a token, for a Wavescribe on another machine")
     p.add_argument("--json", action="store_true", help="print what the server answers, as JSON")
@@ -349,14 +350,25 @@ def add_parser(sub: Any) -> None:
     s.add_argument("job", choices=JOBS, help="the job: assistant")
     s.add_argument(
         "--source",
+        metavar="SOURCE",
         choices=SOURCES,
         required=True,
-        help="built_in (the default model), program (a model program you run) or "
-        "online (a service, with your key)",
+        help="`built_in` (the default model), `program` (a model program you run) or `online` (a "
+        "service, with your key)",
     )
-    s.add_argument("--address", help="where it answers, like http://127.0.0.1:11434/v1")
-    s.add_argument("--model", help="the model, as the program or service names it")
-    s.add_argument("--program", help="which program it is (from `jobs show`), or generic")
+    s.add_argument(
+        "--address",
+        metavar="URL",
+        help="where it answers, the base the requests go under: `http://127.0.0.1:11434/v1` for a "
+        "program on this Mac; another computer and an online service need `https://`",
+    )
+    s.add_argument("--model", metavar="NAME", help="the model, as the program or service names it")
+    s.add_argument(
+        "--program",
+        metavar="ID",
+        help="which program it is (`ollama`, `lmstudio`, `llamacpp`, `omlx`, `jan`, as `jobs "
+        "show` names it), or `generic`",
+    )
     s.add_argument(
         "--mine",
         action="store_true",
@@ -368,11 +380,14 @@ def add_parser(sub: Any) -> None:
         "--plain-http",
         action="store_true",
         default=None,
-        help="plain http to another computer at an address on your own network; "
-        "no key is sent with it",
+        help="plain `http://` to another computer at an address on your own network; no key is "
+        "sent with it",
     )
     s.add_argument(
-        "--fallback", choices=FALLBACKS, help="when it fails: the built-in model (default), or none"
+        "--fallback",
+        metavar="FALLBACK",
+        choices=FALLBACKS,
+        help="when it fails: `built_in` (the default) or `none`",
     )
     k = acts.add_parser("key", help="keep a job's key (read without showing it), or --forget")
     k.add_argument("job", choices=JOBS, help="the job: assistant")

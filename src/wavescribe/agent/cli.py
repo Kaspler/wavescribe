@@ -160,12 +160,12 @@ def add_parser(sub: Any) -> None:
             "--url",
             type=server_url,
             help="the running `wavescribe serve` (default: the one running in this home, at the "
-            f"address its page has; else {DEFAULT_URL}, this machine's default)",
+            f"address its page has; else `{DEFAULT_URL}`)",
         )
         p.add_argument(
             "--token",
             help=f"a feed token, which another machine needs once tokens exist "
-            f"(default: ${TOKEN_ENV})",
+            f"(default: `${TOKEN_ENV}`)",
         )
 
     p = sub.add_parser(
@@ -184,16 +184,16 @@ def add_parser(sub: Any) -> None:
     p.add_argument(
         "--rds",
         action="store_true",
-        help="also each change in what the FM stations send about themselves (RDS: "
-        "name, traffic announcement, radiotext), as type rds",
+        help="also each change in what the FM stations send about themselves (RDS: name, traffic "
+        "announcement, radiotext), as lines of `type` `rds`",
     )
     p.add_argument(
         "--since-id",
         type=since_id,
         metavar="ID",
-        help="first, the utterances after this point (up to 1,000): the `resume` of the last "
-        "line handled, or what follow says when stopped, like 195,197. An utterance's plain id "
-        "can miss a line that was still being translated then",
+        help="first, the utterances after this point (up to 1,000): the `resume` of the last line "
+        "handled, or what `follow` says when stopped, like `195,197`. An utterance's plain id can "
+        "miss a line that was still being translated then",
     )
     p.add_argument(
         "--since",
@@ -205,9 +205,9 @@ def add_parser(sub: Any) -> None:
         "--resume",
         type=given_path,
         metavar="FILE",
-        help="keep the resume point in FILE after each line printed, and start from it: a "
-        "restart, even after a kill, loses no line (one may come twice). --since-id and --since "
-        "count only while FILE holds none",
+        help="keep the resume point in `FILE` after each line printed, and start from it: a "
+        "restart, even after a kill, loses no line (one may come twice); `--since-id` and "
+        "`--since` count only while the file holds none",
     )
     p.set_defaults(func=cmd_follow)
 
@@ -226,31 +226,33 @@ def add_parser(sub: Any) -> None:
     server(p)
     p.add_argument("--stations", metavar="IDS", help="only these stations, comma-separated")
     window = p.add_mutually_exclusive_group()
-    window.add_argument("--minutes", type=float, help="how far back to look (60; with --now, 5)")
+    window.add_argument(
+        "--minutes", type=float, help="how far back to look (default 60; with `--now`, 5)"
+    )
     window.add_argument(
         "--since",
         type=since,
         metavar="TIME",
-        help="from this time on: a time of day like 21:30, or seconds since 1970",
+        help="from this time on: a time of day like `21:30`, or seconds since 1970",
     )
     p.add_argument(
         "--until",
         type=since,
         metavar="TIME",
-        help="up to this time rather than now (not with --now): a time of day like 15:00 "
-        "(yesterday's when it is still to come), or seconds since 1970; --minutes then counts "
+        help="up to this time rather than now (not with `--now`): a time of day like `15:00` "
+        "(yesterday's when it is still to come), or seconds since 1970; `--minutes` then counts "
         "back from it",
     )
     p.add_argument(
         "--language",
         metavar="LANG",
         help="write it in this language, as BCP-47 (default: the language chosen for this "
-        "Wavescribe; needed while none is)",
+        "Wavescribe; while none is, it's needed, and the command says so)",
     )
     p.add_argument(
         "--now",
         action="store_true",
-        help="what one station is on about now: the one --stations names, else the station "
+        help="what one station is on about now: the one `--stations` names, else the station "
         "heard last",
     )
     p.add_argument(
@@ -275,18 +277,19 @@ def add_parser(sub: Any) -> None:
         "--url",
         type=server_url,
         help="the running `wavescribe serve` (default: the one running in this home, at the "
-        f"address its page has; else {DEFAULT_URL}, this machine's default)",
+        f"address its page has; else `{DEFAULT_URL}`)",
     )
     p.add_argument(
         "--token-file",
         metavar="FILE",
-        help="the file holding the API token (default: $WAVESCRIBE_TOKEN_FILE); "
-        "`token make --out FILE` writes one",
+        help="the file holding the API token (default: `$WAVESCRIBE_TOKEN_FILE`); `wavescribe "
+        "token make --out FILE` writes one",
     )
     p.add_argument(
         "--tags",
         metavar="TAGS",
-        help="also offer these groups of operations as tools of their own, "
-        "comma-separated (e.g. radio,alerts), or all",
+        help="also offer these groups of operations as tools of their own, comma-separated (e.g. "
+        "`radio,alerts`), or `all`; by default the common ones, and the rest through "
+        "`list_operations` and `call_operation`",
     )
     p.set_defaults(func=cmd_mcp)

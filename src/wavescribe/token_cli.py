@@ -161,39 +161,44 @@ def add_parser(sub: Any) -> None:
         "are off, and this is the way. Run it on the Wavescribe machine, in the folder "
         "Wavescribe runs in, while it runs. See docs/FEED.md.",
     )
-    url_help = f"the running `wavescribe serve` on this machine (default: {DEFAULT_URL})"
-    p.add_argument("--url", default=DEFAULT_URL, help=url_help)
+    url_help = f"the running `wavescribe serve` on this machine (default `{DEFAULT_URL}`)"
+    p.add_argument(
+        "--url", default=DEFAULT_URL, help=f"{url_help}; `make`, `list` and `revoke` take it too"
+    )
     # Before or after the action alike: an action's own --url leaves the default alone unless
     # it is given.
     url = argparse.ArgumentParser(add_help=False)
     url.add_argument("--url", default=argparse.SUPPRESS, help=url_help)
     actions = p.add_subparsers(dest="action", required=True, metavar="ACTION")
     make = actions.add_parser("make", help="make a token and print it once", parents=[url])
-    make.add_argument("--label", default="", help="what it is for, shown in the list")
+    make.add_argument(
+        "--label", metavar="TEXT", default="", help="what it is for, shown in the list"
+    )
     make.add_argument(
         "--scope",
+        metavar="SCOPE",
         action="append",
         choices=SCOPES,
-        help="read: read the feed and the API; push: send events here; control: read, and "
-        "start and stop stations through the API; admin: control, and change settings through "
-        "the API (default: read; give it again for more; docs/API.md)",
+        help="`read` (read the feed and the API; the default), `push` (send events here), "
+        "`control` (also start, stop and change stations through the API) or `admin` (also "
+        "confirm a kind of radio through the API); give it again for more (docs/API.md#tokens)",
     )
     make.add_argument(
         "--all-kept",
         action="store_true",
-        help="on this machine, read everything kept, radio that stays here included (as the "
-        "page does); elsewhere it reads only what may leave, as any token",
+        help="on this machine, the token reads everything kept, radio that stays here included, "
+        "as the page does; elsewhere it reads only what may leave, as any token",
     )
     make.add_argument(
         "--remote",
         action="store_true",
-        help="a control or admin token may also be used from other machines (without it, only "
+        help="a `control` or `admin` token may also be used from other machines (without it, only "
         "from this one, and never through a proxy)",
     )
     make.add_argument(
         "--out",
         metavar="FILE",
-        help="write the token to FILE (only you can read it) instead of printing it",
+        help="write the token to `FILE`, readable by you only (mode 0600), instead of printing it",
     )
     make.set_defaults(func=cmd_make)
     actions.add_parser(

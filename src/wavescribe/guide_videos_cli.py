@@ -95,8 +95,14 @@ def add_parser(sub: Any) -> None:
         "version lists and which are on this Mac (the default), downloading them (only this "
         "reaches the internet), and removing the downloaded copy.",
     )
-    v.add_argument("--json", action="store_true", help="print the listing as one JSON line")
-    v.add_argument("--data", metavar="DIR", help="the data folder (default: data)")
+    v.add_argument(
+        "--json",
+        action="store_true",
+        help="print the listing as one JSON line (docs/AGENT_TOOLS.md)",
+    )
+    v.add_argument(
+        "--data", metavar="DIR", help="the data folder the downloaded copy is in (default `data`)"
+    )
     acts = v.add_subparsers(dest="action", metavar="ACTION")
     acts.add_parser("list", help="which videos this version lists, and which are on this Mac")
     d = acts.add_parser("download", help="download the videos not on this Mac (resumes)")

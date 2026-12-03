@@ -612,24 +612,28 @@ def test_kept_summaries_say_an_ai_model_wrote_them_and_which(node: Running) -> N
 def test_a_digest_the_token_may_not_read_is_none_to_it_when_read_aloud(
     node: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A digest kept with words heard on a kind of radio that doesn't leave this machine is read
+    """A digest with words heard on a kind of radio that doesn't leave this machine is read
     aloud by its id only for a token that reads everything kept here; to any other it is a
-    digest that doesn't exist (404 not_found), and nothing is spoken."""
+    digest that doesn't exist (404 not_found), and nothing is spoken. What is judged is the
+    digest read aloud, even where the copy kept in the store carries none of those words."""
     from types import SimpleNamespace
 
     from tests.alerts.test_past_summaries import made
+    from wavescribe.digest import Digest, Request
 
     hub, rid, spoken = node.app.hub, "kept-private-0001", []
     assert hub.store is not None
     when = time.time()
-    hub.store.add_digest(made(when - 3600, rid=rid), made_at=when, privacy=["private"])
+    hub.store.add_digest(made(when - 3600, rid=rid), made_at=when)  # no private words kept
+    request = Request("digest", ("a",), when - 3600, when, "en", id=rid)
+    digest = Digest(request, {}, {}, 0, [], {7: {"station": "a", "privacy": "private"}})
 
     class Speaker:  # stands in for the speech: what it was asked to read
         def start(self, digest: object) -> dict[str, bool]:
             spoken.append(digest)
             return {"started": True}
 
-    monkeypatch.setattr(hub, "digester", SimpleNamespace(kept={rid: "the digest"}.get))
+    monkeypatch.setattr(hub, "digester", SimpleNamespace(kept={rid: digest}.get))
     monkeypatch.setattr(hub, "speaker", Speaker())
     body = {"id": rid}
     status, data, _ = call(node, "POST", "/digest/speak", token(node, "control"), body=body)
@@ -637,7 +641,7 @@ def test_a_digest_the_token_may_not_read_is_none_to_it_when_read_aloud(
     assert spoken == []
     every = token(node, "control", all_kept=True)
     assert call(node, "POST", "/digest/speak", every, body=body)[0] == 200
-    assert spoken == ["the digest"]
+    assert spoken == [digest]
 
 
 # -- RDS --------------------------------------------------------------------------------------

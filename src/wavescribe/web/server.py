@@ -75,8 +75,8 @@ AT_WRONG = "at must be a moment in seconds since 1970, e.g. 1772614800"
 # (Intl.DateTimeFormat().resolvedOptions().timeZone).
 TZ_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]{0,30}(/[A-Za-z0-9_+-]{1,30}){0,2}")
 TZ_WRONG = "tz must be a time zone name this machine knows, e.g. Europe/Paris or UTC"
-# Read's feed of what was caught on the air and isn't kept as a station (``WebHub.caught``), as
-# /api/history's ``station``. A station id has no dot (config._STATION_ID), so none is this.
+# Read's feed of what was caught on the air and isn't added as a station (``WebHub.caught``),
+# as /api/history's ``station``. A station id has no dot (config._STATION_ID), so none is this.
 CAUGHT = "caught.air"
 RECENT_ALERTS = 30
 CLIENT_BACKLOG = 1000  # events a stream holds for its reader (``StreamQueue``)
@@ -352,7 +352,7 @@ class WebHub:
         limit: int = RECENT_PER_STATION,
         exports: Exports | None = None,
     ) -> list[dict[str, Any]]:
-        """Caught on the air: what was caught of open radio without being kept as a station,
+        """Caught on the air: what was caught of open radio without being added as a station,
         as ``history`` gives a station's lines (oldest first), each with ``caught`` true. From
         the store's catches (``Store.caught``); without a store, the lines heard in this run.
         For another machine, only what ``exports`` lets leave."""
@@ -368,7 +368,7 @@ class WebHub:
             lines = [
                 u for recent in self._recent.values() for u in recent.values() if u.get("caught")
             ]
-        lines = [u for u in lines if self.caught_line(u)]  # kept as a station since
+        lines = [u for u in lines if self.caught_line(u)]  # added as a station since
         lines = [u for u in lines if exports is None or exports.utterance(u)]
         lines.sort(key=lambda u: u["t_start"])
         return lines[-limit:]

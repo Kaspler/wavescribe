@@ -435,26 +435,43 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
     )
     p.add_argument(
         "--language",
+        metavar="TAG",
         default="auto",
-        help="what's spoken, as BCP-47, or auto (default): each utterance in its own",
+        help="what is spoken, as BCP-47, or `auto` (the default): each utterance in its own "
+        "language",
     )
     p.add_argument(
-        "--languages", nargs="*", help="with auto: the languages it may be (e.g. pt-PT es en)"
+        "--languages",
+        metavar="TAG",
+        nargs="*",
+        help="with `auto`: the languages it may be (`de en`)",
     )
-    p.add_argument("--translate", nargs="*", help="translate into these languages")
-    p.add_argument("--mode", choices=("nfm", "am"), help="default: from the band plan")
+    p.add_argument("--translate", metavar="TAG", nargs="*", help="translate into these languages")
+    p.add_argument(
+        "--mode",
+        metavar="MODE",
+        choices=("nfm", "am"),
+        help="`nfm` or `am` (default: the band plan's)",
+    )
     p.add_argument(
         "--threshold",
+        metavar="DB",
         type=float,
         default=8.0,
-        help="dB over a channel's noise floor that counts as a transmission (default 8)",
+        help="how far over a channel's noise floor counts as a transmission (default 8)",
     )
-    p.add_argument("--gain", type=float, help="tuner gain in dB (default: the receiver's)")
+    p.add_argument(
+        "--gain",
+        metavar="DB",
+        type=float,
+        help="tuner gain in dB (default: the receiver's own; for a dongle named by its serial, 30)",
+    )
     ppm(p)
     p.add_argument(
         "--acknowledge",
         action="store_true",
-        help="confirm you may listen to this radio here (docs/RADIO.md)",
+        help="confirm that you may listen to this kind of radio where you are, kept for the kind "
+        "(docs/RADIO.md#what-wavescribe-asks-you-once-per-kind)",
     )
     p.add_argument(
         "--minutes", type=minutes, help="stop after this long (default, or 0: until Ctrl-C)"
@@ -472,14 +489,24 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
     p = rsub.add_parser("catches", help="what watches caught and kept, with what was said")
     p.add_argument("--mhz", type=_arg(tunable_mhz), help="one channel only")
     p.add_argument(
-        "--width", type=_arg(catch_width), default=0.0, help="with --mhz: kHz either side"
+        "--width",
+        metavar="KHZ",
+        type=_arg(catch_width),
+        default=0.0,
+        help="with `--mhz`: this many kHz either side of it as well",
     )
-    p.add_argument("--hours", type=_arg(catch_hours), default=24.0, help="this far back (0: all)")
+    p.add_argument(
+        "--hours",
+        type=_arg(catch_hours),
+        default=24.0,
+        help="this far back (default 24; 0: everything)",
+    )
     p.add_argument(
         "--limit",
+        metavar="N",
         type=_arg(catch_limit),
         default=CATCHES,
-        help=f"at most this many ({CATCHES}; up to {MAX_CATCHES})",
+        help=f"at most this many (default {CATCHES}, up to {MAX_CATCHES})",
     )
     p.add_argument("--json", action="store_true", help="one JSON object per line (experimental)")
     p.set_defaults(func=cmd_catches)
@@ -487,8 +514,8 @@ def add_parsers(rsub: Any, add_store_args: Any, add_alert_args: Any, common: Any
     p = rsub.add_parser("note", help="name a frequency, note something about it, tag it")
     p.add_argument("mhz", type=_arg(tunable_mhz), help="the frequency in MHz, e.g. 446.00625")
     p.add_argument("--name", help="what to call it (also its name in `radio heard`)")
-    p.add_argument("--note", help="anything worth remembering about it")
-    p.add_argument("--tag", nargs="*", help="tags, e.g. family hiking")
-    p.add_argument("--clear", action="store_true", help="forget what was noted")
+    p.add_argument("--note", metavar="TEXT", help="anything worth remembering about it")
+    p.add_argument("--tag", nargs="*", help="tags, such as `family hiking`")
+    p.add_argument("--clear", action="store_true", help="forget what was noted for it")
     common(p)
     p.set_defaults(func=cmd_note)

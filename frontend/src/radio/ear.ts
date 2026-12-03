@@ -37,7 +37,7 @@ export interface Ear {
   kept: string | null;
   privacy: string | null;
   band: string | null;
-  /** What is kept of it, in the server's words ("not kept until you keep it"). */
+  /** What is kept of it, in the server's words ("not kept until you add it"). */
   retention: string | null;
   signal_db: number | null;
   /** What it hears, as the server judges it against the window's floor (it holds a state a moment

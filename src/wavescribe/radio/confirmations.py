@@ -7,7 +7,7 @@ per kind of radio, in one sentence (``says``), and never ahead of need:
 
 - ``listen``: before listening to aircraft and ship radio (utility) or to walkie-talkies,
   business radio and unlisted frequencies (private) the first time: hearing it, writing it
-  down, keeping it as a station, watching its band;
+  down, adding it as a station, watching its band;
 - ``keep_more``: before keeping more of a kind than its default: its words for longer, any of
   its sound;
 - ``send_out``: before what is heard on a kind other than broadcast may leave this Mac (the

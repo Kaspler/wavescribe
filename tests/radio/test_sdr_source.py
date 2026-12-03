@@ -311,7 +311,9 @@ def test_a_receiver_program_is_read_then_killed_reaped_and_heard_to_its_last_wor
     )
     heard: list[str] = []
     owned: list[object] = []
-    with sdr.Capture(cmd, heard.append, own=lambda p: owned.append(p) or p) as cap:
+    with sdr.Capture(
+        cmd, heard.append, own=lambda p: owned.append(p) or p, name="rtl_fake-stderr-a"
+    ) as cap:
         got = b""
         while len(got) < 16:
             data = cap.read(5)
@@ -319,6 +321,7 @@ def test_a_receiver_program_is_read_then_killed_reaped_and_heard_to_its_last_wor
             got += data
         assert got == b"IQ" * 8 and cap.read(0) is None  # nothing more yet: it still runs
         wait_for(lambda: len(heard) == 2)
+        assert "rtl_fake-stderr-a" in {t.name for t in threading.enumerate()}  # its reader
         proc = cap.proc
         assert owned == [proc] and proc.poll() is None
     assert proc.returncode is not None and proc.stdout is not None and proc.stdout.closed

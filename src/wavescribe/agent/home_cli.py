@@ -507,8 +507,11 @@ def add_parser(sub: Any) -> None:
     here = "the Wavescribe running in this home"
     pause = sub.add_parser("pause", help=f"pause all listening in {here}")
     resume = sub.add_parser("resume", help=f"resume listening in {here}")
-    for p in (pause, resume):
-        json_arg(p, "the server's answer, as one line of JSON")
+    for p, paused in (
+        (pause, '{"paused": true, "since": 1777882502.1}'),
+        (resume, '{"paused": false, "since": null}'),
+    ):
+        json_arg(p, f"the server's answer, as one line of JSON: `{paused}`")
         p.set_defaults(func=cmd_pause)
 
     stations = sub.add_parser(
@@ -517,7 +520,10 @@ def add_parser(sub: Any) -> None:
         "or translate what one said afterwards",
     )
     stations.set_defaults(func=cmd_stations_list)
-    json_arg(stations, "one JSON object per station, as /feed/v1/stations gives it")
+    json_arg(
+        stations,
+        "one JSON object per station, as `/feed/v1/stations` gives it (docs/FEED.md#pull-feedv1)",
+    )
     actions = stations.add_subparsers(dest="stations_command", metavar="ACTION")
     p = actions.add_parser("list", help="the stations, and which are running (default)")
     json_arg(p, "one JSON object per station, as /feed/v1/stations gives it", under=True)
@@ -525,34 +531,47 @@ def add_parser(sub: Any) -> None:
     p = actions.add_parser(
         "add", help="add an internet station by its stream address, or a list of them"
     )
-    p.add_argument("--url", help="the stream's address (http:// or https://)")
+    p.add_argument("--url", help="the stream's address, `http://` or `https://`")
     p.add_argument("--name", help="what to call it")
-    p.add_argument("--language", metavar="TAG", help="what it speaks, as BCP-47 (es-ES), or auto")
+    p.add_argument(
+        "--language", metavar="TAG", help="what it speaks, as BCP-47 (`es-ES`), or `auto`"
+    )
     p.add_argument(
         "--list",
         metavar="NAME",
         help="add every station of a list that comes with Wavescribe instead, "
-        "stations.NAME.example.toml (world: news in eight languages), skipping those already here",
+        "`stations.NAME.example.toml` (`world`: news in eight languages), skipping those already "
+        "here (not with `--url`, `--name` or `--language`)",
     )
     p.add_argument(
         "--translate",
         nargs="+",
         metavar="TAG",
-        help="translate into these languages, or none for the original words only (default: "
-        "the languages chosen for this Wavescribe; a list asks for them when none is chosen)",
+        help="translate into these languages, or `none` for their own words only (default: the "
+        "languages chosen for this Wavescribe; a list whose stations name none, as `world`, asks "
+        "for `--translate` while none is chosen, exit code 2, and with `--json` prints "
+        '`{"error", "code": "no_language"}`)',
     )
     p.add_argument(
         "--mode",
+        metavar="MODE",
         choices=list(MODES),
-        help="listen (sound only, not written down), transcribe, or translate too (the default)",
+        help="`listen` (listen only: no text, no model needed), `transcribe`, or `translate` "
+        "(transcribe and translate; the default)",
     )
     p.add_argument(
         "--start",
         action=argparse.BooleanOptionalAction,
-        help="start it now, or only add it (default: a station named with --url starts, a "
-        "list's stations are only added)",
+        help="start it now, or only add it (default: a station named with `--url` starts, a "
+        "list's stations are only added). With a list, `--start` also starts its stations that "
+        "were here already",
     )
-    json_arg(p, "one JSON object per station added, as /feed/v1/stations gives it", under=True)
+    json_arg(
+        p,
+        "one JSON object per station added, as `stations list --json` gives it; what was "
+        "skipped or refused goes to stderr",
+        under=True,
+    )
     p.set_defaults(func=cmd_stations_add)
     p = actions.add_parser(
         "translate",
@@ -570,5 +589,10 @@ def add_parser(sub: Any) -> None:
         metavar="N",
         help="at most N lines, the newest first (default and most: 500)",
     )
-    json_arg(p, "the request as it ended, as one line of JSON", under=True)
+    json_arg(
+        p,
+        "the request as it ended, as one line of JSON, as `GET /api/v1/translate-later` "
+        "gives it (docs/API.md#routes)",
+        under=True,
+    )
     p.set_defaults(func=cmd_stations_translate)

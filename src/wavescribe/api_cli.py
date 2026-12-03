@@ -452,14 +452,25 @@ def add_parser(sub: Any) -> None:
         "found or Wavescribe failed, 2 the request doesn't fit, 3 no Wavescribe answers, "
         "4 refused as things stand, 5 the token isn't allowed.",
     )
-    p.add_argument("--url", help="the Wavescribe to ask (default: the one running in this home)")
+    p.add_argument(
+        "--url",
+        help="the Wavescribe to ask (default: the one running in this home); goes before the "
+        "operation",
+    )
     p.add_argument(
         "--token-file",
         metavar="FILE",
-        help=f"the file holding the token (default: ${TOKEN_ENV}); "
-        "`token make --out FILE` writes one",
+        help=f"the file that holds the token (default: `${TOKEN_ENV}`), as `token make --out "
+        "FILE` writes one; goes before the operation. The token is never taken from the command "
+        "line, where other users' `ps` would show it; a file other users can read is used with a "
+        "warning",
     )
-    p.add_argument("--json", action="store_true", help="answers, and the list, as JSON lines")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="the answer, or the refusal, as one line of JSON on stdout; with no operation, the "
+        "list as JSON lines",
+    )
     p.add_argument(
         "operation",
         nargs="?",

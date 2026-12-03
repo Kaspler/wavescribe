@@ -270,8 +270,8 @@ def cmd_download(args: argparse.Namespace) -> int:
 
 
 def add_parser(sub: Any) -> None:
-    def json_arg(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--json", action="store_true", help="the server's answer, as JSON")
+    def json_arg(p: argparse.ArgumentParser, help: str = "the server's answer, as JSON") -> None:
+        p.add_argument("--json", action="store_true", help=help)
 
     # Registered by its name, as scripts/commit_checks.py reads the commands from the source.
     setup = sub.add_parser(
@@ -281,58 +281,75 @@ def add_parser(sub: Any) -> None:
     setup.set_defaults(func=cmd_setup, setup_command="status")
     actions = setup.add_subparsers(dest="setup_command", metavar="ACTION")
     p = actions.add_parser("status", help="the steps, the goals and what comes next (default)")
-    json_arg(p)
+    json_arg(p, "the journey as `GET /api/v1/setup` gives it")
     p.set_defaults(func=cmd_setup)
     p = actions.add_parser("goals", help="the goals offered, or choose some (none: no goal)")
     p.add_argument("goals", nargs="*", metavar="GOAL", help="goal ids to choose, or none")
-    json_arg(p)
+    json_arg(p, "the journey, with each goal's `chosen`")
     p.set_defaults(func=cmd_setup)
     p = actions.add_parser("where", help="the country chosen and its band plan, or choose one")
     p.add_argument("country", nargs="?", metavar="CC", help="a two-letter country code")
-    p.add_argument("--clear", action="store_true", help="forget the country chosen")
-    json_arg(p)
+    p.add_argument(
+        "--clear",
+        action="store_true",
+        help="forget the country chosen (the band plan's region stays)",
+    )
+    json_arg(
+        p, "where you are, as `GET /api/v1/setup/where` gives it, without the list of countries"
+    )
     p.set_defaults(func=cmd_where)
     p = actions.add_parser("languages", help="the languages on the air and those you read in")
     p.add_argument(
         "--on-air",
         nargs="+",
         metavar="TAG",
-        help="the languages on the air, detect when you don't know yet, or none to "
-        "take the answer back",
+        help="the languages on the air, as BCP-47 tags; `detect` when you don't know yet (the "
+        "speech model that tells languages apart is planned, and choosing them later is faster "
+        "and more accurate); `none` takes the answer back",
     )
-    p.add_argument("--into", nargs="+", metavar="TAG", help="to read it in, or none")
-    json_arg(p)
+    p.add_argument(
+        "--into",
+        nargs="+",
+        metavar="TAG",
+        help="the languages to read it in, as Settings → Languages chooses them, or `none` for "
+        "the original words only",
+    )
+    json_arg(p, "the languages, as `GET /api/v1/setup/languages` gives them")
     p.set_defaults(func=cmd_languages)
     p = actions.add_parser("decline", help="switch a job off knowingly, or --undo to want it")
     p.add_argument(
         "job", choices=["translation", "rules_in_words", "summaries"], help="the job to switch off"
     )
-    p.add_argument("--undo", action="store_true", help="want it again")
-    json_arg(p)
+    p.add_argument("--undo", action="store_true", help="want the job again")
+    json_arg(p, "the journey after, with `declined`")
     p.set_defaults(func=cmd_setup)
     p = actions.add_parser("receivers", help="each receiver: plugged in, free, antenna, role")
-    json_arg(p)
+    json_arg(p, "one line per receiver, as `GET /api/v1/setup/receivers` gives them")
     p.set_defaults(func=cmd_receivers)
     p = actions.add_parser("kinds", help="each kind of radio here, and what it asks of you")
-    json_arg(p)
+    json_arg(p, "one line per kind of radio")
     p.set_defaults(func=cmd_kinds)
-    p = actions.add_parser("ready", help="whether each goal works on this Mac with no internet")
-    json_arg(p)
+    p = actions.add_parser(
+        "ready", help="whether each goal chosen works on this Mac with no internet"
+    )
+    json_arg(p, "the answer of `GET /api/v1/setup/ready`")
     p.set_defaults(func=cmd_ready)
     p = actions.add_parser("download", help="download what the goals need, in order")
     p.add_argument("ids", nargs="*", metavar="MODEL", help="only these (default: the order's)")
-    p.add_argument("--stop", action="store_true", help="stop the downloads")
-    json_arg(p)
+    p.add_argument(
+        "--stop", action="store_true", help="stop the downloads; what they kept stays for the next"
+    )
+    json_arg(p, "the queue: `state`, `batches`, `current`, `done`, `failed`, `refused`")
     p.set_defaults(func=cmd_download)
     p = actions.add_parser("step", help="mark a step done or skipped, or to do again")
     p.add_argument("step", help="the step's id, as setup status lists them")
     p.add_argument("state", choices=["done", "skipped", "todo"], help="what to mark it")
-    json_arg(p)
+    json_arg(p, "the journey after")
     p.set_defaults(func=cmd_setup)
     for name, words in (
         ("skip", "skip every step left: nothing else changes"),
         ("restart", "every step to do again; the choices stay"),
     ):
         p = actions.add_parser(name, help=words)
-        json_arg(p)
+        json_arg(p, "the journey after")
         p.set_defaults(func=cmd_setup)

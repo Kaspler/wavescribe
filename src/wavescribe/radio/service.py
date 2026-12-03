@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from wavescribe.config import ANY_RECEIVER, ConfigError, hears, radio_policy
 from wavescribe.dsp import (
+    BAD_MODE,
     MODES,
     OFF_CENTRE_HZ,
     WFM_CHANNEL_HZ,
@@ -2113,7 +2114,7 @@ class RadioService:
         band = lookup(freq, region)
         mode = raw.get("mode") or (band.mode if band and band.mode else "nfm")
         if mode not in MODES:  # the same bad request for every caller, whatever it is given
-            raise RadioError(f"The mode is one of {', '.join(MODES)}.", "bad_mode")
+            raise RadioError(sentence(BAD_MODE), "bad_mode")
         ack = bool(raw.get("acknowledge"))
         privacy, band_id, channel_hz = self._kind_made(freq, mode, band, ack, kinds)
         if d is not None:
