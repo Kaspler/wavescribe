@@ -34,16 +34,9 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from wavescribe.config import ConfigError
-from wavescribe.digest import (
-    LANGUAGE_TAG,
-    MAX_MINUTES,
-    Busy,
-    Digest,
-    Digester,
-    Failed,
-    RequestError,
-    Unavailable,
-)
+from wavescribe.digest.answer import Busy, Digest, Failed, Unavailable
+from wavescribe.digest.digester import Digester
+from wavescribe.digest.request import LANGUAGE_TAG, MAX_MINUTES, RequestError
 from wavescribe.events import local_time
 from wavescribe.languages import same_language
 from wavescribe.log import event

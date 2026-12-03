@@ -24,6 +24,7 @@ from wavescribe.home import (  # likewise
     SETTINGS_PATH,
     given_path,
     holds,
+    keep_private,
 )
 from wavescribe.invocation import typed  # likewise
 from wavescribe.units import GB, size_text
@@ -458,7 +459,12 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     from wavescribe.sources.stream import StreamSource
 
     setup_logging(LOG_DIR, console_level=logging.INFO if args.verbose else logging.WARNING)
-    page = Settings().data
+    keep_private()  # what an earlier Wavescribe kept with wider rights
+    settings = Settings()
+    page = settings.data
+    # Listen runs no job in another place, but a key given in the environment is taken out
+    # all the same, before it starts any program.
+    build.open_keys(settings.path.parent, page)
     # The stations file's stations and the ones added on the page, as serve has them.
     config, errors = effective_config(read_stations(args.config), page)
     policies = Policies()  # what is kept of radio that isn't broadcast
@@ -544,7 +550,7 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
     elif args.source:
         factory = lambda st: StreamSource(st.id, args.source, realtime=args.realtime)  # noqa: E731
 
-    store = open_store(args, policies)  # one for the store and the alerter: those applied above
+    store = open_store(args, policies)  # one for all listen builds: those applied above
     printer = ResultPrinter()
     if store is not None:
         for s in stations:
@@ -563,6 +569,7 @@ def cmd_listen(args: argparse.Namespace) -> int:  # noqa: C901 - the command's o
         on_result=printer,
         source_factory=factory,
         clock=clock,
+        policies=policies,
     )
     if alerter is not None:
         build.connect_alerter(alerter, pipeline, lambda: stations)
@@ -644,6 +651,7 @@ def cmd_serve(args: argparse.Namespace) -> int:  # noqa: C901 - the command's op
         ended = f"process {args.parent_pid} (--parent-pid) ended"
         ready_file.watch_parent(args.parent_pid, lambda: stop_by_itself(ended))
     setup_logging(LOG_DIR, console_level=logging.INFO if args.verbose else logging.WARNING)
+    keep_private()  # what an earlier Wavescribe kept with wider rights
     from wavescribe.service import LOG_NAME, watch_log
 
     watch_log(LOG_DIR / LOG_NAME)  # run as the service: keep its log bounded

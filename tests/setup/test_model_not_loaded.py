@@ -25,7 +25,9 @@ from tests.web.test_api_v1 import node as node  # a fixture
 from tests.web.test_digest_web import LOCAL
 from wavescribe import modelload
 from wavescribe.ask import Asker
-from wavescribe.digest import Digester, NoModel, model_of
+from wavescribe.digest.answer import NoModel
+from wavescribe.digest.calls import model_of
+from wavescribe.digest.digester import Digester
 from wavescribe.rules import Hit, LlmRule, suggest
 from wavescribe.rules.llm import LlmRuleChecker
 from wavescribe.store import Store

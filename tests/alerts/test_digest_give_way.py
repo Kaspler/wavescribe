@@ -16,16 +16,10 @@ from tests.alerts.test_digest import NOW, STATIONS, FakeLlm, stocked
 from tests.pipeline.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListSource
 from tests.support.fakes.clock import FakeClock
 from tests.support.wait import wait_for
-from wavescribe.digest import (
-    DIGEST_PRIORITY,
-    GIVE_WAY_TIMES,
-    KEPT,
-    Busy,
-    Cancelled,
-    Digester,
-    RequestError,
-    model_of,
-)
+from wavescribe.digest.answer import Busy, Cancelled
+from wavescribe.digest.calls import DIGEST_PRIORITY, GIVE_WAY_TIMES, model_of
+from wavescribe.digest.digester import KEPT, Digester
+from wavescribe.digest.request import RequestError
 from wavescribe.pipeline import Pipeline
 
 TOKEN_S = 0.02

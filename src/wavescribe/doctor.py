@@ -29,6 +29,7 @@ import logging
 import os
 import re
 import shutil
+import stat
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -605,6 +606,7 @@ class Doctor:
                     'write text_days = "never" there',
                     kinds=kinds,
                 )
+            self._tokens_shown(path, base.stations)
 
         settings_path = Path(self.serve.settings)
         try:
@@ -732,6 +734,30 @@ class Doctor:
             f"station rules; keyword packs: {packs}",
         )
         self._uncovered(alerts)
+
+    def _tokens_shown(self, path: Path, stations: Sequence[Any]) -> None:
+        """A token for following another Wavescribe, written into the stations file, is as
+        private as that file, which is the person's and never changed here: warned of while
+        other accounts can read it. The page keeps such a token in the settings file, which
+        only its owner reads."""
+        holding = [s.id for s in stations if s.remote_token]
+        if not holding or not path.exists():
+            return
+        if not path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH):
+            return
+        named = ", ".join(holding[:3]) + (
+            f" and {len(holding) - 3} more" if len(holding) > 3 else ""
+        )
+        self.add(
+            "config",
+            "station tokens",
+            WARN,
+            f"{path} holds a token for following another Wavescribe ({named}), and other "
+            f"accounts on this {platform.MACHINE} can read it",
+            f"make the file yours alone (chmod 600 {path}), or follow from the page instead, "
+            "which keeps the token where only you can read it",
+            stations=holding,
+        )
 
     def _uncovered(self, alerts: Any) -> None:
         """Each language of a station written down that no keyword rule has words for, in the

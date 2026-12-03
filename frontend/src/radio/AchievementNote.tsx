@@ -5,6 +5,7 @@
 // page changes.
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
+import { usePoll } from "../lib/poll";
 import { go } from "../lib/router";
 import { ACHIEVEMENTS_HOME, NOTE_MS, newlyReached } from "./achieved";
 import { achievementsNow } from "./data";
@@ -19,34 +20,20 @@ export function useAchievementNote(on: boolean) {
   const seen = useRef<Set<string> | null>(null);
   const [queue, setQueue] = useState<Achievement[]>([]);
   const [count, setCount] = useState<{ reached: number; total: number } | null>(null);
+  const { data: list } = usePoll(achievementsNow, ASK_MS, { on });
+  // each list the server gives: the count, and the ones reached since the page opened
   useEffect(() => {
-    if (!on) return;
-    let live = true,
-      timer = 0;
-    const ask = async () => {
-      if (!document.hidden) {
-        const list = await achievementsNow();
-        if (!live) return;
-        if (list) {
-          setCount((c) => {
-            const reached = list.filter((a) => a.reached_at != null).length;
-            return c && c.reached === reached && c.total === list.length
-              ? c
-              : { reached, total: list.length };
-          });
-          const r = newlyReached(seen.current, list, since.current);
-          seen.current = r.seen;
-          if (r.fresh.length) setQueue((q) => [...q, ...r.fresh]);
-        }
-      }
-      if (live) timer = window.setTimeout(ask, ASK_MS);
-    };
-    void ask();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [on]);
+    if (!list) return;
+    setCount((c) => {
+      const reached = list.filter((a) => a.reached_at != null).length;
+      return c && c.reached === reached && c.total === list.length
+        ? c
+        : { reached, total: list.length };
+    });
+    const r = newlyReached(seen.current, list, since.current);
+    seen.current = r.seen;
+    if (r.fresh.length) setQueue((q) => [...q, ...r.fresh]);
+  }, [list]);
   return { now: queue[0] ?? null, done: () => setQueue((q) => q.slice(1)), count };
 }
 

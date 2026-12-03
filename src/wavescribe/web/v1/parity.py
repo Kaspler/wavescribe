@@ -15,10 +15,7 @@ import re
 PAGE = "page"
 MISSING = "missing"
 
-EXEMPT: dict[str, tuple[str, str]] = {
-    # The page's own screens.
-    "GET /radio/achievements": (PAGE, "the page's milestones in finding stations"),
-}
+EXEMPT: dict[str, tuple[str, str]] = {}
 
 
 def manage_key(method: str, pattern: str) -> str:

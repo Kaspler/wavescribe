@@ -11,6 +11,7 @@ from wavescribe.audio import AudioChunk
 
 if TYPE_CHECKING:
     from wavescribe.config import Station
+    from wavescribe.radio.policies import Policies
 
 
 @dataclass
@@ -49,8 +50,9 @@ class AudioSource(Protocol):
     def health(self) -> SourceHealth: ...
 
 
-def open_source(station: Station) -> AudioSource:
-    """The station's default source: its SDR when one is configured, else its internet stream."""
+def open_source(station: Station, policies: Policies | None = None) -> AudioSource:
+    """The station's default source: its SDR when one is configured, else its internet stream.
+    A watch's log tells where and when it heard what ``policies`` let it."""
     if station.out_of_reach:  # its receiver is tuned where it doesn't hear it
         raise ValueError(station.out_of_reach)
     if station.sdr is not None and station.sdr.watch is not None:
@@ -63,7 +65,12 @@ def open_source(station: Station) -> AudioSource:
         bin_hz = (catalog.spur_info().get(serial) or {}).get("bin_hz") or 0.0
         spurs = catalog.spurs(serial) if bin_hz else []
         return WatchSource(
-            station.id, station.sdr, spurs=spurs, spur_bin_hz=bin_hz, privacy=station.privacy
+            station.id,
+            station.sdr,
+            spurs=spurs,
+            spur_bin_hz=bin_hz,
+            privacy=station.privacy,
+            policies=policies,
         )
     if station.sdr is not None:
         from wavescribe.sources.sdr import SdrChannelSource

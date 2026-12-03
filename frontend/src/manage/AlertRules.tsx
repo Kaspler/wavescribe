@@ -39,6 +39,7 @@ import {
 import { AlertSound } from "./AlertSound";
 import { soundChoice } from "./soundChoice";
 import { type Any, ApiError, v1 } from "../lib/http";
+import { TRY_TEXT_MAX } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { andWords } from "../lib/words";
 import { SEVERITIES, SEV_WORD, knownLangs } from "./api";
@@ -1017,6 +1018,7 @@ function TryRules({ stations }: { stations: Any[] }) {
       <Textarea
         rows={2}
         value={text}
+        maxLength={TRY_TEXT_MAX}
         lang={lang}
         placeholder="A sentence as the radio would say it"
         aria-label="Sentence to try"

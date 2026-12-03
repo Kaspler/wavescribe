@@ -285,8 +285,9 @@ def effective_config(
     heard from there, where the dongle is, while the devices keep their saved places."""
     from wavescribe.radio import confirmations
 
-    # What was confirmed for each kind of radio, before any station is checked against it.
-    confirmations.load(base.radio_confirmed, data.get("radio") or {})
+    # What these settings confirm for each kind of radio, which their stations are checked
+    # against. Nothing is put in effect: a draft tried before it is saved confirms nothing.
+    listening = confirmations.listening(base.radio_confirmed, data.get("radio") or {})
     bound = bound or {}
     errors: dict[str, str] = {}
     devices: dict[str, SdrDevice] = {}
@@ -333,7 +334,8 @@ def effective_config(
             raw["translate_to"] = list(home)
             raw["alert_languages"] = raw["alert_languages"] or list(home)
         over = {k: v for k, v in overrides.get(s.id, {}).items() if k in OVERRIDE_KEYS}
-        stations.append(_build(raw, over, placing, errors, s, region, bound.get(s.id)))
+        built = _build(raw, over, placing, errors, s, region, bound.get(s.id), listening)
+        stations.append(built or s)  # with its base definition to fall back on, never None
         seen.add(s.id)
     for raw in data.get("station", []):
         sid = raw.get("id")
@@ -346,7 +348,9 @@ def effective_config(
             if home:
                 merged.setdefault("alert_languages", list(home))
         over = {k: v for k, v in overrides.get(sid, {}).items() if k in OVERRIDE_KEYS}
-        station = _build(merged, over, placing, errors, None, region, bound.get(str(sid)))
+        station = _build(
+            merged, over, placing, errors, None, region, bound.get(str(sid)), listening
+        )
         if station is not None:
             stations.append(station)
             seen.add(station.id)
@@ -379,13 +383,14 @@ def _build(
     fallback: Station | None,
     region: str | None = None,
     prefer: str | None = None,
+    listening: frozenset[str] = frozenset(),
 ) -> Station | None:
     sid = str(raw.get("id"))
     merged = {**raw, **over}
     # Page-only choices: in a page station's own entry, or in a file station's overrides.
     extra = {k: merged.pop(k) for k in ("asr_model", "mt_model", "disabled") if k in merged}
     try:
-        station = build_station(merged, f"station {sid!r}", devices, region, prefer)
+        station = build_station(merged, f"station {sid!r}", devices, region, prefer, listening)
     except ConfigError as e:
         errors[sid] = said(e)  # its code kept beside the words, for the page (refusal.py)
         if fallback is None and e.code == "acknowledge":
@@ -409,7 +414,9 @@ def _build(
             where, confirmed = f"station {sid!r}", raw.get("acknowledge", False)
             try:
                 hz, width = fallback.sdr.policed(region)  # a watch: its strictest channel
-                radio_policy(hz, fallback.sdr.mode, region, confirmed, where, width)
+                radio_policy(
+                    hz, fallback.sdr.mode, region, confirmed, where, width, listening=listening
+                )
             except ConfigError as unconfirmed:
                 errors[sid] = said(unconfirmed)
                 return replace(fallback, disabled=True)

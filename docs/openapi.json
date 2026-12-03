@@ -337,7 +337,7 @@
     "/api/v1/stations": {
       "get": {
         "operationId": "list_stations",
-        "summary": "The stations, each as the page lists it",
+        "summary": "The stations, each as the page lists it, and what a new one is made from",
         "tags": [
           "stations"
         ],
@@ -349,7 +349,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The stations, each as the page lists it",
+            "description": "The stations, each as the page lists it, and what a new one is made from",
             "content": {
               "application/json": {
                 "schema": {
@@ -441,10 +441,44 @@
                           "kind"
                         ]
                       }
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "language": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "the language a new station is in, BCP-47; null where none is given"
+                        },
+                        "translate_to": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the home's translation languages, BCP-47"
+                        },
+                        "translate_state": {
+                          "type": "string",
+                          "description": "the home's languages: never chosen, the original words only, or chosen",
+                          "enum": [
+                            "unset",
+                            "none",
+                            "set"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "language",
+                        "translate_to",
+                        "translate_state"
+                      ]
                     }
                   },
                   "required": [
-                    "stations"
+                    "stations",
+                    "defaults"
                   ]
                 },
                 "example": {
@@ -468,7 +502,14 @@
                       "mt_model": "qwen3.5-9b",
                       "waiting_why": null
                     }
-                  ]
+                  ],
+                  "defaults": {
+                    "language": "es-ES",
+                    "translate_to": [
+                      "en"
+                    ],
+                    "translate_state": "set"
+                  }
                 }
               }
             }
@@ -1604,7 +1645,7 @@
             }
           }
         },
-        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with who gave it: the page on this machine, or the token's id. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `stopping`, `terms`.",
+        "description": "The person's responsibility, as the sentence says (\"… I confirm I may listen to … where I am …, and I take responsibility for it.\", radio/confirmations.py), kept for the station's kind with who gave it: the page on this machine, or the token's id. A station a change of region left as the stricter kind it had (`privacy_region`: the kind this region counts it as) keeps that kind until `follow_region`, naming the region's kind as the person was shown it, confirms that one, as the page's note on the station does. Where the station no longer has that kind to follow (the region changed again), it is refused (409 `region_changed`, with the station's `privacy` and `privacy_region` now) and nothing is confirmed: no other kind is confirmed in its place. Laws on radio that isn't broadcast differ by country (docs/RADIO.md). Digital radio is never decoded, confirmed or not.\n\nRefusal codes: `not_found`, `region_changed`, `stopping`, `terms`.",
         "parameters": [
           {
             "name": "id",
@@ -1619,6 +1660,7 @@
         ],
         "x-refusals": [
           "not_found",
+          "region_changed",
           "stopping",
           "terms"
         ],
@@ -1632,6 +1674,17 @@
                   "switch_on": {
                     "type": "boolean",
                     "description": "also switch it on, when it was off until confirmed"
+                  },
+                  "follow_region": {
+                    "type": "string",
+                    "description": "a station kept as a stricter kind after a change of region: the kind this region counts it as (its privacy_region), as the person was shown it; that kind is confirmed instead and the stricter one dropped",
+                    "enum": [
+                      "broadcast",
+                      "amateur",
+                      "utility",
+                      "private",
+                      "digital"
+                    ]
                   }
                 }
               }
@@ -3005,11 +3058,18 @@
                             "type": "string",
                             "const": "alert"
                           },
+                          "version": {
+                            "type": "integer"
+                          },
                           "id": {
                             "type": [
                               "integer",
                               "null"
                             ]
+                          },
+                          "node": {
+                            "type": "object",
+                            "properties": {}
                           },
                           "rule": {
                             "type": [
@@ -3061,6 +3121,13 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "checked": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ],
+                            "description": "for a rule whose matches the LLM confirms (verify): true, it confirmed the match; false, raised without its answer; null, nothing was to be checked, or its answer hasn't come"
                           },
                           "station": {
                             "type": [
@@ -3151,6 +3218,18 @@
                               "integer",
                               "null"
                             ]
+                          },
+                          "audio_url": {
+                            "type": "string",
+                            "description": "where the sound it quotes is, where it is kept and this machine has a URL"
+                          },
+                          "cap_url": {
+                            "type": "string",
+                            "description": "the alert as a CAP 1.2 document, where this machine has a URL"
+                          },
+                          "page_url": {
+                            "type": "string",
+                            "description": "the page open at this alert, where this machine has a URL"
                           },
                           "delivered_at": {
                             "type": [
@@ -3355,11 +3434,18 @@
                       "type": "string",
                       "const": "alert"
                     },
+                    "version": {
+                      "type": "integer"
+                    },
                     "id": {
                       "type": [
                         "integer",
                         "null"
                       ]
+                    },
+                    "node": {
+                      "type": "object",
+                      "properties": {}
                     },
                     "rule": {
                       "type": [
@@ -3411,6 +3497,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "checked": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "for a rule whose matches the LLM confirms (verify): true, it confirmed the match; false, raised without its answer; null, nothing was to be checked, or its answer hasn't come"
                     },
                     "station": {
                       "type": [
@@ -3501,6 +3594,18 @@
                         "integer",
                         "null"
                       ]
+                    },
+                    "audio_url": {
+                      "type": "string",
+                      "description": "where the sound it quotes is, where it is kept and this machine has a URL"
+                    },
+                    "cap_url": {
+                      "type": "string",
+                      "description": "the alert as a CAP 1.2 document, where this machine has a URL"
+                    },
+                    "page_url": {
+                      "type": "string",
+                      "description": "the page open at this alert, where this machine has a URL"
                     },
                     "delivered_at": {
                       "type": [
@@ -3754,7 +3859,7 @@
             }
           }
         },
-        "description": "Waits for the whole answer, at most 180 s (504 `timeout`; the model stops there, at its next word, and goes back to its other work). Sent `Accept: text/event-stream`, the answer comes as Server-Sent Events while the model writes it instead: `waiting` (what it waits for, such as a model loading) until it begins, then `plan`, `sources`, the words as written (`text`), and `done` (with `model`) or `error` (with `code`: `timeout` after 180 s); each event's data carries `untrusted`. A token may ask 3 questions a minute; a few questions are answered at once in all, and one more waits its turn (429 `busy`). From another machine only when Wavescribe was started with `--allow-remote-ask`.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `busy`, `timeout`, `ask_failed`, `slow_down`, `terms`.",
+        "description": "Waits for the whole answer, at most 180 s (504 `timeout`; the model stops there, at its next word, and goes back to its other work). Sent `Accept: text/event-stream`, the answer comes as Server-Sent Events while the model writes it instead: `waiting` (what it waits for, such as a model loading) until it begins, then `plan`, `sources`, the words as written (`text`), and `done` (with `model`) or `error` (with `code`: `timeout` after 180 s); each event's data carries `untrusted`. A token may ask 3 questions a minute, the page on this machine as often as it likes; a few questions are answered at once in all, and one more waits its turn (429 `busy`). From another machine only when Wavescribe was started with `--allow-remote-ask`.\n\nRefusal codes: `no_store`, `no_llm`, `no_model`, `not_set_up`, `remote_ask_off`, `busy`, `timeout`, `ask_failed`, `slow_down`, `terms`.",
         "x-refusals": [
           "no_store",
           "no_llm",
@@ -4135,8 +4240,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "maxItems": 20,
-                    "description": "by default those heard then"
+                    "description": "by default those heard then; each a station of this home, as many as it has"
                   },
                   "minutes": {
                     "type": "number",
@@ -6947,8 +7051,7 @@
                       "type": "string",
                       "maxLength": 35
                     },
-                    "maxItems": 20,
-                    "description": "BCP-47 tags (a list, or one tag), \"detect\", or null"
+                    "description": "BCP-47 tags (a list, or one tag, as many as there are), \"detect\", or null"
                   }
                 },
                 "required": [
@@ -11031,6 +11134,90 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/radio/achievements": {
+      "get": {
+        "operationId": "list_achievements",
+        "summary": "The small firsts Wavescribe notes in finding stations, each with when it was reached",
+        "tags": [
+          "radio"
+        ],
+        "x-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The small firsts Wavescribe notes in finding stations, each with when it was reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "achievements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "takes": {
+                            "type": "string",
+                            "description": "what it needs, in one line"
+                          },
+                          "reached_at": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "when it was reached, in seconds since 1970; null: not yet"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "takes",
+                          "reached_at"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "achievements"
+                  ]
+                },
+                "example": {
+                  "achievements": [
+                    {
+                      "id": "first_words",
+                      "title": "First words written",
+                      "takes": "A line of broadcast or amateur radio written down from one of your receivers.",
+                      "reached_at": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "a refusal (docs/API.md#refusals)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "description": "In their order, as the page shows them. Read only: Wavescribe sets each itself, and only radio open to everyone counts towards one (radio/achievements.py)."
       }
     },
     "/api/v1/radio/catches": {
@@ -18039,7 +18226,7 @@
                       "type": "string",
                       "description": "BCP-47"
                     },
-                    "maxItems": 8
+                    "maxItems": 12
                   }
                 },
                 "required": [
@@ -19531,6 +19718,7 @@
             }
           }
         },
+        "description": "The first 30 words, of any length, and the first 12 languages are asked about; any more are left out, not refused.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19541,17 +19729,16 @@
                   "terms": {
                     "type": "array",
                     "items": {
-                      "type": "string",
-                      "maxLength": 100
+                      "type": "string"
                     },
-                    "maxItems": 40
+                    "description": "the rule's words; the first 30 are used"
                   },
                   "languages": {
                     "type": "array",
                     "items": {
                       "type": "string"
                     },
-                    "maxItems": 10
+                    "description": "BCP-47; the first 12 different ones are used"
                   }
                 },
                 "required": [
@@ -20681,7 +20868,7 @@
             }
           }
         },
-        "description": "Refused (409 `terms_changed`, with the `version` and `sha256` here now) unless it names the text on this machine now, so nobody accepts a text they weren't shown. The stations held for the terms at the start then start.\n\nRefusal codes: `terms_changed`, `no_terms`, `scope`.",
+        "description": "Refused (409 `terms_changed`, with the `version` and `sha256` here now) unless it names the text on this machine now, so nobody accepts a text they weren't shown. The stations held for the terms at the start then start. Kept with who accepted: the page on this machine (`via` page), or a program (`via` api, with the token's id).\n\nRefusal codes: `terms_changed`, `no_terms`, `scope`.",
         "x-refusals": [
           "terms_changed",
           "no_terms",

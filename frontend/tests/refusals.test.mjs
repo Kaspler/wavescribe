@@ -1,7 +1,102 @@
 // A refusal is read by its code and the fields that go with it, never by its words.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import * as L from "../src/lib/limits.ts";
 import { refused } from "../src/manage/refusals.ts";
+
+test("a form keeps what is typed within what /api/v1 takes, so the page is never refused for a length", () => {
+  const api = JSON.parse(readFileSync(new URL("../../docs/openapi.json", import.meta.url), "utf8"));
+  const most = (path, method, field) =>
+    api.paths[path][method].requestBody.content["application/json"].schema.properties[field]
+      .maxLength;
+  // each limit is the API's own, or less where the place it is kept takes less
+  const rows = [
+    ["NODE_NAME_MAX", "/api/v1/node", "post", "name"],
+    ["PUBLIC_URL_MAX", "/api/v1/node", "post", "public_url"],
+    ["TOKEN_LABEL_MAX", "/api/v1/tokens", "post", "label"],
+    ["TRY_TEXT_MAX", "/api/v1/rules/try", "post", "text"],
+    ["JOB_ADDRESS_MAX", "/api/v1/jobs/{job}", "post", "address"],
+    ["JOB_MODEL_MAX", "/api/v1/jobs/{job}", "post", "model"],
+    ["JOB_KEY_MAX", "/api/v1/jobs/{job}/key", "post", "key"],
+    ["ANTENNA_NAME_MAX", "/api/v1/radio/antennas", "post", "name"],
+    ["RECEIVER_ID_MAX", "/api/v1/receivers", "post", "id"],
+    ["SERIAL_MAX", "/api/v1/receivers", "post", "serial"],
+  ];
+  for (const [name, path, method, field] of rows) {
+    const theirs = most(path, method, field);
+    assert.ok(Number.isInteger(theirs), `${path} ${field} has a maxLength`);
+    if (name === "ANTENNA_NAME_MAX") assert.ok(L[name] <= theirs, name);
+    else assert.equal(L[name], theirs, name);
+  }
+  assert.deepEqual(
+    Object.keys(L)
+      .filter((k) => k.endsWith("_MAX"))
+      .sort(),
+    rows.map(([n]) => n).sort(),
+  );
+  // and every field that sends one carries it, as many times as the form has it; a field a person
+  // pastes into carries none, since a paste cut there would be kept cut, so wrong, without a word
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const uses = (f, name) => src(f).split(`maxLength={${name}}`).length - 1;
+  for (const [f, name, n] of [
+    ["manage/FeedApi.tsx", "NODE_NAME_MAX", 1],
+    ["manage/FeedApi.tsx", "PUBLIC_URL_MAX", 0],
+    ["manage/FeedApi.tsx", "TOKEN_LABEL_MAX", 1],
+    ["manage/AlertRules.tsx", "TRY_TEXT_MAX", 1],
+    ["manage/WhereModels.tsx", "JOB_ADDRESS_MAX", 0],
+    ["manage/WhereModels.tsx", "JOB_MODEL_MAX", 0],
+    ["manage/WhereModels.tsx", "JOB_KEY_MAX", 0],
+    ["radio/setup/Picker.tsx", "ANTENNA_NAME_MAX", 1],
+    ["manage/Receivers.tsx", "RECEIVER_ID_MAX", 1],
+    ["manage/Receivers.tsx", "SERIAL_MAX", 1],
+  ])
+    assert.equal(uses(f, name), n, `${f}: maxLength={${name}}`);
+});
+
+test("a pasted address, key or model's name longer than /api/v1 takes is said so on Save, with nothing sent, never cut", () => {
+  const x = (n, c = "a") => c.repeat(n);
+  // the public URL: the most is sent, one more is said
+  assert.equal(L.publicUrlLong(x(300)), null);
+  assert.equal(L.publicUrlLong(""), null, "empty: this machine's address on the network");
+  assert.equal(
+    L.publicUrlLong(x(301)),
+    "The public URL is longer than 300 characters, so nothing was saved. Give only the address other machines use for this one.",
+  );
+  // counted as the server counts: a character outside the basic plane is one
+  assert.equal(L.publicUrlLong(x(300, "😀")), null);
+  assert.equal(L.publicUrlLong(x(301, "😀")), L.PUBLIC_URL_LONG);
+  // the assistant: its address, then its model, then its key where one is sent
+  assert.equal(L.jobLong(x(300), x(200), x(512)), null);
+  assert.equal(L.jobLong(x(300), x(200), null), null);
+  assert.equal(
+    L.jobLong(x(301), x(201), x(513)),
+    "The address is longer than 300 characters, so nothing was saved. Paste only the address it answers at.",
+  );
+  assert.equal(
+    L.jobLong(x(300), x(201), x(513)),
+    "The model's name is longer than 200 characters, so nothing was saved. Give its name as the program or service lists it.",
+  );
+  assert.equal(
+    L.jobLong(x(300), x(200), x(513)),
+    "The key is longer than 512 characters, so nothing was saved. Paste the key again, by itself.",
+  );
+  assert.equal(L.jobLong(x(300), x(200), null), null, "no key sent: none is measured");
+  // Save asks before anything is sent, and says it where its other troubles are said
+  const src = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const node = src("manage/FeedApi.tsx");
+  assert.match(
+    node,
+    /run=\{async \(\) => \{\s+const long = publicUrlLong\(pub\);\s+if \(long\) throw new Error\(long\);\s+return v1\("POST", "\/api\/v1\/node", \{ body: \{ name, public_url: pub \} \}\);/,
+  );
+  const job = src("manage/WhereModels.tsx");
+  assert.match(
+    job,
+    /const sendsKey = !!key\.trim\(\) && place !== "built_in" && !plainHere;\s+const long =\s+place === "built_in"\s+\? null\s+: jobLong\(address\.trim\(\), model\.trim\(\), sendsKey \? key\.trim\(\) : null\);\s+if \(long\) \{\s+setResult\(long\);\s+return;\s+\}/,
+  );
+  assert.ok(job.indexOf("const long =") < job.indexOf('v1("POST", "/api/v1/jobs/{job}"'));
+  assert.match(job, /if \(sendsKey\) \{\s+await v1\("POST", "\/api\/v1\/jobs\/\{job\}\/key"/);
+});
 
 test("a band too wide for one receiver offers the slice the server gives", () => {
   const r = refused("Airband is 19.00 MHz wide…", {

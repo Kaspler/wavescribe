@@ -36,15 +36,17 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wavescribe.asr.checks import check_transcript
 from wavescribe.invocation import typed
 from wavescribe.languages import same_language
 from wavescribe.log import event
-from wavescribe.radio.bandplan import logged_text
 from wavescribe.radio.weak import WEAK
 from wavescribe.registry import ModelEntry, ModelRegistry
+
+if TYPE_CHECKING:
+    from wavescribe.radio.policies import Policies, Snapshot
 
 log = logging.getLogger(__name__)
 
@@ -191,11 +193,17 @@ class Rechecker:
                 self._broken.add(model[0].id)
 
     def offer(
-        self, result: Any, asr: ModelEntry, submit: Submit, done: Callable[[Any], None]
+        self,
+        result: Any,
+        asr: ModelEntry,
+        submit: Submit,
+        done: Callable[[Any], None],
+        policies: Policies,
     ) -> bool:
         """Queue a re-check of a flagged line, if it needs one and there is room. True when
         queued: ``done(result)`` is then called on the ASR thread once the verdict is in (and
-        the text replaced, if it was). Never raises: the ASR thread calls it."""
+        the text replaced, if it was); its log quotes what ``policies`` let it. Never raises:
+        the ASR thread calls it."""
         station = result.station
         if not result.transcript.text or other_language(result.flags) is None:
             return False
@@ -221,7 +229,7 @@ class Rechecker:
 
         def run(get: GetModel) -> None:
             try:
-                self._run(result, model, get, self._clock() - queued_at)
+                self._run(result, model, get, self._clock() - queued_at, policies.now())
             except Exception:
                 log.exception("re-checking a line from %s failed; it stays flagged", station.id)
             finally:
@@ -264,7 +272,9 @@ class Rechecker:
             **fields,
         )
 
-    def _run(self, result: Any, model: Model, get: GetModel, waited_s: float) -> None:
+    def _run(
+        self, result: Any, model: Model, get: GetModel, waited_s: float, snap: Snapshot
+    ) -> None:
         station, utt = result.station, result.utterance
         result.timings["recheck_wait_ms"] = waited_s * 1000
         if waited_s > self.max_wait_s:
@@ -295,7 +305,7 @@ class Rechecker:
             redo = whisper.transcribe(utt.samples, station.language)
             check = check_transcript(redo.text, utt.duration, station.language)
             if redo.text and check.drop is None and other_language(check.flags) is None:
-                fields["was"] = logged_text(station, result.transcript.text, 80)
+                fields["was"] = snap.logged_text(station, result.transcript.text, 80)
                 result.transcript = redo
                 # Its check's flags replace the old ones; heard through hiss stays (radio/weak.py).
                 weak = tuple(f for f in result.flags if f == WEAK)
@@ -316,6 +326,6 @@ class Rechecker:
             verdict=verdict,
             ms=round(ms, 1),
             s=round(utt.duration, 1),
-            text=logged_text(station, result.transcript.text, 80),
+            text=snap.logged_text(station, result.transcript.text, 80),
             **fields,
         )

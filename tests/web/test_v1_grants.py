@@ -79,14 +79,15 @@ def test_the_page_on_this_machine_is_the_person_there_without_a_token(
     assert statuses == {200}
 
 
-def test_the_page_s_questions_and_digests_share_one_allowance(node: Running) -> None:
-    """The page's questions are counted as one token's: 3 at once, then it is told to wait."""
+def test_the_page_s_questions_wait_only_for_a_place_never_for_an_allowance(node: Running) -> None:
+    """The page's questions aren't counted as a token's: with every place for a question taken,
+    each is told the model is busy, however many it asks, never to slow down."""
     node.app.hub.ask_unavailable = lambda: None  # as if a model were loaded
-    for _ in range(3):  # every place for a question taken: past the allowance, refused for that
+    for _ in range(3):  # every place for a question taken
         node.app.hub.asks.acquire()
     question = {"question": "What was said about water?"}
-    codes = [call(node, "POST", "/ask", body=question, headers=PAGE)[1]["code"] for _ in range(4)]
-    assert codes == ["busy", "busy", "busy", "slow_down"]
+    codes = [call(node, "POST", "/ask", body=question, headers=PAGE)[1]["code"] for _ in range(5)]
+    assert codes == ["busy"] * 5
 
 
 def test_the_page_s_rights_go_nowhere_its_requests_are_refused(node: Running) -> None:

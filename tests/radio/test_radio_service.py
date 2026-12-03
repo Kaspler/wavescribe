@@ -9,7 +9,7 @@ import pytest
 
 from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
-from wavescribe.radio import service
+from wavescribe.radio import confirmations, service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.scan import Signal, Sweep
 
@@ -421,13 +421,53 @@ def test_a_change_of_region_alone_never_loosens_a_stations_class(radio: Running)
     assert view["privacy_region"] == "amateur"
     assert radio.app.hub.exports().stations.isdisjoint({st["id"]})  # still kept here
 
-    status, view = radio.call("POST", f"/api/manage/stations/{st['id']}", {"acknowledge": True})
+    # Confirming it where it is, as the page's note does, follows the region: the floor goes.
+    at = f"/api/v1/stations/{st['id']}/confirm"
+    status, view = radio.call("POST", at, {})  # confirming alone keeps the class it has
+    assert status == 200 and view["privacy"] == "private" and view["privacy_region"] == "amateur"
+    status, err = radio.call("POST", at, {"follow_region": "utility"})  # not the one shown
+    assert status == 409 and err["code"] == "region_changed", err
+    assert "radio amateurs in this region now, not aircraft and ship radio" in err["error"]
+    assert (err["privacy"], err["privacy_region"]) == ("private", "amateur")
+    assert radio.app.config.get(st["id"]).privacy == "private"  # nothing changed
+    status, view = radio.call("POST", at, {"follow_region": "amateur"})
     assert status == 200 and view["privacy"] == "amateur" and view["privacy_region"] is None
     assert radio.app.config.get(st["id"]).privacy == "amateur"
+    assert all("privacy_floor" not in e for e in radio.app.settings.get("station") or [])
 
     # Stricter the other way round needs no floor: back in Europe it is private again.
     assert radio.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
     assert radio.app.config.get(st["id"]).privacy == "private"
+
+    # A tick for the note the page showed before the region changed back confirms nothing:
+    # never the kind it is now in that one's place.
+    assert radio.call("DELETE", "/api/v1/radio/confirmations/private/listen")[0] == 200
+    status, err = radio.call("POST", at, {"follow_region": "amateur"})
+    assert status == 409 and err["code"] == "region_changed", err
+    assert (err["privacy"], err["privacy_region"]) == ("private", None)
+    assert not confirmations.confirmed("private", "listen")
+
+
+def test_a_tick_sent_with_a_stations_change_on_the_page_route_confirms_nothing(
+    radio: Running,
+) -> None:
+    """``acknowledge`` named no kind: sent with a change, a tick for one kind could confirm
+    another. The page route takes it as /api/v1 does: no field of a change."""
+    radio.may_listen("private")
+    body = {"device": "x", "mhz": 446.00625, "language": "es-ES"}
+    status, st = radio.call("POST", "/api/v1/radio/tune", body)
+    assert status == 200 and st["privacy"] == "private"
+    at = f"/api/manage/stations/{st['id']}"
+    # Kept stricter after a change of region: a tick sent with a change follows nothing.
+    assert radio.call("POST", "/api/v1/radio/region", {"region": "2"})[0] == 200
+    status, view = radio.call("POST", at, {"acknowledge": True})
+    assert status == 200 and (view["privacy"], view["privacy_region"]) == ("private", "amateur")
+    # The region changed back: the tick the note asked for confirms no other kind instead.
+    assert radio.call("POST", "/api/v1/radio/region", {"region": "cept"})[0] == 200
+    assert radio.call("DELETE", "/api/v1/radio/confirmations/private/listen")[0] == 200
+    status, err = radio.call("POST", at, {"acknowledge": True})
+    assert status == 400 and err["code"] == "acknowledge", err  # it asks for the kind's own call
+    assert not confirmations.confirmed("private", "listen")
 
 
 def test_listening_is_refused_by_its_code_in_the_words_the_page_shows() -> None:

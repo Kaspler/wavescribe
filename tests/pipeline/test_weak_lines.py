@@ -31,6 +31,7 @@ from wavescribe.config import SdrDevice, SdrTuning, Station
 from wavescribe.events import utterance_event
 from wavescribe.pipeline import Result
 from wavescribe.radio.hearing import HISS_ON_DB
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.weak import WEAK, heard_weak, hiss_of, is_weak, left_out, wide_fm
 from wavescribe.rules import LlmRule, RuleSet
 from wavescribe.segment import Utterance
@@ -193,7 +194,7 @@ def test_a_recheck_that_replaces_the_text_keeps_the_weak_flag(tmp_path: Path) ->
     r = Result(
         st, u, Transcript("They said it in English.", "pt-PT", "first-asr"), flags=("lang:en", WEAK)
     )
-    rechecker._run(r, (WHISPER, Path()), lambda e, p: whisper, 0.0)
+    rechecker._run(r, (WHISPER, Path()), lambda e, p: whisper, 0.0, Policies().now())
     assert r.transcript.text == WHISPER_PT[2]
     assert r.flags == (WEAK, FLAG)
 

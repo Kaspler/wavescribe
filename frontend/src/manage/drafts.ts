@@ -3,6 +3,13 @@
 
 type Fields = Record<string, unknown>;
 
+/** The longest name a station takes (POST /api/v1/stations and /stations/{id}): a name filled in
+ * from elsewhere (a directory, a station heard, what a station sends about itself) is cut to it,
+ * and the name box takes no more. */
+export const STATION_NAME_MAX = 80;
+export const stationName = (name: string): string =>
+  Array.from(name).slice(0, STATION_NAME_MAX).join("");
+
 /** Whether two values from the server, or from a form built in the same shape, say the same. */
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;

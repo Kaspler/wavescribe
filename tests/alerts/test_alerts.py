@@ -337,6 +337,51 @@ def test_low_alerts_are_only_logged(tmp_path: Path) -> None:
     assert alert["severity"] == "low" and alert["status"] == "logged" and actions.calls == []
 
 
+def followed(text: str, said_at: float, clock_ahead_s: float = 0.0):
+    """A line from a followed machine, as the follower hands it on (remote.py): said at
+    ``said_at`` on that machine's clock, which runs ``clock_ahead_s`` ahead of ours."""
+    from wavescribe.config import Station
+    from wavescribe.remote import read_utterance, to_result
+
+    here = Station("a", "Rádio A", "pt-PT", ("en",), ())
+    event = {"station": {"id": "far-news"}, "text": text, "t_start": said_at}
+    return to_result(read_utterance(event), here, clock_ahead_s=clock_ahead_s)
+
+
+def test_a_line_said_days_before_it_came_is_kept_low_and_never_announced(tmp_path: Path) -> None:
+    """A followed machine that catches up after days away hands on what was said then: on
+    record, but not news now. The same said now is announced as usual."""
+    alerter, actions, clock, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    said = "Corte de água em Vila Nova amanhã."
+    old = followed(said, time.time() - 5 * 86400)
+    alerter.on_transcript(old)
+    [alert] = settle(seen)
+    assert (alert["severity"], alert["status"]) == ("low", "logged") and actions.calls == []
+    assert [h.capped for h in old.hits] == ["late"]
+
+    clock.now += 60
+    alerter.on_transcript(result("a", said, clock.now))
+    alerter.drain()
+    assert latest(seen)["severity"] == "critical"
+    assert [c[0] for c in actions.calls] == ["notify", "speak"]
+
+
+@pytest.mark.parametrize(("ago_s", "announced"), [(5, True), (5 * 86400, False)])
+def test_a_followed_machine_whose_clock_runs_behind_is_judged_by_its_own_clock(
+    tmp_path: Path, ago_s: float, announced: bool
+) -> None:
+    """A machine with no internet and no clock battery can run hours behind: a line it says now
+    reads as hours old here. Its answers say its time (the follower's ``clock_ahead_s``), so a
+    line said now is announced, and one said days ago is still held at low."""
+    alerter, actions, _, _, seen = make(tmp_path, {"en": EN, "uk": UK})
+    behind = 2 * 3600
+    line = followed("Corte de água em Vila Nova amanhã.", time.time() - behind - ago_s, -behind)
+    alerter.on_transcript(line)
+    [alert] = settle(seen)
+    assert alert["severity"] == ("critical" if announced else "low")
+    assert bool(actions.calls) is announced
+
+
 ES = "Mañana cortarán el agua en el centro de la ciudad por unas obras en las tuberías."
 
 

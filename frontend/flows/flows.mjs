@@ -94,6 +94,12 @@ async function main() {
     // A live stream or a read cut short by the next step's navigation is no failure of the page.
     const live = /\/(api\/events|feed\/v1\/events|api\/.*stream|api\/audio|api\/.*live)/;
     if (why === "net::ERR_ABORTED" && live.test(r.url())) return;
+    // A question's answer stream: while the flows intercept requests (the route above), the
+    // browser can call it aborted at its end, though the page has read it whole and its end is
+    // well formed (a plain client reads it to its end, and so does the browser with no route). The
+    // ask step checks the answer itself. Only this request, only that error, is let through.
+    const answer = /\/api\/(v1\/)?ask(\?|$)/;
+    if (why === "net::ERR_ABORTED" && r.method() === "POST" && answer.test(r.url())) return;
     if (cur) cur.failed.push(`${r.method()} ${r.url().replace(URL, "/")} ${why}`);
   });
   page.on("response", (r) => {

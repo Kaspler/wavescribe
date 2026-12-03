@@ -200,8 +200,8 @@ the short version.
 - [Access codes (feed tokens)](FEED.md#who-can-read-what) to read or to push, made on the page
   or with `wavescribe token`.
 - [An API for programs and agents](API.md), `/api/v1`, for everything the page does but
-  play sound and show its achievements, with tokens scoped to read, control or admin, limits and
-  an audit log.
+  play sound and show the guides, with tokens scoped to read, control or admin, limits and an
+  audit log.
 - [Every API route as a command](COMMANDS.md#wavescribe-api), with the same tokens, scopes and
   limits: `wavescribe api`.
 - [One central Wavescribe](FEED.md#many-places-one-central-server) that collects the text of

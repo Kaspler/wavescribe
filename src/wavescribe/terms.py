@@ -168,7 +168,7 @@ def state(settings: Settings | None = None) -> dict[str, Any]:
 
 
 def view(settings: Settings | None = None) -> dict[str, Any]:
-    """The text and its state (``GET /api/manage/setup/terms``), with the heading, the three
+    """The text and its state (``GET /api/v1/terms``), with the heading, the three
     lines and the question the first-run screen and the Terminal show above the text."""
     text = current()
     st = state(settings)

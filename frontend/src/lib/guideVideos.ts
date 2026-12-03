@@ -1,4 +1,4 @@
-// The screens' short videos (GET /api/manage/guides/videos; src/wavescribe/guide_videos.py): the
+// The screens' short videos (GET /api/v1/guides/videos; src/wavescribe/guide_videos.py): the
 // ones this version lists, which are on this Mac, and the one download that gets the rest. The
 // server decides everything: whether each is installed, and whether it still matches its screen
 // (`current`); the page compares nothing. With none listed (no set ships yet) there is no slot,

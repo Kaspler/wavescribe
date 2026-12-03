@@ -38,6 +38,9 @@ ELAPSED_CLOCK: int | None = (
     time.CLOCK_MONOTONIC if IS_MAC else getattr(time, "CLOCK_BOOTTIME", None)
 )
 FILE_LOCKS = importlib.util.find_spec("fcntl") is not None  # none on Windows
+# Whether files and folders carry their owner's, group's and others' rights (POSIX), which
+# Wavescribe keeps to the owner alone (home.PRIVATE); Windows has none of these.
+OWNER_RIGHTS = os.name == "posix"
 # Whether a socket with SO_REUSEADDR binds the wildcard address of a port beside another that
 # listens on one address of it, as on macOS, the BSDs and Windows. Linux refuses that bind
 # whoever listens, so no program takes the wildcard there while the page listens.

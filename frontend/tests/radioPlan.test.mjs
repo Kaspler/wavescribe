@@ -414,6 +414,6 @@ test("the sheet: its own address, opened from a press, the server's words, the p
   const data = src("radio/data.ts");
   assert.match(
     data,
-    /await api\("POST", `\/radio\/confirmations\/\$\{encodeURIComponent\(kind\)\}\/listen`, \{\}\);/,
+    /await v1\("POST", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}", listenTo\(kind\)\);/,
   );
 });

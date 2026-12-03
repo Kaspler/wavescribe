@@ -36,7 +36,8 @@ from wavescribe.config import SdrTuning
 from wavescribe.dsp.activity import CARRIER_S, Activity, ActivityDetector, IqHistory
 from wavescribe.dsp.channel import NarrowbandDemodulator
 from wavescribe.log import event
-from wavescribe.radio.bandplan import logged_where, lookup
+from wavescribe.radio.bandplan import lookup
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.watch import (
     OVERLOAD_SHOWN_S,
     Catch,
@@ -91,6 +92,7 @@ class Catcher:
         carrier_s: float = CARRIER_S,
         station_id: str = "",
         privacy: str = "private",
+        policies: Policies | None = None,
     ) -> None:
         watch = tuning.watch
         if watch is None:
@@ -99,6 +101,7 @@ class Catcher:
         self.watch: Watch = watch
         self.station_id = station_id
         self.privacy = privacy
+        self.policies = policies or Policies()  # what the log may say of where and when
         d = tuning.device
         self._rate, self._centre = d.sample_rate, d.center_hz
         self._decim = d.sample_rate // SAMPLE_RATE
@@ -192,7 +195,7 @@ class Catcher:
     def where(self, **fields: object) -> dict[str, object]:
         """Fields for the log that say where and when something was heard: none for a class
         that keeps no text, whose log must not keep what its catches don't."""
-        return logged_where(self.privacy, **fields)
+        return self.policies.now().logged_where(self.privacy, **fields)
 
     def feed(self, iq: np.ndarray, t_end: float) -> list[Catch]:
         self._history.append(iq)
@@ -325,13 +328,16 @@ class WatchSource:
         spur_bin_hz: float = 0.0,
         privacy: str = "private",
         queue_catches: int = QUEUE_CATCHES,
+        policies: Policies | None = None,
     ) -> None:
-        """``privacy`` is the watch's class, kept with each catch."""
+        """``privacy`` is the watch's class, kept with each catch; ``policies`` say what the
+        log may tell of where and when a catch was heard."""
         self.station_id = station_id
         self.tuning = tuning
         self._device = device or shared_device(tuning.device)
         self._spurs, self._spur_bin_hz = tuple(spurs), spur_bin_hz
         self._privacy = privacy
+        self._policies = policies
         self._catcher = self._new_catcher()
         self._q: queue.Queue[Catch | None] = queue.Queue(maxsize=queue_catches)
         self._closed = threading.Event()
@@ -352,6 +358,7 @@ class WatchSource:
             spur_bin_hz=self._spur_bin_hz,
             station_id=self.station_id,
             privacy=self._privacy,
+            policies=self._policies,
         )
 
     @property

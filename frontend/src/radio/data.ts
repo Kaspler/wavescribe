@@ -12,7 +12,8 @@
 // and beside them the kept stations, what the store keeps, Keep itself, and what a reader on
 // another machine may see (/api/state, since /api/manage answers only this machine).
 import { fetchRead } from "../lib/auth";
-import { ApiError, api } from "../lib/http";
+import type { ConfirmRadioKind } from "../lib/api-types";
+import { ApiError, api, v1 } from "../lib/http";
 import type { Retention } from "../lib/retention";
 import type { KeptDays, KindRule, KindRules } from "../lib/kinds";
 import { S } from "../lib/live";
@@ -443,25 +444,32 @@ export async function achievementsNow(): Promise<Achievement[] | null> {
   }
 }
 
-/** The person confirms that they may listen to a kind of radio (POST /radio/confirmations/<kind>/
- * listen): their own tick, sent as they give it, kept for the kind. The answer is every kind's
- * confirmations; `given` is false where it was given already. */
+/** A kind of radio's listening, as /api/v1 names the confirmation. */
+const listenTo = (kind: string) => ({
+  params: { kind: kind as ConfirmRadioKind["params"]["kind"], act: "listen" as const },
+});
+
+/** The person confirms that they may listen to a kind of radio (POST
+ * /api/v1/radio/confirmations/<kind>/listen, the call every place that confirms makes): their
+ * own tick, sent as they give it, kept for the kind. The answer is every kind's confirmations;
+ * `given` is false where it was given already. */
 export async function confirmListen(kind: string): Promise<void> {
-  await api("POST", `/radio/confirmations/${encodeURIComponent(kind)}/listen`, {});
+  await v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", listenTo(kind));
 }
 
 /** Takes back the person's confirmation that they may listen to a kind of radio (DELETE
- * /radio/confirmations/<kind>/listen), as easily as it was given: the kind as the server names
- * it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
+ * /api/v1/radio/confirmations/<kind>/listen), as easily as it was given: the kind as the server
+ * names it, whether it was given (`withdrawn`), and what that stopped (words.ts stoppedWords). */
 export async function withdrawListen(kind: string): Promise<{
   name: string;
   withdrawn: boolean;
   stopped: { stations: string[]; ear: boolean; tuned: string[] };
 }> {
-  const r = await api<Record<string, any>>(
+  const r = (await v1(
     "DELETE",
-    `/radio/confirmations/${encodeURIComponent(kind)}/listen`,
-  );
+    "/api/v1/radio/confirmations/{kind}/{act}",
+    listenTo(kind),
+  )) as unknown as Record<string, any>;
   const s = r?.stopped && typeof r.stopped === "object" ? r.stopped : {};
   const strs = (v: unknown) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];

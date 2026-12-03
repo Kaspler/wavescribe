@@ -516,22 +516,22 @@
                 }
             }
         ],
-        "./src/wavescribe/digest/__init__.py": [
-            {
-                "code": "reportOptionalOperand",
-                "range": {
-                    "startColumn": 64,
-                    "endColumn": 68,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./src/wavescribe/digest/schedule.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 72,
                     "endColumn": 77,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./src/wavescribe/digest/selection.py": [
+            {
+                "code": "reportOptionalOperand",
+                "range": {
+                    "startColumn": 64,
+                    "endColumn": 68,
                     "lineCount": 1
                 }
             }
@@ -1500,14 +1500,6 @@
                 "range": {
                     "startColumn": 32,
                     "endColumn": 36,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 24,
-                    "endColumn": 86,
                     "lineCount": 1
                 }
             }

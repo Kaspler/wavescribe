@@ -51,14 +51,14 @@ Python, bottom to top. A module may import its own layer and the ones below, nev
    `mlxmem.py`), `models/` (the backends that run models, by name, and what each can do),
    `downloads.py`, `system.py`, `catalog/`, `outside/` (where the assistant runs)
    and `radio/holders.py`.
-3. **Pipeline and radio:** the work that joins the parts. `pipeline.py`, `build.py` (the
-   store, the alerter and the pipeline that `listen` and `serve` both run, built one way),
-   `rules/`, `alerts/`, `outputs.py`, `mesh.py`, `remote.py`, `ask.py`, `digest/`,
-   `translate/later.py`, `outside/assistant.py` and `radio/` (scans, the receivers and their
-   sessions, the keeper, the ear, the hand tuner, marking what the detectors see).
-4. **The app:** `app.py` (`App`, one serve session: it builds the radio, and the alerter and
-   the pipeline through `build.py`, and applies what the page changes), with `admin.py`,
-   `setup.py` and `trials.py`.
+3. **Pipeline and radio:** the work that joins the parts. `pipeline.py`, `build.py` (what
+   `listen` and `serve` both run, built one way: the keys, the store, the alerter and the
+   pipeline), `rules/`, `alerts/`, `outputs.py`, `mesh.py`, `remote.py`, `ask.py`,
+   `digest/`, `translate/later.py`, `outside/assistant.py` and `radio/` (scans, the receivers
+   and their sessions, the keeper, the ear, the hand tuner, marking what the detectors see).
+4. **The app:** `app.py` (`App`, one serve session: it builds the radio, and the keys, the
+   alerter and the pipeline through `build.py`, and applies what the page changes), with
+   `admin.py`, `setup.py` and `trials.py`.
 5. **Edges:** the ways in. `web/` (the server, the page's `/api/manage`, `/api/v1`,
    `/feed/v1`), `agent/` (the MCP server and the commands that reach a running serve),
    `cli.py`, `api_cli.py`, `token_cli.py`, `doctor.py`, `service.py` and the `cli` modules of
@@ -151,7 +151,7 @@ notifications) sits behind one, with a portable fallback where one is reasonable
 | `Actions` (`alerts/actions.py`) | deliver an alert on this machine | `MacActions` (a notification, `say`, a sound, through `platform/mac.py`), `LogOnlyActions` |
 | Outputs (`outputs.py`, `mesh.py`) | push events to where the person pointed them | webhooks and live pushes; mesh messages through the `meshtastic` program |
 | `Store` (`store.py`) | persistence, search, the speech archive | `Store` (SQLite, FTS5), `AudioArchive` (Opus through ffmpeg) |
-| `Asker`, `Digester` (`ask.py`, `digest/`) | answer a question; pick out what was said | through the LLM queue |
+| `Asker`, `Digester` (`ask.py`, `digest/digester.py`) | answer a question; pick out what was said | through the LLM queue |
 | `Assistant` (`outside/`) | where the LLM jobs run: built in, a model program on this Mac or another computer, or an online service with the person's key | `Assistant` |
 | `ModelRegistry` (`registry.py`) | the tracked `models.toml` merged with the person's own entries | `ModelRegistry` |
 | `ServiceManager` (`service.py`) | run serve in the background, the system's own way | `LaunchdService` (a LaunchAgent; launchctl through `platform/mac.py`) |

@@ -256,6 +256,29 @@ def test_through_a_proxy_the_pages_reads_need_a_token(tmp_path: Path, monkeypatc
         node.close()
 
 
+def test_an_authorization_header_without_a_bearer_token_carries_none(tmp_path: Path) -> None:
+    """As on /api/v1: an Authorization header that holds no ``Bearer <token>`` (a proxy's own
+    login, say) is a token sent wrongly, refused (401): never a request with none, which reads
+    here, nor one whose ``?token=`` is taken instead."""
+    from tests.support.app import Running, make_app
+
+    node = Running(make_app(tmp_path))
+    try:
+        token = node.app.create_token("viewer", ["read"])["token"]
+        in_url = f"/feed/v1/node?token={token}"
+        assert node.call("GET", "/feed/v1/node")[0] == 200  # this machine reads with none
+        assert node.call("GET", in_url, elsewhere=True)[0] == 200
+        for auth in ("Bearer ", "Bearer", "Token x", "Basic dXNlcjpwYXNz", ""):
+            wrong = {"Authorization": auth}
+            for path in ("/feed/v1/node", "/api/state"):
+                status, data = node.call("GET", path, headers=wrong)
+                assert status == 401 and data["token_required"] is True, (auth, path)
+            assert node.call("GET", in_url, headers=wrong, elsewhere=True)[0] == 401, auth
+            assert node.call("POST", "/feed/v1/ticket", headers=wrong)[0] == 401, auth
+    finally:
+        node.close()
+
+
 def test_asking_from_another_machine_is_off_unless_turned_on(tmp_path: Path, monkeypatch) -> None:
     from tests.support.app import Running, make_app
     from tests.support.v1 import token

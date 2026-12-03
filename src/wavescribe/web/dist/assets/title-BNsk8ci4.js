@@ -1,0 +1,1 @@
+import{al as e}from"./index-V6m8gbWi.js";var t=e(),n=`Wavescribe`;function r(...e){let r=[...e,n].join(` · `);(0,t.useEffect)(()=>(document.title=r,()=>{document.title=n}),[r])}export{r as t};

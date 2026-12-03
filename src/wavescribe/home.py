@@ -10,6 +10,12 @@ command was started in, the home is made when it is missing, and the process cha
 From then on every relative path (``config/stations.toml``, ``data/wavescribe.db``) is the
 home's, and ``WAVESCRIBE_HOME`` names it for the programs Wavescribe starts.
 
+What the process makes from then on is its owner's alone (``PRIVATE``, as the umask): each
+folder 0700 and each file 0600, the home itself when it is made, the store with its -wal and
+-shm, the logs, and what the programs it starts write (the recordings). As serve or listen
+starts, ``keep_private`` tightens what in ``data/`` others could still read: what an earlier
+Wavescribe wrote with wider rights, or what was put there since.
+
 The examples that come with Wavescribe (``example``) are read from the home's ``config/`` first,
 then from the package's copy: ``wavescribe/examples/`` in an installed package, ``config/`` in a
 Wavescribe folder.
@@ -26,8 +32,10 @@ from __future__ import annotations
 import contextlib
 import errno
 import json
+import logging
 import os
 import shutil
+import stat
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +45,7 @@ from wavescribe import platform
 from wavescribe.units import MIB
 
 ENV = "WAVESCRIBE_HOME"
+PRIVATE = 0o077  # the rights of anyone but the owner: what Wavescribe makes gives them none
 # What a home holds, relative to it: every command runs in its home (``enter``), so a
 # path made from these is the home's.
 CONFIG_DIR = Path("config")
@@ -119,6 +128,7 @@ def enter(flag: Path | None) -> Home:
     cwd = Path.cwd()
     home = choose(flag, os.environ, cwd)
     absolute_environment(os.environ, cwd)
+    os.umask(PRIVATE)  # before anything is made, the home included
     try:
         home.path.mkdir(parents=True, exist_ok=True)
         os.chdir(home.path)
@@ -134,6 +144,40 @@ def enter(flag: Path | None) -> Home:
     _current = Home(Path.cwd().resolve(), home.source)
     os.environ[ENV] = str(_current.path)
     return _current
+
+
+def keep_private(folder: Path = DATA_DIR) -> None:
+    """Makes ``folder`` (the home's ``data/``) and what is in it its owner's alone, as serve and
+    listen start: a folder or file others could read, write or enter (written by an earlier
+    Wavescribe, or put there since) loses those rights, 0700 or 0600, and the log says how many
+    once it has. A link is neither followed nor changed; an entry that can't be changed
+    (another account's) is counted and left as it is."""
+    if not platform.OWNER_RIGHTS:
+        return
+    try:
+        top = os.lstat(folder)
+    except OSError:
+        return  # none yet
+    counts = {"folders": 0, "files": 0, "refused": 0}
+    found = [(str(folder), top.st_mode)]
+    while found:
+        path, mode = found.pop()
+        if stat.S_ISLNK(mode):
+            continue
+        if stat.S_ISDIR(mode):
+            with contextlib.suppress(OSError), os.scandir(path) as entries:
+                for entry in entries:
+                    with contextlib.suppress(OSError):  # gone meanwhile
+                        found.append((entry.path, entry.stat(follow_symlinks=False).st_mode))
+        if mode & PRIVATE:
+            try:
+                os.chmod(path, stat.S_IMODE(mode) & ~PRIVATE)  # not a link: lstat said so
+            except OSError:
+                counts["refused"] += 1
+            else:
+                counts["folders" if stat.S_ISDIR(mode) else "files"] += 1
+    if any(counts.values()):
+        logging.getLogger(__name__).info("data_tightened", extra={"fields": counts})
 
 
 def current() -> Home:

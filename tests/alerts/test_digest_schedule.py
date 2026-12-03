@@ -17,7 +17,7 @@ from tests.support.app import Running, make_app
 from tests.support.wait import wait_for
 from wavescribe.alerts import Voice
 from wavescribe.config import ConfigError
-from wavescribe.digest import Digester
+from wavescribe.digest.digester import Digester
 from wavescribe.digest.schedule import MIN_GAP_S, Schedule, Scheduler, parse_schedule, scheduler
 from wavescribe.digest.speech import Speaker, Speech
 from wavescribe.radio.bandplan import exports

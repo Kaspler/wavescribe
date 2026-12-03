@@ -14,10 +14,11 @@ from tests.support.app import Running, make_app
 from tests.support.v1 import Unlimited, call, token
 from tests.support.wait import wait_for
 from wavescribe.config import StationsConfig
-from wavescribe.digest import MAX_RUNNING, MAX_WAITING, Digester
+from wavescribe.digest.digester import MAX_RUNNING, MAX_WAITING, Digester
 from wavescribe.store import Store
 from wavescribe.web.digest import NO_LLM
 from wavescribe.web.server import REMOTE_ASK_OFF
+from wavescribe.web.v1.table import Limiter
 
 LOCAL = {"X-Wavescribe": "1", "Content-Type": "application/json"}  # the page's header
 FROM_LAN = {**LOCAL, "X-Forwarded-For": "192.168.1.20"}  # every proxied request is another's
@@ -136,7 +137,7 @@ def test_another_machine_gets_only_what_may_leave(tmp_path: Path) -> None:
 
 def test_why_a_digest_failed_stays_in_the_log(tmp_path: Path) -> None:
     """Asked here or from another machine, the same plain sentence; the log says what."""
-    from wavescribe.digest import FAILED
+    from wavescribe.digest.answer import FAILED
 
     class Broken(FakeLlm):
         def complete(self, messages, *, max_tokens=512, on_text=None) -> str:
@@ -239,6 +240,36 @@ def test_a_digest_passes_the_gate_a_question_does(tmp_path: Path) -> None:
         web.server.behind_proxy = True  # every request is another machine's
         status, out, _ = call(web.node, "POST", "/digest", control, speak, LOCAL)
         assert (status, out["code"]) == (403, "here_only")
+    finally:
+        web.close()
+        store.close()
+
+
+def test_the_page_asks_for_digests_as_often_as_it_likes(tmp_path: Path) -> None:
+    """Its digests aren't counted against a token's allowance of questions: five in a row, each
+    made, where a token would be told to slow down after three."""
+    store = stocked(tmp_path)
+    web = Serving(store)
+    web.server.api_limits = Limiter()  # the server's own allowance, not the tests' none
+    try:
+        for _ in range(5):
+            status, out = post(web.node, {"minutes": 60, "language": "en"})
+            assert status == 200, out
+    finally:
+        web.close()
+        store.close()
+
+
+def test_the_page_asks_for_a_digest_of_every_station_it_follows(tmp_path: Path) -> None:
+    """However many stations it names: 25 here, each a station of this home, as on the page's own
+    route before."""
+    store = stocked(tmp_path)
+    web = Serving(store)
+    many = [station("a"), station("b"), *(station(f"s{n:02d}") for n in range(23))]
+    web.hub.config = StationsConfig(tuple(many), Path("t.toml"))
+    try:
+        status, out = post(web.node, {"language": "en", "stations": [s.id for s in many]})
+        assert status == 200 and len(out["stations"]) == 25, out
     finally:
         web.close()
         store.close()

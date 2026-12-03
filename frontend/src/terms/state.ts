@@ -1,7 +1,7 @@
-// The terms of use on the page: the text and whether it is accepted (GET /api/manage/setup/terms),
-// accepting it (POST …/accept, its own explicit call), and the one place every refusal with code
+// The terms of use on the page: the text and whether it is accepted (GET /api/v1/terms), accepting
+// it (POST …/accept, its own explicit call, which the server records as the page's), and the one place every refusal with code
 // "terms" lands, whichever request it came from, so the page asks the same way everywhere.
-import { ApiError, get, onTermsRefusal, post } from "../lib/http";
+import { ApiError, onTermsRefusal, v1 } from "../lib/http";
 import { emit } from "../lib/store";
 import { type Screen, type TermsView, screenFor, whatFor } from "./words";
 
@@ -17,7 +17,7 @@ export const TS: {
 
 export async function loadTerms(): Promise<TermsView | null> {
   try {
-    TS.view = await get<TermsView>("/setup/terms");
+    TS.view = (await v1("GET", "/api/v1/terms")) as TermsView;
   } catch {
     TS.view = null; // another device: no terms here, so nothing waits for them
   }
@@ -30,11 +30,9 @@ export async function acceptTerms(): Promise<{ ok: true } | { ok: false; error: 
   const v = TS.view;
   if (!v?.version || !v.sha256) return { ok: false, error: "There is no text to accept." };
   try {
-    TS.view = await post<TermsView>("/setup/terms/accept", {
-      version: v.version,
-      sha256: v.sha256,
-      via: "page",
-    });
+    TS.view = (await v1("POST", "/api/v1/terms/accept", {
+      body: { version: v.version, sha256: v.sha256 },
+    })) as TermsView;
   } catch (e) {
     if (!(e instanceof ApiError))
       return { ok: false, error: "Couldn't reach Wavescribe: is it still running?" };

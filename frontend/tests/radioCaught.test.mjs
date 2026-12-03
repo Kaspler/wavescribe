@@ -367,9 +367,13 @@ test("its own address: the panel opens on Caught there, and says which it shows 
   assert.match(c, /onClick=\{onWatch\}>\s*Watch a band\s*</);
 });
 
-test("asks only while the page is seen, and less often when Caught isn't shown", () => {
+test("asks only while the page is seen, less often when Caught isn't shown, at once as it shows", () => {
   const c = src("CaughtList.tsx");
-  assert.match(c, /usePoll\(\(\) => caughtList\(hours\), shown \? SHOWN_MS : HIDDEN_MS\)/);
+  assert.match(c, /from "\.\.\/lib\/poll"/);
+  assert.match(
+    c,
+    /usePoll\(\(\) => caughtList\(hours\), shown \? SHOWN_MS : HIDDEN_MS, \{\s*key: `\$\{hours\}\|\$\{shown\}`,\s*\}\)/,
+  );
   assert.match(c, /const SHOWN_MS = 10000,\s+HIDDEN_MS = 60000;/);
   // the screen asks for it, beside the map, while Caught or Events (its map) shows it
   assert.match(src("Screen.tsx"), /useCaught\(tabs\.tab === "caught" \|\| mode === "events"\)/);

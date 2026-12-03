@@ -61,7 +61,7 @@ export interface GetHealth {
   answer: Record<string, unknown>;
 }
 
-/** GET /api/v1/stations (read token): The stations, each as the page lists it */
+/** GET /api/v1/stations (read token): The stations, each as the page lists it, and what a new one is made from */
 export interface ListStations {
   answer: {
     stations: Array<{
@@ -84,6 +84,14 @@ export interface ListStations {
       /** why a radio station kept on doesn't run now */
       waiting_why?: string | null;
     }>;
+    defaults: {
+      /** the language a new station is in, BCP-47; null where none is given */
+      language: string | null;
+      /** the home's translation languages, BCP-47 */
+      translate_to: string[];
+      /** the home's languages: never chosen, the original words only, or chosen */
+      translate_state: "unset" | "none" | "set";
+    };
   };
 }
 
@@ -303,7 +311,7 @@ export interface DeleteStation {
   };
 }
 
-/** POST /api/v1/stations/{id}/confirm (admin token): Confirm that the person may listen to this station's kind of radio where they are (for the kind, as /radio/confirmations does). Refusal codes: not_found, stopping, terms */
+/** POST /api/v1/stations/{id}/confirm (admin token): Confirm that the person may listen to this station's kind of radio where they are (for the kind, as /radio/confirmations does). Refusal codes: not_found, region_changed, stopping, terms */
 export interface ConfirmStation {
   params: {
     id: string;
@@ -311,6 +319,8 @@ export interface ConfirmStation {
   body?: {
     /** also switch it on, when it was off until confirmed */
     switch_on?: boolean;
+    /** a station kept as a stricter kind after a change of region: the kind this region counts it as (its privacy_region), as the person was shown it; that kind is confirmed instead and the stricter one dropped */
+    follow_region?: "broadcast" | "amateur" | "utility" | "private" | "digital";
   };
   answer: {
     id: string;
@@ -609,7 +619,9 @@ export interface ListAlerts {
   answer: {
     alerts: Array<{
       type: "alert";
+      version?: number;
       id: number | null;
+      node?: Record<string, unknown>;
       rule: string | null;
       kind?: string;
       severity: string | null;
@@ -620,6 +632,8 @@ export interface ListAlerts {
       mentions?: number;
       terms?: string[];
       reason?: string | null;
+      /** for a rule whose matches the LLM confirms (verify): true, it confirmed the match; false, raised without its answer; null, nothing was to be checked, or its answer hasn't come */
+      checked?: boolean | null;
       station?: {
         id: string;
         name: string;
@@ -638,6 +652,12 @@ export interface ListAlerts {
       translations?: Record<string, string>;
       context?: Array<Record<string, unknown>>;
       segment_id?: number | null;
+      /** where the sound it quotes is, where it is kept and this machine has a URL */
+      audio_url?: string;
+      /** the alert as a CAP 1.2 document, where this machine has a URL */
+      cap_url?: string;
+      /** the page open at this alert, where this machine has a URL */
+      page_url?: string;
       /** when a delivery last reached somebody, in seconds since 1970; null until one has */
       delivered_at?: number | null;
       /** how each of its actions went (notify, speak:<language>, log), empty until it is delivered: to an admin token that reads everything kept here (the page's own), as the page says it, ok or why not; to any other, ok, failed or not shown (the notification turned off). Outputs (webhooks and the like) aren't actions: no address is here */
@@ -676,7 +696,9 @@ export interface GetAlert {
   };
   answer: {
     type: "alert";
+    version?: number;
     id: number | null;
+    node?: Record<string, unknown>;
     rule: string | null;
     kind?: string;
     severity: string | null;
@@ -687,6 +709,8 @@ export interface GetAlert {
     mentions?: number;
     terms?: string[];
     reason?: string | null;
+    /** for a rule whose matches the LLM confirms (verify): true, it confirmed the match; false, raised without its answer; null, nothing was to be checked, or its answer hasn't come */
+    checked?: boolean | null;
     station?: {
       id: string;
       name: string;
@@ -705,6 +729,12 @@ export interface GetAlert {
     translations?: Record<string, string>;
     context?: Array<Record<string, unknown>>;
     segment_id?: number | null;
+    /** where the sound it quotes is, where it is kept and this machine has a URL */
+    audio_url?: string;
+    /** the alert as a CAP 1.2 document, where this machine has a URL */
+    cap_url?: string;
+    /** the page open at this alert, where this machine has a URL */
+    page_url?: string;
     /** when a delivery last reached somebody, in seconds since 1970; null until one has */
     delivered_at?: number | null;
     /** how each of its actions went (notify, speak:<language>, log), empty until it is delivered: to an admin token that reads everything kept here (the page's own), as the page says it, ok or why not; to any other, ok, failed or not shown (the notification turned off). Outputs (webhooks and the like) aren't actions: no address is here */
@@ -778,7 +808,7 @@ export interface FollowEvents {
 export interface MakeDigest {
   body?: {
     kind?: "digest" | "now";
-    /** by default those heard then */
+    /** by default those heard then; each a station of this home, as many as it has */
     stations?: string[];
     minutes?: number;
     /** seconds since 1970 */
@@ -1269,7 +1299,7 @@ export interface GetSetupLanguages {
 /** POST /api/v1/setup/languages (control token): The languages on the air (BCP-47), "detect" (not known yet) or null; the languages to read in are the home language's. Refusal codes: bad_language */
 export interface SetSetupLanguages {
   body: {
-    /** BCP-47 tags (a list, or one tag), "detect", or null */
+    /** BCP-47 tags (a list, or one tag, as many as there are), "detect", or null */
     on_air: string[] | string | null;
   };
   answer: Record<string, unknown>;
@@ -2078,6 +2108,20 @@ export interface ForgetAllHeard {
 /** GET /api/v1/radio/spurs (control token): The receivers' own spurs: the frequencies each dongle makes itself, left out of what scans find */
 export interface ListSpurs {
   answer: Record<string, unknown>;
+}
+
+/** GET /api/v1/radio/achievements (read token): The small firsts Wavescribe notes in finding stations, each with when it was reached */
+export interface ListAchievements {
+  answer: {
+    achievements: Array<{
+      id: string;
+      title: string;
+      /** what it needs, in one line */
+      takes: string;
+      /** when it was reached, in seconds since 1970; null: not yet */
+      reached_at: number | null;
+    }>;
+  };
 }
 
 /** GET /api/v1/radio/catches (read token): What band watches caught, newest first, as far as this token may be given it. Refusal codes: no_store, terms */
@@ -3576,7 +3620,9 @@ export interface TryRules {
 /** POST /api/v1/rules/suggest (control token): Words to add to a rule, in other languages, written by the local model */
 export interface SuggestRuleTerms {
   body: {
+    /** the rule's words; the first 30 are used */
     terms: string[];
+    /** BCP-47; the first 12 different ones are used */
     languages?: string[];
   };
   answer: Record<string, unknown>;
@@ -4016,6 +4062,7 @@ export interface V1 {
   "/api/v1/radio": { GET: GetRadio };
   "/api/v1/radio/heard": { GET: ListHeard; DELETE: ForgetAllHeard };
   "/api/v1/radio/spurs": { GET: ListSpurs };
+  "/api/v1/radio/achievements": { GET: ListAchievements };
   "/api/v1/radio/catches": { GET: ListCatches };
   "/api/v1/radio/scan": { GET: GetScan; POST: StartScan; DELETE: CancelScan };
   "/api/v1/radio/scans": { GET: GetScanPicture };

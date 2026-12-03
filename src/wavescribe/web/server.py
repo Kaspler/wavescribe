@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from wavescribe.alerts.notify import Notifier
     from wavescribe.app import App
     from wavescribe.ask import Asker
-    from wavescribe.digest import Digester
+    from wavescribe.digest.digester import Digester
     from wavescribe.digest.speech import Speaker
     from wavescribe.radio.bandplan import Exports
     from wavescribe.radio.policies import Snapshot

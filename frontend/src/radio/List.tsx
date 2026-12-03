@@ -9,6 +9,7 @@ import { ApiError, post } from "../lib/http";
 import { ActButton, Button, NeedLine, toast, useTold } from "../components/ui";
 import { keptOf, kindLabel } from "../lib/kinds";
 import { S } from "../lib/live";
+import { usePoll } from "../lib/poll";
 import { useHash } from "../lib/router";
 import { hm } from "../lib/time";
 import { waitsForTerms } from "../lib/waitsForTerms";
@@ -64,7 +65,6 @@ import {
   useClock,
   useCoverReturns,
   useHearsNothing,
-  usePoll,
   useTroubles,
 } from "./hooks";
 import { markWord, sameMarks, sameSignal } from "./marks";
@@ -884,12 +884,9 @@ function AtSection({
     h = v.heard.find((x) => near(x.mhz, mhz));
   // the detector's mark there, if it made one (a find only a sweep or a detector saw has no heard
   // entry): asked for just around it, as the map asks for the dial
-  const marked = usePoll(
-    () => marksSource(mhz - MARK_AROUND, mhz + MARK_AROUND),
-    MARKS_MS,
-    true,
-    sameMarks,
-  );
+  const marked = usePoll(() => marksSource(mhz - MARK_AROUND, mhz + MARK_AROUND), MARKS_MS, {
+    same: sameMarks,
+  });
   const m = marked.data?.marks.find((x) => sameSignal(x, mhz)) ?? null;
   const cls = b?.privacy ?? h?.privacy ?? m?.privacy ?? UNLISTED,
     mode = at.kind ?? b?.mode ?? h?.mode ?? null;

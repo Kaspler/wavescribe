@@ -204,10 +204,24 @@ def _cell(value: Any) -> Any:
     return value
 
 
-def token_of(h: Handler, query: dict[str, str]) -> str | None:
+def bearer(h: Handler) -> str | None:
+    """The token in ``Authorization: Bearer <token>``, or None where there is none."""
     auth = h.headers.get("Authorization", "")
-    if auth.lower().startswith("bearer "):
-        return auth[7:].strip()
+    return (auth[7:].strip() or None) if auth.lower().startswith("bearer ") else None
+
+
+def holds_no_token(h: Handler) -> bool:
+    """Whether the request has an Authorization header that holds no ``Bearer <token>`` (a
+    proxy's own login, say): a token sent, but not as one, which is refused (401), never taken
+    for a request with none (which may read here) nor for one with ``?token=``."""
+    return h.headers.get("Authorization") is not None and bearer(h) is None
+
+
+def token_of(h: Handler, query: dict[str, str]) -> str | None:
+    """The token a request carries: in its Authorization header, else in ``?token=``; none
+    where its Authorization header holds none (``holds_no_token``)."""
+    if h.headers.get("Authorization") is not None:
+        return bearer(h)
     token = query.get("token")
     if token and time.monotonic() - _url_token_warned[0] >= URL_TOKEN_WARN_S:
         _url_token_warned[0] = time.monotonic()
@@ -249,6 +263,8 @@ def _read_token(h: Handler, query: dict[str, str]) -> Grant | None:
 
 def grant(h: Handler, query: dict[str, str], scope: str) -> Grant | None:
     """Whether a feed request may go on (None: it may not)."""
+    if holds_no_token(h):
+        return None
     # Pushing always needs a token, even from this machine: any web page open here could
     # otherwise post events (a plain-text form needs no permission) and set off alerts.
     if h._is_local() and scope != "push":
@@ -268,7 +284,10 @@ def grant(h: Handler, query: dict[str, str], scope: str) -> Grant | None:
 def page_grant(h: Handler, query: dict[str, str]) -> Grant | None:
     """Whether a request may read the page's own data: what was said, alerts, audio, the live
     events (None: it may not). This machine and the LAN may; a request through a proxy needs a
-    read token, as the feed does, unless the server was started with ``--public-read``."""
+    read token, as the feed does, unless the server was started with ``--public-read``. A
+    request whose Authorization header holds no token may not (``holds_no_token``)."""
+    if holds_no_token(h):
+        return None
     if reads_open(h):
         return OPEN
     return _read_token(h, query)

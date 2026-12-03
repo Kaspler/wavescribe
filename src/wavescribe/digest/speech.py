@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from wavescribe.alerts.actions import DIGEST, Notice
-from wavescribe.digest import within
+from wavescribe.digest.grounding import within
 from wavescribe.events import local_time
 from wavescribe.languages import same_language
 from wavescribe.rules.text import NO_SPACES
@@ -31,7 +31,7 @@ from wavescribe.rules.text import NO_SPACES
 if TYPE_CHECKING:
     from wavescribe.alerts import Voice
     from wavescribe.alerts.actions import Actions
-    from wavescribe.digest import Digest
+    from wavescribe.digest.answer import Digest
 
 log = logging.getLogger(__name__)
 

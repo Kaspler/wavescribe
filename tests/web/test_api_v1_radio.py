@@ -264,6 +264,24 @@ def test_a_confirmation_ticked_on_the_page_reads_back_as_the_persons(node: Runni
     assert status == 200 and data["kinds"]["utility"]["acts"]["listen"]["by"].startswith("token ")
 
 
+def test_a_confirmation_given_by_a_command_here_reads_back_as_the_command_s(
+    node: Running,
+) -> None:
+    """A command on this machine that sends its control key (`wavescribe token`, the agent
+    tools) is given the page's rights, and what it confirms is kept as a command's (``cli``),
+    as on the page's own API; the page's own stays the page's."""
+    from wavescribe.control import KEY_HEADER
+
+    key = "k" * 43
+    node.server.control_key = key
+    keyed = {"X-Wavescribe": "1", KEY_HEADER: key}
+    status, data, _ = call(node, "POST", "/radio/confirmations/private/listen", headers=keyed)
+    assert status == 200 and data["kinds"]["private"]["acts"]["listen"]["by"] == "cli", data
+    page = {"X-Wavescribe": "1"}
+    status, data, _ = call(node, "POST", "/radio/confirmations/utility/listen", headers=page)
+    assert status == 200 and data["kinds"]["utility"]["acts"]["listen"]["by"] == "page", data
+
+
 def test_digital_radio_asks_nothing_and_keeps_no_words(node: Running) -> None:
     """As on the page: a digital frequency may be tuned with nothing to confirm, since nothing
     decodes digital radio; it keeps no words, only the frequency and time of each find. A token
@@ -449,12 +467,29 @@ def test_antennas_are_a_control_tokens_and_settings_an_admin_tokens_own_logged_c
     assert len(audited(caplog, "/radio/region", "act=region")) == 2
 
 
-def test_only_the_achievements_stay_the_pages_of_the_radio() -> None:
+def test_no_route_of_the_radio_stays_the_page_s_alone() -> None:
     from wavescribe.web.v1 import parity
 
     assert parity.problems() == []
     radio = {k for k in parity.EXEMPT if k.split()[1].startswith(("/radio", "/receivers"))}
-    assert radio <= {"GET /radio/achievements"}
+    assert radio == set()
+
+
+def test_a_read_token_reads_the_achievements_as_the_page_shows_them(node: Running) -> None:
+    """Every achievement in its order, with when it was reached or null. Only radio open to
+    everyone counts towards one (radio/achievements.py), so a read token reads them all."""
+    from wavescribe.radio.achievements import FIRST_WORDS, definitions
+
+    read = token(node, "read")
+    status, data, _ = call(node, "GET", "/radio/achievements", read)
+    assert status == 200, data
+    assert [a["id"] for a in data["achievements"]] == [a.id for a in definitions()]
+    assert all(a["reached_at"] is None for a in data["achievements"])
+    node.app.store._reach_achievement(FIRST_WORDS, 1_790_000_000.0)  # as Wavescribe keeps one
+    data = call(node, "GET", "/radio/achievements", read)[1]
+    assert data == node.call("GET", "/api/manage/radio/achievements")[1], data
+    reached = {a["id"]: a["reached_at"] for a in data["achievements"]}
+    assert reached[FIRST_WORDS] == 1_790_000_000.0
 
 
 def test_a_receiver_set_aside_checked_and_what_happened_on_the_radio(node: Running) -> None:

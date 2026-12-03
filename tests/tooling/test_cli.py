@@ -269,6 +269,42 @@ def test_listen_keeps_the_store_pruned_while_nothing_is_said(tmp_path, monkeypat
     assert len(pruning) == 1
 
 
+def test_no_program_listen_starts_inherits_a_key_given_in_the_environment(
+    tmp_path, monkeypatch
+) -> None:
+    """SECURITY.md: a key given as WAVESCRIBE_KEY_<JOB> is taken out of the environment at the
+    start, so no program started afterwards inherits it."""
+    from pathlib import Path
+
+    from tests.pipeline.test_pipeline import ENTRY
+    from wavescribe.pipeline import Plan
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WAVESCRIBE_KEY_ASSISTANT", "sk-test-ABCDWXYZ")
+    monkeypatch.setattr("wavescribe.log.setup_logging", lambda *_a, **_k: None)
+    monkeypatch.setattr("shutil.which", lambda tool: f"/usr/bin/{tool}")
+    plan = Plan(vad=(ENTRY, Path()), asr={"news": (ENTRY, Path())}, mt=None)
+    monkeypatch.setattr("wavescribe.pipeline.plan_models", lambda *_a, **_k: plan)
+    seen: list[str] = []
+
+    class Pipeline:  # starts a program, as the real one does (a decoder, a receiver's tool)
+        def __init__(self, *_a, **_k) -> None:
+            pass
+
+        def run(self, duration=None) -> None:
+            read = "import os; print(os.environ.get('WAVESCRIBE_KEY_ASSISTANT', 'none'))"
+            child = subprocess.run([sys.executable, "-c", read], capture_output=True, text=True)
+            seen.append(child.stdout.strip())
+
+    monkeypatch.setattr("wavescribe.pipeline.Pipeline", Pipeline)
+    stations = tmp_path / "stations.toml"
+    stations.write_text(
+        '[[station]]\nid = "news"\nlanguage = "es-ES"\nstream = "https://example.org/a.mp3"\n'
+    )
+    assert main(["listen", "news", "--config", str(stations), "--no-store", "--no-alerts"]) == 0
+    assert seen == ["none"]
+
+
 def test_listen_from_a_file_on_a_radio_station_is_not_heard_on_its_receiver(
     tmp_path, monkeypatch
 ) -> None:

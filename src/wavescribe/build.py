@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The parts `listen` and `serve` both run, built one way: the store, the alerter and the
-pipeline's wiring. What differs between the two commands is a parameter here rather than a
+"""The parts `listen` and `serve` both run, built one way: the keys, the store, the alerter and
+the pipeline's wiring. What differs between the two commands is a parameter here rather than a
 second copy; each command keeps what is its own (listen's printer, serve's page and its hub)."""
 
 from __future__ import annotations
@@ -21,10 +21,20 @@ from wavescribe.alerts import (
 from wavescribe.alerts.actions import Actions
 from wavescribe.config import ConfigError, Station
 from wavescribe.home import example
+from wavescribe.outside import JOBS
+from wavescribe.outside.keys import KeyStore
+from wavescribe.outside.source import start_hosts
 from wavescribe.radio.policies import Policies
 from wavescribe.retention import audio_on, text_age_days
 from wavescribe.store import AudioArchive, Store
 from wavescribe.units import GB
+
+
+def open_keys(config_dir: Path, settings: dict[str, Any]) -> KeyStore:
+    """Where each job's key for another place is kept (outside/keys.py). A key given as
+    ``WAVESCRIBE_KEY_<JOB>`` is taken out of the environment here, for the host its job has in
+    ``settings`` now, so no program the command starts afterwards inherits it."""
+    return KeyStore.default(config_dir, JOBS, start_hosts(settings))
 
 
 def open_store(
@@ -125,6 +135,7 @@ def open_pipeline(
     on_result: Callable[[pipeline.Result], None],
     store_transcript: Callable[[pipeline.Result], None] | None = None,
     after: Sequence[Callable[[pipeline.Result], None] | None] = (),
+    policies: Policies | None = None,
     **parts: Any,
 ) -> pipeline.Pipeline:
     """The pipeline for ``stations``, with what hears each line wired in one order. The store
@@ -132,8 +143,9 @@ def open_pipeline(
     to (``store_transcript`` keeps the line, the store's own when None). The alerter runs
     next, so those ``after`` it get the line with its keyword highlights. A flagged line
     Whisper heard again (asr/recheck.py) goes the same way: the store takes its final text,
-    and the rules read it now (they skipped it while it was rechecking). ``parts`` go to the
-    Pipeline as they are: its source, clock and the page's hooks."""
+    and the rules read it now (they skipped it while it was rechecking). ``policies`` say what
+    its log may quote and place, the store's and the alerter's. ``parts`` go to the Pipeline as
+    they are: its source, clock and the page's hooks."""
     keep = store and (store_transcript or store.add_transcript)
     hear = (alerter and alerter.on_transcript, *after)
     # Looked up in its module at each call: listen's tests put a stand-in in its place there.
@@ -144,6 +156,7 @@ def open_pipeline(
         on_transcript=pipeline.fan_out(keep, *hear),
         on_filtered=alerter and alerter.on_filtered,
         on_rechecked=pipeline.fan_out(store and store.update_transcript, *hear),
+        policies=policies,
         **parts,
     )
 

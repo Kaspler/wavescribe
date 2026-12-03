@@ -176,7 +176,8 @@ def test_stop_asks_the_serve_of_this_home_to_stop_and_it_exits_with_code_0(
             p.wait()
     assert not (h / "data" / "serve.json").exists()
     logged = lines((h / "data" / "logs" / "wavescribe.jsonl").read_text())
-    assert [r.get("why") for r in logged if r["msg"] == "serve_stop"] == ["asked by page"]
+    # The command sends this machine's control key: asked by a command, not the page.
+    assert [r.get("why") for r in logged if r["msg"] == "serve_stop"] == ["asked by cli"]
     assert [r["status"] for r in logged if r.get("route") == "/api/v1/stop"] == [200]
 
 

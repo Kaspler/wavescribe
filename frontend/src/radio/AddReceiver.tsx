@@ -7,8 +7,9 @@
 // plugged in shows by itself.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActButton, Button } from "../components/ui";
+import { usePoll } from "../lib/poll";
 import { FirstReceiver } from "../manage/Receivers";
-import { radioView, type RadioView } from "./data";
+import { radioView } from "./data";
 import { AddLine } from "./setup/Add";
 import { NO_USB, usbBeyond } from "./usb";
 // the pieces' own looks, as on My setup
@@ -30,8 +31,8 @@ export function AddReceiver({
   onAdded: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [v, setV] = useState<RadioView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // asked as it opens, then every few seconds while it stays open
+  const { data: v, error, reload: look } = usePoll(() => radioView(true), EVERY_MS, { on: open });
   const btn = useRef<HTMLButtonElement>(null),
     box = useRef<HTMLDivElement>(null);
   // where the button sits too near an edge (the narrow list's head), the popover slides back
@@ -52,27 +53,10 @@ export function AddReceiver({
           : 0,
     );
   }, [open]);
-  const look = async () => {
-    try {
-      setV(await radioView(true));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
   const close = (back = true) => {
     setOpen(false);
     if (back) requestAnimationFrame(() => btn.current?.focus());
   };
-  // asked as it opens, then every few seconds while it stays open
-  useEffect(() => {
-    if (!open) return;
-    look();
-    const t = setInterval(() => {
-      if (!document.hidden) look();
-    }, EVERY_MS);
-    return () => clearInterval(t);
-  }, [open]);
   // a press outside closes it; Escape, wherever the focus is, closes it and gives the focus back
   // to the button (and goes no further: the page's own Escape would leave Radio)
   useEffect(() => {

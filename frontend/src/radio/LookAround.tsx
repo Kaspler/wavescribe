@@ -14,7 +14,7 @@ import { waitsForTerms } from "../lib/waitsForTerms";
 import type { Band } from "../manage/bands";
 import { asideRefusal } from "./aside";
 import { lookNow, type RadioView, startLook, stopLook } from "./data";
-import { usePoll } from "./hooks";
+import { usePoll } from "../lib/poll";
 import {
   chosenOf,
   foundWords,
@@ -52,10 +52,8 @@ const same = (a: Look | null, b: Look | null) => JSON.stringify(a) === JSON.stri
  * one runs or holds a receiver, else every 10 s so a look started elsewhere shows; never while
  * the page is hidden, and a look asked again unchanged changes nothing on the page. */
 export function useLook(on: boolean, held: boolean) {
-  const [fast, setFast] = useState(false);
-  const poll = usePoll(lookNow, fast || held ? 2000 : 10000, on, same);
+  const poll = usePoll(lookNow, (l) => (held || isLooking(l) ? 2000 : 10000), { on, same });
   const look = on ? (poll.data ?? null) : null;
-  useEffect(() => setFast(isLooking(look)), [look?.phase]);
   return { look, reload: poll.reload };
 }
 

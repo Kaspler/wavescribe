@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 from wavescribe import jsonsafe, refusal
+from wavescribe.admin import AdminError
 from wavescribe.events import to_json
 from wavescribe.log import field_text
 from wavescribe.radio.bandplan import NOT_GIVEN
@@ -232,6 +233,7 @@ class Call:
     body: Any
     token: dict[str, Any] | None  # the token's entry, without its hash (App.token_entry)
     here: bool  # from this machine, not through a proxy
+    keyed: bool = False  # carries this machine's control key: a command run here, not the page
     acts: list[str] = field(default_factory=list)  # named in the audit line (``act``)
     # What runs once the answer is written and sent (``POST /stop``), in order
     then: list[Callable[[], None]] = field(default_factory=list)
@@ -350,7 +352,7 @@ def handle(h: Any, method: str) -> None:
         query = _query(found, url.query)
         body = _body(h, found)
         page = token is not None and token.get("grant") == PAGE["grant"]
-        call = Call(h, found, fields, query, body, token, h._here() or page)
+        call = Call(h, found, fields, query, body, token, h._here() or page, h._holds_key())
         answer = _run(found, call)
         if answer is WRITTEN:
             status = 200
@@ -474,14 +476,6 @@ def _find(method: str, path: str) -> tuple[Route, dict[str, str]]:
     )
 
 
-def bearer(h: Any) -> str | None:
-    """The token in ``Authorization: Bearer``: never one in the URL, which logs keep, and a
-    header another website's page can't send here without asking first. None where there is
-    none; ``_token`` refuses an Authorization header that holds none this way."""
-    auth = h.headers.get("Authorization", "")
-    return (auth[7:].strip() or None) if auth.lower().startswith("bearer ") else None
-
-
 def _token(h: Any, r: Route) -> dict[str, Any] | None:
     from wavescribe.app import token_grants
     from wavescribe.invocation import typed
@@ -492,8 +486,8 @@ def _token(h: Any, r: Route) -> dict[str, Any] | None:
     if app is None:
         raise Refused(409, "no_app", "this run has no API (it was started without its settings)")
     challenge = {"WWW-Authenticate": "Bearer"}
-    given = bearer(h)
-    if given is None and h.headers.get("Authorization") is not None:
+    given = feed.bearer(h)  # the header only: never a token in the URL, which logs keep
+    if feed.holds_no_token(h):
         # A token sent, but not as one: never taken for a request with none, which may be
         # given the page's rights or a reader's.
         raise Refused(
@@ -712,6 +706,8 @@ def _run(r: Route, call: Call) -> Any:
         # Aimed at a kind of radio the token isn't given: its limit, as a scope is (403).
         status = 403 if e.code == NOT_GIVEN else 409
         raise Refused(status, e.code or "refused", out(str(e)), **extra) from None
+    except AdminError as e:  # a sentence written for the person: as written, as on the page
+        raise Refused(400, "bad_request", out(str(e))) from None
     except ValueError as e:  # a value the domain's checks turned down, in their words
         raise Refused(400, "bad_request", f"bad request: {e}") from None
 

@@ -77,6 +77,41 @@ test("reloads while an answer is on its way ask once more after it, and that ans
   await page.unmount();
 });
 
+test("a reload settles once an answer asked after it is in, though one was on its way", async () => {
+  const srv = server();
+  const { Probe, seen } = probe(srv);
+  const page = await mount(Probe, { x: "a" });
+  let settled = false;
+  await settle(() => seen.reload().then(() => (settled = true)));
+  srv.asked[0].resolve("before"); // the first load, sent before the change
+  await settle();
+  assert.equal(seen.data, "before");
+  assert.equal(settled, false);
+  assert.equal(srv.asked.length, 2, "asked again once that one was in");
+  srv.asked[1].resolve("after");
+  await settle();
+  assert.equal(settled, true);
+  assert.equal(seen.data, "after");
+  await page.unmount();
+});
+
+test("with nothing on its way, a reload asks at once and settles with that answer", async () => {
+  const srv = server();
+  const { Probe, seen } = probe(srv);
+  const page = await mount(Probe, { x: "a" });
+  srv.asked[0].resolve("before");
+  await settle();
+  let settled = false;
+  await settle(() => seen.reload().then(() => (settled = true)));
+  assert.equal(srv.asked.length, 2);
+  srv.asked[1].resolve("after");
+  await settle();
+  assert.equal(settled, true);
+  assert.equal(srv.asked.length, 2);
+  assert.equal(seen.data, "after");
+  await page.unmount();
+});
+
 test("what a save set stays when an answer asked before it comes back", async () => {
   const srv = server();
   const { Probe, seen } = probe(srv);

@@ -40,7 +40,7 @@ on the routes that give what was said (`GET /api/v1/`, `/utterances`, `/utteranc
 `/search`, `/alerts`, `/alerts/{id}`, `/digests` and `/digests/{id}`) it is given what a `read`
 token used from another machine is, and it asks a question, or asks for or cancels a digest
 (`POST /api/v1/ask`, `/digest`, `/digest/{id}/cancel`), only with the page's header and, from
-another machine, `serve --allow-remote-ask` (without it, 403 `remote_ask_off`, as for a token).
+another machine, `serve --allow-remote-ask` (without it, 403 `remote_ask_off`, as for a token's question or digest; a token cancels a digest from another machine without it).
 Every other route asks it for a token.
 
 A token has one or more scopes:
@@ -125,17 +125,17 @@ with its method.
 | `GET /api/v1/openapi.json` | none | the API's description |
 | `GET /api/v1/status` | read | how listening stands: `state` (`listening`, `paused`, `loading`, `problem`), `problem` (the sentence, with what to do: a station down, a model that couldn't be loaded and when it is tried again, receivers waiting, the disk too full to keep what is heard, or a file of yours that couldn't be read as it started), `paused`, `ready`, `stations` (those the token sees), `listening` |
 | `GET /api/v1/health` | control | the machine's health, as the page's Health shows it, with `damaged_files`: each file that couldn't be read as it started (`file`, `name` (the file in words: "the settings file"), `said`, `by_hand`, `copy` where one Wavescribe writes was set aside, and `asks_again`: what starting it afresh asks again, from `setup`, `terms`, `confirmations` and `licences`, empty for the rest); `store_off`, why nothing is kept on this run and how to have it kept (null: it is); and `store.retention.audio_off`, why recording can't be switched on and how to have it (null: it can); in `pipeline`, `dropped_why` (work dropped since the start by stage and why: `full` and `stale` lost to load, the rest not, such as `declined`) and, per station in `lag`, `wait_p50`/`wait_p95` (seconds from the hand-over to be written to its text, the part that grows with load) |
-| `GET /api/v1/stations` | read | the stations of the kinds of radio the token is given ([below](#what-a-token-sees)), each as the page lists it |
+| `GET /api/v1/stations` | read | the stations of the kinds of radio the token is given ([below](#what-a-token-sees)), each as the page lists it, and `defaults`: what a new one is made from (its `language` where the stations file gives one, the home's `translate_to` and `translate_state`) |
 | `GET /api/v1/stations/{id}` | read | one station |
 | `POST /api/v1/stations` | control | add a station: the fields of a station in stations.toml, each described in `GET /api/v1/openapi.json`, and `start`. Radio on any receiver is always saved: one no receiver hears now waits (`waiting_why`); `receiver` is the receiver writing it (`id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)), null while it waits or isn't started; on a receiver lent elsewhere whose window hears it, the loan is kept as its place (`loan_kept`) |
 | `POST /api/v1/stations/{id}` | control | change a station: the fields given change, and null takes one back (to what stations.toml says, or none); `remote`, `remote_station`, `remote_token` and `mw_khz` change only on a station added here, not one from stations.toml. One that starts again on a new address while its old one still lets go says so (code `stopping`), the change kept, and starts by itself once it has |
 | `DELETE /api/v1/stations/{id}` | control | delete a station added on the page or through the API; what it wrote stays until *How long it's kept* removes it |
 | `POST /api/v1/stations/{id}/start` | control | start it; `listen_only` for this run only. A radio station that waits once started says why (`running` false, `waiting`, `waiting_why`); one whose receiver a scan, a check or being set aside has is refused with those words (codes `held`, `set_aside`), nothing changed; a receiver lent elsewhere whose window hears it keeps the loan as its place (`loan_kept`), one the station needs otherwise is given back first; a receiver that moved for it says where it is now (`receiver`: `id`, `center_mhz`, `moved`; `center_mhz` left out for a kind of radio the token may not be given, [below](#what-a-token-sees)); a station stopped a moment ago whose source still lets go is refused (code `stopping`) and starts by itself once it has |
 | `POST /api/v1/stations/{id}/stop` | control | stop it |
-| `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
+| `POST /api/v1/stations/{id}/confirm` | admin | confirm that you may listen to its kind of radio (`switch_on`; `follow_region`, the kind as shown, for a station a change of region kept as a stricter kind: `region_changed`, 409, where it has no longer that kind to follow); for the kind, as below ([below](#confirming-a-kind-of-radio)) |
 | `POST /api/v1/pause`, `POST /api/v1/resume` | control | pause and resume all listening |
 | `POST /api/v1/stop` | admin | stop this Wavescribe, as Ctrl-C stops it: it answers `{"stopping": true}` first, then every station, receiver and download stops, what it keeps is closed, and it exits with code 0 (asked again while it stops, it answers the same). With no token, the page on this machine may ([Tokens](#tokens)); `wavescribe stop` asks it so. A background service it stopped starts again at the next login, or with `service install` |
-| `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations`, `limit` (at most 10,000; 500 by default) and `langs` narrow it; oldest first. Or a window of one station's lines (`stations=<id>`, code `bad_station` otherwise), one at a time and without `since`, `until` or `since_id`: just before a line (`before_id`; 300 by default), about a line (`around_id`) or about the line said at a moment (`at`, seconds since 1970; 50 by default about a line), at most 300. `stations=caught.air`, on its own, reads Caught on the air: what was caught on the air and isn't added as a station, its newest lines or a window. Each line says where it was heard (`freq_hz`, `label`, `band`, `channel`: null where there is none, as for a stream, and so where the token may not be told it, [below](#the-radios-instruments)) and, always, whether it was caught on the air (`caught`), the rules it matched (`hits`: each rule as saved, its severity, where its words are in `text` and the alert it raised, left out where the token isn't given that alert, so a hit never names one `GET /alerts/{id}` answers 404 for) and whether its sound is kept here (`audio`, whether or not `audio_url` can say where); so do search's |
+| `GET /api/v1/utterances` | read | what was said: the last hour, or `since` and `until` (seconds since 1970), or after a line (`since_id`); `stations` and `limit` (at most 10,000; 500 by default) narrow it, and `langs` chooses the translations each line comes with; oldest first. Or a window of one station's lines (`stations=<id>`, code `bad_station` otherwise), one at a time and without `since`, `until` or `since_id`: just before a line (`before_id`; 300 by default), about a line (`around_id`) or about the line said at a moment (`at`, seconds since 1970; 50 by default about a line), at most 300. `stations=caught.air`, on its own, reads Caught on the air: what was caught on the air and isn't added as a station, its newest lines or a window. Each line says where it was heard (`freq_hz`, `label`, `band`, `channel`: null where there is none, as for a stream, and so where the token may not be told it, [below](#the-radios-instruments)) and, always, whether it was caught on the air (`caught`), the rules it matched (`hits`: each rule as saved, its severity, where its words are in `text` and the alert it raised, left out where the token isn't given that alert, so a hit never names one `GET /alerts/{id}` answers 404 for) and whether its sound is kept here (`audio`, whether or not `audio_url` can say where); so do search's |
 | `GET /api/v1/utterances/days?station=…` | read | the days a station has text on, oldest first (`date`, and its `first` and `last` line), as days fall in `tz` (a time zone's name; this machine's when left out; code `bad_tz` for one it doesn't know); at most the latest 3,660, none more than a day ahead of its clock; a station whose lines the token isn't given has none |
 | `GET /api/v1/search?q=…` | read | search what was said, in its own words and in translation, newest first; `station`, `limit` |
 | `POST /api/v1/ask` | read | ask the local model about what was said: `{"question": "…", "history": [[question, answer], …], "about": "said"}`; the answer comes whole, with the lines it quotes (`sources`), `ai_generated: true` and `model`, the model that wrote it; sent `Accept: text/event-stream`, it comes as Server-Sent Events while the model writes it: `waiting` until it begins, `plan`, `sources`, the words as written (`text`), then `done` (with `model`) or `error` (with `code`, `timeout` after 180 s) |
@@ -176,13 +176,13 @@ can change with the page):
 | `DELETE /api/v1/rules/{id}`, `POST /api/v1/rules/{id}/enable` | admin | delete a rule (its alerts stay), switch it on or off (`on`) |
 | `POST /api/v1/rules/{id}/mute` | admin | mute a rule: `{"for": "hour"}`, `"tomorrow"` or `"until_unmuted"`; `null` switches it back on. Its alerts are kept and listed as muted, and nothing of them is announced or sent |
 | `POST /api/v1/rules/try` | read | the rules a text would match, without an alert |
-| `POST /api/v1/rules/suggest` | control | words to add to a rule in other languages, from the local model |
+| `POST /api/v1/rules/suggest` | control | words to add to a rule in other languages, from the local model: the first 30 words and 12 languages are asked about, never refused for more |
 | `POST /api/v1/alerts/settings` | admin | how alerts are delivered: `delivery`, `actions`, `speak`, `sound` |
 | `GET /api/v1/digest/schedule`, `POST`, `DELETE` | read, admin, admin | digests on a schedule; `DELETE` goes back to alerts.toml's |
 | `GET /api/v1/outputs`, `POST` | admin | outputs and webhooks (a URL can hold a secret, so reading them is admin's too); `POST` without an `id` adds one, its id made from its `name` (409 when an output has that id), with an `id` changes that one |
 | `DELETE /api/v1/outputs/{id}`, `POST /api/v1/outputs/{id}/test` | admin | delete one; send it a test event |
 | `GET /api/v1/deliveries` | admin | what the outputs sent lately; `output` |
-| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token, and the page any ([below](#tokens-that-make-tokens)); revoking a push token frees the stations it made, which go on taking events that never change their class ([FEED.md](FEED.md#many-places-one-central-server)) |
+| `GET`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}` | admin | the tokens (never their secrets); make or revoke a `read`, `control` or `push` token; the page revokes any ([below](#tokens-that-make-tokens)); revoking a push token frees the stations it made, which go on taking events that never change their class ([FEED.md](FEED.md#many-places-one-central-server)) |
 
 Finding internet stations, as *Add a station* does:
 
@@ -224,6 +224,7 @@ The radio, as the Radio tab and the receivers do:
 | `GET /api/v1/radio/heard` | read | the frequencies the scans found (`band`) |
 | `GET /api/v1/radio/events` | control | what happened on the radio, by band: found, caught, alerts, a receiver's trouble; `hours` (at most 168) or `since` and `until` (at most a week apart) |
 | `GET /api/v1/radio/catches` | read | what band watches caught, newest first: `hours`, `mhz`, `width_khz`, `stations`, `limit` |
+| `GET /api/v1/radio/achievements` | read | the small firsts Wavescribe notes in finding stations, in their order, each with `title`, what it `takes` and when it was reached (`reached_at`, null: not yet) |
 | `GET /api/v1/radio/spurs` | control | each dongle's own spurs, left out of what scans find |
 | `GET`, `POST`, `DELETE /api/v1/radio/scan` | control | how the scan stands; sweep a band or range with one receiver (`device`, `band` or `start_mhz` and `stop_mhz`, `watch_minutes`, `rds`, `learn_spurs`, `pause` for a receiver that runs stations); stop it |
 | `GET /api/v1/radio/scans?lo=…&hi=…` | control | a still picture of a stretch of the dial from the saved scans |
@@ -315,7 +316,7 @@ sentence for a person; `code` is for the program.
 
 | Status | `code` | Why |
 |---|---|---|
-| 400 | `bad_request` | a parameter or a body field the route declares doesn't fit it (missing where it is required, of a wrong type, out of its bounds), a parameter it doesn't take, or a body field it doesn't take where it lists all it takes (such as `POST /api/v1/terms/accept`); `fields` lists each |
+| 400 | `bad_request` | a parameter or a body field the route declares doesn't fit it (missing where it is required, of a wrong type, out of its bounds), a parameter it doesn't take, or a body field it doesn't take where it lists all it takes (such as `POST /api/v1/terms/accept`); `fields` lists each; or something Wavescribe turns down, said as the page says it (the model hub out of reach, say) |
 | 400 | `bad_json` | the body isn't JSON |
 | 400 | `bad_station`, `bad_tz` | a window of lines or the days asked of no one station, or of Caught on the air with other stations; a time zone this machine doesn't know |
 | 401 | `token_required`, `bad_token` | no token, or one that doesn't exist (revoked, or not whole); an Authorization header that holds no `Bearer <token>` is a bad token, never a request without one |
@@ -332,18 +333,19 @@ sentence for a person; `code` is for the program.
 | 413 | `too_large` | a body larger than the limit |
 | 429 | `slow_down`, `busy` | too many requests with this token, or a question refused for now, with the limit it met in `limit`: `questions` (several already wait for the model) or `model` (the model has too much other work waiting); `Retry-After` says when to try again |
 | 500 | `internal` | something went wrong in Wavescribe itself while answering: not the request's fault, and never a refusal. The cause is in Wavescribe's log; try again |
-| 503 | `busy` | a digest not made in time, or the line of digests full; `retry_after_s` and `Retry-After` say when to try again |
+| 503 | `busy` | a digest not made in time, or the line of digests full; `retry_after_s` and `Retry-After` say when to try again. Other machines are also answered 503 in plain text, not JSON, with `Retry-After`, while they hold too many connections or too many follow live events (`/events`) |
 | 504 | `timeout` | no answer to a question in time |
 
 ## Limits
 
 - A request body may have at most 16,384 bytes.
 - Each token may make 5 requests a second on average, and 30 at once after a quiet spell.
-  Another token has its own allowance. The page's own requests, with no token, aren't counted;
-  its questions and digests share one allowance, as one token's. All that read along with no
-  token, from wherever they come, share one more, as one token's.
-- Questions (`/ask`) are slow and use the model: a token may ask 3 a minute. A few questions
-  are answered at once in all; past that the answer is 429 `busy` (`limit`). An answer waits at
+  Another token has its own allowance. The page's own requests, with no token, aren't counted,
+  its questions and digests neither. All that read along with no token, from wherever they come,
+  share one allowance, as one token's.
+- Questions (`/ask`) are slow and use the model: a token may ask 3 a minute, questions and
+  digests together; the page on this machine asks as often as it likes. A few questions are
+  answered at once in all, the page's too; past that the answer is 429 `busy` (`limit`). An answer waits at
   most 180 s (504 `timeout`, saying whether the answer was stopped there or never began because
   the model was busy); the model stops at its next word and goes back to its other work. While the
   built-in language model is stuck (no word for 5 minutes), questions are refused at once with
@@ -579,8 +581,9 @@ in one sentence that is the person's to answer for ([RADIO.md](RADIO.md#what-wav
 Looking around, sweeping a band and tuning a digital frequency ask nothing: a sweep finds where
 signals are, never what they carry, and digital radio is never decoded.
 
-`GET /api/v1/radio/confirmations` says what is confirmed, by whom and when (`by`: `page`, `cli`,
-`token <id>`, `stations file`, `earlier version`), each sentence (`says`), what taking each
+`GET /api/v1/radio/confirmations` says what is confirmed, by whom and when (`by`: `page`, `cli`
+for a command on this machine that sends its control key, `token <id>`, `stations file`,
+`earlier version`), each sentence (`says`), what taking each
 given one back would do now (`taking_back`: a sentence with counts, the one the page shows
 beside it) and the number that take-back would answer as `count` (`taking_back_count`, counted
 the same way; each null where it isn't given), and what the person chose that waits for one
@@ -604,7 +607,13 @@ refused there (code `in_file`, 409, and its `taking_back` says so): only the fil
 back. A kind that asks nothing is 404, an act a kind
 doesn't ask 400; keeping more of digital radio, which gives no words or sound, is refused as that
 fact (`nothing_to_keep`, 409). `POST /api/v1/stations/{id}/confirm` confirms listening for the
-station's kind. Laws on radio that isn't broadcast differ by country ([RADIO.md](RADIO.md)):
+station's kind; a station a change of region kept as the stricter kind it had (its
+`privacy_region` names the kind this region counts it as) follows the region with
+`follow_region` naming that kind, as the person was shown it: that kind is confirmed and the
+stricter one dropped, as the page's note on the station does. Where the station no longer has
+that kind to follow (the region changed again meanwhile), it is refused (`region_changed`, 409,
+with its `privacy` and `privacy_region` now) and nothing is confirmed, no other kind in its
+place. Laws on radio that isn't broadcast differ by country ([RADIO.md](RADIO.md)):
 each kind's `warning` (in `kind_names`) says what to check, and goes beside its confirmation.
 
 Nothing a confirmation can give is refused otherwise: every kind has a cautious default and the
@@ -777,8 +786,8 @@ routes:
 | `POST /api/v1/terms/accept` | admin | accept the text shown: `{"version", "sha256"}` as `GET /api/v1/terms` gave them; anything else is refused with code `terms_changed` and the text's `version` and `sha256` now |
 
 Accepting is the person's own decision, as on the page and with `wavescribe terms accept`: its
-own call, never part of another, kept with `via: "api"` and the token's id, and named in the
-audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
+own call, never part of another, kept with `via: "api"` and the token's id (the page's own
+with `via: "page"`), and named in the audit line (`act=terms`). A program or agent that accepts does so with its person's authority.
 A reader set up before a new text carries on; new starts wait for it.
 
 ## The model plan
@@ -931,10 +940,11 @@ query, no body, no station or model id.
 
 ## What the API doesn't do yet
 
-The page's routes that have no route here are listed, with the reason, in
-`src/wavescribe/web/v1/parity.py`: at this version, the page's achievements in finding
-stations. The lines of a station by day have no route
-here either; the feed has them ([FEED.md](FEED.md)). For those, use the page, the commands
+The page's routes that have no route here would be listed, with the reason, in
+`src/wavescribe/web/v1/parity.py`: at this version there are none. The lines of a station by
+day have no route here; the feed has them ([FEED.md](FEED.md)). Nor do the user guides the page
+shows in Help, with their pictures: the page reads them from its own server (`/api/guides`), and
+they are the Markdown files that come with Wavescribe. For those, use the page, the commands
 ([COMMANDS.md](COMMANDS.md)) or the [agent tools](AGENT_TOOLS.md).
 
 What each browser keeps for itself has no route, because it isn't Wavescribe's setting: the look,

@@ -216,6 +216,14 @@ test("the request names its id, the stations, the window and the language, and o
   );
 });
 
+test("a summary of more than 25 followed stations names every one: nothing is left out", () => {
+  const followed = Array.from({ length: 26 }, (_, i) => ({ id: `station-${i}`, watch: false }));
+  const ids = coveredStations(followed);
+  assert.equal(ids.length, 26);
+  const body = digestBody({ kind: "minutes", minutes: 15 }, { id: "a1b2c3d4", stations: ids });
+  assert.deepEqual(body.stations, ids);
+});
+
 test("what a station is talking about now names its id, the one station, and the language when given", () => {
   assert.deepEqual(nowBody("a1b2c3d4", "valley"), {
     kind: "now",
@@ -345,12 +353,23 @@ test("a refusal is read from its code, and keeps the server's sentence", () => {
   assert.equal(failureOf(500, { error: "x", code: "new_reason" }).kind, "failed");
 });
 
-test("a refusal without a code is the gate's: a token, or this device not allowed", () => {
+test("the gate's refusal, with /api/v1's code or none: a token, or this device not allowed", () => {
   assert.equal(
     failureOf(401, { error: "a feed token is needed", token_required: true }).kind,
     "token",
   );
   assert.equal(failureOf(403, { error: "asking from another machine is off" }).kind, "off_here");
+  // as /api/v1 answers them: the code says which, and the page keeps its hint for each
+  const off = failureOf(403, {
+    error:
+      "asking from another machine is off: it spends this machine's model, so the Wavescribe machine turns it on with serve --allow-remote-ask",
+    code: "remote_ask_off",
+  });
+  assert.deepEqual([off.kind, off.code, off.retry], ["off_here", "remote_ask_off", false]);
+  // reading aloud is the Wavescribe machine's own: no one allows it elsewhere, so no hint
+  assert.equal(failureOf(403, { error: "x", code: "here_only" }).kind, "refused");
+  for (const code of ["token_required", "bad_token"])
+    assert.equal(failureOf(401, { error: "x", code }).kind, "token", code);
   assert.equal(failureOf(502, null).text, "The server answered 502.");
   assert.equal(failureOf(502, null).kind, "failed");
   assert.equal(failureOf(400, "not an object").kind, "refused");

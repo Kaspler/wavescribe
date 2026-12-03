@@ -22,7 +22,7 @@ from tests.web.test_api_v1 import node as node  # a fixture
 from tests.web.test_digest_web import LOCAL
 from wavescribe import modelload
 from wavescribe.ask import UNANSWERED, unanswered
-from wavescribe.digest import not_made
+from wavescribe.digest.answer import not_made
 from wavescribe.web import digest as page_digest
 from wavescribe.web import server as web_server
 

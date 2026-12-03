@@ -13,6 +13,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { fetchRead } from "../lib/auth";
+import { usePoll } from "../lib/poll";
 import { useTopics } from "../lib/store";
 import { kindName, openNow } from "../lib/kinds";
 import { S } from "../lib/live";
@@ -51,7 +52,7 @@ import {
   stationPlaces,
 } from "./eventMap";
 import { SETUP_HASH } from "./none";
-import { useSize, usePoll } from "./hooks";
+import { useSize } from "./hooks";
 import { layout1D, type Ruler, type Span } from "./scale";
 import { fmtMhz, rxName } from "./words";
 import { nearestLine } from "./links";
@@ -106,16 +107,8 @@ export function useEvents({
       return a;
     },
     EVENTS_MS,
-    on && !none,
+    { on: on && !none, key: hours },
   );
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (on && !none) void srv.reload();
-  }, [hours]);
   const ans =
     srv.data && Math.abs(srv.data.until - srv.data.since - hours * 3600) < 600 ? srv.data : null;
   const fromSrv = useMemo(() => (ans ? serverEvents(ans, shown) : null), [ans, shown]);

@@ -10,17 +10,25 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from tests.pipeline.test_store import result
 from tests.support.app import Running, make_app
 from tests.support.v1 import call, token
+from wavescribe.asr import Transcript
+from wavescribe.asr.language import AUTO
+from wavescribe.config import SdrDevice, Station, build_station
+from wavescribe.pipeline import Plan, Result
 from wavescribe.radio import bandplan, confirmations
 from wavescribe.radio.policies import Policies, Snapshot
+from wavescribe.registry import ModelEntry
+from wavescribe.segment import Utterance
 from wavescribe.store import Store
 
 CHOSEN = {"utility": {"export": True}}
 GIVEN = {"confirmed": {"utility": {"send_out": {"at": 1.0, "by": "page"}}}}
+# A model that is never loaded: the commands here stop before anything is heard.
+ENTRY = ModelEntry("m", "x", "fake", "url:x", "u", "MIT", "u", "default", False, ("*",), "")
 
 
 def test_a_snapshot_taken_before_a_change_keeps_what_was_in_effect_then() -> None:
@@ -123,11 +131,22 @@ class Given(Policies):
         return self.snapshot
 
 
-def heard(privacy: str, age_days: float):
+def heard(privacy: str, age_days: float) -> Result:
     """A line heard on ``privacy`` radio ``age_days`` ago."""
-    r = result(privacy, f"{privacy}, {age_days} days ago", time.time() - age_days * 86400)
-    r.station = replace(r.station, privacy=privacy)
-    return r
+    t = time.time() - age_days * 86400
+    station = Station(privacy, privacy, "es-ES", ("en",), (), privacy=privacy)
+    samples = np.zeros(16000, dtype=np.float32)
+    said = Utterance(privacy, 1, samples, t_start=t, t_end=t + 1, ready_at=t + 1.5)
+    text = Transcript(f"{privacy}, {age_days} days ago", "es-ES", "fake-asr")
+    return Result(station, said, text, timings={"asr_ms": 12.0})
+
+
+def watch_station() -> Station:
+    """A watch on the walkie-talkies' channels (PMR446): private radio, whose words aren't kept
+    by default."""
+    device = SdrDevice("a", "00001234", 446_006_250 - 250_000, 30.0, 1_200_000)
+    d = {"id": "walkies", "language": AUTO, "device": "a", "watch": "pmr446", "acknowledge": True}
+    return build_station(d, "test", {"a": device}, "cept")
 
 
 def test_the_store_keeps_and_prunes_by_the_policies_it_is_given(tmp_path: Path) -> None:
@@ -159,7 +178,7 @@ def test_what_leaves_and_what_alerts_say_are_read_from_the_app_s_policies(
 ) -> None:
     app = make_app(tmp_path)
     try:
-        parts = [app.hub, app.outputs, app.alerter, app.hub.digester]
+        parts = [app.hub, app.outputs, app.alerter, app.hub.digester, app.pipeline, app.llm_rules]
         assert all(part is not None and part.policies is app.policies for part in parts)
         # Utility radio leaves and private radio's words are kept, in what the app's policies
         # say, and not in the process's tables.
@@ -176,10 +195,8 @@ def test_what_leaves_and_what_alerts_say_are_read_from_the_app_s_policies(
 def test_listen_s_store_and_alerter_keep_by_the_policies_it_put_in_effect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.pipeline.test_pipeline import ENTRY
     from wavescribe import build, settings
     from wavescribe.cli import main
-    from wavescribe.pipeline import Plan
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("wavescribe.log.setup_logging", lambda *_a, **_k: None)
@@ -187,9 +204,11 @@ def test_listen_s_store_and_alerter_keep_by_the_policies_it_put_in_effect(
     plan = Plan(vad=(ENTRY, Path()), asr={"news": (ENTRY, Path())}, mt=None)
     monkeypatch.setattr("wavescribe.pipeline.plan_models", lambda *_a, **_k: plan)
 
+    piped: list[Policies] = []
+
     class Pipeline:  # nothing heard: what listen built is what is looked at
-        def __init__(self, *_a, **_k) -> None:
-            pass
+        def __init__(self, *_a, policies: Policies, **_k) -> None:
+            piped.append(policies)
 
         def run(self, duration=None) -> None:
             pass
@@ -208,5 +227,28 @@ def test_listen_s_store_and_alerter_keep_by_the_policies_it_put_in_effect(
         '[[station]]\nid = "news"\nlanguage = "es-ES"\nstream = "https://example.org/a.mp3"\n'
     )
     assert main(["listen", "news", "--config", "stations.toml", "--audio-days", "never"]) == 0
-    [policies], [store], [alerter] = applied, stores, alerters
-    assert store.policies is policies and alerter.policies is policies
+    [policies], [store], [alerter], [pipeline] = applied, stores, alerters, piped
+    assert store.policies is policies and alerter.policies is policies and pipeline is policies
+
+
+def test_a_watch_s_log_says_where_it_heard_by_the_policies_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe.pipeline import Pipeline
+    from wavescribe.sources import open_source, sdr
+    from wavescribe.sources.watch import WatchSource
+
+    monkeypatch.chdir(tmp_path)  # the catalogue's spur list: none
+    monkeypatch.setattr(sdr, "_devices", {})  # the dongle is shared by serial: this test's own
+    station = watch_station()  # walkie-talkies: private radio, whose words aren't kept
+    kept = Given(private={"text_days": 30})
+
+    def where(source: object) -> dict[str, object]:
+        assert isinstance(source, WatchSource)
+        return source.catcher.where(mhz=446.00625)
+
+    assert where(open_source(station)) == {}  # by the process's tables, the defaults
+    assert where(open_source(station, kept)) == {"mhz": 446.00625}
+    plan = Plan(vad=(ENTRY, Path()), asr={}, mt=None)
+    pipe = Pipeline([station], plan, lambda _r: None, policies=kept)
+    assert where(pipe._source_factory(station)) == {"mhz": 446.00625}  # opened with its own

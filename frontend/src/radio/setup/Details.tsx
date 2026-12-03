@@ -3,10 +3,11 @@
 // ReceiverParts.tsx's, laid out by use: what it is doing, its stations, where it is tuned, what
 // the antenna picks up, its own signals; the width it takes in and its frequency correction wait
 // behind Advanced.
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { ActButton, Advanced, Button, ConfirmButton, Fold, act } from "../../components/ui";
 import { waitsForTerms } from "../../lib/waitsForTerms";
 import { type Any, ApiError, v1 } from "../../lib/http";
+import { usePoll } from "../../lib/poll";
 import { andWords } from "../../lib/words";
 import { type Band, watchListensWords } from "../../manage/bands";
 import type { Receiver } from "../../manage/dial";
@@ -40,34 +41,14 @@ import {
 /** The steady carriers the receiver's window holds now and leaves unmarked, asked for while its
  * Details are open; null where the server has no marks or the receiver isn't running. */
 function useSteady(id: string, on: boolean): number | null {
-  const [n, setN] = useState<number | null>(null);
-  useEffect(() => {
-    if (!on) {
-      setN(null);
-      return;
-    }
-    let live = true;
-    const ask = () =>
-      v1("GET", "/api/v1/radio/marks", {
-        query: { lo: SCALE[0], hi: SCALE[1], receiver: id },
-      }).then(
-        (b) => {
-          if (live) setN(parseMarks(b).steadyIgnored);
-        },
-        () => {
-          if (live) setN(null);
-        },
-      );
-    ask();
-    const every = setInterval(() => {
-      if (!document.hidden) ask();
-    }, 10_000);
-    return () => {
-      live = false;
-      clearInterval(every);
-    };
-  }, [id, on]);
-  return n;
+  const { data, error } = usePoll(
+    () => v1("GET", "/api/v1/radio/marks", { query: { lo: SCALE[0], hi: SCALE[1], receiver: id } }),
+    10_000,
+    { on, key: id },
+  );
+  const n = useMemo(() => (data ? parseMarks(data).steadyIgnored : null), [data]);
+  // none while folded away, and none once an ask fails
+  return on && !error ? n : null;
 }
 
 /** Its own signals: what it has learnt, the steady carriers it leaves out now, and learning them

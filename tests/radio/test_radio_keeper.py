@@ -276,7 +276,13 @@ def test_a_file_station_that_wants_a_confirmation_asks_for_it(sky: Path, tmp_pat
             r.app.update_station("walkie", {"disabled": False})
         assert refused.value.code == "acknowledge"
         assert r.app.unavailable["walkie"] == UNCONFIRMED
-        r.app.update_station("walkie", {"acknowledge": True})
+        with pytest.raises(ChangeError) as refused:  # nor is a tick sent with a change
+            r.app.update_station("walkie", {"acknowledge": True})
+        assert "confirms no kind of radio" in str(refused.value)
+        assert "acknowledge" not in (r.app.settings.get("overrides") or {}).get("walkie", {})
+        assert r.app.unavailable["walkie"] == UNCONFIRMED
+        status, _ = r.call("POST", "/api/v1/stations/walkie/confirm", {})  # the kind's own call
+        assert status == 200
         r.app.start_station("walkie")
         assert view(r, "walkie")["kept"] and view(r, "walkie")["waiting"] == "no_receiver"
     finally:
@@ -311,7 +317,7 @@ def test_an_unconfirmed_station_takes_any_change_but_being_switched_on(
         with caplog.at_level("WARNING"):
             r.app._reload()
         assert not [x for x in caplog.records if "not applied" in x.getMessage()]
-        status, _ = r.call("POST", "/api/manage/stations/pmr", {"acknowledge": True})
+        status, _ = r.call("POST", "/api/v1/stations/pmr/confirm", {})  # its own call
         assert status == 200 and r.app.unavailable.get("pmr") != UNCONFIRMED
         assert not r.app.config.get("pmr").disabled  # on: it waits for a receiver now
     finally:

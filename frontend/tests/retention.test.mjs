@@ -84,6 +84,29 @@ test("Save sends Never and No age limit as the words, and days as numbers", () =
   });
 });
 
+test("more days than the store keeps is refused with nothing sent, in the store's own words", async () => {
+  const L = await import("../src/lib/retention.ts");
+  const f = retentionForm(NOW);
+  assert.deepEqual(retentionBody({ ...f, audioDays: "3651" }, NOW), { refused: L.AUDIO_TOO_LONG });
+  assert.deepEqual(retentionBody({ ...f, textDays: "36500.5" }, NOW), { refused: L.TEXT_TOO_LONG });
+  assert.equal(
+    L.AUDIO_TOO_LONG,
+    "Speech audio can be kept at most 3650 days, so nothing was changed.",
+  );
+  assert.equal(L.TEXT_TOO_LONG, "Text can be kept at most 36500 days, so nothing was changed.");
+  // the most is sent as it is
+  assert.deepEqual(retentionBody({ ...f, audioDays: "3650", textDays: "36500" }, NOW), {
+    audio_days: 3650,
+    audio_max_gb: 2,
+    text_days: 36500,
+  });
+  // the most /api/v1 takes, which refuses more in a schema's words
+  const api = JSON.parse(readFileSync(new URL("../../docs/openapi.json", import.meta.url), "utf8"));
+  const body = api.paths["/api/v1/retention"].post.requestBody.content["application/json"].schema;
+  assert.equal(body.properties.audio_days.maximum, L.AUDIO_DAYS_MAX);
+  assert.equal(body.properties.text_days.maximum, L.TEXT_DAYS_MAX);
+});
+
 test("0 days is refused with nothing sent, and an emptied field with nothing to keep says so", () => {
   const f = retentionForm(NOW);
   for (const zero of ["0", "0.0", "-1"]) {

@@ -320,8 +320,10 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   why in plain words and what to do; the technical text is in Settings → Health. The same when
   the assistant runs in a model program or online and that gave no answer, with nothing to fall
   back on; another machine is told only that no model could answer, not where it runs.
-- **The `X-Wavescribe` header.** Every control, and every request with no token that asks,
-  makes or cancels a digest, must carry the header `X-Wavescribe: 1`, from this machine too.
+- **The `X-Wavescribe` header.** Every control through the page's own routes (the control
+  centre, `/api/pause` and the like), with a token or without, and every request to `/api/v1`
+  with no token that asks, makes or cancels a digest, must carry the header `X-Wavescribe: 1`,
+  from this machine too; a request to `/api/v1` with a token needs none, as its token is judged.
   Without it a control is 403 with `{"error": "missing X-Wavescribe header"}`, and a question
   or a digest 401 with `"code": "token_required"` (from another machine while asking from there
   is off, 403 `remote_ask_off`, as *Asking* says). A form on another website can't set it, so
@@ -375,7 +377,9 @@ Until the terms of use are accepted ([TERMS.md](TERMS.md)), a read let in by a f
   `localhost`). Keep the file as private as `config/ui.toml`, and delete it to make a new one
   at the next start.
 
-  Send a token as `Authorization: Bearer <token>`. A token is shown once and only its SHA-256 hash
+  Send a token as `Authorization: Bearer <token>`. An `Authorization` header that holds no
+  `Bearer` token (a proxy's own login, say) is answered 401, also from this machine, and a
+  `?token=` beside it isn't taken. A token is shown once and only its SHA-256 hash
   is kept, in `config/ui.toml` (mode 0600). Deleting a token ends the streams opened with it
   at once (the feed, the page's live events and audio), and its unused tickets stop working.
 - **Where a header can't be set** (a browser's EventSource), trade a `read` token for a stream
@@ -690,11 +694,20 @@ privacy = "amateur"         # optional: handle its text at least this strictly
 - After that it resumes after the last utterance it stored, going back a week at most. A node
   whose clock runs fast sends the last few minutes again, since their times were stored here
   as they arrived; what it sends again is recognised by its words and length and skipped.
-- It catches up in full, however much it missed, reading 1,000 lines at a time.
+- Within that week it catches up in full, reading 1,000 lines at a time, unless a page of
+  them is larger than 32 MB: that page is left to the live stream, which replays at most 1,000
+  lines each time it connects. Lines heard there in the last 12 minutes, by that node's clock,
+  come by the live stream too, each once it is finished, translations included.
+  The rules here read what it catches up on, but a line said an hour or more before it
+  arrived raises only a low alert, which is never announced.
 - On a lost connection it reconnects, backing off from 2 s to 60 s.
 - The token goes only to the address it was given with. A change of a page station's address
   to another server (scheme, host or port) forgets its token, unless the same change gives a
   new one.
+- A token added on the page is kept where only you can read it. One written into
+  `stations.toml` is as private as that file: make it yours alone
+  (`chmod 600 config/stations.toml`); `wavescribe doctor` warns while other accounts
+  can read it.
 
 **The places push.** Use this when they sit behind NAT. On the central server, make a token
 with the `push` scope. On each place, add an output (Settings → **Connections** → **Webhooks
@@ -776,7 +789,10 @@ header and under `--allow-remote-ask`.
 | `GET /api/history/days` | `GET /api/v1/utterances/days` |
 | `GET /api/digest/past`, `GET /api/digest/past/<id>` | `GET /api/v1/digests` (the list under `digests`), `GET /api/v1/digests/{id}` |
 
-Their answers carry `"untrusted": true`, and every refusal a `code` (API.md).
+The answers that hold what was said carry `"untrusted": true`: a question's (each event's
+data, when streamed), a summary made, and the summaries kept. A cancel, reading aloud and its
+stop, and the days answer hold none of it and carry no such field. Every refusal of these
+routes is JSON with a `code` (API.md).
 
 ## Earlier: a station's text by day and time
 
@@ -886,7 +902,7 @@ four fields above (`id` is its number here, `request_id` the answer's id). One t
   station, and the stations of every alert they quote, it may read, and whose words were all
   heard under a class that may leave: the same as for the lines they were made from. A summary
   asked for on this machine about radio that stays here isn't listed there, nor fetched (404).
-  Its alerts' actions say only `ok` or `failed`, as alerts do.
+  Its alerts' actions say only `ok`, `not shown` or `failed`, as alerts do.
 - **The last one asked** stays in memory as before, for **Read it aloud** (`POST
   /api/v1/digest/speak` takes the answer's `id`).
 
@@ -903,7 +919,7 @@ nothing can change them.
 | `GET /api/guides` | every guide, in reading order, without its text |
 | `GET /api/guides/<id>` | one guide, with its Markdown |
 | `GET /api/guides/<id>/<path>` | an image that guide shows, at its path relative to the guide |
-| `GET /api/guides/video/<screen>.<mp4\|vtt\|jpg>` | a screen's short video, its captions or its still, when this version lists it and it is on this Mac (`GET /api/manage/guides/videos` lists them); whole, or one byte range when asked (`Range: bytes=…`, 206; one past the end, 416). Where reading needs a token, it goes in the Authorization header: a `?token=` in a video's address is refused (401), and the request log keeps no query of these addresses |
+| `GET /api/guides/video/<screen>.<mp4\|vtt\|jpg>` | a screen's short video, its captions or its still, when this version lists it and it is on this Mac (`GET /api/v1/guides/videos` lists them); whole, or one byte range when asked (`Range: bytes=…`, 206; one past the end, 416). Where reading needs a token, it goes in the Authorization header: a `?token=` in a video's address is refused (401), and the request log keeps no query of these addresses |
 
 The ids are `getting-started`, `features`, `hardware`, `radio`, `terms`, `feed`, `commands`,
 `models`, `licensing`, `agent-tools` and `api`. A packaged build may add a guide of its own to

@@ -14,9 +14,10 @@ test("a receiver's check is asked, run and stopped on a route the API has", () =
 });
 
 test("Check it and a folded receiver ask the check through the one path", () => {
-  const check = src("radio/setup/Check.tsx");
+  const check = src("radio/setup/checkRun.ts");
   assert.equal(check.match(/v1\("(GET|POST|DELETE)", CHECK, \{ params: \{ id \} \}\)/g)?.length, 3);
+  assert.match(src("radio/setup/Check.tsx"), /useCheck\(/);
   assert.match(src("radio/setup/OneByOne.tsx"), /askCheck\(rx\)/);
-  for (const f of ["radio/setup/Check.tsx", "radio/setup/OneByOne.tsx"])
+  for (const f of ["radio/setup/checkRun.ts", "radio/setup/Check.tsx", "radio/setup/OneByOne.tsx"])
     assert.doesNotMatch(src(f), /\/check[`"]/, `${f} spells the check's path itself`);
 });

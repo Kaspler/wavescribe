@@ -284,26 +284,22 @@ def _setup_stop_downloads(app: App, m, q, b) -> Any:
     return app.setup_downloads.stop()
 
 
-@route("GET", "/guides/videos")
 def _guide_videos(app: App, m, q, b) -> Any:
     """The short videos for each screen this version lists, which are on this Mac, and their
     download (guide_videos.py). Read from this Mac's files: nothing is fetched to list them."""
     return app.videos.view()
 
 
-@route("POST", "/guides/videos/download")
 def _download_guide_videos(app: App, m, q, b) -> Any:
     """Download what of the set isn't on this Mac, as one download. Refused with code
     ``terms``, ``not_listed`` or ``no_room``."""
     return app.videos.start()
 
 
-@route("POST", "/guides/videos/stop")
 def _stop_guide_videos(app: App, m, q, b) -> Any:
     return app.videos.stop()
 
 
-@route("DELETE", "/guides/videos")
 def _remove_guide_videos(app: App, m, q, b) -> Any:
     """Remove the downloaded copy, never the videos that come with Wavescribe: ``freed_mb``.
     Refused with code ``downloading`` while they download."""
@@ -327,8 +323,13 @@ def _add_station(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> 
 @route("POST", "/stations/(?P<id>[a-z0-9_-]+)")
 def _update_station(app: App, m, q, b, *, kinds: Collection[str] | None = None) -> Any:
     """``kinds``: the kinds of radio the caller may be given (None: every kind); a change that
-    leaves the station of another is refused."""
-    return app.update_station(m["id"], _body(b), kinds=kinds)
+    leaves the station of another is refused. ``acknowledge`` is no field of a change, here as
+    in /api/v1: it named no kind, so a tick sent for one kind could confirm another (the region
+    changed back meanwhile). A kind is confirmed by its own call, ``/api/v1/stations/{id}/
+    confirm`` (``follow_region`` for a station a change of region kept stricter) or the kind's
+    ``/radio/confirmations/{kind}/listen``."""
+    body = {k: v for k, v in _body(b).items() if k != "acknowledge"}
+    return app.update_station(m["id"], body, kinds=kinds)
 
 
 @route("DELETE", "/stations/(?P<id>[a-z0-9_-]+)")

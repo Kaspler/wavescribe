@@ -12,7 +12,7 @@ import { V } from "../lib/view";
 import { Icon, type IconName } from "../components/Icon";
 import { ActButton, Button, Switch, cx } from "../components/ui";
 import { VIDEOS, fetching, keepVideos, loadVideos, mbWords, setWords } from "../lib/guideVideos";
-import { del, get, post } from "../lib/http";
+import { v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { Blocks, headingDomId } from "./Doc";
 import { type Block, headings, parseMarkdown } from "./markdown";
@@ -395,7 +395,7 @@ function NotesSection() {
   );
 }
 
-const readVideos = () => get("/guides/videos");
+const readVideos = () => v1("GET", "/api/v1/guides/videos");
 
 /** The screens' videos, on the Wavescribe machine, once a version lists any: how many are here,
  * and the one download for the rest (never part of the models' downloads), its progress and Stop;
@@ -430,13 +430,17 @@ function VideosRow() {
             size="sm"
             variant="secondary"
             icon="download"
-            run={keep(() => post("/guides/videos/download"))}
+            run={keep(() => v1("POST", "/api/v1/guides/videos/download"))}
           >
             {w.again ? W.videosAgain : W.videosGet} · {mbWords(list.left_mb)}
           </ActButton>
         )}
         {w.act === "stop" && (
-          <ActButton size="sm" variant="ghost" run={keep(() => post("/guides/videos/stop"))}>
+          <ActButton
+            size="sm"
+            variant="ghost"
+            run={keep(() => v1("POST", "/api/v1/guides/videos/stop"))}
+          >
             {W.videosStop}
           </ActButton>
         )}
@@ -445,7 +449,7 @@ function VideosRow() {
             size="sm"
             variant="ghost"
             done={W.videosRemoved}
-            run={keep(() => del("/guides/videos"))}
+            run={keep(() => v1("DELETE", "/api/v1/guides/videos"))}
           >
             {W.videosRemove}
           </ActButton>

@@ -1408,9 +1408,16 @@ def test_a_reception_confirmation_holds_for_its_class_only(tmp_path: Path) -> No
             app.update_station("ch16", {"mhz": [155.5]})
         assert e.value.code == "acknowledge" and e.value.extra["kind"] == "private"
         assert app.config.get("ch16").sdr.freq_hz == 156_800_000  # nothing changed
-        view = app.update_station("ch16", {"mhz": [155.5], "acknowledge": True})
+        # A tick sent with the change names no kind: refused, nothing saved or confirmed.
+        with pytest.raises(ChangeError) as e:
+            app.update_station("ch16", {"mhz": [155.5], "acknowledge": True})
+        assert "confirms no kind of radio" in str(e.value)
+        assert app.config.get("ch16").sdr.freq_hz == 156_800_000
+        assert "acknowledge" not in app.settings.get("station")[0]
+        assert not confirmations.confirmed("private", "listen")
+        app.confirm_listen("private", "page")  # the kind's own confirmation, then the change
+        view = app.update_station("ch16", {"mhz": [155.5]})
         assert view["available"] and app.config.get("ch16").privacy == "private"
-        assert confirmations.confirmed("private", "listen")
         assert "acknowledge" not in app.settings.get("station")[0]
         app.update_station("ch16", {"mhz": [156.8]})  # back: confirmed before, so no new yes
         assert app.config.get("ch16").privacy == "utility"

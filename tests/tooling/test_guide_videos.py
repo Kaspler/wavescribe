@@ -318,10 +318,9 @@ def test_listing_and_serving_them_reach_nothing_outside_this_mac(node) -> None:
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(__import__("socket").socket, "connect", guarded)
-        status, out = node.call("GET", "/api/manage/guides/videos")
+        status, out = node.call("GET", "/api/v1/guides/videos")
         assert status == 200 and out["videos"][0]["installed"]
         assert get(node, "/api/guides/video/listen.mp4").status == 200
-        assert node.call("GET", "/api/v1/guides/videos")[0] in (200, 401)
     assert tried == []
 
 
@@ -442,23 +441,23 @@ def test_the_page_downloads_the_set_as_one_and_removes_it(
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     monkeypatch.setattr(os, "environ", env)
     try:
-        status, out = r.call("GET", "/api/manage/guides/videos")
+        status, out = r.call("GET", "/api/v1/guides/videos")
         assert status == 200 and out["left_mb"] == out["total_mb"] and out["download"] is None
         assert len(out["videos"]) == 2 and not any(v["installed"] for v in out["videos"])
-        status, out = r.call("POST", "/api/manage/guides/videos/download", {})
+        status, out = r.call("POST", "/api/v1/guides/videos/download", {})
         assert status == 200 and out["download"]["state"] in ("running", "done")
         wait_for(
-            lambda: r.call("GET", "/api/manage/guides/videos")[1]["download"]["state"] == "done",
+            lambda: r.call("GET", "/api/v1/guides/videos")[1]["download"]["state"] == "done",
             timeout=30,
         )
-        out = r.call("GET", "/api/manage/guides/videos")[1]
+        out = r.call("GET", "/api/v1/guides/videos")[1]
         assert (
             out["left_mb"] == 0 and out["removable"] and all(v["installed"] for v in out["videos"])
         )
         assert get(r, "/api/guides/video/radio.vtt").body == FILES["radio.vtt"]  # type: ignore[attr-defined]
-        status, out = r.call("POST", "/api/manage/guides/videos/stop", {})
-        assert (status, out["code"]) == (400, "not_downloading")
-        status, out = r.call("DELETE", "/api/manage/guides/videos")
+        status, out = r.call("POST", "/api/v1/guides/videos/stop", {})
+        assert (status, out["code"]) == (409, "not_downloading")
+        status, out = r.call("DELETE", "/api/v1/guides/videos")
         assert status == 200 and "freed_mb" in out and not out["removable"]
         assert out["download"] is None and not any(v["installed"] for v in out["videos"])
     finally:
@@ -472,9 +471,9 @@ def test_the_listing_answers_before_the_terms_and_the_download_waits_for_them(
     monkeypatch.delenv(terms.ENV, raising=False)
     r = Running(make_app(tmp_path, stations={}))
     try:
-        status, out = r.call("GET", "/api/manage/guides/videos")
+        status, out = r.call("GET", "/api/v1/guides/videos")
         assert status == 200 and len(out["videos"]) == 2  # sizes are not a download
-        status, out = r.call("POST", "/api/manage/guides/videos/download", {})
+        status, out = r.call("POST", "/api/v1/guides/videos/download", {})
         assert (status, out["code"]) == (409, "terms")
     finally:
         r.close()

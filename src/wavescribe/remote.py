@@ -26,6 +26,8 @@ while the pages come full.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
+import email.utils
 import logging
 import threading
 import time
@@ -41,10 +43,11 @@ import numpy as np
 
 from wavescribe import __version__, httpclient, jsonsafe
 from wavescribe.asr import Transcript
+from wavescribe.asr.recheck import MAX_WAIT_S as RECHECK_WAIT_S
 from wavescribe.config import _BCP47, Station
 from wavescribe.events import Seen, resume_point
 from wavescribe.log import event
-from wavescribe.pipeline import Result
+from wavescribe.pipeline import MT_STALE_S, Result
 from wavescribe.radio.bandplan import PRIVACY, STRICTNESS
 from wavescribe.retry import Backoff
 from wavescribe.segment import Utterance
@@ -61,6 +64,11 @@ MAX_EVENT_BYTES = 1024 * 1024
 # than this isn't held, and the stream replays from there.
 PAGE = 1000
 MAX_PAGE_BYTES = 32 * 1024 * 1024
+# How long after it was heard a line may still be unfinished over there: Whisper's second
+# opinion waits at most RECHECK_WAIT_S for its turn and a translation MT_STALE_S, and each then
+# takes its time. A catch-up leaves lines heard since to the stream, which sends each once it
+# is finished.
+SETTLE_S = 2 * (RECHECK_WAIT_S + MT_STALE_S)
 
 
 # What an utterance from another machine may hold. That machine can be faulty or hostile, and
@@ -229,11 +237,12 @@ def held_as(said: str, station: Station) -> str:
     return max(said, station.privacy_set or said, key=STRICTNESS.index)
 
 
-def to_result(heard: Heard, station: Station) -> Result:
+def to_result(heard: Heard, station: Station, *, clock_ahead_s: float = 0.0) -> Result:
     """A checked utterance from another machine as a pipeline result for ``station`` (ours).
     The result's station has the class the sender gave, or the stricter one its config gives:
     what is kept of it, whether alerts quote it and whether it is sent on then follow that
-    class as for a station heard here."""
+    class as for a station heard here. ``clock_ahead_s``: how far the sender's clock runs ahead
+    of ours, when its answer said (``_ahead_of``)."""
     if heard.privacy is not None and held_as(heard.privacy, station) != station.privacy:
         station = replace(station, privacy=held_as(heard.privacy, station))
     utt = Utterance(
@@ -252,7 +261,35 @@ def to_result(heard: Heard, station: Station) -> Result:
     )
     result.translations_model = f"remote:{node}" if heard.translations else None
     result.asr_done_at = time.time()
+    result.clock_ahead_s = clock_ahead_s
     return result
+
+
+def _ahead_of(resp: Any) -> float:
+    """How far the sender's clock runs ahead of ours (negative: behind), as its answer's
+    ``Date`` says; 0 when it doesn't. The times of the lines it sends are on its clock."""
+    headers = getattr(resp, "headers", None)
+    said = headers.get("Date") if headers is not None else None
+    if said:
+        with contextlib.suppress(TypeError, ValueError, OverflowError):
+            at = email.utils.parsedate_to_datetime(said)
+            return (at if at.tzinfo else at.replace(tzinfo=dt.UTC)).timestamp() - time.time()
+    return 0.0
+
+
+def _settled(lines: list[str], before: float) -> list[str]:
+    """A catch-up page's lines up to the first heard at ``before`` or later (on the sender's
+    clock): that one may still be in flight there, without its translations or with words
+    Whisper is to check, and taken so it would keep its finished version out (``Seen``)."""
+    for i, line in enumerate(lines):
+        try:
+            ev = jsonsafe.loads(line)
+        except ValueError:
+            continue
+        at = ev.get("t_start") if isinstance(ev, dict) else None
+        if isinstance(at, int | float) and not isinstance(at, bool) and at >= before:
+            return lines[:i]
+    return lines
 
 
 def feed_lines(resp: Any) -> Iterator[bytes]:
@@ -320,6 +357,7 @@ class RemoteFollower:
         self._stop = threading.Event()
         self._sleep = sleep or self._stop.wait
         self.last_id: str | None = None
+        self.clock_ahead_s = 0.0  # the sender's clock, ahead of ours, as its latest answer said
         self.connected = False
         self.reconnects = 0
         self.received = 0
@@ -424,6 +462,7 @@ class RemoteFollower:
         """The response to ``req``, held where ``close`` can end its read; None when closed
         meanwhile. An answer other than 200 is an error (``OSError``)."""
         resp = self._open(req, timeout=READ_TIMEOUT_S)
+        self.clock_ahead_s = _ahead_of(resp)  # from its latest answer, a page or the stream
         with self._resp_lock:
             self._resp = resp
         if self._stop.is_set():  # closed while connecting: close() may not have seen it
@@ -438,8 +477,9 @@ class RemoteFollower:
         """What the feed kept after the resume point, taken a page of ``PAGE`` lines at a time
         while the pages come full: the stream replays one such page, and what lies past it
         would wait for the next reconnect. The first page that isn't full is left to the
-        stream, which replays it with the lines still in flight once they finish. Nothing to
-        catch up on when following from now (no id or time to resume from)."""
+        stream, which replays it with the lines still in flight once they finish, and so are the
+        lines heard in the last ``SETTLE_S`` (``_settled``). Nothing to catch up on when
+        following from now (no id or time to resume from)."""
         while not self._stop.is_set():
             station = self.station.remote_station or ""
             q = {"stations": station, "limit": str(PAGE), "format": "ndjson"}
@@ -459,6 +499,7 @@ class RemoteFollower:
             if resp is None:
                 return
             lines, size = [], 0
+            there = time.time() + self.clock_ahead_s
             try:
                 for line in feed_lines(resp):
                     size += len(line)
@@ -469,6 +510,9 @@ class RemoteFollower:
             finally:
                 self._let_go()
             if len(lines) < PAGE:
+                return
+            lines = _settled(lines, there - SETTLE_S)
+            if not lines:
                 return
             try:
                 last = jsonsafe.loads(lines[-1])
@@ -485,6 +529,8 @@ class RemoteFollower:
                     return
                 self._take(line, by_time)
             self.last_id = str(last_seg)
+            if len(lines) < PAGE:
+                return  # the rest was heard lately: the stream sends it once finished
 
     def _take(self, data: str, by_time: bool) -> None:
         """One utterance event as the feed sent it (``data``, its JSON), handed on unless
@@ -516,7 +562,7 @@ class RemoteFollower:
         self.upstream = heard.path
         if by_time and self._already_stored(heard):
             return
-        self._ingest(to_result(heard, self.station))
+        self._ingest(to_result(heard, self.station, clock_ahead_s=self.clock_ahead_s))
         self.received += 1
         self.last_data_at = time.time()
 

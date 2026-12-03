@@ -5,6 +5,7 @@ and let go after."""
 
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 
@@ -114,7 +115,25 @@ def test_places_checked_again_take_the_fewest_windows() -> None:
 
 
 @pytest.mark.usefixtures("power", "sky")
-def test_places_are_checked_again_with_no_sweep_and_each_answered(tmp_path: Path) -> None:
+def test_places_are_checked_again_with_no_sweep_and_each_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from wavescribe.radio.look import Look
+
+    # The answer is read once the walk has begun, as on a busy machine, where the look's own
+    # thread can get there before the request's.
+    begun, walk_run, look_start = threading.Event(), W.Walk.run, Look.start
+
+    def run(walk: W.Walk) -> None:
+        begun.set()
+        walk_run(walk)
+
+    def start(look: Look, first: list) -> None:
+        look_start(look, first)
+        assert begun.wait(10)
+
+    monkeypatch.setattr(W.Walk, "run", run)
+    monkeypatch.setattr(Look, "start", start)
     r = radio_app(tmp_path, stations(devices=(A, B)), [])
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     try:
@@ -122,7 +141,10 @@ def test_places_are_checked_again_with_no_sweep_and_each_answered(tmp_path: Path
             status, err = r.call("POST", LOOK, {"places": bad})
             assert (status, err["code"]) == (400, "bad_places"), bad
         look = r.app.radio.check_places([{"mhz": 145.5, "width_khz": 12.5}], ["b"])
-        assert look["walk"] is None and look["looked"] == [] and look["runs"] == []
+        # No sweep: nothing looked in, no runs. The answer is the look as it is then: its walk
+        # not yet begun, or (here, held) already under way.
+        assert look["looked"] == [] and look["runs"] == []
+        assert look["phase"] == "walking" and look["walk"]["windows_total"] == 1
         wait_for(lambda: r.call("GET", LOOK)[1]["look"]["phase"] == "done", 40)
         look = r.call("GET", LOOK)[1]["look"]
         assert look["walk"]["windows_done"] == 1

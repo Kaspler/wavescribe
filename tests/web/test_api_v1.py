@@ -430,6 +430,18 @@ def test_the_lines_and_alerts_are_marked_untrusted_and_page_on(heard: Running) -
     assert call(heard, "GET", "/search", read)[1]["fields"] == ["q is required"]
 
 
+def test_each_field_an_alert_gives_is_described(heard: Running) -> None:
+    """The page's types are made from the API's description: a field an alert gives that the
+    description leaves out is one the page reads untyped."""
+    from wavescribe.web.v1.heard import ALERT
+
+    described = set(ALERT["properties"])
+    for tok in (token(heard), token(heard, "admin", all_kept=True)):
+        [alert, *_] = call(heard, "GET", "/alerts", tok)[1]["alerts"]
+        one = call(heard, "GET", f"/alerts/{alert['id']}", tok)[1]
+        assert "checked" in one and set(alert) | set(one) <= described, set(one) - described
+
+
 def test_a_token_reads_what_may_leave_unless_it_reads_all_kept_here(
     heard: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -530,6 +542,28 @@ def test_events_come_as_ndjson_or_sse_and_a_token_holds_a_few_streams(
 # -- settings, models and tokens ---------------------------------------------------------------
 
 
+def test_the_page_chooses_as_many_home_languages_as_wavescribe_keeps(node: Running) -> None:
+    """Up to the 12 Wavescribe keeps (app.py MAX_HOME_LANGUAGES), as on the page's own route
+    before."""
+    from wavescribe.app import MAX_HOME_LANGUAGES
+
+    twelve = ["fr", "de", "es", "it", "pt", "nl", "pl", "sv", "fi", "cs", "sk", "sw"]
+    assert len(twelve) == MAX_HOME_LANGUAGES
+    body = {"translate_to": twelve}
+    status, data, _ = call(node, "POST", "/home-language", None, body, {"X-Wavescribe": "1"})
+    assert status == 200 and data["translate_to"] == twelve, data
+
+
+def test_the_page_says_every_language_on_the_air(node: Running) -> None:
+    """However many there are: 25 here, as on the page's own route before."""
+    on_air = [
+        f"{x}-{y}" for x in ("es", "fr", "pt", "en", "de") for y in ("AR", "BE", "BR", "CA", "CH")
+    ]
+    body = {"on_air": on_air}
+    status, data, _ = call(node, "POST", "/setup/languages", None, body, {"X-Wavescribe": "1"})
+    assert status == 200 and data["on_air"]["languages"] == on_air and len(on_air) == 25, data
+
+
 def test_settings_are_read_with_read_and_changed_only_with_admin(node: Running) -> None:
     read, control, admin = token(node), token(node, "control"), token(node, "admin")
     assert call(node, "GET", "/rules", read)[0] == 200
@@ -544,6 +578,15 @@ def test_settings_are_read_with_read_and_changed_only_with_admin(node: Running) 
     # What can hold another service's secret is admin's to read.
     assert call(node, "GET", "/outputs", control)[1]["needs"] == "admin"
     assert call(node, "GET", "/outputs", admin)[0] == 200
+
+
+def test_the_stations_come_with_what_a_new_one_is_made_from(node: Running) -> None:
+    """As the page's list: the language a new station is in where the stations file gives one,
+    and the home's translation languages, which an add form fills in."""
+    status, data, _ = call(node, "GET", "/stations", token(node))
+    assert status == 200 and data["defaults"] == node.app.defaults_view(), data
+    [route] = [r for r in ROUTES if r.key == "GET /stations"]
+    assert validate(data, route.response) == []
 
 
 def test_a_new_output_has_no_id_and_is_named_by_wavescribe(node: Running) -> None:
@@ -703,6 +746,29 @@ def test_a_token_that_may_not_revoke_a_remote_one_says_how_the_person_revokes_it
     assert call(node, "GET", "/status", far["token"])[0] == 200  # still there
 
 
+def test_a_sentence_written_for_the_person_comes_as_written(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal Wavescribe words for the person (here: the model hub out of reach) is given as
+    the page gives it, not behind a generic prefix."""
+    from wavescribe import platform
+    from wavescribe.admin import HF_UNREACHABLE
+    from wavescribe.catalog import models as cat
+
+    def out_of_reach(*_args: object, **_kwargs: object) -> None:
+        raise cat.CatalogError("timed out")
+
+    monkeypatch.setattr(cat, "search_hf", out_of_reach)
+    monkeypatch.setattr(cat, "model_at", out_of_reach)
+    status, data, _ = call(node, "GET", "/catalog/models?q=whisper", token(node, "control"))
+    said = HF_UNREACHABLE.format(what="search for models", machine=platform.MACHINE)
+    assert (status, data["code"], data["error"]) == (400, "bad_request", said), data
+    found = {"model": {"repo": "someone/model", "sha": "0" * 40}, "capability": "asr"}
+    status, data, _ = call(node, "POST", "/catalog/models", token(node, "admin"), found)
+    said = HF_UNREACHABLE.format(what="read someone/model", machine=platform.MACHINE)
+    assert (status, data["code"], data["error"]) == (400, "bad_request", said), data
+
+
 def test_finding_stations_reaches_the_network_only_with_control(node: Running) -> None:
     read, control = token(node), token(node, "control")
     status, data, _ = call(node, "GET", "/catalog/stations?online=true", read)
@@ -791,7 +857,8 @@ def test_a_digest_the_token_may_not_read_is_none_to_it_when_read_aloud(
     from types import SimpleNamespace
 
     from tests.alerts.test_past_summaries import made
-    from wavescribe.digest import Digest, Request
+    from wavescribe.digest.answer import Digest
+    from wavescribe.digest.request import Request
 
     hub, rid, spoken = node.app.hub, "kept-private-0001", []
     assert hub.store is not None

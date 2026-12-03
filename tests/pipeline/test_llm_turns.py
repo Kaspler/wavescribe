@@ -28,22 +28,18 @@ from tests.pipeline.test_pipeline import PLAN, EnergyVad, FakeTranscriber, ListS
 from tests.support.wait import wait_for
 from wavescribe.asr import Transcript
 from wavescribe.clock import Clock
-from wavescribe.digest import (
+from wavescribe.digest.answer import Busy, Cancelled, Digest, busy_words, kept_busy
+from wavescribe.digest.calls import (
     BETWEEN_S,
-    CHOICE_TOKENS,
     DIGEST_DUE_PRIORITY,
     DIGEST_PRIORITY,
     GIVE_WAY_BELOW,
     GIVE_WAY_TIMES,
     PUT_OFF_S,
-    Busy,
-    Cancelled,
-    Digest,
-    Digester,
-    busy_words,
-    kept_busy,
     model_of,
 )
+from wavescribe.digest.digester import Digester
+from wavescribe.digest.prompts import CHOICE_TOKENS
 from wavescribe.pipeline import LLM_JOB_PRIORITY, LlmJob, Pipeline, Result, _WorkQueue
 from wavescribe.rules import LlmRule
 from wavescribe.rules.llm import (

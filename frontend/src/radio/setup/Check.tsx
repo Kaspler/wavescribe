@@ -2,78 +2,15 @@
 // steps, radio/check.py). Before it runs, one line says how long it takes and what stops
 // meanwhile; while it runs, the path fills step by step; after, either one calm line or the first
 // problem with what to try, the numbers folded under Details. The words are checkWords.ts's.
-import { useCallback, useEffect, useRef, useState } from "react";
 import { ActButton, Button } from "../../components/ui";
-import { waitsForTerms } from "../../lib/waitsForTerms";
-import { ApiError, v1 } from "../../lib/http";
-import {
-  type CheckRun,
-  type CheckView,
-  QUESTIONS,
-  answer,
-  beforeWords,
-  CHECK,
-  checking,
-  cleanWords,
-  details,
-  finding,
-  when,
-} from "./checkWords";
+import { useCheck } from "./checkRun";
+import { QUESTIONS, answer, beforeWords, cleanWords, details, finding, when } from "./checkWords";
 import { rxName } from "./receivers";
 
-/** A receiver's check as the server has it now: the last run (null before any) and what one
- * would stop. */
-export const askCheck = async (id: string): Promise<CheckView> =>
-  (await v1("GET", CHECK, { params: { id } })) as CheckView;
-
 export function CheckSetup({ id, onDone }: { id: string; onDone?: () => void }) {
-  const [v, setV] = useState<CheckView | null>(null);
-  const [said, setSaid] = useState<string | null>(null);
+  const { v, said, running, start, cancel } = useCheck(id, onDone);
   const name = rxName(id);
-  const done = useRef(onDone);
-  done.current = onDone;
-  const load = useCallback(async () => {
-    try {
-      setV(await askCheck(id));
-    } catch {
-      /* an older server: no check here */
-    }
-  }, [id]);
-  useEffect(() => {
-    load();
-  }, [load]);
-  const running = checking(v);
-  // While it runs, the path is asked about once a second; when it ends, the page around it reloads
-  // (the stations it paused have started again).
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(async () => {
-      const next = await askCheck(id).catch(() => null);
-      if (!next) return;
-      setV(next);
-      if (!checking(next)) done.current?.();
-    }, 1000);
-    return () => clearInterval(t);
-  }, [running, id]);
   if (!v) return null;
-  const start = async () => {
-    setSaid(null);
-    try {
-      const r = await v1("POST", CHECK, { params: { id } });
-      setV({ ...v, check: r.check as CheckRun });
-    } catch (e) {
-      if (waitsForTerms(e)) return;
-      if (e instanceof ApiError) {
-        setSaid(e.message);
-        return;
-      }
-      throw e;
-    }
-  };
-  const cancel = async () => {
-    const r = await v1("DELETE", CHECK, { params: { id } });
-    setV({ ...v, check: r.check as CheckRun | null });
-  };
   const run = v.check;
   const why = v.before.refusal; // said right above the button
   if (!run || run.state === "cancelled") {

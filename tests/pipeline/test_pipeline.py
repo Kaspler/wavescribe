@@ -1056,6 +1056,29 @@ def test_translations_too_late_to_be_useful_are_skipped_and_counted(monkeypatch)
     assert pipeline.status()["dropped"]["mt"] == 1
 
 
+def test_a_line_from_a_followed_machine_whose_clock_runs_behind_is_translated(monkeypatch) -> None:
+    """Its times are on its clock, hours behind ours: its text is ready when it arrives here,
+    so the translation queue doesn't take it for one that waited hours (``MT_STALE_S``)."""
+    from wavescribe.remote import read_utterance, to_result
+
+    far = station("b")  # the plan has a speech model for a and b
+    results: list[Result] = []
+    pipeline, go, done = busy(monkeypatch, 10, results, far)
+    pipeline.ingest(line(far, "busy"))
+    assert wait_for(lambda: pipeline.status()["mt_queue"] == 0)
+    behind = 2 * 3600
+    event = {
+        "station": {"id": "elsewhere"},
+        "text": "said just now",
+        "t_start": time.time() - behind,
+    }
+    pipeline.ingest(to_result(read_utterance(event), far, clock_ahead_s=-behind))
+    go.set()
+    assert wait_for(lambda: len(results) == 2)
+    pipeline.stop()
+    assert "said just now" in done and pipeline.status()["dropped"]["mt"] == 0
+
+
 def test_text_that_falls_behind_shows_in_the_status() -> None:
     clock = FakeClock()
     go = threading.Event()

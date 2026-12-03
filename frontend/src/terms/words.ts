@@ -1,4 +1,4 @@
-// The terms of use, as the page needs them (GET /api/manage/setup/terms, src/wavescribe/terms.py):
+// The terms of use, as the page needs them (GET /api/v1/terms, src/wavescribe/terms.py):
 // which screen comes first, what a refusal asked for, and the text without its own title. Pure:
 // the tests read it as it is.
 import type { Block } from "../help/markdown";

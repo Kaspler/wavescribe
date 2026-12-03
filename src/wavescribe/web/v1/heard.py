@@ -17,15 +17,18 @@ from typing import Any
 
 from wavescribe.ask import FAILED, GONE, TIME_UP
 from wavescribe.events import alert_event, utterance_event
+from wavescribe.radio.bandplan import outcome
 from wavescribe.web import feed
 from wavescribe.web.server import AROUND_DEFAULT, CAUGHT, RECENT_PER_STATION, TZ_WRONG, _zone
 from wavescribe.web.v1 import given
 from wavescribe.web.v1.table import (
+    PAGE,
     PREFIX,
     WRITTEN,
     Call,
     Param,
     Refused,
+    _limiter,
     arr,
     b,
     i,
@@ -126,7 +129,9 @@ UTTERANCE_EXAMPLE = {
 ALERT = obj(
     ["type", "id", "rule", "severity", "text"],
     type=s(const="alert"),
+    version=i(),
     id=nullable(i()),
+    node=obj(),
     rule=nullable(s()),
     kind=s(),
     severity=nullable(s()),
@@ -137,6 +142,13 @@ ALERT = obj(
     mentions=i(),
     terms=arr(s()),
     reason=nullable(s()),
+    checked=nullable(
+        b(
+            "for a rule whose matches the LLM confirms (verify): true, it confirmed the match; "
+            "false, raised without its answer; null, nothing was to be checked, or its answer "
+            "hasn't come"
+        )
+    ),
     station=nullable(STATION_REF),
     stations=arr(STATION_REF),
     language=nullable(s()),
@@ -144,6 +156,9 @@ ALERT = obj(
     translations=obj(additional=s()),
     context=arr(obj()),
     segment_id=nullable(i()),
+    audio_url=s("where the sound it quotes is, where it is kept and this machine has a URL"),
+    cap_url=s("the alert as a CAP 1.2 document, where this machine has a URL"),
+    page_url=s("the page open at this alert, where this machine has a URL"),
     delivered_at=nullable(
         n("when a delivery last reached somebody, in seconds since 1970; null until one has")
     ),
@@ -533,17 +548,10 @@ def _actions(call: Call, alert: dict[str, Any]) -> dict[str, Any]:
     actions: dict[str, Any] = dict(alert.get("actions") or {})
     lead = actions.pop("covered_by", None)
     if not (call.exports() is None and call.may("admin")):
-        actions = {a: _outcome(o) for a, o in actions.items() if a != "shown_by"}
+        actions = {a: outcome(o) for a, o in actions.items() if a != "shown_by"}
     if isinstance(lead, int) and _given_alert(call, call.hub.alert(lead)) is not None:
         actions["covered_by"] = lead
     return actions
-
-
-def _outcome(said: Any) -> str:
-    """How an action went, without why (which can hold a local path): ok, not shown (the
-    notification turned off) or failed."""
-    text = str(said)
-    return "ok" if text == "ok" else "not shown" if text.startswith("not shown") else "failed"
 
 
 ALERT_ID = {"type": "string", "pattern": "^[0-9]{1,18}$"}
@@ -586,6 +594,18 @@ def _alert(call: Call) -> Any:
     if kept is None or event is None:
         raise Refused(404, "not_found", NO_ALERT)
     return {**event, **_alert_more(call, kept, event), "untrusted": True}
+
+
+def take_question(call: Call, what: str) -> None:
+    """A question's or a digest's place in its token's allowance, 429 ``slow_down`` past it. The
+    person at the page has none, as on the page's own routes before: only the few answered at
+    once hold it back."""
+    assert call.token is not None
+    if call.token.get("grant") == PAGE["grant"]:
+        return
+    wait = _limiter(call.h).take(call.token["id"], "ask", rate=ASK_RATE, burst=ASK_BURST)
+    if wait:
+        raise limited(wait, what)
 
 
 ASK_BODY = {
@@ -651,11 +671,11 @@ def _ask(call: Call) -> Any:
     answer comes as Server-Sent Events while the model writes it instead: ``waiting`` (what it
     waits for, such as a model loading) until it begins, then ``plan``, ``sources``, the words as
     written (``text``), and ``done`` (with ``model``) or ``error`` (with ``code``: ``timeout``
-    after 180 s); each event's data carries ``untrusted``. A token may ask 3 questions a minute; a
-    few questions are answered at once in all, and one more waits its turn (429 ``busy``).
+    after 180 s); each event's data carries ``untrusted``. A token may ask 3 questions a minute,
+    the page on this machine as often as it likes; a few questions are answered at once in all,
+    and one more waits its turn (429 ``busy``).
     From another machine only when Wavescribe was started with ``--allow-remote-ask``."""
     from wavescribe.web import server as w
-    from wavescribe.web.v1.table import _limiter
 
     hub = call.hub
     if not call.here and not getattr(call.h.server, "remote_ask", False):
@@ -663,10 +683,7 @@ def _ask(call: Call) -> Any:
     reason = hub.ask_unavailable()
     if reason:
         raise Refused(409, w.ask_code(reason), reason)
-    assert call.token is not None
-    wait = _limiter(call.h).take(call.token["id"], "ask", rate=ASK_RATE, burst=ASK_BURST)
-    if wait:
-        raise limited(wait, "questions")
+    take_question(call, "questions")
     if not hub.asks.acquire(blocking=False):
         raise Refused(
             429,

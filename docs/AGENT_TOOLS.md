@@ -119,7 +119,7 @@ the token may do, and offers these tools, those the token may use:
 | Tool | Scope | What it does |
 |---|---|---|
 | `get_status` | read | How listening stands: running or not, how many stations, a problem if any |
-| `list_stations` | read | The stations, each as the page lists it |
+| `list_stations` | read | The stations, each as the page lists it, and what a new one is made from |
 | `get_station` | read | One station, as the page lists it |
 | `list_utterances` | read | What was said: the lines of the last hour, or of a span, or after a line |
 | `search` | read | Search what was said, in its own words and in translation; newest first |

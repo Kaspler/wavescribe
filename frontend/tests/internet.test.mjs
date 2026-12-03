@@ -7,6 +7,9 @@ import {
   hearState,
   keptAt,
   linkKind,
+  trialName,
+  ADDRESS_MAX,
+  TRIAL_NAME_MAX,
   rowMeta,
   sameAddress,
 } from "../src/shell/internet.ts";
@@ -37,6 +40,11 @@ test("a directory station's line", () => {
 
 test("a pasted link tells itself apart", () => {
   assert.equal(linkKind("https://radio.example/live.mp3"), "address");
+  // as long as /api/v1 takes an address, and one character more
+  const at = (n) => `https://radio.example/${"a".repeat(n - "https://radio.example/".length)}`;
+  assert.equal(linkKind(at(ADDRESS_MAX)), "address");
+  assert.equal(linkKind(at(ADDRESS_MAX + 1)), "long");
+  assert.equal(linkKind(`${at(ADDRESS_MAX + 1)}.m3u`), "long");
   assert.equal(linkKind("https://radio.example/live/index.m3u8"), "address");
   assert.equal(linkKind("https://radio.example/stations.m3u"), "playlist");
   assert.equal(linkKind("http://radio.example/listen.pls?id=4"), "playlist");
@@ -98,4 +106,13 @@ test("Hear it says why it stopped, in the server's words", () => {
   // Nobody listened, or another took its place: nothing to say.
   assert.equal(hearState({ state: "stopped", stopped: "unheard" }, false, false).why, null);
   assert.equal(hearState({ state: "stopped", stopped: "replaced" }, false, false).why, null);
+});
+
+test("a station heard before keeping it is named as the server takes a name: spaces single, 120 at most", () => {
+  assert.equal(trialName("  Radio   Valley \n FM "), "Radio Valley FM");
+  const long = "Ráđio ".repeat(30); // longer than the server takes, with letters past ASCII
+  const named = trialName(long);
+  assert.equal(Array.from(named).length, TRIAL_NAME_MAX);
+  assert.ok(long.replace(/\s+/g, " ").startsWith(named));
+  assert.equal(trialName(""), "");
 });

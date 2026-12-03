@@ -729,7 +729,9 @@ def test_a_rule_check_no_model_could_take_is_counted_once(tmp_path, fallback) ->
 def test_a_keyword_check_a_summary_and_suggestions_say_it_as_one_not_loaded_does(tmp_path) -> None:
     from tests.alerts.test_digest import NOW, STATIONS, talk
     from tests.radio.test_unverified import rule as keyword_rule
-    from wavescribe.digest import Digester, NoModel, model_of
+    from wavescribe.digest.answer import NoModel
+    from wavescribe.digest.calls import model_of
+    from wavescribe.digest.digester import Digester
     from wavescribe.rules import Hit, suggest
     from wavescribe.rules.llm import LlmRuleChecker
 
@@ -858,7 +860,9 @@ def test_online_no_request_carries_radio_that_may_not_go_and_never_the_key(
 
 
 def test_a_digest_online_leaves_out_radio_that_may_not_go(fake: Fake, tmp_path: Path) -> None:
-    from wavescribe.digest import Digester, Request, model_of
+    from wavescribe.digest.calls import model_of
+    from wavescribe.digest.digester import Digester
+    from wavescribe.digest.request import Request
 
     now = time.time()
     fm = replace(station("fm"), name="Station One")
@@ -1811,7 +1815,9 @@ def test_a_send_out_taken_back_mid_queue_sends_nothing_of_that_kind(
 
 
 def test_each_answer_keeps_where_it_was_made_never_the_address(tmp_path: Path, fake: Fake) -> None:
-    from wavescribe.digest import Digester, Request, model_of
+    from wavescribe.digest.calls import model_of
+    from wavescribe.digest.digester import Digester
+    from wavescribe.digest.request import Request
 
     now = time.time()
     fm = replace(station("fm"), name="Station One")

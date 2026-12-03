@@ -22,7 +22,7 @@ import {
   spokenLength,
 } from "../lib/guideVideos";
 import { fetchRead, hasToken } from "../lib/auth";
-import { get } from "../lib/http";
+import { v1 } from "../lib/http";
 import {
   NOTE,
   VISIT,
@@ -79,7 +79,7 @@ export function FirstVisit({
   const itself = shows && !opened;
   // The videos' listing, read once a note shows: none listed, no slot.
   useEffect(() => {
-    if (shows) loadVideos(() => get("/guides/videos"));
+    if (shows) loadVideos(() => v1("GET", "/api/v1/guides/videos"));
   }, [shows]);
   // A file the proxy refused: no video for this screen in this visit.
   const [gone, setGone] = useState<string | null>(null);

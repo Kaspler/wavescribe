@@ -3,7 +3,7 @@
 // stations and numbers only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import {
   QUESTIONS,
   answer,
@@ -189,7 +189,8 @@ test("before a check: how long, and what stops meanwhile", () => {
 
 test("My setup checks each receiver that is here, and the check waits for the terms like the rest", () => {
   const my = src("radio/setup/MySetup.tsx"),
-    c = src("radio/setup/Check.tsx");
+    c = src("radio/setup/Check.tsx"),
+    asks = src("radio/setup/checkRun.ts");
   assert.match(my, /<h5 className="su-check-h">Check it<\/h5>/);
   assert.match(
     my,
@@ -197,11 +198,12 @@ test("My setup checks each receiver that is here, and the check waits for the te
     "a receiver that isn't plugged in can't be checked",
   );
   assert.match(
-    c,
+    asks,
     /CHECK, \{ params: \{ id \} \}/,
     "the check's path, as radioCheckPath.test.mjs checks it",
   );
-  assert.match(c, /waitsForTerms\(e\)/);
+  assert.match(asks, /waitsForTerms\(e\)/);
+  assert.match(c, /useCheck\(id, onDone\)/);
   assert.match(c, /Stop the check/);
   assert.match(
     c,
@@ -209,4 +211,84 @@ test("My setup checks each receiver that is here, and the check waits for the te
     "not a second Details beside the receiver's own",
   );
   assert.doesNotMatch(c, /dangerouslySetInnerHTML/);
+});
+
+test("a stop's answer stands over a look at the check asked before it", async () => {
+  const { mount, settle } = await import("./mount.mjs");
+  const { useCheck } = await import("../src/radio/setup/checkRun.ts");
+  const before = { pauses: [], seconds: 30, refusal: null };
+  const going = { check: run([step("usb")], "running"), before };
+  const looks = []; // the looks at the check, answered when the test says
+  const real = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+    init?.method === "DELETE"
+      ? Response.json({ check: { ...going.check, state: "cancelled" } })
+      : new Promise((resolve) => looks.push(() => resolve(Response.json(going))));
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const seen = {};
+    const page = await mount(() => {
+      Object.assign(seen, useCheck("a"));
+      return null;
+    });
+    await settle(looks.shift()); // the first look: it runs
+    await settle(() => mock.timers.tick(1000)); // a look once a second, on its way
+    assert.equal(looks.length, 1);
+    await settle(() => seen.cancel());
+    assert.equal(seen.v.check.state, "cancelled");
+    await settle(looks.shift()); // that look's answer, from before the stop: still running
+    assert.equal(seen.v.check.state, "cancelled", "the stop stands");
+    await page.unmount();
+  } finally {
+    mock.timers.reset();
+    globalThis.fetch = real;
+  }
+});
+
+test("a look that finds the run ended reloads the page around it; a stop's own answer doesn't", async () => {
+  const { mount, settle } = await import("./mount.mjs");
+  const { useCheck } = await import("../src/radio/setup/checkRun.ts");
+  const before = { pauses: [], seconds: 30, refusal: null };
+  let state = "running";
+  const real = globalThis.fetch;
+  globalThis.fetch = async (_url, init) =>
+    init?.method === "DELETE"
+      ? Response.json({ check: run([step("usb")], "cancelled") })
+      : Response.json({ check: run([step("usb")], state), before });
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    let reloads = 0;
+    const seen = {};
+    const page = await mount(() => {
+      Object.assign(
+        seen,
+        useCheck("a", () => reloads++),
+      );
+      return null;
+    });
+    await settle();
+    assert.equal(seen.running, true);
+    state = "done";
+    await settle(() => mock.timers.tick(1000));
+    assert.equal(seen.v.check.state, "done");
+    assert.equal(reloads, 1, "the run ended: the page around it reloads");
+    await page.unmount();
+
+    state = "running";
+    const again = await mount(() => {
+      Object.assign(
+        seen,
+        useCheck("a", () => reloads++),
+      );
+      return null;
+    });
+    await settle();
+    await settle(() => seen.cancel());
+    assert.equal(seen.v.check.state, "cancelled");
+    assert.equal(reloads, 1, "stopped here: nothing more");
+    await again.unmount();
+  } finally {
+    mock.timers.reset();
+    globalThis.fetch = real;
+  }
 });

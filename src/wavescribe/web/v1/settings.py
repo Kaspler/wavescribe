@@ -13,8 +13,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from wavescribe.app import MAX_HOME_LANGUAGES
 from wavescribe.invocation import typed
 from wavescribe.registry import LicenseError, ModelError
+from wavescribe.rules import suggest
 from wavescribe.web import api
 from wavescribe.web.v1.table import (
     PAGE,
@@ -182,7 +184,11 @@ def _home_language(call: Call) -> Any:
     tag="settings",
     covers=("POST /home-language",),
     summary="Choose the home's languages ([] for the original words only)",
-    body=obj(["translate_to"], additional=False, translate_to=arr(s("BCP-47"), maxItems=8)),
+    body=obj(
+        ["translate_to"],
+        additional=False,
+        translate_to=arr(s("BCP-47"), maxItems=MAX_HOME_LANGUAGES),
+    ),
     response=HOME_LANGUAGE,
     example={"state": "set", "translate_to": ["de", "sw"], "source": "page"},
     refusals=("bad_language", "stopping"),
@@ -397,7 +403,7 @@ GUIDE_EXAMPLE = {
     name="list_guide_videos",
     scope="read",
     tag="setup",
-    covers=("GET /guides/videos",),
+    covers=(),
     summary="The short videos for each screen this version lists, which are on this Mac, "
     "and their download; nothing is fetched to list them",
     response=GUIDE_VIDEOS,
@@ -414,7 +420,7 @@ def _guide_videos(call: Call) -> Any:
     gate="download",
     scope="admin",
     tag="setup",
-    covers=("POST /guides/videos/download",),
+    covers=(),
     summary="Download the screen videos not on this Mac, as one download, from where the "
     "list that comes with this version says",
     response=GUIDE_VIDEOS,
@@ -431,7 +437,7 @@ def _download_guide_videos(call: Call) -> Any:
     name="stop_guide_videos",
     scope="admin",
     tag="setup",
-    covers=("POST /guides/videos/stop",),
+    covers=(),
     summary="Stop the screen videos' download; what it finished is kept for the next",
     response=GUIDE_VIDEOS,
     example=GUIDE_EXAMPLE,
@@ -447,7 +453,7 @@ def _stop_guide_videos(call: Call) -> Any:
     name="remove_guide_videos",
     scope="admin",
     tag="setup",
-    covers=("DELETE /guides/videos",),
+    covers=(),
     summary="Remove the downloaded screen videos, never those that come with Wavescribe",
     response=GUIDE_VIDEOS,
     example={**GUIDE_EXAMPLE, "freed_mb": 46.2},
@@ -687,11 +693,17 @@ def _try_rules(call: Call) -> Any:
     scope="control",
     tag="alerts",
     summary="Words to add to a rule, in other languages, written by the local model",
+    description=(
+        f"The first {suggest.MAX_TERMS} words, of any length, and the first "
+        f"{suggest.MAX_LANGUAGES} languages are asked about; any more are left out, not refused."
+    ),
     body=obj(
         ["terms"],
         additional=False,
-        terms=arr(s(maxLength=100), maxItems=40),
-        languages=arr(s(), maxItems=10),
+        terms=arr(s(), description=f"the rule's words; the first {suggest.MAX_TERMS} are used"),
+        languages=arr(
+            s(), description=f"BCP-47; the first {suggest.MAX_LANGUAGES} different ones are used"
+        ),
     ),
     response=_view("the suggestions"),
     example={"terms": {}},

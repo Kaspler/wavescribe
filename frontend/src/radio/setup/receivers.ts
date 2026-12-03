@@ -4,6 +4,20 @@
 /** A receiver as the page names it: receiver "c" is Receiver C, as on a front panel. */
 export const rxName = (id: string) => (id.length === 1 ? id.toUpperCase() : id);
 
+/** A receiver's id as the receivers file takes one: lowercase letters, digits, - or _, a letter or
+ * digit first. */
+const RX_ID = /^[a-z0-9][a-z0-9_-]*$/;
+
+/** What a typed receiver id still needs, in words (the form says it before anything is sent);
+ * null when it will do. */
+export function rxIdNeed(id: string): string | null {
+  const t = id.trim();
+  if (!t) return "Give it a short id, such as a.";
+  return RX_ID.test(t)
+    ? null
+    : "Its id is lowercase letters, digits, - or _, starting with a letter or digit, such as a or rx2.";
+}
+
 /** "Takes in 90.8–93.2 MHz around its centre.": the width a receiver takes in, where it is tuned. */
 export function takesInWords([lo, hi]: [number, number]): string {
   return `Takes in ${+lo.toFixed(3)}–${+hi.toFixed(3)} MHz around its centre.`;

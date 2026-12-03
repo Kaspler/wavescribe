@@ -22,7 +22,16 @@ import { knownLangs } from "../manage/api";
 import { RemoteMode } from "../manage/Internet";
 import { CardFacts, CardFrame } from "./StationCard";
 import { openKeep } from "./keep";
-import { type DirStation, formatWords, hearState, keptAt, linkKind, rowMeta } from "./internet";
+import {
+  type DirStation,
+  SEARCH_MAX,
+  formatWords,
+  hearState,
+  keptAt,
+  linkKind,
+  rowMeta,
+  trialName,
+} from "./internet";
 import { siteOf } from "./keepWords";
 import { FirstVisit } from "../help/FirstVisit";
 import "../manage/manage.css";
@@ -44,7 +53,8 @@ async function hear(url: string, name: string) {
   delete H.error[url];
   emit("hear");
   try {
-    const r = await v1("POST", "/api/v1/hear", { body: { url, name: name || undefined } });
+    const named = trialName(name || "");
+    const r = await v1("POST", "/api/v1/hear", { body: { url, name: named || undefined } });
     H.byUrl[url] = r.trial.id;
     H.asking = null;
     emit("hear");
@@ -257,6 +267,7 @@ function Directory({
           value={q}
           placeholder="Name, city or tag"
           aria-label="Search the directory"
+          maxLength={SEARCH_MAX}
           className="inet-q"
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -536,6 +547,13 @@ function PasteLink({
       setRes({
         kind: "trouble",
         text: "Paste a link that starts with http:// or https://, or a playlist as it is.",
+      });
+      return;
+    }
+    if (k === "long") {
+      setRes({
+        kind: "trouble",
+        text: "This link is longer than 2,000 characters, more than Wavescribe takes. Paste the station's own stream link, or search the directory instead.",
       });
       return;
     }

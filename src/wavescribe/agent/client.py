@@ -24,7 +24,7 @@ from typing import IO, Any
 
 from wavescribe import __version__, httpclient
 from wavescribe.agent import DEFAULT_URL
-from wavescribe.digest import TIMEOUT_S as DIGEST_WAIT_S
+from wavescribe.digest.digester import TIMEOUT_S as DIGEST_WAIT_S
 from wavescribe.events import Seen, resume_point, to_json
 from wavescribe.files import write_atomic
 from wavescribe.invocation import typed

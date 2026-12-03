@@ -209,7 +209,8 @@ Who can read and do what with each of these is in [FEED.md](FEED.md) and
 per utterance (`[time] station language text`), its translations underneath, the words that
 tripped a rule marked, and a `!!` line for each alert announced. What is said is stored and
 checked for alerts as under `serve`, except that rules in plain language (`kind = "llm"`) and
-`verify` need `serve`. Its stations are the stations file's and those added on the page. A
+`verify` need `serve`. It sends nothing to webhooks, pushes or a mesh node: those need `serve`
+too. Its stations are the stations file's and those added on the page. A
 station that is only listened to, or that another Wavescribe transcribes, is refused: there is
 no text to print. With no station at all, it says how to add one and exits with code 2. It also
 takes [the options for what runs](#options-for-what-runs).
@@ -246,7 +247,7 @@ takes [the options for what runs](#options-for-what-runs).
 | `--asr MODEL` | the speech model's id, for every station (default: the first in the chain that covers the station's language) |
 | `--translator MODEL` | the translation model's id |
 | `--no-gate` | transcribe songs too: no speech/music gate |
-| `--no-store` | keep nothing in `data/wavescribe.db`: no search, no questions, no alert history, and an alert that hasn't reached its webhook is lost at a restart |
+| `--no-store` | keep nothing in `data/wavescribe.db`: no search, no questions, no alert history, and under `serve` an alert that hasn't reached its webhook is lost at a restart |
 | `--audio-days DAYS` | keep speech audio this many days (default 7), or `never`: speech audio is not recorded, and the page can't switch recording on until Wavescribe starts without it. `0` is refused, so that a number never means something else: say `never` |
 | `--audio-max-gb GB` | the cap on the speech audio kept, in GB as Finder counts them (default 2) |
 | `--text-days DAYS` | keep text and translations this many days (default 365), or `keep`: no age limit. `0` is refused: say `keep`. About 11 GB a year for four talk stations |

@@ -249,6 +249,11 @@ def test_an_alert_s_delivery_its_words_and_where_a_model_judged_it(tmp_path: Pat
         }, page
         assert page["actions"] == {**actions, "shown_by": "app", "covered_by": aid}, page
         told = {"notify": "failed", "speak:en": "not shown", "log": "ok", "covered_by": aid}
+        # The feed says how each went in the same words, without the alert it was announced
+        # with, which it has no way to tell may leave.
+        fed = _only("a", "b").alert(store.alert(aid))
+        assert fed is not None, kept
+        assert fed["actions"] == {a: o for a, o in told.items() if a != "covered_by"}, fed
         for tok in (token(r), token(r, "read", all_kept=True), ""):  # and the reader
             one = call(r, "GET", f"/alerts/{aid}", tok)[1]
             assert one["actions"] == told and one["spans"] == spans, (tok, one)
@@ -295,6 +300,24 @@ def streamed(node: Running, headers: dict[str, str]) -> tuple[int, str, list]:
             data = json.loads(next(x[len("data: ") :] for x in lines if x.startswith("data: ")))
             events.append((name, data))
     return resp.status, resp.getheader("Content-Type") or "", events
+
+
+def test_the_page_asks_as_often_as_it_likes_and_a_token_three_times_a_minute(
+    node: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The allowance of questions is a token's: the person at the page is held only to the few
+    answered at once, as on the page's own route before."""
+    hub = node.app.hub
+    monkeypatch.setattr(hub, "ask_unavailable", lambda: None)
+    monkeypatch.setattr(hub, "asker", Asker())
+    for _ in range(5):
+        status, data, _ = call(node, "POST", "/ask", headers=PAGE, body={"question": "water?"})
+        assert status == 200, data
+    read = token(node)
+    for _ in range(3):
+        assert call(node, "POST", "/ask", read, body={"question": "water?"})[0] == 200
+    status, data, _ = call(node, "POST", "/ask", read, body={"question": "water?"})
+    assert (status, data["code"]) == (429, "slow_down"), data
 
 
 def test_a_question_s_answer_comes_as_it_is_written_when_asked_so(

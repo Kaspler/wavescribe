@@ -48,7 +48,7 @@ from wavescribe.gate.yamnet import YamnetGate
 from wavescribe.invocation import typed
 from wavescribe.languages import same_language
 from wavescribe.log import event
-from wavescribe.radio.bandplan import logged_text
+from wavescribe.radio.policies import Policies
 from wavescribe.radio.rds_changes import RdsChanges
 from wavescribe.radio.weak import WEAK, heard_weak, hiss_of, is_weak
 from wavescribe.radio.words import A_STATION
@@ -143,6 +143,9 @@ class Result:
     timings: dict[str, float] = field(default_factory=dict)  # milliseconds per stage
     hits: list = field(default_factory=list)  # keyword rule hits (rules.Hit), set by the Alerter
     asr_done_at: float = 0.0
+    # How far the clock its times are on runs ahead of ours (negative: behind): a followed
+    # machine's (remote.py); ours, 0, for a line heard here
+    clock_ahead_s: float = 0.0
     # The monotonic clock when its text was ready: what its wait for translation is timed by, so
     # a clock set forward, or a lid closed for the night, doesn't make it stale
     text_ready: float = 0.0
@@ -604,6 +607,7 @@ class Pipeline:
         translator_factory: Callable[[ModelEntry, Path], Translator] | None = None,
         mt_threads: int = 4,
         clock: Clock | None = None,
+        policies: Policies | None = None,
     ) -> None:
         """
         Args:
@@ -621,8 +625,11 @@ class Pipeline:
                 the station's source thread.
             clock: the wall clock, the monotonic clock and the sleep everything here goes
                 by (``wavescribe.clock.Clock``): the real ones unless a test gives its own.
+            policies: what the log may quote and place of each kind of radio, here, in a
+                re-check and in a watch's catches (radio/policies.py).
         """
         self._clock = clock or Clock()
+        self.policies = policies or Policies()
         self._stations = stations
         self._plan = plan
         self._on_result = on_result
@@ -632,7 +639,7 @@ class Pipeline:
         self._on_audio = on_audio
         self._on_rds = on_rds
         self.rds_changes = RdsChanges(clock=self._clock)
-        self._source_factory = source_factory or open_source
+        self._source_factory = source_factory or (lambda st: open_source(st, self.policies))
         self._vad_factory = vad_factory
         self._gate_factory = gate_factory
         self._music_s = 0.0  # seconds of music the gate kept away from ASR
@@ -1961,7 +1968,7 @@ class Pipeline:
                 reason=check.drop,
                 chars=len(transcript.text),
                 s=round(utt.duration, 1),
-                text=logged_text(station, transcript.text, 80),
+                text=self.policies.now().logged_text(station, transcript.text, 80),
             )
             self._notify(self._on_filtered, Result(station, utt, transcript), check.drop)
             return
@@ -1977,7 +1984,7 @@ class Pipeline:
         self._busy["asr"].append((result.asr_done_at, asr_ms / 1000))
         if check.flags and self._plan.recheck and self._on_rechecked:
             result.rechecking = self._plan.recheck.offer(
-                result, planned[0], self.request_asr, self._rechecked
+                result, planned[0], self.request_asr, self._rechecked, self.policies
             )
         if transcript.text:
             self._notify(self._on_transcript, result)

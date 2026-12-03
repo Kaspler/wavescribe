@@ -18,6 +18,7 @@ import {
   toast,
 } from "../../components/ui";
 import { type Any, ApiError, post, v1 } from "../../lib/http";
+import { usePoll } from "../../lib/poll";
 import {
   type Band,
   type Listening,
@@ -377,48 +378,44 @@ export function Spectrum({ d, bands }: { d: Any; bands: Band[] }) {
   const [note, setNote] = useState(
     "The spectrum shows while the receiver runs: start one of its stations, or test the antenna.",
   );
+  // asked as it shows, then about twice a second; a failed ask leaves the last one drawn
+  const { data } = usePoll(
+    async () =>
+      (await v1("GET", "/api/v1/receivers/{id}/spectrum", { params: { id: d.id } })) as Any,
+    450,
+    { key: d.id },
+  );
+  // the receiver and the bands as they are now, for drawing each answer once as it comes
+  const held = useRef({ d, bands });
+  held.current = { d, bands };
   useEffect(() => {
-    let busy = false;
+    if (!data) return;
+    const { d, bands } = held.current;
+    const s = data.spectrum;
+    if (!s) {
+      setNote(
+        "No spectrum: the receiver isn't running. Start one of its stations, or test the antenna.",
+      );
+      return;
+    }
     const css = getComputedStyle(document.documentElement);
     const tok = (n: string) => css.getPropertyValue(n).trim() || "#888";
-    const id = setInterval(async () => {
-      if (busy || document.hidden) return;
-      busy = true;
-      try {
-        const { spectrum: s } = (await v1("GET", "/api/v1/receivers/{id}/spectrum", {
-          params: { id: d.id },
-        })) as Any;
-        if (!s) {
-          setNote(
-            "No spectrum: the receiver isn't running. Start one of its stations, or test the antenna.",
-          );
-          return;
-        }
-        const watched: Watched = {};
-        for (const st of d.stations) {
-          const w = S.byId[st.id]?.watch;
-          const l = w != null ? watchListening(w, bands) : null;
-          if (l) watched[st.id] = l;
-        }
-        const shaded = d.stations
-          .filter((st: Any) => watched[st.id])
-          .map(
-            (st: Any) => ` Shaded: what ${st.name} listens on, ${listeningWords(watched[st.id])}.`,
-          )
-          .join("");
-        setNote(
-          `Tuned to ${(s.center_hz / 1e6).toFixed(3)} MHz, in the middle: a spike there is the receiver's own, and nothing is heard exactly there · gain ${s.gain_db} dB. Peaks are stations; a flat floor with no peaks means no antenna, or too little gain.${shaded}`,
-        );
-        drawSpectrum(spec.current!, s, d, watched, tok);
-        drawFall(fall.current!, s);
-      } catch {
-        /* the next poll tries again */
-      } finally {
-        busy = false;
-      }
-    }, 450);
-    return () => clearInterval(id);
-  }, [d, bands]);
+    const watched: Watched = {};
+    for (const st of d.stations) {
+      const w = S.byId[st.id]?.watch;
+      const l = w != null ? watchListening(w, bands) : null;
+      if (l) watched[st.id] = l;
+    }
+    const shaded = d.stations
+      .filter((st: Any) => watched[st.id])
+      .map((st: Any) => ` Shaded: what ${st.name} listens on, ${listeningWords(watched[st.id])}.`)
+      .join("");
+    setNote(
+      `Tuned to ${(s.center_hz / 1e6).toFixed(3)} MHz, in the middle: a spike there is the receiver's own, and nothing is heard exactly there · gain ${s.gain_db} dB. Peaks are stations; a flat floor with no peaks means no antenna, or too little gain.${shaded}`,
+    );
+    drawSpectrum(spec.current!, s, d, watched, tok);
+    drawFall(fall.current!, s);
+  }, [data]);
   return (
     <figure className="m-scope">
       <canvas

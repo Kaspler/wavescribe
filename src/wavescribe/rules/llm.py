@@ -39,7 +39,7 @@ from typing import Any
 from wavescribe.languages import language_name
 from wavescribe.log import event
 from wavescribe.modelload import CantAnswer
-from wavescribe.radio.bandplan import loggable, logged_text
+from wavescribe.radio.policies import Policies
 from wavescribe.rules import Hit, KeywordRule, LlmRule, cap_weak, raise_severity
 
 log = logging.getLogger(__name__)
@@ -125,8 +125,10 @@ class LlmRuleChecker:
         clock: Callable[[], float] = time.time,
         timer: bool = True,
         has_llm: Callable[[], bool] = lambda: True,
+        policies: Policies | None = None,
     ) -> None:
         self._rules = rules
+        self.policies = policies or Policies()  # what a hit's log line may quote
         self._submit = submit
         self._on_hits = on_hits
         self.reason_language = reason_language
@@ -316,6 +318,7 @@ class LlmRuleChecker:
             matches=sum(len(h) for h in found.values()),
             ms=self.last_ms,
         )
+        snap = self.policies.now()
         for line, hits in sorted(found.items()):
             self.matches += len(hits)
             said = results[line - 1]
@@ -329,8 +332,8 @@ class LlmRuleChecker:
                     kind="llm",
                     capped=h.capped,
                     exact_words=h.exact_words,
-                    reason=h.reason if loggable(said.station) else None,
-                    text=logged_text(said.station, said.transcript.text),
+                    reason=h.reason if snap.loggable(said.station) else None,
+                    text=snap.logged_text(said.station, said.transcript.text),
                 )
             self._on_hits(results[line - 1], hits)
 

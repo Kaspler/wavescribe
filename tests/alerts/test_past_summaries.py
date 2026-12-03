@@ -228,10 +228,17 @@ def test_a_summary_follows_the_visibility_of_the_lines_it_was_made_from(tmp_path
         ({"id": "from-lan-01"}, FROM_LAN),  # made for another machine
     ]
     try:
+        answers = {}
         for body, headers in asked:
             status, answer = post(web.node, {**body, "language": "en"}, headers or LOCAL)
             assert status == 200, answer
+            answers[body["id"]] = answer
+        # The late one carries the words of the bridge alert, heard on b: they keep it here.
+        assert [a["quote"] for a in answers["late-a-01"]["alerts"]] == ["bridge: palavras ditas"]
         alone = store.add_digest(made(NOW - 3600, rid="plain-0001"), made_at=NOW)  # a alone
+        # The store's own pruner may run at any moment, here once they are made: nothing of
+        # what they were made from, nor any of them, is past its time.
+        assert store.prune_short_lived() == 0 and store.prune_digests() == 0
 
         here_all = listed(web.node)
         everything = ["plain-0001", "from-lan-01", "late-a-01", "about-a-01", "about-b-01"]

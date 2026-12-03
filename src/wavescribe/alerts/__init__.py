@@ -446,6 +446,30 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(w for w in re.findall(r"\w+", fold(text)) if len(w) >= 3)
 
 
+# A line whose text came this long after it was said (a followed machine catching up after
+# hours away, a backlog across a sleep) is kept on record at low and never announced: what was
+# said then isn't news now.
+LATE_S = 3600.0
+LATE = "late"
+
+
+def _late(result: Any) -> bool:
+    """Whether ``result``'s text came ``LATE_S`` or more after its words were said. Its times
+    can be on a followed machine's clock, which ``clock_ahead_s`` puts on ours."""
+    done = getattr(result, "asr_done_at", 0.0) or 0.0
+    end = getattr(getattr(result, "utterance", None), "t_end", None)
+    if not done or end is None:
+        return False
+    return done - (end - (getattr(result, "clock_ahead_s", 0.0) or 0.0)) >= LATE_S
+
+
+def _hold_late(result: Any, hits: list[Hit]) -> None:
+    """Hold ``hits`` at low when the line came late (``LATE_S``)."""
+    if _late(result):
+        for hit in hits:
+            hit.severity, hit.capped = "low", LATE
+
+
 # A clock set back by more than this ends an incident, so the next mention is a new alert and is
 # announced, instead of folding unseen into one whose last mention reads as later than now.
 CLOCK_BACK_S = 60.0
@@ -626,6 +650,7 @@ class Alerter:
             return
         rules = self.config.rules
         hits = rules.evaluate(text, result.station.language, result.flags, result.station.id)
+        _hold_late(result, hits)
         result.hits = hits
         to_verify = []
         for hit in hits:
@@ -663,6 +688,7 @@ class Alerter:
 
     def on_hits(self, result: Any, hits: list[Hit]) -> None:
         """Hits found after the fact: LLM rules, or keyword hits the LLM confirmed."""
+        _hold_late(result, hits)
         if hits:
             result.hits = [*result.hits, *hits]
             snap = self.policies.now()

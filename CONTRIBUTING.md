@@ -114,9 +114,12 @@ need no window (`Sources/ShellLogic`).
   `replay.py` behind `alerts replay`)
 - **Storage, search and questions:** `store.py` (SQLite with FTS5), `search.py` (how a query
   matches), `ask.py`
-- **Digests:** `digest/` (the points the local model picks out of what was said;
-  `schedule.py` the `[digest]` schedule, `speech.py` reading one aloud without holding an alert
-  back, `cli.py` how a terminal shows one)
+- **Digests:** `digest/` (the points the local model picks out of what was said:
+  `request.py` what is asked for, `selection.py` what is read, `grounding.py` what is kept of
+  the model's reply, `prompts.py` what the model is asked, `answer.py` what a digest says,
+  `calls.py` its calls to the model, `digester.py` the line of digests; `schedule.py` the
+  `[digest]` schedule, `speech.py` reading one aloud without holding an alert back, `cli.py`
+  how a terminal shows one)
 - **Outputs and federation:** `outputs.py` (webhooks and pushes), `events.py` (the shared JSON
   shape), `remote.py` (follows another Wavescribe's feed)
 - **Other programs and agents:** `agent/` (`client.py` a running Wavescribe from another
@@ -286,8 +289,8 @@ Commented-out code is deleted.
   opened sits in `<Lazy>` (`components/ErrorBoundary.tsx`).
 - Components are PascalCase in a file of their name (`FoundList.tsx`), hooks `useThing`, other
   modules camelCase. Shared logic goes in `src/lib/`, shared parts in `src/components/`.
-- Colours, spacing, radii and type sizes come from `src/styles/tokens.css`. An area's CSS sits
-  beside it, under the area's class prefix (`rd-` for Radio).
+- New CSS takes its colours, spacing, radii and type sizes from `src/styles/tokens.css` where a
+  token fits. An area's CSS sits beside it, under the area's class prefix (`rd-` for Radio).
 
 ### Portability
 

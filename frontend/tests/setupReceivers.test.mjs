@@ -284,3 +284,21 @@ test("Remove takes the receiver's own stations, wherever they run now, not those
   assert.match(src, /const stations: Any\[\] = d\.assigned \|\| \[\];/);
   assert.doesNotMatch(src, /d\.stations/);
 });
+
+test("a receiver added by its serial says what its id needs before /api/v1 refuses one in its own words", async () => {
+  const { rxIdNeed } = await import("../src/radio/setup/receivers.ts");
+  assert.equal(rxIdNeed(""), "Give it a short id, such as a.");
+  assert.equal(rxIdNeed("  "), "Give it a short id, such as a.");
+  for (const ok of ["a", "rx2", "shed_1", "b-2", " c "]) assert.equal(rxIdNeed(ok), null, ok);
+  // "-a" and "_a" use only what the sentence names: it says where they may start
+  for (const bad of ["A", "rx 2", "-a", "_a", "ä", "a.b"])
+    assert.equal(
+      rxIdNeed(bad),
+      "Its id is lowercase letters, digits, - or _, starting with a letter or digit, such as a or rx2.",
+      bad,
+    );
+  for (const ok of ["2", "a-", "a_"]) assert.equal(rxIdNeed(ok), null, ok);
+  const form = src("manage/Receivers.tsx");
+  assert.match(form, /const idNeed = rxIdNeed\(id\);/);
+  assert.match(form, /\.\.\.\(idNeed \? \[\{ id: "dv-id", say: idNeed \}\] : \[\]\),/);
+});

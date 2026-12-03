@@ -27,7 +27,8 @@ import {
   sameKind,
   sharesWith,
 } from "./cardWords";
-import { CheckSetup, askCheck } from "./Check";
+import { CheckSetup } from "./Check";
+import { askCheck } from "./checkRun";
 import { LightSide } from "./Column";
 import {
   type Antenna,

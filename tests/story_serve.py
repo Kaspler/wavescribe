@@ -120,7 +120,8 @@ class Scripted:
     def complete(
         self, messages: list[dict[str, str]], *, max_tokens: int = 512, on_text: Any = None
     ) -> str:
-        from wavescribe import ask, digest
+        from wavescribe import ask
+        from wavescribe.digest import prompts
         from wavescribe.rules import llm as rules_llm
 
         system = messages[0]["content"] if messages[0]["role"] == "system" else ""
@@ -129,9 +130,9 @@ class Scripted:
             return '{"stations": [], "terms": [], "overview": true}'
         if system == ask.ANSWER_SYSTEM:
             return self._answer(user, on_text)
-        if system == digest.SYSTEM and user.startswith("Notes on what each station said"):
+        if system == prompts.SYSTEM and user.startswith("Notes on what each station said"):
             return ", ".join(str(n) for n in range(1, user.count("\n[") + 2))
-        if system == digest.SYSTEM:
+        if system == prompts.SYSTEM:
             return self._summary(user)
         if system == rules_llm.SYSTEM and user.startswith("A keyword alert rule called"):
             return '{"real": true, "reason": "said as news"}'

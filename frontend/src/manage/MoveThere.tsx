@@ -6,11 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { ActButton, Button, act, toast } from "../components/ui";
 import { S } from "../lib/live";
 import { useTopics } from "../lib/store";
-import { ApiError, post } from "../lib/http";
+import { ApiError, v1 } from "../lib/http";
 import { rxName } from "./Receivers";
 import { andWords } from "../lib/words";
 
-/** What starting a station answers (`POST /api/manage/stations/<id>/start`): after a move, where
+/** What starting a station answers (`POST /api/v1/stations/{id}/start`): after a move, where
  * its receiver went, whether listening by hand on it ended, and why the station didn't start if
  * it didn't. */
 interface Started {
@@ -48,7 +48,10 @@ export default function MoveThere({
     setAsked(null);
     let a: Started;
     try {
-      a = await post<Started>(`/stations/${s.id}/start`, { retune: confirmed });
+      a = (await v1("POST", "/api/v1/stations/{id}/start", {
+        params: { id: s.id },
+        body: { retune: confirmed },
+      })) as unknown as Started;
     } catch (e) {
       if (e instanceof ApiError && e.code === "retune" && !confirmed) {
         setAsked({ question: e.message, stops: e.data.holders || [] });

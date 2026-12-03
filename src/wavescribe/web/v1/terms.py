@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from wavescribe.web.v1.table import Call, arr, b, i, nullable, obj, route, s
+from wavescribe.web.v1.table import PAGE, Call, arr, b, i, nullable, obj, route, s
 
 VIEW = obj(
     ["available", "accepted", "changed", "required", "gates"],
@@ -91,8 +91,11 @@ def _read(call: Call) -> Any:
 def _accept(call: Call) -> Any:
     """Refused (409 ``terms_changed``, with the ``version`` and ``sha256`` here now) unless it
     names the text on this machine now, so nobody accepts a text they weren't shown. The
-    stations held for the terms at the start then start."""
+    stations held for the terms at the start then start. Kept with who accepted: the page on
+    this machine (``via`` page), or a program (``via`` api, with the token's id)."""
     assert call.token is not None
     call.acts.append("terms")
     body = call.body or {}
+    if call.token.get("grant") == PAGE["grant"]:
+        return call.app.accept_terms(body["version"], body["sha256"], via="page")
     return call.app.accept_terms(body["version"], body["sha256"], via="api", token=call.token["id"])

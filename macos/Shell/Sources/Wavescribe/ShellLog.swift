@@ -90,7 +90,7 @@ final class ShellLog: @unchecked Sendable {
 
     private static func appending(_ url: URL) -> FileHandle? {
         rotate(url)
-        let fd = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644)
+        let fd = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
         return fd < 0 ? nil : FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 }

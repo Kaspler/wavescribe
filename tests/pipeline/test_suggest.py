@@ -266,6 +266,25 @@ def test_the_page_is_told_what_came_back_in_each_language(node: Running) -> None
     assert out["languages"]["he"]["why"] == "cut"
 
 
+def test_the_page_is_never_refused_for_how_many_words_or_languages_it_sends(
+    node: Running,
+) -> None:
+    """The page sends every word in the box and every station's language: the first 30 words,
+    of any length, and the first 12 languages are asked about, as on its own route before."""
+    langs = [f"l{n:02d}" for n in range(14)]
+    llm = Llm({x: '["w"]' for x in langs})
+    words = [f"word{n}" for n in range(44)] + ["a" * 150]
+    real, node.app.assistant = node.app.assistant, fake_app(llm).assistant
+    try:
+        status, out = node.call(
+            "POST", "/api/v1/rules/suggest", {"terms": words, "languages": langs}
+        )
+    finally:
+        node.app.assistant = real
+    assert status == 200, out
+    assert sorted(out["terms"]) == langs[:12] and json.loads(out["note"]) == words[:30]
+
+
 def test_no_word_at_all_is_a_refusal_that_says_why_and_never_a_success(node: Running) -> None:
     # Every reply cut before its first word: what the page once took for suggestions added.
     langs = ("de", "fr", "es", "he", "ar", "ja", "pl", "it")

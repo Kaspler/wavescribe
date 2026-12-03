@@ -352,18 +352,27 @@ def mhz_text(mhz: float) -> str:
     return f"{mhz:.6f}".rstrip("0").rstrip(".")
 
 
+def outcome(said: Any) -> str:
+    """How an action went, without why (which can hold a local path): ``ok``, ``not shown``
+    (notifications turned off here) or ``failed``. The feed and the API say it alike."""
+    text = str(said)
+    return "ok" if text == "ok" else "not shown" if text.startswith("not shown") else "failed"
+
+
+# What an alert's actions hold that stays here: who showed its notification, as who shows them
+# (``notifier``) does, and the alert it was announced with, which may not leave.
+ACTIONS_KEPT_HERE = ("shown_by", "covered_by")
+
+
 def outcomes_only(alert: dict) -> dict:
-    """An alert's actions as they may leave: whether each worked, not how it failed (the error
-    text can hold a local path). Who showed its notification (``shown_by``) stays here, as who
-    shows them (``notifier``) does."""
+    """An alert's actions as they may leave: how each went (``outcome``), not why (the error
+    text can hold a local path), and none of ``ACTIONS_KEPT_HERE``."""
     actions = alert.get("actions")
     if not actions:
         return alert
     return {
         **alert,
-        "actions": {
-            a: "ok" if o == "ok" else "failed" for a, o in actions.items() if a != "shown_by"
-        },
+        "actions": {a: outcome(o) for a, o in actions.items() if a not in ACTIONS_KEPT_HERE},
     }
 
 

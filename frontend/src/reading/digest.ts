@@ -300,12 +300,18 @@ export function asSentence(s: string): string {
 /** The codes that mean no summary can be made in this run, as /api/state's digest_code says them
  * too. */
 const OFF = ["no_store", "no_llm", "not_set_up"];
+/** The gate's codes on /api/v1 (web/v1/table.py): a read token wanted, or this device not
+ * allowed to use the model; the page's own routes said them with no code. */
+const TOKEN = ["token_required", "bad_token"];
+const OFF_HERE = ["remote_ask_off"];
 
 /** A refusal from its `code` (web/digest.py): `busy` with when to try again, the run's reasons
  * for having none, a window too long with how long one may be, the model failing, and an id
- * another request took (asked again, it gets a new one). A refusal with no code is the gate's,
- * before any digest is looked at: a read token wanted (401), or this device not allowed to use
- * the model (403). Any other code is shown in the server's words. `now`: seconds since 1970. */
+ * another request took (asked again, it gets a new one). The gate's, before any digest is looked
+ * at: a read token wanted (401, `token_required` or `bad_token`), or this device not allowed to
+ * use the model (403, `remote_ask_off`), each with or without its code. Any other code, as
+ * `here_only` (only the Wavescribe machine reads aloud: no one can allow it here), is shown in
+ * the server's words. `now`: seconds since 1970. */
 export function failureOf(
   status: number,
   data: unknown,
@@ -328,17 +334,21 @@ export function failureOf(
         ? "failed"
         : code && OFF.includes(code)
           ? "unavailable"
-          : code
-            ? status >= 500
-              ? "failed"
-              : "refused"
-            : status === 401
-              ? "token"
-              : status === 403
-                ? "off_here"
-                : status >= 500
+          : code && TOKEN.includes(code)
+            ? "token"
+            : code && OFF_HERE.includes(code)
+              ? "off_here"
+              : code
+                ? status >= 500
                   ? "failed"
-                  : "refused";
+                  : "refused"
+                : status === 401
+                  ? "token"
+                  : status === 403
+                    ? "off_here"
+                    : status >= 500
+                      ? "failed"
+                      : "refused";
   // The answer's own retry_after_s, else its Retry-After header: the same time, in seconds.
   const own =
     typeof d.retry_after_s === "number" && Number.isFinite(d.retry_after_s) && d.retry_after_s > 0

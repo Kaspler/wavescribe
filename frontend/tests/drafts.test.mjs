@@ -7,6 +7,8 @@ import {
   boxLanguage,
   boxPlaceholder,
   changedFields,
+  STATION_NAME_MAX,
+  stationName,
   lines,
   needsWords,
   ruleBody,
@@ -277,4 +279,12 @@ test("a confirmation to receive a kind of radio goes back as it came, in each of
     changedFields({ ...station, acknowledge: ["utility"] }, { ...station, acknowledge: "private" }),
     { acknowledge: "private" },
   );
+});
+
+test("a station's name is as long as the server takes one: a longer one filled in is cut there", () => {
+  assert.equal(STATION_NAME_MAX, 80);
+  const long = "Radio Valley · ".repeat(8); // 120 characters, one past ASCII in each
+  assert.equal(Array.from(stationName(long)).length, STATION_NAME_MAX);
+  assert.ok(long.startsWith(stationName(long)));
+  assert.equal(stationName("Radio Valley"), "Radio Valley");
 });

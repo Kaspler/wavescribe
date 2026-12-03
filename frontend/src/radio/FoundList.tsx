@@ -11,7 +11,7 @@ import { whenLabel } from "../lib/time";
 import { type Band, bandLabel } from "../manage/bands";
 import { foundCalls } from "./data";
 import { type FoundList as Found, foundBands, foundName, type FoundRow, foundState } from "./found";
-import { usePoll } from "./hooks";
+import { usePoll } from "../lib/poll";
 import { quiet } from "./offers";
 import { choosePlanFinds, PLAN_HASH } from "./plan";
 import { fmtMhz } from "./words";
@@ -24,13 +24,13 @@ const SHOWN_MS = 10000,
 export function useFound(shown: boolean) {
   const [band, setBand] = useState<string | null>(null);
   const [ticked, setTicked] = useState<number[]>([]);
-  const list = usePoll<Found | null>(() => foundCalls.list(band), shown ? SHOWN_MS : HIDDEN_MS);
+  // asked again at once for a band chosen, and as the tab opens
+  const list = usePoll<Found | null>(() => foundCalls.list(band), shown ? SHOWN_MS : HIDDEN_MS, {
+    key: `${band}|${shown}`,
+  });
   return {
     band,
-    setBand: (b: string | null) => {
-      setBand(b);
-      setTimeout(list.reload, 0);
-    },
+    setBand,
     list: list.data,
     error: list.error,
     reload: list.reload,

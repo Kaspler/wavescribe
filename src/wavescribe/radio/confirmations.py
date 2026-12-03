@@ -244,6 +244,13 @@ def load(file: Mapping[str, Any], page: Mapping[str, Any]) -> None:
         CONFIRMED, HELD = confirmed, held
 
 
+def listening(file: Mapping[str, Any], page: Mapping[str, Any]) -> frozenset[str]:
+    """The kinds of radio ``file`` and ``page`` (as ``load`` reads them) confirm listening to,
+    read from them alone: what is in effect stays as it is."""
+    confirmed, _ = _loaded(file, page)
+    return frozenset(kind for kind, acts in confirmed.items() if "listen" in acts)
+
+
 def _loaded(
     file: Mapping[str, Any], page: Mapping[str, Any]
 ) -> tuple[dict[str, dict[str, Given]], dict[str, float | None]]:

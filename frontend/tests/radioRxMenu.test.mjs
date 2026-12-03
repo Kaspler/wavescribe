@@ -305,7 +305,7 @@ test("Add a receiver, after the last chip: what the Mac sees beyond the receiver
   const add = readFileSync(new URL("../src/radio/AddReceiver.tsx", import.meta.url), "utf8");
   assert.match(
     add,
-    /setV\(await radioView\(true\)\)/,
+    /usePoll\(\(\) => radioView\(true\), EVERY_MS, \{ on: open \}\)/,
     "asks GET /radio?dongles=1, as the view lists new ones only with none set up",
   );
   assert.match(add, /import \{ FirstReceiver \} from "\.\.\/manage\/Receivers";/);

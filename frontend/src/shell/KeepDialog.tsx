@@ -35,6 +35,7 @@ import { FollowWord, HOME_LINE, HomeChoiceEdit, saveHome, useHome } from "../man
 import { SpokenField } from "../manage/SpokenField";
 import { spokenFields } from "../manage/spokenLang";
 import { MODE_HINT, primaryTargets } from "../manage/Stations";
+import { STATION_NAME_MAX, stationName } from "../manage/drafts";
 import { type ModelsView, keepNeeds, keepNeedsLine, needsLicence, roomForAll } from "../lib/models";
 import {
   type Does,
@@ -265,7 +266,7 @@ function playsLine(url: string, p: Any): string {
 function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest }) {
   const stations: Any[] = view.stations || [];
   const mark = pre.mark;
-  const [name, setName] = useState(pre.name);
+  const [name, setName] = useState(stationName(pre.name));
   const [lang, setLang] = useState(pre.language);
   const [langs, setLangs] = useState<string[]>([]);
   // The home's language, never picked for the person: while it was never chosen, nothing is
@@ -512,6 +513,7 @@ function KeepForm({ pre, view, req }: { pre: Pre; view: Any; req: KeepRequest })
             id="keep-name"
             aria-invalid={told && !!needAt(missing, "keep-name")}
             value={name}
+            maxLength={STATION_NAME_MAX}
             placeholder={mark ? mark.name || `${fmtMhz(mark.mhz, mark.mode)} MHz` : "Station name"}
             onChange={(e) => setName(e.target.value)}
           />

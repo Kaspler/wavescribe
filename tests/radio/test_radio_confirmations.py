@@ -466,3 +466,38 @@ def test_each_kind_of_radio_has_one_name_everywhere(tmp_path: Path) -> None:
             assert list(got["kind_names"]) == list(names), path  # in the order to list them
     finally:
         r.close()
+
+
+def test_a_draft_that_confirms_a_kind_and_is_never_saved_leaves_listening_to_it_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each page change is tried on a copy of the settings before it is saved. A copy that
+    confirms a kind of radio and is never saved confirms nothing: listening to that kind is
+    still refused."""
+    import os
+
+    from tests.support.app import Running, make_app
+    from wavescribe.radio import service
+    from wavescribe.radio.catalog import Catalog
+
+    stand_in = tmp_path / "bin" / "rtl_sdr"  # no real receiver opens, whatever is let through
+    stand_in.parent.mkdir()
+    stand_in.write_text("#!/bin/sh\nexit 1\n")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
+    node = Running(make_app(tmp_path))
+    node.app._radio = service.RadioService(node.app, Catalog(tmp_path / "radio"))
+    try:
+        node.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
+        dongle = {"id": "x", "serial": "SN0042", "center_mhz": 445.85, "gain_db": 30}
+        assert node.call("POST", "/api/v1/receivers", dongle)[0] == 200
+        draft = node.app.settings.snapshot()
+        given = {"listen": {"at": 1.0, "by": "page"}}
+        draft.setdefault("radio", {}).setdefault("confirmed", {})["private"] = given
+        node.app._effective(draft)  # tried, as a change is before it is saved; never saved
+        status, err = node.call("POST", "/api/manage/live/x", {"mhz": 446.00625})
+        assert status == 400 and err["code"] == "acknowledge", err
+        assert not node.app.policies.now().confirmed("private", "listen")
+    finally:
+        node.app.live.close_all()
+        node.close()

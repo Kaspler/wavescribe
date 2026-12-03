@@ -423,13 +423,11 @@ class App:
             on_audio=self.hub.on_audio,
             on_rds=self.hub.on_rds,
             clock=self.clock,
+            policies=self.policies,
             **(pipeline_kwargs or {}),
         )
         self.hub.attach(self.pipeline)
-        from wavescribe.outside import JOBS
         from wavescribe.outside.assistant import Assistant
-        from wavescribe.outside.keys import KeyStore
-        from wavescribe.outside.source import start_hosts
 
         # Where the assistant's jobs run (outside/): the built-in model unless the person chose
         # a model program or an online service. Its calls are the pipeline's LLM queue's.
@@ -438,8 +436,7 @@ class App:
             lambda: self.settings.data,
             lambda: self.config.stations,
             # A key from the environment goes only to the host each job has now.
-            keys
-            or KeyStore.default(self.settings.path.parent, JOBS, start_hosts(self.settings.data)),
+            keys or build.open_keys(self.settings.path.parent, self.settings.data),
             # A translator that only translates (MADLAD) can't answer a question either. The
             # hub's plan, as the page's checks read it.
             has_built_in=lambda: (
@@ -458,12 +455,14 @@ class App:
                 self.alerter.on_hits,
                 reason_language=self.home_language,  # none chosen: the line's own
                 has_llm=self.assistant.available,
+                policies=self.policies,
             )
             self.alerter.verify = self.llm_rules.verify
         self.asker: Asker | None = None
         if store is not None:
             from wavescribe.ask import Asker
-            from wavescribe.digest import Digester, model_of
+            from wavescribe.digest.calls import model_of
+            from wavescribe.digest.digester import Digester
             from wavescribe.digest.speech import Speaker
 
             self.asker = Asker(
@@ -745,7 +744,7 @@ class App:
         """Choose the home's languages (``translate_to``, the main one first; ``[]``: the
         original words only). Stations that name their own don't change; those that name
         none follow, and a digest schedule that waited for a language starts."""
-        from wavescribe.digest import LANGUAGE_TAG, MAX_LANGUAGE
+        from wavescribe.digest.request import LANGUAGE_TAG, MAX_LANGUAGE
 
         tags = body.get("translate_to")
         if (
@@ -1205,8 +1204,16 @@ class App:
         """Change a station: page stations are edited in place, stations.toml ones get an
         override (``[overrides.<id>]``) and the file stays as it is. ``kinds``: the kinds of
         radio the caller may be given (None: every kind); a change that leaves the station of
-        another kind, as it would be made, is refused (``not_given``) and nothing is saved."""
+        another kind, as it would be made, is refused (``not_given``) and nothing is saved.
+        ``acknowledge`` is refused: a tick names no kind, so a kind of radio is confirmed by its
+        own call (``confirm_listen``, the radio's ``confirm``), never by a station's change. A
+        saved one (an earlier version's) is still read, and kept for its kind at the start."""
         self.config.get(sid)
+        if "acknowledge" in changes:
+            raise ChangeError(
+                "A station's change confirms no kind of radio: confirm the kind by itself, then "
+                "change the station. Nothing was changed."
+            )
         page = any(s.get("id") == sid for s in self.settings.get("station") or [])
         unknown = (
             set(changes)
@@ -1222,8 +1229,6 @@ class App:
                 changes = {**changes, "remote_token": None}
         if changes.get("name"):
             self._check_name_free(str(changes["name"]), sid)
-        if changes.get("acknowledge"):  # confirmed where it is: a class kept stricter goes too
-            changes = {**changes, "privacy_floor": None}
 
         def mutate(d: dict[str, Any]) -> None:
             if page:
@@ -1254,9 +1259,6 @@ class App:
         if heard.unconfirmed and "disabled" in changes and not changes["disabled"]:
             # Off till confirmed: switching it on is confirming it, and only that asks.
             raise ChangeError(heard.unconfirmed, "acknowledge", privacy=heard.privacy)
-        if changes.get("acknowledge") is True:  # confirmed for its kind, not on the station
-            self.confirm_listen(heard.privacy, "page")
-            changes.pop("acknowledge")
         self._check_models(mutate, sid, changes)
         self.settings.update(mutate)
         if "accept_invalid_certificate" in changes:  # a station opened to what it can't check

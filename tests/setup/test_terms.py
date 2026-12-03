@@ -103,11 +103,8 @@ def test_only_the_text_shown_is_accepted_and_a_changed_one_asks_again(
         assert (status, out["version"], out["sha256"]) == (409, "1", sha(TEXT))
         assert r.app.settings.get("setup") is None  # nothing recorded
 
-        status, v = r.call(
-            "POST",
-            "/api/manage/setup/terms/accept",
-            {"version": "1", "sha256": sha(TEXT), "via": "page"},
-        )
+        # As the page accepts: through the API with no token, kept as the page's own.
+        status, v = r.call("POST", "/api/v1/terms/accept", {"version": "1", "sha256": sha(TEXT)})
         assert status == 200 and v["accepted"] and v["accepted_at"] > 0 and v["via"] == "page"
         kept = r.app.settings.get("setup")["terms"]
         assert (kept["sha256"], kept["via"]) == (sha(TEXT), "page") and "token" not in kept

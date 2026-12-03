@@ -414,6 +414,26 @@ def test_no_stations_yet_is_said_with_how_to_add_one_not_failed(folder: Path) ->
     )
 
 
+def test_a_token_in_a_stations_file_others_can_read_is_warned_of(folder: Path) -> None:
+    """A token for following another Wavescribe, written into the stations file, is as private
+    as that file: doctor warns while other accounts can read it, naming the station, never the
+    token."""
+    stations = folder / "config" / "stations.toml"
+    stations.write_text(
+        STATIONS
+        + '\n[[station]]\nid = "far"\nremote = "http://north-node.local:8765"\n'
+        + 'remote_station = "radio-example"\nremote_token = "wst_made3up"\n'
+    )
+    stations.chmod(0o644)
+    found = run(folder)
+    [check] = found["station tokens"]
+    assert check.status == WARN and "far" in check.summary
+    assert "chmod 600" in check.fix
+    assert not [c for cs in found.values() for c in cs if "wst_made3up" in str(c.to_dict())]
+    stations.chmod(0o600)  # the person's alone: nothing to say
+    assert "station tokens" not in run(folder)
+
+
 def test_config_errors_are_the_ones_serve_stops_with(folder: Path) -> None:
     stations = folder / "config" / "stations.toml"
     stations.write_text('[[station]]\nid = "uno"\nlanguage = [\n')

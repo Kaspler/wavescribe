@@ -17,6 +17,7 @@ import {
 } from "../components/ui";
 import type { ListTokens } from "../lib/api-types";
 import { type Any, type V1Answer, del, v1 } from "../lib/http";
+import { NODE_NAME_MAX, TOKEN_LABEL_MAX, publicUrlLong } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { docUrl } from "./api";
 
@@ -69,6 +70,7 @@ function Node({ node }: { node: Any }) {
           <Input
             id="n-name"
             value={name}
+            maxLength={NODE_NAME_MAX}
             placeholder={node.name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -92,7 +94,11 @@ function Node({ node }: { node: Any }) {
         <ActButton
           variant="primary"
           done="Saved"
-          run={() => v1("POST", "/api/v1/node", { body: { name, public_url: pub } })}
+          run={async () => {
+            const long = publicUrlLong(pub);
+            if (long) throw new Error(long);
+            return v1("POST", "/api/v1/node", { body: { name, public_url: pub } });
+          }}
         >
           Save
         </ActButton>
@@ -148,6 +154,7 @@ function Tokens({ tokens, reload }: { tokens: Token[]; reload: () => Promise<voi
       <div className="m-row">
         <Input
           value={label}
+          maxLength={TOKEN_LABEL_MAX}
           placeholder="Who uses it"
           aria-label="Token label"
           size={20}

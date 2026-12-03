@@ -1,6 +1,6 @@
-// The Radio screen's hooks: asking the server again and again while the page is visible, knowing
-// an element's size, and holding the receivers' troubles; and the focus once something shows.
-import { useCallback, useEffect, useRef, useState } from "react";
+// The Radio screen's hooks: the time, knowing an element's size, and holding the receivers'
+// troubles; and the focus once something shows. Its server data is held by lib/poll's usePoll.
+import { useEffect, useRef, useState } from "react";
 import type { RadioReceiver } from "./data";
 import { OPENING_MS, troubleNews, type Troubles, troublesOf } from "./trouble";
 import {
@@ -19,77 +19,6 @@ export function focusSoon(sel: string, fallback?: string, frames = 60) {
   if (el) el.focus();
   else if (frames > 0) requestAnimationFrame(() => focusSoon(sel, fallback, frames - 1));
   else if (fallback) document.querySelector<HTMLElement>(fallback)?.focus();
-}
-
-/** Loads with `fn`, then again every `ms` while the page is visible (straight away when it shows
- * again); never two at once. Keeps the last good answer; `error` is the last failure's message,
- * cleared by the next success. An answer `same` as the last keeps the last one, so nothing that
- * reads it draws again. `reload()` asks now and settles once an answer asked for after the call
- * is in: one already on its way may have left before a change, so one more follows it, a single
- * one however many reloads are asked meanwhile. */
-export function usePoll<T>(
-  fn: () => Promise<T>,
-  ms: number,
-  on = true,
-  same?: (a: T, b: T) => boolean,
-) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const ask = useRef(fn);
-  ask.current = fn;
-  const alike = useRef(same);
-  alike.current = same;
-  const busy = useRef<Promise<void> | null>(null);
-  const after = useRef<Promise<void> | null>(null);
-  const alive = useRef(true);
-  // the timer's and the wake's ask: an answer already on its way is as fresh as they need
-  const poll = useCallback(() => {
-    if (busy.current) return busy.current;
-    busy.current = (async () => {
-      try {
-        const d = await ask.current();
-        if (alive.current) {
-          setData((was) => (was != null && alike.current?.(was, d) ? was : d));
-          setError(null);
-        }
-      } catch (e) {
-        if (alive.current) setError((e as Error).message);
-      } finally {
-        busy.current = null;
-      }
-    })();
-    return busy.current;
-  }, []);
-  const reload = useCallback(() => {
-    const flying = busy.current;
-    if (!flying) return poll();
-    after.current ??= flying.then(() => {
-      after.current = null;
-      return poll();
-    });
-    return after.current;
-  }, [poll]);
-  useEffect(() => {
-    alive.current = true;
-    if (!on)
-      return () => {
-        alive.current = false;
-      };
-    poll();
-    const id = setInterval(() => {
-      if (!document.hidden) poll();
-    }, ms);
-    const wake = () => {
-      if (!document.hidden) poll();
-    };
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      alive.current = false;
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", wake);
-    };
-  }, [ms, on, poll]);
-  return { data, error, reload };
 }
 
 /** The time in seconds, read again every `ms` while the page is visible: for what changes with

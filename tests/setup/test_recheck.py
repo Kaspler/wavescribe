@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Whisper's second opinion on lines heard in another language (asr/recheck.py), with fakes."""
 
+import dataclasses
 import logging
 import threading
 import time
@@ -118,6 +119,16 @@ class FakeWhisper:
         return Transcript(self.text.get(n, ""), language, self.model_id)
 
 
+class FreshSource(ListSource):
+    """The audio stamped as it is heard, as a real source stamps it: the rules hold a line whose
+    text came long after it was said (alerts ``LATE_S``)."""
+
+    def __iter__(self):
+        ago = time.time() - 1000.0
+        for chunk in super().__iter__():
+            yield dataclasses.replace(chunk, t_end=chunk.t_end + ago)
+
+
 class Run:
     """A pipeline over synthetic utterances with the fakes above, and what it reported."""
 
@@ -175,7 +186,7 @@ class Run:
                 self.alerter and self.alerter.on_transcript,
                 self._rechecked,
             ),
-            source_factory=lambda s: ListSource(s.id, audio),
+            source_factory=lambda s: FreshSource(s.id, audio),
             vad_factory=lambda _p: EnergyVad(),
             transcriber_factory=load,
             translator_factory=lambda _e, _p: FakeTranslator(),

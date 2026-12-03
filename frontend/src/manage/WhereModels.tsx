@@ -21,6 +21,7 @@ import {
 import { Icon } from "../components/Icon";
 import type { SetJob } from "../lib/api-types";
 import { ApiError, type Any, type V1Ask, v1 } from "../lib/http";
+import { jobLong } from "../lib/limits";
 import { usePoll } from "../lib/poll";
 import { ConfirmTick, ConfirmedLine } from "./Confirm";
 import { kindLabel, kindName } from "../lib/kinds";
@@ -322,6 +323,15 @@ function Change({
   const use = async () => {
     setResult(null);
     setWarning(null);
+    const sendsKey = !!key.trim() && place !== "built_in" && !plainHere;
+    const long =
+      place === "built_in"
+        ? null
+        : jobLong(address.trim(), model.trim(), sendsKey ? key.trim() : null);
+    if (long) {
+      setResult(long);
+      return;
+    }
     try {
       const body: V1Ask<SetJob>["body"] =
         place === "built_in"
@@ -337,7 +347,7 @@ function Change({
             };
       const st = (await v1("POST", "/api/v1/jobs/{job}", { ...ASSISTANT, body })) as JobStatus;
       if (st.warning) setWarning(st.warning);
-      if (key.trim() && place !== "built_in" && !plainHere) {
+      if (sendsKey) {
         await v1("POST", "/api/v1/jobs/{job}/key", { ...ASSISTANT, body: { key: key.trim() } });
       }
       setKey("");

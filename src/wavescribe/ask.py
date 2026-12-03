@@ -56,7 +56,7 @@ EXCERPT_CHARS = 360  # per utterance: one is rarely longer
 PROMPT_CHARS = 12_000
 MAX_TERMS = 12
 PLAN_TOKENS = 200  # one line of JSON; a model that rambles is cut off and parsed anyway
-HISTORY_TURNS = 2  # earlier questions and answers kept for follow-ups ("and on TSF?")
+HISTORY_TURNS = 2  # earlier questions and answers kept for follow-ups ("and on the other station?")
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 
 PLAN_SYSTEM = (

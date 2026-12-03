@@ -9,6 +9,7 @@ import { Lamp, toast } from "../components/ui";
 import { useMenu } from "../lib/menu";
 import { bandLabel } from "../manage/bands";
 import { bandAt, bandOfWindow, hears, onDial, onRaster } from "../manage/dial";
+import { usePoll } from "../lib/poll";
 import { parse, useHash } from "../lib/router";
 import { whenLabel } from "../lib/time";
 import { waitsForTerms } from "../lib/waitsForTerms";
@@ -50,7 +51,6 @@ import {
   useClock,
   useCoverReturns,
   useHearsNothing,
-  usePoll,
   useTroubles,
   useWide,
 } from "./hooks";
@@ -215,16 +215,11 @@ function RadioMap() {
 
   // the marks over the whole dial: asked once a second while there are any to give
   const ends = useRef<readonly [number, number]>([24, 1766]);
-  const [marksOn, setMarksOn] = useState(true);
   const marked = usePoll(
     () => marksSource(ends.current[0], ends.current[1]),
-    marksOn ? MARKS_MS : NO_MARKS_MS,
-    true,
-    sameMarks,
+    (m) => (!m || m.available ? MARKS_MS : NO_MARKS_MS),
+    { same: sameMarks },
   );
-  useEffect(() => {
-    if (marked.data) setMarksOn(marked.data.available);
-  }, [marked.data]);
   const [forgot, setForgot] = useState<ReadonlySet<number>>(() => new Set());
   // a click to hear while its receiver moves or settles is taken once it rests; "Listen when it's
   // done" once its receiver is done looking around or scanning (hearAt, below)

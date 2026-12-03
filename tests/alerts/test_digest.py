@@ -13,33 +13,34 @@ import pytest
 from tests.pipeline.test_pipeline import station
 from tests.pipeline.test_store import result
 from wavescribe.alerts import Alert
-from wavescribe.digest import (
-    DIGEST_CHARS,
+from wavescribe.clock import PruneClock
+from wavescribe.digest.answer import Busy, Digest, Unavailable
+from wavescribe.digest.digester import Digester
+from wavescribe.digest.grounding import (
     POINT_CHARS,
-    QUIET_S,
-    QUIET_UNKNOWN_S,
-    STAGE_CHARS,
-    SYSTEM,
-    Busy,
-    Digest,
-    Digester,
-    Line,
     Parsed,
     Point,
-    RequestError,
-    Unavailable,
-    fair_shares,
-    in_parts,
     in_turn,
     merged,
     parse_choice,
     parse_points,
     pick,
+    sourced,
+    stated,
+)
+from wavescribe.digest.prompts import SYSTEM
+from wavescribe.digest.request import RequestError
+from wavescribe.digest.selection import (
+    DIGEST_CHARS,
+    QUIET_S,
+    QUIET_UNKNOWN_S,
+    STAGE_CHARS,
+    Line,
+    fair_shares,
+    in_parts,
     plan_prompts,
     quiet_limits,
-    sourced,
     spread,
-    stated,
     unheard,
 )
 from wavescribe.radio.bandplan import exports
@@ -88,6 +89,10 @@ def add(
 
 def stocked(tmp_path: Path) -> Store:
     store = Store(tmp_path / "w.db")
+    # What is said here is dated from NOW, so ages are counted from NOW too. By the wall clock
+    # amateur radio's lines, and the summaries made from them, would be months old, past their
+    # days, and go whenever the store's own pruner happened to run during a test.
+    store.prune_now = PruneClock(lambda: NOW)
     add(
         store,
         "a",
@@ -1434,7 +1439,7 @@ def test_a_full_queue_and_a_model_that_never_gets_to_it_are_busy(tmp_path: Path)
 
 
 def test_a_model_that_fails_says_so_and_the_log_says_why(tmp_path: Path, caplog) -> None:
-    from wavescribe.digest import FAILED, Failed
+    from wavescribe.digest.answer import FAILED, Failed
 
     class Broken(FakeLlm):
         def complete(self, messages, *, max_tokens=512, on_text=None) -> str:

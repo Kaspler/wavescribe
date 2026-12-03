@@ -14,7 +14,9 @@ import {
   useNeeds,
 } from "../components/ui";
 import { type Any, v1 } from "../lib/http";
+import { RECEIVER_ID_MAX, SERIAL_MAX } from "../lib/limits";
 import { docUrl } from "./api";
+import { rxIdNeed } from "../radio/setup/receivers";
 import { APP_TOOLS_GONE, NO_USB, type Usb, usbNote } from "../radio/usb";
 
 /** A receiver as the page names it: receiver "c" is Receiver C, as on a front panel. */
@@ -336,8 +338,9 @@ export function DeviceForm({
   const [center, setCenter] = useState("");
   const [gain, setGain] = useState("30");
   // What it still needs, said where it is asked (lib/needs.ts): Save is never greyed out for it.
+  const idNeed = rxIdNeed(id);
   const missing = [
-    ...(id.trim() ? [] : [{ id: "dv-id", say: "Give it a short id, such as a." }]),
+    ...(idNeed ? [{ id: "dv-id", say: idNeed }] : []),
     ...(serial.trim() ? [] : [{ id: "dv-serial", say: "Give its serial, as rtl_test lists it." }]),
     ...(center ? [] : [{ id: "dv-center", say: "Give the frequency it's tuned to, in MHz." }]),
   ];
@@ -350,7 +353,13 @@ export function DeviceForm({
       </div>
       <div className="m-form m-form-4">
         <Field id="dv-id" need={need("dv-id")} told={told} label="Id" hint="Short: a, b, c…">
-          <Input id="dv-id" value={id} placeholder="a" onChange={(e) => setId(e.target.value)} />
+          <Input
+            id="dv-id"
+            value={id}
+            maxLength={RECEIVER_ID_MAX}
+            placeholder="a"
+            onChange={(e) => setId(e.target.value)}
+          />
         </Field>
         <Field
           id="dv-serial"
@@ -362,6 +371,7 @@ export function DeviceForm({
           <Input
             id="dv-serial"
             value={serial}
+            maxLength={SERIAL_MAX}
             className="mono"
             onChange={(e) => setSerial(e.target.value)}
           />

@@ -219,8 +219,8 @@ def _languages(call: Call) -> Any:
         on_air={
             "type": ["array", "string", "null"],
             "items": s(maxLength=35),
-            "maxItems": 20,
-            "description": 'BCP-47 tags (a list, or one tag), "detect", or null',
+            "description": 'BCP-47 tags (a list, or one tag, as many as there are), "detect", '
+            "or null",
         },
     ),
     response=obj(description=PAGE),

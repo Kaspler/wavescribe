@@ -433,9 +433,10 @@ def _plain(call: Call) -> dict[str, Any]:
 
 def by_token(call: Call) -> str:
     """Who gave a confirmation through this API, as it is recorded: the person at the page on
-    this machine (``page``, as the page's own tick is), else the token's id."""
+    this machine (``page``, as the page's own tick is), a command on this machine that sends
+    its control key (``cli``, as on the page's own API), else the token's id."""
     if (call.token or {}).get("grant") == PAGE["grant"]:
-        return "page"
+        return "cli" if call.keyed else "page"
     return f"token {(call.token or {}).get('id', '?')}"
 
 
@@ -855,6 +856,42 @@ def _heard(call: Call) -> Any:
 )
 def _spurs(call: Call) -> Any:
     return call.app.radio.catalog.spur_info()
+
+
+ACHIEVEMENT = obj(
+    ["id", "title", "takes", "reached_at"],
+    id=s(),
+    title=s(),
+    takes=s("what it needs, in one line"),
+    reached_at=nullable(n("when it was reached, in seconds since 1970; null: not yet")),
+)
+
+
+@route(
+    "GET",
+    "/radio/achievements",
+    name="list_achievements",
+    scope="read",
+    tag="radio",
+    covers=("GET /radio/achievements",),
+    summary="The small firsts Wavescribe notes in finding stations, each with when it was reached",
+    response=obj(["achievements"], achievements=arr(ACHIEVEMENT)),
+    example={
+        "achievements": [
+            {
+                "id": "first_words",
+                "title": "First words written",
+                "takes": "A line of broadcast or amateur radio written down from one of your "
+                "receivers.",
+                "reached_at": None,
+            }
+        ]
+    },
+)
+def _achievements(call: Call) -> Any:
+    """In their order, as the page shows them. Read only: Wavescribe sets each itself, and only
+    radio open to everyone counts towards one (radio/achievements.py)."""
+    return api._radio_achievements(call.app, {}, {}, None)
 
 
 @route(

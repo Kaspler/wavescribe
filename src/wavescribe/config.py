@@ -594,6 +594,7 @@ def radio_policy(
     where: str,
     width_hz: float | None = None,
     confirm: str = "Set acknowledge = true to confirm",
+    listening: Collection[str] | None = None,
 ) -> tuple[str, str | None]:
     """The privacy class and band of an SDR frequency, and an acknowledgement where the band
     plan wants one: the user confirms they may receive it where they are (docs/RADIO.md), as
@@ -601,9 +602,10 @@ def radio_policy(
     starts with ``where``, unless it is empty, and has a code: ``bad_mode`` or ``acknowledge``
     (``radio.service.require_listen`` answers the page with it). ``acknowledge`` is true (confirmed
     now) or the class confirmed before, so a station that moves to another class is asked
-    again (``acknowledged``). ``width_hz`` is the channel's width, when it's known: the class
-    is the strictest of the bands its edges reach (``bandplan.lookup``). Digital services can
-    be tuned too, but only analogue demodulators exist: no digital decoder."""
+    again (``acknowledged``; ``listening`` as there). ``width_hz`` is the channel's width, when
+    it's known: the class is the strictest of the bands its edges reach (``bandplan.lookup``).
+    Digital services can be tuned too, but only analogue demodulators exist: no digital
+    decoder."""
     band = lookup(freq_hz, region or AUTO, width_hz)
     privacy = band.privacy if band else "private"
     what = band.name if band else "a frequency no band plan lists"
@@ -611,7 +613,7 @@ def radio_policy(
     if mode not in MODES:
         raise ConfigError(f"{at}{BAD_MODE}", "bad_mode")
     # Read through the module: the person's choices replace the table whole (put_in_effect).
-    if bandplan.POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy):
+    if bandplan.POLICIES[privacy].needs_ack and not acknowledged(acknowledge, privacy, listening):
         # Listening asks first, once per kind (radio/confirmations.py): ``says`` is what the
         # person confirms, ``confirm`` the route that confirms it.
         from wavescribe.radio import kinds
@@ -635,13 +637,20 @@ def radio_policy(
     return privacy, band.id if band else None
 
 
-def acknowledged(acknowledge: object, privacy: str) -> bool:
+def acknowledged(
+    acknowledge: object, privacy: str, listening: Collection[str] | None = None
+) -> bool:
     """Whether listening to radio of class ``privacy`` is confirmed: once for its kind
-    (radio/confirmations.py), or here by ``acknowledge``: true (given just now, or in a
+    (radio/confirmations.py: among ``listening``, the kinds the settings being read confirm,
+    else as in effect now), or here by ``acknowledge``: true (given just now, or in a
     hand-written stations file), or the class or classes a stations file names."""
-    from wavescribe.radio.confirmations import confirmed
+    from wavescribe.radio.confirmations import asks, confirmed
 
-    return acknowledge is True or privacy in _classes(acknowledge) or confirmed(privacy, "listen")
+    if acknowledge is True or privacy in _classes(acknowledge):
+        return True
+    if listening is None:
+        return confirmed(privacy, "listen")
+    return not asks(privacy, "listen") or privacy in listening
 
 
 def _confirmed_table(raw: object, where: str) -> dict[str, list[str]]:
@@ -764,12 +773,14 @@ def build_station(
     devices: Mapping[str, SdrDevice] | None = None,
     region: str | None = None,
     prefer: str | None = None,
+    listening: Collection[str] | None = None,
 ) -> Station:
     """A station from its table. A radio station's ``device`` is a receiver's id, or ``"any"``
     (also what a station with a frequency and no other source has, when there are receivers):
     then it is on the first receiver, in the file's order, that hears it where it is tuned.
     ``prefer`` is a receiver to put it on first when that one hears it: the one the app has
-    chosen to write it (radio/keeper.py).
+    chosen to write it (radio/keeper.py). ``listening``: the kinds of radio the settings it is
+    read from confirm listening to (``acknowledged``).
 
     A station that is on any receiver only because it names none loads wherever it loaded
     before receivers could be chosen: one whose kind of radio wants a confirmation it doesn't
@@ -777,11 +788,13 @@ def build_station(
     one that can't be placed on a receiver (a setting only a receiver checks) loads as it did,
     with no source."""
     try:
-        return _build_station(d, where, devices, region, prefer)
+        return _build_station(d, where, devices, region, prefer, listening=listening)
     except ConfigError as e:
         if d.get("device") is not None or not devices:
             raise
-        plain = _build_station(d, where, devices, region, prefer, implicit=False)
+        plain = _build_station(
+            d, where, devices, region, prefer, implicit=False, listening=listening
+        )
         if plain.sdr is not None or e.code != "acknowledge":
             return plain
         try:
@@ -814,6 +827,7 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
     prefer: str | None,
     *,
     implicit: bool = True,
+    listening: Collection[str] | None = None,
 ) -> Station:
     station_id = d.get("id")
     if not isinstance(station_id, str) or not _STATION_ID.fullmatch(station_id):
@@ -929,12 +943,18 @@ def _build_station(  # noqa: C901 - every key of a station checked, each with it
         _check_acknowledge(acknowledge, where)
         if floor is not None and floor not in STRICTNESS:
             raise ConfigError(f"{where}: 'privacy_floor' must be one of {', '.join(STRICTNESS)}")
-        if floor is not None and acknowledge is not True and acknowledged(acknowledge, floor):
+        if (
+            floor is not None
+            and acknowledge is not True
+            and acknowledged(acknowledge, floor, listening)
+        ):
             # Kept in the class it was confirmed for after a change of region, while that one
             # is the stricter: it runs as that class, so the confirmation still holds.
             heard_as, _ = radio_policy(policed, mode, region, True, where, width)
             acknowledge = True if stricter(floor, heard_as) else acknowledge
-        privacy, band = radio_policy(policed, mode, region, acknowledge, where, width)
+        privacy, band = radio_policy(
+            policed, mode, region, acknowledge, where, width, listening=listening
+        )
         if watch and isinstance(watch.spec, str):
             band = watch.spec
         if floor is not None and stricter(floor, privacy):

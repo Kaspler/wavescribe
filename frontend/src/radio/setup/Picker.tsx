@@ -4,6 +4,7 @@
 // "Keep …", Esc or closing put it back.
 import { useEffect, useRef, useState } from "react";
 import { v1 } from "../../lib/http";
+import { ANTENNA_NAME_MAX } from "../../lib/limits";
 import { andWords } from "../../lib/words";
 import {
   ActButton,
@@ -516,6 +517,7 @@ export function AntennaPicker({
                   <Input
                     id={`ant-name-${tag}`}
                     value={name}
+                    maxLength={ANTENNA_NAME_MAX}
                     placeholder="e.g. On the balcony"
                     onChange={(e) => setName(e.target.value)}
                   />

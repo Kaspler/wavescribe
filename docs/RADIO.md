@@ -402,7 +402,8 @@ reached while the Radio page is open shows there for a few seconds as a quiet no
 the row above the map ("Achievement: First words written"), longer while you point at it, with no
 sound; pressing it opens Earlier at the achievements. The receivers' row on Radio says how many
 are reached, of how many ("2 of 6"), before My setup; pressing it opens the same list. A program
-reads them at `GET /api/manage/radio/achievements`.
+reads them at `GET /api/v1/radio/achievements` with a `read` token, or with
+`wavescribe api list-achievements`.
 
 ## Finding stations
 
@@ -2493,8 +2494,9 @@ a channel just below 380 MHz, where digital services start, counts as digital.
 
 Changing the region never makes a station less strict by itself. If the new region puts a
 station's frequency in a class that keeps more (446 MHz is walkie-talkies in Europe and amateur
-radio in the Americas), the station keeps its old class until you confirm on the page that you
-may receive it as the new one.
+radio in the Americas), the station keeps its old class until you confirm that you may receive
+it as the new one: in the note on the station's card, or with
+`POST /api/v1/stations/{id}/confirm` and `follow_region` ([API.md](API.md)).
 
 ## Why there is no downloaded station list
 

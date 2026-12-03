@@ -2,6 +2,7 @@
 """What another machine sends, pushed or followed: checked before anything is kept."""
 
 import dataclasses
+import email.utils
 import io
 import json
 import math
@@ -239,7 +240,7 @@ class Feed:
     def __init__(
         self,
         *bodies: object,
-        pages: tuple[bytes, ...] | Callable[[dict[str, str]], bytes] = (),
+        pages: tuple["bytes | Status", ...] | Callable[[dict[str, str]], bytes] = (),
     ) -> None:
         self.bodies = list(bodies)
         self.page_of = pages if callable(pages) else None
@@ -255,7 +256,8 @@ class Feed:
             if self.page_of is not None:  # the page as a feed answers that query
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
                 return Status(self.page_of({k: v[0] for k, v in query.items()}))
-            return Status(self.pages.pop(0) if self.pages else b"")
+            page = self.pages.pop(0) if self.pages else b""
+            return page if isinstance(page, Status) else Status(page)
         self.requests.append(request)
         body = self.bodies.pop(0)
         if isinstance(body, Exception):
@@ -366,8 +368,9 @@ def test_a_follower_away_longer_than_the_stream_replays_catches_up_a_page_at_a_t
     assert remote.PAGE == REPLAY_MAX
     monkeypatch.setattr(remote, "PAGE", 2)
     got: list[str] = []
-    full = (ndjson({**said("um"), "id": 1}, {**said("dois"), "id": 2}),)
-    more = ndjson({**said("três"), "id": 3}, {**said("quatro"), "id": 4})
+    ago = time.time() - 3600  # long enough for each to be finished over there
+    full = (ndjson({**said("um", t_start=ago), "id": 1}, {**said("dois", t_start=ago), "id": 2}),)
+    more = ndjson({**said("três", t_start=ago), "id": 3}, {**said("quatro", t_start=ago), "id": 4})
     rest = ndjson({**said("cinco"), "id": 5})  # not full: the stream replays it
     stream = sse(said("cinco"), 5) + sse(said("seis"), 6)
     feed = Feed(Status(stream), pages=(*full, more, rest))
@@ -399,7 +402,8 @@ def test_a_follower_resumed_from_a_live_id_pages_from_its_low_mark(monkeypatch) 
 
     monkeypatch.setattr(remote, "PAGE", 2)
     words = {4: "quatro", 5: "cinco", 6: "seis", 7: "sete", 8: "oito", 9: "nove"}
-    kept = [{**said(text), "id": seg} for seg, text in words.items()]
+    ago = time.time() - 3600  # long enough for each to be finished over there
+    kept = [{**said(text, t_start=ago), "id": seg} for seg, text in words.items()]
 
     def page(query: dict[str, str]) -> bytes:
         start = resume_point(query["since_id"])
@@ -417,6 +421,44 @@ def test_a_follower_resumed_from_a_live_id_pages_from_its_low_mark(monkeypatch) 
     asked = [urllib.parse.parse_qs(urllib.parse.urlsplit(r.full_url).query) for r in feed.paged]
     assert [q["since_id"] for q in asked] == [["3"], ["5"], ["7"], ["9"]]
     assert feed.requests[1].get_header("Last-event-id") == "9"
+
+
+class Dated(Status):
+    """An answer that says the time on the sender's clock (its ``Date``)."""
+
+    def __init__(self, body: bytes, at: float) -> None:
+        super().__init__(body)
+        self.headers = {"Date": email.utils.formatdate(at, usegmt=True)}
+
+
+@pytest.mark.parametrize("behind_s", [0, 3600])
+def test_a_catch_up_leaves_lines_heard_lately_to_the_stream(monkeypatch, behind_s) -> None:
+    """A line heard lately may still be being translated over there, and a page has it without
+    its translations. Taken from the page, it would keep the finished one out, as a line taken
+    already. The catch-up takes what was heard before ``SETTLE_S`` and leaves the rest to the
+    stream, which sends each line once it is finished. A line's time is on the sender's clock,
+    which can run behind ours (its answer's ``Date`` says by how much)."""
+    from wavescribe import remote
+
+    monkeypatch.setattr(remote, "PAGE", 2)
+    there = time.time() - behind_s
+    old = {**said("um", t_start=there - 2 * remote.SETTLE_S), "id": 1}
+    unfinished = {**said("dois", t_start=there - 5, translations={}), "id": 2}
+    page = ndjson(old, unfinished)
+    finished = sse(said("dois", t_start=there - 5), 2)  # translated, sent as it finished
+    got: list[tuple[str, dict]] = []
+    ahead: list[float] = []  # the sender's clock as the follower hands each line on
+    feed = Feed(Status(finished), pages=(Dated(page, there) if behind_s else page,))
+
+    def take(r) -> None:
+        got.append((r.transcript.text, r.translations))
+        ahead.append(r.clock_ahead_s)
+
+    feed.follow(take, since=NOW - 3600)
+    assert got == [("um", EVENT["translations"]), ("dois", EVENT["translations"])]
+    assert abs(ahead[0] + behind_s) < 2  # the page's Date
+    assert ahead[1] == 0.0  # the stream's answer said no time: ours
+    assert feed.requests[0].get_header("Last-event-id") == "1"
 
 
 def test_a_catch_up_page_too_large_to_hold_is_left_to_the_stream(monkeypatch) -> None:

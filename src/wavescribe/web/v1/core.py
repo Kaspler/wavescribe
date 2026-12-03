@@ -158,6 +158,17 @@ def _health(call: Call) -> Any:
 
 # -- stations ---------------------------------------------------------------------------------
 
+# What an add form fills a new station from (app.py ``defaults_view``).
+DEFAULTS = obj(
+    ["language", "translate_to", "translate_state"],
+    language=nullable(s("the language a new station is in, BCP-47; null where none is given")),
+    translate_to=arr(s(), description="the home's translation languages, BCP-47"),
+    translate_state=s(
+        enum=["unset", "none", "set"],
+        description="the home's languages: never chosen, the original words only, or chosen",
+    ),
+)
+
 # Fields of a station the page sets and the API takes, as stations.toml names them
 # (config/stations.example.toml). Others (a radio station's receiver and frequency) pass to the
 # same checks.
@@ -308,12 +319,15 @@ def _stations(call: Call) -> list[dict[str, Any]]:
     scope="read",
     tag="stations",
     covers=("GET /stations",),
-    summary="The stations, each as the page lists it",
-    response=obj(["stations"], stations=arr(STATION)),
-    example={"stations": [STATION_EXAMPLE]},
+    summary="The stations, each as the page lists it, and what a new one is made from",
+    response=obj(["stations", "defaults"], stations=arr(STATION), defaults=DEFAULTS),
+    example={
+        "stations": [STATION_EXAMPLE],
+        "defaults": {"language": "es-ES", "translate_to": ["en"], "translate_state": "set"},
+    },
 )
 def _list(call: Call) -> Any:
-    return {"stations": _stations(call)}
+    return {"stations": _stations(call), "defaults": call.app.defaults_view()}
 
 
 @route(
@@ -437,18 +451,34 @@ def _update(call: Call) -> Any:
     covers=(),
     summary="Confirm that the person may listen to this station's kind of radio "
     "where they are (for the kind, as /radio/confirmations does)",
-    body=obj((), switch_on=b("also switch it on, when it was off until confirmed")),
+    body=obj(
+        (),
+        switch_on=b("also switch it on, when it was off until confirmed"),
+        follow_region=s(
+            "a station kept as a stricter kind after a change of region: the kind this region "
+            "counts it as (its privacy_region), as the person was shown it; that kind is "
+            "confirmed instead and the stricter one dropped",
+            enum=STRICTNESS,
+        ),
+    ),
     response=STATION,
     example=STATION_EXAMPLE,
-    refusals=("not_found", "stopping", *STARTS),
+    refusals=("not_found", "region_changed", "stopping", *STARTS),
 )
 def _confirm(call: Call) -> Any:
     """The person's responsibility, as the sentence says ("… I confirm I may listen to … where I
     am …, and I take responsibility for it.", radio/confirmations.py), kept for the station's
-    kind with who gave it: the page on this machine, or the token's id. Laws on radio that isn't
-    broadcast differ by country (docs/RADIO.md).
+    kind with who gave it: the page on this machine, or the token's id. A station a change of
+    region left as the stricter kind it had (``privacy_region``: the kind this region counts it
+    as) keeps that kind until ``follow_region``, naming the region's kind as the person was
+    shown it, confirms that one, as the page's note on the station does. Where the station no
+    longer has that kind to follow (the region changed again), it is refused (409
+    ``region_changed``, with the station's ``privacy`` and ``privacy_region`` now) and nothing
+    is confirmed: no other kind is confirmed in its place.
+    Laws on radio that isn't broadcast differ by country (docs/RADIO.md).
     Digital radio is never decoded, confirmed or not."""
     from wavescribe.radio import confirmations
+    from wavescribe.radio.kinds import name as kind_name
     from wavescribe.web.v1.radio import by_token
 
     call.acts.append("confirm")
@@ -456,9 +486,25 @@ def _confirm(call: Call) -> Any:
     station = next((s for s in call.app.config.stations if s.id == sid), None)
     if station is None:
         raise no_station(sid)
-    if confirmations.asks(station.privacy, "listen"):
-        call.app.radio.confirm(station.privacy, "listen", by_token(call))
-    changes: dict[str, Any] = {}
+    named = (call.body or {}).get("follow_region")
+    if named is not None and station.privacy_region != named:
+        now = station.privacy_region
+        raise Refused(
+            409,
+            "region_changed",
+            f"{station.name} counts as {kind_name(now)} in this region now, not "
+            f"{kind_name(named)}: nothing was confirmed. Confirm {kind_name(now)} if you may "
+            "receive it."
+            if now
+            else f"{station.name} counts as {kind_name(station.privacy)} in this region again, "
+            "so there is no change of region to follow: nothing was confirmed.",
+            privacy=station.privacy,
+            privacy_region=now,
+        )
+    kind = named or station.privacy
+    if confirmations.asks(kind, "listen"):
+        call.app.radio.confirm(kind, "listen", by_token(call))
+    changes: dict[str, Any] = {"privacy_floor": None} if named else {}
     if (call.body or {}).get("switch_on"):
         changes["disabled"] = False
     return call.app.update_station(sid, changes)

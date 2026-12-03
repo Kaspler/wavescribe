@@ -19,10 +19,10 @@ import {
   cx,
 } from "../components/ui";
 import { spoken } from "../reading/Column";
-import { type Any, del, get, post } from "../lib/http";
+import { type Any, v1 } from "../lib/http";
 import { usePoll } from "../lib/poll";
 import { docUrl, knownLangs, readerLang, refreshPage } from "./api";
-import { changedFields } from "./drafts";
+import { STATION_NAME_MAX, changedFields } from "./drafts";
 import { watchListensWords } from "./bands";
 import MoveThere from "./MoveThere";
 import { FollowWord, useHome } from "./home";
@@ -38,9 +38,23 @@ import { intoOthers, missingTag } from "./translationsMissing";
 import { SpokenField } from "./SpokenField";
 
 export function Stations() {
-  const { data, error, reload: load } = usePoll(() => get("/stations"), null);
+  // The stations, and the receivers a radio station can be on.
+  const {
+    data,
+    error,
+    reload: load,
+  } = usePoll(
+    () =>
+      Promise.all([v1("GET", "/api/v1/stations"), v1("GET", "/api/v1/receivers")]).then(
+        ([st, rx]) => ({ stations: st.stations as Any[], devices: rx.devices.map((d) => d.id) }),
+      ),
+    null,
+  );
   // The band plan, for the band a watch is written with.
-  const { data: radio } = usePoll(() => get("/radio").catch(() => null), null);
+  const { data: radio } = usePoll(
+    () => (v1("GET", "/api/v1/radio") as Promise<unknown> as Promise<Any>).catch(() => null),
+    null,
+  );
   if (!data)
     return (
       <p className="m-loading">{error ? `Couldn't load the stations: ${error}` : "Loading…"}</p>
@@ -255,7 +269,13 @@ export function RegionNote({ s, reload }: { s: Any; reload: () => Promise<void> 
           disabled={!ok}
           done={`${s.name} follows this region`}
           run={async () => {
-            await post(`/stations/${s.id}`, { acknowledge: true });
+            // The person's own tick, sent as given: the kind this region counts it as, as the
+            // note names it, is confirmed and the stricter one it kept dropped. Where the region
+            // changed again meanwhile, nothing is confirmed (region_changed).
+            await v1("POST", "/api/v1/stations/{id}/confirm", {
+              params: { id: s.id },
+              body: { follow_region: s.privacy_region },
+            });
             await reload();
           }}
         >
@@ -308,7 +328,7 @@ function StationEditorForm({
       detect
         ? e.detects_languages
         : e.languages.includes("*") || e.languages.some((l: string) => tag(l) === tag(lang));
-    get("/models")
+    (v1("GET", "/api/v1/models") as Promise<unknown> as Promise<Any>)
       .then((m) => {
         const asr = m.models.filter((e: Any) => e.capability === "asr" && e.installed);
         const fit = asr.filter(speaks);
@@ -422,7 +442,7 @@ function StationEditorForm({
       );
     }
     if (!Object.keys(ch).length) return;
-    await post(`/stations/${s.id}`, ch);
+    await v1("POST", "/api/v1/stations/{id}", { params: { id: s.id }, body: ch });
     await reload();
   };
   const id = (k: string) => `ed-${s.id}-${k}`;
@@ -455,7 +475,12 @@ function StationEditorForm({
       )}
       <div className="m-form">
         <Field id={id("name")} label="Name" hint="How it's shown on the reading page.">
-          <Input id={id("name")} value={name} onChange={(e) => setName(e.target.value)} />
+          <Input
+            id={id("name")}
+            value={name}
+            maxLength={STATION_NAME_MAX}
+            onChange={(e) => setName(e.target.value)}
+          />
         </Field>
         <SpokenField
           id={id("lang")}
@@ -629,10 +654,11 @@ function StationEditorForm({
             done="Changes from this page removed"
             title="Back to what stations.toml says"
             run={async () => {
-              await post(
-                `/stations/${s.id}`,
-                Object.fromEntries(s.overridden.map((k: string) => [k, null])),
-              );
+              // Each change made here sent as null: back to what the stations file says.
+              await v1("POST", "/api/v1/stations/{id}", {
+                params: { id: s.id },
+                body: Object.fromEntries(s.overridden.map((k: string) => [k, null])),
+              });
               await reload();
             }}
           >
@@ -645,7 +671,7 @@ function StationEditorForm({
             confirm={`Delete ${s.name}`}
             onConfirm={() =>
               act(async () => {
-                await del(`/stations/${s.id}`);
+                await v1("DELETE", "/api/v1/stations/{id}", { params: { id: s.id } });
                 await reload();
               }, `${s.name} deleted`)
             }

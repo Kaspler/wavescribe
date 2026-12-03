@@ -12,9 +12,9 @@ from __future__ import annotations
 from typing import Any
 
 from wavescribe import refusal
-from wavescribe.digest import TIMEOUT_S as DIGEST_TIMEOUT_S
+from wavescribe.digest.digester import TIMEOUT_S as DIGEST_TIMEOUT_S
 from wavescribe.store import DIGESTS_KEPT
-from wavescribe.web.v1.heard import ASK_BURST, ASK_RATE, UNTRUSTED
+from wavescribe.web.v1.heard import UNTRUSTED, take_question
 from wavescribe.web.v1.table import (
     Call,
     Param,
@@ -22,7 +22,6 @@ from wavescribe.web.v1.table import (
     arr,
     b,
     i,
-    limited,
     n,
     nullable,
     obj,
@@ -71,17 +70,13 @@ def _gate(call: Call) -> None:
     set up, and the token's allowance of questions."""
     from wavescribe.web.digest import digest_fields, unavailable
     from wavescribe.web.server import REMOTE_ASK_OFF
-    from wavescribe.web.v1.table import _limiter
 
     if not call.here and not getattr(call.h.server, "remote_ask", False):
         raise Refused(403, "remote_ask_off", REMOTE_ASK_OFF)
     reason = unavailable(call.hub)
     if reason:
         raise Refused(409, str(digest_fields(reason)["digest_code"]), reason)
-    assert call.token is not None
-    wait = _limiter(call.h).take(call.token["id"], "ask", rate=ASK_RATE, burst=ASK_BURST)
-    if wait:
-        raise limited(wait, "questions and digests")
+    take_question(call, "questions and digests")
 
 
 def _speaking(call: Call) -> None:
@@ -104,7 +99,11 @@ def _speaking(call: Call) -> None:
         (),
         additional=False,
         kind=s(enum=["digest", "now"]),
-        stations=arr(s(), maxItems=20, description="by default those heard then"),
+        stations=arr(
+            s(),
+            description="by default those heard then; each a station of this home, as many as "
+            "it has",
+        ),
         minutes=n(minimum=1),
         since=n("seconds since 1970"),
         until=n("seconds since 1970; by default now"),
@@ -141,7 +140,8 @@ def _digest(call: Call) -> Any:
     """It waits for the model, a few minutes at most while live translation goes first; a
     digest not made in time, or finding the line full, is 503 `busy` with `retry_after_s`.
     From another machine it covers only what may leave this one, a few hours at most."""
-    from wavescribe.digest import Busy, Cancelled, Failed, NoModel, RequestError, Unavailable
+    from wavescribe.digest.answer import Busy, Cancelled, Failed, NoModel, Unavailable
+    from wavescribe.digest.request import RequestError
     from wavescribe.web.digest import NO_SPEECH
 
     body = dict(call.body or {})

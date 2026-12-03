@@ -8,8 +8,8 @@ import { Button, NeedTick, toast } from "../components/ui";
 import { kindWarning } from "../lib/kinds";
 import { S } from "../lib/live";
 import { AskedAgain } from "./AskedAgain";
-import type { SetPolicy } from "../lib/api-types";
-import { del, post, v1 } from "../lib/http";
+import type { ConfirmRadioKind, SetPolicy } from "../lib/api-types";
+import { v1 } from "../lib/http";
 import {
   ACT_WORDS,
   BACK_WORDS,
@@ -31,7 +31,17 @@ import "./confirm.css";
 /** A kind of radio, as /api/v1's routes for one take it; the server refuses any other. */
 export type KindOfRadio = SetPolicy["params"]["cls"];
 
-export const confirmPath = (kind: string, act: Act) => `/radio/confirmations/${kind}/${act}`;
+type Kind = ConfirmRadioKind["params"]["kind"];
+const at = (kind: string, act: Act) => ({ params: { kind: kind as Kind, act } });
+/** Ticking: the confirmation's own call, as every place that confirms makes it (/api/v1). */
+const confirm = (kind: string, act: Act) =>
+  v1("POST", "/api/v1/radio/confirmations/{kind}/{act}", at(kind, act));
+/** Taking it back: the answer says what that stopped (`stopped`, `taking_back`). */
+const takeBack = async (kind: string, act: Act) =>
+  (await v1("DELETE", "/api/v1/radio/confirmations/{kind}/{act}", at(kind, act))) as unknown as {
+    stopped?: Record<string, unknown> | null;
+    taking_back?: unknown;
+  };
 
 /** Before taking back the one that removes (keep-more): what it does, whole, in place, with the
  * two ways on. No dialog over the page; the sentence can run to three lines on a phone. */
@@ -112,10 +122,10 @@ export function ConfirmTick({
     setSaid(null);
     try {
       if (v) {
-        await post(confirmPath(ask.kind, ask.act));
+        await confirm(ask.kind, ask.act);
         await then?.();
       } else {
-        const r = await del(confirmPath(ask.kind, ask.act));
+        const r = await takeBack(ask.kind, ask.act);
         setSaid(stoppedWords(ask.act, r?.stopped, r?.taking_back));
       }
       await onChanged?.();
@@ -200,7 +210,7 @@ export function ConfirmedLine({
   const back = async () => {
     setBusy(true);
     try {
-      const r = await del(confirmPath(kind, act));
+      const r = await takeBack(kind, act);
       await onChanged(stoppedWords(act, r?.stopped, r?.taking_back));
     } catch (e) {
       toast((e as Error).message, true);

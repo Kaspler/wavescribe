@@ -33,7 +33,7 @@ import {
 import { caughtList, radioNotes, saveNote } from "./data";
 import { catchLine } from "./links";
 import { caughtCtx, ctxOn } from "./CtxMenu";
-import { usePoll } from "./hooks";
+import { usePoll } from "../lib/poll";
 import { SettingSays } from "./need";
 import { fmtMhz } from "./words";
 
@@ -46,17 +46,11 @@ const SHOWN_MS = 10000,
 export function useCaught(shown: boolean) {
   const [hours, setHours] = useState(24);
   const [filter, setFilter] = useState<CaughtFilter>(CAUGHT_FILTER);
-  const list = usePoll(() => caughtList(hours), shown ? SHOWN_MS : HIDDEN_MS);
+  // asked again at once for a range chosen, and as the tab opens
+  const list = usePoll(() => caughtList(hours), shown ? SHOWN_MS : HIDDEN_MS, {
+    key: `${hours}|${shown}`,
+  });
   const notes = usePoll(radioNotes, HIDDEN_MS);
-  // a range chosen: asked again at once
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    list.reload();
-  }, [hours]);
   const now = Date.now() / 1000;
   // the kinds Caught shows now: the server's table (offers.ts)
   const rules = S.kindRules;

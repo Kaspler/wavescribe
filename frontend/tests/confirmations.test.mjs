@@ -165,6 +165,19 @@ test("the sentence is the server's, never ticked for the person, with one tick e
   assert.match(j, /given=\{confs\?\.kinds\?\.\[ask\.kind\]\?\.acts\?\.listen \?\? null\}/);
   assert.match(j, /Or leave it: Wavescribe asks the first time you listen\./);
   assert.doesNotMatch(j, /asks you the first time you listen to radio that isn't/, "the old fact");
+  // one way to confirm: Settings' tick and Keep's make the same call, and take back the same way
+  const v1Confirm = /v1\(\s*"POST",\s*"\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}"/;
+  assert.match(confirm, v1Confirm);
+  assert.match(confirm, /v1\("DELETE", "\/api\/v1\/radio\/confirmations\/\{kind\}\/\{act\}"/);
+  assert.match(src("shell/KeepDialog.tsx"), v1Confirm);
+  assert.doesNotMatch(confirm, /(post|del|get)\b[^(]*\(\s*[`"]\/radio\//, "no page route left");
+  // a station a change of region kept stricter is confirmed through the API's own call for it
+  const stations = src("manage/Stations.tsx");
+  assert.match(
+    stations,
+    /v1\("POST", "\/api\/v1\/stations\/\{id\}\/confirm", \{\s*params: \{ id: s\.id \},\s*body: \{ follow_region: s\.privacy_region \},/,
+  );
+  assert.doesNotMatch(stations, /acknowledge: true/, "no acknowledge sent in a station's change");
 });
 
 test("What's kept: no words-in-alerts switch; a refusal asks in place; what waits and what was given are shown", () => {

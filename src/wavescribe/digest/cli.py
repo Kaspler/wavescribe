@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
-from wavescribe.digest import reading
+from wavescribe.digest.selection import reading
 from wavescribe.events import local_time
 from wavescribe.languages import same_language
 
