@@ -13,12 +13,12 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
-import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import clock_of
 from wavescribe.config import ANY_RECEIVER, ConfigError, hears, radio_policy
 from wavescribe.dsp import (
     BAD_MODE,
@@ -269,6 +269,7 @@ def shared_sentence(ids: Sequence[str]) -> str | None:
 class RadioService:
     def __init__(self, app: App, catalog: Catalog | None = None) -> None:
         self.app = app
+        self._clock = clock_of(app)
         self.catalog = catalog or Catalog()
         self._lock = threading.Lock()
         self._job: ScanJob | None = None  # the scan that runs or ran last
@@ -521,7 +522,7 @@ class RadioService:
     def held_elsewhere(self) -> dict[str, Any]:
         """Dongles another program holds, by serial (radio/holders.py: macOS's USB registry,
         nothing opened); read again at most every few seconds while the page polls."""
-        now = time.monotonic()
+        now = self._clock.monotonic()
         if self._held is None or now - self._held[0] > HELD_TTL_S:
             self._held = (now, holders.held_elsewhere())
         return self._held[1]
@@ -530,7 +531,7 @@ class RadioService:
         """The serials more than one dongle on USB has, from the USB registry (nothing opened):
         a reading at most ``SHARED_TTL_S`` old, or ``HELD_TTL_S`` with ``fresh``. Empty
         wherever the registry can't be read."""
-        now = time.monotonic()
+        now = self._clock.monotonic()
         if self._held is None or now - self._held[0] > (HELD_TTL_S if fresh else SHARED_TTL_S):
             self._held = (now, holders.held_elsewhere())
         return set(getattr(self._held[1], "shared", ()))  # a stand-in's plain dict: none
@@ -751,7 +752,7 @@ class RadioService:
             return said, len(of_kind), {}
         if act != "keep_more":
             return confirmations.taking_back(kind, act), 0, {}
-        now = time.monotonic()
+        now = self._clock.monotonic()
         with self._back_lock:
             hit = self._back.get(kind)
         if hit is not None and not fresh and now - hit[0] < BACK_S:
@@ -1085,7 +1086,7 @@ class RadioService:
                         "gain_db": gain,
                         "done": 0,
                         "total": 1,
-                        "started": time.time(),
+                        "started": self._clock(),
                         "signals": [],
                         "spectrum": None,
                         "error": None,
@@ -1177,9 +1178,9 @@ class RadioService:
             self.app.pipeline.remove_station(sid, wait=10)
         if watching:
             monitor(self.app, d.id, False)
-        deadline = time.time() + 5
-        while not sdr.forget_device(d.serial) and time.time() < deadline:
-            time.sleep(0.1)
+        deadline = self._clock() + 5
+        while not sdr.forget_device(d.serial) and self._clock() < deadline:
+            self._clock.sleep(0.1)
         return {
             "device": d.id,
             "stations": sorted({*stations, *carried.get("stations", [])}),
@@ -1243,7 +1244,7 @@ class RadioService:
                 job.fields.update(
                     spurs=len(freqs),
                     spectrum=sw.downsampled(),
-                    seconds=round(time.time() - job.fields["started"]),
+                    seconds=round(self._clock() - job.fields["started"]),
                 )
                 job.phase = "done"  # once what it says is there
                 return
@@ -1278,7 +1279,7 @@ class RadioService:
             job.fields.update(
                 signals=[s.to_dict() for s in signals],
                 spectrum=sw.downsampled(),
-                seconds=round(time.time() - job.fields["started"]),
+                seconds=round(self._clock() - job.fields["started"]),
             )
             job.phase = "done"
         except scanner.Cancelled:
@@ -1325,7 +1326,7 @@ class RadioService:
         )
         parts = [part for _, part in sorted(zip(order, swept, strict=True), key=lambda x: x[0])]
         signals = sorted((s for _, found in parts for s in found), key=lambda s: s.freq_hz)
-        now = time.time()
+        now = self._clock()
         self.catalog.record(
             signals,
             serial=serial,
@@ -1353,7 +1354,7 @@ class RadioService:
             signals=[s.to_dict() for s in signals],
             spectrum=None,
             spectra=[sw.downsampled() for sw, _ in parts],
-            seconds=round(time.time() - job.fields["started"]),
+            seconds=round(self._clock() - job.fields["started"]),
         )
         job.phase = "done"
 

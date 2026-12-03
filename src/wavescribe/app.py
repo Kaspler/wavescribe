@@ -317,6 +317,7 @@ class App:
 
         # Every dongle opened gets a session: its waterfall (radio/receiver.py, radio/views.py).
         sdr.on_new_device = self._session_for
+        sdr.clock = self.clock  # and each dongle goes by the app's clock
         self._migrate_confirmations()  # once, from an earlier version
         self._spell_never()  # a kind's text days of 0, written "never", which it meant
         self._spell_retention()  # the general retention's 0s, written "never" and "keep"
@@ -580,6 +581,7 @@ class App:
 
         if sdr.on_new_device == self._session_for:
             sdr.on_new_device = None
+            sdr.clock = sdr.REAL
         if getattr(self, "_live", None) is not None:
             self._live.close_all(resume=False)
         if getattr(self, "_keep_catches", None) is not None:

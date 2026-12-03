@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from tests.pipeline.test_pipeline import ENTRY, PLAN, FakeTranscriber, FakeTranslator
-from wavescribe import mlxmem, system
+from wavescribe import mlxmem, platform
 from wavescribe.pipeline import Pipeline
 from wavescribe.system import process_memory
 
@@ -225,7 +225,7 @@ def mac_16(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Mac whose machine() is 16 GB: a budget of 10 GB for Wavescribe."""
     from wavescribe.catalog import models as catalog
 
-    monkeypatch.setattr(system, "IS_MAC", True)
+    monkeypatch.setattr(platform, "IS_MAC", True)
     monkeypatch.setattr(
         catalog, "machine", lambda: catalog.Machine("Apple M1", 16.0, 8, 4, 4, None, 68)
     )
@@ -243,7 +243,7 @@ def test_health_s_memory_from_the_snapshot_and_mlx(mac_16, monkeypatch) -> None:
         "budget_gb": 10.0,
         "over_budget": False,
     }
-    monkeypatch.setattr(system, "IS_MAC", False)
+    monkeypatch.setattr(platform, "IS_MAC", False)
     monkeypatch.delitem(sys.modules, "mlx.core")
     elsewhere = {"footprint_mb": None, "peak_footprint_mb": None, "peak_rss_mb": 1229.0}
     assert process_memory(elsewhere) == {

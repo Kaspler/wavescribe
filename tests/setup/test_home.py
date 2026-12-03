@@ -16,7 +16,7 @@ import pytest
 
 from tests.helpers import free_port
 from tests.tooling.test_guides import build_hook, force_include
-from wavescribe import cli, home
+from wavescribe import cli, home, platform
 from wavescribe.cli import build_parser, main
 
 ALERTS = '[[rule]]\nid = "bridge"\nseverity = "high"\n[rule.terms]\nes = ["puente cerrado"]\n'
@@ -294,6 +294,20 @@ def test_the_lock_is_held_while_serve_runs_and_let_go_when_it_returns(
         }
     ]
     assert home.running() is None and lock_file(h).read_text() == ""
+
+
+def test_where_the_system_has_no_file_locks_a_command_runs_without_one(
+    start: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "fcntl", None)  # as on Windows
+    monkeypatch.setattr(platform, "FILE_LOCKS", False)
+    first = home.hold("serve")
+    second = home.hold("listen")  # nothing holds it back
+    try:
+        assert home.running() is None  # nobody can tell
+    finally:
+        second.release()
+        first.release()
 
 
 def test_short_commands_work_while_the_home_is_held(start: Path, capsys) -> None:

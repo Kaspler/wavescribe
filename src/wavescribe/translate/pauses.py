@@ -32,12 +32,13 @@ the lines left untranslated keep their mark in the store.
 
 from __future__ import annotations
 
-import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from wavescribe.platform import MACHINE
 
 PAUSE_AFTER_S = 90.0  # a line waiting this long for translation: one station's translation pauses
 RESUME_BELOW_S = 15.0  # caught up: no line waits this long ...
@@ -48,7 +49,6 @@ HOLD_MAX_S = 900.0  # and twice as long each time it comes back soon, up to this
 CALM_S = 600.0  # "soon": paused again within this long of resuming
 
 # What a paused station's status says, and what the status's load says of the paused stations.
-MACHINE = "Mac" if sys.platform == "darwin" else "computer"
 PAUSED_MESSAGE = (
     f"Translation paused: catching up. This {MACHINE} fell behind with translation, so this "
     "station's lines stay in their own language for now, marked “no translation”. Its words "

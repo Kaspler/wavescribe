@@ -145,12 +145,13 @@ notifications) sits behind one, with a portable fallback where one is reasonable
 | `Translator` (`translate/`) | text → text in a target language | `LlmTranslator` (Qwen3.5 through mlx-lm; TranslateGemma opt-in), `MadladTranslator` (CTranslate2, CPU) |
 | The reply check (`translate/checks.py`) | keeps only a reply that translates the line: the prompt gives the model one fixed reply for what it can't translate, and a remark about the text is never stored as a translation | `check_reply()` |
 | Rules (`rules/`) | source-language text → hits | `KeywordRule` in a `RuleSet`, `LlmRule` read by `LlmRuleChecker`, `SilenceRule`, `TrafficRule` |
-| `Actions` (`alerts/actions.py`) | deliver an alert on this machine | `MacActions` (a notification, `say`, a sound), `LogOnlyActions` |
+| `Actions` (`alerts/actions.py`) | deliver an alert on this machine | `MacActions` (a notification, `say`, a sound, through `platform/mac.py`), `LogOnlyActions` |
 | Outputs (`outputs.py`, `mesh.py`) | push events to where the person pointed them | webhooks and live pushes; mesh messages through the `meshtastic` program |
 | `Store` (`store.py`) | persistence, search, the speech archive | `Store` (SQLite, FTS5), `AudioArchive` (Opus through ffmpeg) |
 | `Asker`, `Digester` (`ask.py`, `digest/`) | answer a question; pick out what was said | through the LLM queue |
 | `Assistant` (`outside/`) | where the LLM jobs run: built in, a model program on this Mac or another computer, or an online service with the person's key | `Assistant` |
 | `ModelRegistry` (`registry.py`) | the tracked `models.toml` merged with the person's own entries | `ModelRegistry` |
+| `ServiceManager` (`service.py`) | run serve in the background, the system's own way | `LaunchdService` (a LaunchAgent; launchctl through `platform/mac.py`) |
 
 Languages are configuration: a station's BCP-47 code picks its speech model (the registry's
 chain), its keyword pack, its voice and its translation targets, and LLM prompts name languages

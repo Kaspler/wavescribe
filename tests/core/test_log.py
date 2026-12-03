@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import subprocess
@@ -14,6 +15,8 @@ from pathlib import Path
 import pytest
 
 XNNPACK = "INFO: Created TensorFlow Lite XNNPACK delegate for CPU."
+# transformers comes with the MLX speech models, which install on Apple silicon only.
+TRANSFORMERS = importlib.util.find_spec("transformers") is not None
 
 
 def test_a_native_librarys_routine_line_goes_to_the_log_and_the_rest_to_the_terminal(
@@ -59,6 +62,7 @@ def test_the_speech_and_music_gate_keeps_litert_quiet(
     assert XNNPACK not in capfd.readouterr().err
 
 
+@pytest.mark.skipif(not TRANSFORMERS, reason="transformers isn't installed here")
 @pytest.mark.parametrize(("verbose", "shown"), [(False, False), (True, True)])
 def test_transformers_notes_show_on_the_terminal_only_with_verbose(
     verbose: bool, shown: bool

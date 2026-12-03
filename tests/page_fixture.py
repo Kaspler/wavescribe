@@ -231,7 +231,7 @@ def prepare(
         exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     # Nothing on the screen or the speakers, and the made-up dongles in the USB registry, never
-    # this Mac's (system._which looks in /usr/sbin too: these come first on the PATH).
+    # this Mac's (platform.output looks in /usr/sbin too: these come first on the PATH).
     for tool in ("osascript", "say", "afplay", "ioreg"):
         exe = bin_dir / tool
         exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES / "mac.py"}" {tool} "$@"\n')

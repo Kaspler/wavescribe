@@ -15,6 +15,11 @@ does a listed one that is gone, so that its line is removed and it can't come ba
 added to the list later carries its own reason after ` # ` (the commit checks refuse one
 without).
 
+The modules only some operating systems have (`OS_MODULES`) are imported in `wavescribe/platform`
+alone, so every other module imports anywhere, and only it asks which system it runs on
+(`SYSTEM_ASKS`) or runs macOS's own programs (`MAC_PROGRAMS`: named first in a command, or by
+their path).
+
     python3 scripts/check_layers.py           # check
     python3 scripts/check_layers.py --write   # drop the lines of imports that are gone
 
@@ -109,6 +114,28 @@ PLACES = {
     "radio.watch": "domain",
 }
 
+# Modules only some operating systems have, or have in part (select: no kqueue or poll on
+# Windows, nor a wait on a pipe), and the package that alone imports them.
+OS_MODULES = ("fcntl", "msvcrt", "resource", "select", "termios", "winreg", "winsound")
+PLATFORM = "platform"
+# What asks which system this is (the last, Python's own platform module).
+SYSTEM_ASKS = ("sys.platform", "os.name", "os.uname", "platform")
+# macOS's own programs, run in wavescribe/platform/mac.py alone.
+MAC_PROGRAMS = (
+    "afplay",
+    "caffeinate",
+    "defaults",
+    "ioreg",
+    "launchctl",
+    "osascript",
+    "pmset",
+    "say",
+    "security",
+    "sysctl",
+    "system_profiler",
+    "vm_stat",
+)
+
 PAGE_LAYERS = ("lib", "components", "area", "root")
 PAGE_IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*)["'](\.{1,2}/[^"']+)["']""")
 
@@ -158,6 +185,55 @@ def python_imports() -> set[tuple[str, str]]:
                     target = known(name.removeprefix("wavescribe").removeprefix("."))
                     if target is not None and target != module:
                         found.add((module, target))
+    return found
+
+
+def os_imports() -> list[str]:
+    """Every import of one of `OS_MODULES` outside `PLATFORM`, written `importer imports name`,
+    and every question of which system it runs on (`SYSTEM_ASKS`), `importer asks name`."""
+    found = []
+    for path in sorted(PACKAGE.rglob("*.py")):
+        module = module_name(path)
+        if module == PLATFORM or module.startswith(f"{PLATFORM}."):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                if f"{node.value.id}.{node.attr}" in SYSTEM_ASKS:
+                    found.append(f"{module or 'wavescribe'} asks {node.value.id}.{node.attr}")
+                continue
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module or ""]
+            else:
+                continue
+            found += [
+                f"{module or 'wavescribe'} {'asks' if name in SYSTEM_ASKS else 'imports'} {name}"
+                for name in names
+                if name.split(".")[0] in OS_MODULES or name in SYSTEM_ASKS
+            ]
+    return found
+
+
+def mac_programs() -> list[str]:
+    """Every command outside `PLATFORM` that runs one of `MAC_PROGRAMS`, written `module runs
+    name`: a list or tuple whose first item is the program's name, or a string that is its path
+    ("/usr/bin/caffeinate")."""
+    found = []
+    for path in sorted(PACKAGE.rglob("*.py")):
+        module = module_name(path)
+        if module == PLATFORM or module.startswith(f"{PLATFORM}."):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
+            if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant) and first.value in MAC_PROGRAMS:
+                    found.append(f"{module or 'wavescribe'} runs {first.value}")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value
+                name = text.rpartition("/")[2]
+                if "/" in text and not any(c.isspace() for c in text) and name in MAC_PROGRAMS:
+                    found.append(f"{module or 'wavescribe'} runs {text}")
     return found
 
 
@@ -234,9 +310,19 @@ def main(argv: list[str]) -> int:
         print(f"No longer imported: {line}.")
     if gone:
         print(f"Run `python3 scripts/check_layers.py --write` to drop it from {ALLOWED.name}.")
-    if not new and not gone:
+    system = os_imports()
+    for line in system:
+        print(f"Only wavescribe/platform imports what some systems lack or asks which: {line}.")
+    if system:
+        print("Call wavescribe.platform for it, or add what is missing there.")
+    programs = mac_programs()
+    for line in programs:
+        print(f"Only wavescribe/platform runs macOS's own programs: {line}.")
+    if programs:
+        print("Call wavescribe/platform/mac.py for it, or add a function there that runs it.")
+    if not new and not gone and not system and not programs:
         print(f"Imports point down the layers ({len(now)} older ones listed in {ALLOWED.name}).")
-    return 1 if new or gone else 0
+    return 1 if new or gone or system or programs else 0
 
 
 if __name__ == "__main__":

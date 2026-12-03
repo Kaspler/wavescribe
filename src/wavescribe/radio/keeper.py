@@ -71,11 +71,11 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
-import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import clock_of, pause
 from wavescribe.config import SdrTuning, Station, StationsConfig
 from wavescribe.dsp import DEFAULT_CHANNEL_HZ
 from wavescribe.log import event
@@ -181,6 +181,7 @@ def moves_with(running: SdrTuning, wanted: SdrTuning) -> bool:
 class Keeper:
     def __init__(self, app: App, on: Iterable[str] = ()) -> None:
         self.app = app
+        self._clock = clock_of(app)
         # Kept and switched on: started, and not stopped since. Changed and read under the app's
         # lock (``App._lock``, the keeper's ``_lock``).
         self.on: set[str] = set(on)
@@ -485,7 +486,7 @@ class Keeper:
         isn't sent to cover those stations again (``moved_off``) until the person next moves
         or uses it, or the receivers it covered for run again (``_end_moved_off``)."""
         with self._lock:
-            self.since[device_id] = time.time() if now is None else now
+            self.since[device_id] = self._clock() if now is None else now
             if by_keeper:
                 return
             self.last[device_id] = was
@@ -1144,7 +1145,10 @@ class Keeper:
             # A receiver that can't run, or that a cover waits to know about, is looked at
             # again calmly, whoever looks at the page.
             calm = self._troubled() or self._unknown
-            kicked = self._kick.wait(sdr.TROUBLE_RETRY_S if calm else None)
+            if calm:
+                kicked = pause(self._clock, sdr.TROUBLE_RETRY_S, self._kick)
+            else:
+                kicked = self._kick.wait()
             if self._closed:
                 break
             if not kicked:
@@ -1158,7 +1162,7 @@ class Keeper:
             else:
                 with self._lock:  # a try that worked lets go first: what needs it opens it
                     self._end_tries()
-                time.sleep(0.2)  # a burst of changes (several dongles on one hub) in one go
+                self._clock.sleep(0.2)  # a burst of changes (several dongles on one hub) in one go
                 self._kick.clear()
             pipeline = getattr(self.app, "pipeline", None)
             if pipeline is None or pipeline.stopped:

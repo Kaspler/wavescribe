@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""``wavescribe service``: run ``wavescribe serve`` in the background as a launchd LaunchAgent.
+"""``wavescribe service``: run ``wavescribe serve`` in the background, the system's own way.
+
+A ``ServiceManager`` installs it, removes it and says how it is. The one there is so far is
+launchd's (``LaunchdService``), and what follows describes it: a launchd LaunchAgent.
 
 A per-user agent (``~/Library/LaunchAgents/<LABEL>.plist``) that starts at login and when it is
 installed, and restarts after a crash. What it runs:
@@ -25,8 +28,8 @@ installed, and restarts after a crash. What it runs:
   by serve itself. launchd doesn't rotate service.log: each install moves a big one aside, and
   serve does while it runs (``watch_log``), so it stays bounded without losing a line.
 
-Every ``launchctl`` call goes through the ``Launchd`` interface, so the tests use a fake and a
-temporary home directory and never load a real agent.
+Every ``launchctl`` call goes through the ``Launchd`` interface (platform/mac.py runs the real
+one), so the tests use a fake and a temporary home directory and never load a real agent.
 """
 
 from __future__ import annotations
@@ -37,7 +40,6 @@ import os
 import plistlib
 import re
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -46,15 +48,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from wavescribe import platform
 from wavescribe.files import write_atomic
 from wavescribe.home import ENV as HOME_ENV
 from wavescribe.home import LOG_DIR
 from wavescribe.invocation import typed
+from wavescribe.platform import mac
 from wavescribe.units import MB
 
 LABEL = "io.github.kaspler.wavescribe"
-LAUNCHCTL = "/bin/launchctl"
-CAFFEINATE = "/usr/bin/caffeinate"
 LOG_NAME = "service.log"
 LOG_ROTATE_BYTES = 10 * MB  # moved aside to service.log.1, at install and while it runs
 LOG_CHECK_S = 60.0  # how often a running serve looks at service.log's size
@@ -94,47 +96,10 @@ class Launchd(Protocol):
     def bootout(self, label: str) -> None: ...
 
 
-Runner = Callable[[Sequence[str]], "subprocess.CompletedProcess[str]"]
-
-
-def _run(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(list(args), capture_output=True, text=True, timeout=60, check=False)
-
-
-class Launchctl:
-    """The real thing: ``launchctl`` in this user's GUI domain (``gui/<uid>``)."""
-
-    def __init__(self, uid: int | None = None, runner: Runner | None = None) -> None:
-        self.domain = f"gui/{os.getuid() if uid is None else uid}"
-        self._runner = runner or _run
-
-    def _call(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return self._runner([LAUNCHCTL, *args])
-
-    def _check(self, done: subprocess.CompletedProcess[str], what: str) -> None:
-        if done.returncode != 0:
-            said = (done.stderr or done.stdout or "").strip()
-            raise ServiceError(f"launchctl {what} failed ({done.returncode}): {said}")
-
-    def print_service(self, label: str) -> str | None:
-        done = self._call("print", f"{self.domain}/{label}")
-        return done.stdout if done.returncode == 0 else None
-
-    def enable(self, label: str) -> None:
-        # A job switched off before (launchctl disable, or under Login Items) won't bootstrap.
-        self._check(self._call("enable", f"{self.domain}/{label}"), "enable")
-
-    def bootstrap(self, plist: Path) -> None:
-        self._check(self._call("bootstrap", self.domain, str(plist)), "bootstrap")
-
-    def bootout(self, label: str) -> None:
-        self._check(self._call("bootout", f"{self.domain}/{label}"), "bootout")
-
-
 def default_launchd() -> Launchd:
-    if sys.platform != "darwin":
+    if not platform.IS_MAC:
         raise ServiceError("the background service uses launchd, which is macOS only")
-    return Launchctl()
+    return mac.Launchctl(error=ServiceError)
 
 
 def plist_path(home: Path | None = None) -> Path:
@@ -173,8 +138,8 @@ class Job:
 
     @property
     def command(self) -> list[str]:
-        awake = [CAFFEINATE, "-i"] if self.keep_awake else []
-        return [*awake, self.python, "-m", "wavescribe", "serve", *self.serve_args]
+        command = [self.python, "-m", "wavescribe", "serve", *self.serve_args]
+        return mac.kept_awake(command) if self.keep_awake else command
 
 
 def build_plist(job: Job, label: str = LABEL) -> dict[str, Any]:
@@ -400,7 +365,8 @@ def status(launchd: Launchd, home: Path | None = None) -> dict[str, Any]:
         "last_signal": job.get("last_signal"),
         "workdir": workdir,
         "serve_args": serve_args_of(plist),
-        "keep_awake": bool(plist) and (plist.get("ProgramArguments") or [None])[0] == CAFFEINATE,
+        "keep_awake": bool(plist)
+        and (plist.get("ProgramArguments") or [None])[0] == mac.CAFFEINATE,
         "log": log,
         "log_bytes": log_bytes,
         "full_log": str(Path(workdir) / LOG_DIR / "wavescribe.jsonl") if workdir else None,
@@ -408,6 +374,79 @@ def status(launchd: Launchd, home: Path | None = None) -> dict[str, Any]:
 
 
 # -- serve's options -------------------------------------------------------------------------
+
+
+class ServiceManager(Protocol):
+    """Runs serve in the background the system's own way: started at login and again after a
+    crash, in the home it was installed with. Each raises ServiceError for what the system
+    refuses, or where it has no such service."""
+
+    def definition(self, job: Job) -> tuple[Path, bytes]:
+        """Where install writes the service's definition, and what it writes there."""
+        ...
+
+    def loaded(self) -> bool:
+        """Whether the system has the service loaded (it then holds its own port)."""
+        ...
+
+    def install(self, job: Job) -> dict[str, Any]:
+        """Writes the definition and (re)loads it, stopping a loaded one first: its ``status``."""
+        ...
+
+    def uninstall(self) -> dict[str, bool]:
+        """Stops it and removes its definition, the logs staying: ``was_loaded``, ``removed``."""
+        ...
+
+    def status(self) -> dict[str, Any]:
+        """How it is: whether it is installed, runs and in which home, its pid, log and options."""
+        ...
+
+    def installed(self) -> tuple[str | None, list[str] | None]:
+        """The installed service's home and serve options; None for what isn't there."""
+        ...
+
+
+class LaunchdService:
+    """The service as a launchd LaunchAgent (this module's description), in the home directory
+    ``home`` (the user's unless said), through ``launchd`` (launchctl, on macOS alone, unless
+    said: asked for only when it is needed)."""
+
+    def __init__(
+        self,
+        launchd: Launchd | None = None,
+        home: Path | None = None,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._launchd, self.home, self._sleep = launchd, home, sleep
+
+    def _ctl(self) -> Launchd:
+        return self._launchd or default_launchd()
+
+    def definition(self, job: Job) -> tuple[Path, bytes]:
+        return plist_path(self.home), plistlib.dumps(build_plist(job))
+
+    def loaded(self) -> bool:
+        return self._ctl().print_service(LABEL) is not None
+
+    def install(self, job: Job) -> dict[str, Any]:
+        return install(job, self._ctl(), self.home, sleep=self._sleep)
+
+    def uninstall(self) -> dict[str, bool]:
+        return uninstall(self._ctl(), self.home)
+
+    def status(self) -> dict[str, Any]:
+        return status(self._ctl(), self.home)
+
+    def installed(self) -> tuple[str | None, list[str] | None]:
+        plist = read_plist(self.home)
+        return (plist or {}).get("WorkingDirectory"), serve_args_of(plist)
+
+
+def service_manager(home: Path | None = None) -> ServiceManager:
+    """This system's service manager: launchd's, the one there is so far (refusing elsewhere
+    when it is asked to do something)."""
+    return LaunchdService(home=home)
 
 
 def serve_argv(serve: argparse.ArgumentParser, ns: argparse.Namespace) -> list[str]:
@@ -587,20 +626,20 @@ def cmd_install(args: argparse.Namespace) -> int:
         python=sys.executable,
         serve_args=tuple(serve_args),
         env=job_env(),
-        keep_awake=Path(CAFFEINATE).exists(),
+        keep_awake=mac.can_keep_awake(),
     )
     try:
+        manager = service_manager()
         if args.dry_run:
             preflight(ns, workdir, None)
-            print(f"# would write {plist_path()} and load it", file=sys.stderr)
-            sys.stdout.write(plistlib.dumps(build_plist(job)).decode())
+            where, text = manager.definition(job)
+            print(f"# would write {where} and load it", file=sys.stderr)
+            sys.stdout.write(text.decode())
             return 0
-        launchd = default_launchd()
         # The installed service holds its own port; any other holder would make the new one
         # fail at every start.
-        loaded = launchd.print_service(LABEL) is not None
-        preflight(ns, workdir, None if loaded else port_probe)
-        st = install(job, launchd)
+        preflight(ns, workdir, None if manager.loaded() else port_probe)
+        st = manager.install(job)
     except ServiceError as e:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1
@@ -622,7 +661,7 @@ def cmd_install(args: argparse.Namespace) -> int:
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
     try:
-        done = uninstall(default_launchd())
+        done = service_manager().uninstall()
     except ServiceError as e:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1
@@ -636,7 +675,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
 def cmd_status(args: argparse.Namespace) -> int:
     try:
-        st = status(default_launchd())
+        st = service_manager().status()
     except ServiceError as e:
         print(f"wavescribe: {e}", file=sys.stderr)
         return 1

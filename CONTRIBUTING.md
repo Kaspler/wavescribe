@@ -165,6 +165,11 @@ Some older code differs: follow these anyway, and leave what you touch closer to
 
 - Imports sit at the top. One inside a function is only for an optional heavy dependency (a
   model library) or a module some platforms lack, never to get around a cycle.
+- What differs between operating systems goes in `src/wavescribe/platform/`, and nothing else
+  asks which system it runs on (`sys.platform`, `os.name`, Python's `platform`). The modules
+  only some systems have, or have in part (`resource`, `fcntl`, `select`…), are imported there
+  alone, and macOS's own programs (`say`, `ioreg`, `sysctl`, `caffeinate`…) are run from
+  `platform/mac.py` alone. The import check refuses all three anywhere else.
 - Layers point down: domain types and helpers; store, sources and models; pipeline and radio;
   `app`; web, agent and CLI on top. The import check holds it, for the page's imports too
   (`python3 scripts/check_layers.py`); the older upward imports it lists in
@@ -329,6 +334,13 @@ Commented-out code is deleted.
 | A channel's demodulator, by its mode | `make_demod(rate, offset_hz, mode, *, deemphasis_us, channel_hz, squelch_db)` in `src/wavescribe/dsp/channel.py` |
 | Sizes in bytes, and as a person reads them | `GB`, `MB` (decimal: disks and downloads, as Finder counts them), `GIB`, `MIB` (binary: memory) and `size_text(n)` in `src/wavescribe/units.py` |
 | Running a receiver program (`rtl_sdr`, `rtl_power`): started, its stderr read as it comes, killed and reaped at the end | `Capture(command, on_line)` in `src/wavescribe/sources/sdr.py`, used as `with … as cap`: `cap.read(timeout_s)`, `cap.said`, `cap.text` |
+| Which system this is, and what the person's machine is called in a sentence ("Mac", "computer"); a clock that counts sleep; whether a socket may bind a port's wildcard beside one listening on it | `NAME`, `IS_MAC`, `IS_LINUX`, `MACHINE`, `ELAPSED_CLOCK`, `SHARES_PORTS`, `architecture()`, `processor()`, `macos_version()` in `src/wavescribe/platform/__init__.py` |
+| macOS's own programs: a notification, speech, a sound played, the voices installed; a program kept from idle sleep; a password kept in the Keychain | `notify`, `speak`, `speak_until`, `play`, `voices`, `available()`, `kept_awake(command)`, `can_keep_awake()`, `Keychain(tool).find`/`add`/`delete` in `src/wavescribe/platform/mac.py`; `CommandFailed` with what the program said |
+| What a system program printed, None if it is missing, fails or hangs; what macOS's tools print about the machine, and the person's own settings there | `output(args, timeout)` in `src/wavescribe/platform/__init__.py`; `vm_stat()`, `sysctl(*names)`, `ioreg(*args)`, `usb_devices()`, `pmset(*args)`, `voice_list()`, `system_profiler(data_type)`, `global_setting(key)` in `src/wavescribe/platform/mac.py`, each with `run=` for another reader |
+| Running serve in the background, the system's own way | `service_manager(home)` in `src/wavescribe/service.py`, a `ServiceManager`: `definition(job)`, `loaded()`, `install(job)`, `uninstall()`, `status()`, `installed()`; `LaunchdService` is the one there is |
+| This process's CPU time and peak memory; a file lock taken without waiting | `own_usage()`, `lock(fd, *, shared=False)`, `unlock(fd)`, `FILE_LOCKS` in `src/wavescribe/platform/__init__.py` |
+| A program's output read from its pipe as it comes, waiting at most a given time | `PipeReader(fd, size).read(timeout_s)` in `src/wavescribe/platform/__init__.py`: b"" at the end, None if nothing came in time |
+| Whether a process runs, waiting for it to end; whether a socket has something to read, whether anyone reads a descriptor | `process_alive(pid)`, `wait_exit(pid, poll_s)`, `readable(conn, timeout_s=0)`, `unread(fd)` in `src/wavescribe/platform/__init__.py` |
 | Work in the background holding receivers (a scan, a look around, a check) | `Job` in `src/wavescribe/radio/job.py`: `phase`, `running`, `holds(device_id)`, `start_thread`, `wait` |
 | Waiting in tests | `wait_for(cond, timeout=10.0)` in `tests/support/wait.py` |
 | The app harness in tests | `make_app`, `Running` in `tests/support/app.py` |

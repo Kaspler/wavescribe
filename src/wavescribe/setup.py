@@ -38,7 +38,6 @@ import contextlib
 import logging
 import os
 import re
-import subprocess
 import threading
 import time
 from collections.abc import Iterable
@@ -48,6 +47,7 @@ from typing import TYPE_CHECKING, Any
 from wavescribe import declined as declined_jobs
 from wavescribe.declined import ASSISTANT_JOBS, DECLINABLE
 from wavescribe.log import event
+from wavescribe.platform import mac
 from wavescribe.radio import bandplan
 from wavescribe.radio.kinds import KIND_NAMES
 from wavescribe.refusal import Refusal
@@ -195,13 +195,8 @@ def mac_languages() -> list[str]:
     the language of ``LANG``. Nothing is sent: macOS's own setting, read here."""
     from wavescribe.config import _BCP47
 
-    try:
-        done = subprocess.run(
-            ["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=2
-        )
-        found = re.findall(r'"?([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)"?\s*[,)]', done.stdout)
-    except (OSError, subprocess.TimeoutExpired):
-        found = []
+    said = mac.global_setting("AppleLanguages")
+    found = re.findall(r'"?([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)"?\s*[,)]', said)
     if not found:
         lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").split(".")[0]
         found = [lang.replace("_", "-")] if lang and lang not in ("C", "POSIX") else []

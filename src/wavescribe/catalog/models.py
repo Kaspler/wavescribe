@@ -18,10 +18,7 @@ import json
 import logging
 import math
 import os
-import platform
 import re
-import subprocess
-import sys
 import time
 import urllib.parse
 import urllib.request
@@ -31,8 +28,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from wavescribe import __version__, jsonsafe
+from wavescribe import __version__, jsonsafe, platform
 from wavescribe.httpclient import trust_store
+from wavescribe.platform import mac
 from wavescribe.units import GB, GIB, MIB
 
 if TYPE_CHECKING:
@@ -138,7 +136,7 @@ def _memory_override() -> float | None:
 
 
 def _this_machine() -> Machine:
-    if sys.platform != "darwin":
+    if not platform.IS_MAC:
         return _portable_machine()
     s = _sysctl(
         "machdep.cpu.brand_string",
@@ -162,7 +160,7 @@ def _this_machine() -> Machine:
         gpu_cores=_gpu_cores(),
         performance_cores=perf,
         efficiency_cores=eff,
-        macos=s.get("kern.osproductversion") or platform.mac_ver()[0] or None,
+        macos=s.get("kern.osproductversion") or platform.macos_version(),
         bandwidth_gbs=chip_bandwidth_gbs(chip, cores),
         gpu_limit_measured_gb=limit / GIB if limit else None,
     )
@@ -171,7 +169,7 @@ def _this_machine() -> Machine:
 def _portable_machine() -> Machine:
     """Elsewhere: memory and cores only. The GPU estimate then just keeps the budget cautious."""
     return Machine(
-        chip=platform.processor() or platform.machine() or "unknown",
+        chip=platform.processor() or platform.architecture() or "unknown",
         memory_gb=_physical_memory() / GIB,
         gpu_cores=None,
         performance_cores=os.cpu_count(),
@@ -183,26 +181,20 @@ def _portable_machine() -> Machine:
 
 def _sysctl(*keys: str) -> dict[str, str]:
     """``key: value`` pairs; a key this Mac doesn't have is just missing from the result."""
-    try:
-        out = subprocess.run(["sysctl", *keys], capture_output=True, text=True, timeout=5).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
+    out = mac.sysctl(*keys, run=lambda args: platform.output(args, timeout=5)) or ""
     pairs = (line.split(": ", 1) for line in out.splitlines() if ": " in line)
     return {k.strip(): v.strip() for k, v in pairs}
 
 
 def _gpu_cores() -> int | None:
+    out = mac.system_profiler(
+        "SPDisplaysDataType", run=lambda args: platform.output(args, timeout=20)
+    )
     try:
-        out = subprocess.run(
-            ["system_profiler", "SPDisplaysDataType", "-json"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        ).stdout
-        for gpu in json.loads(out).get("SPDisplaysDataType", []):
+        for gpu in json.loads(out or "{}").get("SPDisplaysDataType", []):
             if str(gpu.get("sppci_cores", "")).isdigit():
                 return int(gpu["sppci_cores"])
-    except (OSError, subprocess.TimeoutExpired, ValueError):
+    except ValueError:
         pass
     return None
 

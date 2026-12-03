@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 import tomllib
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -14,6 +13,8 @@ from functools import cache, lru_cache
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from wavescribe.platform import mac
 
 if TYPE_CHECKING:
     from wavescribe.config import Station
@@ -1074,13 +1075,7 @@ def zone_country() -> str | None:
 
 def system_country() -> str | None:
     """The country part of the machine's locale (macOS's AppleLocale, else $LANG)."""
-    try:
-        done = subprocess.run(
-            ["defaults", "read", "-g", "AppleLocale"], capture_output=True, text=True, timeout=2
-        )
-        loc = done.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        loc = ""
+    loc = mac.global_setting("AppleLocale").strip()
     loc = loc or os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
     part = loc.split(".")[0].split("@")[0].replace("-", "_").split("_")
     return part[1] if len(part) > 1 and len(part[1]) == 2 else None

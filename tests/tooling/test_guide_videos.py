@@ -165,6 +165,18 @@ def test_a_link_in_the_downloaded_copy_is_never_counted_or_served(listed, tmp_pa
     assert not here.exists() and all((elsewhere / n).exists() for n in ALL_LISTEN)
 
 
+def test_where_the_system_has_no_file_locks_a_download_goes_on_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "fcntl", None)  # as on Windows
+    part = tmp_path / f"listen.mp4.0123456789abcdef{partfiles.SUFFIX}"
+    with partfiles.held(part) as f, partfiles.held(part) as again:
+        f.write(b"one")
+        f.flush()
+        again.write(b"two")
+    assert part.read_bytes() == b"onetwo"
+
+
 def test_a_copy_being_downloaded_isnt_removed(listed, tmp_path: Path) -> None:
     data = tmp_path / "data"
     part = gv.folder(data) / f"listen.mp4.0123456789abcdef{partfiles.SUFFIX}"

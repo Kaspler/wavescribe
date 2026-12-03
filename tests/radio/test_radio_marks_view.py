@@ -18,10 +18,18 @@ from typing import Any
 import pytest
 
 from tests.fake_world import World
-from tests.radio.test_radio_keeper import SKY, A, B, radio_app, sky, stations  # noqa: F401
+from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+    SKY,
+    A,
+    B,
+    radio_app,
+    sky,
+    stations,
+)
 from tests.radio.test_radio_receiver import LANDED, RATE, Dongle
 from tests.support.app import Running
-from tests.support.wait import wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import ticking, wait_for
 from tests.support.withheld import WALKED_HZ, world
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import bandplan, marking, receiver
@@ -122,11 +130,16 @@ def test_a_station_that_leaves_is_a_ghost_and_forgetting_it_hides_it_until_it_is
     monkeypatch.setattr(mk, "GHOST_SPAN_S", 2.0)
     leaving = [{**t, "until_s": 4.0} if t["mhz"] == 92.9 else t for t in SKY["transmitters"]]
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": leaving}))
-    r = radio_app(tmp_path, stations(), ["valley"])
+    clock = FakeClock(now=time.time())  # moved by the test while it waits
+
+    def until(cond, timeout: float = 20) -> None:
+        wait_for(ticking(clock, cond), timeout)
+
+    r = radio_app(tmp_path, stations(), ["valley"], clock)
     try:
-        wait_for(lambda: r.app.running() == {"valley"})
-        wait_for(lambda: (at(marks(r), 92.9) or {}).get("state") == "here", 20)
-        wait_for(lambda: at(marks(r), 92.9)["state"] == "ghost", 30)
+        until(lambda: r.app.running() == {"valley"})
+        until(lambda: (at(marks(r), 92.9) or {}).get("state") == "here")
+        until(lambda: at(marks(r), 92.9)["state"] == "ghost", 30)
         hill = at(marks(r), 92.9)
         assert hill["missed_looks"] >= 3 and hill["held_by"] == ["a"]
         assert at(marks(r), 92.4)["state"] == "here"  # the one still there isn't
@@ -139,7 +152,7 @@ def test_a_station_that_leaves_is_a_ghost_and_forgetting_it_hides_it_until_it_is
         # back, and shown again.
         status, _ = r.call("POST", "/api/manage/receivers/a/move", {"center_mhz": 92.1})
         assert status == 200
-        wait_for(lambda: (at(marks(r), 92.9) or {}).get("state") == "here", 20)
+        until(lambda: (at(marks(r), 92.9) or {}).get("state") == "here")
         assert at(marks(r), 92.9)["id"] == hill["id"]
     finally:
         r.close()

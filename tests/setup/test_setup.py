@@ -23,6 +23,7 @@ from wavescribe.registry import ModelError
 from wavescribe.sources import sdr
 
 REAL_ZONE_COUNTRY, REAL_MAC_LANGUAGES = bandplan.zone_country, setup.mac_languages
+REAL_SYSTEM_COUNTRY = bandplan.system_country
 
 
 @pytest.fixture(autouse=True)
@@ -517,6 +518,22 @@ def test_this_macs_settings_are_read_from_its_own_files(tmp_path: Path, monkeypa
 
     monkeypatch.setattr(subprocess, "run", run)
     assert REAL_MAC_LANGUAGES() == ["fr-CA", "sw", "en"]
+
+    def region(cmd, *a, **k):
+        return subprocess.CompletedProcess(cmd, 0, "en_NZ\n" if "AppleLocale" in cmd else "", "")
+
+    monkeypatch.setattr(subprocess, "run", region)
+    assert REAL_SYSTEM_COUNTRY() == "NZ"
+
+    def missing(cmd, *a, **k):  # another system: no defaults to read them with
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    monkeypatch.setenv("LC_ALL", "pt_BR.UTF-8")
+    assert REAL_SYSTEM_COUNTRY() == "BR"
+    monkeypatch.delenv("LC_ALL")
+    monkeypatch.setenv("LANG", "sw_KE.UTF-8")
+    assert REAL_MAC_LANGUAGES() == ["sw-KE"]
 
 
 def test_a_job_declined_knowingly_is_said_and_left_out_of_the_downloads(

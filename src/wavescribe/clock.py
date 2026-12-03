@@ -10,8 +10,9 @@
 - :func:`elapsed`: never set, and it keeps counting while the machine sleeps. It is for how
   much real time has passed.
 
-:class:`Clock` carries the first two and a sleep into a part that keeps time (the pipeline),
-so that a test can give it time of its own. :class:`PruneClock` puts the last two together for
+:class:`Clock` carries the first two and a sleep into a part that keeps time (the pipeline,
+the radio, a dongle), so that a test can give it time of its own: :func:`clock_of` finds the
+one a part goes by and :func:`pause` waits on it. :class:`PruneClock` puts the last two together for
 what is removed by age, and :class:`ZoneFollower` keeps local times in the zone the machine is
 in now.
 """
@@ -19,25 +20,20 @@ in now.
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 import time
 from collections.abc import Callable
 
+from wavescribe import platform
 from wavescribe.log import event
 
 log = logging.getLogger(__name__)
 
-# On macOS CLOCK_MONOTONIC counts sleep (CLOCK_UPTIME_RAW, like mach_absolute_time, doesn't);
-# on Linux CLOCK_BOOTTIME counts suspend. Elsewhere time.monotonic is the nearest there is.
-_ELAPSED: int | None = (
-    time.CLOCK_MONOTONIC if sys.platform == "darwin" else getattr(time, "CLOCK_BOOTTIME", None)
-)
-
 
 def elapsed() -> float:
     """Seconds on a clock that is never set and keeps counting while the machine sleeps."""
-    return time.clock_gettime(_ELAPSED) if _ELAPSED is not None else time.monotonic()
+    clock = platform.ELAPSED_CLOCK
+    return time.clock_gettime(clock) if clock is not None else time.monotonic()
 
 
 def _sleep(seconds: float, until: threading.Event | None) -> bool:
@@ -70,6 +66,25 @@ class Clock:
         """Wait ``seconds``, or less once ``until`` is set: whether it is set. A stop that
         ``until`` stands for ends the wait at once."""
         return self._sleep(seconds, until)
+
+
+REAL = Clock()
+
+
+def clock_of(app: object) -> Clock:
+    """The clock ``app`` goes by (``App.clock``); the real one for an app that has none, as a
+    test's stand-in for an app may not."""
+    return getattr(app, "clock", None) or REAL
+
+
+def pause(clock: Clock, seconds: float, until: threading.Event | None = None) -> bool:
+    """Wait ``seconds`` by ``clock``, or less once ``until`` is set: whether it is set. A test's
+    clock passes the time only when the test moves it, and the wait lasts until it has."""
+    end = clock.monotonic() + seconds
+    while (left := end - clock.monotonic()) > 0:
+        if clock.sleep(left, until):
+            return True
+    return until is not None and until.is_set()
 
 
 # The wall clock moving this much further than real time means it was set.

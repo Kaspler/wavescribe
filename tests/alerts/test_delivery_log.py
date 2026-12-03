@@ -4,6 +4,7 @@ common failures said in plain words with the technical text in brackets."""
 
 from __future__ import annotations
 
+import errno
 import socket
 import ssl
 import threading
@@ -100,7 +101,7 @@ def test_nothing_listening_is_said_in_plain_words() -> None:
     [
         (
             urllib.error.URLError(
-                socket.gaierror(8, "nodename nor servname provided, or not known")
+                socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided, or not known")
             ),
             "No server by that name was found (the name doesn't resolve: nodename nor servname "
             "provided, or not known)",
@@ -122,16 +123,20 @@ def test_nothing_listening_is_said_in_plain_words() -> None:
             "certificate)",
         ),
         (
-            urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+            urllib.error.URLError(ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")),
             "Nothing answered at that address (connection refused)",
         ),
         (
-            ConnectionResetError(54, "Connection reset by peer"),
+            ConnectionResetError(errno.ECONNRESET, "Connection reset by peer"),
             "The other end closed the connection (connection reset by peer)",
         ),
-        (
-            urllib.error.URLError(OSError(65, "No route to host")),
+        (  # the system's own numbers: no route to host is 65 on macOS and 113 on Linux
+            urllib.error.URLError(OSError(errno.EHOSTUNREACH, "No route to host")),
             "This machine can't reach that address (no route to host)",
+        ),
+        (
+            OSError(errno.ENETUNREACH, "Network is unreachable"),
+            "This machine can't reach that address (network is unreachable)",
         ),
     ],
 )

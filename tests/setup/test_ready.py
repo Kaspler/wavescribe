@@ -23,7 +23,7 @@ import pytest
 
 from tests.helpers import free_port
 from tests.support.wait import wait_for
-from wavescribe import __version__, ready
+from wavescribe import __version__, platform, ready
 from wavescribe.cli import main
 
 # -- the ready file ------------------------------------------------------------------------
@@ -86,23 +86,23 @@ def test_the_ready_file_is_removed_only_while_it_is_this_process(tmp_path: Path)
 
 
 def test_alive_is_false_for_a_process_that_ended_even_before_it_is_reaped() -> None:
-    assert ready.alive(os.getpid())
+    assert platform.process_alive(os.getpid())
     child = subprocess.Popen(["sleep", "30"])
     try:
-        assert ready.alive(child.pid)
+        assert platform.process_alive(child.pid)
     finally:
         child.kill()
-    wait_for(lambda: not ready.alive(child.pid), 5)  # a zombie: ended, not yet reaped
+    wait_for(lambda: not platform.process_alive(child.pid), 5)  # a zombie: not yet reaped
     child.wait()
-    assert not ready.alive(child.pid)
+    assert not platform.process_alive(child.pid)
 
 
 @pytest.mark.parametrize("kqueue", [True, False], ids=["kqueue", "polling"])
 def test_the_parent_watch_calls_back_once_its_process_ends(kqueue: bool, monkeypatch) -> None:
-    if kqueue and not ready.has_kqueue():
+    if kqueue and not platform.has_kqueue():
         pytest.skip("no kqueue here")
     if not kqueue:
-        monkeypatch.setattr(ready, "has_kqueue", lambda: False)
+        monkeypatch.setattr(platform, "has_kqueue", lambda: False)
     ended = threading.Event()
     child = subprocess.Popen(["sleep", "30"])
     try:

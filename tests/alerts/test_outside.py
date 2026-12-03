@@ -418,6 +418,26 @@ def test_the_keychain_gets_the_key_on_standard_input_never_as_an_argument(tmp_pa
         KeyStore(chain).set("assistant", host, KEY)
 
 
+def test_the_keychain_reads_a_kept_key_and_says_plainly_when_it_keeps_none(
+    tmp_path: Path,
+) -> None:
+    tool = tmp_path / "security"
+    tool.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        f"if 'find-generic-password' in sys.argv: print({KEY!r}); sys.exit(0)\n"
+        "sys.stdin.read()\n"
+        "print('security: SecKeychainItemCreateFromContent: error', file=sys.stderr)\n"
+        "sys.exit(0)\n"  # exit status 0, but it said error: nothing was kept
+    )
+    tool.chmod(0o700)
+    store = KeyStore(Keychain(str(tool)))
+    assert store.get("assistant", "api.example.com") == KEY
+    with pytest.raises(KeyError_, match="the Keychain didn't keep the key") as said:
+        store.set("assistant", "api.example.com", KEY)
+    assert KEY not in str(said.value)
+
+
 # -- what may go online --------------------------------------------------------------------------
 
 

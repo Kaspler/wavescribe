@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from wavescribe.clock import clock_of, pause
 from wavescribe.config import SdrDevice
 from wavescribe.dsp import (
     BAD_MODE,
@@ -128,7 +129,7 @@ class Scan:
             self.holding, self.quiet_since = None, None
         return f
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self, now: float) -> dict[str, Any]:
         # Copied first (in C, at once): the dongle's thread adds to them meanwhile.
         hits, levels = list(self.hits.items()), list(self.levels.items())
         return {
@@ -140,7 +141,7 @@ class Scan:
             "locked_out_mhz": [f / 1e6 for f in sorted(self.locked_out)],
             "hits": {f"{f / 1e6:.5f}": n for f, n in hits},
             "levels": {f"{f / 1e6:.5f}": round(v, 1) for f, v in levels},
-            "seconds": round(time.time() - self.started),
+            "seconds": round(now - self.started),
         }
 
 
@@ -207,6 +208,7 @@ class ScanAsk:
         *,
         check: Callable[[int], None],
         spurs: Iterable[int],
+        started: float,
         then: str = "",
     ) -> Scan:
         """The scan on receiver ``device_id`` tuned as ``cfg``, over the channels it hears
@@ -231,6 +233,7 @@ class ScanAsk:
             threshold_db=self.threshold_db,
             hold_s=self.hold_s,
             skipped=len(self.freqs) - len(inside),
+            started=started,
         )
         spurs = set(spurs)
         scan.locked_out = {f for f in inside if any(abs(f - s) <= scan.width_hz / 2 for s in spurs)}
@@ -250,6 +253,7 @@ class LiveReceiver:
 
     def __init__(self, device: RtlSdrDevice, tuning: Tuning, on_audio: Any) -> None:
         self.device = device
+        self.clock = clock_of(device)  # the dongle's, which is the app's
         self.station_id = live_id(device.config.id)  # the device logs levels per consumer
         self.health = SourceHealth()
         self.tuning = tuning
@@ -265,10 +269,10 @@ class LiveReceiver:
         # Watching, the next spectrum, idleness and the scanner's hold go by time.monotonic: a
         # clock set back must not keep a receiver nobody watches from its stations.
         self.watched_until = 0.0
-        self.last_seen = time.monotonic()
+        self.last_seen = self.clock.monotonic()
         self.closed = False
         self.error: str | None = None  # why it stopped, when the device dropped it
-        self.started = time.time()
+        self.started = self.clock()
 
     # Called on the device thread.
 
@@ -286,7 +290,7 @@ class LiveReceiver:
     def _receive(self, iq: np.ndarray, t_end: float, first: bool) -> None:
         h = self.health
         h.connected, h.last_data_at = True, t_end  # before the spectrum, which says it's live
-        now, tick = time.time(), time.monotonic()
+        now, tick = self.clock(), self.clock.monotonic()
         if self.scan is not None or (tick < self.watched_until and tick >= self._next_spectrum):
             self._next_spectrum = tick + SPECTRUM_EVERY_S
             self._power = band_power(iq)
@@ -327,7 +331,7 @@ class LiveReceiver:
             self.health.rds = None
         self._demod, self._applied = demod, t
 
-    def _scan_step(self, power: np.ndarray, now: float) -> None:  # now: time.monotonic()
+    def _scan_step(self, power: np.ndarray, now: float) -> None:  # now: self.clock.monotonic()
         scan = self.scan
         if scan is None:
             return
@@ -373,7 +377,7 @@ class LiveReceiver:
         signal stays visible when zoomed out. None when there is no recent one: a picture that
         no longer changes would pass for a quiet band."""
         power = self._power
-        if power is None or time.time() - self._power_t > SPECTRUM_STALE_S:
+        if power is None or self.clock() - self._power_t > SPECTRUM_STALE_S:
             return None
         cfg = self.device.config
         start, stop = cfg.center_hz - cfg.sample_rate / 2, cfg.center_hz + cfg.sample_rate / 2
@@ -474,6 +478,7 @@ class LiveService:
 
     def __init__(self, app: App) -> None:
         self.app = app
+        self._clock = clock_of(app)
         self._rx: dict[str, LiveReceiver] = {}
         self._paused: dict[str, dict[str, Any]] = {}  # device id -> what was paused for it
         self._acks: dict[str, set[str]] = {}  # device id -> privacy classes acknowledged
@@ -647,10 +652,10 @@ class LiveService:
                 self.app.hub.tap(rx.station_id).close()
                 d = self._config(device_id, missing_ok=True)
                 if d is not None and rx.device.config != d:
-                    deadline = time.time() + 5
-                    while not sdr.forget_device(d.serial) and time.time() < deadline:
-                        time.sleep(0.05)
-                event(log, "live_close", device=device_id, s=round(time.time() - rx.started))
+                    deadline = self._clock() + 5
+                    while not sdr.forget_device(d.serial) and self._clock() < deadline:
+                        self._clock.sleep(0.05)
+                event(log, "live_close", device=device_id, s=round(self._clock() - rx.started))
         if resume:  # also when it was already gone: what waited for the receiver starts
             self.app.radio._resume(paused)
             return None
@@ -690,8 +695,8 @@ class LiveService:
         if rx is None:
             return out
         if watch:
-            rx.watched_until = time.monotonic() + 3.0
-            rx.last_seen = time.monotonic()
+            rx.watched_until = self._clock.monotonic() + 3.0
+            rx.last_seen = self._clock.monotonic()
         region, _ = self.app.radio.region()
         t, h = rx.tuning, rx.health
         band = lookup(t.freq_hz, region, t.width_hz)  # its class, as wide as it's heard
@@ -713,7 +718,7 @@ class LiveService:
                 "rds": h.rds if t.mode == "wfm" else None,
                 "band": band.to_dict() if band else None,
                 "privacy": band.privacy if band else "private",
-                "scan": rx.scan.to_dict() if rx.scan else None,
+                "scan": rx.scan.to_dict(self._clock()) if rx.scan else None,
                 "audio": rx.station_id,
                 "listeners": self.app.hub.tap(rx.station_id).listeners,
                 "spectrum": rx.spectrum(lo, hi) if watch else None,
@@ -727,7 +732,7 @@ class LiveService:
         while its converter clips hard and for ``OVERLOAD_SHOWN_S`` after; the channel on top
         isn't known here, so ``freq_hz`` is None."""
         at = rx.overloaded_at
-        if at is None or time.time() - at > OVERLOAD_SHOWN_S:
+        if at is None or rx.clock() - at > OVERLOAD_SHOWN_S:
             return None
         return overload_report(at, None, f"Receiver {receiver_name(rx.device.config.id)}")
 
@@ -746,6 +751,7 @@ class LiveService:
             then=": tune near them first",
             check=lambda f: self._check_ack(d.id, f, ask.mode, region, ack),
             spurs=self.app.radio.catalog.spurs(d.serial),
+            started=self._clock(),
         )
         event(log, "live_scan", device=d.id, channels=len(rx.scan.freqs), skipped=rx.scan.skipped)
         return self.state(d.id)
@@ -930,9 +936,9 @@ class LiveService:
                 paused["stations"] = sorted({*prev["stations"], *paused["stations"]})
                 paused["monitor"] = paused["monitor"] or prev["monitor"]
             self._paused[d.id] = paused
-        deadline = time.time() + 5
-        while not sdr.forget_device(d.serial) and time.time() < deadline:
-            time.sleep(0.05)
+        deadline = self._clock() + 5
+        while not sdr.forget_device(d.serial) and self._clock() < deadline:
+            self._clock.sleep(0.05)
         self._open(d, cfg, tuning)
 
     def _start_reaper(self) -> None:
@@ -943,9 +949,9 @@ class LiveService:
 
     def _reap(self) -> None:
         while self._rx:
-            time.sleep(REAP_EVERY_S)
+            pause(self._clock, REAP_EVERY_S)
             for device_id, rx in list(self._rx.items()):
-                idle = time.monotonic() - rx.last_seen > IDLE_CLOSE_S
+                idle = self._clock.monotonic() - rx.last_seen > IDLE_CLOSE_S
                 if idle and self.app.hub.tap(rx.station_id).listeners == 0:
                     event(log, "live_idle", device=device_id)
                     with contextlib.suppress(Exception):

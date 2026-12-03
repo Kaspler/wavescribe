@@ -11,15 +11,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.alerts.test_rules import pack
 from tests.radio.test_sdr_source import FAKE, dominant_hz
-from tests.support.app import Running, make_app
+from tests.support.app import ALERTS, BASE, Running, make_app, registry
+from tests.support.fakes.clock import FakeClock
 from tests.support.wait import wait_for
-from wavescribe.config import SdrDevice
+from wavescribe.app import App
+from wavescribe.config import SdrDevice, parse_stations
 from wavescribe.dsp import channel
 from wavescribe.radio import live, service
 from wavescribe.radio.catalog import Catalog
 from wavescribe.radio.live import LiveReceiver, Scan, Tuning
+from wavescribe.settings import Settings
 from wavescribe.sources import sdr
+from wavescribe.store import Store
 
 CENTER = 90_000_000
 
@@ -84,6 +89,42 @@ def test_retunes_in_place_and_draws_the_band(fake_rtl: Path) -> None:
     assert zoom["start_hz"] >= CENTER + 249_000 and zoom["stop_hz"] <= CENTER + 351_000
     assert len(zoom["db"]) > 300  # ~293 Hz bins: fine enough for narrow channels
     rx.close()
+
+
+def test_a_dongle_made_while_the_app_is_up_goes_by_its_clock_and_by_the_real_one_after(
+    fake_rtl: Path, tmp_path: Path
+) -> None:
+    """The app hands its clock to each dongle made while it is up: its blocks are stamped by
+    that clock, and what listens to it goes by it too. Once the app has closed, a dongle made
+    goes by the real clock again, so one test's clock never reaches the next."""
+    clock = FakeClock(now=2_000_000.0)
+    root = tmp_path / "node"
+    root.mkdir()
+    (root / "alerts.toml").write_text(ALERTS)
+    app = App(
+        parse_stations(BASE, root / "stations.toml"),
+        Settings(root / "ui.toml"),
+        registry(root),
+        store=Store(root / "w.db"),
+        alerts_path=root / "alerts.toml",
+        keywords_dir=pack(root),
+        start=[],
+        clock=clock,
+    )
+    try:
+        dev = sdr.shared_device(SdrDevice("a", "00001234", CENTER, 20.0))
+        rx = LiveReceiver(dev, Tuning(CENTER + 300_000, "wfm"), Heard())
+        assert dev.clock is clock and rx.clock is clock
+        dev.attach(rx)  # type: ignore[arg-type]
+        wait_for(lambda: rx.health.last_data_at == 2_000_000.0)
+        clock.advance(30.0)
+        wait_for(lambda: rx.health.last_data_at == 2_000_030.0)
+        rx.close()
+    finally:
+        app.close()
+    assert sdr.clock is sdr.REAL
+    after = sdr.shared_device(SdrDevice("b", "00005678", CENTER, 20.0))
+    assert after.clock is sdr.REAL
 
 
 def test_a_scan_stops_on_the_active_channel(fake_rtl: Path) -> None:

@@ -607,6 +607,9 @@ def test_finds_show_while_it_runs(two: Running, monkeypatch: pytest.MonkeyPatch)
         return False
 
     wait_for(some, 30)
+    # Seen while it ran: the runs still to come take no time (rtl_power's own, slowed down
+    # above so that some were still to come).
+    monkeypatch.delenv("FAKE_POWER_TIMING")
     job = seen[0]
     assert job["runs_done"] < job["runs_total"] and 0 < job["swept"] < 1
     assert sum(job["found"].values()) == len(job["signals"])
@@ -689,6 +692,9 @@ def test_a_kept_station_always_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         )
         assert r.app.keeper.covering_of(gave["receiver"]) is not None
         other = ({"b", "c"} - {gave["receiver"]}).pop()
+        # Given up while it swept: the runs still to come take no time (rtl_power's own, slowed
+        # down above so that a run was under way when A went).
+        monkeypatch.delenv("FAKE_POWER_TIMING")
         job = done(r, 60)
         assert job["phase"] == "done", job
         assert (job["runs_done"], job["runs_total"]) == (3, 3)

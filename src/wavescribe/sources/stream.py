@@ -11,9 +11,7 @@ from __future__ import annotations
 import functools
 import logging
 import math
-import os
 import re
-import select
 import shutil
 import subprocess
 import threading
@@ -24,6 +22,7 @@ from typing import IO
 
 import numpy as np
 
+from wavescribe import platform
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.log import event
 from wavescribe.retry import Backoff
@@ -364,7 +363,7 @@ class StreamSource:
         )
         drain.start()
         event(log, "source_connect", station=self.station_id, url=self.url, pid=proc.pid)
-        fd = proc.stdout.fileno()
+        pipe = platform.PipeReader(proc.stdout.fileno(), 65536)
         buf = bytearray()
         first = True
         reason = "eof"
@@ -397,10 +396,9 @@ class StreamSource:
                 due = pacer.wait(now) if pacer is not None else None
                 if due is not None:
                     timeout = min(timeout, due)
-                ready, _, _ = select.select([fd], [], [], timeout)
-                if not ready:
+                data = pipe.read(timeout)
+                if data is None:
                     continue
-                data = os.read(fd, 65536)
                 if not data:
                     break
                 heard_at = time.monotonic()

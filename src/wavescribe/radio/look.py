@@ -46,11 +46,11 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import clock_of, pause
 from wavescribe.log import event
 from wavescribe.radio import bandplan
 from wavescribe.radio import scan as scanner
@@ -240,6 +240,7 @@ class Look(Job):
         self.walk: Any = None  # the ``walk.Walk`` once it begins
         self.walkers: dict[str, Any] = {}
         self.app = service.app
+        self._clock = clock_of(self.app)
         self.plan = plan
         self.region = region
         self.rds = rds
@@ -268,11 +269,11 @@ class Look(Job):
         self._said: list[str | None] = []
         # Said when no receiver set to look around was free and it took others (roles.py).
         self.fallback: str | None = None
-        self.started, self.ended = time.time(), None
+        self.started, self.ended = self._clock(), None
         self.looked, self.not_looked = list(plan.looked), list(plan.not_looked)
         if places is not None:  # no groups looked in: places checked again
             self.looked, self.not_looked = [], []
-        self.progressed = time.monotonic()  # the last hop swept or stretch done
+        self.progressed = self._clock.monotonic()  # the last hop swept or stretch done
         self.stopped_waiting = False
         self.stopped_failed = False  # stopped because only receivers that failed reach the rest
         self.cancelled = threading.Event()
@@ -359,7 +360,7 @@ class Look(Job):
             if w.part is not None and w.part.stop is not None:
                 w.part.stop.set()
             self.given[device_id] = tuple(stations)
-            self.gave_up.append({"receiver": device_id, "for": list(stations), "at": time.time()})
+            self.gave_up.append({"receiver": device_id, "for": list(stations), "at": self._clock()})
         event(log, "look_gave_up", receiver=device_id, stations=stations)
         self._wake.set()  # said at once
         return True
@@ -419,7 +420,7 @@ class Look(Job):
             "looked": list(self.looked),
             "not_looked": list(self.not_looked),
             "started": self.started,
-            "seconds": round((self.ended or time.time()) - self.started),
+            "seconds": round((self.ended or self._clock()) - self.started),
             "estimate_s": self.estimate_s,
             "estimate_kind": self.estimate_kind,
             # What is left of it now, as the look learns it (naming once its listens are
@@ -486,7 +487,7 @@ class Look(Job):
                         self._take(d)
                 with self._lock:
                     working = bool(self.workers) or self._keeping > 0
-                if not working and time.monotonic() - self.progressed >= WAIT_MAX_S:
+                if not working and self._clock.monotonic() - self.progressed >= WAIT_MAX_S:
                     self._stop_waiting()
                     break
                 if waiting and not working and self._only_failed_reach():
@@ -495,7 +496,7 @@ class Look(Job):
                     break
                 self.phase = "looking" if working else "waiting"
                 self._said = self._words(working)
-                self._wake.wait(POLL_S)
+                pause(self._clock, POLL_S, self._wake)
                 self._wake.clear()
             with self._lock:
                 workers = list(self.workers.values())
@@ -509,7 +510,7 @@ class Look(Job):
             log.exception("a look around failed")
             self.error, self.phase = str(e), "error"
         finally:
-            self.ended = self.ended or time.time()
+            self.ended = self.ended or self._clock()
             keeper = getattr(self.app, "keeper", None)
             if keeper is not None:
                 keeper.wake()  # its receivers are free again: what waited for them goes on
@@ -594,7 +595,7 @@ class Look(Job):
             "look_done",
             runs=len(self.parts),
             signals=len(signals),
-            seconds=round(time.time() - self.started, 1),
+            seconds=round(self._clock() - self.started, 1),
             gave_up=len(self.gave_up),
         )
 
@@ -670,11 +671,11 @@ class Look(Job):
         with claiming(self.app, d.id, BY):
             if d.id not in {x.id for x in self.svc.free_for_look(claimed=d.id)}:
                 return
-            deadline = time.monotonic() + LET_GO_S  # a clock set back never lengthens it
+            deadline = self._clock.monotonic() + LET_GO_S  # a clock set back never lengthens it
             while not sdr.forget_device(d.serial):  # a view or a try still has it
-                if time.monotonic() > deadline:
+                if self._clock.monotonic() > deadline:
                     return
-                time.sleep(0.1)
+                self._clock.sleep(0.1)
             w = Worker(d)
             with self._lock:
                 first = self._pick(w, tunes)  # held with its run, never idle
@@ -794,7 +795,7 @@ class Look(Job):
                     return
                 done = min(prog.done, p.total) if prog.phase == "sweep" else p.total
                 if done > p.done:
-                    self.progressed = time.monotonic()
+                    self.progressed = self._clock.monotonic()
                 p.done = done
                 if prog.spectrum is not None:  # shown at once: FM's may be settled again
                     p.spectrum = prog.spectrum  # (``_settle``); final once the run is done
@@ -808,7 +809,7 @@ class Look(Job):
         if self.rds:  # imported here: the receiver's numerics load only once a look names FM
             from wavescribe.radio.receiver import IqLines
 
-            lines = IqLines(scanner.NAMING_RATE, d.gain_db)
+            lines = IqLines(scanner.NAMING_RATE, d.gain_db, clock=self._clock)
         with self._lock:
             if lines is not None:
                 self.lines[d.id] = lines
@@ -845,12 +846,12 @@ class Look(Job):
             return ()
         if on_air(p.run):
             return self._fm(w, p, sw, found)
-        now = time.time()
+        now = self._clock()
         with self._lock:
             if p.state == "handed_on":  # as it ended: nothing of it is kept
                 return ()
             p.signals, p.spectrum, p.state, p.done = found, sw.downsampled(), "done", p.total
-            self.progressed = time.monotonic()
+            self.progressed = self._clock.monotonic()
             self._keeping += 1  # the look ends once they are kept
             return (d, self.plan, p.k, p.run, sw, found, now)
 
@@ -877,14 +878,14 @@ class Look(Job):
         kept aside, the run handed on (``handed_on``, in neither total) and a new one for the
         same stretch waits for a receiver that hasn't tried it, held by the look or free now.
         A sweep that hears, or the last there is, settles the stretch (``_settle``)."""
-        rid, now = w.device.id, time.time()
+        rid, now = w.device.id, self._clock()
         could = set() if hears(found) else self._could_take()
         tunes = {i: self.svc.tunes(i) for i in could}
         with self._lock:
             if p.state == "handed_on":  # its receiver set aside
                 return ()
             p.aside, p.done = (w.device, sw, found, now), p.total
-            self.progressed = time.monotonic()
+            self.progressed = self._clock.monotonic()
             barred = (*p.barred, rid)
             others = (
                 []
@@ -1010,7 +1011,13 @@ class Look(Job):
                 self._let_walker_go(w)
             return
         walk = W.Walk(
-            ws, walkers, self._walk_finds, self.cancelled, places=self.places, region=self.region
+            ws,
+            walkers,
+            self._walk_finds,
+            self.cancelled,
+            places=self.places,
+            region=self.region,
+            clock=self._clock,
         )
         with self._lock:
             self.walk = walk
@@ -1032,7 +1039,7 @@ class Look(Job):
             "walk_done",
             windows=sum(w.done for w in walkers),
             skipped=walk.skipped,
-            seconds=round(time.time() - walk.started, 1),
+            seconds=round(self._clock() - walk.started, 1),
         )
 
     def _walker(self, d: Any) -> Any:
@@ -1043,11 +1050,11 @@ class Look(Job):
         with claiming(self.app, d.id, BY):
             if d.id not in {x.id for x in self.svc.free_for_look(claimed=d.id, prefer=False)}:
                 return None
-            deadline = time.monotonic() + LET_GO_S
+            deadline = self._clock.monotonic() + LET_GO_S
             while not sdr.forget_device(d.serial):  # a view or a try still has it
-                if time.monotonic() > deadline:
+                if self._clock.monotonic() > deadline:
                     return None
-                time.sleep(0.1)
+                self._clock.sleep(0.1)
             try:
                 dev = sdr.shared_device(d)
             except ValueError:
@@ -1066,9 +1073,9 @@ class Look(Job):
         from wavescribe.sources import sdr
 
         w.monitor.close()
-        deadline = time.monotonic() + LET_GO_S
-        while not sdr.forget_device(w.device.serial) and time.monotonic() < deadline:
-            time.sleep(0.05)
+        deadline = self._clock.monotonic() + LET_GO_S
+        while not sdr.forget_device(w.device.serial) and self._clock.monotonic() < deadline:
+            self._clock.sleep(0.05)
         with self._lock:
             self.walkers.pop(w.device.id, None)
 

@@ -174,7 +174,7 @@ def held_naming(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     go = threading.Semaphore(0)
 
     class Held(receiver.IqLines):
-        def __init__(self, rate: int, gain_db: float) -> None:
+        def __init__(self, rate: int, gain_db: float, **_: object) -> None:
             self.t0, self.fed = time.time(), 0
             self.clock = FakeClock(now=self.t0)
             super().__init__(rate, gain_db, clock=self.clock)

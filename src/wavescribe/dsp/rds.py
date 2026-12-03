@@ -197,12 +197,23 @@ def char(code: int) -> str:
     return _CHARS[code - 0x20] if 0x20 <= code <= 0xFF else " "
 
 
-def syndrome(word: int) -> int:
-    """The remainder of a 26-bit block divided by the generator: its offset word if intact."""
+def divided(word: int) -> int:
+    """The remainder of a 26-bit block divided by the generator, bit by bit."""
     for i in range(25, 9, -1):
         if word >> i & 1:
             word ^= POLY << (i - 10)
     return word & 0x3FF
+
+
+# The remainder is linear in the block's bits: that of its top 13 bits XOR that of its bottom
+# 13. Looked up, as the decoder takes it at every bit while it hunts for the blocks.
+_TOP = [divided(top << 13) for top in range(1 << 13)]
+_BOTTOM = [divided(bottom) for bottom in range(1 << 13)]
+
+
+def syndrome(word: int) -> int:
+    """The remainder of a 26-bit block divided by the generator: its offset word if intact."""
+    return _TOP[word >> 13 & 0x1FFF] ^ _BOTTOM[word & 0x1FFF]
 
 
 # Error bursts the code corrects reliably, by their syndrome: any one of the 26 bits, or any 2

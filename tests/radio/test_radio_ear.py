@@ -20,9 +20,17 @@ import pytest
 
 from tests.radio.test_radio_claims import power  # noqa: F401
 from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_keeper import SKY, A, B, radio_app, sky, stations  # noqa: F401
+from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+    SKY,
+    A,
+    B,
+    radio_app,
+    sky,
+    stations,
+)
 from tests.support.app import Running
-from tests.support.wait import wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import passing, ticking, wait_for
 from wavescribe.config import ConfigError, parse_stations
 from wavescribe.radio import ear as ears
 from wavescribe.radio import service, views
@@ -370,25 +378,27 @@ def test_a_free_receiver_whose_window_holds_it_is_opened_for_the_ear_and_let_go_
 
 
 def test_an_ear_nobody_listens_to_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the app's clock, moved by the test."""
     monkeypatch.setattr(ears, "UNHEARD_S", 2.0)
-    r = radio_app(tmp_path, stations(), ["valley"])
+    clock = FakeClock(now=time.time())
+    r = radio_app(tmp_path, stations(), ["valley"], clock)
     try:
-        wait_for(lambda: r.app.running() == {"valley"})
+        wait_for(ticking(clock, lambda: r.app.running() == {"valley"}))
         play(r, mhz=92.9)  # and no page listens
-        wait_for(lambda: now(r)["stopped"] == "unheard")
+        wait_for(ticking(clock, lambda: now(r)["stopped"] == "unheard"))
         assert riding("SIM00001") == []
         play(r, mhz=92.9)
         q = listen(r)
-        time.sleep(2.5)
+        passing(clock, 2.5)
         assert now(r)["stopped"] is None  # heard: it plays on
         r.app.hub.tap(ears.EAR_ID).remove_listener(q)  # the page closes
-        wait_for(lambda: now(r)["stopped"] == "unheard")
+        wait_for(ticking(clock, lambda: now(r)["stopped"] == "unheard"))
         assert riding("SIM00001") == [] and r.app.running() == {"valley"}
         # A new ear has as long again for the page to start listening.
         play(r, mhz=92.9)
-        time.sleep(1.8)
+        passing(clock, 1.8)
         play(r, mhz=92.6)
-        time.sleep(1.2)
+        passing(clock, 1.2)
         assert now(r)["stopped"] is None
     finally:
         r.close()

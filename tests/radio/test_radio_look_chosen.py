@@ -37,6 +37,9 @@ def test_only_the_receivers_chosen_look_and_pictures_show_at_once(
         return False
 
     wait_for(pictured, 30)
+    # Pictured while it ran: the runs still to come take no time (rtl_power's own, slowed down
+    # above so that some were still to come).
+    monkeypatch.delenv("FAKE_POWER_TIMING")
     assert early[0]["runs_done"] < early[0]["runs_total"]
     job = done(two)
     assert job["phase"] == "done" and job["chosen"] == ["y"]

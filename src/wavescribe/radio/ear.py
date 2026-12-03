@@ -44,12 +44,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-import time
 from collections.abc import Callable, Collection, Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 import numpy as np
 
+from wavescribe.clock import Clock, clock_of, pause
 from wavescribe.config import EAR_ID, SdrDevice
 from wavescribe.dsp import (
     BAD_MODE,
@@ -209,6 +209,7 @@ class EarOn(NamedTuple):
 class Ear:
     def __init__(self, app: App) -> None:
         self.app = app
+        self._clock = clock_of(app)
         self.tap = app.hub.tap(EAR_ID)
         self.kept: str | None = None  # the kept station whose audio is the ear's (Hub.on_audio)
         self._lock = threading.RLock()
@@ -311,7 +312,7 @@ class Ear:
                 wanted is not None and self._receiver() != wanted
             ):
                 return None
-            self._unheard_since = time.monotonic()  # the page has as long again to listen
+            self._unheard_since = self._clock.monotonic()  # the page has as long again to listen
         return self.view(kinds=kinds)
 
     def _play(
@@ -426,6 +427,7 @@ class Ear:
                 dev.config if dev is not None else d,
                 check=check,
                 spurs=self.app.radio.catalog.spurs(d.serial),
+                started=self._clock(),
             )
             # Where it waits for someone to talk: its first channel not locked out.
             first = next((f for f in scan.freqs if f not in scan.locked_out), scan.freqs[0])
@@ -499,7 +501,7 @@ class Ear:
             out["receiver"] = self._receiver() if state["stopped"] is None else state.get("_on")
             # Hear whoever talks: as the hand tuner's scan says it, while it runs.
             scan = rx.scan if rx is not None and state["stopped"] is None else None
-            out["scan"] = scan.to_dict() if scan is not None else None
+            out["scan"] = scan.to_dict(self._clock()) if scan is not None else None
             out["skipped"] = scan.skipped if scan is not None else None
         live = state["stopped"] is None
         out["retention"] = self._retention(state["kept"] if live else None, kinds)
@@ -659,7 +661,7 @@ class Ear:
                     row = next(r for r in self.app.radio.receivers() if r["id"] == d.id)
                     paused = _own_dropped(self.app.radio._pause(d, row), prev)
                 else:
-                    _forget(d.serial)
+                    _forget(d.serial, self._clock)
                 paused = _merged(paused, prev, d.id)
                 try:
                     dev = sdr.shared_device(cfg)
@@ -678,7 +680,7 @@ class Ear:
                     "center_hz": centre,
                     "paused": paused,
                     "monitor": mon,
-                    "since": time.monotonic(),
+                    "since": self._clock.monotonic(),
                 }
                 with self._lock:
                     self._looks[d.id] = loan
@@ -855,14 +857,14 @@ class Ear:
         waterfall (the page is gone), or once its dongle can't run (unplugged)."""
         from wavescribe.sources import sdr
 
-        while not self._closed.wait(LOOK_EVERY_S):
+        while not pause(self._clock, LOOK_EVERY_S, self._closed):
             with self._lock:
                 if not self._looks:
                     self._look_watcher = None
                     return
                 looks = list(self._looks.values())
             views = getattr(self.app, "_views", None)
-            now = time.monotonic()
+            now = self._clock.monotonic()
             for loan in looks:
                 dev = sdr.find_device(loan["serial"])
                 gone = dev is None or dev.trouble in sdr.CANT_RUN
@@ -944,7 +946,7 @@ class Ear:
         hearing, state = self._hearing, self._state
         if hearing is not None and state is not None:
             hearing.listen(samples)
-            now = time.time()
+            now = self._clock()
             if now - self._level_at >= LEVEL_EVERY_S:
                 self._level_at = now
                 if hearing.update(self._level(state["_tuning"]), now):
@@ -1043,12 +1045,12 @@ class Ear:
 
     def _watch_listeners(self) -> None:
         """Stop an ear nobody has listened to for ``UNHEARD_S``; done once nothing plays."""
-        while not self._closed.wait(min(1.0, UNHEARD_S / 4)):
+        while not pause(self._clock, min(1.0, UNHEARD_S / 4), self._closed):
             with self._lock:
                 if not self.playing():
                     self._watcher = None
                     return
-                now = time.monotonic()
+                now = self._clock.monotonic()
                 if self.tap.listeners:
                     self._unheard_since = None
                     continue
@@ -1129,11 +1131,11 @@ class Ear:
             "kept": kept,
             "privacy": privacy,
             "band": band,
-            "started": round(time.time(), 3),
+            "started": round(self._clock(), 3),
             "stopped": None,
             "_tuning": t,
         }
-        self._unheard_since = time.monotonic()  # the page has as long to start listening
+        self._unheard_since = self._clock.monotonic()  # the page has as long to start listening
         self._hearing, self._level_at = Hearing(wide=mode == "wfm"), 0.0
         if self._watcher is None or not self._watcher.is_alive():
             self._watcher = threading.Thread(
@@ -1163,7 +1165,7 @@ class Ear:
         privacy, band = known or (state["privacy"], state["band"])
         state.update(mhz=t.freq_hz / 1e6, privacy=privacy, band=band, _tuning=t)
         self._hearing = Hearing(wide=t.mode == "wfm")
-        self._level_at = time.time() + LEVEL_S - LEVEL_EVERY_S
+        self._level_at = self._clock() + LEVEL_S - LEVEL_EVERY_S
 
     def _scan_on(self, ask: ScanAsk, wanted: str | None) -> tuple[SdrDevice, Any]:
         """The receiver Hear whoever talks listens on, and its dongle if it runs (None: a free
@@ -1530,7 +1532,7 @@ class Ear:
                     row = next(r for r in self.app.radio.receivers() if r["id"] == d.id)
                     paused = _own_dropped(self.app.radio._pause(d, row), prev)
                 else:
-                    _forget(d.serial)
+                    _forget(d.serial, self._clock)
                 paused = _merged(paused, prev, d.id)
                 try:
                     dev = sdr.shared_device(cfg)
@@ -1580,8 +1582,8 @@ class Ear:
         from wavescribe.sources import sdr
 
         _close_monitor(loan)
-        deadline = time.time() + GIVE_BACK_S
-        while time.time() < deadline:
+        deadline = self._clock() + GIVE_BACK_S
+        while self._clock() < deadline:
             dev = sdr.find_device(loan["serial"])
             if dev is None or dev.config.center_hz != loan["center_hz"]:
                 break
@@ -1589,7 +1591,7 @@ class Ear:
                 break
             if loan["device"] in self.app.keeper.writing(self.app.config).values():
                 break  # its window's stations hold it: the reconcile below moves it with them
-            time.sleep(0.05)
+            self._clock.sleep(0.05)
         event(
             log,
             "ear_loan_back",
@@ -1741,7 +1743,7 @@ class Ear:
         place = session.place if session is not None else None
         if place is None:
             return None
-        _, lines = session.lines(time.time() - LEVEL_S)
+        _, lines = session.lines(self._clock() - LEVEL_S)
         half = on[1].config.sample_rate / 2
         return over_floor(
             lines,
@@ -1851,13 +1853,13 @@ def _merged(
     return paused
 
 
-def _forget(serial: str) -> None:
+def _forget(serial: str, clock: Clock) -> None:
     """Drop the dongle's shared device once it is idle, so it opens afresh elsewhere."""
     from wavescribe.sources import sdr
 
-    deadline = time.time() + GIVE_BACK_S
-    while not sdr.forget_device(serial) and time.time() < deadline:
-        time.sleep(0.05)
+    deadline = clock() + GIVE_BACK_S
+    while not sdr.forget_device(serial) and clock() < deadline:
+        clock.sleep(0.05)
 
 
 def lift(app: Any, device_id: str) -> None:

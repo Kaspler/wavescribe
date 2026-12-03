@@ -39,7 +39,6 @@ import json
 import logging
 import queue
 import secrets
-import select
 import socket
 import threading
 import time
@@ -48,7 +47,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from wavescribe import __version__, jsonsafe
+from wavescribe import __version__, jsonsafe, platform
 from wavescribe.asr.language import AUTO
 from wavescribe.events import (
     FEED_VERSION,
@@ -880,8 +879,7 @@ def _hung_up(h: Handler) -> bool:
     """Whether the client closed its end. A stream's client sends nothing after its request, so
     its connection turns readable when it closes, and reading then finds nothing."""
     try:
-        readable, _, _ = select.select([h.connection], [], [], 0)
-        return bool(readable) and not h.connection.recv(1, socket.MSG_PEEK)
+        return platform.readable(h.connection) and not h.connection.recv(1, socket.MSG_PEEK)
     except (OSError, ValueError):
         return True
 

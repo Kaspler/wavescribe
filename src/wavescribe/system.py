@@ -4,8 +4,8 @@
 Wavescribe runs 24/7 on a battery, so the page should show at a glance whether memory, disk or
 power are running out. Everything here works without sudo and without extra dependencies. On
 macOS it reads what Activity Monitor reads: a few libSystem calls through ctypes (host CPU
-ticks, per-process usage) and the text output of ``sysctl``, ``vm_stat``, ``ioreg`` and
-``netstat``. Elsewhere, what can't be read is None.
+ticks, per-process usage) and the text output of ``sysctl``, ``vm_stat`` and ``ioreg`` (read in
+platform/mac.py) and ``netstat``. Elsewhere, what can't be read is None.
 
 ``ResourceMonitor.snapshot()`` is meant to be called every few seconds from one background
 thread. One costs 30-50 ms on the M1 Max, two thirds of it in ``ioreg`` (2026-11-26). Rates
@@ -29,9 +29,7 @@ import functools
 import logging
 import os
 import re
-import resource
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -39,14 +37,14 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from wavescribe import platform
+from wavescribe.platform import mac
 from wavescribe.units import GB, GIB, MB, MIB
 
 log = logging.getLogger(__name__)
 
-IS_MAC = sys.platform == "darwin"
 POWER_TTL_S = 10.0  # the battery gauge refreshes about once a minute; a plug change shows in 10 s
 SIZES_TTL_S = 60.0
-COMMAND_TIMEOUT_S = 2.0
 
 # Every section always has these keys, so the page can rely on them; values are None if unknown.
 SECTIONS: dict[str, tuple[str, ...]] = {
@@ -75,40 +73,6 @@ SECTIONS: dict[str, tuple[str, ...]] = {
     "network": ("rx_kbps", "tx_kbps"),
 }
 CHILD_KEYS = ("pid", "cpu_percent", "rss_mb")
-
-
-# -- commands -------------------------------------------------------------------------------------
-
-
-@functools.cache
-def _which(name: str) -> str | None:
-    # A launchd job's PATH may lack /usr/sbin, where sysctl, ioreg and netstat live.
-    return shutil.which(name) or shutil.which(name, path="/usr/bin:/usr/sbin:/bin:/sbin")
-
-
-def run_command(args: Sequence[str], timeout: float = COMMAND_TIMEOUT_S) -> str | None:
-    """Run a command and return its stdout, or None if it is missing, fails or hangs."""
-    exe = _which(args[0])
-    if exe is None:
-        return None
-    try:
-        # An absolute path and close_fds=False let CPython 3.12 posix_spawn instead of fork:
-        # 1.5 ms instead of 3.7 ms per command in a 6 GB process. Our fds aren't inheritable.
-        done = subprocess.run(
-            [exe, *args[1:]],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            close_fds=False,
-            timeout=timeout,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    # sysctl exits non-zero if one name is unknown but still prints the others.
-    return done.stdout or None
 
 
 # -- parsers (pure, so tests can feed sample output) ----------------------------------------------
@@ -152,13 +116,13 @@ def memory_from_vm_stat(pages: Mapping[str, int], total_bytes: int) -> dict[str,
 def available_bytes() -> int | None:
     """Memory macOS can hand out now without compressing or swapping (``memory_from_vm_stat``),
     in bytes; None where it can't be read (another system, ``vm_stat`` missing)."""
-    if not IS_MAC:
+    if not platform.IS_MAC:
         return None
     try:
         total = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     except (OSError, ValueError):
         return None
-    text = run_command(["vm_stat"])
+    text = mac.vm_stat()
     gb = memory_from_vm_stat(parse_vm_stat(text), total).get("available_gb") if text else None
     return None if gb is None else int(gb * GIB)
 
@@ -434,7 +398,7 @@ class _LibSystem:
 
 @functools.cache
 def _libsystem() -> _LibSystem | None:
-    if not IS_MAC:
+    if not platform.IS_MAC:
         return None
     try:
         return _LibSystem()
@@ -483,7 +447,7 @@ def _budget_gb() -> float | None:
     0.1. On a Mac the machine is read through MLX (the GPU's working-set limit), so it is asked
     only once MLX is in use: reporting never imports MLX, and before a model loads there is
     little to compare."""
-    if IS_MAC and sys.modules.get("mlx.core") is None:
+    if platform.IS_MAC and sys.modules.get("mlx.core") is None:
         return None
     from wavescribe.catalog import models as catalog
 
@@ -509,7 +473,7 @@ class ResourceMonitor:
         data_dir: Path,
         *,
         clock: Callable[[], float] = time.monotonic,
-        run: Callable[[Sequence[str]], str | None] = run_command,
+        run: Callable[[Sequence[str]], str | None] = platform.output,
     ) -> None:
         self.data_dir = Path(data_dir)
         self._clock = clock
@@ -564,14 +528,11 @@ class ResourceMonitor:
     # -- sections ---------------------------------------------------------------------------------
 
     def _process(self, now: float) -> dict[str, Any]:
-        usage = resource.getrusage(resource.RUSAGE_SELF)
-        cpu_s = usage.ru_utime + usage.ru_stime
-        out: dict[str, Any] = {
-            # ru_maxrss is in bytes on macOS and in KiB on Linux.
-            "peak_rss_mb": _round(usage.ru_maxrss / (MIB if IS_MAC else 1024), 1),
-            "cpu_percent": self._rate(self._prev_self, now, cpu_s),
-        }
-        self._prev_self = (now, cpu_s)
+        out: dict[str, Any] = {}
+        if (usage := platform.own_usage()) is not None:
+            out["peak_rss_mb"] = _round(usage.peak_rss_bytes / MIB, 1)
+            out["cpu_percent"] = self._rate(self._prev_self, now, usage.cpu_s)
+            self._prev_self = (now, usage.cpu_s)
         lib = _libsystem()
         if lib is not None:
             pid = os.getpid()
@@ -610,12 +571,12 @@ class ResourceMonitor:
     def _memory(self, now: float) -> dict[str, Any]:
         total = self._total_memory
         out: dict[str, Any] = {"total_gb": _round(total / GIB, 2) if total else None}
-        if not IS_MAC:
+        if not platform.IS_MAC:
             return out
-        if total and (text := self._run(["vm_stat"])):
+        if total and (text := mac.vm_stat(run=self._run)):
             for key, value in memory_from_vm_stat(parse_vm_stat(text), total).items():
                 out[key] = round(value, 2)
-        text = self._run(["sysctl", "vm.swapusage", "kern.memorystatus_vm_pressure_level"])
+        text = mac.sysctl("vm.swapusage", "kern.memorystatus_vm_pressure_level", run=self._run)
         values = parse_sysctl(text or "")
         swap = parse_swap_used(values.get("vm.swapusage", ""))
         out["swap_used_gb"] = _round(swap / GIB if swap is not None else None, 2)
@@ -639,17 +600,17 @@ class ResourceMonitor:
         return out
 
     def _gpu(self, now: float) -> dict[str, Any]:
-        if not IS_MAC:
+        if not platform.IS_MAC:
             return {}
-        text = self._run(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"])
+        text = mac.ioreg("-r", "-d", "1", "-w", "0", "-c", "IOAccelerator", run=self._run)
         stats = parse_gpu(text or "")
         return {k: round(v, 2) if isinstance(v, float) else v for k, v in stats.items()}
 
     def _power_state(self, now: float) -> dict[str, Any]:
-        if not IS_MAC:
+        if not platform.IS_MAC:
             return {}
         if self._power is None or now - self._power[0] >= POWER_TTL_S:
-            text = self._run(["ioreg", "-r", "-d", "1", "-w", "0", "-c", "AppleSmartBattery"])
+            text = mac.ioreg("-r", "-d", "1", "-w", "0", "-c", "AppleSmartBattery", run=self._run)
             state = parse_battery(text or "")
             for key in ("battery_watts", "system_watts", "input_watts"):
                 state[key] = _round(state.get(key), 2)
@@ -698,7 +659,7 @@ class ResourceMonitor:
             self._walking = False
 
     def _network(self, now: float) -> dict[str, Any]:
-        if not IS_MAC:
+        if not platform.IS_MAC:
             return {}
         counters = parse_netstat(self._run(["netstat", "-ibn"]) or "")
         counters = {k: v for k, v in counters.items() if physical(k)}

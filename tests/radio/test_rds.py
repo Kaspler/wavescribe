@@ -21,11 +21,13 @@ from tests.rds_groups import (
     text_groups,
     type_name_groups,
 )
+from wavescribe.dsp import rds
 from wavescribe.dsp.rds import (
     RT_PLUS_TYPES,
     RdsDecoder,
     char,
     correct,
+    divided,
     encode_block,
     pty_name,
     syndrome,
@@ -93,6 +95,29 @@ def test_checkwords_round_trip() -> None:
     for offset, word in (("A", 0x0FC), ("B", 0x198), ("C", 0x168), ("D", 0x1B4)):
         assert syndrome(encode_block(0x1234, offset)) == word
     assert syndrome(encode_block(0x1234, "A") ^ (1 << 7)) != 0x0FC  # one flipped bit is caught
+
+
+def test_the_looked_up_remainder_finds_the_same_blocks_as_the_division(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``syndrome`` looks the remainder up: on any block it is the division's (``divided``),
+    and on the same noise the decoder finds the same blocks, groups and flags either way."""
+    rng = np.random.default_rng(7)
+    words = [*(1 << i for i in range(26)), *rng.integers(0, 1 << 26, 50_000).tolist()]
+    assert [syndrome(w) for w in words] == [divided(w) for w in words]
+
+    bits = rng.integers(0, 2, int(1187.5 * 300)).tolist()  # five minutes of an empty channel
+
+    def decoded() -> dict[str, object]:
+        dec = RdsDecoder(clock=lambda: 0.0)
+        for b in bits:
+            dec._bit(b)
+        return vars(dec.info)
+
+    looked_up = decoded()
+    monkeypatch.setattr(rds, "syndrome", divided)
+    assert decoded() == looked_up
+    assert looked_up["corrected"] and looked_up["bad_blocks"]  # it did find blocks there
 
 
 def test_name_pi_type_text_and_alternative_frequencies() -> None:

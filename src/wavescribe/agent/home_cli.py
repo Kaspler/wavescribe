@@ -73,7 +73,7 @@ def own_url() -> str:
 
     from wavescribe import home
     from wavescribe.agent import DEFAULT_URL
-    from wavescribe.ready import alive
+    from wavescribe.platform import process_alive
 
     holder = home.running() or {}
     if isinstance(holder.get("url"), str) and holder["url"]:
@@ -84,7 +84,7 @@ def own_url() -> str:
         written = None
     if isinstance(written, dict) and isinstance(written.get("url"), str) and written["url"]:
         pid = written.get("pid")
-        if isinstance(pid, int) and pid > 1 and alive(pid):  # not one a crash left behind
+        if isinstance(pid, int) and pid > 1 and process_alive(pid):  # not one a crash left behind
             return written["url"]
     return DEFAULT_URL
 

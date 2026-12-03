@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""`wavescribe service`: the LaunchAgent plist and install, status and uninstall, against a
-fake launchd and a temporary home. No test loads a real LaunchAgent or runs launchctl."""
+"""`wavescribe service`: the service manager, launchd's (the LaunchAgent plist and install,
+status and uninstall), against a fake launchd and a temporary home. No test loads a real
+LaunchAgent or runs launchctl."""
 
 import json
 import os
@@ -12,11 +13,13 @@ from pathlib import Path
 import pytest
 
 from tests.web.test_agent import SERVICE_KEYS
-from wavescribe import doctor, service
+from wavescribe import doctor, platform, service
 from wavescribe.cli import build_parser, main
+from wavescribe.platform import mac
 from wavescribe.web.server import PortInUseError
 
 PY = "/opt/ws/.venv/bin/python"
+DEFAULT_LAUNCHD = service.default_launchd  # before a test's fixture refuses it
 
 
 class FakeLaunchd:
@@ -75,7 +78,6 @@ def no_real_launchd(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     def refuse(*_a: object, **_k: object) -> None:
         raise AssertionError("a test tried to reach the real launchd")
 
-    monkeypatch.setattr(service, "_run", refuse)
     monkeypatch.setattr(service, "default_launchd", refuse)
     monkeypatch.setattr(doctor, "port_holder", lambda *_a, **_k: None)
     home = tmp_path / "home"
@@ -225,6 +227,38 @@ def test_status_reads_launchctl_print_and_reports_a_crash_loop(
     assert "NOT running" in shown and "last exit: 1" in shown and "tries again" in shown
 
 
+def test_launchds_service_manager_installs_says_what_is_installed_and_removes(
+    tmp_path: Path, no_real_launchd: Path
+) -> None:
+    launchd, work = FakeLaunchd(), tmp_path / "ws"
+    manager = service.LaunchdService(launchd, no_real_launchd, sleep=lambda _s: None)
+    assert manager.installed() == (None, None) and not manager.loaded()
+    where, text = manager.definition(job(work, "--port", "8780"))
+    assert where == no_real_launchd / "Library" / "LaunchAgents" / f"{service.LABEL}.plist"
+    assert plistlib.loads(text)["ProgramArguments"][-3:] == ["serve", "--port", "8780"]
+    assert not where.exists()  # only said, not written
+    st = manager.install(job(work, "--port", "8780"))
+    assert st == manager.status() and st["running"] and manager.loaded()
+    assert manager.installed() == (str(work), ["--port", "8780"])
+    assert manager.uninstall() == {"was_loaded": True, "removed": True}
+    assert manager.installed() == (None, None)
+
+
+def test_elsewhere_the_service_says_launchd_is_macos_only_and_a_dry_run_still_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr(platform, "IS_MAC", False)
+    monkeypatch.setattr(service, "default_launchd", DEFAULT_LAUNCHD)
+    monkeypatch.chdir(write_folder(tmp_path / "ws"))
+    for command in ("status", "uninstall"):
+        assert main(["service", command]) == 1
+        assert capsys.readouterr().err == (
+            "wavescribe: the background service uses launchd, which is macOS only\n"
+        )
+    assert main(["service", "install", "--dry-run"]) == 0
+    assert plistlib.loads(capsys.readouterr().out.encode())["ProgramArguments"][-1] == "serve"
+
+
 def test_launchctl_is_called_in_the_users_gui_domain() -> None:
     calls: list[list[str]] = []
     answers = {"print": (113, "", "Could not find service"), "bootout": (5, "", "Boot-out failed")}
@@ -234,7 +268,7 @@ def test_launchctl_is_called_in_the_users_gui_domain() -> None:
         code, out, err = answers.get(args[1], (0, "", ""))
         return subprocess.CompletedProcess(args, code, out, err)
 
-    lc = service.Launchctl(uid=501, runner=runner)
+    lc = mac.Launchctl(uid=501, runner=runner, error=service.ServiceError)
     assert lc.print_service("x.y") is None  # not loaded
     lc.enable("x.y")
     lc.bootstrap(Path("/h/Library/LaunchAgents/x.y.plist"))
@@ -296,11 +330,13 @@ def write_folder(root: Path, stations: str | None = None) -> Path:
     return root
 
 
+@pytest.mark.parametrize("awake", [True, False], ids=["caffeinate", "no-caffeinate"])
 def test_the_command_installs_reports_and_removes(
-    tmp_path: Path, no_real_launchd: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    awake: bool, tmp_path: Path, no_real_launchd: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     work = write_folder(tmp_path / "ws")
     monkeypatch.chdir(work)
+    monkeypatch.setattr(mac, "can_keep_awake", lambda: awake)  # whether the system has it
     launchd, probed = FakeLaunchd(), []
     monkeypatch.setattr(service, "default_launchd", lambda: launchd)
     monkeypatch.setattr(service, "port_probe", lambda h, p: probed.append((h, p)))
@@ -310,7 +346,8 @@ def test_the_command_installs_reports_and_removes(
     plist = no_real_launchd / "Library" / "LaunchAgents" / f"{service.LABEL}.plist"
     args = plistlib.loads(plist.read_bytes())["ProgramArguments"]
     assert args[-4:] == ["serve", "--port", "8780", "--no-alerts"]
-    assert args[2] == sys.executable and probed == [("127.0.0.1", 8780)]
+    kept = [mac.CAFFEINATE, "-i"] if awake else []
+    assert args[: len(kept) + 1] == [*kept, sys.executable] and probed == [("127.0.0.1", 8780)]
 
     assert main(["service", "status"]) == 0
     assert "running (pid 4242)" in capsys.readouterr().out
@@ -318,6 +355,7 @@ def test_the_command_installs_reports_and_removes(
     st = json.loads(capsys.readouterr().out)
     assert set(st) == SERVICE_KEYS
     assert st["pid"] == 4242 and st["serve_args"] == ["--port", "8780", "--no-alerts"]
+    assert st["keep_awake"] is awake
 
     # Installing again replaces the running one; its port isn't checked, as it holds it.
     assert main(["service", "install", "--lan"]) == 0

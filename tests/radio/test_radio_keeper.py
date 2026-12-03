@@ -20,6 +20,7 @@ from tests.alerts.test_rules import pack
 from tests.pipeline.test_pipeline import FakeTranslator
 from tests.pipeline.test_segmenter import EnergyVad
 from tests.support.app import ALERTS, Running, registry
+from tests.support.fakes.clock import FakeClock
 from tests.support.fakes.pipeline import SpeakingTranscriber
 from tests.support.wait import wait_for
 from wavescribe import admin
@@ -59,8 +60,9 @@ def stations(*more: dict, devices: tuple[dict, ...] = (A,)) -> dict:
 
 @pytest.fixture
 def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The stand-in rtl_sdr on PATH, hearing SKY from wherever it is tuned; returns the file
-    it logs each start to."""
+    """The stand-in rtl_sdr on PATH, hearing SKY from wherever it is tuned, as fast as it is
+    read (a test of what is judged as it plays asks for a dongle's pace, ``FAKE_RTL_PACE``);
+    returns the file it logs each start to."""
     exe = tmp_path / "bin" / "rtl_sdr"
     exe.parent.mkdir()
     fake = Path(__file__).parents[1] / "fake_rtl_sdr.py"
@@ -68,7 +70,6 @@ def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{exe.parent}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(SKY))
-    monkeypatch.setenv("FAKE_RTL_PACE", "1")
     spawns = tmp_path / "spawns.txt"
     monkeypatch.setenv("FAKE_RTL_SPAWNS", str(spawns))
     monkeypatch.setattr(service.holders, "held_elsewhere", dict)
@@ -79,7 +80,15 @@ def sky(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             dev.detach(ch)
 
 
-def radio_app(tmp_path: Path, raw: dict, start: list[str], **pipeline: object) -> Running:
+def radio_app(
+    tmp_path: Path,
+    raw: dict,
+    start: list[str],
+    clock: FakeClock | None = None,
+    **pipeline: object,
+) -> Running:
+    """A serve on the stand-in receivers. ``clock``: the app's, so its radio, its dongles and
+    its pipeline go by a time the test moves (``wait.ticking``); by default the real one."""
     root = tmp_path / "node"
     root.mkdir(exist_ok=True)  # a test may lay the page's settings there first
     (root / "alerts.toml").write_text(ALERTS)
@@ -97,6 +106,7 @@ def radio_app(tmp_path: Path, raw: dict, start: list[str], **pipeline: object) -
             "translator_factory": lambda _e, _p: FakeTranslator(),
             **pipeline,
         },
+        **({"clock": clock} if clock is not None else {}),
     )
     r = Running(app)
     r.app._radio = service.RadioService(r.app, Catalog(tmp_path / "radio"))

@@ -17,9 +17,17 @@ import pytest
 from tests.fake_world import World
 from tests.radio.test_radio_claims import power  # noqa: F401
 from tests.radio.test_radio_dropouts import plug  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations, view  # noqa: F401
+from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+    A,
+    B,
+    radio_app,
+    sky,
+    stations,
+    view,
+)
 from tests.radio.test_radio_receiver import RATE, Dongle
-from tests.support.wait import wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import ticking, wait_for
 from wavescribe.dsp.wfm import iq_from_u8
 from wavescribe.radio import holders
 from wavescribe.radio import receiver as rc
@@ -178,23 +186,24 @@ def test_a_receiver_sent_to_cover_says_it_once_its_new_window_held_nothing_long_
 ) -> None:
     """The server's own move counts like the person's: a receiver it sends into empty FM to
     cover for one that was unplugged (it has no antenna, say) says so once it has looked there
-    long enough, and not before."""
+    long enough, and not before. On the app's clock, moved by the test."""
     monkeypatch.setattr(rc, "HEARS_NOTHING_S", 4.0)
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps({"transmitters": []}))
     usb = {"SIM00001": None, "SIM00002": None}
     monkeypatch.setattr(holders, "on_usb", lambda *a, **k: dict(usb))
-    r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"])
+    clock = FakeClock(now=time.time())
+    r = radio_app(tmp_path, stations(devices=(A, B)), ["valley", "hill"], clock)
     try:
-        wait_for(lambda: r.app.running() == {"valley", "hill"})
-        wait_for(lambda: said(r, "a") is not None, 20)  # A, in the same empty FM
+        wait_for(ticking(clock, lambda: r.app.running() == {"valley", "hill"}))
+        wait_for(ticking(clock, lambda: said(r, "a") is not None), 20)  # A, in the same empty FM
         assert said(r, "b") is None  # B is outside FM
         plug("SIM00001", "missing")
         del usb["SIM00001"]
-        wait_for(lambda: view(r, "valley")["written_by"] == "b", 20)
-        moved = time.time()
+        wait_for(ticking(clock, lambda: view(r, "valley")["written_by"] == "b"), 20)
+        moved = clock()
         assert said(r, "b") is None  # it has only just arrived
-        wait_for(lambda: said(r, "b") is not None, 20)
-        assert time.time() - moved >= 4.0 - 1.5  # its clock started at the move
+        wait_for(ticking(clock, lambda: said(r, "b") is not None), 20)
+        assert clock() - moved >= 4.0 - 1.5  # its clock started at the move
         assert said(r, "b")["since"] >= moved - 1.5
     finally:
         r.close()

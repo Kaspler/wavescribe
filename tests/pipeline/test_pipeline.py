@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -14,7 +15,14 @@ from tests.support.wait import wait_for
 from wavescribe.asr import Transcript
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
 from wavescribe.config import Station
-from wavescribe.pipeline import TEXT_BEHIND_S, Pipeline, Plan, Result, plan_models
+from wavescribe.pipeline import (
+    HEALTH_INTERVAL_S,
+    TEXT_BEHIND_S,
+    Pipeline,
+    Plan,
+    Result,
+    plan_models,
+)
 from wavescribe.registry import ModelEntry, ModelError, ModelRegistry
 from wavescribe.segment import Utterance
 from wavescribe.sources import SourceHealth
@@ -501,6 +509,36 @@ def run_with(audio: np.ndarray, stations: list[Station], plan: Plan = PLAN, **fa
     )
     pipeline.run(duration=30)
     return results, pipeline.status()
+
+
+def test_the_health_line_says_the_peak_memory_and_none_where_the_system_doesnt(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = FakeClock()
+    pipeline = fake_pipeline(
+        [station("a")], PLAN, lambda r: None, lambda st: ListSource(st.id, silence(1)), clock=clock
+    )
+
+    def health() -> list:
+        return [r.fields for r in caplog.records if r.getMessage() == "health"]
+
+    def after(n: int) -> bool:  # an interval passes each time it is asked, until a line comes
+        clock.advance(HEALTH_INTERVAL_S)
+        return len(health()) > n
+
+    with caplog.at_level("INFO", logger="wavescribe.pipeline"):
+        runner = threading.Thread(target=lambda: pipeline.run(until_idle=False), daemon=True)
+        runner.start()
+        try:
+            wait_for(lambda: after(0))
+            assert health()[0]["peak_rss_mb"] > 10
+            monkeypatch.setitem(sys.modules, "resource", None)  # a system without it (Windows)
+            n = len(health())
+            wait_for(lambda: after(n))
+            assert health()[-1]["peak_rss_mb"] is None and "asr_queue" in health()[-1]
+        finally:
+            pipeline.stop()
+            runner.join(10)
 
 
 def test_an_utterance_the_asr_model_fails_on_costs_only_that_utterance() -> None:

@@ -45,6 +45,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import clock_of, pause
 from wavescribe.dsp import NARROW_MARGIN_HZ, in_band
 from wavescribe.log import event
 from wavescribe.radio import bandplan, ladder
@@ -156,8 +157,9 @@ def restored(store: Store | None, region: str, now: float | None = None) -> Mark
 class MarkKeeper:
     def __init__(self, app: App, region: str) -> None:
         self.app = app
+        self._clock = clock_of(app)
         self.store: Store | None = getattr(app, "store", None)
-        self.marks = restored(self.store, region)
+        self.marks = restored(self.store, region, self._clock())
         self._looks: dict[str, Look] = {}
         # The latest sweep of each stretch swept (lo_hz, hi_hz), with the wide signals out of
         # place it found there (centre, width): counted in ``wide_ignored``.
@@ -347,7 +349,7 @@ class MarkKeeper:
         pipeline = getattr(self.app, "pipeline", None)
         registry = getattr(self.app, "registry", None)
         since = self._identifying
-        waiting = since is not None and time.monotonic() - since < IDENTIFY_WAIT_S
+        waiting = since is not None and self._clock.monotonic() - since < IDENTIFY_WAIT_S
         if pipeline is None or registry is None or waiting:
             return False
         loaded = pipeline.loaded_asr()
@@ -367,7 +369,7 @@ class MarkKeeper:
             finally:
                 self._identifying = None
 
-        self._identifying = time.monotonic()
+        self._identifying = self._clock.monotonic()
         if not pipeline.request_asr(run, IDENTIFY_PRIORITY):
             self._identifying = None
             return False
@@ -424,7 +426,7 @@ class MarkKeeper:
             except Exception:  # never the end of it: no receiver is free meanwhile
                 self._free = frozenset()
                 log.exception("what a probe may listen to was not read")
-            self._closed.wait(FREE_S)
+            pause(self._clock, FREE_S, self._closed)
 
     def _shape(
         self, receiver: str, freq_hz: float, width_hz: float, wide: bool, shape: ladder.Shape
@@ -491,7 +493,7 @@ class MarkKeeper:
                 continue  # part of a wide signal (even one outside the stretch, or not kept)
             finds.append((s.freq_hz, float(s.width_hz), s.snr_db, s.width_hz >= WIDE_HZ))
         ignored = tuple((f, w) for f, w, _, wide in finds if wide and out_of_place(f, w, region))
-        at = time.time() if t is None else t
+        at = self._clock() if t is None else t
         self.marks.swept([Found(*x) for x in finds], at, lo_hz, hi_hz)
         history = getattr(self.app, "history", None)
         if history is not None:
@@ -571,7 +573,7 @@ class MarkKeeper:
                 "receiver": k,
                 "lo_hz": last.lo_hz if last else lo,
                 "hi_hz": last.hi_hz if last else hi,
-                "t": last.t if last else (place.since if place else time.time()),
+                "t": last.t if last else (place.since if place else self._clock()),
                 "settled": not session.settling,
                 "deaf": status.get("deaf") is not None,
             }
@@ -694,7 +696,7 @@ class MarkKeeper:
         if self.store is None:
             return
         try:
-            self.store.save_marks(self.marks.rows(time.time(), text_days(self.store)))
+            self.store.save_marks(self.marks.rows(self._clock(), text_days(self.store)))
         except Exception:  # a full disk, a closed store: the marks are still here this run
             log.exception("marks not saved")
 
@@ -984,13 +986,13 @@ class MarkKeeper:
         it was heard under (``Exports.heard``), as every other line read out: one heard while
         the station was kept at home stays unquoted after its kind changes."""
         at, line = self._lines.get(station_id, (0.0, None))
-        if not at or time.monotonic() - at >= LINES_S:
+        if not at or self._clock.monotonic() - at >= LINES_S:
             try:
                 got = self.store.latest(station_ids=[station_id], limit=1) if self.store else []
             except Exception:  # noqa: BLE001 - a store that can't be read now shows no line, and is read again later
                 got = []
             line = got[-1] if got else None
-            self._lines[station_id] = (time.monotonic(), line)
+            self._lines[station_id] = (self._clock.monotonic(), line)
         if line is None or kinds is None:
             return line
         leaving = bandplan.Exports(frozenset({station_id}), frozenset(kinds))
@@ -1025,7 +1027,7 @@ class MarkKeeper:
         """The heard catalogue by frequency with the names the user gave (``Catalog.notes``),
         read at most every ``NAMES_S``; its broadcast FM stations are the marks' ``known``."""
         at, names = self._names
-        if time.monotonic() - at < NAMES_S and at:
+        if self._clock.monotonic() - at < NAMES_S and at:
             return names
         try:
             catalog = self.app.radio.catalog
@@ -1041,16 +1043,16 @@ class MarkKeeper:
             for f, e in names.items()
             if e.get("privacy") == "broadcast" and e.get("mode") == "wfm"
         )
-        self._names = (time.monotonic(), names)
+        self._names = (self._clock.monotonic(), names)
         return names
 
     def _save_now_and_then(self) -> None:
-        while not self._closed.wait(SAVE_S):
-            t0 = time.monotonic()
+        while not pause(self._clock, SAVE_S, self._closed):
+            t0 = time.perf_counter()  # how long the work took: real time
             self.save()
             event(
                 log,
                 "marks_saved",
                 marks=len(self.marks.marks),
-                ms=round((time.monotonic() - t0) * 1000),
+                ms=round((time.perf_counter() - t0) * 1000),
             )

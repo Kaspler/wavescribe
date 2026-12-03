@@ -33,12 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from wavescribe import platform
 from wavescribe.units import MIB
-
-try:
-    import fcntl
-except ImportError:  # no flock (Windows): commands run without the lock
-    fcntl = None  # type: ignore[assignment]
 
 ENV = "WAVESCRIBE_HOME"
 # What a home holds, relative to it: every command runs in its home (``enter``), so a
@@ -319,15 +315,15 @@ def hold(command: str) -> Lock:
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)  # not inherited by programs it starts
     except OSError as e:
         raise FolderUnusable(path.parent, e) from e
-    if fcntl is not None:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as e:
-            holder = _read(fd)
-            os.close(fd)
-            if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
-                raise HomeInUse(holder) from None
-            raise
+    try:
+        taken = platform.lock(fd)  # None without file locks (Windows): it runs without
+    except OSError:
+        os.close(fd)
+        raise
+    if taken is False:
+        holder = _read(fd)
+        os.close(fd)
+        raise HomeInUse(holder)
     info = {"pid": os.getpid(), "command": command, "home": str(current().path)}
     _held = Lock(fd, path, info)
     return _held
@@ -342,7 +338,7 @@ def note_page(url: str) -> None:
 def running() -> dict[str, Any] | None:
     """What the lock file of the command that holds the home says ({} when nothing yet), or
     None when no command holds it. It doesn't keep the lock."""
-    if fcntl is None:
+    if not platform.FILE_LOCKS:
         return None
     try:
         fd = os.open(LOCK_PATH, os.O_RDONLY)
@@ -350,10 +346,12 @@ def running() -> dict[str, Any] | None:
         return None
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            taken = platform.lock(fd, shared=True)
         except OSError:
+            taken = False
+        if not taken:
             return _read(fd)
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        platform.unlock(fd)
         return None
     finally:
         os.close(fd)

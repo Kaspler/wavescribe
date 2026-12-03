@@ -11,12 +11,12 @@ It reads and never changes anything:
   machine (which pauses its stations for it and starts them again) or, when none answers,
   by opening it here.
 - **No request to the page.** The port is checked with ``lsof`` and serve's own probe bind.
-- **The background service** is read with ``launchctl print``, through ``service.Launchd``.
+- **The background service** is read through ``service.ServiceManager`` (``launchctl print``).
 
 Each finding is a ``Check``: ok, warn (works, but worth knowing), fail (something won't work;
 the exit code is then 1) or skip (doesn't apply here), and every problem comes with its next
-step. Commands go through ``Host`` and launchctl through ``service.Launchd``, so the tests use
-fakes. Doctor takes serve's options; with none given, it checks the options the installed
+step. Commands go through ``Host`` and the service through ``service.ServiceManager``, so the
+tests use fakes. Doctor takes serve's options; with none given, it checks the options the installed
 background service runs with, so the port, config and limits are the ones that really run.
 """
 
@@ -27,7 +27,6 @@ import contextlib
 import importlib.metadata
 import logging
 import os
-import platform
 import re
 import shutil
 import sys
@@ -36,14 +35,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from wavescribe import platform
 from wavescribe.home import DATA_DIR, current, example
 from wavescribe.invocation import typed
+from wavescribe.platform import mac
 from wavescribe.sources.stream import tls_verify_default
 from wavescribe.units import GB, MB, size_text
 
 if TYPE_CHECKING:
     from wavescribe.registry import ModelEntry, ModelRegistry
-    from wavescribe.service import Launchd
+    from wavescribe.service import ServiceManager
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 # Text, translations and their search index of one busy talk station: the 34 h soak stored
@@ -104,8 +105,8 @@ class Check:
 class Host(Protocol):
     """The commands doctor reads the machine with. Tests pass a fake."""
 
-    platform: str  # sys.platform
-    machine: str  # platform.machine()
+    platform: str  # platform.NAME
+    machine: str  # platform.architecture()
 
     def which(self, name: str) -> str | None: ...
 
@@ -116,8 +117,8 @@ class Host(Protocol):
 
 class LocalHost:
     def __init__(self) -> None:
-        self.platform = sys.platform
-        self.machine = platform.machine()
+        self.platform = platform.NAME
+        self.machine = platform.architecture()
 
     def which(self, name: str) -> str | None:
         return shutil.which(name)
@@ -125,9 +126,7 @@ class LocalHost:
     def run(self, args: Sequence[str], timeout: float = 5.0) -> str | None:
         if Path(args[0]).name in NEVER_RUN:
             raise ValueError(f"doctor never runs {args[0]}: it would open a radio receiver")
-        from wavescribe.system import run_command
-
-        return run_command(args, timeout=timeout)
+        return platform.output(args, timeout=timeout)
 
 
 # -- parsers (pure, so the tests feed them sample output) -----------------------------------
@@ -184,7 +183,7 @@ def parse_usb_dongles(text: str) -> list[dict[str, str]]:
 
 def parse_voice_list(listing: str) -> dict[str, str]:
     """``say -v ?`` as {voice name: locale}, e.g. {"Daniel": "en_GB"}. The names are the ones
-    ``alerts.actions.parse_voices`` reads."""
+    ``platform.mac.parse_voices`` reads."""
     out: dict[str, str] = {}
     for line in listing.splitlines():
         parts = line.split("#", 1)[0].rstrip().rsplit(None, 1)
@@ -273,7 +272,7 @@ def _service_pid(home: Path | None = None) -> int | None:
     from wavescribe import service
 
     try:
-        return service.status(service.default_launchd(), home)["pid"]
+        return service.service_manager(home).status()["pid"]
     except Exception:  # noqa: BLE001 - it only words a message: a launchd that can't be read is no pid
         return None
 
@@ -356,7 +355,7 @@ class Doctor:
         *,
         host: Host | None = None,
         registry: Callable[[], ModelRegistry] | None = None,
-        launchd: Launchd | None = None,
+        services: ServiceManager | None = None,
         home: Path | None = None,
         port_probe: Callable[[str, int], None] | None = None,
         port_choice: Callable[[str, Any], int] | None = None,
@@ -370,7 +369,7 @@ class Doctor:
         self.serve = serve
         self.host = host or LocalHost()
         self.registry_factory = registry or (lambda: ModelRegistry.load())
-        self._launchd = launchd
+        self._services = services
         self.home = home
         self.port_probe = port_probe or (lambda h, p: service.port_probe(h, p))
         self.port_choice = port_choice or ports.choose  # --port auto: the port serve would take
@@ -457,7 +456,7 @@ class Doctor:
 
         apple = self.host.platform == "darwin" and self.host.machine == "arm64"
         if apple:
-            mac = platform.mac_ver()[0]
+            mac = platform.macos_version() or ""
             self.add(g, "platform", OK, f"macOS {mac} on Apple Silicon".replace("  ", " "))
         elif self.host.platform == "darwin":
             self.add(
@@ -489,12 +488,15 @@ class Doctor:
                 "in the Wavescribe folder: uv sync",
             )
         else:
+            # The libraries are read from this environment, so what it needs is this
+            # environment's too: the MLX ones on Apple Silicon only, whatever the host reports.
+            here = platform.IS_MAC and platform.architecture() == "arm64"
             missing, found = [], {}
             for line in requires:
                 spec, _, marker = line.partition(";")
                 if "extra ==" in marker:
                     continue
-                if ("sys_platform" in marker or "platform_machine" in marker) and not apple:
+                if ("sys_platform" in marker or "platform_machine" in marker) and not here:
                     continue
                 name = re.match(r"[A-Za-z0-9._-]+", spec.strip())
                 if name is None:
@@ -993,7 +995,7 @@ class Doctor:
                 g, "usb", SKIP, "can't list receivers without opening them here (macOS's ioreg can)"
             )
             return
-        out = self.host.run(["ioreg", "-p", "IOUSB", "-l", "-w", "0"], timeout=10)
+        out = mac.ioreg("-p", "IOUSB", "-l", "-w", "0", run=lambda a: self.host.run(a, timeout=10))
         if out is None:
             self.add(g, "usb", WARN, "couldn't read the USB device list (ioreg)")
             return
@@ -1416,7 +1418,7 @@ class Doctor:
                 "use notifications or webhooks here instead" if spoken else "",
             )
             return
-        listing = self.host.run(["say", "-v", "?"], timeout=15)
+        listing = mac.voice_list(run=lambda a: self.host.run(a, timeout=15))
         if not listing:
             self.add(g, "voices", WARN, "couldn't list the installed voices (say -v ?)")
             return
@@ -1449,10 +1451,10 @@ class Doctor:
             from wavescribe import service
 
             self._service = None
-            if self._launchd is not None or self.host.platform == "darwin":
+            if self._services is not None or self.host.platform == "darwin":
                 try:
-                    launchd = self._launchd or service.default_launchd()
-                    self._service = service.status(launchd, self.home)
+                    services = self._services or service.service_manager(self.home)
+                    self._service = services.status()
                 except service.ServiceError:
                     self._service = None
         return self._service  # type: ignore[return-value]
@@ -1520,8 +1522,8 @@ class Doctor:
 
         if self.host.platform != "darwin":
             return
-        settings = self.host.run(["pmset", "-g"]) or ""
-        laptop = "InternalBattery" in (self.host.run(["pmset", "-g", "batt"]) or "")
+        settings = mac.pmset("-g", run=self.host.run) or ""
+        laptop = "InternalBattery" in (mac.pmset("-g", "batt", run=self.host.run) or "")
         installed = bool(st and st["installed"])
         if re.search(r"^\s*SleepDisabled\s+1\b", settings, re.M):
             self.add(
@@ -1605,11 +1607,9 @@ def options_to_check(args: argparse.Namespace, home: Path | None = None) -> tupl
     from wavescribe import service
 
     given = service.serve_argv(args.serve_parser, args)
-    if given or sys.platform != "darwin":
+    if given or not platform.IS_MAC:
         return given, False
-    plist = service.read_plist(home)
-    workdir = (plist or {}).get("WorkingDirectory")
-    theirs = service.serve_args_of(plist)
+    workdir, theirs = service.service_manager(home).installed()
     if theirs is None or not workdir or Path(workdir).resolve() != Path.cwd().resolve():
         return given, False
     return theirs, True

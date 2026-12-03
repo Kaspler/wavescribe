@@ -5,7 +5,6 @@ Nothing here opens a receiver, runs launchctl or reaches the network."""
 import json
 import logging
 import socket
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,12 +12,12 @@ import pytest
 
 from tests.core.test_service import FakeLaunchd
 from tests.web.test_agent import CHECK_KEYS, SUMMARY_KEYS
-from wavescribe import doctor, service
-from wavescribe.alerts.actions import parse_voices
+from wavescribe import doctor, platform, service
 from wavescribe.cli import main
 from wavescribe.config import ConfigError, load_stations
 from wavescribe.doctor import FAIL, OK, SKIP, WARN, Doctor
 from wavescribe.invocation import typed
+from wavescribe.platform.mac import parse_voices
 from wavescribe.registry import Licenses, ModelEntry, ModelRegistry
 from wavescribe.units import GB
 from wavescribe.web.server import PortInUseError
@@ -202,7 +201,6 @@ def no_real_launchd(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_a: object, **_k: object) -> None:
         raise AssertionError("a test tried to reach the real launchd")
 
-    monkeypatch.setattr(service, "_run", refuse)
     monkeypatch.setattr(service, "default_launchd", refuse)
 
 
@@ -232,7 +230,7 @@ def run(
         service.check_serve_args(list(serve)),
         host=host or FakeHost(tools(root), outputs()),
         registry=reg or registry(root),
-        launchd=launchd or FakeLaunchd(),
+        services=service.LaunchdService(launchd or FakeLaunchd(), root / "home"),
         home=root / "home",
         port_probe=probe or (lambda _h, _p: None),
         port_choice=choice,
@@ -382,6 +380,16 @@ def test_two_dongles_with_one_serial_are_flagged(folder: Path) -> None:
     found = run(folder, host=host)
     assert status(found, "usb") == WARN and "rtl_eeprom -s" in found["usb"][0].fix
     assert status(found, "receiver a") == FAIL  # 00001234 isn't plugged in, and dos needs it
+
+
+def test_the_libraries_needed_are_this_environments_whatever_the_host_reports(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "IS_MAC", False)  # this environment isn't a Mac's ...
+    [libraries] = run(folder)["libraries"]  # ... though the host reports Apple Silicon
+    assert libraries.status == OK, libraries
+    assert not {"mlx-lm", "parakeet-mlx", "mlx-audio"} & set(libraries.details["installed"])
+    assert "numpy" in libraries.details["installed"]
 
 
 def test_no_stations_yet_is_said_with_how_to_add_one_not_failed(folder: Path) -> None:
@@ -676,7 +684,7 @@ def test_the_report_and_its_verdict() -> None:
 def test_the_command_checks_the_installed_services_options_and_speaks_json(
     folder: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "IS_MAC", True)
     launchd, probed = FakeLaunchd(), []
     job = service.Job(folder, "/ws/.venv/bin/python", ("--port", "8793", "--no-alerts"), {})
     service.install(job, launchd, None, sleep=lambda _s: None)  # into the temporary HOME
@@ -711,7 +719,7 @@ def setup_doctor(root: Path) -> Doctor:
         service.check_serve_args([]),
         host=FakeHost(tools(root), outputs()),
         registry=registry(root),
-        launchd=FakeLaunchd(),
+        services=service.LaunchdService(FakeLaunchd(), root / "home"),
         home=root / "home",
         port_probe=lambda _h, _p: None,
         workdir=root,

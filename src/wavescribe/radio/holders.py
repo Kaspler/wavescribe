@@ -25,19 +25,19 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 import threading
 import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from wavescribe import platform
 from wavescribe.doctor import RTL_USB_IDS
+from wavescribe.platform import mac
 
 Run = Callable[[Sequence[str]], str | None]
 
-# Each device, its interfaces and their user clients: device, interface, client, one spare.
-IOREG = ["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w", "0", "-d", "4"]
+IOREG = mac.USB_DEVICES  # what is read (platform/mac.py)
 
 _NODE = re.compile(r"^(?P<indent>[\s|]*)\+-o (?P<name>.+?)\s+<class (?P<cls>\w+)")
 _PROP = re.compile(r'^[\s|]*"([^"]+)" = (.*)$')
@@ -218,11 +218,11 @@ def _read(
     """``on_usb``'s answer, how many of the devices are RTL-SDR dongles and the serials more
     than one of those has, from one reading."""
     if run is None:
-        if sys.platform != "darwin":
+        if not platform.IS_MAC:
             return None
-        from wavescribe.system import run_command as run
+        run = platform.output
     own_pid = os.getpid() if own_pid is None else own_pid
-    text = run(IOREG)
+    text = mac.usb_devices(run=run)
     if text is None:
         return None
     out: dict[str, Any] = {}

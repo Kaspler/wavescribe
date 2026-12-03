@@ -5,13 +5,15 @@ and let go after."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 
 from tests.radio.test_radio_claims import power  # noqa: F401
 from tests.radio.test_radio_keeper import A, B, radio_app, sky, stations  # noqa: F401
-from tests.support.wait import wait_for
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import ticking, wait_for
 from wavescribe.radio import walk as W
 from wavescribe.sources import sdr
 
@@ -39,7 +41,8 @@ def test_a_look_walks_its_receiver_over_what_it_swept_then_lets_it_go(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("FAKE_POWER_HANG")  # each sweep ends
-    r = radio_app(tmp_path, stations(devices=(A, B)), [])
+    clock = FakeClock(now=time.time())  # moved by the test while it waits
+    r = radio_app(tmp_path, stations(devices=(A, B)), [], clock)
     r.app.settings.update(lambda d: d.setdefault("radio", {}).update(region="cept"))
     try:
         status, got = r.call(
@@ -57,7 +60,7 @@ def test_a_look_walks_its_receiver_over_what_it_swept_then_lets_it_go(
                 return True
             return False
 
-        wait_for(walking, 30)
+        wait_for(ticking(clock, walking), 30)
         walk = seen[0]["walk"]
         assert walk["windows_total"] >= 1 and walk["expected_s"] > 0
         [at] = walk["at"]
@@ -68,10 +71,10 @@ def test_a_look_walks_its_receiver_over_what_it_swept_then_lets_it_go(
         assert fall["looking"] == "walking" and round(fall["center_hz"] / 1e6, 3) in walked | {
             round(at["center_mhz"], 3)
         }
-        wait_for(lambda: r.call("GET", LOOK)[1]["look"]["phase"] == "done", 90)
+        wait_for(ticking(clock, lambda: r.call("GET", LOOK)[1]["look"]["phase"] == "done"), 90)
         look = r.call("GET", LOOK)[1]["look"]
         assert look["walk"]["windows_done"] == walk["windows_total"] and look["walk"]["at"] == []
-        wait_for(lambda: sdr.find_device("SIM00002") is None)
+        wait_for(ticking(clock, lambda: sdr.find_device("SIM00002") is None))
         assert r.app.keeper.held_by("b") is None
     finally:
         r.close()

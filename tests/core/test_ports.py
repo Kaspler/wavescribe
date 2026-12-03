@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from tests.helpers import free_block
+from wavescribe import platform
 from wavescribe.web import ports
 from wavescribe.web.ports import AutoPort, PortInUseError, port_spec
 
@@ -193,6 +194,45 @@ def test_a_port_with_only_closing_connections_is_free(rule: str) -> None:
         assert s.getsockname()[1] == port
 
 
+def test_without_the_table_a_system_that_shares_no_ports_keeps_the_pages_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the table, where no socket may bind a port's wildcard beside another (Linux),
+    the wildcard isn't asked: it can't be bound beside the page's own socket, which says nothing
+    of another program, and no program can take it meanwhile. The page keeps its port, fixed or
+    chosen, where it took its own socket for another program's."""
+    from wavescribe.web.server import bind
+
+    monkeypatch.setattr(ports, "listening", lambda: None)
+    monkeypatch.setattr(platform, "SHARES_PORTS", False)
+    held: list[socket.socket] = []
+
+    class Server:
+        def __init__(self, at: int) -> None:
+            # The page's socket, and the wildcard held beside it where the system allows it:
+            # the wildcard can't be bound then, as on Linux beside the page's socket alone.
+            for addr in ("127.0.0.1", "0.0.0.0"):
+                s = socket.socket()
+                held.append(s)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                with contextlib.suppress(OSError):  # Linux refuses the wildcard here
+                    s.bind((addr, at))
+                    s.listen()
+            self.port = at
+
+        def server_close(self) -> None:
+            raise AssertionError("it let go of its own port")
+
+    try:
+        for auto in (None, AutoPort(LOW + 4)):
+            assert bind(Server, "127.0.0.1", LOW + 4, auto).port == LOW + 4
+            while held:
+                held.pop().close()
+    finally:
+        for s in held:
+            s.close()
+
+
 def test_a_fixed_port_is_refused_beside_a_program_on_the_wildcard(rule: str) -> None:
     from wavescribe.web.server import check_port
 
@@ -203,6 +243,28 @@ def test_a_fixed_port_is_refused_beside_a_program_on_the_wildcard(rule: str) -> 
         check_port("0.0.0.0", LOW + 2)  # --lan beside a program on loopback
 
 
+@pytest.mark.skipif(not hasattr(socket, "SO_REUSEPORT"), reason="no SO_REUSEPORT here")
+def test_the_pages_socket_lets_no_other_socket_share_its_port() -> None:
+    """SO_REUSEPORT stays off on the page's socket, as it binds: with it on, another program of
+    the same user could listen on the port's wildcard beside the page, even on Linux, which
+    ``ports.shared`` doesn't look for there (``platform.SHARES_PORTS``)."""
+    from tests.pipeline.test_pipeline import PLAN
+    from wavescribe.config import StationsConfig
+    from wavescribe.web.server import WebHub, WebServer
+
+    server = WebServer(("127.0.0.1", 0), WebHub(StationsConfig((), Path("t.toml")), PLAN, {}))
+    try:
+        assert server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT) == 0
+        assert (
+            server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR) != 0
+        )  # as servers do
+    finally:
+        server.server_close()
+
+
+@pytest.mark.skipif(
+    not platform.SHARES_PORTS, reason="no program can take the wildcard here while the page listens"
+)
 def test_a_program_that_takes_the_wildcard_while_a_fixed_port_binds_is_caught(rule: str) -> None:
     from wavescribe.web.server import bind
 

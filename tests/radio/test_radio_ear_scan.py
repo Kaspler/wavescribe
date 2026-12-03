@@ -43,10 +43,12 @@ TALKERS = [
 
 @pytest.fixture
 def talkers(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The made-up sky, with the two walkie-talkies."""
+    """The made-up sky, with the two walkie-talkies, at a dongle's pace: the ear's scanner
+    hears their turns as they come, and holds and lets go by the time between them."""
     request.getfixturevalue("sky")  # the stand-in rtl_sdr, from test_radio_keeper
     world = {"transmitters": [*SKY["transmitters"], *TALKERS]}
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(world))
+    monkeypatch.setenv("FAKE_RTL_PACE", "1")
 
 
 pytestmark = pytest.mark.usefixtures("talkers")

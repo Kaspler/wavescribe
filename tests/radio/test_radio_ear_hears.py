@@ -18,6 +18,7 @@ from tests.radio.test_radio_keeper import SKY, radio_app, sky, stations  # noqa:
 from tests.support.app import Running
 from tests.support.wait import wait_for
 from wavescribe.audio import SAMPLE_RATE
+from wavescribe.clock import REAL
 from wavescribe.radio import ear as ears
 from wavescribe.radio import hearing as hr
 from wavescribe.radio.hearing import CLEAR, NOISE, WEAK, Hearing, over_floor
@@ -202,7 +203,7 @@ def test_the_ears_audio_goes_out_through_what_it_hears() -> None:
     """``Ear.feed`` (both an ear's own receiver and a kept station's audio come this way): the
     level read from its receiver, the audio lowered while it is only noise."""
     ear = ears.Ear.__new__(ears.Ear)
-    ear.tap, ear._hearing, ear._level_at = Tap(), Hearing(), 0.0
+    ear.tap, ear._hearing, ear._level_at, ear._clock = Tap(), Hearing(), 0.0, REAL
     ear._state = {"_tuning": Tuning(91_700_000, "wfm")}
     ear._level = lambda t: 1.0  # type: ignore[method-assign]
     ear._publish = lambda: None  # type: ignore[method-assign]
@@ -236,6 +237,9 @@ def test_the_ear_says_what_it_hears_and_offers_the_nearest_station_over_noise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FAKE_RTL_WORLD", json.dumps(AIR))
+    # What the ear hears is judged as it plays (``HISS_S`` of audio, then ``HOLD_S``): a dongle's
+    # pace, not as fast as the stand-in is read.
+    monkeypatch.setenv("FAKE_RTL_PACE", "1")
     r = radio_app(tmp_path, stations(), ["valley"])
     try:
         settled(r)

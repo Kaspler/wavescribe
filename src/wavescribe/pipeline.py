@@ -25,8 +25,6 @@ import heapq
 import itertools
 import logging
 import queue
-import resource
-import sys
 import threading
 import time
 from collections import Counter, deque
@@ -37,7 +35,7 @@ from typing import Any
 
 import numpy as np
 
-from wavescribe import mlxmem, modelload
+from wavescribe import mlxmem, modelload, platform
 from wavescribe.asr import Transcriber, Transcript, load_transcriber
 from wavescribe.asr.checks import check_transcript
 from wavescribe.asr.language import AUTO, plan_detecting, transcribe_any
@@ -1124,7 +1122,7 @@ class Pipeline:
         text_s, text_where = worst(text_since, now)
         mt_s, _ = worst(mt_since, tick)
         rules_s = self._clock.wall() - rules_since if rules_since is not None else 0.0
-        machine = "this Mac" if sys.platform == "darwin" else "this computer"
+        machine = f"this {platform.MACHINE}"
         many = f"Too many stations for {machine}: "
         if n := lost("rules"):
             return _state(
@@ -2285,10 +2283,11 @@ class Pipeline:
             }
             for sid, live in list(self._live.items())
         }
+        usage = platform.own_usage()
         event(
             log,
             "health",
-            peak_rss_mb=round(_peak_rss_bytes() / 2**20),
+            peak_rss_mb=round(usage.peak_rss_bytes / 2**20) if usage is not None else None,
             asr_queue=self._asr_q.qsize(),
             mt_queue=self._mt_q.qsize(),
             dropped=dict(self._dropped),
@@ -2306,11 +2305,6 @@ def _pct(values: list[float], q: float) -> float | None:
     if not values:
         return None
     return round(values[min(len(values) - 1, int(q * len(values)))], 1)
-
-
-def _peak_rss_bytes() -> int:
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return peak if sys.platform == "darwin" else peak * 1024  # Linux reports KiB
 
 
 def _ms(t0: float) -> float:

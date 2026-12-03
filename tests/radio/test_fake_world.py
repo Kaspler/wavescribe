@@ -334,6 +334,8 @@ def test_the_page_fixture_serves_the_made_up_receivers() -> None:
 def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> None:
     from tests.helpers import free_port
     from tests.page_fixture import running
+    from wavescribe import platform
+    from wavescribe.alerts.actions import LOGGED_ONLY
 
     def call(f, method: str, path: str) -> dict:
         req = urllib.request.Request(f.url + path, method=method, headers={"X-Wavescribe": "1"})
@@ -342,10 +344,14 @@ def test_the_page_fixture_with_alerts_shows_them_and_sends_them_nowhere() -> Non
     with running(free_port(), pace=False, alerts=True) as f:
         rules = call(f, "GET", "api/manage/rules")
         assert rules["enabled"] and rules["rules"]  # Settings → Alerts has the example's
-        assert call(f, "POST", "api/notify/test") == {"shown_by": "server"}
-        [shown, *played] = [
-            json.loads(x) for x in (f.directory / "actions.log").read_text().splitlines()
-        ]
+        answer = call(f, "POST", "api/notify/test")
+        ran = f.directory / "actions.log"  # what the fixture's stand-ins for macOS's programs ran
+        if not platform.IS_MAC:  # elsewhere a notification is only written to the log
+            assert answer == {"shown_by": "server", "logged_only": True, "why": LOGGED_ONLY}
+            assert not ran.exists() or not ran.read_text().strip()
+            return
+        assert answer == {"shown_by": "server"}
+        [shown, *played] = [json.loads(x) for x in ran.read_text().splitlines()]
         assert (shown["tool"], shown["args"][0]) == ("osascript", "Wavescribe test")
         assert all(p["tool"] == "afplay" for p in played)  # its sound, if one of its own
 

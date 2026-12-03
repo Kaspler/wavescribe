@@ -108,7 +108,11 @@ def test_a_probe_reads_the_name_and_hears_a_few_seconds_then_waits_before_the_ne
     assert p.spent < probe.PROBE_S * 0.5
 
 
-def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free() -> None:
+def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Probes GAP_S apart: 4 s here, so that twice that shows none starting in 8 s of sky.
+    monkeypatch.setattr(probe, "GAP_S", 4.0)
     # The dongle fails anything but its config and load (``Dongle``): nothing is opened,
     # attached, moved or held for a probe. And it stops: when the receiver is no longer free...
     session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
@@ -117,7 +121,7 @@ def test_a_probe_never_takes_a_receiver_and_stops_as_soon_as_it_isnt_free() -> N
     probes.free = False
     sky.run(0.6)
     assert session._probe is None and probes.ended[-1][1] is None  # stopped: nothing learnt
-    sky.run(20.0)
+    sky.run(2 * probe.GAP_S)
     assert len(probes.ended) == 1  # none starts on a receiver that isn't free
     # ...when its work falls behind...
     session, sky, probes = session_at(92.0, Target(VALLEY, "wfm"))
@@ -196,7 +200,11 @@ def test_a_failing_probe_never_costs_the_receiver_its_session(
 EDGE = 93_110_000
 
 
-def test_a_probe_its_demodulator_refuses_counts_as_a_try_and_the_receiver_backs_off() -> None:
+def test_a_probe_its_demodulator_refuses_counts_as_a_try_and_the_receiver_backs_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Tries GAP_S apart: 4 s here, so that TRIES of them and the looks after fit in 30 s of sky.
+    monkeypatch.setattr(probe, "GAP_S", 4.0)
     session, sky, probes = session_at(92.0, Target(EDGE, "wfm"))
     prober = Prober(lambda: None)
     refused: list[float] = []
@@ -214,7 +222,7 @@ def test_a_probe_its_demodulator_refuses_counts_as_a_try_and_the_receiver_backs_
 
     session.choose_probe = choose
     session.on_probe_refused = told
-    sky.run(60.0)
+    sky.run(30.0)
     # Told as a refusal (no probe ended), never at every look: GAP_S apart at least, then the
     # place waits AGAIN_S once it was refused TRIES times.
     assert not probes.ended and session._probe is None

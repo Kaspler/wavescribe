@@ -20,12 +20,12 @@ import dataclasses
 import logging
 import math
 import threading
-import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import REAL, Clock, pause
 from wavescribe.dsp import NARROW_MARGIN_HZ
 from wavescribe.log import event
 from wavescribe.radio.bandplan import AUTO, logged_centre
@@ -143,13 +143,15 @@ class Walk:
         stop: threading.Event,
         places: Sequence[tuple[int, int]] | None = None,
         region: str = AUTO,
+        clock: Clock = REAL,
     ) -> None:
+        self._clock = clock  # the app's: what the dwell and the times shown go by
         # Places to check again (``RadioService.check_places``): (frequency, width) -> what the
         # visit of its window answered, None until then.
         self.places: dict[tuple[int, int], dict[str, Any] | None] = dict.fromkeys(places or ())
         self.total = len(ws)
         self.expected_s = expected_s(ws, len(walkers))
-        self.started = time.time()
+        self.started = self._clock()
         self.walkers = list(walkers)
         self._todo = deque(ws)
         self._finds = finds
@@ -176,7 +178,7 @@ class Walk:
             done = sum(w.done for w in self.walkers)
             at = [v for w in self.walkers if (v := w.view()) is not None]
             left = len(self._todo)
-        spent = time.time() - self.started
+        spent = self._clock() - self.started
         left_s = round(max(0.0, self.expected_s - spent), 1) if left or at else 0.0
         out = {
             "windows_done": done,
@@ -217,18 +219,18 @@ class Walk:
     def _visit(self, w: Walker, win: Window) -> None:
         if w.dev.config.center_hz != win.center_hz:
             w.dev.move(dataclasses.replace(w.dev.config, center_hz=win.center_hz))
-        landed_wall = time.time()
+        landed_wall = self._clock()
         with self._lock:
             w.at, w.since, w.finds = win, landed_wall, []
-        landed = time.monotonic()
+        landed = self._clock.monotonic()
         # Settled there, then its first look: what was there and wasn't is told by it.
         while not self._stop.is_set() and not self._settled(w, win):
-            if time.monotonic() - landed > DWELL_MAX_S:
+            if self._clock.monotonic() - landed > DWELL_MAX_S:
                 break
-            self._stop.wait(TICK_S)
-        looked = time.monotonic()
-        while not self._stop.wait(TICK_S):
-            now = time.monotonic()
+            pause(self._clock, TICK_S, self._stop)
+        looked = self._clock.monotonic()
+        while not pause(self._clock, TICK_S, self._stop):
+            now = self._clock.monotonic()
             if now - landed >= DWELL_MAX_S:
                 break
             finds = self._finds(w)
@@ -246,7 +248,7 @@ class Walk:
             "walk_window",
             receiver=w.device.id,
             **logged_centre(win.center_hz, self.region),
-            seconds=round(time.monotonic() - landed, 1),
+            seconds=round(self._clock.monotonic() - landed, 1),
             finds=len(w.finds),
         )
 

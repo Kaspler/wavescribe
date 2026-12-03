@@ -39,6 +39,7 @@ from typing import Any
 from wavescribe.config import Station
 from wavescribe.languages import same_language, translation_targets
 from wavescribe.pipeline import MT_STALE_S
+from wavescribe.platform import MACHINE
 from wavescribe.refusal import Refusal
 from wavescribe.translate.checks import NOT_AGAIN, left_out_why
 
@@ -57,7 +58,6 @@ HELD_POLL_S = 2.0  # how often a request held behind paused translation looks ag
 # waited its minute (rules/llm.py). The order of the LLM's work is listed in pipeline.py.
 LATER_PRIORITY = sys.float_info.max * 0.75
 
-MACHINE = "Mac" if sys.platform == "darwin" else "computer"
 NO_TRANSLATOR = "No translation model is ready: download one under Settings → Languages"
 LOAD_FAILED = "The translation model couldn't be loaded; Settings → Health says what went wrong"
 FAILED = "Translating stopped on an error: ask again, and if it stops again, the log says why"

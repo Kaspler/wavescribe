@@ -19,7 +19,6 @@ import logging
 import os
 import queue
 import re
-import select
 import shutil
 import signal
 import subprocess
@@ -32,7 +31,9 @@ from typing import IO, Any
 
 import numpy as np
 
+from wavescribe import platform
 from wavescribe.audio import SAMPLE_RATE, AudioChunk
+from wavescribe.clock import REAL, Clock, pause
 from wavescribe.config import SdrDevice, SdrTuning
 from wavescribe.dsp.channel import NarrowbandDemodulator, make_demod
 from wavescribe.dsp.rds import RdsDecoder
@@ -63,6 +64,17 @@ BUSY = "busy"  # another program has it open
 STALLED = "stalled"  # it was open and sent nothing for STALL_S: its pipe is restarted
 FAILED = "failed"  # rtl_sdr ended without samples, for another reason
 CANT_RUN = (UNPLUGGED, BUSY, FAILED)  # troubles its stations can't run through
+
+# What dongles go by: the wall clock their blocks and troubles are stamped with, the monotonic
+# clock their tries are timed by, and the wait between tries. The app sets its own while it runs
+# (``App.clock``), so a test's clock reaches each dongle made meanwhile.
+clock: Clock = REAL
+
+
+def _going_by() -> Clock:
+    """The clock a dongle made now goes by (``clock``)."""
+    return clock
+
 
 _listeners: list[Callable[[RtlSdrDevice], None]] = []
 _level_listeners: list[Callable[[RtlSdrDevice, float], None]] = []
@@ -151,11 +163,11 @@ def note_trouble(serial: str, trouble: str, device: str | None = None) -> None:
     with _troubles_lock:
         known = _troubles.get(serial)
         if known is None or known[0] != trouble:
-            _troubles[serial] = (trouble, time.monotonic())
+            _troubles[serial] = (trouble, clock.monotonic())
         spell = was = _spells.get(serial)
         same = spell is not None and spell.trouble == trouble
         if not same:
-            spell = _spells[serial] = _Spell(trouble, time.time(), time.monotonic())
+            spell = _spells[serial] = _Spell(trouble, clock(), clock.monotonic())
         spell.looks += 1
     if same:
         _still(serial, device)
@@ -181,7 +193,7 @@ def _named(serial: str, device: str | None) -> dict[str, str]:
 def _still(serial: str, device: str | None) -> None:
     """A dongle whose trouble lasts was looked at again: the log says so once every
     ``STILL_S`` (``receiver_still``: how many tries and looks since when), not at each one."""
-    now = time.monotonic()
+    now = clock.monotonic()
     with _troubles_lock:
         spell = _spells.get(serial)
         if spell is None or now - spell.told < STILL_S:
@@ -236,7 +248,7 @@ class RtlSdrDevice:
         stall_timeout: float | None = None,
         backoff_initial: float = 1.0,
         backoff_max: float = 30.0,
-        clock: Callable[[], float] = time.time,
+        clock: Clock | None = None,
         command_line: bool = False,
     ) -> None:
         """A dongle that gives nothing when first started (another program has it, it isn't
@@ -254,7 +266,7 @@ class RtlSdrDevice:
         self._stall_timeout = STALL_S if stall_timeout is None else stall_timeout
         self._backoff_initial = backoff_initial
         self._backoff_max = backoff_max
-        self._clock = clock
+        self.clock = clock if clock is not None else _going_by()
         self._lock = threading.Lock()
         self._channels: list[SdrChannelSource] = []
         # Fed after the channels, but never what keeps the dongle on (``watch``).
@@ -385,7 +397,7 @@ class RtlSdrDevice:
         while not stop.is_set():
             # Not started: looked at again calmly; one set aside isn't started at all.
             if is_set_aside(self.config.serial) or self._still_cant_run():
-                if stop.wait(TROUBLE_RETRY_S):
+                if pause(self.clock, TROUBLE_RETRY_S, stop):
                     break
                 continue
             got = self._run_once(stop)
@@ -431,7 +443,7 @@ class RtlSdrDevice:
                 delay_s=delay,
                 reconnects=self.reconnects,
             )
-            if stop.wait(delay):
+            if pause(self.clock, delay, stop):
                 break
 
     def _still_cant_run(self) -> bool:
@@ -514,12 +526,12 @@ class RtlSdrDevice:
             if self.command() != command:  # moved while it was starting: start it again there
                 self._moving = True
                 proc.kill()
-        started = time.monotonic()
+        started = time.monotonic()  # how long rtl_sdr took to start: real time
         block_s = self._chunk_bytes / 2 / self.config.sample_rate
         buf = bytearray()
         first, got = True, False
         reason = "eof"
-        clipped_max, next_level = 0.0, self._clock() + LEVEL_LOG_S
+        clipped_max, next_level = 0.0, self.clock() + LEVEL_LOG_S
         try:
             while not stop.is_set():
                 data = cap.read(self._stall_timeout)
@@ -552,7 +564,7 @@ class RtlSdrDevice:
                     if self.trouble is not None or not self._cleared:
                         self._set_trouble(None)
                     iq = iq_from_u8(raw)
-                    now = self._clock()
+                    now = self.clock()
                     if self.heard_at is None:
                         self.heard_at = now
                     began = time.perf_counter()
@@ -623,21 +635,21 @@ class RtlSdrDevice:
             if first:  # its first samples since the start (``has_sent``)
                 _sent.add(serial)
             if trouble in CANT_RUN:
-                _troubles[serial] = (trouble, time.monotonic())
+                _troubles[serial] = (trouble, self.clock.monotonic())
             spell = _spells.get(serial)
             # Said already while it was let go (the same trouble, a new try): a debug line.
             again = spell is not None and spell.trouble == trouble
             if trouble is None:
                 _spells.pop(serial, None)
             elif not again:
-                _spells[serial] = _Spell(trouble, time.time(), time.monotonic())
+                _spells[serial] = _Spell(trouble, self.clock(), self.clock.monotonic())
         was = self.trouble
         if trouble is None:
             was = was or (kept[0] if kept else None) or (spell.trouble if spell else None)
             if was is None:  # its first samples, and nothing kept it from them before
                 return
         self.trouble = trouble
-        self.trouble_since = None if trouble is None else self._clock()
+        self.trouble_since = None if trouble is None else self.clock()
         if trouble is None:
             tries = {"tries": spell.tries, "looks": spell.looks} if spell else {}
             event(log, "receiver_back", device=self.config.id, serial=serial, was=was, **tries)
@@ -891,7 +903,7 @@ def recent_dongles() -> list[dict[str, Any]]:
     global _listed
     listing = list_dongles  # as it is now: a test's stand-in is asked afresh
     with _listing:  # those asking while it lists get that listing, not one more rtl_test
-        now = time.monotonic()
+        now = clock.monotonic()
         if _listed is None or _listed[0] is not listing or now - _listed[1] > DONGLES_FOR_S:
             _listed = (listing, now, listing())
         serials = [d["serial"] for d in _listed[2]]
@@ -1204,7 +1216,7 @@ class Capture:
             )
         )
         assert self.proc.stdout is not None and self.proc.stderr is not None
-        self._fd = self.proc.stdout.fileno()
+        self._pipe = platform.PipeReader(self.proc.stdout.fileno())
         self.said: deque[str] = deque(maxlen=keep)
         self._on_line = on_line
         self._reader = threading.Thread(
@@ -1232,8 +1244,7 @@ class Capture:
     def read(self, timeout_s: float) -> bytes | None:
         """What it has written to stdout since, as much as is there (up to 1 MiB), waiting up
         to ``timeout_s`` for some: b"" once it has ended, None if nothing came in time."""
-        ready, _, _ = select.select([self._fd], [], [], timeout_s)
-        return os.read(self._fd, 1 << 20) if ready else None
+        return self._pipe.read(timeout_s)
 
     def close(self) -> None:
         if self.proc.poll() is None:

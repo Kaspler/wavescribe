@@ -25,6 +25,7 @@ from tests.pipeline.test_segmenter import silence, tone
 from tests.support.fakes.clock import FakeClock
 from tests.support.wait import wait_for
 from wavescribe.pipeline import Plan, Result, fan_out
+from wavescribe.platform import MACHINE
 from wavescribe.translate import pauses
 from wavescribe.translate.pauses import Backlog, Pauses, paused_reason
 
@@ -110,8 +111,8 @@ def test_a_deleted_station_is_forgotten() -> None:
 
 def test_what_a_pause_says() -> None:
     assert paused_reason(["Talk"]) == (
-        "Translation paused on Talk: this Mac fell behind and is catching up. Its words are still "
-        "written down as they are said"
+        f"Translation paused on Talk: this {MACHINE} fell behind and is catching up. Its words "
+        "are still written down as they are said"
     )
     assert paused_reason(["A", "B", "C"]).startswith("Translation paused on A, B and C: ")
     assert "Their words" in paused_reason(["A", "B"])

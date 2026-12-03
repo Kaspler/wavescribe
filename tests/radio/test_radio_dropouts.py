@@ -14,8 +14,17 @@ from pathlib import Path
 import pytest
 
 from tests.radio.test_radio_claims import power  # noqa: F401
-from tests.radio.test_radio_keeper import A, B, heard, radio_app, sky, stations, view  # noqa: F401
-from tests.support.wait import wait_for
+from tests.radio.test_radio_keeper import (  # noqa: F401 (sky: a fixture)
+    A,
+    B,
+    heard,
+    radio_app,
+    sky,
+    stations,
+    view,
+)
+from tests.support.fakes.clock import FakeClock
+from tests.support.wait import ticking, wait_for
 from wavescribe.radio import holders
 from wavescribe.sources import sdr
 
@@ -443,14 +452,21 @@ def how(r, path: str = "/api/hello", key: str | None = None, **headers: str) -> 
 def test_while_every_station_waits_hello_status_and_the_page_say_why(plug, tmp_path: Path) -> None:
     """Nothing runs, so hello's ``problem`` (the Mac app's menu), Health's status and the
     page's status say the waiting sentence; a station that waits while others run is no
-    problem. River waits all along: receiver A doesn't hear it where it is."""
-    r = radio_app(tmp_path, stations(), ["valley", "hill", "river"])
+    problem. River waits all along: receiver A doesn't hear it where it is. On the app's clock,
+    moved by the test."""
+    clock = FakeClock(now=time.time())
+    r = radio_app(tmp_path, stations(), ["valley", "hill", "river"], clock)
+    r.app.hub.clock = clock.monotonic  # how long a problem has lasted, too
+
+    def until(cond, timeout: float = 20) -> None:
+        wait_for(ticking(clock, cond), timeout)
+
     try:
-        wait_for(lambda: heard(r, "valley") == "VALLEY", 20)
+        until(lambda: heard(r, "valley") == "VALLEY")
         assert view(r, "river")["waiting"] == "no_receiver"
-        wait_for(lambda: how(r) == ("listening", None), 10)
+        until(lambda: how(r) == ("listening", None))
         plug("SIM00001", "missing")
-        wait_for(lambda: r.app.running() == set() and how(r)[0] == "problem", 20)
+        until(lambda: r.app.running() == set() and how(r)[0] == "problem")
         river = view(r, "river")["waiting_why"]
         assert river and river != "Receiver A isn't plugged in."
         several = ("problem", "Receiver A isn't plugged in (and 1 more).")
@@ -459,7 +475,7 @@ def test_while_every_station_waits_hello_status_and_the_page_say_why(plug, tmp_p
         assert how(r, "/api/state", "status") == several
         # Another machine reads the stations it may see: these broadcast ones (held on its own
         # clock: said once it has lasted 5 s there too).
-        wait_for(lambda: how(r, **{"X-Forwarded-For": "192.0.2.7"}) == several, 15)
+        until(lambda: how(r, **{"X-Forwarded-For": "192.0.2.7"}) == several)
 
         assert r.call("POST", "/api/manage/stations/river/stop")[0] == 200
         one = ("problem", "Receiver A isn't plugged in.")  # Valley's and Hill's, said once
@@ -467,13 +483,13 @@ def test_while_every_station_waits_hello_status_and_the_page_say_why(plug, tmp_p
         assert how(r, "/api/state", "status") == one
         # The person's own scan or hand tuner having the receiver is no problem.
         r.app.keeper.held_by = lambda rid: "a scan" if rid == "a" else None  # type: ignore[method-assign]
-        wait_for(lambda: how(r) == ("listening", None), 10)  # said gone 2 s on
+        until(lambda: how(r) == ("listening", None))  # said gone 2 s on
         del r.app.keeper.held_by
-        wait_for(lambda: how(r) == one, 15)  # said again once it has lasted 5 s
+        until(lambda: how(r) == one)  # said again once it has lasted 5 s
 
         plug("SIM00001", "")  # plugged in again: they run, and it clears
-        wait_for(lambda: r.app.running() == {"valley", "hill"}, 20)
-        wait_for(lambda: how(r) == ("listening", None), 10)
+        until(lambda: r.app.running() == {"valley", "hill"})
+        until(lambda: how(r) == ("listening", None))
         assert how(r, "/api/manage/status") == ("listening", None)
         assert how(r, "/api/state", "status") == ("listening", None)
     finally:

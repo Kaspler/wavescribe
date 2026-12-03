@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.wait import wait_for
-from wavescribe import system
+from wavescribe import platform, system
 from wavescribe.modelfetch import free_bytes
 from wavescribe.store import AudioArchive, Store
 from wavescribe.system import (
@@ -302,7 +302,7 @@ class FakeCommands:
 
 
 def test_monitor_rates_and_caching(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(system, "IS_MAC", True)  # the command parts, on any platform
+    monkeypatch.setattr(platform, "IS_MAC", True)  # the command parts, on any platform
     now = [1000.0]
     commands = FakeCommands()
     monitor = ResourceMonitor(tmp_path, clock=lambda: now[0], run=commands)
@@ -332,6 +332,24 @@ def test_monitor_survives_missing_commands(tmp_path: Path) -> None:
     assert snap["power"]["on_ac"] is None
     assert snap["disk"]["free_gb"] > 0
     assert snap["disk"]["db_mb"] is None
+    json.dumps(snap)
+
+
+def test_the_process_says_its_peak_memory_and_cpu_and_leaves_them_out_where_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [1000.0]
+    monitor = ResourceMonitor(tmp_path, clock=lambda: now[0], run=lambda args: None)
+    first = monitor.snapshot()["process"]
+    assert first["peak_rss_mb"] > 10 and first["cpu_percent"] is None  # no rate before a second
+    now[0] += 2.0
+    assert monitor.snapshot()["process"]["cpu_percent"] >= 0
+
+    # A system without ``resource`` (Windows): the rest of the snapshot still comes.
+    monkeypatch.setitem(sys.modules, "resource", None)
+    snap = monitor.snapshot()
+    assert snap["process"]["peak_rss_mb"] is None and snap["process"]["cpu_percent"] is None
+    assert snap["disk"]["free_gb"] > 0
     json.dumps(snap)
 
 

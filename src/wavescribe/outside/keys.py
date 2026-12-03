@@ -19,13 +19,12 @@ from __future__ import annotations
 
 import os
 import stat
-import subprocess
-import sys
 import threading
 from pathlib import Path
 from typing import Protocol
 
 from wavescribe.files import write_atomic
+from wavescribe.platform import mac
 
 SERVICE = "Wavescribe model key"
 STORE_ENV = "WAVESCRIBE_KEY_STORE"
@@ -74,48 +73,33 @@ class Backend(Protocol):
 
 
 class Keychain:
-    """The macOS Keychain, through ``/usr/bin/security``."""
+    """The macOS Keychain, through ``security`` (platform/mac.py)."""
 
     name = "keychain"
 
-    def __init__(self, tool: str = "/usr/bin/security") -> None:
-        self.tool = tool
+    def __init__(self, tool: str = mac.SECURITY) -> None:
+        self._chain = mac.Keychain(tool)
 
     @staticmethod
     def available() -> bool:
-        return sys.platform == "darwin" and Path("/usr/bin/security").exists()
+        return mac.Keychain.available()
 
     def get(self, job: str, host: str) -> str | None:
-        r = subprocess.run(
-            [self.tool, "find-generic-password", "-s", SERVICE, "-a", f"{job}@{host}", "-w"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if r.returncode != 0:
-            return None
-        key = r.stdout.strip()
-        return key or None
+        return self._chain.find(SERVICE, f"{job}@{host}")
 
     def set(self, job: str, host: str, key: str) -> None:
-        # -U replaces one already kept for this job and host. The key (check_key) and the host
-        # (check_host) hold no quote, backslash or space, so neither can end its quoted word.
+        # The key (check_key) and the host (check_host) hold no quote, backslash or space, so
+        # neither can end its quoted word on security's command line.
         check_host(host)
-        command = f"add-generic-password -U -s '{SERVICE}' -a '{job}@{host}' -w '{key}'\n"
-        r = subprocess.run(
-            [self.tool, "-i"], input=command, capture_output=True, text=True, timeout=10
-        )
-        if r.returncode != 0 or "error" in r.stderr.lower():
+        try:
+            self._chain.add(SERVICE, f"{job}@{host}", key)
+        except (mac.CommandFailed, ValueError):
             raise KeyError_(
                 "the Keychain didn't keep the key (security add-generic-password failed)"
-            )
+            ) from None
 
     def forget(self, job: str, host: str) -> None:
-        subprocess.run(
-            [self.tool, "delete-generic-password", "-s", SERVICE, "-a", f"{job}@{host}"],
-            capture_output=True,
-            timeout=10,
-        )
+        self._chain.delete(SERVICE, f"{job}@{host}")
 
 
 class KeyFile:

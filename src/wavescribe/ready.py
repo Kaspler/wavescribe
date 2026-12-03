@@ -15,18 +15,15 @@ elsewhere it is looked for once a second.
 from __future__ import annotations
 
 import contextlib
-import errno
 import json
 import logging
 import os
-import select
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from wavescribe import __version__
+from wavescribe import __version__, platform
 from wavescribe.events import iso
 from wavescribe.files import write_atomic
 from wavescribe.web.ports import loopback_url
@@ -94,74 +91,18 @@ def remove(path: Path, pid: int | None = None) -> None:
 # -- the parent ------------------------------------------------------------------------------
 
 
-def _kqueue_event(pid: int) -> Any:
-    return select.kevent(
-        pid,
-        filter=select.KQ_FILTER_PROC,  # type: ignore[attr-defined]
-        flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,  # type: ignore[attr-defined]
-        fflags=select.KQ_NOTE_EXIT,
-    )  # type: ignore[attr-defined]
-
-
-def has_kqueue() -> bool:
-    return hasattr(select, "kqueue") and hasattr(select, "KQ_NOTE_EXIT")
-
-
-def alive(pid: int) -> bool:
-    """Whether process ``pid`` runs. One that ended and wasn't reaped yet (a zombie) doesn't:
-    kqueue refuses to watch it, and elsewhere /proc says so where there is one."""
-    if has_kqueue():
-        kq = select.kqueue()  # type: ignore[attr-defined]
-        try:
-            kq.control([_kqueue_event(pid)], 0)
-        except OSError as e:
-            return e.errno != errno.ESRCH
-        finally:
-            kq.close()
-        return True
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True  # another user's: it exists
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except OSError:
-        return True
-    return stat.rsplit(")", 1)[-1].split()[:1] != ["Z"]
-
-
 def watch_parent(
     pid: int, on_exit: Callable[[], None], *, poll_s: float = POLL_S
 ) -> threading.Thread:
     """Calls ``on_exit`` once, from a thread of its own, when process ``pid`` ends (at once
     when it has ended already)."""
 
-    def by_kqueue() -> None:
-        kq = select.kqueue()  # type: ignore[attr-defined]
-        try:
-            try:
-                kq.control([_kqueue_event(pid)], 0)
-            except OSError as e:
-                if e.errno != errno.ESRCH:
-                    raise
-                return  # gone already
-            while not kq.control(None, 1, None):
-                pass
-        finally:
-            kq.close()
-
-    def by_polling() -> None:
-        while alive(pid):
-            time.sleep(poll_s)
-
     def run() -> None:
         try:
-            (by_kqueue if has_kqueue() else by_polling)()
+            platform.wait_exit(pid, poll_s)
         except OSError:
             log.exception("watching process %s: looking once a second instead", pid)
-            by_polling()
+            platform.wait_exit(pid, poll_s, told=False)
         on_exit()
 
     thread = threading.Thread(target=run, daemon=True, name=f"parent-{pid}")

@@ -26,10 +26,10 @@ from __future__ import annotations
 import base64
 import logging
 import threading
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from wavescribe.clock import clock_of, pause
 from wavescribe.log import event
 from wavescribe.radio.bandplan import logged_centre
 from wavescribe.radio.receiver import LINE_BINS, LINE_DB_LO, LINE_DB_STEP
@@ -61,6 +61,7 @@ class View:
 class Views:
     def __init__(self, app: App) -> None:
         self.app = app
+        self._clock = clock_of(app)
         self._views: dict[str, View] = {}
         # Receiver id -> why its last view couldn't run, and when that was seen (monotonic).
         self._failed: dict[str, tuple[str, float]] = {}
@@ -90,7 +91,7 @@ class Views:
         rate = dev.config.sample_rate if session is not None else d.sample_rate
         if dev is not None and dev.in_use:  # why it sends nothing now, if it doesn't
             flags["trouble"] = sdr.trouble_of(d.serial)  # kept till it sends: as radio says
-        after = time.time() - WATERFALL_S
+        after = self._clock() - WATERFALL_S
         if since is not None:
             after = max(after, since)
         rows: list[list[Any]] = []
@@ -133,7 +134,7 @@ class Views:
         from wavescribe.sources import sdr
 
         held = self.app.radio.held_elsewhere().get(d.serial)
-        now = time.monotonic()
+        now = self._clock.monotonic()
         gone = None
         # Under the keeper's lock: a claim or a pause can't come between the look and the open.
         with self.app._lock:
@@ -182,7 +183,7 @@ class Views:
         it while it can't run, and nothing else need."""
         with self._lock:
             last = self._looked.get(device_id)
-        return last is not None and time.monotonic() - last < VIEW_IDLE_S
+        return last is not None and self._clock.monotonic() - last < VIEW_IDLE_S
 
     def last_look(self, device_id: str) -> float | None:
         """When someone last looked at the receiver's waterfall (monotonic), if ever."""
@@ -256,12 +257,12 @@ class Views:
 
     def _reap(self) -> None:
         while True:
-            time.sleep(REAP_EVERY_S)
+            pause(self._clock, REAP_EVERY_S)
             with self._lock:
                 if not self._views:
                     self._reaper = None
                     return
-                now = time.monotonic()
+                now = self._clock.monotonic()
                 idle = {
                     k: self._views.pop(k)
                     for k, v in list(self._views.items())

@@ -22,10 +22,11 @@ from __future__ import annotations
 import errno
 import socket
 import subprocess
-import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+from wavescribe import platform
 
 AUTO_FROM = 8765  # where --port auto starts
 AUTO_TRIES = 20  # ports tried in turn before the system picks one
@@ -171,7 +172,7 @@ def _proc_net() -> Counter[int] | None:
 def listening() -> Counter[int] | None:
     """How many sockets listen on each TCP port of this machine, on any address, by the
     system's table; None where it can't be read."""
-    if sys.platform.startswith("linux"):
+    if platform.IS_LINUX:
         return _proc_net()
     table = _netstat()
     return _lsof() if table is None else table
@@ -214,11 +215,13 @@ def check(host: str, port: int) -> None:
 def shared(host: str, port: int) -> bool:
     """Once the page listens on ``host``:``port``: whether another socket listens there too (a
     program that started meanwhile). Where the table can't be read, only a program on the
-    wildcard address beside a page on one address is seen."""
+    wildcard address beside a page on one address is seen, where the system lets one bind
+    there (``platform.SHARES_PORTS``): on Linux the wildcard can't be bound beside the page's
+    own socket, which says nothing of another program, and none can take it meanwhile."""
     table = listening()
     if table is not None:
         return table[port] > 1
-    return host not in WILDCARD and not _binds("0.0.0.0", port)
+    return platform.SHARES_PORTS and host not in WILDCARD and not _binds("0.0.0.0", port)
 
 
 def system_port() -> int:

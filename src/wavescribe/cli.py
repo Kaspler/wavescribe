@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from wavescribe import __version__
+from wavescribe import __version__, platform
 from wavescribe.clock import Clock  # standard library and the log: cheap at start
 from wavescribe.events import local_time  # standard library only: cheap at start
 from wavescribe.home import (  # likewise
@@ -1801,25 +1801,11 @@ def stop_by_itself(why: str | None = None) -> None:
     os.kill(os.getpid(), signal.SIGTERM)
 
 
-def _unread(fd: int) -> bool:
-    """Whether nobody reads ``fd`` any more: a pipe or socket whose reading end is closed (a
-    write would fail with BrokenPipeError), or a descriptor that isn't open."""
-    import select
-
-    try:
-        poller = select.poll()
-        poller.register(fd, select.POLLOUT)
-        gone = select.POLLHUP | select.POLLERR | select.POLLNVAL
-        return any(events & gone for _, events in poller.poll(0))
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 def quiet_console(*, always: bool) -> None:
     """Points standard output and error at /dev/null, so no write while serve stops can fail:
     ``always``, or only where nobody reads them any more. The log file keeps everything."""
     try:
-        fds = [fd for fd in (1, 2) if always or _unread(fd)]
+        fds = [fd for fd in (1, 2) if always or platform.unread(fd)]
         if not fds:
             return
         null = os.open(os.devnull, os.O_WRONLY)
@@ -1839,15 +1825,13 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     parent = getattr(args, "parent_pid", None) if getattr(args, "func", None) is cmd_serve else None
-    if parent is not None:
-        from wavescribe.ready import alive
-
-        if not alive(parent):  # ended already: nothing to follow, so nothing to start
-            print(
-                f"wavescribe: process {parent} (--parent-pid) has ended; not starting",
-                file=sys.stderr,
-            )
-            return 0
+    # Ended already: nothing to follow, so nothing to start.
+    if parent is not None and not platform.process_alive(parent):
+        print(
+            f"wavescribe: process {parent} (--parent-pid) has ended; not starting",
+            file=sys.stderr,
+        )
+        return 0
     try:
         home.enter(args.home)  # before anything reads or writes a file, or starts a thread
     except home.HomeError as e:

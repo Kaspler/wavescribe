@@ -864,6 +864,22 @@ def test_a_sound_that_does_not_play_still_shows_the_notification(monkeypatch, ca
     assert "valve-high.wav didn't play: no audio device" in caplog.text
 
 
+def test_a_mac_program_that_fails_is_an_action_error_with_what_it_said(monkeypatch) -> None:
+    import subprocess
+
+    from wavescribe.alerts.actions import ActionError, MacActions
+
+    def run(cmd, **_kwargs):
+        said = "execution error: Not authorised (-1743)" if cmd[0] == "osascript" else ""
+        return subprocess.CompletedProcess(cmd, 1, "", said)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ActionError, match=r"execution error: Not authorised \(-1743\)"):
+        MacActions().notify("HIGH · water", "Corte de água")
+    with pytest.raises(ActionError, match="say exited 1"):  # nothing said: its exit code
+        MacActions().speak("Daniel", "Corte de água")
+
+
 def test_speech_commands_in_the_text_are_not_obeyed(monkeypatch) -> None:
     import subprocess
 
@@ -881,7 +897,7 @@ def test_speech_commands_in_the_text_are_not_obeyed(monkeypatch) -> None:
 
 
 def test_voice_listing_is_parsed_in_both_formats() -> None:
-    from wavescribe.alerts.actions import parse_voices
+    from wavescribe.platform.mac import parse_voices
 
     listing = (
         "Daniel (English (UK)) en_GB    # Hello! My name is Daniel.\n"

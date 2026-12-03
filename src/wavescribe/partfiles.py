@@ -15,13 +15,14 @@ part-file from under a download.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import os
 import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import BinaryIO
+
+from wavescribe import platform
 
 SUFFIX = ".part"
 KEEP_S = 7 * 86400.0  # a part-file nobody has written to for a week is removed
@@ -32,12 +33,9 @@ class Busy(RuntimeError):
 
 
 def _lock(f: BinaryIO) -> bool:
-    """Lock an open part-file for this process; False when another holds it."""
-    try:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return False
-    return True
+    """Lock an open part-file for this process; False when another holds it (where the
+    system has no file locks, a download goes on without)."""
+    return platform.lock(f.fileno()) is not False
 
 
 @contextlib.contextmanager
